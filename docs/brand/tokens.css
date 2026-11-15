@@ -1,0 +1,140 @@
+/* AlphaPulse design tokens
+ * Palette: Ion Signal
+ * Dark is the primary theme. Toggle [data-theme="light"] on <html> or <body>.
+ * Contrasts below were computed with the WCAG 2.1 relative-luminance formula
+ * (sRGB, 0.2126/0.7152/0.0722) on 16 Nov 2026, Asia/Calcutta (IST).
+ */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ap-bg: #0b0c10;
+  --ap-surface: #14151c;
+  --ap-elevated: #1c1e28;
+  --ap-border: #2a2d3a;
+  --ap-border-strong: #3a3e4e;
+
+  --ap-text: #f4f4f7;
+  --ap-text-secondary: #b4b6c1;
+  --ap-text-muted: #8a8d9a;
+
+  /* Fill / button. White-on-brand 4.87:1 AA. Do not use as small text on dark
+     surfaces (4.01:1, AA-large only) — use --ap-brand-text instead. */
+  --ap-brand: #6b5ce7;
+  --ap-brand-hover: #7d70f0;
+  --ap-brand-pressed: #5b4cd6;
+  --ap-brand-text: #a8a0ff; /* 8.51:1 AAA on --ap-bg */
+  --ap-brand-on: #ffffff;
+  --ap-brand-subtle: #242241;
+
+  --ap-gain: #2fbf7a;
+  --ap-gain-subtle: #18302b;
+  --ap-loss: #f07167;
+  --ap-loss-subtle: #40272b;
+  --ap-warning: #e0a83a;
+  --ap-warning-subtle: #352d21;
+  --ap-info: #4c9ae8;
+  --ap-info-subtle: #1a2838;
+
+  --ap-chart-1: #8b82f0;
+  --ap-chart-2: #4c9ae8;
+  --ap-chart-3: #e0a83a;
+  --ap-chart-4: #2a9a8c;
+  --ap-chart-5: #d46eb7;
+  --ap-chart-6: #8b90a0;
+  --ap-chart-7: #c47a3a;
+  --ap-chart-8: #7b8cde;
+
+  --ap-overlay: rgba(11, 12, 16, 0.72);
+  --ap-focus-ring: #6b5ce7;
+  --ap-shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  --ap-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ap-font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --ap-space-1: 4px;
+  --ap-space-2: 8px;
+  --ap-space-3: 12px;
+  --ap-space-4: 16px;
+  --ap-space-5: 20px;
+  --ap-space-6: 24px;
+  --ap-space-8: 32px;
+  --ap-space-10: 40px;
+  --ap-space-12: 48px;
+  --ap-space-16: 64px;
+
+  --ap-radius-sm: 4px;
+  --ap-radius-md: 8px;
+  --ap-radius-lg: 12px;
+  --ap-radius-xl: 16px;
+  --ap-radius-full: 9999px;
+
+  --ap-duration-fast: 120ms;
+  --ap-duration: 180ms;
+  --ap-duration-slow: 280ms;
+  --ap-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --ap-bg: #f6f5fa;
+  --ap-surface: #ffffff;
+  --ap-elevated: #ffffff;
+  --ap-border: #e2e0ea;
+  --ap-border-strong: #c9c6d4;
+
+  --ap-text: #16161d;
+  --ap-text-secondary: #5c5e6b;
+  --ap-text-muted: #6a6c7a;
+
+  --ap-brand: #5b4cd6;
+  --ap-brand-hover: #4c3ec4;
+  --ap-brand-pressed: #3f33a8;
+  --ap-brand-text: #5b4cd6;
+  --ap-brand-on: #ffffff;
+  --ap-brand-subtle: #ebeafa;
+
+  --ap-gain: #0c7a49;
+  --ap-gain-subtle: #e2efe9;
+  --ap-loss: #b4342e;
+  --ap-loss-subtle: #f6e7e6;
+  --ap-warning: #8a5a00;
+  --ap-warning-subtle: #f1ebe0;
+  --ap-info: #1d6fbe;
+  --ap-info-subtle: #e4eef8;
+
+  --ap-chart-1: #5b4cd6;
+  --ap-chart-2: #1d6fbe;
+  --ap-chart-3: #8a5a00;
+  --ap-chart-4: #0e7a6b;
+  --ap-chart-5: #b44a8a;
+  --ap-chart-6: #5c5e6b;
+  --ap-chart-7: #a05e20;
+  --ap-chart-8: #3e4fa0;
+
+  --ap-overlay: rgba(22, 22, 29, 0.45);
+  --ap-focus-ring: #5b4cd6;
+  --ap-shadow-popover: 0 8px 24px rgba(22, 22, 29, 0.1), 0 1px 2px rgba(22, 22, 29, 0.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ap-duration-fast: 0ms;
+    --ap-duration: 0ms;
+    --ap-duration-slow: 0ms;
+  }
+}
+
+body {
+  font-family: var(--ap-font-sans);
+  background: var(--ap-bg);
+  color: var(--ap-text);
+}
+
+.tabular, [data-tabular] {
+  font-family: var(--ap-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "ss01" 0;
+}
