@@ -1,0 +1,168 @@
+import Big from 'big.js'
+
+// Money and quantities arrive from the API as decimal strings. They go through big.js
+// (arbitrary-precision decimal) or plain string handling here and never through a JS
+// number, so display never loses a paisa to binary floating point.
+
+const MINUS = '−'
+const RUPEE = '₹'
+const MISSING = '–'
+const LAKH = new Big('100000')
+const CRORE = new Big('10000000')
+
+const DECIMAL = /^[+-]?\d+(\.\d+)?$/
+
+export type Sign = 'up' | 'down' | 'flat'
+
+function parse(value: string): Big {
+  const trimmed = value.trim()
+  if (!DECIMAL.test(trimmed)) {
+    throw new TypeError(`Not a decimal string: ${JSON.stringify(value)}`)
+  }
+  return new Big(trimmed)
+}
+
+// Indian grouping: the last three digits, then pairs (12,34,567).
+function groupIndian(digits: string): string {
+  if (digits.length <= 3) return digits
+  const head = digits.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')
+  return `${head},${digits.slice(-3)}`
+}
+
+function groupFixed(abs: Big, decimals: number): string {
+  const [whole = '0', fraction] = abs.round(decimals, Big.roundHalfUp).toFixed(decimals).split('.')
+  const grouped = groupIndian(whole)
+  return fraction === undefined ? grouped : `${grouped}.${fraction}`
+}
+
+function signOf(rounded: Big): Sign {
+  const cmp = rounded.cmp(0)
+  return cmp > 0 ? 'up' : cmp < 0 ? 'down' : 'flat'
+}
+
+function signSymbol(sign: Sign, signed: boolean): string {
+  if (sign === 'down') return MINUS
+  return signed && sign === 'up' ? '+' : ''
+}
+
+/** The sign of a decimal string after rounding, so -0.004 shown as 0.00 is flat. */
+export function signOfDecimal(value: string, decimals = 2): Sign {
+  return signOf(parse(value).round(decimals, Big.roundHalfUp))
+}
+
+export interface InrOptions {
+  /** Always show + for gains. Negatives always show the minus sign. */
+  signed?: boolean
+  /** Use lakh and crore suffixes from 1 lakh up. For KPI totals and axes, never for lots or tax. */
+  compact?: boolean
+}
+
+/** Formats a decimal string as rupees: `₹12,34,567.89`, `−₹830.00`, `₹1.25 Cr` when compact. */
+export function formatInr(value: string | null | undefined, options: InrOptions = {}): string {
+  if (value == null) return MISSING
+  const amount = parse(value)
+  const rounded = amount.round(2, Big.roundHalfUp)
+  const prefix = `${signSymbol(signOf(rounded), options.signed ?? false)}${RUPEE}`
+  const abs = amount.abs()
+
+  if (options.compact && abs.gte(CRORE)) {
+    return `${prefix}${abs.div(CRORE).round(2, Big.roundHalfUp).toFixed(2)} Cr`
+  }
+  if (options.compact && abs.gte(LAKH)) {
+    return `${prefix}${abs.div(LAKH).round(2, Big.roundHalfUp).toFixed(2)} L`
+  }
+  return `${prefix}${groupFixed(rounded.abs(), 2)}`
+}
+
+export interface QuantityOptions {
+  /** Round to this many places. By default the digits the API sent are kept as they are. */
+  decimals?: number
+}
+
+/** Formats units or share counts with Indian grouping. Keeps the precision the API sent. */
+export function formatQuantity(
+  value: string | null | undefined,
+  options: QuantityOptions = {},
+): string {
+  if (value == null) return MISSING
+  const amount = parse(value)
+  const sign = amount.cmp(0) < 0 ? MINUS : ''
+  if (options.decimals !== undefined) {
+    return `${sign}${groupFixed(amount.abs(), options.decimals)}`
+  }
+  // String handling, not Big: Big drops trailing zeros and "100.250" must stay as sent.
+  const [whole = '0', fraction] = value.trim().replace(/^[+-]/, '').split('.')
+  const grouped = groupIndian(whole.replace(/^0+(?=\d)/, ''))
+  return `${sign}${fraction === undefined ? grouped : `${grouped}.${fraction}`}`
+}
+
+export interface PercentOptions {
+  signed?: boolean
+  /** Two places for returns and day change, one for allocation weights. */
+  decimals?: number
+}
+
+/** Formats a percentage already in percent units: "1.24" becomes `1.24%`. */
+export function formatPercent(
+  value: string | null | undefined,
+  options: PercentOptions = {},
+): string {
+  if (value == null) return MISSING
+  const decimals = options.decimals ?? 2
+  const rounded = parse(value).round(decimals, Big.roundHalfUp)
+  const prefix = signSymbol(signOf(rounded), options.signed ?? false)
+  return `${prefix}${groupFixed(rounded.abs(), decimals)}%`
+}
+
+const IST = 'Asia/Kolkata'
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
+
+const istFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: IST,
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
+
+function istParts(value: string | Date): Record<string, string> {
+  const instant = typeof value === 'string' ? new Date(value) : value
+  if (Number.isNaN(instant.getTime())) {
+    throw new TypeError(`Not an ISO timestamp: ${JSON.stringify(value)}`)
+  }
+  return Object.fromEntries(istFormat.formatToParts(instant).map((p) => [p.type, p.value]))
+}
+
+function dateText(day: string, month: string, year: string): string {
+  return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`
+}
+
+/**
+ * A market date such as `2026-11-14` is already an IST calendar date and is shown as is.
+ * A timestamp with an offset or Z is converted to IST first.
+ */
+export function formatIstDate(value: string | null | undefined): string {
+  if (value == null) return MISSING
+  const dateOnly = DATE_ONLY.exec(value)
+  if (dateOnly) return dateText(dateOnly[3]!, dateOnly[2]!, dateOnly[1]!)
+  const parts = istParts(value)
+  return dateText(parts.day!, parts.month!, parts.year!)
+}
+
+/** `15:29:58 IST`. Seconds are kept because feed freshness is judged in seconds. */
+export function formatIstTime(value: string | Date | null | undefined): string {
+  if (value == null) return MISSING
+  const parts = istParts(value)
+  return `${parts.hour}:${parts.minute}:${parts.second} IST`
+}
+
+/** `15 Nov 2026, 15:29 IST`. */
+export function formatIstDateTime(value: string | Date | null | undefined): string {
+  if (value == null) return MISSING
+  const parts = istParts(value)
+  return `${dateText(parts.day!, parts.month!, parts.year!)}, ${parts.hour}:${parts.minute} IST`
+}
