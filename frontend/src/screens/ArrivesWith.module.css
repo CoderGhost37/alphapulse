@@ -1,0 +1,28 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-2);
+  width: 100%;
+  max-width: 48ch;
+  margin-top: var(--ap-space-2);
+  text-align: left;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ap-space-3);
+  color: var(--ap-text-secondary);
+}
+
+.item {
+  flex: none;
+  min-width: 56px;
+  padding: 1px 6px;
+  border-radius: var(--ap-radius-sm);
+  background: var(--ap-brand-subtle);
+  color: var(--ap-brand-text);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+}

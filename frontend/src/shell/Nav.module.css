@@ -1,0 +1,66 @@
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-5);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+}
+
+.groupLabel {
+  padding: 0 var(--ap-space-3);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ap-text-muted);
+}
+
+.group ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--ap-space-1);
+}
+
+.link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ap-space-3);
+  height: 36px;
+  padding: 0 var(--ap-space-3);
+  border-radius: var(--ap-radius-md);
+  color: var(--ap-text-secondary);
+  text-decoration: none;
+  transition:
+    background var(--ap-duration-fast) var(--ap-ease),
+    color var(--ap-duration-fast) var(--ap-ease);
+}
+
+.link:hover {
+  background: var(--ap-elevated);
+  color: var(--ap-text);
+}
+
+.active,
+.active:hover {
+  background: var(--ap-brand-subtle);
+  color: var(--ap-brand-text);
+  font-weight: 500;
+}
+
+.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: var(--ap-radius-full);
+  background: var(--ap-brand-text);
+}
