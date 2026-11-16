@@ -1,10 +1,32 @@
-from sqlalchemy import URL, Engine, MetaData, create_engine, make_url, text
-from sqlalchemy.orm import DeclarativeBase
+import enum
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any, ClassVar
+
+from sqlalchemy import URL, DateTime, Engine, Enum, MetaData, Numeric, create_engine, make_url, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, mapped_column
 
 from alphapulse.settings import Settings
 
+# Each scale is above what any source sends, because Postgres rounds extra digits silently.
+Money = Annotated[Decimal, mapped_column(Numeric(18, 4))]
+Price = Annotated[Decimal, mapped_column(Numeric(20, 8))]
+Quantity = Annotated[Decimal, mapped_column(Numeric(20, 6))]
+
 
 class Base(DeclarativeBase):
+    type_annotation_map: ClassVar[dict[Any, Any]] = {
+        datetime: DateTime(timezone=True),
+        enum.Enum: Enum(
+            enum.Enum,
+            native_enum=False,
+            create_constraint=True,
+            validate_strings=True,
+            values_callable=lambda members: [member.value for member in members],
+        ),
+        dict[str, Any]: JSONB,
+    }
     # Stable constraint names keep Alembic autogenerate diffs deterministic.
     metadata = MetaData(
         naming_convention={
