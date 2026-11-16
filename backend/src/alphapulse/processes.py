@@ -2,9 +2,12 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
 
 from alphapulse import api, commands, feed, worker
+from alphapulse.amfi.backfill import Scope
+from alphapulse.clock import IST, utc_now
 from alphapulse.jobs.registry import JOBS
 from alphapulse.logs import setup_logging
 from alphapulse.settings import Settings
@@ -48,6 +51,28 @@ def main(argv: Sequence[str] | None = None) -> None:
     calendar_import.add_argument("--year", type=int, required=True)
     calendar_import.add_argument("file", type=Path)
 
+    amfi = subcommands.add_parser("amfi", help="Work with AMFI mutual fund data.")
+    amfi_backfill = amfi.add_subparsers(dest="action", required=True).add_parser(
+        "backfill",
+        help="Fetch NAV history for one AMC in windows of at most 90 days, spaced by "
+        "AMFI_HISTORY_DELAY_SECONDS. Rerun to resume; finished windows are not fetched again.",
+    )
+    amfi_backfill.add_argument(
+        "--amc-id", type=int, required=True, help="The AMC's `mf` id on AMFI's download form."
+    )
+    amfi_backfill.add_argument("--from", dest="start", type=date.fromisoformat, required=True)
+    amfi_backfill.add_argument(
+        "--to", dest="end", type=date.fromisoformat, help="Defaults to yesterday in IST."
+    )
+    amfi_backfill.add_argument(
+        "--scheme",
+        dest="schemes",
+        type=int,
+        action="append",
+        default=[],
+        help="Store only this scheme code's NAVs. Repeat for more. Omit to store every scheme.",
+    )
+
     args = parser.parse_args(argv)
     settings = Settings()
     setup_logging(settings.log_level)
@@ -55,6 +80,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         PROCESSES[args.command].run(settings)
     elif args.command == "job":
         sys.exit(commands.run_job(settings, args.name))
+    elif args.command == "amfi":
+        end = args.end or utc_now().astimezone(IST).date() - timedelta(days=1)
+        if end < args.start:
+            parser.error(f"--to {end} is before --from {args.start}")
+        scope = Scope(args.amc_id, args.start, end, tuple(args.schemes))
+        sys.exit(commands.backfill_history(settings, scope))
     else:
         try:
             sys.exit(commands.import_calendar(settings, args.year, args.file))

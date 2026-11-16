@@ -20,3 +20,5 @@ class Settings(BaseSettings):
     job_poll_seconds: float = 2.0
     # Raw downloads, stored by content hash. The worker writes here and the API reads.
     raw_data_dir: Path = Path(".data/raw")
+    # The pause between AMFI history requests, so a backfill stays polite.
+    amfi_history_delay_seconds: float = 5.0
