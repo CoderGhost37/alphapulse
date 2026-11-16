@@ -1,4 +1,4 @@
-"""Pure maths for the rules engine and the Holdings screen: indicators.
+"""Pure maths for the rules engine and the Holdings screen: indicators and XIRR.
 
 Numeric type. Everything is computed in `decimal.Decimal` under one fixed context (`core.CONTEXT`:
 28 significant digits, round half even, traps on invalid operation, division by zero and
@@ -6,10 +6,12 @@ overflow). Prices arrive as `Decimal`, so no value is ever converted to float. F
 for three reasons. A Decimal state can be stored and restored exactly (the live feed resumes from
 persisted state). Batch and incremental forms are then equal bit for bit, because both run the same
 Decimal operations in the same order. And results do not depend on the platform's libm. Only
-+, -, *, / are used, and each public function enters `CONTEXT` itself, so the caller's ambient
-decimal context cannot change a result.
+the four arithmetic operations and, for XIRR, the correctly rounded `exp` and `ln` are used. Each
+public function enters `CONTEXT` itself, so the caller's ambient decimal context cannot change a
+result.
 
-Results are not rounded beyond that 28-digit context. Rounding for display is the UI's job.
+Results are not rounded beyond that 28-digit context. Rounding for display is the UI's job. XIRR
+rates are the one exception and are quantised to 1e-10 (see `xirr`).
 
 Result shape. Indicator functions return `Reading` objects, one per input bar, in order. A
 `Reading` carries `value` (None during warm-up, never 0) and `inputs`, a mapping of every named
@@ -74,12 +76,22 @@ from alphapulse.maths.wilder import (
     rsi_start,
     rsi_step,
 )
+from alphapulse.maths.xirr import (
+    CashFlow,
+    XirrConverged,
+    XirrMultipleRoots,
+    XirrNoRoot,
+    XirrNoSignChange,
+    XirrResult,
+    xirr,
+)
 
 __all__ = [
     "CONTEXT",
     "AtrState",
     "BadInputError",
     "Bar",
+    "CashFlow",
     "Cross",
     "CrossState",
     "DrawdownState",
@@ -90,6 +102,11 @@ __all__ = [
     "RsiState",
     "SmaState",
     "WindowState",
+    "XirrConverged",
+    "XirrMultipleRoots",
+    "XirrNoRoot",
+    "XirrNoSignChange",
+    "XirrResult",
     "atr",
     "atr_start",
     "atr_step",
@@ -119,4 +136,5 @@ __all__ = [
     "volume_spike",
     "volume_spike_step",
     "window_start",
+    "xirr",
 ]
