@@ -1,0 +1,40 @@
+Scheme Code;NAV Name;Plan;Option;ISIN Div Payout/ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Date
+
+Open Ended Schemes ( Equity Scheme - Multi Cap Fund )
+
+
+Aditya Birla Sun Life Mutual Fund
+148921;Aditya Birla Sun Life Multi-Cap Fund-Direct Growth;Direct Plan;GROWTH;INF209KB1Y49;;21.91;02-Nov-2026
+148921;Aditya Birla Sun Life Multi-Cap Fund-Direct Growth;Direct Plan;GROWTH;INF209KB1Y49;;22.12;03-Nov-2026
+148921;Aditya Birla Sun Life Multi-Cap Fund-Direct Growth;Direct Plan;GROWTH;INF209KB1Y49;;22.46;04-Nov-2026
+148921;Aditya Birla Sun Life Multi-Cap Fund-Direct Growth;Direct Plan;GROWTH;INF209KB1Y49;;22.77;05-Nov-2026
+148920;Aditya Birla Sun Life Multi-Cap Fund-Direct IDCW Payout;Direct Plan;IDCW Payout;INF209KB1Y56;;18.03;02-Nov-2026
+148920;Aditya Birla Sun Life Multi-Cap Fund-Direct IDCW Payout;Direct Plan;IDCW Payout;INF209KB1Y56;;18.20;03-Nov-2026
+148920;Aditya Birla Sun Life Multi-Cap Fund-Direct IDCW Payout;Direct Plan;IDCW Payout;INF209KB1Y56;;18.48;04-Nov-2026
+148920;Aditya Birla Sun Life Multi-Cap Fund-Direct IDCW Payout;Direct Plan;IDCW Payout;INF209KB1Y56;;18.73;05-Nov-2026
+148918;Aditya Birla Sun Life Multi-Cap Fund-Regular Growth;Regular Plan;GROWTH;INF209KB1Y23;;20.37;02-Nov-2026
+148918;Aditya Birla Sun Life Multi-Cap Fund-Regular Growth;Regular Plan;GROWTH;INF209KB1Y23;;20.57;03-Nov-2026
+148918;Aditya Birla Sun Life Multi-Cap Fund-Regular Growth;Regular Plan;GROWTH;INF209KB1Y23;;20.88;04-Nov-2026
+148918;Aditya Birla Sun Life Multi-Cap Fund-Regular Growth;Regular Plan;GROWTH;INF209KB1Y23;;21.17;05-Nov-2026
+148919;Aditya Birla Sun Life Multi-Cap Fund-Regular-IDCW Payout;Regular Plan;IDCW Payout;INF209KB1Y31;;16.77;02-Nov-2026
+148919;Aditya Birla Sun Life Multi-Cap Fund-Regular-IDCW Payout;Regular Plan;IDCW Payout;INF209KB1Y31;;16.93;03-Nov-2026
+148919;Aditya Birla Sun Life Multi-Cap Fund-Regular-IDCW Payout;Regular Plan;IDCW Payout;INF209KB1Y31;;17.19;04-Nov-2026
+148919;Aditya Birla Sun Life Multi-Cap Fund-Regular-IDCW Payout;Regular Plan;IDCW Payout;INF209KB1Y31;;17.42;05-Nov-2026
+
+Open Ended Schemes ( Equity Scheme - Large Cap Fund )
+
+
+Aditya Birla Sun Life Mutual Fund
+119528;Aditya Birla Sun Life Large Cap Fund - Growth - Direct Plan;Direct Plan;GROWTH;INF209K01YY7;;560.68;02-Nov-2026
+119528;Aditya Birla Sun Life Large Cap Fund - Growth - Direct Plan;Direct Plan;GROWTH;INF209K01YY7;;567.74;03-Nov-2026
+119528;Aditya Birla Sun Life Large Cap Fund - Growth - Direct Plan;Direct Plan;GROWTH;INF209K01YY7;;572.09;04-Nov-2026
+119528;Aditya Birla Sun Life Large Cap Fund - Growth - Direct Plan;Direct Plan;GROWTH;INF209K01YY7;;584.88;05-Nov-2026
+119527;Aditya Birla Sun Life Large Cap Fund-DIRECT - IDCW;;;INF209K01YX9;INF209K01YW1;90.18;02-Nov-2026
+119527;Aditya Birla Sun Life Large Cap Fund-DIRECT - IDCW;;;INF209K01YX9;INF209K01YW1;91.31;03-Nov-2026
+119527;Aditya Birla Sun Life Large Cap Fund-DIRECT - IDCW;;;INF209K01YX9;INF209K01YW1;92.01;04-Nov-2026
+119527;Aditya Birla Sun Life Large Cap Fund-DIRECT - IDCW;;;INF209K01YX9;INF209K01YW1;94.07;05-Nov-2026
+103174;Aditya Birla Sun Life Large Cap Fund-Growth;Regular Plan;GROWTH;INF209K01BR9;;503.11;02-Nov-2026
+103174;Aditya Birla Sun Life Large Cap Fund-Growth;Regular Plan;GROWTH;INF209K01BR9;;509.43;03-Nov-2026
+103174;Aditya Birla Sun Life Large Cap Fund-Growth;Regular Plan;GROWTH;INF209K01BR9;;513.33;04-Nov-2026
+103174;Aditya Birla Sun Life Large Cap Fund-Growth;Regular Plan;GROWTH;INF209K01BR9;;524.79;05-Nov-2026
+103173;Aditya Birla Sun Life Large Cap Fund-Regular - IDCW;Regular Plan;IDCW;INF209K01BO6;INF209K01EC5;37.45;02-Nov-2026
