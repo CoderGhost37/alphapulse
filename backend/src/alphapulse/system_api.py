@@ -1,5 +1,6 @@
-"""What the System screen reads about jobs and the market calendar, plus the two writes it needs:
-asking the worker for a run, and entering a calendar day by hand. This process never runs a job.
+"""What the System screen reads about jobs, the market calendar and raw downloads, plus the two
+writes it needs: asking the worker for a run, and entering a calendar day by hand. This process
+never runs a job.
 """
 
 from collections.abc import Iterator
@@ -7,6 +8,7 @@ from datetime import date, datetime, time
 from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import PlainTextResponse
 from pydantic import AfterValidator, BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -15,10 +17,12 @@ from sqlalchemy.orm import Session
 from alphapulse.clock import IST, Clock
 from alphapulse.jobs.ledger import request_run
 from alphapulse.jobs.registry import JOBS
+from alphapulse.logs import redact
 from alphapulse.market_calendar import Holiday, MarketSession, SpecialSession
 from alphapulse.market_calendar_store import delete_market_day, load_calendar, set_market_day
-from alphapulse.models import JobRun, MarketCalendarYear, MarketDay
+from alphapulse.models import JobRun, MarketCalendarYear, MarketDay, RawArtifact
 from alphapulse.models.enums import JobStatus, JobTrigger, MarketDayKind, Source
+from alphapulse.raw_store import RawStore
 
 
 def _in_ist(at: datetime) -> datetime:
@@ -139,6 +143,33 @@ class MarketDayOut(BaseModel):
     closes_at: IstDatetime | None
     source: Source
     fetched_at: IstDatetime
+
+
+class RawArtifactOut(BaseModel):
+    id: int
+    source: Source
+    name: str = Field(description="The URL or file name it was fetched as.")
+    sha256: str = Field(description="Hash of the stored bytes, before any redaction for display.")
+    fetched_at: IstDatetime = Field(description="When this content was first fetched.")
+    content_type: str
+    size_bytes: int
+
+    @classmethod
+    def of(cls, artifact: RawArtifact) -> Self:
+        return cls(
+            id=artifact.id,
+            source=artifact.source,
+            name=artifact.name,
+            sha256=artifact.sha256,
+            fetched_at=artifact.fetched_at,
+            content_type=artifact.content_type,
+            size_bytes=artifact.size_bytes,
+        )
+
+
+class RawArtifactPage(BaseModel):
+    artifacts: list[RawArtifactOut]
+    next_before: int | None = Field(description="Pass as `before` to get the next older page.")
 
 
 def database(request: Request) -> Iterator[Session]:
@@ -293,3 +324,59 @@ def remove_market_day(day: date, db: Db) -> Response:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"no calendar entry for {day}")
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/raw-artifacts", tags=["raw data"])
+def list_raw_artifacts(
+    db: Db,
+    source: Source | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    before: Annotated[int | None, Query(description="Only artifacts with a smaller id.")] = None,
+) -> RawArtifactPage:
+    statement = select(RawArtifact)
+    if source is not None:
+        statement = statement.where(RawArtifact.source == source)
+    if before is not None:
+        statement = statement.where(RawArtifact.id < before)
+    artifacts = list(db.scalars(statement.order_by(RawArtifact.id.desc()).limit(limit + 1)))
+    page = artifacts[:limit]
+    return RawArtifactPage(
+        artifacts=[RawArtifactOut.of(artifact) for artifact in page],
+        next_before=page[-1].id if len(artifacts) > limit else None,
+    )
+
+
+def _artifact(db: Session, artifact_id: int) -> RawArtifact:
+    artifact = db.get(RawArtifact, artifact_id)
+    if artifact is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no raw artifact {artifact_id}")
+    return artifact
+
+
+@router.get("/raw-artifacts/{artifact_id}", tags=["raw data"])
+def get_raw_artifact(artifact_id: int, db: Db) -> RawArtifactOut:
+    return RawArtifactOut.of(_artifact(db, artifact_id))
+
+
+@router.get(
+    "/raw-artifacts/{artifact_id}/content",
+    tags=["raw data"],
+    response_class=PlainTextResponse,
+    responses={200: {"content": {"text/plain": {}}, "description": "The file, redacted."}},
+)
+def raw_artifact_content(artifact_id: int, db: Db, request: Request) -> Response:
+    """The stored file as text with known secret shapes redacted, as the raw data viewer shows."""
+    artifact = _artifact(db, artifact_id)
+    store: RawStore = request.app.state.raw_store
+    try:
+        content = store.read(artifact.sha256)
+    except FileNotFoundError:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            f"raw artifact {artifact_id} is recorded but its file is missing from the raw data "
+            "directory",
+        ) from None
+    return PlainTextResponse(
+        redact(content.decode("utf-8", errors="replace")),
+        headers={"X-Raw-SHA256": artifact.sha256},
+    )
