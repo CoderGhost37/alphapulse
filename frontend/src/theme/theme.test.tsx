@@ -1,16 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import { createTestRouter } from '../router'
-
-function renderApp() {
-  render(<RouterProvider router={createTestRouter(['/'])} />)
-}
+import { renderApp } from '../test/renderApp'
 
 describe('theme toggle', () => {
   it('starts dark and switches to light, then back', async () => {
-    renderApp()
+    renderApp('/')
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
 
     await userEvent.click(screen.getAllByRole('button', { name: 'Switch to light theme' })[0]!)
@@ -21,7 +16,7 @@ describe('theme toggle', () => {
   })
 
   it('remembers the choice for the next visit', async () => {
-    renderApp()
+    renderApp('/')
     await userEvent.click(screen.getAllByRole('button', { name: 'Switch to light theme' })[0]!)
     expect(localStorage.getItem('alphapulse.theme')).toBe('light')
   })
@@ -30,7 +25,7 @@ describe('theme toggle', () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('blocked', 'SecurityError')
     })
-    renderApp()
+    renderApp('/')
     await userEvent.click(screen.getAllByRole('button', { name: 'Switch to light theme' })[0]!)
     expect(document.documentElement).toHaveAttribute('data-theme', 'light')
     setItem.mockRestore()
@@ -38,7 +33,7 @@ describe('theme toggle', () => {
 
   it('picks up a theme the page set before it loaded', () => {
     document.documentElement.setAttribute('data-theme', 'light')
-    renderApp()
+    renderApp('/')
     expect(screen.getAllByRole('button', { name: 'Switch to dark theme' }).length).toBeGreaterThan(0)
   })
 })

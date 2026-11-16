@@ -129,8 +129,10 @@ const istFormat = new Intl.DateTimeFormat('en-GB', {
   hourCycle: 'h23',
 })
 
-function istParts(value: string | Date): Record<string, string> {
-  const instant = typeof value === 'string' ? new Date(value) : value
+type Instant = string | number | Date
+
+function istParts(value: Instant): Record<string, string> {
+  const instant = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(instant.getTime())) {
     throw new TypeError(`Not an ISO timestamp: ${JSON.stringify(value)}`)
   }
@@ -153,8 +155,8 @@ export function formatIstDate(value: string | null | undefined): string {
   return dateText(parts.day!, parts.month!, parts.year!)
 }
 
-/** `15:29:58 IST`. Seconds are kept because feed freshness is judged in seconds. */
-export function formatIstTime(value: string | Date | null | undefined): string {
+/** `15:29:58 IST` from an ISO string, epoch milliseconds or a Date. Seconds are kept because feed freshness is judged in seconds. */
+export function formatIstTime(value: Instant | null | undefined): string {
   if (value == null) return MISSING
   const parts = istParts(value)
   return `${parts.hour}:${parts.minute}:${parts.second} IST`
@@ -166,7 +168,7 @@ export function formatAsOf(value: string): string {
 }
 
 /** `15 Nov 2026, 15:29 IST`. */
-export function formatIstDateTime(value: string | Date | null | undefined): string {
+export function formatIstDateTime(value: Instant | null | undefined): string {
   if (value == null) return MISSING
   const parts = istParts(value)
   return `${dateText(parts.day!, parts.month!, parts.year!)}, ${parts.hour}:${parts.minute} IST`

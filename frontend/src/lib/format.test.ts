@@ -123,6 +123,10 @@ describe('IST dates and times', () => {
     expect(formatAsOf('2026-11-15T09:59:58Z')).toBe('15 Nov 2026, 15:29 IST')
   })
 
+  it('accepts epoch milliseconds, as query caches report them', () => {
+    expect(formatIstTime(Date.UTC(2026, 10, 15, 9, 59, 58))).toBe('15:29:58 IST')
+  })
+
   it('honours an offset in the input', () => {
     expect(formatIstTime('2026-11-15T15:29:58+05:30')).toBe('15:29:58 IST')
   })
