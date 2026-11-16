@@ -14,6 +14,7 @@ x-backend: &backend
     DATABASE_URL: postgresql://alphapulse@postgres:5432/alphapulse
     REDIS_URL: redis://redis:6379/0
     API_HOST: 0.0.0.0
+    RAW_DATA_DIR: /data/raw
   depends_on:
     migrate:
       condition: service_completed_successfully
@@ -58,6 +59,9 @@ services:
   api:
     <<: *backend
     command: [alphapulse, api]
+    # The raw data viewer reads what the worker downloaded.
+    volumes:
+      - raw-data:/data/raw:ro
     ports:
       - 127.0.0.1:8000:8000
     healthcheck:
@@ -69,6 +73,8 @@ services:
   worker:
     <<: *backend
     command: [alphapulse, worker]
+    volumes:
+      - raw-data:/data/raw
 
   feed:
     <<: *backend
@@ -84,3 +90,4 @@ services:
 
 volumes:
   postgres-data:
+  raw-data:

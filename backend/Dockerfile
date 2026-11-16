@@ -20,7 +20,8 @@ COPY backend/migrations ./migrations
 COPY backend/src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev
 
-RUN useradd --system --uid 10001 alphapulse
+# A named volume mounted here starts with this owner, so the worker can write raw files.
+RUN useradd --system --uid 10001 alphapulse && mkdir -p /data/raw && chown alphapulse /data/raw
 USER alphapulse
 EXPOSE 8000
 CMD ["alphapulse", "api"]
