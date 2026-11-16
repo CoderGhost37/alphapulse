@@ -44,6 +44,8 @@ def report_failure(hook: FailureHook, failure: JobFailure) -> None:
 
 @dataclass(frozen=True)
 class JobContext:
+    # The `job_run` row this run writes, for records that point back at their run.
+    run_id: int
     # Committed together with the run's success, rolled back if the job raises.
     session: Session
     started_at: datetime
