@@ -34,6 +34,11 @@ def test_compose_runs_each_process_as_a_service_of_the_same_name() -> None:
     assert commands == {name: ["alphapulse", name] for name in PROCESSES}
 
 
+def test_docs_list_the_command_for_each_process() -> None:
+    docs = (REPO / "CLAUDE.md").read_text()
+    assert [name for name in PROCESSES if f"uv run alphapulse {name}" not in docs] == []
+
+
 def test_only_the_worker_mounts_broker_secrets() -> None:
     mounting = {
         name

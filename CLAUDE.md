@@ -1,0 +1,47 @@
+# AlphaPulse
+
+A private, single-user dashboard for Indian stocks, mutual funds, and gold and silver ETFs.
+`docs/plan-fable.md` is the design contract. Read it before you start a build-order item.
+
+## Layout
+
+- `backend/` is the Python 3.12 package `alphapulse`, managed with uv.
+- `backend/src/alphapulse/processes.py` registers the long-running processes `api`, `worker` and `feed`. Compose, the commands below and the docs follow it. `tests/test_processes.py` checks that they agree.
+- `backend/src/alphapulse/settings.py` holds every setting in one typed `Settings` model, read from env vars of the same name.
+- `backend/migrations/` holds Alembic migrations. Models subclass `alphapulse.db.Base`.
+- `frontend/` is Vite, React and TypeScript, managed with bun. It imports `docs/brand/tokens.css` directly. Do not copy the tokens.
+- `compose.yaml` is the dev stack for the Mac. `compose.vps.yaml` overlays it for the VPS.
+- `scripts/dev-db` runs a local Postgres from a pip package, with no Docker.
+
+## Commands
+
+Run backend commands in `backend/` and frontend commands in `frontend/`.
+
+- Local database: `eval "$(../scripts/dev-db)"` starts Postgres in `.data/postgres` and exports `DATABASE_URL`. `../scripts/dev-db stop` stops it.
+- Lint: `uv run ruff check . && uv run ruff format --check .`
+- Typecheck: `uv run mypy`
+- Test: `uv run pytest`. Tests need `DATABASE_URL` and run against real Postgres.
+- Run: `uv run alphapulse api`, `uv run alphapulse worker`, `uv run alphapulse feed`
+- Migrate: `uv run alembic upgrade head`. Create the next one with `uv run alembic revision --autogenerate --rev-id 0002 -m "add instrument"`, using the next four-digit id.
+- Frontend: `bun install`, then `bun run typecheck`, `bun run lint`, `bun run build` or `bun run dev`.
+- Full stack: `docker compose up --build` from the repo root.
+- Git hooks (gitleaks and ruff): `uv run pre-commit install`, once.
+
+## Rules
+
+- Money is `decimal.Decimal` in Python and `Numeric` in Postgres, never float. Send money to the frontend as strings.
+- Store timestamps as UTC `timestamptz`. Market dates, sessions and schedules are IST: use `alphapulse.clock.IST`. Ruff's DTZ rules reject naive datetimes.
+- No order code. The app sends suggestions and Kushagra places every order himself. `tests/test_no_order_code.py` fails on any broker order method, SDK class or REST path. Do not weaken it.
+- No scraping. Use only broker APIs under their terms, AMFI's public files, official RSS feeds and files Kushagra uploads.
+- Secrets never go in the repo, `.env` or logs. On the VPS only `worker` mounts broker secrets, and `api` holds none.
+- Log with the standard `logging` module. `alphapulse.logs` redacts known secret shapes. For a new shape, add a row to `REDACTION_RULES` and a case to `tests/test_logs.py`.
+- Read configuration only through `Settings`. Add a field there for a new setting.
+- Tests assert behavior a caller can see, not internals.
+- Write a comment only for a non-obvious why.
+
+## Commits and PRs
+
+- One branch and one PR per build-order item. Small, ordered commits that each pass the checks.
+- Conventional Commits: `type(scope): subject`, imperative, no trailing period. Scopes are `backend`, `frontend`, `compose`, `ci` and `docs`.
+- PR body sections, in order: Why, What changed, Scope, Blast Radius, Verification. No em dashes.
+- CI must be green: ruff, mypy, pytest, the frontend checks, gitleaks and the Compose boot.
