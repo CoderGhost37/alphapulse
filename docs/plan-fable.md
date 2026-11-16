@@ -1,257 +1,381 @@
-# India personal investment dashboard: build plan
+# AlphaPulse: build plan
+
+_Last updated 16 Nov 2026, after Kushagra's answers to the first round of questions._
 
 ## Context
 
-Kushagra wants a single-user dashboard for his Indian stocks and mutual funds. Scout's spec (13 Nov 2026) is the source. This plan expands it into a buildable design. The working folder is empty, so everything is new.
+Kushagra wants a single-user dashboard for his Indian stocks, mutual funds, and gold and silver ETFs. It should cover both a long-term book and a short-term book. Scout's spec (13 Nov 2026, `docs/spec-scout.tsx`) is the source. This plan turns it into a buildable design. The repo holds only docs so far, so everything is new.
 
-Constraints carried from the spec, applied throughout:
+### Decisions so far
 
-- **No scraping** of NSE, Screener, Tickertape, Trendlyne, Moneycontrol or ET. Only broker APIs under their terms, AMFI's public files, and files the user downloads himself.
-- **Signals, not tips (SEBI).** Every rule is user-configured and editable. No buy/sell badges, no ranked picks, no sharing, no public URL.
-- **Groww TOTP expiry is unverified.** The Python docs say "no expiry", the cURL docs say "daily approval". A live token test settles it before the auth worker is built.
-- **Live data is paid**: ₹499/month + 18% GST (about ₹589), or ₹4,999/year + GST (about ₹5,899). It is not in the free trial.
+| Topic | Decision |
+|---|---|
+| Market data | **Upstox**, free. Prices, history, the live WebSocket and fundamentals, all through Upstox's 1-year read-only Analytics Token. |
+| Holdings | **Groww Trade API, free tier.** Holdings and trades only. No Groww market data subscription. |
+| Mutual funds | AMFI files for NAV and TER; CAMS+KFintech CAS upload for units. |
+| Hosting | Mac for local development. Kushagra's **VPS** for the running system. |
+| Books | **Both long-term and short-term in v1.** The live watchlist is in v1, not an add-on. |
+| Orders | **The app never places orders.** It sends Kushagra a **suggestion** every time something needs his attention. He places any order himself. |
+| Asset scope | Stocks, mutual funds, and gold and silver **ETFs**. **No F&O, no MCX contracts, no SGBs, no app-only digital gold.** |
+| Tax profile | Resident individual (assumed), **new regime**, top slab **20–25%** (stored as 25% until confirmed), no surcharge. **No gains realised yet in FY 2026-27**; no carried-forward losses assumed. |
+| Transparency | **Every detail is visible in the UI.** Nothing that matters is hidden in the backend (see "Nothing hidden"). |
+| Notifications | **Grok Bot** (routine webhook) is primary; **Telegram** is secondary for urgent copies, fallbacks, data health and approvals. |
+| Stack | Python + FastAPI, Postgres, React: approved. |
+| Groww login | **Groww TOTP is stored** (encrypted, `worker` only) for unattended holdings sync. Phase 0 still confirms whether the token needs daily approval. |
+| Imports | **CAS** for all mutual funds. **Groww only** for stocks and ETFs: one demat, one trade export, nothing held elsewhere. |
+| Macro and news | **In v1.** See "Macro strip and news". |
+| Upstox API versions | Use **v3** wherever it exists (candles, quotes, WebSocket); **v2** only for what has no v3 (fundamentals, news, market information, FII/DII, instruments). See "Upstox API versions". |
 
-### One gap the spec does not call out
+### Constraints carried from the spec
 
-The free Groww trial excludes live quotes, LTP, OHLC **and historical candles**. The holdings endpoint returns quantity and average price, not a current price. So on the free tier the dashboard **cannot value the stock holdings at all**. Mutual funds are unaffected (AMFI is free). This makes the equity price source the first real decision (question 1).
+- **No scraping** of NSE, Screener, Tickertape, Trendlyne, Moneycontrol or ET. Only broker APIs under their terms, AMFI's public files, and files Kushagra downloads himself.
+- **Suggestions are for Kushagra only.** This is a private tool for his own money, so SEBI's adviser rules do not apply as long as it is never shared, sold or used for anyone else. Every suggestion shows the rule and numbers behind it, and every threshold is his to edit. No public URL, no sharing.
+- **Groww TOTP expiry is unverified.** The Python docs say "no expiry", the cURL docs say "daily approval". A live test settles it before the Groww login code is built.
+
+## Login frequency
+
+| Source | How often Kushagra logs in | How |
+|---|---|---|
+| Upstox | Once a year | Generates an Analytics Token on the Upstox developer page and pastes it into Settings. The app reminds him 14 days before it expires. |
+| Groww | Never, up to once on each day he trades | Depends on the Phase 0 TOTP test. If TOTP needs daily approval, the app only asks on days the holdings could have changed, and uses the last snapshot otherwise. |
+| Mutual funds | About quarterly | SIP units are estimated from NAV between uploads. A quarterly CAS upload corrects any differences. |
 
 ## Architecture
 
-Two data planes, as the spec recommends. The end-of-day plane is the system of record. The live plane is an optional add-on.
+The end-of-day plane is the system of record. The live plane runs in v1 for the short-term book, but nothing in the long-term book depends on it.
 
 | Process | Runs | Does |
 |---|---|---|
-| `api` | always | FastAPI. Serves the UI and JSON. Holds no broker secrets. |
-| `worker` | always | Scheduler and all ingestion jobs, token broker, end-of-day rule evaluation, notifications. The only process that can read the TOTP secret. |
+| `api` | always | FastAPI. Serves the UI, JSON and a server-sent events stream. Holds no broker secrets. |
+| `worker` | always | Scheduler, all ingestion jobs, token checks, rule evaluation, suggestions, notifications. The only process that can read secrets. |
+| `feed` | trading days, about 09:00 to 15:35 | One Upstox WebSocket connection for the watchlist. Writes ticks to Redis and builds intraday bars. |
 | `postgres` | always | All durable data. |
-| `feed` | live add-on only | One GrowwFeed connection during market hours. Writes ticks to Redis. |
-| `redis` | live add-on only | Last-tick cache and pub/sub. Not needed in the base product. |
+| `redis` | always | Last-tick cache and pub/sub. |
 
-The base product is three containers. The live add-on is a Docker Compose profile that adds two more.
+**Two ports, so a provider can be swapped later without touching the rest:**
 
-**Market data port.** One interface with three capabilities: `daily_bars`, `ltp_snapshot`, `stream`. Groww is the first adapter. A second broker fits behind the same interface later without touching the rest.
+- **Market data port:** `daily_bars`, `intraday_bars`, `quote_snapshot`, `stream`, `fundamentals`. Upstox is the only adapter.
+- **Portfolio port:** `holdings`, `trades`. Groww is the only adapter.
+
+Instruments are joined across the two providers by ISIN.
 
 ## Stack
 
-- **Backend:** Python 3.12, `uv`, FastAPI, SQLAlchemy 2 + Alembic, Pydantic v2, httpx, official `growwapi` + `pyotp` (pinned with hashes).
-- **Jobs:** APScheduler inside `worker`, a `job_run` ledger table, and Postgres advisory locks. No Celery.
+- **Backend:** Python 3.12, `uv`, FastAPI, SQLAlchemy 2 + Alembic, Pydantic v2, httpx. Official `upstox-python-sdk` and `growwapi`, plus `pyotp` for the Groww TOTP (pinned with hashes).
+- **Jobs:** APScheduler inside `worker`, a `job_run` ledger table and Postgres advisory locks. No Celery.
 - **Maths:** own small indicator module (EMA, SMA, Wilder RSI, MACD, ATR) with golden-value tests. `Decimal` for money. XIRR via a bracketed root finder.
-- **MF statement parsing:** `casparser` (open-source CAMS/KFintech CAS parser). Confirm it handles a real statement in the spike.
-- **Frontend:** Vite + React + TypeScript single-page app, TanStack Query, TypeScript client generated from the OpenAPI schema, `lightweight-charts` for candles.
-- **Hosting:** Docker Compose. Develop on the Mac. See question 2 for where it runs.
+- **Fund statements:** `casparser` for CAMS/KFintech CAS. Confirm on a real statement in the spike.
+- **Frontend:** Vite + React + TypeScript, TanStack Query, a TypeScript client generated from the OpenAPI schema, `lightweight-charts` for candles. Brand tokens from `docs/brand/`.
+- **Hosting:** Docker Compose. Mac for development; the VPS for the running system, reached over Tailscale with no public ports.
+
+## Nothing hidden: transparency in the UI
+
+Kushagra wants to see the details, not just results. The rule for every screen is: **any number can be opened to show where it came from.**
+
+- **"How was this calculated" drawer** on every computed figure (value, XIRR, tax estimate, indicator value, position size). It shows the formula, every input with its source and as-of time, and the intermediate steps.
+- **Source and freshness on every price and NAV:** "Upstox, 15:29:58" or "AMFI, NAV dated 14 Nov". Old data is visibly marked stale.
+- **Suggestion detail:** the rule that fired, its parameters, the exact inputs at that moment, a chart marking the trigger, the tax and exit-load preview, and the outcome 1, 5 and 20 sessions later.
+- **System screen:**
+  - Every scheduled job with its last run, next run, duration, rows changed and any error.
+  - Broker connections: token status and expiry date for Upstox; login state and last sync for Groww.
+  - Rate-limit use per provider bucket, live.
+  - The WebSocket: connected or not, subscribed symbols, ticks per minute, last tick time.
+  - Reconciliation status per holding: lots versus broker quantity.
+- **Raw data viewer:** each downloaded file and API response (secrets redacted), with its hash. A figure can be traced back to the response it came from.
+- **Notification log:** every message sent, on which channel, and whether it was delivered.
+- **Audit log:** imports, manual edits, rule changes and settings changes, with before and after values.
 
 ## Data model
 
-Spec entities, plus the ones needed for lots, jobs and auditing (marked +).
+Spec entities, plus the ones needed for lots, jobs, suggestions and auditing (marked +).
 
 | Group | Tables | Notes |
 |---|---|---|
-| Reference | `instrument`, `scheme`, `account`+ | ISIN is the stable key for instruments. `account` is a demat account or an MF folio. `scheme` carries AMFI code, plan (direct/regular), option, SEBI category and a `tax_class` the user can confirm. |
-| Prices | `price_bar`, `nav_snapshot` | Daily bars always. Intraday bars only with the live add-on, kept 90 days. Live quotes live in Redis, never Postgres. |
-| Ledger | `transaction`+, `lot`, `lot_match`+, `cash_flow`, `corporate_action`, `holding_snapshot`+ | `lot_match` links a sell to the lots it consumed. `holding_snapshot` is the broker's view, used only to reconcile. |
-| Tax | `tax_rule`+, `exit_load_schedule`+ | Rates and holding periods are dated rows with a source URL and verified-on date, not code. |
-| Alerts | `alert_rule`, `alert_event`, `alert_delivery`+, `watchlist`+ | `alert_event` stores the exact inputs that fired it. |
-| Research (later phases) | `fundamental_snapshot`, `shareholding_snapshot`, `fund_metric_snapshot`, `macro_snapshot`, `news_item` | Built only once a permitted source is chosen. |
-| Ops | `broker_session`+, `job_run`+, `raw_artifact`+, `user_settings` | `broker_session` holds the encrypted access token and its expiry. `raw_artifact` keeps each downloaded file with a hash for replay. |
+| Reference | `instrument`, `scheme`, `account`+ | ISIN is the key for stocks and ETFs. An `asset_class` field (equity, gold, silver, fund) drives allocation and tax. `account` is a demat account or an MF folio. `scheme` carries AMFI code, plan, option, SEBI category and a `tax_class` Kushagra confirms. |
+| Prices | `price_bar`, `nav_snapshot` | Daily bars for every held or watched instrument. Intraday bars for the watchlist, kept 90 days. Live ticks stay in Redis. |
+| Ledger | `transaction`+, `lot`, `lot_match`+, `cash_flow`, `corporate_action`, `holding_snapshot`+ | `lot_match` links a sell to the lots it used up. `holding_snapshot` is Groww's view, used to reconcile. |
+| Tax | `tax_rule`+, `exit_load_schedule`+, `tax_profile`+ | Rates and holding periods are dated rows with a source URL and verified-on date, not code. |
+| Rules and suggestions | `alert_rule`, `alert_event`, `suggestion`+, `notification`+, `watchlist`+ | `alert_event` stores the exact inputs that fired. `suggestion` is the message built from one or more events. |
+| Research | `fundamental_snapshot`, `shareholding_snapshot`, `fund_metric_snapshot`, `macro_snapshot`, `news_item` | All in v1 except `fund_metric_snapshot` (fund explorer, later). |
+| Ops | `provider_session`+, `job_run`+, `raw_artifact`+, `audit_log`+, `user_settings` | `provider_session` holds encrypted tokens and expiry dates. `raw_artifact` keeps each download and response with a hash. |
 
 ## Ingestion jobs
 
-All times IST. Every job is idempotent, records a `job_run` row, and raises a data-health alert on failure.
+All times IST. Every job is idempotent, records a `job_run` row (shown on the System screen) and raises a data-health alert on failure.
 
-| Job | When | Source | Tier |
-|---|---|---|---|
-| Token mint | Driven by the token's `expiry` field; first guess 06:05 | Groww `/v1/token/api/access` (TOTP) | Free |
-| Token health check | 08:45 on trading days | Cheap non-trading call | Free |
-| Instruments sync | 08:00 daily | Groww instruments CSV | Free |
-| Holdings sync | 08:50, 16:30 | Groww `/v1/holdings/user` | Free |
-| Daily bars | 16:30, retry 19:00 | Market data port | Needs a price source (question 1) |
-| AMFI NAV | 21:30, 23:30, then 07:30 and 10:30 next day | `NAVAll.txt` | Free |
-| AMFI TER | Monthly | AMFI TER spreadsheets | Free |
-| Reconciliation | After holdings sync and after any import | Internal | n/a |
-| End-of-day rule evaluation | After daily bars and after NAV | Internal | n/a |
-| Alert outcome fill | Nightly | Internal | n/a |
+| Job | When | Source |
+|---|---|---|
+| Upstox token check | Daily 07:00 | Cheap market-data call; also counts days to expiry |
+| Groww login | Per the Phase 0 finding; first guess 06:05 | Groww `/v1/token/api/access` |
+| Instruments sync | 08:00 daily | Upstox instruments file; Groww instruments CSV for the ISIN join |
+| Holdings sync | 08:50, 16:30 | Groww `/v1/holdings/user` (stocks and ETFs) |
+| Daily bars | 16:00, retry 17:00 | Upstox historical candles |
+| History backfill | Once per new instrument | Upstox daily bars from 2000; intraday from 2022 for watchlist names |
+| Fundamentals | Weekly, plus after a results date | Upstox fundamentals API (8 endpoints) |
+| News | Every 30 min in market hours, hourly otherwise | Upstox `/v2/news` for holdings and watchlist; SEBI, RBI and PIB RSS |
+| Macro | VIX and indices live; FII/DII daily 19:00; Nifty valuation daily or monthly; RBI and CPI on release | See "Macro strip and news" |
+| Upstox announcements watch | Weekly | Upstox developer announcements page; new deprecations raise an alert |
+| AMFI NAV | 21:30, 23:30, then 07:30 and 10:30 next day | `NAVAll.txt` |
+| AMFI TER | Monthly | AMFI TER files |
+| SIP unit estimate | Day after each SIP date, once NAV is in | Internal; replaced by the CAS on upload |
+| Reconciliation | After holdings sync and after any import | Internal |
+| Rule evaluation | After daily bars, after NAV, and live from the feed | Internal |
+| Suggestion outcome fill | Nightly | Internal |
 
-### Groww TOTP auth flow
+### Upstox Analytics Token
 
-1. `worker` reads the TOTP token and secret from the secrets store, generates the 6-digit code in memory, and calls the token endpoint.
-2. It stores the access token (encrypted) and the returned `expiry` in `broker_session`. Other processes read the token from there. Nothing else ever mints.
-3. The next mint is scheduled from `expiry`, not from a hard-coded 06:00.
-4. Guards: one mint at a time (advisory lock); a self-imposed cap of 20 mints per day against Groww's 150; never reuse a TOTP code (wait for the next 30-second window); retry at 1, 5 and 15 minutes, then stop and notify.
-5. Clock check: compare the host clock with the `Date` header on Groww's response and warn on skew.
-6. A long block (the Reddit report of a throttle until 05:30) trips a circuit breaker. The dashboard keeps working from stored end-of-day data.
+- One token per account, valid one year, read-only (GET calls only; it cannot place, change or cancel orders).
+- Works without a static IP for market quotes, historical data, market information, fundamentals, news and the WebSocket. Upstox's portfolio and account endpoints need a static IP, but we don't use them: holdings come from Groww.
+- Kushagra generates it on the Upstox developer page (Analytics tab) and pastes it into Settings. Generating a new one cancels the old one.
+- The app checks it daily and sends reminders 14, 3 and 1 days before expiry.
 
-**Live token test (Phase 0, before any auth code).** A throwaway script that answers:
+### Groww login
 
-- What does the `expiry` field say on a real TOTP-minted token?
-- Does a token minted the previous evening still work at 05:55, 06:05 and 06:30?
-- Does an unattended mint work on days 2 and 3 with no click on the Groww Cloud keys page?
-- Does minting a second token invalidate the first? (Matters once `feed` runs alongside `worker`.)
+1. `worker` reads the Groww credential from the secrets store, logs in and stores the access token (encrypted) with its `expiry`.
+2. The next login is scheduled from `expiry`, not a hard-coded 06:00.
+3. Guards: one login at a time (advisory lock); a self-imposed cap of 20 per day against Groww's 150; never reuse a TOTP code; retry at 1, 5 and 15 minutes, then stop and notify.
+4. Clock check against the `Date` header on Groww's response.
+5. A long block trips a circuit breaker. The dashboard keeps running on the last holdings snapshot and Upstox prices.
+
+**Live token test (Phase 0, before any Groww login code):**
+
+- What does `expiry` say on a real TOTP-minted token?
+- Does a token minted in the evening still work at 05:55, 06:05 and 06:30?
+- Does an unattended login work on days 2 and 3 with no click on the Groww Cloud keys page?
 - Does the key page offer a read-only scope?
-- What does the holdings payload contain, and how far back does the trades/order list go?
+- What does the holdings payload contain? How far back do trades go?
 
-If daily approval turns out to be required even for TOTP, the design falls back to a morning notification with a one-tap link, and the dashboard runs on stored data until approved.
+If TOTP needs daily approval, the fallback is a morning Telegram message with an Approve button. The app only asks on days the holdings could have changed.
 
 ### AMFI NAV feed
 
 - Fetch `NAVAll.txt` once per slot. Keep the raw file.
-- Expected format (verify on first fetch): semicolon-separated rows of scheme code, two ISIN columns, scheme name, NAV, date; with category and AMC header lines between blocks. Parser tolerates blank lines and `N.A.` values.
-- Upsert on `(scheme_code, nav_date)`. Store all schemes, not only held ones, so the fund explorer can compute rolling returns later.
-- Checks: row count within 10% of the previous file, large one-day NAV moves flagged (not rejected), stale-date detection that knows about holidays.
-- History: AMFI's history download in 90-day windows, throttled, as a one-time backfill. `mfapi.in` only as a cross-check, never as the source of truth.
-- The four polling slots also record when each scheme's NAV actually appears, which answers the spec's open question on publish time.
+- Expected format (verify on first fetch): semicolon-separated rows of scheme code, two ISIN columns, scheme name, NAV and date, with category and AMC header lines between blocks. The parser tolerates blank lines and `N.A.` values.
+- Upsert on `(scheme_code, nav_date)`. Store all schemes, for the fund explorer later.
+- Checks: row count within 10% of the previous file; large one-day moves flagged, not rejected; stale-date detection that knows about holidays.
+- History: AMFI's 90-day-window download as a one-time backfill. `mfapi.in` only as a cross-check.
 
 ### Holdings and lots
 
-- **Mutual funds:** Groww's API has no MF endpoints. Import a CAMS+KFintech detailed CAS PDF through an upload screen. Parse in memory, do not keep the PDF or its password. Manual entry as a fallback.
-- **Stocks:** the holdings API gives only quantity and average price. Lots need dates, so do a one-time import of Groww's trade history export, then keep it current from holdings snapshots and the trades endpoint.
-- **Reconciliation:** if the sum of open lots does not equal the broker's quantity for an ISIN, that holding shows "unreconciled" and its tax preview is disabled until fixed.
+- **Mutual funds:** CAS upload, parsed in memory; the PDF and its password are not kept. SIP units are estimated from NAV between uploads and marked "estimated" in the UI. Manual entry as a fallback.
+- **Stocks:** Groww's holdings give quantity and average price only. Lots need dates, so do a one-time import of the Groww trade history export, then keep it current from holdings snapshots and the trades endpoint.
+- **Gold and silver:** ETFs sit in the demat, so they come through Groww holdings and the trade export like stocks, tagged `asset_class` gold or silver.
+- **Reconciliation:** if open lots do not add up to the broker's quantity for an instrument, the holding shows "unreconciled" and its tax preview is disabled until fixed.
 
 ## Tax-lot handling
 
-- **Lot fields:** account, instrument or scheme, acquisition date, original and remaining quantity, unit cost, fees, STT-paid flag, source, parent lot (for splits and bonuses), `locked_until` (ELSS), optional 31 Jan 2018 fair value.
-- **Matching:** FIFO within one demat account for shares and within one folio for fund units. My understanding is that FIFO is the tax rule for demat holdings, not a preference, so other methods are offered only as a what-if. Worth confirming with a CA.
+- **Lot fields:** account, instrument or scheme, acquisition date, original and remaining quantity, unit cost, fees, STT-paid flag, source, parent lot (splits and bonuses), `locked_until` (ELSS), optional 31 Jan 2018 fair value.
+- **Matching:** FIFO within one demat account for shares and one folio for fund units. Other methods appear only as a what-if. Worth confirming with a CA.
 - **Holding period:** calendar months ("more than 12 months"), not a 365-day count.
-- **Rates as data:** `tax_rule` rows seeded from the spec's table (equity 20% short-term, 12.5% long-term above ₹1.25 lakh; debt funds bought from 1 Apr 2023 at slab; pre-2023 debt and "other" funds per the spec). Section labels come from the row, since the 2025 Act renumbered them. A reminder fires every 1 April to re-verify.
-- **Scheme tax class:** seeded from the SEBI category, never guessed from the name. Hybrids, gold and fund-of-funds start as "needs review" and the preview shows a warning until the user confirms.
-- **Sell preview:** lots consumed, gain per lot, short or long term, days to long-term, exit load, remaining ₹1.25 lakh exemption for the year, estimated tax with cess and the user's surcharge and slab settings, and "waiting N days changes tax by ₹X". Calculator only. It never delays or places anything.
-- **Corporate actions:** v1 is manual entry (type, ratio, date) prompted by a reconciliation mismatch. Splits keep the original date; bonus lots get zero cost and the allotment date.
-- **Exit loads:** entered per scheme by the user with a link to the scheme document. I know of no free official machine-readable source.
+- **Rates as data:** `tax_rule` rows seeded from the spec's table. Section labels come from the row, since the Income-tax Act 2025 renumbered them. A reminder fires every 1 April to re-check.
+- **Tax profile:** stored in `tax_profile` and editable in Settings. Seeded with: resident individual (assumed), new regime, slab 25% (he said 20–25%), no surcharge, 4% cess. No gains realised so far this year and no carried-forward losses; from now on the app computes realised gains itself from Groww trades and the CAS. The same profile is recorded in Kushagra's Notion.
+- **Scheme tax class:** seeded from the SEBI category, never guessed from the name. Hybrids, gold and fund-of-funds start as "needs review".
+- **Gold and silver tax:** seeded as `tax_rule` rows and verified before use. Gold and silver ETFs fall in the "other" bucket in the spec's table: long-term after 12 months at 12.5%, short-term at slab.
+- **Sell preview:** lots used, gain per lot, short or long term, days to long-term, exit load, remaining ₹1.25 lakh exemption, estimated tax with cess, surcharge and slab, and "waiting N days changes tax by ₹X". Every line opens to show its working.
+- **Corporate actions:** Upstox's corporate-actions endpoint flags them; Kushagra confirms before lots are adjusted. Splits keep the original date; bonus lots get zero cost and the allotment date.
+- **Exit loads:** entered per scheme with a link to the scheme document.
 
-## Alert rules
+## Rules and suggestions
 
-A rule is data: scope, horizon tag (short or long), condition, parameters, cadence, cooldown, delivery channels. The engine is a pure function from rule and data to an optional signal.
+A rule is data: scope, book (short or long), condition, parameters, cadence, cooldown and channels. The engine is a pure function from rule and data to an optional event. Events become **suggestions** sent to Kushagra.
+
+### What a suggestion looks like
+
+> _Illustrative only; the symbol and numbers are made up._
+> **Suggestion: review a sell of 12 XYZ (short-term book)**
+> Your rule "9×21 EMA cross, 15-min" fired at 14:15: EMA9 ₹742.10 crossed below EMA21 ₹743.05.
+> Your stop for this position is ₹735. Last price ₹740.40 (Upstox, 14:15:03).
+> If sold now: short-term gain ₹1,180, estimated tax ₹272.
+> [Open in AlphaPulse] [Snooze 1 day] [Mute this rule]
+
+- Every suggestion names the rule, its parameters and the exact inputs. The "Open" link goes to the suggestion detail page (see "Nothing hidden").
+- The app suggests; Kushagra decides and places any order himself. No order code exists.
+- A short-term rule cannot be switched on without a stop. Suggested size is `(capital × risk %) / (entry − stop)`, and there is no default risk %.
+- Each rule has a state (armed, fired, cooling down) and a dedupe key of rule + instrument + session, so it fires once per condition, not once per tick.
+- Suggestions can be batched: urgent ones (stop hit, live rule fired) go immediately; end-of-day ones go in one evening digest.
+- The journal records each suggestion, what Kushagra did, and the price 1, 5 and 20 sessions later.
+
+### Rule families
 
 | Family | Examples | Cadence | Default |
 |---|---|---|---|
 | Price | Close crosses a level; drawdown from peak or cost; distance from 52-week high/low | End of day | Off until added |
 | Trend presets | EMA crosses 9×21, 25×50, 50×100, 100×200, optional 50×200; RSI(14) re-crossing 30/70 after a stay; MACD crosses; volume spike | Daily bar close | Off; labelled "example from Varsity" with a whipsaw warning |
+| Live (short-term book) | Price cross; stop hit; trailing stop; 5/15-minute bar-close indicators | Tick or bar close | Off until added; stop rules on for every short-term position |
 | Portfolio | Position weight over a cap; allocation drift from target | End of day | Off until thresholds set |
 | Tax | Lot within N days of long-term, with the rupee difference; ELSS lock ending | End of day | On |
-| Mutual fund | NAV drawdown; TER change; scheme renamed or merged; SIP date reminder | After NAV ingest | Off until added |
-| Thesis | Scheduled re-check reminder; later, debt spike, pledge jump, negative operating cash flow | Scheduled; later on fundamentals ingest | Reminder on |
-| Data health | Token mint failed; NAV stale; lots unreconciled; rate-limit breaker tripped | On job result | On |
-| Live (add-on) | Tick price cross; stop hit; trailing stop; intraday bar-close indicators | Tick or 1/5-minute bar | Off |
+| Fundamentals (long-term book) | Debt-to-equity jump; promoter holding drop; negative operating cash flow; P/E versus own 5-year median | After fundamentals ingest | Off until added; thresholds editable, with sector benchmark shown |
+| Mutual fund | NAV drawdown; TER change; scheme renamed or merged; SIP reminder | After NAV ingest | Off until added |
+| Thesis | Scheduled re-check reminder per holding | Scheduled | On |
+| Data health | Token expiring; login failed; NAV stale; lots unreconciled; WebSocket down; rate-limit breaker tripped | On job result | On |
 
-Rules that keep this on the right side of SEBI and keep it quiet:
+### Notification channels
 
-- Wording is always "your rule fired: RSI(14) closed at 28.4, your threshold is 30". Never "buy" or "sell".
-- Every threshold is editable and shows where its seed value came from.
-- A short-term setup cannot be activated without a stop. Position size is `(capital × risk %) / (entry − stop)`, and there is no default risk %.
-- Each rule has a state (armed, fired, cooling down) and a dedupe key of rule + instrument + session, so a rule fires once per condition, not once per tick.
-- A journal records each fired alert and the price 1, 5 and 20 sessions later, for his own review.
+**Decided:** Grok Bot is the primary channel. Telegram is the secondary one. Kushagra already has a Grok Bot subscription, so neither costs anything extra.
+
+| Channel | Role | What goes there |
+|---|---|---|
+| **Grok Bot routine webhook** | Primary | Every suggestion. The routine summarises it, adds context (for example recent news on the stock) and messages Kushagra. |
+| **Telegram bot** | Secondary | Short copies of urgent items (stop hit, live rule fired), anything Grok Bot did not accept, data-health alerts, token-expiry reminders and Groww approval prompts. Buttons: Open, Snooze, Mute, Approve. |
+| In-app Suggestions inbox | Always | Everything, with full detail. |
+| Email via Gmail SMTP | Optional | Weekly summary, off by default. |
+| OpenAI dots via MCP Events | Later | Same as Grok Bot, after a spike (see below). |
+
+Other free options considered and not used for now: web push, self-hosted ntfy, Discord webhooks. Not free and excluded: WhatsApp Business API, SMS, Pushover.
+
+**How the Grok Bot channel works:**
+
+- A Grok Bot routine has a webhook trigger with its own URL and key. AlphaPulse POSTs the suggestion as JSON with `Authorization: Bearer <key>`. The routine's instruction says what to do with it; a starting draft lives in the repo, and it ends with "never place orders".
+- **Fallback to Telegram:** a `200` only means the routine run started. Any other response, a timeout or a paused routine sends the suggestion to Telegram instead, and the System screen shows the failure.
+- **Rate limits:** Grok Bot limits how often a routine can be woken, so end-of-day suggestions go as one batched POST each evening. Urgent ones go one at a time, and a short copy also goes to Telegram so nothing time-critical depends on one service.
+- **Each POST starts a new run**, not a message in an existing chat. Every payload carries the suggestion ID and a link back to its detail page in AlphaPulse.
+- **Payload level:** "full" by default (the suggestion with prices, quantities and tax), so Grok can be useful. "Minimal" (rule name, symbol, link) is one switch away in Settings. Full means portfolio details reach xAI.
+- **Delivery log:** every POST, its response code and any fallback appear in the notification log on the System screen.
+
+### AI assistant extras (later)
+
+- **Read-only AlphaPulse MCP server:** tools such as `get_suggestion`, `get_holding` and `get_rule` so an assistant can pull details itself. It needs a public HTTPS endpoint (Tailscale Funnel or a Cloudflare tunnel) with OAuth, the only exception to "no public ports". It has no write tools.
+- **OpenAI dots:** there is no official "send a message to a dot" API; the supported path is MCP Events on the server above. Build only after a spike.
+
+## Macro strip and news
+
+In v1. Official or licensed sources only; no scraping. Every figure shows its source and as-of date.
+
+| Item | Source | Refresh |
+|---|---|---|
+| Nifty 50, Sensex, sector indices | Upstox v3 quotes and WebSocket | Live in market hours |
+| India VIX | Upstox, `NSE_INDEX|India VIX` | Live in market hours |
+| FII and DII net flows | Upstox `/v2/market` analytics (FII, DII endpoints, launched 11 May 2026) | Daily after publication |
+| Nifty 50 P/E, P/B, dividend yield | NSE Indices historical reports (niftyindices.com). Automated download only if its terms allow; otherwise a monthly manual upload of the official file | Daily or monthly |
+| RBI repo rate and policy dates | RBI press releases (official RSS) | On meeting days |
+| CPI inflation | MOSPI press release, entered or parsed on release | Monthly |
+| News on holdings and watchlist | Upstox News API (`/v2/news`): per instrument or `holdings` category, last 7 days, up to 30 instruments per call | Every 30 minutes in market hours, hourly otherwise |
+| Regulatory and policy news | Official RSS from SEBI, RBI and PIB | Hourly |
+
+- **Today:** a macro strip (Nifty, Sensex, VIX, last FII/DII print, Nifty P/E against its own history, next RBI date) and the top headlines for his holdings.
+- **Market screen:** full series and charts for each macro item.
+- **News feed:** grouped by holding, each item with headline, summary, source link and time. AlphaPulse stores headlines, summaries and links only, not article text.
+- **Grok Bot:** suggestions can include the last few headlines on that stock, so the routine has context.
+- No sentiment score in v1. Option metrics (PCR, max pain) are left out, since F&O is out of scope.
+
+## Upstox API versions
+
+Upstox is part-way through moving from v2 to v3. Neither version alone covers everything, so AlphaPulse uses both through the official SDK, preferring v3.
+
+| Area | Version to use | Why |
+|---|---|---|
+| Historical candles (daily and intraday) | **v3** | v2 deprecated (30 Jun 2025). v3 adds custom intervals; daily from 2000, minutes from 2022 |
+| Intraday candles | **v3** | v2 deprecated |
+| LTP and OHLC quotes | **v3** | v2 deprecated |
+| Full market quote | **v3** | Adds closing-auction fields |
+| Market data WebSocket | **v3** | v2 feed was shut down on 22 Aug 2025 |
+| Fundamentals (8 endpoints) | v2 | Only version that exists |
+| News | v2 | Only version that exists |
+| Market holidays, timings, status | v2 | Only version that exists |
+| FII/DII analytics | v2 | Only version that exists |
+| Instruments | JSON file | Not versioned; the CSV file is being deprecated |
+
+- **WebSocket limits on the standard (free) plan:** 2 connections per user; up to 5,000 instruments in LTP mode or 2,000 in full mode on one connection. Far more than AlphaPulse needs.
+- **REST limits:** 50 per second, 500 per minute, 2,000 per 30 minutes per user. The rate bucket is set to half of that.
+- **Guarding against more deprecations:** the market data port hides versions from the rest of the app. A weekly job reads Upstox's announcements page, and any new deprecation notice raises a data-health alert.
 
 ## Screens
 
 | Screen | In v1 | Notes |
 |---|---|---|
-| Today | Yes | Value, day change, open alerts, data-health strip, disclaimer banner. Macro strip later. |
-| Holdings | Yes | Stocks and funds together; lots, XIRR, weights, reconciliation badge. |
-| Import | Yes | CAS upload, trade history upload, manual lot and corporate-action entry. |
+| Today | Yes | Value, day change, open suggestions, data-health strip. India VIX if Upstox has it. |
+| Holdings | Yes | Stocks, funds, and gold and silver together; lots, XIRR, weights, reconciliation badge, "estimated" badge on SIP units. |
+| Watchlist (live) | Yes | Live tiles from the Upstox WebSocket, with a "stale since" marker. Short-term positions show stop and distance to it. |
+| Suggestions | Yes | Inbox of suggestions with full detail, plus the journal. |
+| Rules | Yes | Rule editor and labelled presets. |
 | Tax lot desk | Yes | Sell preview and realised gains for the year. |
-| Rules and alerts | Yes | Rule editor, presets, fired-alert journal. |
-| Dossier (stock or scheme) | Yes, thin | Chart with chosen indicators, lots, alerts, thesis notes. Fundamentals table later. |
-| Settings | Yes | Tax profile, indicator defaults, notification channel, token and job status, "revoke and stop" button. |
-| Watchlist (live) | Add-on | Live tiles with a "stale since" marker. |
+| Dossier (stock, ETF or scheme) | Yes | Chart with chosen indicators, Upstox fundamentals and shareholding with sector benchmark, news from the last 7 days, lots, suggestions, thesis notes. |
+| Import | Yes | CAS upload, trade history upload, manual lot and corporate-action entry. |
+| System | Yes | Jobs, connections, rate limits, WebSocket, raw data, notification log, audit log. |
+| Settings | Yes | Tax profile, indicator defaults, channels, tokens, "revoke and stop" button. |
 | Fund explorer | Later | Category, TER, rolling returns, exit load, SIP calculator, overlap. |
-| Screener | Later | Needs a fundamentals source. |
+| Screener | Later | Fundamental and technical filters on Upstox data, editable thresholds. |
+| Macro and news | Yes | Macro strip on Today; a Market screen with the full macro series; a News feed for holdings and watchlist plus official RSS. |
 
 ## Security for the API keys
 
-The TOTP secret is a standing credential that can mint tokens able to place orders. The design limits both the chance of a leak and what a leak can do through this app.
+- **No order code exists.** Each provider wrapper exposes an allowlist of read methods. A CI test fails if any order method is referenced. The Upstox Analytics Token cannot place orders at all.
+- **Groww TOTP is the risky credential.** It is stored (Kushagra's decision) and is the only secret in the app that can mint an order-capable token. It lives only in `worker`'s secret mount, codes are generated in memory, and a login outside the expected schedule raises a Telegram alert.
+- **Storage:** macOS Keychain on the Mac; a `sops` + `age` encrypted file mounted only into `worker` on the VPS. Never in the repo or `.env`. `gitleaks` runs pre-commit and in CI.
+- **Isolation:** `api` and the frontend never see secrets. Tokens are encrypted at rest in Postgres.
+- **Logs and the raw data viewer:** a redaction filter strips tokens, TOTP codes and `Authorization` headers everywhere, including responses shown in the UI.
+- **Network:** no public ports on the VPS. Reached over Tailscale, plus a single-user login. Encrypted database backups that exclude secrets.
+- **Rotation:** a runbook (revoke on Upstox and Groww, re-enrol), and a Settings button that wipes stored tokens and pauses broker jobs.
 
-- **No order code exists.** The Groww wrapper exposes an allowlist of read methods only. A CI test fails if any order method is referenced. Because nothing places orders, the static-IP regime does not apply.
-- **Storage:** macOS Keychain when run on the Mac; a `sops` + `age` encrypted file mounted only into `worker` on a server. Never in the repo, never in `.env`. `gitleaks` runs pre-commit and in CI.
-- **Isolation:** `api` and the frontend never see the secret. The access token is encrypted at rest in Postgres with a key from the same store.
-- **Logs:** a redaction filter strips tokens, codes and `Authorization` headers. The auth request body is never logged.
-- **Network:** no public ingress. Reached over Tailscale, plus a single-user login. Database backups are encrypted and exclude secrets.
-- **Rotation:** a written runbook (revoke on the Groww Cloud keys page, re-enrol), and a settings button that wipes the stored token and pauses broker jobs.
-- **Scope:** if the token test finds a read-only key scope, use it.
+## Live watchlist (v1)
 
-## Paid live WebSocket watchlist (add-on)
-
-- **Gating:** a config flag plus an entitlement probe. On start, `worker` makes one LTP call. If Groww refuses it, the UI shows "live data not subscribed" with the price, and everything else works unchanged.
-- **Feed process:** runs only on trading days, about 09:00 to 15:35. Subscribes LTP for the watchlist, depth only where asked. Default cap 50 symbols; hard cap below the documented 1,000, not the blog's 3,000.
-- **Flow:** ticks go to a Redis hash and a pub/sub channel. `api` relays them to the browser over server-sent events, throttled to one update per symbol per second. The UI never calls Groww directly.
-- **Recovery:** reconnect with backoff; after a reconnect, one REST LTP snapshot (50 symbols per call) heals the gap. If ticks stop, tiles show "stale since hh:mm:ss", then fall back to the previous close.
-- **Rules:** tick rules and intraday bar-close rules are evaluated from the same stream. Bars are built in the feed process and written on close.
-- **Budget:** a token bucket per Groww rate-limit type, set to half the documented limit.
-- **Turning it off:** cancel the subscription, clear the flag. No other part of the product depends on it.
-
-If Groww paid data is also chosen as the end-of-day price source (question 1), the subscription is already in place and this add-on is only the socket work.
+- **Feed process:** trading days only, 09:00 to 15:35. One Upstox WebSocket connection. Subscription cap to be set from the Phase 0 spike; default 50 symbols.
+- **Flow:** ticks go to a Redis hash and pub/sub. `api` relays them to the browser over server-sent events, at most one update per symbol per second. The browser never calls Upstox directly.
+- **Recovery:** reconnect with backoff, then one REST quote snapshot to fill the gap. If ticks stop, tiles show "stale since hh:mm:ss" and the System screen shows the outage.
+- **Rules:** tick rules and intraday bar-close rules run from the same stream. Bars are built in `feed` and written on close.
+- **Budget:** a token bucket per Upstox rate-limit bucket, set to half the documented limit, shown live on the System screen.
 
 ## Build order (PR-sized)
 
 **Phase 0: spikes.** Throwaway scripts; each ends in a short findings note.
-1. Groww TOTP live token test (list above).
-2. AMFI file format, publish times over three nights, history endpoint.
-3. Parse one real CAS and one real Groww trade export.
-4. Only if subscribed: candle history depth, feed limits, LTP parameter naming.
+1. Upstox: Analytics Token against quotes, history, fundamentals and the WebSocket; daily history depth; WebSocket subscription limits; fundamentals coverage for Kushagra's actual stocks; whether fundamentals need Upstox Plus; India VIX (`NSE_INDEX|India VIX`); FII/DII endpoint contents; News API on Kushagra's holdings.
+2. Groww: TOTP live token test (list above); holdings payload; trade history depth.
+3. AMFI: file format, publish times over three nights, history endpoint.
+4. Parse one real CAS and one real Groww trade export.
 
-**Phase 1: fund ledger, no broker.**
-5. Repo scaffold, Compose, CI, `gitleaks`, redacting logger.
-6. Core schema: reference, ledger, prices, ops tables.
-7. Job runner, `job_run` ledger, IST market calendar.
-8. AMFI NAV ingest with fixtures and checks.
-9. AMFI history backfill.
-10. CAS import to transactions to FIFO lots, reconciled against statement balances.
-11. Frontend shell, login, Holdings and Today for funds, disclaimer banner.
-12. Cash flows and XIRR.
+**Phase 1: foundation and funds.**
+5. Repo scaffold, Compose (Mac and VPS profiles), CI, `gitleaks`, redacting logger.
+6. Core schema: reference, ledger, prices, ops and audit tables.
+7. Job runner, `job_run` ledger, IST market calendar (NSE sessions and holidays).
+8. Frontend shell, login, System screen (jobs and raw data viewer from day one).
+9. AMFI NAV ingest with fixtures and checks; history backfill.
+10. CAS import to transactions to FIFO lots, reconciled against the statement; SIP unit estimates.
+11. Holdings and Today for funds; cash flows and XIRR; "how was this calculated" drawer.
 
-**Phase 2: stocks on Groww.**
-13. Secrets store and token broker, built to the Phase 0 findings; status panel in Settings.
-14. Read-only Groww wrapper, rate buckets, error mapping, instruments sync.
-15. Holdings sync, trade history import, equity lots, reconciliation.
-16. Market data port, daily-bar adapter and backfill, equity valuation (depends on question 1).
-17. Unified Holdings with allocation and weights.
+**Phase 2: stocks.**
+12. Secrets store; Upstox token handling and expiry reminders; Groww login built to the Phase 0 findings.
+13. Read-only Upstox and Groww wrappers, rate buckets, error mapping, instruments sync and ISIN join.
+14. Holdings sync, trade history import, equity lots, reconciliation.
+15. Daily bars and backfill from Upstox; equity valuation; unified Holdings with allocation and weights.
 
 **Phase 3: tax desk.**
-18. `tax_rule` tables and seed, scheme tax class, holding-period maths with property tests.
-19. Sell preview API and Tax lot desk screen.
-20. Manual corporate actions, lot adjustment, realised-gains report.
+16. `tax_rule`, `tax_profile`, scheme tax class, holding-period maths with property tests.
+17. Sell preview API and Tax lot desk screen.
+18. Corporate actions from Upstox with confirmation, lot adjustment, realised-gains report.
 
-**Phase 4: rules and alerts (end of day).**
-21. Indicator module with golden tests.
-22. Rule schema, engine, events, dedupe and cooldown.
-23. Notifications and the rule editor with labelled presets.
-24. Journal, tax and data-health alerts, position-size calculator.
-25. Dossier screen.
+**Phase 4: rules, suggestions and notifications.**
+19. Indicator module with golden tests.
+20. Rule schema, engine, events, dedupe and cooldown.
+21. Suggestions, Grok Bot webhook channel with the routine instruction draft, Telegram bot as fallback and for urgent copies, notification log.
+22. Rule editor with labelled presets, Suggestions inbox and journal, position-size calculator.
+23. Fundamentals ingest and Dossier screen with sector benchmarks; fundamentals rules.
+24. Macro strip, Market screen and News feed (Upstox VIX, indices, FII/DII, news; official RSS; Nifty valuation files).
 
-**Phase 5: live add-on (optional, paid).**
-26. Entitlement probe, flag, Redis, watchlist model and screen.
-27. Feed process with calendar, reconnect and snapshot healing.
-28. Server-sent events stream and live tiles.
-29. Tick rules, intraday bars, breaker back to end-of-day.
+**Phase 5: live watchlist and short-term book.**
+25. Redis, watchlist model and screen.
+26. Feed process (Upstox v3 WebSocket) with calendar, reconnect and snapshot healing.
+27. Server-sent events stream and live tiles.
+28. Tick rules, intraday bars, stop and trailing-stop suggestions.
 
-**Phase 6: research depth (each needs a source decision).**
-30. Fund explorer with TER ingest and rolling returns.
-31. Fundamentals adapter, dossier table, thesis-broken alerts.
-32. Screener with editable thresholds.
-33. Macro strip and official RSS news.
+**Phase 6: research depth.**
+29. Fund explorer with TER ingest and rolling returns.
+30. Screener with editable thresholds.
+31. Read-only AlphaPulse MCP server and the OpenAI dots channel, after a spike on MCP Events.
 
-Server deployment (Compose on a VPS, Tailscale, encrypted backups, runbook) is one PR that slots in whenever question 2 says it is needed; at the latest before Phase 4.
+VPS deployment (Compose, Tailscale, encrypted backups, runbook) is one PR, landing before Phase 4 so suggestions are sent from an always-on machine.
 
 ## Verification
 
-- **Phase 0:** findings notes exist and the token-expiry question has a dated, observed answer.
-- **Phase 1:** import a real CAS; units per folio match the statement; NAVs match AMFI's site for five spot-checked schemes; XIRR matches a spreadsheet for one fund.
-- **Phase 2:** lot totals equal Groww's holdings for every ISIN; the token refreshes unattended for five consecutive mornings; a search of the codebase finds no order method.
+- **Phase 0:** findings notes exist; the Groww token question has a dated, observed answer; Upstox fundamentals are confirmed free or not.
+- **Phase 1:** import a real CAS; units per folio match the statement; NAVs match AMFI's site for five spot-checked schemes; XIRR matches a spreadsheet for one fund; every job appears on the System screen.
+- **Phase 2:** lot totals equal Groww's holdings for every ISIN; Upstox closes match the exchange's published close for five stocks; a search of the codebase finds no order method.
 - **Phase 3:** sell previews match hand calculations for five cases: equity short-term, equity long-term across the ₹1.25 lakh line, a lot one day short of 12 months, a debt fund bought after 1 Apr 2023, and an ELSS lot still locked.
-- **Phase 4:** replaying stored bars fires each preset exactly once per crossing; indicator values match a reference series.
-- **Phase 5:** pull the network mid-session and confirm the stale marker, reconnect and snapshot heal; confirm the product is fully usable with the flag off.
+- **Phase 4:** replaying stored bars fires each preset exactly once per crossing; indicator values match a reference series; a test suggestion reaches Grok Bot and its detail page shows every input; with the Grok webhook key deliberately wrong, the same suggestion arrives on Telegram instead.
+- **Phase 5:** pull the network mid-session and confirm the stale marker, the System screen alert, reconnect and snapshot heal.
 - **Throughout:** unit tests on parsers with saved fixtures, CI green, `gitleaks` clean.
 
-## Questions for Kushagra
+## Follow-up questions for Kushagra
 
-1. **Where do stock prices come from?** The free Groww trial has none. *Default:* build funds and lots on the free tier, then take Groww monthly (about ₹589) for one month to probe history depth before paying yearly. *Reason:* one broker, one set of terms, and a month is enough to test Groww's contradictory history claims. If you have an Upstox account (you have an Upstox skill installed), its free data API is the alternative.
-2. **Where does it run?** *Default:* Docker Compose on your Mac at first, moved to a small Mumbai VPS over Tailscale before alerts go live. *Reason:* a sleeping laptop misses the morning token refresh and any market-hours alert.
-3. **Do you want the short-term live watchlist in v1?** *Default:* no; build it last, behind a flag. *Reason:* nothing in the long-term book needs ticks, and it is the only part that costs money.
-4. **Store the TOTP secret for unattended login, or paste a token each morning?** *Default:* store it, encrypted, readable by `worker` only. *Reason:* unattended refresh is the point of TOTP; pasting daily removes the standing credential but makes the dashboard stale whenever you forget.
-5. **Will this ever place orders?** *Default:* never from this codebase. *Reason:* it keeps the static-IP and algo rules out, and caps what a leaked secret can do through the app.
-6. **Cash equity and funds only, or F&O and commodities too?** *Default:* cash equity and funds only. *Reason:* MCX is contradicted in Groww's docs, and F&O brings option chains and different tax treatment.
-7. **Can you get a CAMS+KFintech detailed CAS covering all your funds?** *Default:* CAS upload is the only fund import, plus manual entry. *Reason:* Groww's API has no fund endpoints, and one CAS covers every platform under your PAN.
-8. **Can you export your full Groww trade history, and is there anything outside it?** (Other demat accounts, shares transferred in, lots bought before February 2018.) *Default:* one import of the Groww export, one demat account, no pre-2018 grandfathering. *Reason:* the holdings API has no purchase dates, and each exception adds lot logic.
-9. **Your tax profile:** slab rate, surcharge bracket, resident status, gains realised elsewhere this year? *Default:* resident individual, 30% slab, no surcharge, 4% cess, all editable. *Reason:* debt-fund tax and the remaining ₹1.25 lakh exemption depend on it.
-10. **Fundamentals: defer, enter by hand, or pay a vendor?** Roughly how many stocks do you hold? *Default:* defer; v1 dossier has thesis notes and a link out to Screener for reading. *Reason:* no free licensed source is confirmed, and it is the largest open cost.
-11. **How should alerts reach you?** *Default:* a Telegram bot plus the in-app list. *Reason:* free, instant, and no email deliverability work.
-12. **Macro strip and news in v1?** *Default:* no; later, from official report files you download and official RSS. *Reason:* automated pulls of index P/E, VIX and flows are not confirmed as permitted.
-13. **Is the stack acceptable?** Python and FastAPI, Postgres, React. *Default:* as above. *Reason:* Groww's official SDK is Python; say so if you would rather maintain TypeScript end to end.
+1. **Tax details still assumed:** resident individual, and the exact slab (20% or 25%; stored as 25%).
+2. **Suggestions: from your rules only, or should the app also propose rules?** *Default:* only from rules you have switched on, starting from labelled presets. *Why:* every suggestion can then be traced to a rule you chose.
+3. **Roughly how many stocks and ETFs do you hold, and how many would you watch live?** It sets the WebSocket subscription size and how much fundamentals and news data to fetch. *Default:* up to 50 live, every holding gets fundamentals and news.
