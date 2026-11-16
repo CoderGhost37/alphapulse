@@ -1,0 +1,116 @@
+import logging
+import re
+from collections.abc import Callable
+
+import pytest
+
+from alphapulse.logs import setup_logging
+
+SECRET = "s3cr3t-Val_9"
+JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.c2lnbmF0dXJlLWJ5dGVz"  # gitleaks:allow
+
+log = logging.getLogger("alphapulse.test")
+
+
+def _raise_and_log() -> None:
+    try:
+        raise ValueError(f"login failed password={SECRET}")
+    except ValueError:
+        log.exception("groww login failed")
+
+
+# (case, secret that must vanish, text around it that must survive, call that logs it)
+CASES: list[tuple[str, str, str, Callable[[], None]]] = [
+    (
+        "authorization header in message",
+        SECRET,
+        "upstox request",
+        lambda: log.info("upstox request Authorization: Bearer %s", SECRET),
+    ),
+    (
+        "headers dict passed as an arg",
+        SECRET,
+        "headers",
+        lambda: log.info("headers %s", {"Authorization": f"Basic {SECRET}", "Accept": "json"}),
+    ),
+    ("bare bearer token", SECRET, "sending", lambda: log.info("sending Bearer %s", SECRET)),
+    ("jwt anywhere", JWT, "minted", lambda: log.info("minted %s for upstox", JWT)),
+    (
+        "token in a query string",
+        SECRET,
+        "&symbol=NSE_EQ",
+        lambda: log.info("GET /v3/quote?access_token=%s&symbol=NSE_EQ", SECRET),
+    ),
+    (
+        "quoted value in a json body",
+        SECRET,
+        '"status": "success"',
+        lambda: log.info('response {"refresh_token": "%s two words", "status": "success"}', SECRET),
+    ),
+    ("totp code", "492039", "groww login", lambda: log.info("groww login totp code %s", "492039")),
+    (
+        "totp secret uri",
+        SECRET,
+        "enrolling",
+        lambda: log.info("enrolling otpauth://totp/Groww:me?secret=%s&issuer=Groww", SECRET),
+    ),
+    (
+        "api key extra",
+        SECRET,
+        "upstox call",
+        lambda: log.info("upstox call", extra={"api_key": SECRET}),
+    ),
+    (
+        "nested header extra",
+        SECRET,
+        '"Accept": "json"',
+        lambda: log.info(
+            "outbound",
+            extra={"request": {"headers": {"Authorization": f"Bearer {SECRET}", "Accept": "json"}}},
+        ),
+    ),
+    (
+        "password extra",
+        SECRET,
+        "connecting",
+        lambda: log.info("connecting", extra={"db_password": SECRET}),
+    ),
+    ("exception traceback", SECRET, "groww login failed", _raise_and_log),
+]
+
+
+def emitted(capsys: pytest.CaptureFixture[str], emit: Callable[[], None]) -> str:
+    setup_logging("DEBUG")
+    emit()
+    return capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("secret", "context", "emit"), [c[1:] for c in CASES], ids=[c[0] for c in CASES]
+)
+def test_secrets_are_redacted(
+    capsys: pytest.CaptureFixture[str], secret: str, context: str, emit: Callable[[], None]
+) -> None:
+    output = emitted(capsys, emit)
+    assert secret not in output
+    assert "[REDACTED]" in output
+    assert context in output
+
+
+def test_ordinary_values_are_kept(capsys: pytest.CaptureFixture[str]) -> None:
+    output = emitted(
+        capsys,
+        lambda: log.info(
+            "INFY last %s qty %d", "1523.45", 120, extra={"symbol": "INFY", "value": 182814}
+        ),
+    )
+    assert "INFY last 1523.45 qty 120" in output
+    assert 'symbol="INFY" value=182814' in output
+    assert "[REDACTED]" not in output
+
+
+def test_timestamps_are_ist(capsys: pytest.CaptureFixture[str]) -> None:
+    output = emitted(capsys, lambda: log.info("hello"))
+    assert re.match(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+05:30 INFO alphapulse.test: hello", output
+    )

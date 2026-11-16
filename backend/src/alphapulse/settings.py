@@ -1,0 +1,18 @@
+from pathlib import Path
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Every runtime setting, read from environment variables of the same name."""
+
+    model_config = SettingsConfigDict(frozen=True)
+
+    database_url: str
+    # Compose mounts the database password as a file so it never sits in an env var.
+    database_password_file: Path | None = None
+    redis_url: str = "redis://localhost:6379/0"
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
