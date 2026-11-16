@@ -91,3 +91,11 @@ class MarketDayKind(StrEnum):
 
     HOLIDAY = "holiday"
     SPECIAL_SESSION = "special_session"
+
+
+class HistoryWindowStatus(StrEnum):
+    """Where one AMFI history download window is. A failed window is retried on the next run."""
+
+    PENDING = "pending"
+    DONE = "done"
+    FAILED = "failed"
