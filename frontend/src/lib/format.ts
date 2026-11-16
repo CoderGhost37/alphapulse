@@ -160,6 +160,11 @@ export function formatIstTime(value: string | Date | null | undefined): string {
   return `${parts.hour}:${parts.minute}:${parts.second} IST`
 }
 
+/** An as-of stamp: a bare market date stays a date, a timestamp shows its IST time. */
+export function formatAsOf(value: string): string {
+  return DATE_ONLY.test(value) ? formatIstDate(value) : formatIstDateTime(value)
+}
+
 /** `15 Nov 2026, 15:29 IST`. */
 export function formatIstDateTime(value: string | Date | null | undefined): string {
   if (value == null) return MISSING

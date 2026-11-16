@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  formatAsOf,
   formatInr,
   formatIstDate,
   formatIstDateTime,
@@ -115,6 +116,11 @@ describe('IST dates and times', () => {
   it('shows a market date as written, with no timezone shift', () => {
     expect(formatIstDate('2026-11-14')).toBe('14 Nov 2026')
     expect(formatIstDate('2026-01-05')).toBe('5 Jan 2026')
+  })
+
+  it('stamps an as-of value with a time only when it has one', () => {
+    expect(formatAsOf('2026-11-14')).toBe('14 Nov 2026')
+    expect(formatAsOf('2026-11-15T09:59:58Z')).toBe('15 Nov 2026, 15:29 IST')
   })
 
   it('honours an offset in the input', () => {

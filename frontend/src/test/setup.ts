@@ -14,5 +14,5 @@ HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
 afterEach(() => {
   cleanup()
   localStorage.clear()
-  document.documentElement.removeAttribute('data-theme')
+  document.documentElement.setAttribute('data-theme', 'dark')
 })
