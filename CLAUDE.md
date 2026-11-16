@@ -10,6 +10,9 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 - `backend/src/alphapulse/settings.py` holds every setting in one typed `Settings` model, read from env vars of the same name.
 - `backend/migrations/` holds Alembic migrations. Models subclass `alphapulse.db.Base`.
 - `frontend/` is Vite, React and TypeScript, managed with bun. It imports `docs/brand/tokens.css` directly. Do not copy the tokens.
+- `frontend/src/screens/registry.ts` lists every screen once, and the router and nav both read it. Add a screen there.
+- Show money, quantities, percentages and IST times only through `frontend/src/lib/format.ts`. Show gains and losses only through the `Change` component. Money stays a string in the frontend and never goes through a JS number.
+- `frontend/src/api/schema.d.ts` and `openapi.json` are generated. After a backend route change run `bun run gen:api` and commit the result.
 - `compose.yaml` is the dev stack for the Mac. `compose.vps.yaml` overlays it for the VPS.
 - `scripts/dev-db` runs a local Postgres from a pip package, with no Docker.
 
@@ -23,7 +26,7 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 - Test: `uv run pytest`. Tests need `DATABASE_URL` and run against real Postgres.
 - Run: `uv run alphapulse api`, `uv run alphapulse worker`, `uv run alphapulse feed`
 - Migrate: `uv run alembic upgrade head`. Create the next one with `uv run alembic revision --autogenerate --rev-id 0002 -m "add instrument"`, using the next four-digit id.
-- Frontend: `bun install`, then `bun run typecheck`, `bun run lint`, `bun run build` or `bun run dev`.
+- Frontend: `bun install`, then `bun run typecheck`, `bun run lint`, `bun run test`, `bun run build` or `bun run dev`. The dev server proxies the api from `127.0.0.1:8000`.
 - Full stack: `docker compose up --build` from the repo root.
 - Git hooks (gitleaks and ruff): `uv run pre-commit install`, once.
 
