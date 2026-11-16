@@ -1,11 +1,19 @@
+import os
 import signal
 import subprocess
 import sys
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
 
+from alphapulse.jobs.ledger import request_run
+from alphapulse.models import JobRun
+from alphapulse.models.enums import JobStatus
 from alphapulse.processes import PROCESSES
 
 REPO = Path(__file__).resolve().parents[2]
@@ -54,10 +62,25 @@ def test_feed_stub_exits_cleanly() -> None:
     assert "feed is not built yet" in result.stderr
 
 
-def test_worker_idles_until_sigterm() -> None:
-    with subprocess.Popen([CLI, "worker"], stderr=subprocess.PIPE, text=True) as worker:
+def test_worker_runs_a_requested_job_and_stops_on_sigterm(clean_ops: Engine) -> None:
+    env = {**os.environ, "JOB_POLL_SECONDS": "0.2"}
+    with subprocess.Popen([CLI, "worker"], stderr=subprocess.PIPE, text=True, env=env) as worker:
         assert worker.stderr is not None
         assert "worker started" in worker.stderr.readline()
+        with Session(clean_ops) as session:
+            run_id = request_run(session, "heartbeat", datetime.now(UTC))
+            session.commit()
+
+        deadline = time.monotonic() + 10
+        while (status := run_status(clean_ops, run_id)) is not JobStatus.SUCCEEDED:
+            assert time.monotonic() < deadline, f"request still {status}"
+            time.sleep(0.1)
+
         worker.send_signal(signal.SIGTERM)
         assert worker.wait(timeout=10) == 0
         assert "worker stopped" in worker.stderr.read()
+
+
+def run_status(engine: Engine, run_id: int) -> JobStatus | None:
+    with Session(engine) as session:
+        return session.scalar(select(JobRun.status).where(JobRun.id == run_id))

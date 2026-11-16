@@ -16,3 +16,5 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # How often the worker looks for runs requested through the API.
+    job_poll_seconds: float = 2.0
