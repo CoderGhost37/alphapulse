@@ -15,6 +15,7 @@
 
 .header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--ap-space-3);
@@ -36,6 +37,6 @@
 .actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--ap-space-2);
-  flex-shrink: 0;
 }
