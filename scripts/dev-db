@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Local Postgres from the pgserver dev dependency, so no Docker is needed.
+#   eval "$(scripts/dev-db)"    start it (idempotent) and export DATABASE_URL
+#   scripts/dev-db stop         stop it; data stays in .data/postgres
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+mkdir -p "$root/.data"
+export DEV_DB_DIR="$root/.data/postgres" DEV_DB_ACTION="${1:-start}"
+
+exec uv run --quiet --project "$root/backend" python - <<'PY'
+import os
+import sys
+
+import pgserver
+
+pgdata, action = os.environ["DEV_DB_DIR"], os.environ["DEV_DB_ACTION"]
+if action == "stop":
+    pgserver.get_server(pgdata, cleanup_mode="stop").cleanup()
+    print("dev database stopped", file=sys.stderr)
+elif action == "start":
+    server = pgserver.get_server(pgdata, cleanup_mode=None)
+    if "alphapulse" not in server.psql("select datname from pg_database;"):
+        server.psql("create database alphapulse;")
+    print(f"export DATABASE_URL='{server.get_uri('alphapulse')}'")
+else:
+    sys.exit(f"unknown action {action!r}; use start or stop")
+PY

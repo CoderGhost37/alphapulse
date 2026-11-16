@@ -1,0 +1,48 @@
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Literal
+
+import uvicorn
+from fastapi import FastAPI, Response, status
+from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
+
+from alphapulse.db import check_database, create_db_engine
+from alphapulse.settings import Settings
+
+log = logging.getLogger(__name__)
+
+
+class Health(BaseModel):
+    status: Literal["ok", "degraded"]
+    database: Literal["ok", "error"]
+
+
+def create_app(settings: Settings) -> FastAPI:
+    engine = create_db_engine(settings)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        engine.dispose()
+
+    app = FastAPI(title="AlphaPulse", lifespan=lifespan)
+
+    @app.get("/healthz")
+    def healthz(response: Response) -> Health:
+        try:
+            check_database(engine)
+        except SQLAlchemyError:
+            log.warning("database check failed", exc_info=True)
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+            return Health(status="degraded", database="error")
+        return Health(status="ok", database="ok")
+
+    return app
+
+
+def run(settings: Settings) -> None:
+    uvicorn.run(
+        create_app(settings), host=settings.api_host, port=settings.api_port, log_config=None
+    )

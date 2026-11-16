@@ -1,0 +1,11 @@
+**/.venv
+**/node_modules
+**/dist
+**/__pycache__
+**/*_cache
+.git
+.data
+.audit
+.claude
+.env
+.env.*
