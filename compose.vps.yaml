@@ -1,0 +1,47 @@
+# VPS overlay: docker compose -f compose.yaml -f compose.vps.yaml up -d --build
+# Nothing listens on a public interface. api and web bind to loopback, and the tailnet
+# reaches them through `tailscale serve` on the host. Secret files live outside the repo
+# in ALPHAPULSE_SECRETS_DIR (default /etc/alphapulse).
+
+x-db-client: &db-client
+  restart: unless-stopped
+  environment:
+    DATABASE_PASSWORD_FILE: /run/secrets/db_password
+  secrets: [db_password]
+
+services:
+  postgres:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+
+  redis:
+    restart: unless-stopped
+    ports: !reset []
+
+  migrate:
+    <<: *db-client
+    restart: "no"
+
+  api: *db-client
+
+  worker:
+    <<: *db-client
+    # The only service that sees broker credentials.
+    secrets: [db_password, broker]
+
+  feed:
+    <<: *db-client
+    restart: on-failure
+
+  web:
+    restart: unless-stopped
+
+secrets:
+  db_password:
+    file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/db_password
+  broker:
+    file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/broker.sops.yaml
