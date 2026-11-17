@@ -208,9 +208,17 @@ def mospi_cpi(content: bytes, expected: Mapping[str, str | None]) -> CpiPage:
     return CpiPage(rows, page, total_pages, total_records)
 
 
-def mospi_wpi(content: bytes, expected: Mapping[str, str | None]) -> WpiPage:
-    """One page of MOSPI's WPI. Every row must carry each `expected` field with that value, so
-    a group, item or other-base row that came through a filter MOSPI ignored is an error.
+@dataclass(frozen=True)
+class _MospiAnswer:
+    rows: list[Any]
+    page: int
+    total_pages: int
+    total_records: int
+
+
+def _mospi_answer(content: bytes, dataset: str) -> _MospiAnswer:
+    """One page of a MOSPI query that always has rows. A refusal, or an answer without rows,
+    is an error.
     """
     data = _load(content)
     if not isinstance(data, dict):
@@ -220,19 +228,29 @@ def mospi_wpi(content: bytes, expected: Mapping[str, str | None]) -> WpiPage:
         raise MacroParseError(f"MOSPI error: {reason}")
     meta = data.get("meta_data")
     # Filter codes are not validated, so a code MOSPI has dropped answers "No Data Found" with
-    # no meta_data rather than an error. The headline always has rows, so none is an error.
+    # no meta_data rather than an error.
     if not isinstance(data.get("data"), list) or not isinstance(meta, dict):
-        raise MacroParseError(f"MOSPI WPI answer has no data list or meta_data: {data.get('msg')}")
+        raise MacroParseError(
+            f"MOSPI {dataset} answer has no data list or meta_data: {data.get('msg')}"
+        )
     try:
         page, total_pages, total_records = (
             int(meta[key]) for key in ("page", "totalPages", "totalRecords")
         )
     except (KeyError, TypeError, ValueError) as error:
-        raise MacroParseError(f"MOSPI WPI meta_data is incomplete: {meta}") from error
+        raise MacroParseError(f"MOSPI {dataset} meta_data is incomplete: {meta}") from error
     if total_records == 0:
-        raise MacroParseError(f"MOSPI WPI answer has no rows: {data.get('msg')}")
+        raise MacroParseError(f"MOSPI {dataset} answer has no rows: {data.get('msg')}")
+    return _MospiAnswer(data["data"], page, total_pages, total_records)
+
+
+def mospi_wpi(content: bytes, expected: Mapping[str, str | None]) -> WpiPage:
+    """One page of MOSPI's WPI. Every row must carry each `expected` field with that value, so
+    a group, item or other-base row that came through a filter MOSPI ignored is an error.
+    """
+    answer = _mospi_answer(content, "WPI")
     rows = []
-    for row in data["data"]:
+    for row in answer.rows:
         if not isinstance(row, dict):
             raise MacroParseError(f"MOSPI WPI row is not an object: {row!r}")
         where = f"{row.get('month')} {row.get('year')}"
@@ -250,7 +268,7 @@ def mospi_wpi(content: bytes, expected: Mapping[str, str | None]) -> WpiPage:
         except (KeyError, TypeError, ValueError) as error:
             raise MacroParseError(f"{where} row has no known month or base year") from error
         rows.append(WpiRow(str(base_year), month, _number(row["index_value"])))
-    return WpiPage(rows, page, total_pages, total_records)
+    return WpiPage(rows, answer.page, answer.total_pages, answer.total_records)
 
 
 def fred(content: bytes) -> list[Point]:
