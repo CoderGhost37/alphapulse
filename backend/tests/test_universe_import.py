@@ -1,12 +1,14 @@
 """Loading index constituent files: sectors, instruments and membership through time."""
 
 import hashlib
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 
 from alphapulse.models import (
@@ -24,6 +26,7 @@ from alphapulse.universe.importer import (
     NIFTY_500,
     ConstituentFileError,
     ImportResult,
+    OutOfOrderError,
     import_constituents,
 )
 from alphapulse.universe.sectors import SECTORS, UnknownIndustryError, place
@@ -158,8 +161,54 @@ def test_a_later_file_closes_leavers_and_opens_joiners_on_its_date(
 def test_files_must_arrive_in_date_order(session: Session, store: RawStore) -> None:
     run(session, store, FILE, date(2026, 11, 17))
 
-    with pytest.raises(ConstituentFileError, match="date order"):
+    with pytest.raises(OutOfOrderError, match="date order"):
         run(session, store, FILE, date(2026, 11, 17))
+
+
+def test_a_file_dated_after_today_in_ist_is_refused(session: Session, store: RawStore) -> None:
+    with pytest.raises(ConstituentFileError, match="future"):
+        run(session, store, FILE, date(2026, 11, 18))
+    assert session.scalar(select(IndexImport.id)) is None
+
+
+def test_a_second_import_waits_for_the_first_and_then_sees_its_date(
+    clean_ops: Engine, store: RawStore
+) -> None:
+    def waiting_for_advisory_lock() -> bool:
+        with clean_ops.connect() as connection:
+            waiting = connection.scalar(
+                text(
+                    "SELECT count(*) FROM pg_locks JOIN pg_database ON pg_database.oid = database "
+                    "WHERE datname = current_database() AND locktype = 'advisory' AND NOT granted"
+                )
+            )
+        return bool(waiting)
+
+    def later_upload_of_an_earlier_file() -> ImportResult:
+        with Session(clean_ops) as other:
+            return run(other, store, without(BSE), date(2026, 11, 16))
+
+    # The session closes first on failure, so the waiting import is not left blocked on it.
+    with ThreadPoolExecutor(1) as pool, Session(clean_ops) as first:
+        run(first, store, FILE, date(2026, 11, 17))
+        second = pool.submit(later_upload_of_an_earlier_file)
+        deadline = time.monotonic() + 10
+        while not waiting_for_advisory_lock():
+            assert time.monotonic() < deadline, "the second import never waited"
+            time.sleep(0.01)
+        first.commit()
+
+        with pytest.raises(OutOfOrderError, match="2026-11-17"):
+            second.result(timeout=10)
+
+    with Session(clean_ops) as session:
+        assert session.scalars(select(IndexImport.as_of)).all() == [date(2026, 11, 17)]
+        opened = session.execute(
+            select(IndexMembership.valid_from, func.count())
+            .where(IndexMembership.valid_to.is_(None))
+            .group_by(IndexMembership.valid_from)
+        ).all()
+        assert opened == [(date(2026, 11, 17), 500)]
 
 
 def test_a_sector_set_by_hand_survives_the_next_import(session: Session, store: RawStore) -> None:
@@ -194,6 +243,8 @@ def test_each_placement_is_audited_once(session: Session, store: RawStore) -> No
             HEADER + b"X Ltd.,Capital Goods,X,EQ,INE467B01029\nY Ltd.,Power,Y,EQ,INE467B01029\n",
             "listed twice",
         ),
+        (HEADER + b"Caf\xe9 Ltd.,Capital Goods,X,EQ,INE467B01029\n", "not UTF-8"),
+        (HEADER + b'"' + b"x" * 200_000 + b'"\n', "not valid CSV"),
     ],
 )
 def test_a_file_that_cannot_be_trusted_loads_nothing(
