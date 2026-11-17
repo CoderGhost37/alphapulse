@@ -35,7 +35,7 @@ Read this first in a new thread. Then read `CLAUDE.md` (rules and commands), `do
 | #16 | Nifty 500 universe: `alphapulse universe import --as-of DATE FILE`, dated membership, 24 sectors, and Financial Services split by name rules into banks, NBFCs, insurance and capital markets. API to list members and set a sector by hand. Funnel phase R1, partly |
 | #17 | FRED job (daily 07:00 IST): monthly averages of DGS10, DFF, DTWEXBGS, DCOILBRENTEU and DEXINUS, using the key in `FRED_API_KEY_FILE` |
 | #18 | Line chart for a macro series on the Market screen |
-| #20 | Sectors screen: the Nifty 500 by sector with each placement's basis, reason and NSE industry, review counts and filters. Confirm a placement (`POST /api/universe/instruments/{isin}/sector/confirm`, refused with 409 if the sector changed since it was shown) or move it, both kept by later imports. Upload a dated constituent CSV from the screen (`POST /api/universe/imports`, raw `text/csv`, at most 1 MiB). Imports of one index wait for each other. Funnel phase R1, partly |
+| #20 | Sectors screen: the Nifty 500 by sector with each placement's basis, reason and NSE industry, review counts and filters. Confirm a placement (`POST /api/universe/instruments/{isin}/sector/confirm`, refused with 409 if the sector changed since it was shown) or move it, both kept by later imports. Upload a dated constituent CSV from the screen (`POST /api/universe/imports`, raw `text/csv`, at most 1 MiB). Imports of one index wait for each other. The API mounts raw data read-write to store uploaded files. Funnel phase R1, partly |
 
 Scheduled jobs: `heartbeat`, `stale_run_sweep`, `amfi_nav`, `macro_world_bank`, `macro_imf`, `macro_mospi_iip`, `macro_fred`. Migrations run to `0010`. Live screens: Market, Sectors and System; every other screen is still a planned placeholder.
 
@@ -62,7 +62,7 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
 
 1. **More macro sources** (funnel R2):
    - **RBI DBIE:** sectoral deployment of bank credit, repo rate history, USD/INR reference rate. The download route has not been found yet.
-   - **MOSPI CPI** (`/api/cpi/getCPIIndex` works), plus the WPI and GVA-by-sector endpoints, which have not been found yet.
+   - **MOSPI CPI** (the current contract uses `/api/cpi/getCPIData`; All India combined CPI was verified on 17 Nov 2026), plus the WPI and GVA-by-sector endpoints, which have not been found yet.
    - **World Bank Pink Sheet** monthly commodity prices. The XLSX link changes and is read from the commodity markets page.
    - **NSDL FPI by sector,** fortnightly. Check its terms first; otherwise upload by hand.
 2. **R0 leftovers:**
