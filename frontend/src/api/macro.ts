@@ -19,6 +19,7 @@ export const SOURCE_LABELS: Record<MacroSeries['source'], string> = {
   manual: 'Manual',
   sip_estimate: 'SIP estimate',
   nse_indices: 'NSE Indices',
+  fred: 'FRED',
 }
 
 /** A period named by its first day, shown at the series' own grain: `2025` or `Sep 2026`. */
