@@ -1,0 +1,23 @@
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--ap-space-3);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  padding: var(--ap-space-4);
+  border: 1px dashed var(--ap-border-strong);
+  border-radius: var(--ap-radius-md);
+}
+
+.tileLabel {
+  font-weight: 600;
+}
+
+.tileDetail {
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}

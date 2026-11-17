@@ -1,9 +1,19 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
     <title>AlphaPulse</title>
+    <script>
+      // Runs before first paint so a saved light theme never flashes dark.
+      try {
+        var saved = localStorage.getItem('alphapulse.theme')
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved)
+        }
+      } catch (_) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

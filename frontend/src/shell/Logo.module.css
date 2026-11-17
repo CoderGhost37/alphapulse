@@ -1,0 +1,27 @@
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ap-space-2);
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ap-radius-md);
+  background: var(--ap-brand);
+  color: var(--ap-brand-on);
+}
+
+.word {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ap-text);
+}
+
+.pulse {
+  color: var(--ap-brand-text);
+}

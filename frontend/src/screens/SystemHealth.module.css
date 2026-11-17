@@ -1,0 +1,44 @@
+.note {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-muted);
+}
+
+.detail {
+  color: var(--ap-text-secondary);
+}
+
+.alert {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  padding: var(--ap-space-3) var(--ap-space-4);
+  border: 1px solid var(--ap-loss);
+  border-radius: var(--ap-radius-md);
+  background: var(--ap-loss-subtle);
+}
+
+.alertTitle {
+  font-weight: 600;
+  color: var(--ap-loss);
+}
+
+.alert .note {
+  color: var(--ap-text-secondary);
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}

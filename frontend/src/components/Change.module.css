@@ -1,0 +1,22 @@
+.change {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--ap-space-1);
+  white-space: nowrap;
+}
+
+.arrow {
+  font-size: 0.7em;
+}
+
+.up {
+  color: var(--ap-gain);
+}
+
+.down {
+  color: var(--ap-loss);
+}
+
+.flat {
+  color: var(--ap-text-muted);
+}
