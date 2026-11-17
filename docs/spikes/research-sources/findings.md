@@ -63,7 +63,10 @@ The probe script and small fixtures live in `spikes/research-sources/`. Run `pyt
 ## MOSPI (observed)
 
 - `https://api.mospi.gov.in/` is a single-page app. The Swagger pages under `/api-docs/<product>` currently serve an internal CMS spec, not the data API. The endpoints below were found by trying names.
-- All return `200 application/json` with `{data, meta_data, msg, statusCode}`. `meta_data` has `page`, `totalRecords`, `totalPages`, `recordPerPage` (10). Paging works with `?page=N`. `?limit=` is ignored.
+- All return `200 application/json` with `{data, meta_data, msg, statusCode}`. `meta_data` has `page`, `totalRecords`, `totalPages`, `recordPerPage`.
+- Paging: `?page=N` and `?limit=N`. The default limit is 10 and the maximum is **200**; `limit=500` returns `{"success": false, "message": "Limit cannot be greater than 200"}`.
+- Filters that work on `getIIPMonthly`: `year` (calendar year), `base_year` (`2022-23`), `month_code` (1 to 12) and `type` (`Sectoral`, `Use-based category`, `General`). `month=September` is ignored.
+- Sizes: all monthly IIP is 17,196 rows. One year on the 2022-23 base is 387 rows (2 pages at limit 200). One month is 43 rows.
 - Numbers come as strings (`"index": "158.9"`). Parse them to `Decimal`.
 
 | Endpoint | Content |
