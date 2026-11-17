@@ -20,7 +20,6 @@ interface LineChartProps {
 const WIDTH = 720
 const HEIGHT = 240
 const PAD = { top: 16, right: 72, bottom: 28, left: 52 }
-const PLOT_W = WIDTH - PAD.left - PAD.right
 const PLOT_H = HEIGHT - PAD.top - PAD.bottom
 
 function tickText(value: number): string {
@@ -45,10 +44,12 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
   const geometry = useMemo(() => {
     const values = points.map((point) => Number(point.value))
     const ticks = niceTicks(Math.min(...values), Math.max(...values))
+    const left = Math.max(PAD.left, ...ticks.map((tick) => tickText(tick).length * 7 + 8))
+    const plotWidth = WIDTH - left - PAD.right
     const low = ticks[0]!
     const high = ticks[ticks.length - 1]!
     const x = (index: number) =>
-      PAD.left + (points.length === 1 ? PLOT_W / 2 : (index / (points.length - 1)) * PLOT_W)
+      left + (points.length === 1 ? plotWidth / 2 : (index / (points.length - 1)) * plotWidth)
     const y = (value: number) => PAD.top + PLOT_H - ((value - low) / (high - low)) * PLOT_H
     const path = values
       .map((value, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(value).toFixed(1)}`)
@@ -57,7 +58,7 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
     const xLabels = points
       .map((point, index) => ({ index, label: point.label }))
       .filter(({ index }) => index % labelEvery === 0)
-    return { values, ticks, x, y, path, xLabels }
+    return { values, ticks, x, y, path, xLabels, left, plotWidth }
   }, [points])
 
   if (points.length === 0) return null
@@ -67,8 +68,8 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
   function pick(event: PointerEvent<SVGRectElement>) {
     const box = svgRef.current?.getBoundingClientRect()
     if (!box || box.width === 0) return
-    const plotX = ((event.clientX - box.left) / box.width) * WIDTH - PAD.left
-    const index = Math.round((plotX / PLOT_W) * last)
+    const plotX = ((event.clientX - box.left) / box.width) * WIDTH - geometry.left
+    const index = Math.round((plotX / geometry.plotWidth) * last)
     setActive(Math.min(last, Math.max(0, index)))
   }
 
@@ -103,12 +104,12 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
           <g key={tick}>
             <line
               className={styles.grid}
-              x1={PAD.left}
-              x2={PAD.left + PLOT_W}
+              x1={geometry.left}
+              x2={geometry.left + geometry.plotWidth}
               y1={geometry.y(tick)}
               y2={geometry.y(tick)}
             />
-            <text className={styles.axis} x={PAD.left - 8} y={geometry.y(tick)} textAnchor="end" dominantBaseline="middle">
+            <text className={styles.axis} x={geometry.left - 8} y={geometry.y(tick)} textAnchor="end" dominantBaseline="middle">
               {tickText(tick)}
             </text>
           </g>
@@ -142,9 +143,9 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
         )}
         <rect
           className={styles.hit}
-          x={PAD.left - 8}
+          x={geometry.left - 8}
           y={PAD.top}
-          width={PLOT_W + 16}
+          width={geometry.plotWidth + 16}
           height={PLOT_H}
           onPointerMove={pick}
           onPointerLeave={() => setActive(null)}
@@ -160,7 +161,7 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
           <span className={styles.key} aria-hidden />
           <strong className={styles.value}>{points[shown]!.value}</strong>
           <span className={styles.label}>
-            {points[shown]!.label} · {unit}
+            <span className={styles.period}>{points[shown]!.label}</span> · {unit}
           </span>
         </div>
       )}

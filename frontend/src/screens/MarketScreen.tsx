@@ -58,7 +58,7 @@ export function MarketScreen() {
     {
       id: 'period',
       header: 'Latest period',
-      cell: (item) => (item.latest ? formatPeriod(item.latest.period_start, item) : '—'),
+      cell: (item) => (item.latest ? <span className={styles.period}>{formatPeriod(item.latest.period_start, item)}</span> : '—'),
     },
     {
       id: 'value',
@@ -159,7 +159,7 @@ function SeriesDetail({ series }: { series: MacroSeries }) {
   )
 
   const columns: readonly Column<Observation>[] = [
-    { id: 'period', header: 'Period', cell: (point) => formatPeriod(point.period_start, series) },
+    { id: 'period', header: 'Period', cell: (point) => <span className={styles.period}>{formatPeriod(point.period_start, series)}</span> },
     { id: 'value', header: 'Value', numeric: true, cell: (point) => point.value },
     { id: 'revisions', header: 'Revisions', numeric: true, cell: (point) => point.revisions },
     { id: 'stored', header: 'Stored', cell: (point) => formatIstDateTime(point.known_from) },

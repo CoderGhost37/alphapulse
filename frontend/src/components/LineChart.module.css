@@ -96,6 +96,10 @@
   color: var(--ap-text-secondary);
 }
 
+.period {
+  white-space: nowrap;
+}
+
 @media (max-width: 899px) {
   .tooltip {
     position: static;

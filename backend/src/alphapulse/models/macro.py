@@ -25,8 +25,8 @@ class MacroSeries(Base):
     unit: Mapped[str]
     frequency: Mapped[MacroFrequency]
     # The month the series' years start in: 1 for calendar years, 4 for India's financial year.
-    # Annual and quarterly periods start in it or every third month after. A year that starts
-    # after January is named by the two calendar years it spans, such as FY 2025-26.
+    # Annual periods start in it. Quarters start in it or every third month after. Years that
+    # start after January are named by the two calendar years they span, such as FY 2025-26.
     year_start_month: Mapped[int] = mapped_column(SmallInteger, server_default="1")
     # ISO 3166 alpha-3, or the source's code for a region such as `WLD`.
     geography: Mapped[str]
