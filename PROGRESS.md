@@ -1,6 +1,6 @@
 # AlphaPulse progress
 
-_Last updated 17 Nov 2026, after PR #20._
+_Last updated 18 Nov 2026, with the MOSPI CPI slice._
 
 Read this first in a new thread. Then read `CLAUDE.md` (rules and commands), `docs/plan-fable.md` (the dashboard plan) and `docs/plan-research-funnel.md` (the top-down research funnel, built first). Update this file in the PR that changes what it says.
 
@@ -36,8 +36,9 @@ Read this first in a new thread. Then read `CLAUDE.md` (rules and commands), `do
 | #17 | FRED job (daily 07:00 IST): monthly averages of DGS10, DFF, DTWEXBGS, DCOILBRENTEU and DEXINUS, using the key in `FRED_API_KEY_FILE` |
 | #18 | Line chart for a macro series on the Market screen |
 | #20 | Sectors screen: the Nifty 500 by sector with each placement's basis, reason and NSE industry, review counts and filters. Confirm a placement (`POST /api/universe/instruments/{isin}/sector/confirm`, refused with 409 if the sector changed since it was shown) or move it, both kept by later imports. Upload a dated constituent CSV from the screen (`POST /api/universe/imports`, raw `text/csv`, at most 1 MiB). Imports of one index wait for each other. The API mounts raw data read-write to store uploaded files. Funnel phase R1, partly |
+| #21 | MOSPI CPI job (daily 19:15 IST): All India combined CPI general index and year-on-year inflation, 2024 base, `Current` series only. The first run reads every year, later runs this year and last. Each MOSPI dataset now decides its first-run backfill from its own series codes, so CPI data cannot stop the IIP backfill or the other way round. Funnel phase R2 |
 
-Scheduled jobs: `heartbeat`, `stale_run_sweep`, `amfi_nav`, `macro_world_bank`, `macro_imf`, `macro_mospi_iip`, `macro_fred`. Migrations run to `0010`. Live screens: Market, Sectors and System; every other screen is still a planned placeholder.
+Scheduled jobs: `heartbeat`, `stale_run_sweep`, `amfi_nav`, `macro_world_bank`, `macro_imf`, `macro_mospi_iip`, `macro_mospi_cpi`, `macro_fred`. Migrations run to `0010`. Live screens: Market, Sectors and System; every other screen is still a planned placeholder.
 
 ## Decisions already made
 
@@ -62,7 +63,7 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
 
 1. **More macro sources** (funnel R2):
    - **RBI DBIE:** sectoral deployment of bank credit, repo rate history, USD/INR reference rate. The download route has not been found yet.
-   - **MOSPI CPI** (the current contract uses `/api/cpi/getCPIData`; All India combined CPI was verified on 17 Nov 2026), plus the WPI and GVA-by-sector endpoints, which have not been found yet.
+   - **MOSPI WPI and GVA by sector.** The endpoints have not been found yet. More CPI slices (rural, urban, divisions) are a catalogue change on the same route if a sector factor needs them.
    - **World Bank Pink Sheet** monthly commodity prices. The XLSX link changes and is read from the commodity markets page.
    - **NSDL FPI by sector,** fortnightly. Check its terms first; otherwise upload by hand.
 2. **R0 leftovers:**
@@ -103,6 +104,7 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
   - The IMF CDN refuses a User-Agent unless it names a known client, so the app sends `AlphaPulse/0.1 python-httpx`.
   - The World Bank API stalls on multi-country queries, so the app asks for one country per request.
   - MOSPI: `limit` can be at most 200. An empty year returns `{"data": [], "msg": "No Data Found"}` with no `meta_data`.
+  - MOSPI CPI (`/api/cpi/getCPIData`, contract at `esankhyiki.mospi.gov.in/layout/swagger_user_cpi.yaml`): `limit` is at most 100, and the 2024 base always returns `meta_data`. Filter codes are not validated, so a wrong code returns no data rather than an error. The 2024 base has a `Current` series from Jan 2025 and a `Back` series for 2013 to 2024, which is the 2012-base index rescaled (Dec 2024 inflation 5.22 in both). AlphaPulse keeps only `Current`, so it never splices the two baskets. Inflation on the 2024 base starts in Jan 2026; the 2025 rows have none.
   - FRED gives monthly averages for finished months only.
   - The Nifty 500 file can contain placeholder rows such as `Dummy HEG Ltd.` with ISIN `DUM545A01024`. They are skipped and counted.
 - **Frontend file inputs in tests:** jsdom ignores files set by `userEvent.upload` when it checks `required` and builds `FormData`, so a file input reads its file through `onChange` into state.

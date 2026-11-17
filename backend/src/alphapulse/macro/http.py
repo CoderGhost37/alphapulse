@@ -2,6 +2,7 @@
 tests pass a mock transport and nothing here reaches the network on its own.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import httpx2
@@ -9,6 +10,7 @@ import httpx2
 WORLD_BANK_URL = "https://api.worldbank.org/v2/country/{country}/indicator/{indicator}"
 IMF_URL = "https://www.imf.org/external/datamapper/api/v1/{indicator}"
 MOSPI_IIP_URL = "https://api.mospi.gov.in/api/iip/getIIPMonthly"
+MOSPI_CPI_URL = "https://api.mospi.gov.in/api/cpi/getCPIData"
 FRED_URL = "https://api.stlouisfed.org/fred/series/observations"
 # FRED's own monthly averages, which it gives only for finished months.
 FRED_FIRST_MONTH = "2000-01-01"
@@ -16,6 +18,8 @@ FRED_FIRST_MONTH = "2000-01-01"
 USER_AGENT = "AlphaPulse/0.1 python-httpx"
 # The largest page MOSPI serves; it rejects a bigger `limit`.
 MOSPI_PAGE_SIZE = 200
+# The CPI route's own cap is lower; it refuses a `limit` above 100.
+MOSPI_CPI_PAGE_SIZE = 100
 
 
 class MacroResponseError(Exception):
@@ -70,6 +74,11 @@ def fetch_mospi_iip(client: httpx2.Client, base_year: str, year: int, page: int)
         "limit": str(MOSPI_PAGE_SIZE),
     }
     return _json(client, str(httpx2.URL(MOSPI_IIP_URL, params=params)))
+
+
+def fetch_mospi_cpi(client: httpx2.Client, filters: Mapping[str, str], page: int) -> Download:
+    params = {**filters, "page": str(page), "limit": str(MOSPI_CPI_PAGE_SIZE)}
+    return _json(client, str(httpx2.URL(MOSPI_CPI_URL, params=params)))
 
 
 def fetch_fred(client: httpx2.Client, series_id: str, api_key: str) -> Download:
