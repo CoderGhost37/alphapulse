@@ -9,6 +9,7 @@ import {
   useObservations,
   type MacroSeries,
   type Observation,
+  type SeriesEdition,
 } from '../api/macro'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -94,7 +95,7 @@ export function MarketScreen() {
         title="Market"
         description="Official macro series the research funnel reads. Every value names its source and when AlphaPulse stored it, and each revision is kept."
       />
-      <Card title="Macro series" description="World Bank and IMF yearly series, MOSPI's monthly industrial production and CPI and its quarterly real GVA by sector, the Office of the Economic Adviser's monthly WPI served by MOSPI, and FRED's monthly US rates, dollar, Brent and rupee.">
+      <Card title="Macro series" description="World Bank and IMF yearly series, the World Bank Pink Sheet's monthly commodity prices, MOSPI's monthly industrial production and CPI and its quarterly real GVA by sector, the Office of the Economic Adviser's monthly WPI served by MOSPI, and FRED's monthly US rates, dollar, Brent and rupee.">
         {series.isPending && <p role="status">Loading the macro series.</p>}
         {series.isError && <p role="alert">{series.error.message}</p>}
         {series.data && series.data.length === 0 && (
@@ -192,6 +193,7 @@ function SeriesDetail({ series }: { series: MacroSeries }) {
           <p className={styles.asOf}>
             Values as AlphaPulse knew them at {formatIstDateTime(observations.data.as_of)}. Newest period first.
           </p>
+          {observations.data.edition && <EditionNote edition={observations.data.edition} />}
           {chartPoints.length > 1 && (
             <LineChart
               summary={`${series.name}, ${series.geography}, ${chartPoints[0]!.label} to ${chartPoints[chartPoints.length - 1]!.label}, ${series.unit}`}
@@ -209,5 +211,37 @@ function SeriesDetail({ series }: { series: MacroSeries }) {
         </>
       )}
     </Card>
+  )
+}
+
+/** What the source file AlphaPulse had at `as_of` says about the series, and when each date was. */
+function EditionNote({ edition }: { edition: SeriesEdition }) {
+  return (
+    <dl className={styles.edition}>
+      <div>
+        <dt>Publisher updated</dt>
+        <dd>{formatIstDate(edition.published_on)}</dd>
+      </div>
+      <div>
+        <dt>Captured</dt>
+        <dd>{formatIstDateTime(edition.known_from)}</dd>
+      </div>
+      <div>
+        <dt>Source file</dt>
+        <dd>
+          <a href={rawContentUrl(edition.artifact.id)} target="_blank" rel="noreferrer">
+            #{edition.artifact.id}
+          </a>
+        </dd>
+      </div>
+      <div className={styles.wide}>
+        <dt>Definition</dt>
+        <dd>{edition.definition}</dd>
+      </div>
+      <div className={styles.wide}>
+        <dt>Credit</dt>
+        <dd className={styles.credit}>{edition.attribution}</dd>
+      </div>
+    </dl>
   )
 }
