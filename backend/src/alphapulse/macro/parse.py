@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-_MONTHS = {
+MONTHS = {
     name: number
     for number, name in enumerate(
         (
@@ -44,6 +44,16 @@ class MacroParseError(ValueError):
 class Point:
     period_start: date
     value: Decimal
+
+
+@dataclass(frozen=True)
+class SeriesNote:
+    """What one source file says about a series. `definition` is the file's own text and
+    `attribution` the credit line its publisher asks for, both kept with the file they came from.
+    """
+
+    definition: str
+    attribution: str
 
 
 @dataclass(frozen=True)
@@ -162,7 +172,7 @@ def mospi_iip(content: bytes) -> IipPage:
         )
     rows = []
     for row in data["data"]:
-        month = _MONTHS.get(row["month"])
+        month = MONTHS.get(row["month"])
         if month is None:
             raise MacroParseError(f"unknown month {row['month']!r}")
         rows.append(
@@ -209,7 +219,7 @@ def mospi_cpi(content: bytes, expected: Mapping[str, str | None]) -> CpiPage:
             if row.get(field) != label:
                 raise MacroParseError(f"{where} row has {field} {row.get(field)!r}, not {label!r}")
         try:
-            month = date(int(row["year"]), _MONTHS[row["month"]], 1)
+            month = date(int(row["year"]), MONTHS[row["month"]], 1)
             base_year = row["base_year"]
         except (KeyError, TypeError, ValueError) as error:
             raise MacroParseError(f"{where} row has no known month or base year") from error
@@ -279,7 +289,7 @@ def mospi_wpi(content: bytes, expected: Mapping[str, str | None]) -> WpiPage:
         if "index_value" not in row:
             raise MacroParseError(f"{where} row has no index_value")
         try:
-            month = date(int(row["year"]), _MONTHS[row["month"]], 1)
+            month = date(int(row["year"]), MONTHS[row["month"]], 1)
             base_year = row["base_year"]
         except (KeyError, TypeError, ValueError) as error:
             raise MacroParseError(f"{where} row has no known month or base year") from error

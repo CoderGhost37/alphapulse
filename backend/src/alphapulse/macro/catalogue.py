@@ -268,3 +268,78 @@ def gva_series(industry_code: int) -> SeriesSpec:
         geography="IND",
         year_start_month=4,
     )
+
+
+@dataclass(frozen=True)
+class Commodity:
+    """One World Bank Pink Sheet price AlphaPulse keeps, and how the monthly workbook names it."""
+
+    # AlphaPulse's own key: the workbook has names and no codes. The series code is `pink:<slug>`.
+    slug: str
+    name: str
+    # The `Monthly Prices` header (row 5) after trimming spaces and one editorial `**`.
+    header: str
+    # The unit under that header (row 6), exactly. It must be a key of PINK_SHEET_UNITS.
+    unit_label: str
+    # How its definition starts in the `Description` sheet, which names it differently.
+    definition_starts: str
+
+    def __post_init__(self) -> None:
+        if self.unit_label not in PINK_SHEET_UNITS:
+            raise ValueError(f"{self.slug} has unit {self.unit_label!r}, which has no words")
+
+
+# The workbook's unit labels in words. Units are never converted, so a commodity whose label is
+# not here cannot be stored until its unit is checked and added.
+PINK_SHEET_UNITS: Mapping[str, str] = {
+    "($/bbl)": "US$ a barrel",
+    "($/mt)": "US$ a metric ton",
+    "($/mmbtu)": "US$ a million Btu",
+    "($/troy oz)": "US$ a troy ounce",
+}
+# Before 2000 several of these repeat one annual price in every month, which a monthly factor
+# would read as no change. FRED's monthly series start here too.
+PINK_SHEET_FIRST_MONTH = date(2000, 1, 1)
+# What the World Bank data catalogue says about the dataset (entry 0038238, read 18 Nov 2026),
+# for the credit line its dataset terms ask for: "The World Bank: Dataset name: Data source".
+PINK_SHEET_DATASET = "Commodity Prices - History and Projections"
+PINK_SHEET_LICENCE = "Creative Commons Attribution 4.0 (CC BY 4.0)"
+PINK_SHEET_CATALOGUE_URL = "https://datacatalog.worldbank.org/search/dataset/0038238/commodity-prices-history-and-projections"
+PINK_SHEET_CHANGES = (
+    "AlphaPulse keeps selected series from January 2000 and rounds each value to 15 significant "
+    "digits."
+)
+
+# Iron ore is left out: the workbook labels it ($/dmtu) and the Pink Sheet PDF $/dmt.
+PINK_SHEET_COMMODITIES = (
+    Commodity(
+        "crude_oil_dubai", "Crude oil, Dubai", "Crude oil, Dubai", "($/bbl)", "Crude oil, Dubai"
+    ),
+    Commodity(
+        "coal_australia", "Coal, Australia", "Coal, Australian", "($/mt)", "Coal (Australia)"
+    ),
+    Commodity(
+        "lng_japan",
+        "LNG, Japan",
+        "Liquefied natural gas, Japan",
+        "($/mmbtu)",
+        "Liquefied natural gas (Japan)",
+    ),
+    Commodity("aluminum", "Aluminium", "Aluminum", "($/mt)", "Aluminum (LME)"),
+    Commodity("copper", "Copper", "Copper", "($/mt)", "Copper (LME)"),
+    Commodity("gold", "Gold", "Gold", "($/troy oz)", "Gold,"),
+    Commodity("silver", "Silver", "Silver", "($/troy oz)", "Silver (UK)"),
+    Commodity("urea", "Urea", "Urea", "($/mt)", "Urea,"),
+    Commodity("dap", "DAP fertiliser", "DAP", "($/mt)", "DAP (diammonium phosphate)"),
+)
+
+
+def pink_sheet_series(commodity: Commodity) -> SeriesSpec:
+    return SeriesSpec(
+        source=Source.WORLD_BANK,
+        code=f"pink:{commodity.slug}",
+        name=commodity.name,
+        unit=f"{PINK_SHEET_UNITS[commodity.unit_label]}, monthly average",
+        frequency=MacroFrequency.MONTHLY,
+        geography=WORLD_BANK_WORLD,
+    )
