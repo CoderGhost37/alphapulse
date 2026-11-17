@@ -46,14 +46,15 @@ def session(engine: Engine) -> Iterator[Session]:
 
 @pytest.fixture
 def clean_ops(engine: Engine) -> Iterator[Engine]:
-    """For tests whose code commits: empties the job and calendar tables around the test."""
+    """For tests whose code commits: empties the job, calendar and AMFI tables around the test."""
 
     def truncate() -> None:
         with engine.begin() as connection:
             connection.execute(
                 text(
-                    "TRUNCATE job_run, market_day, market_calendar_year, user_settings "
-                    "RESTART IDENTITY"
+                    "TRUNCATE job_run, market_day, market_calendar_year, user_settings, "
+                    "amfi_nav_fetch, amfi_history_window, nav_snapshot, scheme, raw_artifact, "
+                    "audit_log RESTART IDENTITY CASCADE"
                 )
             )
 

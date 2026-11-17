@@ -8,7 +8,15 @@ from alphapulse.models.ledger import (
     LotMatch,
     Transaction,
 )
-from alphapulse.models.ops import AuditLog, JobRun, ProviderSession, RawArtifact, UserSettings
+from alphapulse.models.ops import (
+    AmfiHistoryWindow,
+    AmfiNavFetch,
+    AuditLog,
+    JobRun,
+    ProviderSession,
+    RawArtifact,
+    UserSettings,
+)
 from alphapulse.models.prices import NavSnapshot, PriceBar
 from alphapulse.models.reference import (
     Account,
@@ -20,6 +28,8 @@ from alphapulse.models.reference import (
 
 __all__ = [
     "Account",
+    "AmfiHistoryWindow",
+    "AmfiNavFetch",
     "AuditLog",
     "CashFlow",
     "CorporateAction",

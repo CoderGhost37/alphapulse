@@ -166,7 +166,7 @@ class Runner:
     ) -> RunResult:
         with self._pinned_session() as session:
             try:
-                context = JobContext(session, started_at, scheduled_for, self.on_failure)
+                context = JobContext(run_id, session, started_at, scheduled_for, self.on_failure)
                 rows = job.run(context)
                 finished = ledger.move(
                     session.connection(),

@@ -1,20 +1,29 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    ForeignKey,
     Index,
+    Integer,
     LargeBinary,
     String,
     UniqueConstraint,
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base
-from alphapulse.models.enums import JobStatus, JobTrigger, Provider, Source
+from alphapulse.models.enums import (
+    HistoryWindowStatus,
+    JobStatus,
+    JobTrigger,
+    Provider,
+    Source,
+)
 
 
 class ProviderSession(Base):
@@ -132,3 +141,89 @@ class UserSettings(Base):
     key: Mapped[str] = mapped_column(primary_key=True)
     value: Mapped[dict[str, Any]]
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class AmfiNavFetch(Base):
+    """One `amfi_nav` run's fetch of NAVAll.txt: what AMFI sent, what was parsed, and the checks.
+
+    A run whose fetch got 304 Not Modified still has a row, so the System screen shows every
+    slot. Kept per run, these rows also answer when AMFI publishes each day's NAVs.
+    """
+
+    __tablename__ = "amfi_nav_fetch"
+    __table_args__ = (
+        CheckConstraint("http_status IN (200, 304)", name="http_status_known"),
+        CheckConstraint(
+            "(http_status = 200) = (raw_artifact_id IS NOT NULL)", name="artifact_when_fetched"
+        ),
+        CheckConstraint("(http_status = 200) = (data_rows IS NOT NULL)", name="rows_when_fetched"),
+        CheckConstraint("data_rows >= 0", name="data_rows_not_negative"),
+        CheckConstraint(
+            "schemes_at_business_date >= 0 AND dormant_schemes >= 0", name="counts_not_negative"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_run_id: Mapped[int] = mapped_column(ForeignKey("job_run.id"), unique=True)
+    fetched_at: Mapped[datetime]
+    http_status: Mapped[int]
+    last_modified: Mapped[datetime | None]
+    etag: Mapped[str | None]
+    raw_artifact_id: Mapped[int | None] = mapped_column(ForeignKey("raw_artifact.id"))
+    data_rows: Mapped[int | None]
+    # Parser problems by kind, such as {"zero_nav": 241, "invalid_isin": 11}.
+    problems: Mapped[dict[str, Any]]
+    newest_nav_date: Mapped[date | None]
+    # The latest NSE trading day on or before the fetch date, in IST.
+    business_date: Mapped[date]
+    # Schemes whose latest stored NAV is dated on or after `business_date`.
+    schemes_at_business_date: Mapped[int]
+    dormant_schemes: Mapped[int]
+    # Check results keyed by check name. `alphapulse.amfi.checks.CheckResult` is the shape.
+    checks: Mapped[dict[str, Any]]
+
+
+class AmfiHistoryWindow(Base):
+    """One window of AMFI's NAV history download for one AMC, as the backfill plans and runs it.
+
+    A rerun of the backfill skips windows that are done, so a crash costs one window at most.
+    """
+
+    __tablename__ = "amfi_history_window"
+    __table_args__ = (
+        CheckConstraint("amc_id > 0", name="amc_id_positive"),
+        # AMFI documents 90 days inclusive as the most one download may span.
+        CheckConstraint(
+            "to_date >= from_date AND to_date - from_date < 90", name="at_most_90_days"
+        ),
+        CheckConstraint(
+            "(status = 'done') = (raw_artifact_id IS NOT NULL AND rows_changed IS NOT NULL)",
+            name="done_has_result",
+        ),
+        CheckConstraint("status <> 'failed' OR error IS NOT NULL", name="failure_has_reason"),
+        UniqueConstraint(
+            "amc_id",
+            "from_date",
+            "to_date",
+            "scheme_codes",
+            name="uq_amfi_history_window_amc_id_dates_scheme_codes",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # The `mf` id in AMFI's history download form, such as 3 for Aditya Birla Sun Life.
+    amc_id: Mapped[int]
+    from_date: Mapped[date]
+    to_date: Mapped[date]
+    # The schemes whose NAVs this window stores. Empty means every scheme the AMC lists.
+    scheme_codes: Mapped[list[int]] = mapped_column(ARRAY(Integer), server_default="{}")
+    status: Mapped[HistoryWindowStatus] = mapped_column(
+        server_default=HistoryWindowStatus.PENDING.value
+    )
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    raw_artifact_id: Mapped[int | None] = mapped_column(ForeignKey("raw_artifact.id"))
+    rows_changed: Mapped[int | None]
+    # Stored NAVs the history file disagreed with. The stored value is kept.
+    disagreements: Mapped[int | None]
+    finished_at: Mapped[datetime | None]
+    error: Mapped[str | None]
