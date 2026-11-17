@@ -11,7 +11,8 @@ from alphapulse.settings import Settings
 CATALOG = text(
     """
     SELECT 'column', table_name || '.' || column_name,
-           concat_ws(' ', data_type, numeric_precision, numeric_scale, is_nullable, column_default)
+           concat_ws(' ', data_type, character_maximum_length, numeric_precision, numeric_scale,
+                     is_nullable, column_default)
     FROM information_schema.columns WHERE table_schema = :schema
     UNION ALL
     SELECT 'constraint', cls.relname || '.' || con.conname, pg_get_constraintdef(con.oid)
