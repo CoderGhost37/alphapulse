@@ -1,0 +1,108 @@
+# AlphaPulse progress
+
+_Last updated 17 Nov 2026, after PR #18._
+
+Read this first in a new thread. Then read `CLAUDE.md` (rules and commands), `docs/plan-fable.md` (the dashboard plan) and `docs/plan-research-funnel.md` (the top-down research funnel, built first). Update this file in the PR that changes what it says.
+
+## Where and how work happens
+
+- **All build work runs on the VPS, not the Mac.** `ssh kushagra-vps` (Tailscale must be up on the Mac). The checkout is `~/code/alphapulse`.
+- **Stay inside `~/code/alphapulse` on the VPS.** Worktrees go in `.claude/worktrees/` and scratch files in `.data/`; both are gitignored. No global installs, no `/tmp` files, no tmux sessions. Ask before installing anything outside the project.
+- `uv` is at `~/.local/bin/uv`; put it on `PATH` first. `bun`, `gh` and `git` are installed system-wide. There is no Docker on the VPS.
+- `gh` on the VPS is logged in as CoderGhost37 with the `workflow` scope.
+- **PRs can be merged without asking** (Kushagra's standing permission). Merge only when CI is green. One branch and one PR per item, with small ordered commits that each pass the checks (see `CLAUDE.md`).
+- Branch from `origin/main` in a new worktree, run the checks there, push, open the PR, wait for CI, merge with a merge commit, then delete the branch and the worktree.
+
+## Built and merged
+
+| PR | What |
+|---|---|
+| #1 | AMFI NAV file format spike (`docs/spikes/amfi/`) |
+| #2 | Repo scaffold, redacting logger, Compose stack (main plan item 5) |
+| #3 | Core schema: reference, ledger, prices, ops (item 6) |
+| #4 | Frontend shell, shared components, live API and database health on the System screen (item 8, partly) |
+| #5 | Indicator maths (EMA, SMA, Wilder RSI, MACD, ATR) and XIRR with golden tests (item 19) |
+| #6 | Job runner, `job_run` ledger, IST market calendar (item 7) |
+| #7 | FIFO lot engine, holding-period maths, lot rebuild (part of items 10 and 14) |
+| #8 | Research funnel plan |
+| #9 | CI: ruff, mypy, pytest on Postgres, frontend checks, gitleaks, Compose boot |
+| #10 | AMFI NAV ingest four times a night, with checks and a resumable history backfill (item 9) |
+| #11 | Research funnel source spike (`docs/spikes/research-sources/findings.md`) |
+| #12 | Macro series ingest: World Bank (weekly), IMF WEO (weekly), MOSPI monthly IIP (daily). Every revision kept by `known_from`. Funnel phase R2 |
+| #13 | Kushagra's funnel decisions recorded in `docs/plan-research-funnel.md` |
+| #14 | Macro API: series list, and observations as known at any moment (`as_of`) |
+| #15 | Market screen: macro series table, filters, and a detail card with revisions, raw responses and "As known on" |
+| #16 | Nifty 500 universe: `alphapulse universe import --as-of DATE FILE`, dated membership, 24 sectors, and Financial Services split by name rules into banks, NBFCs, insurance and capital markets. API to list members and set a sector by hand. Funnel phase R1, partly |
+| #17 | FRED job (daily 07:00 IST): monthly averages of DGS10, DFF, DTWEXBGS, DCOILBRENTEU and DEXINUS, using the key in `FRED_API_KEY_FILE` |
+| #18 | Line chart for a macro series on the Market screen |
+
+Scheduled jobs: `heartbeat`, `stale_run_sweep`, `amfi_nav`, `macro_world_bank`, `macro_imf`, `macro_mospi_iip`, `macro_fred`. Migrations run to `0010`. Live screens: Market and System; every other screen is still a planned placeholder.
+
+## Decisions already made
+
+These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The ones that steer the next work:
+
+- **The research funnel is built before the rest of the dashboard.** Upstox pieces are built when a funnel step needs them.
+- **Extraction of report text uses a paid AI API** with a monthly spending cap shown in Settings and on the System screen. The R0 trial on four documents sets the cap.
+- **The first detailed sector metric sets:** banks, NBFCs, IT, pharma, capital goods, cement, autos and FMCG.
+- **Small caps** pass the screen only with ₹25 crore daily liquidity, and only in top-ranked or "early" sectors.
+- **Defaults Kushagra has seen and not changed:** real long-term book with a 1–3 year horizon; Z-scores both rank sectors and set weights (top about 6 sectors, `w ∝ exp(0.5·z)`, 30% sector cap); 8% stock cap; Nifty 500 benchmark; sectors scored monthly, companies quarterly.
+- **No scraping.** The Nifty 500 file is uploaded by hand until niftyindices.com's terms of use are checked.
+
+## Secrets
+
+- **FRED API key:** on the VPS at `~/code/alphapulse/.data/secrets/fred_api_key` (mode 600). For a local run, set `FRED_API_KEY_FILE` to that path. The VPS Compose overlay expects it at `/etc/alphapulse/fred_api_key`; Kushagra copies it there himself if Docker is ever used on the VPS.
+- **Not yet supplied:** the Upstox Analytics Token, and the Groww TOTP.
+- Ask for a secret with the `request_secret` tool, never in chat.
+
+## Remaining work, in order
+
+### Next: research funnel
+
+1. **Sector review screen.** Show the Nifty 500 by sector with each placement's basis and reason. Let Kushagra confirm or change the 98 Financial Services placements; this needs a "confirm" action as well as the existing `PUT /api/universe/instruments/{isin}/sector`. Also allow uploading a constituent file from the UI, not only from the CLI.
+2. **More macro sources** (funnel R2):
+   - **RBI DBIE:** sectoral deployment of bank credit, repo rate history, USD/INR reference rate. The download route has not been found yet.
+   - **MOSPI CPI** (`/api/cpi/getCPIIndex` works), plus the WPI and GVA-by-sector endpoints, which have not been found yet.
+   - **World Bank Pink Sheet** monthly commodity prices. The XLSX link changes and is read from the commodity markets page.
+   - **NSDL FPI by sector,** fortnightly. Check its terms first; otherwise upload by hand.
+3. **R0 leftovers:**
+   - Terms of use for niftyindices.com and NSDL.
+   - The new location of AMFI's market-cap categorisation list.
+   - PDF parsing quality on RBI, IMF, Budget and broker documents.
+   - The extraction trial: quote-check pass rate and cost per document.
+4. **R3: documents and extraction.** Source library, page store, extractor port with a quote check against the page text, review queue.
+5. **R4: themes.** Theme lifecycle, theme-to-sector exposure matrix, macro tailwind factor.
+6. **R5: sector scoring.** Seven factors, robust Z-scores (median and MAD, clipped at ±3), composite, stage (not started, starting, just started, underway, fading), weights, Sectors screen. Factors 1 and 2 (themes and activity data) need no Upstox. Factors 3 to 7 need Upstox prices and fundamentals, and FPI flows.
+7. **R6 to R8:** sector metric YAML sets, quality gates, the universe screen, deep research, candidates, portfolio proposal, backtest.
+
+### Needs Kushagra
+
+- **Upstox Analytics Token,** for main plan Phase 0 item 1 and everything that needs prices or fundamentals.
+- **Groww login test** (Phase 0 item 2) and a real CAS and Groww trade export (item 4).
+
+### Main dashboard, after the funnel or when the funnel needs it
+
+- Phase 0 items 1, 2 and 4.
+- Phase 1 items 8 (login, and the rest of the System screen: jobs, raw data viewer), 10 (CAS import) and 11 (fund holdings, Today, XIRR drawer).
+- Phases 2 to 6 as listed in `docs/plan-fable.md`.
+
+### Left over from an earlier session
+
+`~/code/alphapulse/.claude/worktrees/agent-aca74a160f3c8d21d` (branch `rules`) holds an **uncommitted rules engine**: `backend/src/alphapulse/rules/`, about 2,250 lines, for main plan item 20. It has not been reviewed or tested. Do not delete it. Decide with Kushagra whether to finish it or start item 20 fresh. The other two `agent-*` worktrees are clean and their branches are merged.
+
+## Gotchas learned the hard way
+
+- **Adding a `Source` value** needs a hand-written migration that drops and recreates the `source` CHECK on every table that has one: `transaction`, `corporate_action`, `cash_flow`, `holding_snapshot`, `market_day`, `market_calendar_year`, `raw_artifact` and `macro_series`. Copy `migrations/versions/0010_add_fred_source.py`.
+- **Every `Numeric` column needs an explicit precision and scale.** `tests/test_schema.py` enforces it.
+- **SQLAlchemy 2.1:** `.distinct(col)` and `Result.tuples()` raise deprecation warnings, and tests turn warnings into errors. Use `.all()`, and avoid `DISTINCT ON`.
+- **Tests:** a test that uses both the rolled-back `session` fixture and `clean_ops` can deadlock, because TRUNCATE waits on the open transaction. Give such a module its own `session` fixture on `clean_ops`, as `tests/test_universe_import.py` does.
+- **Catch-up runs:** a worker started in tests must set `JOB_CATCH_UP=false`, or it runs real catch-up jobs against the network.
+- **gitleaks scans every commit.** Fake keys in tests must look fake and low-entropy, such as `fred-test-key`. A flagged commit has to be rewritten, not just fixed in a later commit.
+- **Log redaction:** text after an identifier containing "secret", "token", "password" or "api_key" plus a colon is redacted. Don't put those words in exception class names.
+- **Source quirks:**
+  - The IMF CDN refuses a User-Agent unless it names a known client, so the app sends `AlphaPulse/0.1 python-httpx`.
+  - The World Bank API stalls on multi-country queries, so the app asks for one country per request.
+  - MOSPI: `limit` can be at most 200. An empty year returns `{"data": [], "msg": "No Data Found"}` with no `meta_data`.
+  - FRED gives monthly averages for finished months only.
+  - The Nifty 500 file can contain placeholder rows such as `Dummy HEG Ltd.` with ISIN `DUM545A01024`. They are skipped and counted.
+- **Shell quoting over SSH:** write a script into `.data/` with a quoted heredoc, then run it. Inline nested quotes break.

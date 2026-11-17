@@ -2,6 +2,7 @@
 
 A private, single-user dashboard for Indian stocks, mutual funds, and gold and silver ETFs.
 `docs/plan-fable.md` is the design contract. Read it before you start a build-order item.
+`PROGRESS.md` says what is built, what is next and how work is done. Read it first in a new thread, and update it in the PR that changes it.
 
 ## Layout
 
