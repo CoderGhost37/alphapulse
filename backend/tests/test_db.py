@@ -180,7 +180,7 @@ def test_0011_downgrade_refuses_series_the_older_schema_cannot_hold(
     with pytest.raises(RuntimeError, match="1 macro series are quarterly or have a year"):
         command.downgrade(alembic_config, "0010")
 
-    assert macro_series_shape(at_head) == ("0011", 9, True)
+    assert macro_series_shape(at_head) == ("0012", 9, True)
     with at_head.connect() as connection:
         held = connection.execute(
             text("SELECT frequency, year_start_month FROM macro_series WHERE code = 'HELD'")
@@ -194,5 +194,79 @@ def test_0011_downgrades_and_upgrades_an_empty_table(
     command.downgrade(alembic_config, "0010")
     assert macro_series_shape(at_head) == ("0010", 7, False)
 
-    command.upgrade(alembic_config, "head")
+    command.upgrade(alembic_config, "0011")
     assert macro_series_shape(at_head) == ("0011", 9, True)
+
+
+def edition_tables(engine: Engine) -> tuple[str, set[str]]:
+    """The revision, and which of the two edition tables exist."""
+    with engine.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        tables = connection.scalars(
+            text(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' "
+                "AND table_name IN ('macro_publication', 'macro_series_edition')"
+            )
+        )
+        return str(version), set(tables)
+
+
+def hold_a_publication(engine: Engine, with_edition: bool) -> None:
+    with engine.begin() as connection:
+        connection.execute(INSERT_SERIES, {"code": "pink:held", "frequency": "monthly"})
+        connection.execute(
+            text(
+                "INSERT INTO raw_artifact (source, name, sha256, fetched_at, content_type, "
+                "size_bytes) VALUES ('world_bank', 'held.xlsx', :sha, now(), 'x', 1)"
+            ),
+            {"sha": "0" * 64},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO macro_publication (raw_artifact_id, published_on) "
+                "SELECT id, DATE '2026-11-03' FROM raw_artifact"
+            )
+        )
+        if with_edition:
+            connection.execute(
+                text(
+                    "INSERT INTO macro_series_edition (series_id, known_from, raw_artifact_id, "
+                    "definition, attribution) SELECT macro_series.id, now(), raw_artifact.id, "
+                    "'held definition', 'held credit' FROM macro_series, raw_artifact"
+                )
+            )
+
+
+@pytest.mark.parametrize(
+    ("with_edition", "reason"),
+    [
+        (False, "0 series editions and 1 publications would be lost"),
+        (True, "1 series editions and 1 publications would be lost"),
+    ],
+    ids=["publication", "edition"],
+)
+def test_0012_downgrade_refuses_while_a_file_or_edition_is_held(
+    alembic_config: Config, at_head: Engine, with_edition: bool, reason: str
+) -> None:
+    hold_a_publication(at_head, with_edition)
+
+    with pytest.raises(RuntimeError, match=reason):
+        command.downgrade(alembic_config, "0011")
+
+    assert edition_tables(at_head) == ("0012", {"macro_publication", "macro_series_edition"})
+    with at_head.connect() as connection:
+        held = connection.execute(
+            text(
+                "SELECT published_on, (SELECT count(*) FROM macro_series_edition) "
+                "FROM macro_publication"
+            )
+        ).one()
+    assert (str(held[0]), held[1]) == ("2026-11-03", int(with_edition))
+
+
+def test_0012_downgrades_and_upgrades_empty_tables(alembic_config: Config, at_head: Engine) -> None:
+    command.downgrade(alembic_config, "0011")
+    assert edition_tables(at_head) == ("0011", set())
+
+    command.upgrade(alembic_config, "head")
+    assert edition_tables(at_head) == ("0012", {"macro_publication", "macro_series_edition"})
