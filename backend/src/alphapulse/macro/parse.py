@@ -129,3 +129,20 @@ def mospi_iip(content: bytes) -> IipPage:
     # A year with no data comes back as {"data": [], "msg": "No Data Found"}, no meta_data.
     meta = data.get("meta_data") or {}
     return IipPage(rows=rows, total_pages=int(meta.get("totalPages", 0)))
+
+
+def fred(content: bytes) -> list[Point]:
+    """Monthly points. FRED marks a month without a value, such as the current one, with `.`."""
+    data = _load(content)
+    if not isinstance(data, dict) or not isinstance(data.get("observations"), list):
+        raise MacroParseError("expected FRED observations")
+    points = []
+    for row in data["observations"]:
+        value = _number(row["value"])
+        if value is None:
+            continue
+        day = date.fromisoformat(row["date"])
+        if day.day != 1:
+            raise MacroParseError(f"{row['date']} is not the first of a month")
+        points.append(Point(day, value))
+    return points

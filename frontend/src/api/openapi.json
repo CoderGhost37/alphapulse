@@ -1528,7 +1528,8 @@
           "world_bank",
           "imf",
           "mospi",
-          "nse_indices"
+          "nse_indices",
+          "fred"
         ],
         "title": "Source",
         "type": "string"

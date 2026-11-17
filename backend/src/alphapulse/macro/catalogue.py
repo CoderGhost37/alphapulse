@@ -44,6 +44,41 @@ IMF_INDICATORS = (
 )
 
 
+# Series ID, geography, then name and unit. Each is FRED's monthly average of a daily series.
+FRED_SERIES = (
+    ("DGS10", "USA", Indicator("DGS10", "US 10-year Treasury yield", "%, monthly average")),
+    ("DFF", "USA", Indicator("DFF", "US federal funds rate", "%, monthly average")),
+    (
+        "DTWEXBGS",
+        "USA",
+        Indicator("DTWEXBGS", "US dollar index, broad", "index, Jan 2006 = 100, monthly average"),
+    ),
+    (
+        "DCOILBRENTEU",
+        "WLD",
+        Indicator("DCOILBRENTEU", "Brent crude oil", "US$ a barrel, monthly average"),
+    ),
+    ("DEXINUS", "IND", Indicator("DEXINUS", "Rupees per US dollar", "₹ per US$, monthly average")),
+)
+
+
+def fred_series() -> list[tuple[str, SeriesSpec]]:
+    return [
+        (
+            series_id,
+            SeriesSpec(
+                source=Source.FRED,
+                code=series_id,
+                name=indicator.name,
+                unit=indicator.unit,
+                frequency=MacroFrequency.MONTHLY,
+                geography=geography,
+            ),
+        )
+        for series_id, geography, indicator in FRED_SERIES
+    ]
+
+
 def world_bank_series() -> list[tuple[Indicator, SeriesSpec]]:
     return [
         (

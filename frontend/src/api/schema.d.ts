@@ -945,7 +945,7 @@ export interface components {
          * @description Who asserted a ledger or price fact.
          * @enum {string}
          */
-        Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices";
+        Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices" | "fred";
         /** UniverseOut */
         UniverseOut: {
             /** Index Code */

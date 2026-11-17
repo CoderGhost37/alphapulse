@@ -91,7 +91,7 @@ jobs:
         run: |
           secrets="$RUNNER_TEMP/secrets"
           mkdir -p "$secrets"
-          touch "$secrets/db_password" "$secrets/broker.sops.yaml"
+          touch "$secrets/db_password" "$secrets/broker.sops.yaml" "$secrets/fred_api_key"
           ALPHAPULSE_SECRETS_DIR="$secrets" docker compose -f compose.yaml -f compose.vps.yaml config --quiet
       - if: failure()
         run: docker compose logs

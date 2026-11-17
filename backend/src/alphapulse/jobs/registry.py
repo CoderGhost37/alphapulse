@@ -10,7 +10,7 @@ from datetime import timedelta
 from alphapulse.amfi.nav_job import amfi_nav
 from alphapulse.jobs.housekeeping import heartbeat, stale_run_sweep
 from alphapulse.jobs.job import Job
-from alphapulse.macro.jobs import macro_imf, macro_mospi_iip, macro_world_bank
+from alphapulse.macro.jobs import macro_fred, macro_imf, macro_mospi_iip, macro_world_bank
 
 JOBS: Mapping[str, Job] = {
     job.name: job
@@ -62,6 +62,15 @@ JOBS: Mapping[str, Job] = {
             # it up the same day.
             schedule="0 19 * * *",
             run=macro_mospi_iip,
+            catch_up=timedelta(hours=12),
+        ),
+        Job(
+            name="macro_fred",
+            description="Fetches FRED monthly averages of US rates, the dollar index, Brent and "
+            "the rupee, keeping every revision.",
+            # After the US close, when FRED has posted the previous day.
+            schedule="0 7 * * *",
+            run=macro_fred,
             catch_up=timedelta(hours=12),
         ),
     )
