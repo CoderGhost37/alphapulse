@@ -376,6 +376,67 @@
         "title": "ImportOut",
         "type": "object"
       },
+      "ImportedOut": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "artifact": {
+            "$ref": "#/components/schemas/ArtifactRef"
+          },
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "imported_at": {
+            "format": "date-time",
+            "title": "Imported At",
+            "type": "string"
+          },
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Placeholder rows left out of the file.",
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "to_review": {
+            "description": "Current members placed by a name rule, not yet confirmed or set by hand.",
+            "title": "To Review",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "index_code",
+          "as_of",
+          "imported_at",
+          "members",
+          "added",
+          "removed",
+          "skipped",
+          "artifact",
+          "to_review"
+        ],
+        "title": "ImportedOut",
+        "type": "object"
+      },
       "JobOut": {
         "properties": {
           "catch_up_seconds": {
@@ -1184,6 +1245,19 @@
         ],
         "title": "Outcome",
         "type": "string"
+      },
+      "Problem": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "Problem",
+        "type": "object"
       },
       "RawArtifactOut": {
         "properties": {
@@ -2580,6 +2654,114 @@
         "tags": [
           "universe"
         ]
+      },
+      "post": {
+        "description": "Load a constituent file as downloaded. It sets the index's members as of its date, so\nfiles go in date order. All of it loads or none of it does.",
+        "operationId": "upload_constituents_api_universe_imports_post",
+        "parameters": [
+          {
+            "description": "The date the file describes.",
+            "in": "query",
+            "name": "as_of",
+            "required": true,
+            "schema": {
+              "description": "The date the file describes.",
+              "format": "date",
+              "title": "As Of",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file_name",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "File Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The index, as its file is loaded.",
+            "in": "query",
+            "name": "index",
+            "required": false,
+            "schema": {
+              "default": "NIFTY 500",
+              "description": "The index, as its file is loaded.",
+              "title": "Index",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Constituents",
+        "tags": [
+          "universe"
+        ]
       }
     },
     "/api/universe/instruments/{isin}/sector": {
@@ -2618,6 +2800,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2630,6 +2822,79 @@
           }
         },
         "summary": "Choose Sector",
+        "tags": [
+          "universe"
+        ]
+      }
+    },
+    "/api/universe/instruments/{isin}/sector/confirm": {
+      "post": {
+        "description": "Keep an instrument in the sector it is in now, so later imports leave it there.\n\n`sector_code` is the sector Kushagra saw. If the placement has moved since, nothing is\nsaved and the answer is 409. Confirming again changes nothing.",
+        "operationId": "confirm_sector_api_universe_instruments__isin__sector_confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SectorChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Sector",
         "tags": [
           "universe"
         ]
