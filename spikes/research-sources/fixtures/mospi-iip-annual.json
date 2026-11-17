@@ -1,0 +1,102 @@
+{
+ "data": [
+  {
+   "base_year": "2011-12",
+   "year": "2025-26",
+   "type": "General",
+   "category": "General",
+   "sub_category": "",
+   "index": "158.9",
+   "growth_rate": "4.1"
+  },
+  {
+   "base_year": "2022-23",
+   "year": "2025-26",
+   "type": "General",
+   "category": "General",
+   "sub_category": "",
+   "index": "117.7",
+   "growth_rate": "4.3"
+  },
+  {
+   "base_year": "2022-23",
+   "year": "2025-26",
+   "type": "Sectoral",
+   "category": "Mining & Quarrying",
+   "sub_category": "Fuel Minerals",
+   "index": "103.6",
+   "growth_rate": "-2.0"
+  },
+  {
+   "base_year": "2022-23",
+   "year": "2025-26",
+   "type": "Sectoral",
+   "category": "Mining & Quarrying",
+   "sub_category": "Metallic Minerals incl. Rare Earth Minerals",
+   "index": "118.4",
+   "growth_rate": "7.5"
+  },
+  {
+   "base_year": "2022-23",
+   "year": "2025-26",
+   "type": "Sectoral",
+   "category": "Mining & Quarrying",
+   "sub_category": "Non-Metallic Minerals incl. Minor Minerals",
+   "index": "112.4",
+   "growth_rate": "11.1"
+  },
+  {
+   "base_year": "2022-23",
+   "year": "2025-26",
+   "type": "Sectoral",
+   "category": "Mining & Quarrying",
+   "sub_category": "",
+   "index": "109.0",
+   "growth_rate": "3.7"
+  },
+  {
+   "base_year": "2011-12",
+   "year": "2025-26",
+   "type": "Sectoral",
+   "category": "Mining",
+   "sub_category": "",
+   "index": "134.6",
+   "growth_rate": "1.4"
+  },
+  {
+   "base_year": "2022-23",
+   "year": "2025-26",
+   "type": "Sectoral",
+   "category": "Manufacturing",
+   "sub_category": "Manufacture of Food Products",
+   "index": "105.0",
+   "growth_rate": "3.1"
+  },
+  {
+   "base_year": "2011-12",
+   "year": "2025-26",
+   "type": "Sectoral",
+   "category": "Manufacturing",
+   "sub_category": "Manufacture of Food Products",
+   "index": "132.2",
+   "growth_rate": "0.9"
+  },
+  {
+   "base_year": "2022-23",
+   "year": "2025-26",
+   "type": "Sectoral",
+   "category": "Manufacturing",
+   "sub_category": "Manufacture of Beverages",
+   "index": "116.3",
+   "growth_rate": "-7.5"
+  }
+ ],
+ "meta_data": {
+  "page": 1,
+  "totalRecords": 1405,
+  "totalPages": 141,
+  "recordPerPage": 10
+ },
+ "msg": "Data fetched successfully",
+ "statusCode": true
+}
