@@ -13,6 +13,7 @@ from alphapulse.macro import catalogue, parse
 from alphapulse.macro.catalogue import SeriesSpec
 from alphapulse.macro.http import (
     Download,
+    fetch_fred,
     fetch_imf,
     fetch_mospi_iip,
     fetch_world_bank,
@@ -103,6 +104,36 @@ def ingest_mospi_iip(context: JobContext, client: httpx2.Client, store: RawStore
                 rows += _write(context, spec, points, artifact_id)
             page += 1
     return rows
+
+
+def ingest_fred(context: JobContext, client: httpx2.Client, store: RawStore, api_key: str) -> int:
+    rows = 0
+    for series_id, spec in catalogue.fred_series():
+        download = fetch_fred(client, series_id, api_key)
+        artifact_id = _keep(context, store, Source.FRED, download)
+        rows += _write(context, spec, parse.fred(download.content), artifact_id)
+    return rows
+
+
+class KeyFileMissingError(RuntimeError):
+    """A job needs a secret file the worker was not given."""
+
+
+def fred_api_key(settings: Settings) -> str:
+    path = settings.fred_api_key_file
+    if path is None:
+        raise KeyFileMissingError("FRED_API_KEY_FILE is not set, so FRED cannot be read")
+    key = path.read_text().strip()
+    if not key:
+        raise KeyFileMissingError(f"{path} is empty")
+    return key
+
+
+def macro_fred(context: JobContext) -> int:
+    settings = Settings()
+    api_key = fred_api_key(settings)
+    with macro_client() as client:
+        return ingest_fred(context, client, RawStore(settings.raw_data_dir), api_key)
 
 
 def macro_world_bank(context: JobContext) -> int:

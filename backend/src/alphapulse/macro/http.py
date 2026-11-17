@@ -9,6 +9,9 @@ import httpx2
 WORLD_BANK_URL = "https://api.worldbank.org/v2/country/{country}/indicator/{indicator}"
 IMF_URL = "https://www.imf.org/external/datamapper/api/v1/{indicator}"
 MOSPI_IIP_URL = "https://api.mospi.gov.in/api/iip/getIIPMonthly"
+FRED_URL = "https://api.stlouisfed.org/fred/series/observations"
+# FRED's own monthly averages, which it gives only for finished months.
+FRED_FIRST_MONTH = "2000-01-01"
 # The IMF's CDN refuses an agent that names no known HTTP client (spike, 17 Nov 2026).
 USER_AGENT = "AlphaPulse/0.1 python-httpx"
 # The largest page MOSPI serves; it rejects a bigger `limit`.
@@ -36,7 +39,10 @@ def macro_client(transport: httpx2.BaseTransport | None = None) -> httpx2.Client
 
 
 def _json(client: httpx2.Client, url: str) -> Download:
-    response = client.get(url)
+    return _checked(url, client.get(url))
+
+
+def _checked(url: str, response: httpx2.Response) -> Download:
     content_type = response.headers.get("Content-Type", "")
     if response.status_code != 200:
         raise MacroResponseError(f"{url} answered HTTP {response.status_code}")
@@ -64,3 +70,25 @@ def fetch_mospi_iip(client: httpx2.Client, base_year: str, year: int, page: int)
         "limit": str(MOSPI_PAGE_SIZE),
     }
     return _json(client, str(httpx2.URL(MOSPI_IIP_URL, params=params)))
+
+
+def fetch_fred(client: httpx2.Client, series_id: str, api_key: str) -> Download:
+    """Monthly averages for one series. The key goes on the request only: the URL kept as the
+    artifact name, and any error, leave it out.
+    """
+    params = {
+        "series_id": series_id,
+        "file_type": "json",
+        "frequency": "m",
+        "aggregation_method": "avg",
+        "observation_start": FRED_FIRST_MONTH,
+    }
+    shown = str(httpx2.URL(FRED_URL, params=params))
+    response = client.get(FRED_URL, params={**params, "api_key": api_key})
+    if response.status_code != 200:
+        try:
+            reason = response.json().get("error_message", "")
+        except ValueError:
+            reason = ""
+        raise MacroResponseError(f"{shown} answered HTTP {response.status_code} {reason}".strip())
+    return _checked(shown, response)

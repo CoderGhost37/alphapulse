@@ -18,7 +18,12 @@ from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner, RunResult
 from alphapulse.macro import catalogue
 from alphapulse.macro.http import USER_AGENT, macro_client
-from alphapulse.macro.jobs import ingest_imf, ingest_mospi_iip, ingest_world_bank
+from alphapulse.macro.jobs import (
+    ingest_fred,
+    ingest_imf,
+    ingest_mospi_iip,
+    ingest_world_bank,
+)
 from alphapulse.models import MacroObservation, MacroSeries, RawArtifact
 from alphapulse.models.enums import JobStatus, MacroFrequency, Source
 from alphapulse.raw_store import RawStore
@@ -26,6 +31,8 @@ from alphapulse.raw_store import RawStore
 FIXTURES = Path(__file__).parent / "fixtures" / "macro"
 WORLD_BANK = (FIXTURES / "wb-gdp-ind.json").read_bytes()
 IMF = (FIXTURES / "imf-ngdp-rpch.json").read_bytes()
+FRED = (FIXTURES / "fred-dgs10-monthly.json").read_bytes()
+FRED_KEY = "fred-test-key"
 MOSPI = json.loads((FIXTURES / "mospi-iip-2026.json").read_bytes())
 MONDAY = datetime(2026, 11, 16, 6, 15, tzinfo=IST)
 JSON = {"Content-Type": "application/json;charset=utf-8"}
@@ -62,6 +69,11 @@ class FakeSources:
             return httpx2.Response(200, content=self.world_bank, headers=JSON)
         if host == "www.imf.org":
             return httpx2.Response(200, content=self.imf[path.rsplit("/", 1)[1]], headers=JSON)
+        if host == "api.stlouisfed.org":
+            if request.url.params.get("api_key") != FRED_KEY:
+                body = {"error_code": 400, "error_message": "Bad Request.  The api_key is invalid."}
+                return httpx2.Response(400, content=json.dumps(body).encode(), headers=JSON)
+            return httpx2.Response(200, content=FRED, headers=JSON)
         if host == "api.mospi.gov.in":
             key = (int(request.url.params["year"]), int(request.url.params["page"]))
             empty = {"data": [], "msg": "No Data Found", "statusCode": True}
@@ -233,3 +245,54 @@ def test_a_refused_request_fails_the_run_with_the_status(harness: Harness) -> No
     assert result.status is JobStatus.FAILED
     assert result.error is not None
     assert "HTTP 403" in result.error
+
+
+def fred(key: str) -> Ingest:
+    def ingest(context: JobContext, client: httpx2.Client, store: RawStore) -> int:
+        return ingest_fred(context, client, store, key)
+
+    return ingest
+
+
+def test_fred_stores_monthly_averages_without_the_key_anywhere(harness: Harness) -> None:
+    result = harness.run("macro_fred", fred(FRED_KEY))
+
+    assert result.status is JobStatus.SUCCEEDED, result.error
+    ten_year = harness.series(Source.FRED, "DGS10")
+    assert (ten_year.name, ten_year.geography, ten_year.frequency) == (
+        "US 10-year Treasury yield",
+        "USA",
+        MacroFrequency.MONTHLY,
+    )
+    (october,) = harness.observations(ten_year.id, date(2026, 10, 1))
+    assert october.value == Decimal("5.13")
+    assert harness.observations(ten_year.id, date(2026, 11, 1)) == []
+    request = harness.sources.requests[0]
+    assert request.url.params["frequency"] == "m"
+    with Session(harness.engine) as session:
+        names = list(session.scalars(select(RawArtifact.name)))
+    assert names
+    assert not [name for name in names if FRED_KEY in name or "api_key" in name]
+
+
+def test_a_refused_fred_key_fails_the_run_without_showing_the_key(harness: Harness) -> None:
+    result = harness.run("macro_fred", fred("0" * 32))
+
+    assert result.status is JobStatus.FAILED
+    assert result.error is not None
+    assert "The api_key is invalid" in result.error
+    assert "0" * 32 not in result.error
+
+
+def test_the_fred_job_fails_clearly_without_a_key_file(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FRED_API_KEY_FILE", raising=False)
+    runner = Runner(harness.engine, clock=harness.clock)
+
+    result = runner.run_now(JOBS["macro_fred"])
+
+    assert result.status is JobStatus.FAILED
+    assert result.error is not None
+    assert "FRED_API_KEY_FILE is not set" in result.error
+    assert harness.sources.requests == []

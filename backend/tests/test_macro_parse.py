@@ -99,3 +99,16 @@ def test_mospi_refusal_is_an_error() -> None:
 
     with pytest.raises(parse.MacroParseError, match="Limit cannot be greater than 200"):
         parse.mospi_iip(body)
+
+
+def test_fred_points_skip_months_without_a_value() -> None:
+    points = parse.fred(fixture("fred-dgs10-monthly.json"))
+
+    assert points[0] == parse.Point(date(2000, 1, 1), Decimal("6.66"))
+    assert points[-1] == parse.Point(date(2026, 10, 1), Decimal("5.13"))
+    assert date(2026, 11, 1) not in {point.period_start for point in points}
+
+
+def test_fred_without_observations_is_an_error() -> None:
+    with pytest.raises(parse.MacroParseError, match="FRED"):
+        parse.fred(b'{"error_code": 400, "error_message": "Bad Request."}')

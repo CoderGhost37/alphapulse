@@ -23,5 +23,7 @@ class Settings(BaseSettings):
     job_catch_up: bool = True
     # Raw downloads, stored by content hash. The worker writes here and the API reads.
     raw_data_dir: Path = Path(".data/raw")
+    # A file holding Kushagra's FRED API key. Only the worker mounts it.
+    fred_api_key_file: Path | None = None
     # The pause between AMFI history requests, so a backfill stays polite.
     amfi_history_delay_seconds: float = 5.0

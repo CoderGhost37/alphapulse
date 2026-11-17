@@ -47,6 +47,15 @@ CASES: list[tuple[str, str, str, Callable[[], None]]] = [
         '"status": "success"',
         lambda: log.info('response {"refresh_token": "%s two words", "status": "success"}', SECRET),
     ),
+    (
+        "fred api key in a url",
+        SECRET,
+        "fred/series/observations",
+        lambda: log.info(
+            "GET https://api.stlouisfed.org/fred/series/observations?series_id=DGS10&api_key=%s",
+            SECRET,
+        ),
+    ),
     ("totp code", "492039", "groww login", lambda: log.info("groww login totp code %s", "492039")),
     (
         "totp secret uri",
