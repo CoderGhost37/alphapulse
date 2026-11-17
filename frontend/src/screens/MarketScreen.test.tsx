@@ -54,6 +54,7 @@ const GVA_OBSERVATIONS: ObservationSeries = {
     { period_start: '2026-04-01', value: '1024417', known_from: '2026-11-18T19:45:03+05:30', revisions: 0, artifact_id: 11 },
   ],
   artifacts: [],
+  edition: null,
 }
 
 function observations(asOf: string): ObservationSeries {
@@ -65,6 +66,7 @@ function observations(asOf: string): ObservationSeries {
       { period_start: '2025-01-01', value: '7.56666179284244', known_from: '2026-11-17T16:19:11+05:30', revisions: 1, artifact_id: 9 },
     ],
     artifacts: [],
+    edition: null,
   }
 }
 

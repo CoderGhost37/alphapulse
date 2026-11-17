@@ -1,13 +1,16 @@
 """Macro series and their observations over HTTP, including values as known at a past moment."""
 
+import hashlib
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from pink_workbook import Book, Text, workbook
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 from test_macro_jobs import (
     CPI_INDEX,
     CPI_ROWS,
@@ -25,13 +28,16 @@ from test_macro_jobs import (
 )
 
 from alphapulse.api import create_app
+from alphapulse.clock import IST
 from alphapulse.macro.jobs import (
     ingest_imf,
     ingest_mospi_cpi,
     ingest_mospi_gva,
     ingest_mospi_wpi,
+    ingest_pink_sheet,
     ingest_world_bank,
 )
+from alphapulse.models import JobRun
 from alphapulse.settings import Settings
 
 INDIA_GDP = "NY.GDP.MKTP.KD.ZG:IND"
@@ -236,3 +242,107 @@ def test_macro_values_are_strings_in_the_openapi_schema(client: TestClient) -> N
 
     assert schemas["ObservationOut"]["properties"]["value"]["type"] == "string"
     assert schemas["LatestPoint"]["properties"]["value"]["type"] == "string"
+
+
+def test_a_series_whose_source_states_no_publication_has_no_edition(client: TestClient) -> None:
+    body = client.get(f"/api/macro/series/{series_id(client, INDIA_GDP)}/observations").json()
+
+    assert body["edition"] is None
+
+
+def pink_sheet(updated: str, definition: str, january: str) -> bytes:
+    """A workbook with its own date, Dubai definition and Dubai price for Jan 2000."""
+    descriptions = [
+        (definition, provider) if text.startswith("Crude oil, Dubai") else (text, provider)
+        for text, provider in Book().descriptions
+    ]
+    book = Book(updated=Text(updated), descriptions=descriptions)
+    return workbook(book.with_cell("Crude oil, Dubai", "2000M01", january))
+
+
+def test_a_pink_sheet_series_reads_the_file_captured_by_each_moment(
+    clean_ops: Engine, tmp_path: Path
+) -> None:
+    harness = Harness(clean_ops, tmp_path)
+    first = pink_sheet("Updated on November 03, 2026", "Crude oil, Dubai as file A says", "102")
+    second = pink_sheet("Updated on November 10, 2026", "Crude oil, Dubai as file B says", "102.5")
+    starts: list[datetime] = []
+    for content in (first, second, first):
+        harness.sources.pink_sheet.publish(content)
+        result = harness.run("macro_pink_sheet", ingest_pink_sheet)
+        assert result.error is None
+        with Session(clean_ops) as session:
+            started_at = session.get_one(JobRun, result.run_id).started_at
+        assert started_at is not None
+        starts.append(started_at)
+    app = create_app(Settings(raw_data_dir=tmp_path), clock=lambda: MONDAY + timedelta(days=1))
+
+    with TestClient(app) as client:
+        url = f"/api/macro/series/{series_id(client, 'pink:crude_oil_dubai')}/observations"
+
+        def known(moment: datetime | None) -> dict[str, Any]:
+            january = {"from": "2000-01-01", "to": "2000-01-01"}
+            when = {"as_of": moment.isoformat()} if moment else {}
+            body: dict[str, Any] = client.get(url, params=january | when).json()
+            return body
+
+        before = known(starts[0] - timedelta(seconds=1))
+        after_a = known(starts[1] - timedelta(seconds=1))
+        after_b = known(starts[2] - timedelta(seconds=1))
+        now = known(None)
+        raw = client.get(f"/api/raw-artifacts/{now['edition']['artifact']['id']}/content")
+
+    def seen(body: dict[str, Any]) -> tuple[object, ...]:
+        (point,) = body["points"]
+        edition = body["edition"]
+        return (
+            point["value"],
+            point["revisions"],
+            point["artifact_id"],
+            edition["artifact"]["id"],
+            edition["published_on"],
+            edition["known_from"],
+            edition["definition"],
+        )
+
+    def ist(moment: datetime) -> str:
+        return moment.astimezone(IST).isoformat()
+
+    assert (before["points"], before["edition"]) == ([], None)
+    file_a, file_b = after_a["edition"]["artifact"]["id"], after_b["edition"]["artifact"]["id"]
+    assert file_a != file_b
+    assert seen(after_a) == (
+        "102",
+        0,
+        file_a,
+        file_a,
+        "2026-11-03",
+        ist(starts[0]),
+        "Crude oil, Dubai as file A says",
+    )
+    assert seen(after_b) == (
+        "102.5",
+        1,
+        file_b,
+        file_b,
+        "2026-11-10",
+        ist(starts[1]),
+        "Crude oil, Dubai as file B says",
+    )
+    assert seen(now) == (
+        "102",
+        2,
+        file_a,
+        file_a,
+        "2026-11-03",
+        ist(starts[2]),
+        "Crude oil, Dubai as file A says",
+    )
+    # File A's bytes were first fetched in the first run, before this third capture.
+    assert now["edition"]["artifact"]["fetched_at"] == ist(starts[0])
+    assert now["edition"]["artifact"]["sha256"] == hashlib.sha256(first).hexdigest()
+    assert now["edition"]["attribution"].splitlines()[0] == (
+        "The World Bank: Commodity Prices - History and Projections: Test provider for "
+        "crude_oil_dubai."
+    )
+    assert raw.content == first

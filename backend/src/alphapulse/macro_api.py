@@ -12,7 +12,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
 
 from alphapulse.fund_api import ArtifactRef
-from alphapulse.models import MacroObservation, MacroSeries, RawArtifact
+from alphapulse.models import (
+    MacroObservation,
+    MacroPublication,
+    MacroSeries,
+    MacroSeriesEdition,
+    RawArtifact,
+)
 from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.system_api import Db, IstDatetime, Now
 
@@ -55,11 +61,38 @@ class ObservationOut(BaseModel):
     artifact_id: int
 
 
+class SeriesEditionOut(BaseModel):
+    published_on: date = Field(
+        description="The date the source file says it was published, with no time or zone. Not "
+        "when AlphaPulse captured it, and not when any one value in it was first released."
+    )
+    known_from: IstDatetime = Field(
+        description="When AlphaPulse captured this edition: the first run that read this file, "
+        "or read it again after another one."
+    )
+    definition: str = Field(
+        description="The file's own definition of the series, with its benchmark changes and "
+        "estimated months."
+    )
+    attribution: str = Field(
+        description="How to credit the file's publisher. It can run over several lines."
+    )
+    artifact: ArtifactRef = Field(
+        description="The file. Its `fetched_at` is when AlphaPulse first fetched these bytes, "
+        "which can be before this capture."
+    )
+
+
 class ObservationSeries(BaseModel):
     series: SeriesOut
     as_of: IstDatetime = Field(description="Values are those known at this moment.")
     points: list[ObservationOut] = Field(description="Oldest period first.")
     artifacts: list[ArtifactRef] = Field(description="Every raw response the points came from.")
+    edition: SeriesEditionOut | None = Field(
+        description="What the newest file AlphaPulse had captured by `as_of` says about the "
+        "series. Null for a source whose files state no publication date, and before the first "
+        "file was captured."
+    )
 
 
 router = APIRouter(prefix="/api/macro", tags=["macro"])
@@ -112,6 +145,28 @@ def _series_out(db: Db, series: list[MacroSeries]) -> list[SeriesOut]:
         )
         for item in series
     ]
+
+
+def _edition(db: Db, series_id: int, moment: datetime) -> SeriesEditionOut | None:
+    found = db.execute(
+        select(MacroSeriesEdition, MacroPublication.published_on, RawArtifact)
+        .select_from(MacroSeriesEdition)
+        .join(MacroPublication)
+        .join(RawArtifact, RawArtifact.id == MacroPublication.raw_artifact_id)
+        .where(MacroSeriesEdition.series_id == series_id, MacroSeriesEdition.known_from <= moment)
+        .order_by(MacroSeriesEdition.known_from.desc())
+        .limit(1)
+    ).one_or_none()
+    if found is None:
+        return None
+    edition, published_on, artifact = found
+    return SeriesEditionOut(
+        published_on=published_on,
+        known_from=edition.known_from,
+        definition=edition.definition,
+        attribution=edition.attribution,
+        artifact=ArtifactRef.of(artifact),
+    )
 
 
 @router.get("/series")
@@ -184,4 +239,5 @@ def series_observations(
         as_of=moment,
         points=points,
         artifacts=[ArtifactRef.of(artifact) for artifact in artifacts],
+        edition=_edition(db, series_id, moment),
     )

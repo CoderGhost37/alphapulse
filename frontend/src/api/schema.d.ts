@@ -860,6 +860,8 @@ export interface components {
              * @description Values are those known at this moment.
              */
             as_of: string;
+            /** @description What the newest file AlphaPulse had captured by `as_of` says about the series. Null for a source whose files state no publication date, and before the first file was captured. */
+            edition: components["schemas"]["SeriesEditionOut"] | null;
             /**
              * Points
              * @description Oldest period first.
@@ -963,6 +965,33 @@ export interface components {
              * @description Members placed by a name rule, not yet set by hand.
              */
             to_review: number;
+        };
+        /** SeriesEditionOut */
+        SeriesEditionOut: {
+            /** @description The file. Its `fetched_at` is when AlphaPulse first fetched these bytes, which can be before this capture. */
+            artifact: components["schemas"]["ArtifactRef"];
+            /**
+             * Attribution
+             * @description How to credit the file's publisher. It can run over several lines.
+             */
+            attribution: string;
+            /**
+             * Definition
+             * @description The file's own definition of the series, with its benchmark changes and estimated months.
+             */
+            definition: string;
+            /**
+             * Known From
+             * Format: date-time
+             * @description When AlphaPulse captured this edition: the first run that read this file, or read it again after another one.
+             */
+            known_from: string;
+            /**
+             * Published On
+             * Format: date
+             * @description The date the source file says it was published, with no time or zone. Not when AlphaPulse captured it, and not when any one value in it was first released.
+             */
+            published_on: string;
         };
         /** SeriesOut */
         SeriesOut: {
