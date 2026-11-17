@@ -1,6 +1,7 @@
 """Which macro series AlphaPulse keeps. Adding a series here is all a new one needs."""
 
 from dataclasses import dataclass
+from typing import Literal
 
 from alphapulse.models.enums import MacroFrequency, Source
 
@@ -12,6 +13,31 @@ IMF_WORLD = "WEOWORLD"
 # The IIP base year AlphaPulse reads. MOSPI has no rows on it before 2023 (17 Nov 2026).
 IIP_BASE_YEAR = "2022-23"
 IIP_FIRST_YEAR = 2023
+
+# The CPI base year AlphaPulse reads, and only MOSPI's Current series on it. Its Back series is
+# the 2012-base index rescaled (Dec 2024: 195.4 there, 102.90 here, 5.22% inflation in both), so
+# joining it to Current would splice two baskets at Jan 2025 (checked 18 Nov 2026).
+CPI_BASE_YEAR = "2024"
+# The All India, Combined, CPI (General) codes from MOSPI's 2024 filter list.
+CPI_QUERY = {
+    "base_year": CPI_BASE_YEAR,
+    "series": "Current",
+    "state_code": "1",
+    "sector_code": "3",
+    "division_code": "0",
+}
+# What every row of that query says. Anything else came through a filter MOSPI ignored.
+CPI_ROW: dict[str, str | None] = {
+    "base_year": CPI_BASE_YEAR,
+    "series": "Current",
+    "state": "All India",
+    "sector": "Combined",
+    "division": "CPI (General)",
+    "group": None,
+    "class": None,
+    "sub_class": None,
+    "item": None,
+}
 
 
 @dataclass(frozen=True)
@@ -126,6 +152,19 @@ def iip_series(
         code=":".join(("iip", base_year, kind, category, sub_category, measure)),
         name=label if measure == "index" else f"{label}, growth",
         unit=f"index, {base_year} = 100" if measure == "index" else "% on a year earlier",
+        frequency=MacroFrequency.MONTHLY,
+        geography="IND",
+    )
+
+
+def cpi_series(base_year: str, measure: Literal["index", "inflation"]) -> SeriesSpec:
+    """All India CPI (General), rural and urban combined, on one base year."""
+    index = measure == "index"
+    return SeriesSpec(
+        source=Source.MOSPI,
+        code=":".join(("cpi", base_year, "All India", "Combined", "General", measure)),
+        name=f"CPI{'' if index else ' inflation'}, All India combined, {base_year} base",
+        unit=f"index, {base_year} = 100" if index else "% on a year earlier",
         frequency=MacroFrequency.MONTHLY,
         geography="IND",
     )

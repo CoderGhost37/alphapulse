@@ -1,6 +1,7 @@
 """Pure parsers for each source's JSON. Numbers are read as `Decimal`, never through float."""
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -55,6 +56,22 @@ class IipPage:
     total_pages: int
 
 
+@dataclass(frozen=True)
+class CpiRow:
+    base_year: str
+    month: date
+    index: Decimal | None
+    inflation: Decimal | None
+
+
+@dataclass(frozen=True)
+class CpiPage:
+    rows: list[CpiRow]
+    page: int
+    total_pages: int
+    total_records: int
+
+
 def _load(content: bytes) -> Any:
     try:
         return json.loads(content, parse_float=Decimal, parse_int=Decimal)
@@ -95,12 +112,14 @@ def imf(content: bytes, indicator: str, country: str) -> list[Point]:
     )
 
 
-def _number(text: str) -> Decimal | None:
-    try:
-        value = Decimal(text.strip())
-    except (InvalidOperation, AttributeError):
-        return None
-    return value if value.is_finite() else None
+def _number(raw: object) -> Decimal | None:
+    """A number sent as a string or as JSON. Null, blank, `NA` and the like become None."""
+    if isinstance(raw, str):
+        try:
+            raw = Decimal(raw.strip())
+        except InvalidOperation:
+            return None
+    return raw if isinstance(raw, Decimal) and raw.is_finite() else None
 
 
 def mospi_iip(content: bytes) -> IipPage:
@@ -129,6 +148,49 @@ def mospi_iip(content: bytes) -> IipPage:
     # A year with no data comes back as {"data": [], "msg": "No Data Found"}, no meta_data.
     meta = data.get("meta_data") or {}
     return IipPage(rows=rows, total_pages=int(meta.get("totalPages", 0)))
+
+
+def mospi_cpi(content: bytes, expected: Mapping[str, str | None]) -> CpiPage:
+    """One page of MOSPI's CPI. Every row must carry the `expected` labels, so a row that came
+    through a filter MOSPI ignored is an error rather than part of the series.
+    """
+    data = _load(content)
+    if not isinstance(data, dict):
+        raise MacroParseError(f"MOSPI error: {data}")
+    if data.get("statusCode") is not True:
+        reason = data.get("msg") or data.get("message") or data.get("error") or data
+        raise MacroParseError(f"MOSPI error: {reason}")
+    meta = data.get("meta_data")
+    if not isinstance(data.get("data"), list) or not isinstance(meta, dict):
+        raise MacroParseError("MOSPI CPI answer has no data list or no meta_data")
+    try:
+        page, total_pages, total_records = (
+            int(meta[key]) for key in ("page", "totalPages", "totalRecords")
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise MacroParseError(f"MOSPI CPI meta_data is incomplete: {meta}") from error
+    rows = []
+    for row in data["data"]:
+        if not isinstance(row, dict):
+            raise MacroParseError(f"MOSPI CPI row is not an object: {row!r}")
+        where = f"{row.get('month')} {row.get('year')}"
+        for field, label in expected.items():
+            if row.get(field) != label:
+                raise MacroParseError(f"{where} row has {field} {row.get(field)!r}, not {label!r}")
+        try:
+            month = date(int(row["year"]), _MONTHS[row["month"]], 1)
+            base_year = row["base_year"]
+        except (KeyError, TypeError, ValueError) as error:
+            raise MacroParseError(f"{where} row has no known month or base year") from error
+        rows.append(
+            CpiRow(
+                base_year=str(base_year),
+                month=month,
+                index=_number(row.get("index")),
+                inflation=_number(row.get("inflation")),
+            )
+        )
+    return CpiPage(rows, page, total_pages, total_records)
 
 
 def fred(content: bytes) -> list[Point]:

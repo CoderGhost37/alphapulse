@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from alphapulse.macro import parse
+from alphapulse.macro import catalogue, parse
 
 FIXTURES = Path(__file__).parent / "fixtures" / "macro"
 
@@ -112,3 +112,72 @@ def test_fred_points_skip_months_without_a_value() -> None:
 def test_fred_without_observations_is_an_error() -> None:
     with pytest.raises(parse.MacroParseError, match="FRED"):
         parse.fred(b'{"error_code": 400, "error_message": "Bad Request."}')
+
+
+def cpi_body(rows: list[dict[str, object]], **meta: int) -> bytes:
+    page = {"page": 1, "totalRecords": len(rows), "totalPages": 1, "recordPerPage": 100}
+    body = {"data": rows, "meta_data": page | meta, "msg": "", "statusCode": True}
+    return json.dumps(body).encode()
+
+
+CPI_OCTOBER = json.loads(fixture("mospi-cpi-2024.json"))["data"][0]
+
+
+def test_mospi_cpi_rows_are_decimals_by_month_and_null_inflation_stays_none() -> None:
+    page = parse.mospi_cpi(fixture("mospi-cpi-2024.json"), catalogue.CPI_ROW)
+
+    assert (page.page, page.total_pages, page.total_records, len(page.rows)) == (1, 1, 22, 22)
+    assert page.rows[0] == parse.CpiRow(
+        "2024", date(2026, 10, 1), Decimal("110.05"), Decimal("6.09")
+    )
+    assert page.rows[-1] == parse.CpiRow("2024", date(2025, 1, 1), Decimal("101.67"), None)
+
+
+def test_mospi_cpi_numbers_sent_as_json_numbers_stay_exact() -> None:
+    row = CPI_OCTOBER | {"index": "PLACEHOLDER", "inflation": " "}
+    body = cpi_body([row]).replace(b'"PLACEHOLDER"', b"110.05")
+
+    (parsed,) = parse.mospi_cpi(body, catalogue.CPI_ROW).rows
+
+    assert (parsed.index, parsed.inflation) == (Decimal("110.05"), None)
+
+
+def test_a_mospi_cpi_page_without_data_is_empty() -> None:
+    body = b'{"data": [], "meta_data": {"page": 1, "totalRecords": 0, "totalPages": 1}, '
+    body += b'"msg": "No Data Found", "statusCode": true}'
+
+    page = parse.mospi_cpi(body, catalogue.CPI_ROW)
+
+    assert (page.rows, page.total_pages, page.total_records) == ([], 1, 0)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("sector", "Rural"),
+        ("state", "Kerala"),
+        ("base_year", "2012"),
+        ("series", "Back"),
+        ("division", "Food and beverages"),
+        ("group", "Food"),
+    ],
+)
+def test_a_mospi_cpi_row_outside_the_headline_is_an_error(field: str, value: str) -> None:
+    body = cpi_body([CPI_OCTOBER, CPI_OCTOBER | {"month": "September", field: value}])
+
+    with pytest.raises(parse.MacroParseError, match=f"September 2026 row has {field} '{value}'"):
+        parse.mospi_cpi(body, catalogue.CPI_ROW)
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (b'{"success": false, "message": "Limit cannot be greater than 200"}', "Limit cannot"),
+        (b'{"msg": "Too many requests.", "statusCode": false, "retryAfter": 60}', "Too many"),
+        (b'{"data": [], "msg": "No Data Found", "statusCode": true}', "no meta_data"),
+        (b'{"data": [], "meta_data": {"page": 1}, "statusCode": true}', "incomplete"),
+    ],
+)
+def test_a_mospi_cpi_refusal_or_partial_answer_is_an_error(body: bytes, reason: str) -> None:
+    with pytest.raises(parse.MacroParseError, match=reason):
+        parse.mospi_cpi(body, catalogue.CPI_ROW)
