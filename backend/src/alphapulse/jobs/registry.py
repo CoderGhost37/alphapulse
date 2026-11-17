@@ -10,6 +10,7 @@ from datetime import timedelta
 from alphapulse.amfi.nav_job import amfi_nav
 from alphapulse.jobs.housekeeping import heartbeat, stale_run_sweep
 from alphapulse.jobs.job import Job
+from alphapulse.macro.jobs import macro_imf, macro_mospi_iip, macro_world_bank
 
 JOBS: Mapping[str, Job] = {
     job.name: job
@@ -35,6 +36,33 @@ JOBS: Mapping[str, Job] = {
             schedule="30 7,10,21,23 * * *",
             run=amfi_nav,
             catch_up=timedelta(hours=2),
+        ),
+        Job(
+            name="macro_world_bank",
+            description="Fetches World Bank growth, inflation and export series for India, the "
+            "US, China and the world, keeping every revision.",
+            # The World Bank revises these a few times a year, so weekly is plenty.
+            schedule="15 6 * * 1",
+            run=macro_world_bank,
+            catch_up=timedelta(days=6),
+        ),
+        Job(
+            name="macro_imf",
+            description="Fetches IMF World Economic Outlook series, projections included, keeping "
+            "every vintage.",
+            schedule="20 6 * * 1",
+            run=macro_imf,
+            catch_up=timedelta(days=6),
+        ),
+        Job(
+            name="macro_mospi_iip",
+            description="Fetches MOSPI's monthly Index of Industrial Production by sector and use, "
+            "keeping every revision.",
+            # MOSPI releases IIP late in the month, mid-afternoon IST; a daily evening run picks
+            # it up the same day.
+            schedule="0 19 * * *",
+            run=macro_mospi_iip,
+            catch_up=timedelta(hours=12),
         ),
     )
 }
