@@ -40,3 +40,14 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
+
+@media (max-width: 899px) {
+  .table {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .table td {
+    white-space: nowrap;
+  }
+}

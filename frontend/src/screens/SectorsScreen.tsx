@@ -245,7 +245,7 @@ function ConstituentUpload({ latest }: { latest: ImportRecord | null }) {
       <p className={styles.explain}>
         A file replaces the membership as of the date you give it. Companies it no longer lists leave on that date
         and new ones join. Files load in date order, so a date on or before the current file's is refused. Sectors you
-        confirmed or set by hand stay as they are. The whole file loads or none of it does.
+        confirmed or set by hand stay as they are. Files must be 1 MiB or smaller. The whole file loads or none of it does.
       </p>
       <form className={styles.filters} onSubmit={submit}>
         <label className={styles.field}>

@@ -11,6 +11,7 @@ export type SectorBasis = Member['basis']
 
 const UNIVERSE = ['universe'] as const
 const PLACEMENT = ['universe', 'placement'] as const
+const MAX_FILE_BYTES = 1024 * 1024
 
 /** Confirm keeps a member in the sector it is in now. Move puts it in another. Both set it by hand. */
 export interface Placement {
@@ -29,16 +30,18 @@ export interface Upload {
 }
 
 function refusal(error: unknown, fallback: string): Error {
-  const detail = (error as { detail?: unknown } | null)?.detail
-  return new Error(typeof detail === 'string' ? detail : fallback)
+  if (typeof error === 'object' && error !== null && 'detail' in error && typeof error.detail === 'string') {
+    return new Error(error.detail)
+  }
+  return new Error(fallback)
 }
 
 export function useUniverse() {
   return useQuery({
     queryKey: UNIVERSE,
     queryFn: async () => {
-      const { data, error } = await api.GET('/api/universe')
-      if (error) throw new Error('The Nifty 500 could not be loaded.')
+      const { data, error, response } = await api.GET('/api/universe')
+      if (error || !response.ok) throw new Error('The Nifty 500 could not be loaded.')
       return data
     },
   })
@@ -50,11 +53,11 @@ export function usePlacement(isin: string) {
     mutationKey: PLACEMENT,
     mutationFn: async ({ kind, sectorCode }: Placement): Promise<PlacementOutcome> => {
       const request = { params: { path: { isin } }, body: { sector_code: sectorCode } }
-      const { data, error } =
+      const { data, error, response } =
         kind === 'confirm'
           ? await api.POST('/api/universe/instruments/{isin}/sector/confirm', request)
           : await api.PUT('/api/universe/instruments/{isin}/sector', request)
-      if (error) throw refusal(error, 'The sector could not be saved.')
+      if (error || !response.ok) throw refusal(error, 'The sector could not be saved.')
       return { kind, sectorCode, member: data }
     },
     // A refused confirmation means the placement moved, so the screen reloads either way.
@@ -74,7 +77,8 @@ export function useUploadConstituents() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ file, asOf }: Upload) => {
-      const { data, error } = await api.POST('/api/universe/imports', {
+      if (file.size > MAX_FILE_BYTES) throw new Error('The file is larger than 1 MiB. Choose a smaller CSV.')
+      const { data, error, response } = await api.POST('/api/universe/imports', {
         params: { query: { as_of: asOf, file_name: file.name } },
         // The schema's binary string is the file itself, sent as raw bytes so the api, not the
         // browser, decides whether it is valid UTF-8.
@@ -82,7 +86,7 @@ export function useUploadConstituents() {
         bodySerializer: (body) => body,
         headers: { 'content-type': 'text/csv' },
       })
-      if (error) throw refusal(error, 'The file could not be loaded.')
+      if (error || !response.ok) throw refusal(error, 'The file could not be loaded.')
       return data
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: UNIVERSE }),

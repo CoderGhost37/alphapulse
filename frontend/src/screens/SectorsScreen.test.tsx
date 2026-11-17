@@ -293,6 +293,37 @@ describe('Sectors screen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('load files in date order')
   })
 
+  it('shows an error when the upload proxy returns an empty failure response', async () => {
+    const user = userEvent.setup()
+    stubApi([HDFC], {
+      'POST /api/universe/imports': () => new Response(null, { status: 502 }),
+    })
+    renderApp('/sectors')
+    await screen.findByRole('region', { name: 'Nifty 500 members and their sectors' })
+
+    await user.upload(screen.getByLabelText('Nifty 500 CSV'), new File(['x'], 'file.csv', { type: 'text/csv' }))
+    await user.type(screen.getByLabelText('As of'), '2026-11-17')
+    await user.click(screen.getByRole('button', { name: 'Upload' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The file could not be loaded.')
+    expect(screen.queryByText(/^Loaded file.csv/)).not.toBeInTheDocument()
+  })
+
+  it('rejects an oversized file before sending its body', async () => {
+    const user = userEvent.setup()
+    const { fetchMock } = stubApi([HDFC])
+    renderApp('/sectors')
+    await screen.findByRole('region', { name: 'Nifty 500 members and their sectors' })
+
+    const file = new File([new Uint8Array(1024 * 1024 + 1)], 'large.csv', { type: 'text/csv' })
+    await user.upload(screen.getByLabelText('Nifty 500 CSV'), file)
+    await user.type(screen.getByLabelText('As of'), '2026-11-17')
+    await user.click(screen.getByRole('button', { name: 'Upload' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('larger than 1 MiB')
+    expect(fetchMock.mock.calls.some(([request]) => request.method === 'POST')).toBe(false)
+  })
+
   it('asks for the first file when no list is loaded yet, and uploads only once a file and date are chosen', async () => {
     const user = userEvent.setup()
     stubApi([], {}, null)
