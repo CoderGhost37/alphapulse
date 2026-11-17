@@ -19,6 +19,7 @@ from alphapulse.macro.http import (
     fetch_imf,
     fetch_mospi_cpi,
     fetch_mospi_iip,
+    fetch_mospi_nas,
     fetch_mospi_wpi,
     fetch_world_bank,
     macro_client,
@@ -255,6 +256,52 @@ def ingest_mospi_wpi(context: JobContext, client: httpx2.Client, store: RawStore
     return rows
 
 
+def _gva_pages(
+    context: JobContext, client: httpx2.Client, store: RawStore, code: int
+) -> list[tuple[list[parse.Point], int]]:
+    """Every quarter MOSPI has for one industry, page by page, each with its response's id."""
+    name = catalogue.GVA_INDUSTRIES[code]
+    query = {**catalogue.GVA_QUERY, "industry_code": str(code)}
+    expected = {**catalogue.GVA_ROW, "industry": name}
+    pages = _mospi_pages(
+        context,
+        store,
+        f"{name} GVA",
+        lambda page: fetch_mospi_nas(client, query, page),
+        lambda content: parse.mospi_gva(content, expected),
+    )
+    return [(parsed.rows, artifact_id) for parsed, artifact_id in pages]
+
+
+def ingest_mospi_gva(context: JobContext, client: httpx2.Client, store: RawStore) -> int:
+    """Reads every industry before writing any, and writes only if all cover the same quarters.
+
+    That catches a release landing between two of the requests when it adds a quarter. MOSPI
+    gives no release id, so a release that only revises quarters between two requests goes
+    unseen, and the next run stores its values.
+    """
+    fetched = {code: _gva_pages(context, client, store, code) for code in catalogue.GVA_INDUSTRIES}
+    quarters = {
+        code: {point.period_start for points, _ in pages for point in points}
+        for code, pages in fetched.items()
+    }
+    first, *others = quarters
+    for code in others:
+        if quarters[code] != quarters[first]:
+            extra = sorted(str(day) for day in quarters[code] - quarters[first])
+            missing = sorted(str(day) for day in quarters[first] - quarters[code])
+            raise parse.MacroParseError(
+                f"MOSPI GVA for {catalogue.GVA_INDUSTRIES[code]} has quarters {extra} and lacks "
+                f"{missing} against {catalogue.GVA_INDUSTRIES[first]}"
+            )
+    rows = 0
+    for code, pages in fetched.items():
+        spec = catalogue.gva_series(code)
+        for points, artifact_id in pages:
+            rows += _write(context, spec, points, artifact_id)
+    return rows
+
+
 def ingest_fred(context: JobContext, client: httpx2.Client, store: RawStore, api_key: str) -> int:
     rows = 0
     for series_id, spec in catalogue.fred_series():
@@ -308,3 +355,8 @@ def macro_mospi_cpi(context: JobContext) -> int:
 def macro_mospi_wpi(context: JobContext) -> int:
     with macro_client() as client:
         return ingest_mospi_wpi(context, client, RawStore(Settings().raw_data_dir))
+
+
+def macro_mospi_gva(context: JobContext) -> int:
+    with macro_client() as client:
+        return ingest_mospi_gva(context, client, RawStore(Settings().raw_data_dir))

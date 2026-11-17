@@ -18,7 +18,9 @@ from test_macro_jobs import (
     WPI_INDEX,
     Harness,
     cpi_page,
+    gva_pages,
     revised,
+    revised_gva,
     wpi_page,
 )
 
@@ -26,6 +28,7 @@ from alphapulse.api import create_app
 from alphapulse.macro.jobs import (
     ingest_imf,
     ingest_mospi_cpi,
+    ingest_mospi_gva,
     ingest_mospi_wpi,
     ingest_world_bank,
 )
@@ -166,6 +169,46 @@ def test_wpi_is_listed_with_its_base_and_a_revision_reads_as_known_at_each_momen
     (artifact,) = now["artifacts"]
     assert "getWpiRecords" in artifact["name"]
     assert artifact["id"] == now["points"][0]["artifact_id"] != before["points"][0]["artifact_id"]
+
+
+def test_gva_is_listed_by_financial_quarter_and_a_revised_quarter_reads_as_known_at_each_moment(
+    clean_ops: Engine, tmp_path: Path
+) -> None:
+    harness = Harness(clean_ops, tmp_path)
+    harness.sources.gva = gva_pages()
+    harness.run("macro_mospi_gva", ingest_mospi_gva)
+    harness.sources.gva[(15, 1)] = revised_gva(15, "2022-23", "Q1", "5549900")
+    harness.run("macro_mospi_gva", ingest_mospi_gva)
+    app = create_app(Settings(raw_data_dir=tmp_path), clock=lambda: MONDAY + timedelta(days=1))
+
+    with TestClient(app) as client:
+        listed = client.get("/api/macro/series", params={"source": "mospi"}).json()
+        total_id = series_id(client, "nas:2022-23:gva:quarterly:15:constant")
+        url = f"/api/macro/series/{total_id}/observations"
+        oldest = {"from": "2022-04-01", "to": "2022-04-01"}
+        before = client.get(url, params={**oldest, "as_of": MONDAY.isoformat()}).json()
+        now = client.get(url, params=oldest).json()
+        everything = client.get(url).json()
+        raw = client.get(f"/api/raw-artifacts/{now['points'][0]['artifact_id']}/content")
+
+    assert len(listed) == 9
+    total = next(item for item in listed if item["id"] == total_id)
+    assert (total["name"], total["unit"], total["frequency"], total["year_start_month"]) == (
+        "Real GVA, Total Gross Value Added",
+        "₹ crore at 2022-23 prices",
+        "quarterly",
+        4,
+    )
+    assert total["periods"] == 17
+    assert (total["latest"]["period_start"], total["latest"]["value"]) == ("2026-04-01", "7382453")
+    assert [(p["value"], p["revisions"]) for p in before["points"]] == [("5549823", 0)]
+    assert [(p["value"], p["revisions"]) for p in now["points"]] == [("5549900", 1)]
+    (artifact,) = now["artifacts"]
+    assert "getNASData" in artifact["name"] and "industry_code=15&" in artifact["name"]
+    assert artifact["id"] == now["points"][0]["artifact_id"] != before["points"][0]["artifact_id"]
+    assert b'"constant_price": "5549900"' in raw.content
+    q4 = next(p for p in everything["points"] if p["period_start"] == "2026-01-01")
+    assert q4["value"] == "8115125"
 
 
 def test_before_the_first_fetch_a_series_has_no_points(client: TestClient) -> None:

@@ -1,6 +1,7 @@
 """Pure parsers for each source's JSON. Numbers are read as `Decimal`, never through float."""
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -27,6 +28,12 @@ _MONTHS = {
         start=1,
     )
 }
+
+
+# Each quarter of a MOSPI financial year `YYYY-YY`, which starts on 1 April: how many calendar
+# years after YYYY the quarter starts, and in which month.
+_FISCAL_QUARTERS = {"Q1": (0, 4), "Q2": (0, 7), "Q3": (0, 10), "Q4": (1, 1)}
+_FISCAL_YEAR = re.compile(r"(\d{4})-(\d{2})")
 
 
 class MacroParseError(ValueError):
@@ -82,6 +89,15 @@ class WpiRow:
 @dataclass(frozen=True)
 class WpiPage:
     rows: list[WpiRow]
+    page: int
+    total_pages: int
+    total_records: int
+
+
+@dataclass(frozen=True)
+class GvaPage:
+    # Each quarter's GVA at constant prices, named by the quarter's first day.
+    rows: list[Point]
     page: int
     total_pages: int
     total_records: int
@@ -269,6 +285,46 @@ def mospi_wpi(content: bytes, expected: Mapping[str, str | None]) -> WpiPage:
             raise MacroParseError(f"{where} row has no known month or base year") from error
         rows.append(WpiRow(str(base_year), month, _number(row["index_value"])))
     return WpiPage(rows, answer.page, answer.total_pages, answer.total_records)
+
+
+def _fiscal_quarter_start(year: object, quarter: object) -> date | None:
+    """`2025-26` and `Q4` give 1 Jan 2026. None unless the year names two consecutive years."""
+    found = _FISCAL_YEAR.fullmatch(year) if isinstance(year, str) else None
+    if found is None or not isinstance(quarter, str) or quarter not in _FISCAL_QUARTERS:
+        return None
+    first, last = int(found[1]), int(found[2])
+    if (first + 1) % 100 != last:
+        return None
+    later, month = _FISCAL_QUARTERS[quarter]
+    return date(first + later, month, 1)
+
+
+def mospi_gva(content: bytes, expected: Mapping[str, str | None]) -> GvaPage:
+    """One page of MOSPI's quarterly GVA at constant prices. Every row must carry each
+    `expected` field with that value, a financial year and quarter, and a constant price. A row
+    that came through a filter MOSPI ignored, or a quarter without a value, is an error.
+    """
+    answer = _mospi_answer(content, "GVA")
+    rows = []
+    for row in answer.rows:
+        if not isinstance(row, dict):
+            raise MacroParseError(f"MOSPI GVA row is not an object: {row!r}")
+        where = f"{row.get('year')} {row.get('quarter')}"
+        for field, label in expected.items():
+            if field not in row:
+                raise MacroParseError(f"{where} row has no {field}")
+            if row[field] != label:
+                raise MacroParseError(f"{where} row has {field} {row[field]!r}, not {label!r}")
+        period_start = _fiscal_quarter_start(row.get("year"), row.get("quarter"))
+        if period_start is None:
+            raise MacroParseError(f"{where} row names no quarter of a financial year")
+        value = _number(row.get("constant_price"))
+        if value is None:
+            raise MacroParseError(
+                f"{where} row has constant_price {row.get('constant_price')!r}, not a number"
+            )
+        rows.append(Point(period_start, value))
+    return GvaPage(rows, answer.page, answer.total_pages, answer.total_records)
 
 
 def fred(content: bytes) -> list[Point]:

@@ -1,5 +1,6 @@
 """Which macro series AlphaPulse keeps. Adding a series here is all a new one needs."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal, assert_never
@@ -54,6 +55,46 @@ WPI_ROW: dict[str, str | None] = {
     "sub_group": None,
     "sub_sub_group": None,
     "item": None,
+}
+
+
+# MOSPI's national accounts on the 2022-23 base. Its constant prices are 2022-23 prices, and the
+# 2011-12 base is another price level, so AlphaPulse never splices it on (checked 18 Nov 2026).
+GVA_BASE_YEAR = "2022-23"
+# Indicator 1 is national GVA. There is no `year` filter: a release can revise every quarter of
+# the base, so every run reads all of them, one industry at a time.
+GVA_QUERY = {
+    "indicator_code": "1",
+    "base_year": GVA_BASE_YEAR,
+    "series": "Current",
+    "frequency_code": "Quarterly",
+}
+# Each quarterly industry code with the name its rows carry, from MOSPI's filter list for the
+# query above: the eight broad sectors and the total. Rows carry the name and not the code, so
+# checking the name is what ties a row to the code it was asked for.
+GVA_INDUSTRIES: Mapping[int, str] = {
+    1: "Agriculture, Livestock, Forestry and Fishing",
+    2: "Mining and Quarrying",
+    3: "Manufacturing",
+    4: "Electricity, Gas, Water Supply & Other Utility Services",
+    5: "Construction",
+    6: "Trade, Hotels, Transport, Communication & Services Related to Broadcasting",
+    9: "Financial, Real Estate & Professional Services",
+    12: "Public Administration, Defence & Other Services",
+    15: "Total Gross Value Added",
+}
+# What every row of the query says besides its industry. Anything else came through a filter
+# MOSPI ignored. A revision label would mean several estimates of one quarter, which nothing in a
+# row puts in order.
+GVA_ROW: dict[str, str | None] = {
+    "base_year": GVA_BASE_YEAR,
+    "series": "Current",
+    "indicator": "Gross Value Added",
+    "frequency": "Quarterly",
+    "revision": None,
+    "subindustry": None,
+    "institutional_sector": None,
+    "unit": "₹ Crore",
 }
 
 
@@ -214,3 +255,16 @@ WPI_SERIES = SeriesSpec(
     frequency=MacroFrequency.MONTHLY,
     geography="IND",
 )
+
+
+def gva_series(industry_code: int) -> SeriesSpec:
+    """Real GVA for one industry, by quarter of India's financial year, which starts in April."""
+    return SeriesSpec(
+        source=Source.MOSPI,
+        code=f"nas:{GVA_BASE_YEAR}:gva:quarterly:{industry_code}:constant",
+        name=f"Real GVA, {GVA_INDUSTRIES[industry_code]}",
+        unit=f"₹ crore at {GVA_BASE_YEAR} prices",
+        frequency=MacroFrequency.QUARTERLY,
+        geography="IND",
+        year_start_month=4,
+    )
