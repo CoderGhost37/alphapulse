@@ -8,8 +8,10 @@ from fastapi import FastAPI, Response, status
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from alphapulse.clock import Clock, utc_now
 from alphapulse.db import check_database, create_db_engine
 from alphapulse.settings import Settings
+from alphapulse.system_api import router as system_router
 
 log = logging.getLogger(__name__)
 
@@ -19,7 +21,7 @@ class Health(BaseModel):
     database: Literal["ok", "error"]
 
 
-def create_app(settings: Settings) -> FastAPI:
+def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
     engine = create_db_engine(settings)
 
     @asynccontextmanager
@@ -39,6 +41,9 @@ def create_app(settings: Settings) -> FastAPI:
             return Health(status="degraded", database="error")
         return Health(status="ok", database="ok")
 
+    app.state.engine = engine
+    app.state.clock = clock
+    app.include_router(system_router)
     return app
 
 

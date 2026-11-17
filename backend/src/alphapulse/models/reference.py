@@ -1,8 +1,10 @@
-from sqlalchemy import CheckConstraint, UniqueConstraint
+from datetime import date, datetime
+
+from sqlalchemy import CheckConstraint, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base
-from alphapulse.models.enums import AccountKind, AssetClass, SchemePlan
+from alphapulse.models.enums import AccountKind, AssetClass, MarketDayKind, SchemePlan, Source
 
 ISIN_PATTERN = "'^IN[A-Z0-9]{10}$'"
 
@@ -64,3 +66,43 @@ class Account(Base):
     # The broker for a demat account, the AMC for a folio.
     institution: Mapped[str]
     number: Mapped[str]
+
+
+class MarketDay(Base):
+    """An NSE cash-market day that departs from the regular weekday session.
+
+    A holiday closes a weekday. A special session opens a day at its own times, such as
+    Muhurat trading on a Diwali holiday or a Saturday session. Every other weekday trades
+    09:15 to 15:30 IST and every other weekend day is closed.
+    """
+
+    __tablename__ = "market_day"
+    __table_args__ = (
+        CheckConstraint(
+            "(kind = 'special_session') = (opens_at IS NOT NULL)", name="special_session_has_times"
+        ),
+        CheckConstraint("(opens_at IS NULL) = (closes_at IS NULL)", name="opens_with_close"),
+        CheckConstraint("closes_at > opens_at", name="closes_after_open"),
+        CheckConstraint(
+            "(opens_at AT TIME ZONE 'Asia/Kolkata')::date = day", name="session_on_its_day"
+        ),
+    )
+
+    day: Mapped[date] = mapped_column(primary_key=True)
+    kind: Mapped[MarketDayKind]
+    description: Mapped[str]
+    opens_at: Mapped[datetime | None]
+    closes_at: Mapped[datetime | None]
+    source: Mapped[Source]
+    fetched_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class MarketCalendarYear(Base):
+    """A year whose full holiday list is loaded. Without a row the calendar warns."""
+
+    __tablename__ = "market_calendar_year"
+    __table_args__ = (CheckConstraint("year BETWEEN 2000 AND 2100", name="year_in_range"),)
+
+    year: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    source: Mapped[Source]
+    fetched_at: Mapped[datetime]

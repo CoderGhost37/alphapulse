@@ -7,6 +7,7 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 
 - `backend/` is the Python 3.12 package `alphapulse`, managed with uv.
 - `backend/src/alphapulse/processes.py` registers the long-running processes `api`, `worker` and `feed`. Compose, the commands below and the docs follow it. `tests/test_processes.py` checks that they agree.
+- `backend/src/alphapulse/jobs/registry.py` lists every scheduled job in `JOBS`. The worker and the API read it.
 - `backend/src/alphapulse/settings.py` holds every setting in one typed `Settings` model, read from env vars of the same name.
 - `backend/migrations/` holds Alembic migrations. Models subclass `alphapulse.db.Base` and live in `backend/src/alphapulse/models/`, one module per plan group, with every enum in `models/enums.py`.
 - `frontend/` is Vite, React and TypeScript, managed with bun. It imports `docs/brand/tokens.css` directly. Do not copy the tokens.
@@ -25,6 +26,7 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 - Typecheck: `uv run mypy`
 - Test: `uv run pytest`. Tests need `DATABASE_URL` and run against real Postgres.
 - Run: `uv run alphapulse api`, `uv run alphapulse worker`, `uv run alphapulse feed`
+- One job now, in this process: `uv run alphapulse job run heartbeat`. Holidays: `uv run alphapulse calendar import --year 2027 holidays.csv`.
 - Migrate: `uv run alembic upgrade head`. Create the next one with `uv run alembic revision --autogenerate --rev-id 0002 -m "add instrument"`, using the next four-digit id.
 - Frontend: `bun install`, then `bun run typecheck`, `bun run lint`, `bun run test`, `bun run build` or `bun run dev`. The dev server proxies the api from `127.0.0.1:8000`.
 - Full stack: `docker compose up --build` from the repo root.
@@ -36,7 +38,10 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 - An enum column is a `StrEnum` from `models/enums.py`. `Base` stores it as text with a CHECK, so a new value needs a migration.
 - Autogenerate misses a CHECK added to or changed on an existing table, so write that migration step by hand. `tests/test_db.py` fails if models and migrations build different columns, constraints or indexes.
 - Store timestamps as UTC `timestamptz`. Market dates, sessions and schedules are IST: use `alphapulse.clock.IST`. Ruff's DTZ rules reject naive datetimes.
+- Code that reads the time takes an `alphapulse.clock.Clock`. Tests pass a fixed one. Never patch time or sleep long.
 - No order code. The app sends suggestions and Kushagra places every order himself. `tests/test_no_order_code.py` fails on any broker order method, SDK class or REST path. Do not weaken it.
+- Add a job: write `def my_job(context: JobContext) -> int` that returns rows changed and is safe to rerun, then add a `Job(...)` to `JOBS`. Its schedule is a crontab line in IST.
+- Never type holiday dates from memory. Load them from a source with `import_holiday_list` or `alphapulse calendar import`.
 - No scraping. Use only broker APIs under their terms, AMFI's public files, official RSS feeds and files Kushagra uploads.
 - Secrets never go in the repo, `.env` or logs. On the VPS only `worker` mounts broker secrets, and `api` holds none.
 - Log with the standard `logging` module. `alphapulse.logs` redacts known secret shapes. For a new shape, add a row to `REDACTION_RULES` and a case to `tests/test_logs.py`.

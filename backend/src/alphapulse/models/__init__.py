@@ -10,7 +10,13 @@ from alphapulse.models.ledger import (
 )
 from alphapulse.models.ops import AuditLog, JobRun, ProviderSession, RawArtifact, UserSettings
 from alphapulse.models.prices import NavSnapshot, PriceBar
-from alphapulse.models.reference import Account, Instrument, Scheme
+from alphapulse.models.reference import (
+    Account,
+    Instrument,
+    MarketCalendarYear,
+    MarketDay,
+    Scheme,
+)
 
 __all__ = [
     "Account",
@@ -22,6 +28,8 @@ __all__ = [
     "JobRun",
     "Lot",
     "LotMatch",
+    "MarketCalendarYear",
+    "MarketDay",
     "NavSnapshot",
     "PriceBar",
     "ProviderSession",

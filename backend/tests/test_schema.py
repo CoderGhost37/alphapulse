@@ -20,6 +20,7 @@ from alphapulse.models import (
     Instrument,
     JobRun,
     Lot,
+    MarketDay,
     NavSnapshot,
     PriceBar,
     Scheme,
@@ -32,6 +33,7 @@ from alphapulse.models.enums import (
     CorporateActionType,
     JobStatus,
     JobTrigger,
+    MarketDayKind,
     Source,
     Timeframe,
     TransactionType,
@@ -395,39 +397,62 @@ def test_lot_remaining_quantity_stays_within_original(
 def test_a_scheduled_job_slot_runs_once_but_can_be_retried(session: Session) -> None:
     slot = datetime(2026, 11, 16, 21, 30, tzinfo=IST)
 
-    def run(trigger: JobTrigger) -> JobRun:
-        return JobRun(job_name="amfi_nav", trigger=trigger, scheduled_for=slot)
+    def run(trigger: JobTrigger, scheduled_for: datetime | None = slot) -> JobRun:
+        return JobRun(
+            job_name="amfi_nav", trigger=trigger, scheduled_for=scheduled_for, started_at=slot
+        )
 
     assert not rejected(session, run(JobTrigger.SCHEDULED))
     assert rejected(session, run(JobTrigger.SCHEDULED))
     assert not rejected(session, run(JobTrigger.RETRY), run(JobTrigger.RETRY))
-    assert not rejected(session, JobRun(job_name="amfi_nav", trigger=JobTrigger.MANUAL))
-    assert rejected(session, JobRun(job_name="amfi_nav", trigger=JobTrigger.SCHEDULED))
+    assert not rejected(session, run(JobTrigger.MANUAL, None))
+    assert rejected(session, run(JobTrigger.SCHEDULED, None))
 
 
-def test_a_job_run_finishes_with_a_time_and_a_failure_carries_its_error(
-    session: Session,
-) -> None:
+def test_a_job_run_records_times_and_reasons_that_fit_its_status(session: Session) -> None:
     started = datetime(2026, 11, 16, 16, 0, tzinfo=UTC)
+    finished = started + timedelta(seconds=40)
 
-    def run(status: JobStatus, finished_at: datetime | None, error: str | None = None) -> JobRun:
+    def run(
+        status: JobStatus,
+        started_at: datetime | None,
+        finished_at: datetime | None,
+        error: str | None = None,
+        trigger: JobTrigger = JobTrigger.MANUAL,
+    ) -> JobRun:
         return JobRun(
             job_name="daily_bars",
-            trigger=JobTrigger.MANUAL,
-            started_at=started,
+            trigger=trigger,
+            scheduled_for=None if trigger is JobTrigger.MANUAL else started,
             status=status,
+            started_at=started_at,
             finished_at=finished_at,
             error=error,
         )
 
-    finished = started + timedelta(seconds=40)
-    assert not rejected(session, run(JobStatus.RUNNING, None))
-    assert not rejected(session, run(JobStatus.SUCCEEDED, finished))
-    assert not rejected(session, run(JobStatus.FAILED, finished, "Upstox 503"))
-    assert rejected(session, run(JobStatus.SUCCEEDED, None))
-    assert rejected(session, run(JobStatus.RUNNING, finished))
-    assert rejected(session, run(JobStatus.FAILED, finished))
-    assert rejected(session, run(JobStatus.SUCCEEDED, started - timedelta(seconds=1)))
+    assert not rejected(session, run(JobStatus.PENDING, None, None))
+    assert not rejected(session, run(JobStatus.RUNNING, started, None))
+    assert not rejected(session, run(JobStatus.SUCCEEDED, started, finished))
+    assert not rejected(session, run(JobStatus.FAILED, started, finished, "Upstox 503"))
+    assert not rejected(session, run(JobStatus.SKIPPED, None, finished, "already running"))
+
+    assert rejected(session, run(JobStatus.PENDING, started, None))
+    assert rejected(session, run(JobStatus.PENDING, None, None, trigger=JobTrigger.SCHEDULED))
+    assert rejected(session, run(JobStatus.RUNNING, None, None))
+    assert rejected(session, run(JobStatus.RUNNING, started, finished))
+    assert rejected(session, run(JobStatus.SUCCEEDED, started, None))
+    assert rejected(session, run(JobStatus.SUCCEEDED, started, started - timedelta(seconds=1)))
+    assert rejected(session, run(JobStatus.FAILED, started, finished))
+    assert rejected(session, run(JobStatus.SKIPPED, None, finished))
+    assert rejected(session, run(JobStatus.SKIPPED, started, finished, "already running"))
+
+
+def test_only_one_request_for_a_job_waits_at_a_time(session: Session) -> None:
+    def request(job_name: str) -> JobRun:
+        return JobRun(job_name=job_name, trigger=JobTrigger.MANUAL, status=JobStatus.PENDING)
+
+    assert not rejected(session, request("heartbeat"), request("amfi_nav"))
+    assert rejected(session, request("heartbeat"))
 
 
 def test_a_daily_bar_starts_at_ist_midnight(session: Session, instrument: Instrument) -> None:
@@ -448,3 +473,39 @@ def test_a_daily_bar_starts_at_ist_midnight(session: Session, instrument: Instru
     assert not rejected(session, bar(Timeframe.MINUTE_15, session_open))
     assert rejected(session, bar(Timeframe.DAY, session_open))
     assert rejected(session, bar(Timeframe.DAY, datetime(2026, 11, 14, tzinfo=UTC)))
+
+
+def test_a_market_day_is_a_holiday_or_a_session_on_that_ist_date(session: Session) -> None:
+    def day(
+        on: date, kind: MarketDayKind, opens: str | None = None, closes: str | None = None
+    ) -> MarketDay:
+        def at(hhmm: str | None) -> datetime | None:
+            if hhmm is None:
+                return None
+            hour, minute = map(int, hhmm.split(":"))
+            return datetime(on.year, on.month, on.day, hour, minute, tzinfo=IST)
+
+        return MarketDay(
+            day=on,
+            kind=kind,
+            description="Diwali",
+            opens_at=at(opens),
+            closes_at=at(closes),
+            source=Source.MANUAL,
+        )
+
+    def nov(n: int) -> date:
+        return date(2026, 11, n)
+
+    holiday, special = MarketDayKind.HOLIDAY, MarketDayKind.SPECIAL_SESSION
+    assert not rejected(session, day(nov(2), holiday))
+    assert not rejected(session, day(nov(3), special, "18:00", "19:00"))
+    assert rejected(session, day(nov(4), holiday, "18:00", "19:00"))
+    assert rejected(session, day(nov(5), special))
+    assert rejected(session, day(nov(6), special, "18:00"))
+    assert rejected(session, day(nov(9), special, "18:00", "18:00"))
+    # 03:00 IST is still the previous day in UTC, so this catches a session stored on the
+    # wrong date by a zone mix-up.
+    early = day(nov(10), special, "03:00", "04:00")
+    early.day = nov(9)
+    assert rejected(session, early)

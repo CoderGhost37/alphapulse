@@ -29,17 +29,25 @@ class ProviderSession(Base):
 
 
 class JobRun(Base):
+    """One attempt at a job: requested, run, skipped or closed. The System screen reads it."""
+
     __tablename__ = "job_run"
     __table_args__ = (
         CheckConstraint(
-            "(status = 'running') = (finished_at IS NULL)", name="finished_unless_running"
+            "(started_at IS NULL) = (status IN ('pending', 'skipped'))", name="started_when_run"
+        ),
+        CheckConstraint(
+            "(finished_at IS NULL) = (status IN ('pending', 'running'))", name="finished_when_done"
         ),
         CheckConstraint("finished_at >= started_at", name="finishes_after_start"),
-        CheckConstraint("status <> 'failed' OR error IS NOT NULL", name="failure_has_error"),
+        CheckConstraint(
+            "status NOT IN ('failed', 'skipped') OR error IS NOT NULL", name="outcome_has_reason"
+        ),
         CheckConstraint("rows_changed >= 0", name="rows_changed_not_negative"),
         CheckConstraint(
             "(trigger = 'manual') = (scheduled_for IS NULL)", name="scheduled_unless_manual"
         ),
+        CheckConstraint("status <> 'pending' OR trigger = 'manual'", name="only_requests_wait"),
         # A scheduled slot runs once. A retry of that slot is a separate run.
         Index(
             "uq_job_run_scheduled_slot",
@@ -48,17 +56,26 @@ class JobRun(Base):
             unique=True,
             postgresql_where=text("trigger = 'scheduled'"),
         ),
-        Index("ix_job_run_job_name_started_at", "job_name", "started_at"),
+        # A second request while one waits joins the waiting one.
+        Index(
+            "uq_job_run_pending",
+            "job_name",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index("ix_job_run_job_name_id", "job_name", "id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     job_name: Mapped[str]
     trigger: Mapped[JobTrigger]
     scheduled_for: Mapped[datetime | None]
-    started_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    requested_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
     status: Mapped[JobStatus] = mapped_column(server_default=JobStatus.RUNNING.value)
     rows_changed: Mapped[int | None]
+    # Why a run failed or was skipped, redacted.
     error: Mapped[str | None]
 
 

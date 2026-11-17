@@ -77,6 +77,17 @@ class JobTrigger(StrEnum):
 
 
 class JobStatus(StrEnum):
+    """Where a run is in its life. `alphapulse.jobs.ledger.NEXT` lists the legal moves."""
+
+    PENDING = "pending"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+class MarketDayKind(StrEnum):
+    """How a day departs from the regular Monday to Friday session."""
+
+    HOLIDAY = "holiday"
+    SPECIAL_SESSION = "special_session"

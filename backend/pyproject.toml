@@ -5,6 +5,7 @@ description = "Private dashboard for Indian stocks, mutual funds and gold and si
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "apscheduler>=3.11.3,<4",
     "fastapi>=0.163.1",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
@@ -23,6 +24,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "httpx2>=2.16.2",
+    "hypothesis>=6.170",
     "mypy>=2.4.1",
     "pgserver>=0.1.4",
     "pre-commit>=4.7.0",
@@ -47,6 +49,11 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "DTZ", "S"]
 strict = true
 plugins = ["pydantic.mypy"]
 files = ["src", "tests", "migrations"]
+
+[[tool.mypy.overrides]]
+# APScheduler 3 ships no type hints.
+module = ["apscheduler.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

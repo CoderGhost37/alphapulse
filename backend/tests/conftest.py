@@ -1,11 +1,12 @@
 import os
 from collections.abc import Iterator
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from alphapulse.db import create_db_engine
@@ -41,3 +42,34 @@ def session(engine: Engine) -> Iterator[Session]:
         yield session
         session.close()
         transaction.rollback()
+
+
+@pytest.fixture
+def clean_ops(engine: Engine) -> Iterator[Engine]:
+    """For tests whose code commits: empties the job and calendar tables around the test."""
+
+    def truncate() -> None:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "TRUNCATE job_run, market_day, market_calendar_year, user_settings "
+                    "RESTART IDENTITY"
+                )
+            )
+
+    truncate()
+    yield engine
+    truncate()
+
+
+class FakeClock:
+    """A clock that moves only when told, one second per reading unless frozen."""
+
+    def __init__(self, start: datetime, step: timedelta = timedelta(seconds=1)) -> None:
+        self.now = start
+        self.step = step
+
+    def __call__(self) -> datetime:
+        reading = self.now
+        self.now += self.step
+        return reading
