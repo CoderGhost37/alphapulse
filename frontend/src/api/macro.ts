@@ -22,10 +22,38 @@ export const SOURCE_LABELS: Record<MacroSeries['source'], string> = {
   fred: 'FRED',
 }
 
-/** A period named by its first day, shown at the series' own grain: `2025` or `Sep 2026`. */
-export function formatPeriod(periodStart: string, frequency: MacroSeries['frequency']): string {
-  const [year, month] = periodStart.split('-')
-  return frequency === 'annual' ? year! : `${MONTHS[Number(month) - 1]} ${year}`
+/**
+ * A period named by its first day, at the series' own grain. Calendar years give `2025`,
+ * `Q1 2026` and `Sep 2026`. A year that starts after January is named by both calendar years it
+ * spans, so April years give `FY 2025-26` and `Q4 FY 2025-26`. A month is a month either way.
+ */
+export function formatPeriod(
+  periodStart: string,
+  series: Pick<MacroSeries, 'frequency' | 'year_start_month'>,
+): string {
+  const year = Number(periodStart.slice(0, 4))
+  const month = Number(periodStart.slice(5, 7))
+  const start = series.year_start_month
+  switch (series.frequency) {
+    case 'monthly':
+      return `${MONTHS[month - 1]} ${year}`
+    case 'quarterly': {
+      const quarter = Math.floor(((month - start + 12) % 12) / 3) + 1
+      return start === 1 ? `Q${quarter} ${year}` : `Q${quarter} ${spannedYear(year, month, start)}`
+    }
+    case 'annual':
+      return start === 1 ? String(year) : spannedYear(year, month, start)
+    default: {
+      const unknown: never = series.frequency
+      return unknown
+    }
+  }
+}
+
+/** The year a month falls in when years start in month `start`, such as `FY 2025-26`. */
+function spannedYear(year: number, month: number, start: number): string {
+  const first = month >= start ? year : year - 1
+  return `FY ${first}-${String((first + 1) % 100).padStart(2, '0')}`
 }
 
 /** The end of an IST calendar day, so `as_of` includes everything stored that day. */

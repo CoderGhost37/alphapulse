@@ -3,7 +3,7 @@ import { niceTicks } from '../lib/ticks'
 import styles from './LineChart.module.css'
 
 export interface LinePoint {
-  /** Axis and tooltip label, such as `2025` or `Sep 2026`. */
+  /** Axis and tooltip label, such as `2025`, `Sep 2026` or `Q4 FY 2025-26`. */
   label: string
   /** The exact value as text, shown in the tooltip and end label. */
   value: string
