@@ -42,6 +42,12 @@ def test_compose_runs_each_process_as_a_service_of_the_same_name() -> None:
     assert commands == {name: ["alphapulse", name] for name in PROCESSES}
 
 
+def test_api_can_store_uploaded_raw_files() -> None:
+    api = compose_services("compose.yaml")["api"]
+    assert "raw-data:/data/raw" in api["volumes"]
+    assert "raw-data:/data/raw:ro" not in api["volumes"]
+
+
 def test_docs_list_the_command_for_each_process() -> None:
     docs = (REPO / "CLAUDE.md").read_text()
     assert [name for name in PROCESSES if f"uv run alphapulse {name}" not in docs] == []

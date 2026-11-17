@@ -59,9 +59,8 @@ services:
   api:
     <<: *backend
     command: [alphapulse, api]
-    # The raw data viewer reads what the worker downloaded.
     volumes:
-      - raw-data:/data/raw:ro
+      - raw-data:/data/raw
     ports:
       - 127.0.0.1:8000:8000
     healthcheck:
