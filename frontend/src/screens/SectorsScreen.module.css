@@ -27,6 +27,8 @@
 .field {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
   gap: var(--ap-space-1);
   font-size: 13px;
   color: var(--ap-text-secondary);
