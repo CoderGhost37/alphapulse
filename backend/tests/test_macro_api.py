@@ -8,10 +8,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
-from test_macro_jobs import MONDAY, WORLD_BANK, Harness
+from test_macro_jobs import CPI_INDEX, CPI_ROWS, MONDAY, WORLD_BANK, Harness, cpi_page
 
 from alphapulse.api import create_app
-from alphapulse.macro.jobs import ingest_imf, ingest_world_bank
+from alphapulse.macro.jobs import ingest_imf, ingest_mospi_cpi, ingest_world_bank
 from alphapulse.settings import Settings
 
 INDIA_GDP = "NY.GDP.MKTP.KD.ZG:IND"
@@ -92,6 +92,30 @@ def test_as_of_reads_values_as_they_were_known_then(client: TestClient) -> None:
     (point,) = body["points"]
     assert (point["value"], point["revisions"]) == ("7.56666179284244", 0)
     assert body["as_of"].startswith("2026-11-16T06:45")
+
+
+def test_a_revised_cpi_month_reads_as_known_before_and_after_the_revision(
+    clean_ops: Engine, tmp_path: Path
+) -> None:
+    harness = Harness(clean_ops, tmp_path)
+    harness.sources.cpi = {(None, 1): cpi_page(CPI_ROWS)}
+    harness.run("macro_mospi_cpi", ingest_mospi_cpi)
+    revised = [row | {"index": "110.20"} if row is CPI_ROWS[0] else row for row in CPI_ROWS]
+    harness.sources.cpi = {("2025,2026", 1): cpi_page(revised)}
+    harness.run("macro_mospi_cpi", ingest_mospi_cpi)
+    app = create_app(Settings(raw_data_dir=tmp_path), clock=lambda: MONDAY + timedelta(days=1))
+
+    with TestClient(app) as client:
+        url = f"/api/macro/series/{series_id(client, CPI_INDEX)}/observations"
+        october = {"from": "2026-10-01"}
+        before = client.get(url, params={**october, "as_of": MONDAY.isoformat()}).json()
+        now = client.get(url, params=october).json()
+
+    assert [(p["value"], p["revisions"]) for p in before["points"]] == [("110.05", 0)]
+    assert [(p["value"], p["revisions"]) for p in now["points"]] == [("110.2", 1)]
+    (artifact,) = now["artifacts"]
+    assert "getCPIData" in artifact["name"]
+    assert artifact["id"] == now["points"][0]["artifact_id"] != before["points"][0]["artifact_id"]
 
 
 def test_before_the_first_fetch_a_series_has_no_points(client: TestClient) -> None:

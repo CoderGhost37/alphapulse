@@ -1,10 +1,11 @@
 """The macro jobs, one per source, so one source failing leaves the others' runs untouched."""
 
 from collections import defaultdict
+from collections.abc import Iterator
 from datetime import date
 
 import httpx2
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
@@ -15,6 +16,7 @@ from alphapulse.macro.http import (
     Download,
     fetch_fred,
     fetch_imf,
+    fetch_mospi_cpi,
     fetch_mospi_iip,
     fetch_world_bank,
     macro_client,
@@ -70,14 +72,31 @@ def ingest_imf(context: JobContext, client: httpx2.Client, store: RawStore) -> i
     return rows
 
 
+# The CPI headline is one row a month, so ten pages of 100 hold decades. More means a filter
+# was ignored, and reading on would walk MOSPI's whole CPI table.
+CPI_MAX_PAGES = 10
+
+
+def _has_values(session: Session, code_prefix: str) -> bool:
+    """Whether a MOSPI dataset has stored anything. Each dataset asks about its own codes, so
+    one's values never cut short another's first-run backfill.
+    """
+    found = session.scalar(
+        select(MacroObservation.series_id)
+        .join(MacroSeries)
+        .where(
+            MacroSeries.source == Source.MOSPI,
+            MacroSeries.code.startswith(code_prefix, autoescape=True),
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
 def _iip_years(session: Session, today: date) -> range:
     """Every year on the first run, then this year and last, which covers MOSPI's revisions."""
-    latest = session.scalar(
-        select(func.max(MacroObservation.period_start))
-        .join(MacroSeries)
-        .where(MacroSeries.source == Source.MOSPI)
-    )
-    first = catalogue.IIP_FIRST_YEAR if latest is None else today.year - 1
+    backfilled = _has_values(session, f"iip:{catalogue.IIP_BASE_YEAR}:")
+    first = today.year - 1 if backfilled else catalogue.IIP_FIRST_YEAR
     return range(first, today.year + 1)
 
 
@@ -103,6 +122,72 @@ def ingest_mospi_iip(context: JobContext, client: httpx2.Client, store: RawStore
             for spec, points in by_series.items():
                 rows += _write(context, spec, points, artifact_id)
             page += 1
+    return rows
+
+
+def _cpi_query(session: Session, today: date) -> dict[str, str]:
+    """Every year on the first run, then this year and last, which covers MOSPI's revisions."""
+    if not _has_values(session, f"cpi:{catalogue.CPI_BASE_YEAR}:"):
+        return dict(catalogue.CPI_QUERY)
+    return {**catalogue.CPI_QUERY, "year": f"{today.year - 1},{today.year}"}
+
+
+def _cpi_pages(
+    context: JobContext, client: httpx2.Client, store: RawStore, query: dict[str, str]
+) -> Iterator[tuple[parse.CpiPage, int]]:
+    """Each page with its stored response's id. Raises unless the pages add up to the count
+    MOSPI gave on the first, each month once.
+    """
+    months: set[date] = set()
+    page = 1
+    while True:
+        download = fetch_mospi_cpi(client, query, page)
+        artifact_id = _keep(context, store, Source.MOSPI, download)
+        parsed = parse.mospi_cpi(download.content, catalogue.CPI_ROW)
+        if page == 1:
+            first = parsed
+            if first.total_pages > CPI_MAX_PAGES:
+                raise parse.MacroParseError(
+                    f"MOSPI lists {first.total_pages} CPI pages, more than {CPI_MAX_PAGES}"
+                )
+        if (parsed.page, parsed.total_pages, parsed.total_records) != (
+            page,
+            first.total_pages,
+            first.total_records,
+        ):
+            raise parse.MacroParseError(
+                f"MOSPI CPI page {page} came back as page {parsed.page} of "
+                f"{parsed.total_pages} with {parsed.total_records} rows, after "
+                f"{first.total_pages} pages with {first.total_records} rows"
+            )
+        for row in parsed.rows:
+            if row.month in months:
+                raise parse.MacroParseError(f"MOSPI sent CPI for {row.month:%b %Y} twice")
+            months.add(row.month)
+        yield parsed, artifact_id
+        if page >= first.total_pages:
+            break
+        page += 1
+    if len(months) != first.total_records:
+        raise parse.MacroParseError(
+            f"MOSPI listed {first.total_records} CPI rows but sent {len(months)}"
+        )
+
+
+def ingest_mospi_cpi(context: JobContext, client: httpx2.Client, store: RawStore) -> int:
+    query = _cpi_query(context.session, context.started_at.astimezone(IST).date())
+    rows = 0
+    for parsed, artifact_id in _cpi_pages(context, client, store, query):
+        by_series: dict[SeriesSpec, list[parse.Point]] = defaultdict(list)
+        for row in parsed.rows:
+            if row.index is not None:
+                spec = catalogue.cpi_series(row.base_year, "index")
+                by_series[spec].append(parse.Point(row.month, row.index))
+            if row.inflation is not None:
+                spec = catalogue.cpi_series(row.base_year, "inflation")
+                by_series[spec].append(parse.Point(row.month, row.inflation))
+        for spec, points in by_series.items():
+            rows += _write(context, spec, points, artifact_id)
     return rows
 
 
@@ -149,3 +234,8 @@ def macro_imf(context: JobContext) -> int:
 def macro_mospi_iip(context: JobContext) -> int:
     with macro_client() as client:
         return ingest_mospi_iip(context, client, RawStore(Settings().raw_data_dir))
+
+
+def macro_mospi_cpi(context: JobContext) -> int:
+    with macro_client() as client:
+        return ingest_mospi_cpi(context, client, RawStore(Settings().raw_data_dir))

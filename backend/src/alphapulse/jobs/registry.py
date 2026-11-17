@@ -10,7 +10,13 @@ from datetime import timedelta
 from alphapulse.amfi.nav_job import amfi_nav
 from alphapulse.jobs.housekeeping import heartbeat, stale_run_sweep
 from alphapulse.jobs.job import Job
-from alphapulse.macro.jobs import macro_fred, macro_imf, macro_mospi_iip, macro_world_bank
+from alphapulse.macro.jobs import (
+    macro_fred,
+    macro_imf,
+    macro_mospi_cpi,
+    macro_mospi_iip,
+    macro_world_bank,
+)
 
 JOBS: Mapping[str, Job] = {
     job.name: job
@@ -62,6 +68,16 @@ JOBS: Mapping[str, Job] = {
             # it up the same day.
             schedule="0 19 * * *",
             run=macro_mospi_iip,
+            catch_up=timedelta(hours=12),
+        ),
+        Job(
+            name="macro_mospi_cpi",
+            description="Fetches MOSPI's monthly All India CPI on the 2024 base, the general "
+            "index and year-on-year inflation, keeping every revision.",
+            # Daily in the evening like IIP, a quarter hour later so the two jobs never call
+            # MOSPI at once: it rate-limits each IP.
+            schedule="15 19 * * *",
+            run=macro_mospi_cpi,
             catch_up=timedelta(hours=12),
         ),
         Job(
