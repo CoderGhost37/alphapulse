@@ -1,0 +1,102 @@
+{
+ "data": [
+  {
+   "base_year": "2022-23",
+   "year": 2026,
+   "month": "September",
+   "type": "General",
+   "category": "General",
+   "sub_category": "",
+   "index": "124.3",
+   "growth_rate": "6.7"
+  },
+  {
+   "base_year": "2022-23",
+   "year": 2026,
+   "month": "September",
+   "type": "Use-based category",
+   "category": "Capital Goods",
+   "sub_category": "",
+   "index": "153.4",
+   "growth_rate": "10.4"
+  },
+  {
+   "base_year": "2022-23",
+   "year": 2026,
+   "month": "August",
+   "type": "General",
+   "category": "General",
+   "sub_category": "",
+   "index": "123.1",
+   "growth_rate": "7.8"
+  },
+  {
+   "base_year": "2022-23",
+   "year": 2026,
+   "month": "August",
+   "type": "Use-based category",
+   "category": "Capital Goods",
+   "sub_category": "",
+   "index": "139.5",
+   "growth_rate": "15.9"
+  },
+  {
+   "base_year": "2022-23",
+   "year": 2026,
+   "month": "July",
+   "type": "General",
+   "category": "General",
+   "sub_category": "",
+   "index": "125.6",
+   "growth_rate": "7.4"
+  },
+  {
+   "base_year": "2022-23",
+   "year": 2026,
+   "month": "July",
+   "type": "Use-based category",
+   "category": "Capital Goods",
+   "sub_category": "",
+   "index": "145.3",
+   "growth_rate": "19.0"
+  },
+  {
+   "base_year": "2022-23",
+   "year": 2026,
+   "month": "June",
+   "type": "General",
+   "category": "General",
+   "sub_category": "",
+   "index": "124.8",
+   "growth_rate": "8.8"
+  },
+  {
+   "base_year": "2022-23",
+   "year": 2026,
+   "month": "June",
+   "type": "Use-based category",
+   "category": "Capital Goods",
+   "sub_category": "",
+   "index": "145.0",
+   "growth_rate": "17.9"
+  },
+  {
+   "base_year": "2022-23",
+   "year": 2026,
+   "month": "May",
+   "type": "General",
+   "category": "General",
+   "sub_category": "",
+   "index": "122.5",
+   "growth_rate": "5.0"
+  }
+ ],
+ "meta_data": {
+  "page": 1,
+  "totalRecords": 9,
+  "totalPages": 1,
+  "recordPerPage": 200
+ },
+ "msg": "Data fetched successfully",
+ "statusCode": true
+}

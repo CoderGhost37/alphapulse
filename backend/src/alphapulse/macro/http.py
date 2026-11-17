@@ -1,0 +1,66 @@
+"""Fetches official macro series. Every request goes through a client from `macro_client`, so
+tests pass a mock transport and nothing here reaches the network on its own.
+"""
+
+from dataclasses import dataclass
+
+import httpx2
+
+WORLD_BANK_URL = "https://api.worldbank.org/v2/country/{country}/indicator/{indicator}"
+IMF_URL = "https://www.imf.org/external/datamapper/api/v1/{indicator}"
+MOSPI_IIP_URL = "https://api.mospi.gov.in/api/iip/getIIPMonthly"
+# The IMF's CDN refuses an agent that names no known HTTP client (spike, 17 Nov 2026).
+USER_AGENT = "AlphaPulse/0.1 python-httpx"
+# The largest page MOSPI serves; it rejects a bigger `limit`.
+MOSPI_PAGE_SIZE = 200
+
+
+class MacroResponseError(Exception):
+    """A source answered with something other than its JSON data."""
+
+
+@dataclass(frozen=True)
+class Download:
+    url: str
+    content: bytes
+    content_type: str
+
+
+def macro_client(transport: httpx2.BaseTransport | None = None) -> httpx2.Client:
+    return httpx2.Client(
+        transport=transport,
+        headers={"User-Agent": USER_AGENT},
+        timeout=60.0,
+        follow_redirects=True,
+    )
+
+
+def _json(client: httpx2.Client, url: str) -> Download:
+    response = client.get(url)
+    content_type = response.headers.get("Content-Type", "")
+    if response.status_code != 200:
+        raise MacroResponseError(f"{url} answered HTTP {response.status_code}")
+    if "json" not in content_type.lower():
+        raise MacroResponseError(f"{url} sent {content_type or 'no content type'}, not JSON")
+    return Download(url=url, content=response.content, content_type=content_type)
+
+
+def fetch_world_bank(client: httpx2.Client, indicator: str, country: str) -> Download:
+    """One country per request: the API stalls on a multi-country query (spike, 17 Nov 2026)."""
+    base = WORLD_BANK_URL.format(country=country, indicator=indicator)
+    return _json(client, str(httpx2.URL(base, params={"format": "json", "per_page": "20000"})))
+
+
+def fetch_imf(client: httpx2.Client, indicator: str) -> Download:
+    """Every country in one response. DataMapper ignores a country in the path anyway."""
+    return _json(client, IMF_URL.format(indicator=indicator))
+
+
+def fetch_mospi_iip(client: httpx2.Client, base_year: str, year: int, page: int) -> Download:
+    params = {
+        "base_year": base_year,
+        "year": str(year),
+        "page": str(page),
+        "limit": str(MOSPI_PAGE_SIZE),
+    }
+    return _json(client, str(httpx2.URL(MOSPI_IIP_URL, params=params)))

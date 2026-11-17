@@ -34,6 +34,9 @@ class Source(StrEnum):
     CAS = "cas"
     MANUAL = "manual"
     SIP_ESTIMATE = "sip_estimate"
+    WORLD_BANK = "world_bank"
+    IMF = "imf"
+    MOSPI = "mospi"
 
 
 class Provider(StrEnum):
@@ -91,6 +94,13 @@ class MarketDayKind(StrEnum):
 
     HOLIDAY = "holiday"
     SPECIAL_SESSION = "special_session"
+
+
+class MacroFrequency(StrEnum):
+    """How often a macro series has a value. A period is named by its first day."""
+
+    ANNUAL = "annual"
+    MONTHLY = "monthly"
 
 
 class HistoryWindowStatus(StrEnum):
