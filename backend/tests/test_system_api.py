@@ -1,11 +1,14 @@
 """The System screen's view of jobs and the calendar, through HTTP."""
 
+import hashlib
 from collections.abc import Iterator
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 from conftest import FakeClock
 from fastapi.testclient import TestClient
+from pink_workbook import WORKBOOK_URL, workbook
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -17,6 +20,7 @@ from alphapulse.jobs.runner import Runner
 from alphapulse.market_calendar import Holiday
 from alphapulse.market_calendar_store import import_holiday_list
 from alphapulse.models.enums import Source
+from alphapulse.raw_store import XLSX_MEDIA_TYPE, RawStore
 from alphapulse.settings import Settings
 
 # Monday 16 Nov 2026, 10:02 IST.
@@ -155,3 +159,86 @@ def test_openapi_lists_the_system_routes(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
     assert {"/api/jobs", "/api/jobs/{name}/runs", "/api/calendar"} <= set(paths)
     assert {"get", "post"} <= set(paths["/api/jobs/{name}/runs"])
+
+
+SECRET = b"Authorization: Bearer abc.def\nprice=101.5\n"
+
+
+def stored(engine: Engine, root: Path, source: Source, name: str, content: bytes, kind: str) -> int:
+    with Session(engine) as session:
+        artifact = RawStore(root).put(
+            session,
+            source=source,
+            name=name,
+            content=content,
+            content_type=kind,
+            fetched_at=NOW,
+        )
+        session.commit()
+    return artifact.id
+
+
+@pytest.fixture
+def files(clean_ops: Engine, tmp_path: Path) -> Iterator[tuple[TestClient, Path]]:
+    with TestClient(create_app(Settings(raw_data_dir=tmp_path), clock=lambda: NOW)) as client:
+        yield client, tmp_path
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "download"),
+    [
+        (WORKBOOK_URL, XLSX_MEDIA_TYPE, "CMO-Historical-Data-Monthly.xlsx"),
+        (
+            WORKBOOK_URL,
+            f"{XLSX_MEDIA_TYPE.upper()}; charset=binary",
+            "CMO-Historical-Data-Monthly.xlsx",
+        ),
+        ('https://thedocs.worldbank.org/a/..b "c".xlsx?v=1', XLSX_MEDIA_TYPE, "b__c_.xlsx"),
+        ("https://thedocs.worldbank.org/a/", XLSX_MEDIA_TYPE, "raw-artifact-1.xlsx"),
+    ],
+    ids=["workbook", "type-with-parameters", "odd-name", "no-name"],
+)
+def test_a_world_bank_workbook_downloads_as_its_exact_bytes(
+    files: tuple[TestClient, Path], clean_ops: Engine, name: str, kind: str, download: str
+) -> None:
+    client, root = files
+    content = workbook()
+    artifact_id = stored(clean_ops, root, Source.WORLD_BANK, name, content, kind)
+
+    response = client.get(f"/api/raw-artifacts/{artifact_id}/content")
+
+    assert response.status_code == 200
+    assert response.content == content
+    assert response.headers["x-raw-sha256"] == hashlib.sha256(content).hexdigest()
+    assert response.headers["content-type"] == XLSX_MEDIA_TYPE
+    assert response.headers["content-disposition"] == f'attachment; filename="{download}"'
+
+
+@pytest.mark.parametrize(
+    ("source", "kind"),
+    [
+        (Source.UPSTOX, XLSX_MEDIA_TYPE),
+        (Source.WORLD_BANK, "application/octet-stream"),
+        (Source.WORLD_BANK, "text/plain"),
+        (Source.AMFI, XLSX_MEDIA_TYPE),
+    ],
+    ids=["broker-workbook", "world-bank-unknown-binary", "world-bank-text", "amfi-workbook"],
+)
+def test_any_other_file_is_shown_as_redacted_text(
+    files: tuple[TestClient, Path], clean_ops: Engine, source: Source, kind: str
+) -> None:
+    client, root = files
+    artifact_id = stored(clean_ops, root, source, "file.xlsx", SECRET, kind)
+
+    response = client.get(f"/api/raw-artifacts/{artifact_id}/content")
+
+    assert response.text == "Authorization: [REDACTED]\nprice=101.5\n"
+    assert response.headers["content-type"].startswith("text/plain")
+    assert response.headers["x-raw-sha256"] == hashlib.sha256(SECRET).hexdigest()
+    assert "content-disposition" not in response.headers
+
+
+def test_openapi_describes_the_raw_file_as_text_or_a_workbook(client: TestClient) -> None:
+    route = client.get("/openapi.json").json()["paths"]["/api/raw-artifacts/{artifact_id}/content"]
+
+    assert set(route["get"]["responses"]["200"]["content"]) == {"text/plain", XLSX_MEDIA_TYPE}

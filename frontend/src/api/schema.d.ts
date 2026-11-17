@@ -195,6 +195,7 @@ export interface paths {
         /**
          * Raw Artifact Content
          * @description The stored file as text with known secret shapes redacted, as the raw data viewer shows.
+         *     A World Bank workbook comes back as the exact bytes stored, as an attachment.
          */
         get: operations["raw_artifact_content_api_raw_artifacts__artifact_id__content_get"];
         put?: never;
@@ -1427,12 +1428,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file, redacted. */
+            /** @description The file as text with known secret shapes redacted, or a World Bank workbook as its exact bytes, to download. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                     "text/plain": string;
                 };
             };

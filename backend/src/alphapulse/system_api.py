@@ -3,9 +3,11 @@ writes it needs: asking the worker for a run, and entering a calendar day by han
 never runs a job.
 """
 
-from collections.abc import Iterator
+import re
+from collections.abc import Iterator, Mapping
 from datetime import date, datetime, time
 from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import PlainTextResponse
@@ -22,7 +24,7 @@ from alphapulse.market_calendar import Holiday, MarketSession, SpecialSession
 from alphapulse.market_calendar_store import delete_market_day, load_calendar, set_market_day
 from alphapulse.models import JobRun, MarketCalendarYear, MarketDay, RawArtifact
 from alphapulse.models.enums import JobStatus, JobTrigger, MarketDayKind, Source
-from alphapulse.raw_store import RawStore
+from alphapulse.raw_store import XLSX_MEDIA_TYPE, RawStore
 
 
 def _in_ist(at: datetime) -> datetime:
@@ -358,14 +360,38 @@ def get_raw_artifact(artifact_id: int, db: Db) -> RawArtifactOut:
     return RawArtifactOut.of(_artifact(db, artifact_id))
 
 
+# The only files sent as their exact bytes, by source and media type, with the extension their
+# download gets. They are public files that hold no secrets and that text would garble. Any
+# other file, a broker's workbook included, is shown as redacted text.
+_DOWNLOADS: Mapping[tuple[Source, str], str] = {(Source.WORLD_BANK, XLSX_MEDIA_TYPE): ".xlsx"}
+
+
+def _download_name(artifact: RawArtifact, extension: str) -> str:
+    """The last part of the file's URL, in characters every browser keeps."""
+    last = urlsplit(artifact.name).path.rsplit("/", 1)[-1]
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", last).lstrip(".").removesuffix(extension)
+    return f"{name or f'raw-artifact-{artifact.id}'}{extension}"
+
+
 @router.get(
     "/raw-artifacts/{artifact_id}/content",
     tags=["raw data"],
     response_class=PlainTextResponse,
-    responses={200: {"content": {"text/plain": {}}, "description": "The file, redacted."}},
+    responses={
+        200: {
+            "content": {
+                "text/plain": {},
+                XLSX_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
+            },
+            "description": "The file as text with known secret shapes redacted, or a World Bank "
+            "workbook as its exact bytes, to download.",
+        }
+    },
 )
 def raw_artifact_content(artifact_id: int, db: Db, request: Request) -> Response:
-    """The stored file as text with known secret shapes redacted, as the raw data viewer shows."""
+    """The stored file as text with known secret shapes redacted, as the raw data viewer shows.
+    A World Bank workbook comes back as the exact bytes stored, as an attachment.
+    """
     artifact = _artifact(db, artifact_id)
     store: RawStore = request.app.state.raw_store
     try:
@@ -376,7 +402,11 @@ def raw_artifact_content(artifact_id: int, db: Db, request: Request) -> Response
             f"raw artifact {artifact_id} is recorded but its file is missing from the raw data "
             "directory",
         ) from None
-    return PlainTextResponse(
-        redact(content.decode("utf-8", errors="replace")),
-        headers={"X-Raw-SHA256": artifact.sha256},
-    )
+    headers = {"X-Raw-SHA256": artifact.sha256}
+    media_type = artifact.content_type.split(";", 1)[0].strip().lower()
+    extension = _DOWNLOADS.get((artifact.source, media_type))
+    if extension is not None:
+        name = _download_name(artifact, extension)
+        disposition = {"Content-Disposition": f'attachment; filename="{name}"'}
+        return Response(content, media_type=media_type, headers=headers | disposition)
+    return PlainTextResponse(redact(content.decode("utf-8", errors="replace")), headers=headers)
