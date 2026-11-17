@@ -74,8 +74,7 @@ JOBS: Mapping[str, Job] = {
             name="macro_mospi_cpi",
             description="Fetches MOSPI's monthly All India CPI on the 2024 base, the general "
             "index and year-on-year inflation, keeping every revision.",
-            # Daily in the evening like IIP, a quarter hour later so the two jobs never call
-            # MOSPI at once: it rate-limits each IP.
+            # Stagger the daily requests from IIP because MOSPI rate-limits each IP.
             schedule="15 19 * * *",
             run=macro_mospi_cpi,
             catch_up=timedelta(hours=12),
