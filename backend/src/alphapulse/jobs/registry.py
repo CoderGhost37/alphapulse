@@ -15,6 +15,7 @@ from alphapulse.macro.jobs import (
     macro_imf,
     macro_mospi_cpi,
     macro_mospi_iip,
+    macro_mospi_wpi,
     macro_world_bank,
 )
 
@@ -77,6 +78,16 @@ JOBS: Mapping[str, Job] = {
             # Stagger the daily requests from IIP because MOSPI rate-limits each IP.
             schedule="15 19 * * *",
             run=macro_mospi_cpi,
+            catch_up=timedelta(hours=12),
+        ),
+        Job(
+            name="macro_mospi_wpi",
+            description="Fetches the monthly Wholesale Price Index for all commodities on the "
+            "2022-23 base, compiled by the Office of the Economic Adviser and served by MOSPI, "
+            "keeping every revision.",
+            # A quarter hour after CPI, to spread the requests MOSPI rate-limits by IP.
+            schedule="30 19 * * *",
+            run=macro_mospi_wpi,
             catch_up=timedelta(hours=12),
         ),
         Job(

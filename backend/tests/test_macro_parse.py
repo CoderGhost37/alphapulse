@@ -181,3 +181,99 @@ def test_a_mospi_cpi_row_outside_the_headline_is_an_error(field: str, value: str
 def test_a_mospi_cpi_refusal_or_partial_answer_is_an_error(body: bytes, reason: str) -> None:
     with pytest.raises(parse.MacroParseError, match=reason):
         parse.mospi_cpi(body, catalogue.CPI_ROW)
+
+
+def wpi_body(rows: list[dict[str, object]], **meta: int) -> bytes:
+    page = {"page": 1, "totalRecords": len(rows), "totalPages": 1, "recordPerPage": 200}
+    body = {"data": rows, "meta_data": page | meta, "msg": "", "statusCode": True}
+    return json.dumps(body).encode()
+
+
+WPI_OCTOBER = json.loads(fixture("mospi-wpi-2022-23.json"))["data"][0]
+
+
+def test_mospi_wpi_rows_are_exact_decimals_by_month_on_their_base() -> None:
+    page = parse.mospi_wpi(fixture("mospi-wpi-2022-23.json"), catalogue.WPI_ROW)
+
+    assert (page.page, page.total_pages, page.total_records, len(page.rows)) == (1, 1, 43, 43)
+    assert page.rows[0] == parse.WpiRow("2022-23", date(2026, 10, 1), Decimal("113.3"))
+    assert page.rows[-1] == parse.WpiRow("2022-23", date(2023, 4, 1), Decimal("99.0"))
+
+
+@pytest.mark.parametrize(
+    ("sent", "value"),
+    [
+        (None, None),
+        ("", None),
+        ("NA", None),
+        (" 113.3 ", Decimal("113.3")),
+    ],
+)
+def test_a_missing_mospi_wpi_value_is_none_and_a_present_one_is_exact(
+    sent: str | None, value: Decimal | None
+) -> None:
+    body = wpi_body([WPI_OCTOBER | {"index_value": sent}])
+
+    (row,) = parse.mospi_wpi(body, catalogue.WPI_ROW).rows
+
+    assert row.index == value
+
+
+def test_a_mospi_wpi_value_sent_as_a_json_number_stays_exact() -> None:
+    body = wpi_body([WPI_OCTOBER | {"index_value": "PLACEHOLDER"}])
+
+    (row,) = parse.mospi_wpi(body.replace(b'"PLACEHOLDER"', b"113.3"), catalogue.WPI_ROW).rows
+
+    assert str(row.index) == "113.3"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("major_group", "Primary articles"),
+        ("group", "Food articles"),
+        ("sub_group", "Food grains"),
+        ("sub_sub_group", "Cereals"),
+        ("item", "Paddy"),
+        ("base_year", "2011-12"),
+    ],
+)
+def test_a_mospi_wpi_row_outside_the_headline_is_an_error(field: str, value: str) -> None:
+    body = wpi_body([WPI_OCTOBER, WPI_OCTOBER | {"month": "September", field: value}])
+
+    with pytest.raises(parse.MacroParseError, match=f"September 2026 row has {field} '{value}'"):
+        parse.mospi_wpi(body, catalogue.WPI_ROW)
+
+
+def test_a_mospi_wpi_row_without_an_index_value_field_is_an_error() -> None:
+    row = {key: value for key, value in WPI_OCTOBER.items() if key != "index_value"}
+
+    with pytest.raises(parse.MacroParseError, match="October 2026 row has no index_value"):
+        parse.mospi_wpi(wpi_body([row | {"index": "113.3"}]), catalogue.WPI_ROW)
+
+
+def test_a_mospi_wpi_row_in_the_2011_12_shape_is_an_error() -> None:
+    row = {key: value for key, value in WPI_OCTOBER.items() if key != "major_group"}
+    body = wpi_body([row | {"majorgroup": "Wholesale Price Index"}])
+
+    with pytest.raises(parse.MacroParseError, match="October 2026 row has no major_group"):
+        parse.mospi_wpi(body, catalogue.WPI_ROW)
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (b'{"success": false, "message": "Limit cannot be greater than 200"}', "Limit cannot"),
+        (b'{"msg": "Too many requests.", "statusCode": false, "retryAfter": 60}', "Too many"),
+        (b'{"data": [], "msg": "No Data Found", "statusCode": true}', "No Data Found"),
+        (b'{"data": [], "meta_data": {"page": 1}, "statusCode": true}', "incomplete"),
+        (
+            b'{"data": [], "meta_data": {"page": 1, "totalRecords": 0, "totalPages": 0}, '
+            b'"msg": "No Data Found", "statusCode": true}',
+            "has no rows",
+        ),
+    ],
+)
+def test_a_mospi_wpi_refusal_or_empty_answer_is_an_error(body: bytes, reason: str) -> None:
+    with pytest.raises(parse.MacroParseError, match=reason):
+        parse.mospi_wpi(body, catalogue.WPI_ROW)

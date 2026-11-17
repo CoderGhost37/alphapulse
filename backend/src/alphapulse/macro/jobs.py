@@ -19,6 +19,7 @@ from alphapulse.macro.http import (
     fetch_imf,
     fetch_mospi_cpi,
     fetch_mospi_iip,
+    fetch_mospi_wpi,
     fetch_world_bank,
     macro_client,
 )
@@ -219,6 +220,31 @@ def ingest_mospi_cpi(context: JobContext, client: httpx2.Client, store: RawStore
     return rows
 
 
+def _wpi_query(session: Session, today: date) -> dict[str, str]:
+    """Every year of the base on the first run, then this year and last, which covers
+    revisions to recent months.
+    """
+    if not _has_values(session, f"wpi:{catalogue.WPI_BASE_YEAR}:"):
+        return dict(catalogue.WPI_QUERY)
+    return {**catalogue.WPI_QUERY, "year": f"{today.year - 1},{today.year}"}
+
+
+def ingest_mospi_wpi(context: JobContext, client: httpx2.Client, store: RawStore) -> int:
+    query = _wpi_query(context.session, context.started_at.astimezone(IST).date())
+    pages = _mospi_pages(
+        context,
+        store,
+        "WPI",
+        lambda page: fetch_mospi_wpi(client, query, page),
+        lambda content: parse.mospi_wpi(content, catalogue.WPI_ROW),
+    )
+    rows = 0
+    for parsed, artifact_id in pages:
+        points = [parse.Point(row.month, row.index) for row in parsed.rows if row.index is not None]
+        rows += _write(context, catalogue.WPI_SERIES, points, artifact_id)
+    return rows
+
+
 def ingest_fred(context: JobContext, client: httpx2.Client, store: RawStore, api_key: str) -> int:
     rows = 0
     for series_id, spec in catalogue.fred_series():
@@ -267,3 +293,8 @@ def macro_mospi_iip(context: JobContext) -> int:
 def macro_mospi_cpi(context: JobContext) -> int:
     with macro_client() as client:
         return ingest_mospi_cpi(context, client, RawStore(Settings().raw_data_dir))
+
+
+def macro_mospi_wpi(context: JobContext) -> int:
+    with macro_client() as client:
+        return ingest_mospi_wpi(context, client, RawStore(Settings().raw_data_dir))
