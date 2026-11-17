@@ -17,14 +17,17 @@ Kushagra wants a single-user dashboard for his Indian stocks, mutual funds, and 
 | Books | **Both long-term and short-term in v1.** The live watchlist is in v1, not an add-on. |
 | Orders | **The app never places orders.** It sends Kushagra a **suggestion** every time something needs his attention. He places any order himself. |
 | Asset scope | Stocks, mutual funds, and gold and silver **ETFs**. **No F&O, no MCX contracts, no SGBs, no app-only digital gold.** |
-| Tax profile | Resident individual (assumed), **new regime**, top slab **20–25%** (stored as 25% until confirmed), no surcharge. **No gains realised yet in FY 2026-27**; no carried-forward losses assumed. |
+| Tax profile | **Resident individual**, **new regime**, slab **25%**, no surcharge. **No gains realised yet in FY 2026-27**; no carried-forward losses assumed. |
 | Transparency | **Every detail is visible in the UI.** Nothing that matters is hidden in the backend (see "Nothing hidden"). |
 | Notifications | **Grok Bot** (routine webhook) is primary; **Telegram** is secondary for urgent copies, fallbacks, data health and approvals. |
+| Rule proposals | **The app also proposes rules.** Proposals are never switched on automatically; Kushagra accepts, edits or dismisses each one. See "Rule proposals". |
+| Portfolio size | About **20** stocks and ETFs today, up to **50**. Sizing: 100 live symbols (holdings plus watchlist). |
 | Stack | Python + FastAPI, Postgres, React: approved. |
 | Groww login | **Groww TOTP is stored** (encrypted, `worker` only) for unattended holdings sync. Phase 0 still confirms whether the token needs daily approval. |
 | Imports | **CAS** for all mutual funds. **Groww only** for stocks and ETFs: one demat, one trade export, nothing held elsewhere. |
 | Macro and news | **In v1.** See "Macro strip and news". |
 | Upstox API versions | Use **v3** wherever it exists (candles, quotes, WebSocket); **v2** only for what has no v3 (fundamentals, news, market information, FII/DII, instruments). See "Upstox API versions". |
+| Research funnel | **Top-down stock selection** (global macro → India → sector Z-scores → sector metrics → Nifty 500 screen → equity research) is a module of AlphaPulse. Design in `docs/plan-research-funnel.md`. |
 
 ### Constraints carried from the spec
 
@@ -168,7 +171,7 @@ If TOTP needs daily approval, the fallback is a morning Telegram message with an
 - **Matching:** FIFO within one demat account for shares and one folio for fund units. Other methods appear only as a what-if. Worth confirming with a CA.
 - **Holding period:** calendar months ("more than 12 months"), not a 365-day count.
 - **Rates as data:** `tax_rule` rows seeded from the spec's table. Section labels come from the row, since the Income-tax Act 2025 renumbered them. A reminder fires every 1 April to re-check.
-- **Tax profile:** stored in `tax_profile` and editable in Settings. Seeded with: resident individual (assumed), new regime, slab 25% (he said 20–25%), no surcharge, 4% cess. No gains realised so far this year and no carried-forward losses; from now on the app computes realised gains itself from Groww trades and the CAS. The same profile is recorded in Kushagra's Notion.
+- **Tax profile:** stored in `tax_profile` and editable in Settings. Seeded with: resident individual, new regime, slab 25%, no surcharge, 4% cess. No gains realised so far this year and no carried-forward losses; from now on the app computes realised gains itself from Groww trades and the CAS. The same profile is recorded in Kushagra's Notion.
 - **Scheme tax class:** seeded from the SEBI category, never guessed from the name. Hybrids, gold and fund-of-funds start as "needs review".
 - **Gold and silver tax:** seeded as `tax_rule` rows and verified before use. Gold and silver ETFs fall in the "other" bucket in the spec's table: long-term after 12 months at 12.5%, short-term at slab.
 - **Sell preview:** lots used, gain per lot, short or long term, days to long-term, exit load, remaining ₹1.25 lakh exemption, estimated tax with cess, surcharge and slab, and "waiting N days changes tax by ₹X". Every line opens to show its working.
@@ -194,6 +197,30 @@ A rule is data: scope, book (short or long), condition, parameters, cadence, coo
 - Each rule has a state (armed, fired, cooling down) and a dedupe key of rule + instrument + session, so it fires once per condition, not once per tick.
 - Suggestions can be batched: urgent ones (stop hit, live rule fired) go immediately; end-of-day ones go in one evening digest.
 - The journal records each suggestion, what Kushagra did, and the price 1, 5 and 20 sessions later.
+
+### Rule proposals
+
+The app does not only wait for Kushagra to write rules. It also **proposes** them. A proposal is a ready-made rule with its parameters filled in for one holding or watchlist name. It does nothing until Kushagra accepts it.
+
+**Where proposals come from** (fixed, readable generators; no black-box model):
+
+| Trigger | Example proposal |
+|---|---|
+| New short-term position, or a watchlist name moved to the short-term book | Stop at a multiple of ATR(14) below entry (2× as an editable starting value, not a sourced rule) and a trailing stop, with the rupee risk shown |
+| New long-term holding | Quarterly thesis re-check; debt-to-equity and promoter-holding alerts at thresholds set from its own 5-year history and the sector benchmark |
+| A lot nearing 12 months | "Tell me 30 days before this lot turns long-term", with the tax difference |
+| Position weight drifting | A weight cap at the current weight plus a margin |
+| Holding with no rules at all | The relevant trend preset (for example 50×200 EMA), labelled as a Varsity example |
+| A rule that fires too often | A wider threshold or a longer cooldown |
+
+**Each proposal shows its evidence:**
+
+- Why it was proposed (the trigger) and every parameter, all editable before accepting.
+- A **backtest on stored bars** for that instrument: how many times it would have fired in the last 1, 3 and 5 years, the average move 5 and 20 sessions after each firing, and how often it reversed within 3 sessions (whipsaws).
+- A plain warning that past firings say nothing certain about the future, and that small samples are noise.
+- The firing chart, so he can see each past trigger.
+
+**Flow:** proposals collect in a Proposals tab on the Rules screen. New ones go to Grok Bot in a weekly digest, or straight away for a new position's stop. Accept turns it into a normal rule; Edit opens the rule editor; Dismiss records the reason so the same proposal is not repeated for 90 days. Every accepted rule remembers which proposal it came from, so the journal can show how proposed rules perform against hand-written ones.
 
 ### Rule families
 
@@ -287,7 +314,7 @@ Upstox is part-way through moving from v2 to v3. Neither version alone covers ev
 | Holdings | Yes | Stocks, funds, and gold and silver together; lots, XIRR, weights, reconciliation badge, "estimated" badge on SIP units. |
 | Watchlist (live) | Yes | Live tiles from the Upstox WebSocket, with a "stale since" marker. Short-term positions show stop and distance to it. |
 | Suggestions | Yes | Inbox of suggestions with full detail, plus the journal. |
-| Rules | Yes | Rule editor and labelled presets. |
+| Rules | Yes | Rule editor, labelled presets, and a Proposals tab with backtest results. |
 | Tax lot desk | Yes | Sell preview and realised gains for the year. |
 | Dossier (stock, ETF or scheme) | Yes | Chart with chosen indicators, Upstox fundamentals and shareholding with sector benchmark, news from the last 7 days, lots, suggestions, thesis notes. |
 | Import | Yes | CAS upload, trade history upload, manual lot and corporate-action entry. |
@@ -296,6 +323,7 @@ Upstox is part-way through moving from v2 to v3. Neither version alone covers ev
 | Fund explorer | Later | Category, TER, rolling returns, exit load, SIP calculator, overlap. |
 | Screener | Later | Fundamental and technical filters on Upstox data, editable thresholds. |
 | Macro and news | Yes | Macro strip on Today; a Market screen with the full macro series; a News feed for holdings and watchlist plus official RSS. |
+| Research | After Phase 2 | Macro themes, review queue, sector scoreboard, universe screen, candidate board. See `docs/plan-research-funnel.md`. |
 
 ## Security for the API keys
 
@@ -309,7 +337,7 @@ Upstox is part-way through moving from v2 to v3. Neither version alone covers ev
 
 ## Live watchlist (v1)
 
-- **Feed process:** trading days only, 09:00 to 15:35. One Upstox WebSocket connection. Subscription cap to be set from the Phase 0 spike; default 50 symbols.
+- **Feed process:** trading days only, 09:00 to 15:35. One Upstox WebSocket connection. Cap of 100 symbols (up to 50 holdings plus up to 50 watchlist names), in LTP mode, with full mode only for names on screen. Well inside the free plan's 5,000.
 - **Flow:** ticks go to a Redis hash and pub/sub. `api` relays them to the browser over server-sent events, at most one update per symbol per second. The browser never calls Upstox directly.
 - **Recovery:** reconnect with backoff, then one REST quote snapshot to fill the gap. If ticks stop, tiles show "stale since hh:mm:ss" and the System screen shows the outage.
 - **Rules:** tick rules and intraday bar-close rules run from the same stream. Bars are built in `feed` and written on close.
@@ -348,6 +376,7 @@ Upstox is part-way through moving from v2 to v3. Neither version alone covers ev
 20. Rule schema, engine, events, dedupe and cooldown.
 21. Suggestions, Grok Bot webhook channel with the routine instruction draft, Telegram bot as fallback and for urgent copies, notification log.
 22. Rule editor with labelled presets, Suggestions inbox and journal, position-size calculator.
+22a. Rule proposals: generators, backtest on stored bars, Proposals tab, accept/edit/dismiss flow, weekly proposal digest to Grok Bot.
 23. Fundamentals ingest and Dossier screen with sector benchmarks; fundamentals rules.
 24. Macro strip, Market screen and News feed (Upstox VIX, indices, FII/DII, news; official RSS; Nifty valuation files).
 
@@ -364,6 +393,8 @@ Upstox is part-way through moving from v2 to v3. Neither version alone covers ev
 
 VPS deployment (Compose, Tailscale, encrypted backups, runbook) is one PR, landing before Phase 4 so suggestions are sent from an always-on machine.
 
+**Phase R: research funnel.** Phases R0–R8 in `docs/plan-research-funnel.md`. They start after Phase 2 and can run alongside Phases 3–5.
+
 ## Verification
 
 - **Phase 0:** findings notes exist; the Groww token question has a dated, observed answer; Upstox fundamentals are confirmed free or not.
@@ -376,6 +407,4 @@ VPS deployment (Compose, Tailscale, encrypted backups, runbook) is one PR, landi
 
 ## Follow-up questions for Kushagra
 
-1. **Tax details still assumed:** resident individual, and the exact slab (20% or 25%; stored as 25%).
-2. **Suggestions: from your rules only, or should the app also propose rules?** *Default:* only from rules you have switched on, starting from labelled presets. *Why:* every suggestion can then be traced to a rule you chose.
-3. **Roughly how many stocks and ETFs do you hold, and how many would you watch live?** It sets the WebSocket subscription size and how much fundamentals and news data to fetch. *Default:* up to 50 live, every holding gets fundamentals and news.
+None open for the dashboard. Round one and round two are answered (16 Nov 2026). New questions will come out of the Phase 0 spikes. Questions on the research funnel are listed at the end of `docs/plan-research-funnel.md`.

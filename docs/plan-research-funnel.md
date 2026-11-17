@@ -1,0 +1,366 @@
+# AlphaPulse: top-down research funnel
+
+_Drafted 17 Nov 2026. Companion to `docs/plan-fable.md`. Status: design, with defaults chosen for the open questions (see the last section)._
+
+## The idea
+
+Kushagra wants to build a stock portfolio top-down, in five steps:
+
+1. **Global macro.** Fetch reports from the World Bank, IMF, RBI and the Government of India. Find the sectors and areas likely to see movement or volatility because of global factors, geopolitical or otherwise.
+2. **India.** Re-read the RBI and Government of India material to find the Indian industries or sectors where a move is coming, has just come, or a big move has only just started.
+3. **Sector scoring.** Analyse each sector in depth and weight it with a **Z-score**.
+4. **Sector metrics.** Build a specific metric for each sector, using definitions that are published and widely used.
+5. **Companies.** Filter the Nifty 500 by market cap, gather equity research reports on the companies that pass, and research them in depth.
+
+This document turns that into something AlphaPulse can run repeatedly, show every step of, and check against what actually happened.
+
+## Design principles
+
+These carry over from the main plan.
+
+- **A funnel of stored runs.** Each step writes a dated, versioned result. A later step reads the earlier result, not live data, so any shortlist can be traced back to the reports and numbers behind it.
+- **Nothing hidden.** Every score opens to show raw value → Z-score → weight → contribution. Every macro claim links to the exact page and quote in its source document.
+- **AI reads, numbers decide.** A language model reads long reports and *proposes* themes and extracted figures, each with a page and a verbatim quote. Kushagra accepts, edits or rejects them, as with rule proposals. All scoring after that is plain, deterministic arithmetic.
+- **Suggestions, never orders.** The output is a shortlist, theses and suggested weights. They flow into the watchlist, rule proposals and suggestions that already exist.
+- **Same sourcing rules.** Official APIs and files, Upstox, and documents Kushagra downloads himself. No scraping of NSE, Screener, Tickertape, Trendlyne, Moneycontrol or ET.
+
+## The funnel at a glance
+
+```
+L1  Global macro      World Bank, IMF, FRED, commodity prices + IMF/WB reports
+        │             → global THEMES (e.g. "crude falling", "US rates falling")
+        ▼
+L2  India macro       RBI, MOSPI, Budget, Economic Survey, PIB + RBI/GoI reports
+        │             → India THEMES + hard activity data per industry
+        ▼
+    Theme → sector exposure matrix (editable)
+        ▼
+L3  Sector scoring    ~25 sectors × 7 factors → robust Z-scores → composite Z
+        │             + stage: not started / starting / underway / fading
+        ▼             → selected sectors + sector weights
+L4  Sector metrics    metric set per sector (Tier A computed, Tier B from documents)
+        ▼
+L5  Universe screen   Nifty 500 → selected sectors → AMFI cap bucket → liquidity
+        │             → quality gates → within-sector Z → top K per sector
+        ▼
+L6  Deep research     broker reports, annual reports, concall transcripts
+                      → dossier, thesis, decision → watchlist / candidate / reject
+```
+
+## L1 and L2: macro inputs
+
+Two kinds of input, handled differently.
+
+### Structured series (numbers, through APIs or official files)
+
+| Source | What | Access | Cadence |
+|---|---|---|---|
+| World Bank WDI and Pink Sheet | Global growth, trade; monthly commodity prices (crude, metals, fertiliser, food) | WDI REST API (no key); Pink Sheet monthly XLSX | Monthly / annual |
+| IMF | WEO growth and inflation projections by country; primary commodity prices | DataMapper / SDMX API | Apr and Oct (+ Jan, Jul updates) |
+| FRED (St. Louis Fed) | US policy rate, US 10-year yield, dollar index, Brent | REST API, free key | Daily |
+| RBI DBIE | Repo rate, **sectoral deployment of bank credit**, money supply, forex reserves, USD/INR reference rate, services exports | DBIE downloads / API (verify) | Monthly |
+| MOSPI | CPI, **IIP by industry and use-based class**, GDP and **GVA by sector** | eSankhyiki API (verify) or official release files | Monthly / quarterly |
+| Office of the Economic Adviser | Eight core industries index (coal, crude, gas, refinery, fertiliser, steel, cement, electricity) | Official release file | Monthly |
+| Ministry of Commerce | Merchandise exports and imports by commodity | Official release files | Monthly |
+| GST Council / PIB | GST collections | Press release | Monthly |
+| NSDL | FPI net investment by sector | Fortnightly file (automated only if terms allow; else manual upload) | Fortnightly |
+
+Stored in `macro_series` and `macro_observation`, as the existing `macro_snapshot` is. Each observation keeps its **release date** as well as its period, so later backtests only use what was known at the time.
+
+### Documents (text, read by the extraction step)
+
+| Publisher | Documents | When |
+|---|---|---|
+| IMF | World Economic Outlook, Article IV report on India, Regional Economic Outlook (Asia-Pacific) | Apr, Oct; Article IV yearly |
+| World Bank | Global Economic Prospects, India Development Update | Jan, Jun; about twice a year |
+| RBI | Monetary Policy Statement and MPC minutes, Monetary Policy Report, Financial Stability Report (sector credit quality), Bulletin "State of the Economy", Annual Report | 6 MPC meetings; FSR Jun and Dec; Bulletin monthly |
+| Government of India | Union Budget (sector allocations, capex), Economic Survey, Ministry of Finance Monthly Economic Review, PIB releases (PLI schemes, cabinet approvals, tariff and duty changes) | Feb; Jan/Feb; monthly; continuous |
+
+- **Fetching:** official RSS where offered (RBI, PIB already in the main plan), direct download from official pages where the terms allow, manual upload otherwise. Every file becomes a `source_document` with its hash in `raw_artifact`.
+- **Parsing:** PDF to page-numbered text. Tables are kept as tables where the parser manages it; the Phase R0 spike checks quality on one RBI, one IMF and one Budget document.
+
+### Themes: what the extraction step produces
+
+A **theme** is one macro driver with a direction. Examples: "crude oil falling", "US rates falling", "China+1 supply shift", "US tariffs on Indian exports", "government capex rising", "GST rate cuts on consumer goods", "weak monsoon risk".
+
+The extraction step reads each new document and proposes themes in a fixed schema:
+
+| Field | Meaning |
+|---|---|
+| `title`, `geography` | Short name; global or India |
+| `driver` | rates, inflation, growth, commodity, currency, trade, fiscal, regulation, geopolitics, weather |
+| `direction` | Up or down |
+| `horizon` | Under 6 months, 6–18 months, over 18 months |
+| `stage_hint` | Emerging, underway, mature, fading |
+| `affected_sectors` | Each with a sign (+/−) and a one-line reason |
+| `evidence` | One or more `{document, page, verbatim quote}` |
+
+**Safeguards on AI output:**
+
+- Every quote is checked against the page text. If it is not found (fuzzy match below 0.9), the proposal is rejected automatically and logged.
+- Nothing proposed counts until Kushagra accepts it. On accepting, he sets the theme's **strength** from −2 to +2. The model's suggestion is shown but is only a starting value.
+- If a newer document says the same thing, it is added as further evidence on the existing theme rather than as a duplicate.
+- A theme has a review-by date (default 3 months). If no newer document or data confirms it by then, its strength halves and it is flagged.
+
+### Theme → sector exposure matrix
+
+This is the bridge from macro to sectors. It is a table of themes × sectors with values from −2 to +2. For example, "crude falling" might be +2 for paints, aviation and oil marketing companies, +1 for tyres and −2 for upstream oil.
+
+- Seeded by hand for the first themes. After that, the extraction step proposes rows with a reason per cell, and Kushagra accepts or edits them.
+- **Macro tailwind for a sector** = Σ over active themes of (theme strength × exposure). This becomes factor 1 in L3.
+- The drawer for any sector shows which themes contributed and by how much.
+
+### Hard activity data per sector
+
+A mapping table links each sector to the official series that measure its real activity, where one exists:
+
+| Sector | Series |
+|---|---|
+| Banks, NBFCs | RBI non-food credit growth; sector credit for retail, MSME, industry |
+| Cement, steel, power, coal, refining | Core industries index components |
+| Capital goods | IIP capital goods; Budget capex |
+| Consumer durables, FMCG | IIP consumer durables and non-durables |
+| Autos | IIP motor vehicles |
+| Real estate | RBI housing credit |
+| IT services | RBI services exports |
+| Pharma | Drug and pharmaceutical exports |
+
+**Activity acceleration** = latest 3-month average growth minus 12-month average growth. A sector without a series simply skips this factor.
+
+## L3: sector scoring with Z-scores
+
+### Sector taxonomy
+
+- Start from the industry classification in the official Nifty 500 constituent file (about 21 sectors such as Capital Goods, Healthcare, FMCG).
+- **Split Financial Services**, which is too broad, into private banks, PSU banks, NBFCs, insurance and capital markets. Split others only where it matters. Target: about 25 sectors.
+- The mapping of each stock to a sector is a table Kushagra can edit. The R0 spike checks whether Upstox supplies a finer industry code that would save hand-mapping.
+
+### Sector index
+
+AlphaPulse builds its own market-cap-weighted index for each sector from the constituents' Upstox daily bars, so prices and taxonomy always match. Official NSE sector indices from Upstox serve as a cross-check where one exists.
+
+### Factors
+
+| # | Factor | Measure | Z type |
+|---|---|---|---|
+| 1 | Macro tailwind | Σ theme strength × exposure (from L1/L2) | Across sectors |
+| 2 | Activity acceleration | 3-month vs 12-month growth of the mapped official series | Across sectors |
+| 3 | Earnings momentum | Aggregate TTM revenue and profit growth of constituents, and its change from last quarter (Upstox fundamentals) | Across sectors |
+| 4 | Relative strength | 6- and 12-month return vs Nifty 500, skipping the latest month | Across sectors |
+| 5 | Valuation | Aggregate earnings yield (Σ profit ÷ Σ market cap) vs the sector's own 10-year history; cheaper scores higher | Against own history |
+| 6 | Breadth | Share of constituents above their 200-day average, and its 1-month change | Across sectors |
+| 7 | Foreign flows | FPI net buying over 3 months as % of sector market cap (NSDL) | Across sectors |
+
+Aggregate earnings yield is used instead of P/E because loss-making companies break a P/E average.
+
+### Z-score mechanics
+
+- **Robust Z-scores.** With only about 25 sectors, one outlier distorts a mean and standard deviation. Use `(x − median) / (1.4826 × MAD)`, then clip at ±3.
+- **Two kinds.** "Across sectors" compares one sector with the others on the same date. "Against own history" compares a sector with its own past (only valuation, since sectors have different normal valuations).
+- **Composite** = Σ (factor weight × factor Z), divided by the sum of weights used. Missing factors are left out and the remaining weights rescaled; the sector is marked "partial".
+- **Factor weights are data.** Default: equal. They are editable in Settings and recorded with each run.
+- **Z-score trend.** Change in composite over 1 and 3 months. A rising composite shows momentum building before the level is high.
+
+### Stage: has the move started?
+
+This answers "about to move, just moved, or the big move has only just started". It combines price and fundamentals for each sector. **RS** is the sector index divided by the Nifty 500.
+
+- **RS trend:** RS divided by its own 26-week average. Above 1 means the sector is outperforming.
+- **RS momentum:** 4-week change in RS trend. Above 0 means it is improving.
+
+| RS trend | RS momentum | Stage |
+|---|---|---|
+| Below 1 | Rising | **Starting:** still behind the market, but turning |
+| Above 1, for 8 weeks or fewer | Rising | **Just started** |
+| Above 1, for more than 8 weeks | Rising | **Underway** |
+| Above 1 | Falling | **Fading** |
+| Below 1 | Falling | **Not started / lagging** |
+
+A sector is flagged **early** when it is Starting or Just started *and* factors 2 or 3 (real activity or earnings) are positive. In other words, the price is turning and the fundamentals back it. This is our own simple version of a relative-rotation chart, and the Sector screen draws it.
+
+### From Z-scores to sector weights
+
+A Z-score can be negative, so it cannot be used as a weight directly. Two modes, chosen in Settings:
+
+- **Concentrated (default for a 20–50 stock portfolio):** select the top N sectors by composite (default N = 6), plus any "early" sector with a positive composite. Weight among them with `wᵢ ∝ exp(λ·zᵢ)`, with λ = 0.5 by default. The exponential keeps every weight positive and needs no arbitrary clipping. Cap each sector at 30%.
+- **Benchmark tilt:** start from each sector's weight in the Nifty 500 (bᵢ) and use `wᵢ ∝ bᵢ·exp(λ·zᵢ)`, between 0.5× and 2× the benchmark weight.
+
+The drawer shows the formula, λ, every Z-score and the weight that came out of it.
+
+## L4: sector-specific metrics
+
+Companies are compared **within their own sector**, never across sectors. A bank and a cement maker share almost no useful metrics.
+
+Each sector has a metric set stored as a YAML file in the repo (`research/sector_metrics/<sector>.yaml`): id, label, formula or source, direction (higher or lower is better), weight, minimum history, and a note on where the definition comes from.
+
+**Tier A: computed from Upstox fundamentals** (all non-financial sectors)
+
+- Revenue and EPS growth (3- and 5-year), ROCE, ROE, EBITDA margin and its trend, debt to equity, cash conversion (operating cash flow ÷ EBITDA), share dilution, promoter holding and pledge.
+- Financials get their own set: ROA, ROE, book value growth, and leverage where it can be computed.
+
+**Tier B: sector KPIs taken from documents** (results presentations, annual reports, broker reports)
+
+| Sector | Example KPIs |
+|---|---|
+| Banks | NIM, gross and net NPA, CASA ratio, credit cost, capital adequacy, loan growth |
+| NBFCs | AUM growth, credit cost, cost of funds, stage-3 assets |
+| Insurance | VNB margin, persistency, solvency ratio |
+| IT services | Constant-currency growth, EBIT margin, deal wins (TCV), attrition |
+| Cement, steel | EBITDA per tonne, capacity utilisation, volume growth |
+| Capital goods, infra | Order book ÷ sales, order inflow growth |
+| Autos | Volume growth, EBITDA per vehicle, EV share |
+| FMCG | Volume growth, gross margin |
+| Pharma | US revenue share, R&D % of sales, regulatory status of key plants |
+| Real estate | Pre-sales, collections, net debt |
+
+Tier B figures come from the same extraction step as macro themes, with the same page-and-quote check. They are marked "extracted" until Kushagra verifies them. When the latest figure is older than 2 quarters, the metric is marked stale and given less weight.
+
+**Company score** = robust Z-score of each metric within its sector, weighted per the YAML file, using the same rules as L3.
+
+## L5: universe screen
+
+Each step records how many companies went in and came out, and why each one dropped out. The Screen screen shows the counts, and any dropped name can be opened to see the reason.
+
+1. **Nifty 500, point in time.** From the official constituent file, stored with its date. The list changes in March and September.
+2. **Selected sectors** from L3.
+3. **Market-cap bucket** from **AMFI's half-yearly list**: large is ranks 1–100, mid is 101–250, small is 251 and below. This is the official SEBI definition. Default: all buckets pass, with the bucket shown. An optional target mix applies at the portfolio step.
+4. **Liquidity:** median 20-day traded value above a floor (default ₹10 crore), computed from Upstox bars.
+5. **Quality gates** (hard filters, all editable): negative operating cash flow in 3 of the last 5 years; promoter pledge above 25%; debt to equity above a per-sector limit (not for financials); a stated auditor concern (set by hand).
+6. **Within-sector score** from L4, then the **top K per sector** (default 5). That gives a shortlist of about 25–35 names.
+
+## L6: equity research and deep dive
+
+### Inputs
+
+- **Broker research reports** that Kushagra downloads and uploads. Many Indian brokers publish free reports. They stay in AlphaPulse and are never shared.
+- **Company documents:** annual reports, results presentations and earnings-call transcripts, downloaded from the company's investor page.
+- **Already in AlphaPulse:** Upstox fundamentals and shareholding, price history, and news from the last 7 days.
+
+### Extraction per research report
+
+The schema has: rating, target price and horizon, estimates for the next two years (revenue, EBITDA, EPS), thesis points, risks, Tier B KPIs and management guidance. Each item has a page and a quote, and goes through the same check and review queue.
+
+### Research tab on the Dossier
+
+- **Consensus table** across uploaded reports: rating, target price, estimates and report date. Reports older than 6 months are greyed out. It is a "consensus" of Kushagra's uploads only, and the screen says so.
+- **Peer view:** the company's metrics against its sector median, with its rank.
+- **Valuation:** P/E and earnings yield against the company's own history; a simple reverse DCF ("the current price assumes X% growth for 10 years"); upside to the median target.
+- **Red flags:** pledge trend, promoter selling, rising receivables or inventory days, related-party notes, auditor changes.
+- **Thesis template:** why this company, why now (link to the sector stage and themes), what must go right, what would prove the thesis wrong, and the exit triggers.
+- **Decision:** reject (with reason), keep researching, or **candidate**.
+
+### What a candidate triggers
+
+- It joins the watchlist, tagged with the sector, the themes and the thesis.
+- It gets **rule proposals** through the existing flow: thesis re-check each quarter, alerts on its "proves me wrong" metrics, and a price or valuation entry zone.
+- When Kushagra buys it, the thesis carries over to the holding.
+
+## Portfolio proposal (optional final step)
+
+- **Sector targets** from L3 (concentrated or tilt mode).
+- **Stock weights within a sector:** equal by default, or weighted by company score.
+- **Caps:** 8% per stock and 30% per sector by default, plus an optional large/mid/small target mix.
+- **Compared with current holdings:** the drift between target and actual feeds the existing "allocation drift from target" portfolio rule, which creates suggestions.
+- **Existing holdings in low-scoring sectors** get a "review the thesis" proposal. They never get an automatic sell suggestion.
+
+## Cadence
+
+| Step | When |
+|---|---|
+| Structured macro series | On each release (jobs as in the main plan) |
+| New macro documents | When they appear, through RSS or upload; extraction runs on arrival |
+| Sector scoring (L3) | Monthly, on the first weekend; also after each RBI policy meeting and the Budget |
+| Universe screen (L5) | Quarterly, after results season (mid-Feb, mid-May, mid-Aug, mid-Nov), and whenever the selected sectors change |
+| Nifty 500 list and AMFI cap list | Nifty 500 after each March and September reconstitution; AMFI list each January and July |
+| Deep research (L6) | Whenever Kushagra uploads reports; the quarterly thesis re-check is a rule |
+
+Each run is a `research_run` row. The Research screen can compare any two runs ("what changed since last month and why").
+
+## Checking that it works
+
+- **Backtest of the sector model.** Factors 3–7 depend only on prices and fundamentals, so they can be rebuilt for past dates. Every month, check whether the top third of sectors by composite beat the bottom third over the next 3 and 6 months, along with the hit rate and the spread. Factors 1 and 2 (themes and activity) can only be judged going forward, from the stored runs.
+- **Honesty about limits.** About 25 sectors and a few years of monthly data is a small sample. The screen shows the sample size and a warning, as rule proposals already do.
+- **Survivorship bias.** The current Nifty 500 list was not the list in past years. The backtest is labelled biased until enough dated lists have built up; historical lists are uploaded if official ones can be found.
+- **Journal.** Each candidate and its thesis is recorded with prices 3, 6 and 12 months later, so the funnel's own picks can be measured.
+
+## Data model additions
+
+| Group | Tables | Notes |
+|---|---|---|
+| Sources | `source_document`, `document_page` | Publisher, title, date, URL, hash, link to `raw_artifact`; page text |
+| Macro | `macro_series`, `macro_observation` | Period and release date kept separately |
+| Themes | `theme`, `theme_evidence`, `theme_sector_exposure`, `extraction_proposal` | Proposal status: proposed, accepted, edited, rejected, auto-rejected (quote not found) |
+| Taxonomy | `sector`, `instrument_sector`, `sector_activity_series` | Editable mappings with history |
+| Scoring | `research_run`, `sector_factor_value`, `sector_score` | Raw value, Z-score, weight and contribution per factor; stage; composite |
+| Metrics | `sector_metric_def` (loaded from YAML), `company_metric_value` | Source: computed, extracted or verified; as-of date |
+| Screen | `index_membership`, `cap_bucket`, `screen_result` | Point-in-time membership; AMFI bucket by period; the step where each name dropped out and why |
+| Research | `research_report`, `report_extract`, `thesis`, `candidate` | Candidate states: screened, researching, candidate, watchlist, rejected |
+| Portfolio | `target_allocation` | Sector and stock targets per run |
+
+## AI extraction step
+
+- **One port, `extractor`,** with a fixed JSON schema per document type (macro, research report, company document). Prompts live in the repo and are versioned. Each output records the prompt version and model used.
+- **Model provider: open** (see the questions below). The port allows a paid API adapter, or a manual adapter in which extraction runs in a Claude Code session and the JSON is imported.
+- **Cost control:** extraction runs once per document (keyed by hash), a monthly spending cap is set in Settings, and use is shown on the System screen.
+- **Privacy:** only public macro documents and research reports go to the model. Holdings and personal data are never sent in extraction calls.
+
+## Screens
+
+| Screen | Contents |
+|---|---|
+| Research → Macro | Global and India series with charts; active themes with strength, evidence and review-by date |
+| Research → Review queue | Proposed themes, exposure rows and extracted figures, each beside its source page; accept, edit or reject |
+| Research → Sectors | Scoreboard (factor Z-scores, composite, 1- and 3-month change, stage, weight); the rotation chart; sector detail drawer |
+| Research → Screen | Funnel counts at each step, the shortlist, and the reason each name dropped out |
+| Research → Candidates | Board: screened → researching → candidate → watchlist or rejected |
+| Research → Documents | Library of uploaded and fetched documents, with extraction status |
+| Dossier → Research tab | Consensus, peer view, valuation, red flags, thesis |
+| Settings → Research | Factor weights, λ, N, caps, liquidity floor, quality gates, extraction budget |
+
+## Build order
+
+This depends on the Upstox wrappers, daily bars and fundamentals (main plan steps 13, 15 and 23). It can start once Phase 2 is done and run alongside Phases 3–5.
+
+**Phase R0: spikes.** Each ends in a short findings note.
+
+1. Upstox fundamentals for all Nifty 500 names: coverage, history depth (how many years), and any industry code.
+2. Official files: Nifty 500 list (fields, terms for automated download), AMFI cap list format, NSDL FPI sector file terms.
+3. APIs: World Bank, IMF DataMapper, FRED, RBI DBIE, MOSPI. For each: what is reachable, the formats, and release dates.
+4. PDF parsing on one RBI policy statement, one IMF WEO chapter, the Budget at a glance and one broker report.
+5. Extraction trial on the same four documents: quote-check pass rate, schema validity, cost per document.
+
+**Phase R1: universe and taxonomy.** Nifty 500 and AMFI ingest, sector mapping table, sector indices from constituent bars, liquidity.
+
+**Phase R2: macro series.** Series ingest for the sources above, with release dates; Macro screen.
+
+**Phase R3: documents and extraction.** Source library, page store, extractor port, quote check, review queue.
+
+**Phase R4: themes.** Theme lifecycle, exposure matrix, macro tailwind factor.
+
+**Phase R5: sector scoring.** All 7 factors, robust Z-scores, composite, stage, weights, Sectors screen, run comparison.
+
+**Phase R6: metrics and screen.** YAML metric sets (start with 8 sectors), Tier A metrics, quality gates, Screen screen.
+
+**Phase R7: deep research.** Research report extraction, Dossier research tab, thesis, candidate board, link into the watchlist and rule proposals.
+
+**Phase R8: portfolio and checking.** Portfolio proposal, drift link, sector-model backtest, candidate journal.
+
+## Defaults chosen and questions for Kushagra
+
+The previous round of questions (in the Notion page) is still unanswered. The design above uses these defaults. Each can be changed without redesigning.
+
+| Question | Default used |
+|---|---|
+| Real money or research? Horizon? | Real long-term book, 1–3 year horizon |
+| What do Z-scores do? | Both: rank sectors for research **and** set sector weights (concentrated mode) |
+| Market-cap filter | AMFI buckets shown, none excluded; optional target mix at the portfolio step; ₹10 crore liquidity floor |
+| Sector metrics | Used to rank companies within a sector; several metrics per sector |
+| Final output | Shortlist with theses, plus suggested weights; Nifty 500 as benchmark; caps of 8% per stock and 30% per sector |
+| Cadence and sources | Sectors monthly, companies quarterly; free official sources plus reports Kushagra downloads |
+
+**Still needed:**
+
+1. **AI model for extraction.** Option A: a paid API, which is automatic, with a monthly cap. Option B: manual runs through Claude Code at no extra cost, which needs Kushagra to start each run. *Recommendation:* A, with a small cap, after the R0 cost check.
+2. **Priority against the dashboard.** Start Phase R once Phase 2 of the main plan lands, alongside the tax desk? Or does the research funnel come first, with the tax desk and live watchlist after?
+3. **The first 8 sectors for detailed metric sets.** *Default:* banks, NBFCs, IT services, capital goods, autos, FMCG, pharma, cement.
+4. **Small caps.** Should small caps go through the same screen, or need a stricter gate, such as a higher liquidity floor or only in "early" sectors?
