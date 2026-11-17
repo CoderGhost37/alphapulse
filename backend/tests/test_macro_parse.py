@@ -277,3 +277,154 @@ def test_a_mospi_wpi_row_in_the_2011_12_shape_is_an_error() -> None:
 def test_a_mospi_wpi_refusal_or_empty_answer_is_an_error(body: bytes, reason: str) -> None:
     with pytest.raises(parse.MacroParseError, match=reason):
         parse.mospi_wpi(body, catalogue.WPI_ROW)
+
+
+MANUFACTURING_GVA = fixture("mospi-gva-quarterly-manufacturing.json")
+GVA_MANUFACTURING_ROW = {**catalogue.GVA_ROW, "industry": "Manufacturing"}
+GVA_Q1_2026_27 = json.loads(MANUFACTURING_GVA)["data"][0]
+
+
+def test_mospi_gva_rows_are_exact_crore_by_quarter_of_the_financial_year() -> None:
+    page = parse.mospi_gva(MANUFACTURING_GVA, GVA_MANUFACTURING_ROW)
+
+    assert (page.page, page.total_pages, page.total_records, len(page.rows)) == (1, 1, 17, 17)
+    by_quarter = {point.period_start: point.value for point in page.rows}
+    # Q1 2022-23 is April to June 2022, and Q4 2025-26 is January to March 2026.
+    assert by_quarter[date(2022, 4, 1)] == Decimal("747011")
+    assert by_quarter[date(2026, 1, 1)] == Decimal("1347502")
+    assert by_quarter[date(2026, 4, 1)] == Decimal("1024417")
+    assert sorted(by_quarter) == [
+        date(year, month, 1)
+        for year in range(2022, 2027)
+        for month in (1, 4, 7, 10)
+        if date(2022, 4, 1) <= date(year, month, 1) <= date(2026, 4, 1)
+    ]
+
+
+def gva_body(rows: list[dict[str, object]], **meta: int) -> bytes:
+    page = {"page": 1, "totalRecords": len(rows), "totalPages": 1, "recordPerPage": 200}
+    body = {"data": rows, "meta_data": page | meta, "msg": "", "statusCode": True}
+    return json.dumps(body).encode()
+
+
+@pytest.mark.parametrize(
+    ("year", "quarter", "start"),
+    [
+        ("2025-26", "Q1", date(2025, 4, 1)),
+        ("2025-26", "Q2", date(2025, 7, 1)),
+        ("2025-26", "Q3", date(2025, 10, 1)),
+        ("2025-26", "Q4", date(2026, 1, 1)),
+        ("1999-00", "Q4", date(2000, 1, 1)),
+        ("2099-00", "Q3", date(2099, 10, 1)),
+        ("2099-00", "Q4", date(2100, 1, 1)),
+    ],
+)
+def test_a_mospi_gva_quarter_starts_on_its_first_day(year: str, quarter: str, start: date) -> None:
+    body = gva_body([GVA_Q1_2026_27 | {"year": year, "quarter": quarter}])
+
+    (point,) = parse.mospi_gva(body, GVA_MANUFACTURING_ROW).rows
+
+    assert point.period_start == start
+
+
+@pytest.mark.parametrize(
+    ("year", "quarter"),
+    [
+        ("2025-27", "Q1"),
+        ("2099-01", "Q1"),
+        ("2025", "Q1"),
+        ("25-26", "Q1"),
+        ("2025-26 ", "Q1"),
+        (2025, "Q1"),
+        (None, "Q1"),
+        ("2025-26", "Q5"),
+        ("2025-26", "Q0"),
+        ("2025-26", "q1"),
+        ("2025-26", 1),
+        ("2025-26", None),
+    ],
+)
+def test_a_mospi_gva_row_without_a_financial_year_quarter_is_an_error(
+    year: object, quarter: object
+) -> None:
+    body = gva_body([GVA_Q1_2026_27 | {"year": year, "quarter": quarter}])
+
+    with pytest.raises(parse.MacroParseError, match="names no quarter of a financial year"):
+        parse.mospi_gva(body, GVA_MANUFACTURING_ROW)
+
+
+@pytest.mark.parametrize("value", [None, "", "NA", "NaN", "Infinity", "-", True, [1024417]])
+def test_a_mospi_gva_quarter_without_a_constant_price_is_an_error(value: object) -> None:
+    body = gva_body([GVA_Q1_2026_27 | {"constant_price": value}])
+
+    with pytest.raises(parse.MacroParseError, match="2026-27 Q1 row has constant_price"):
+        parse.mospi_gva(body, GVA_MANUFACTURING_ROW)
+
+
+def test_a_mospi_gva_row_without_a_constant_price_field_is_an_error() -> None:
+    row = {key: value for key, value in GVA_Q1_2026_27.items() if key != "constant_price"}
+
+    with pytest.raises(parse.MacroParseError, match="2026-27 Q1 row has constant_price None"):
+        parse.mospi_gva(gva_body([row]), GVA_MANUFACTURING_ROW)
+
+
+def test_a_mospi_gva_value_sent_as_a_json_number_stays_exact() -> None:
+    body = gva_body([GVA_Q1_2026_27 | {"constant_price": "PLACEHOLDER"}])
+
+    rows = parse.mospi_gva(body.replace(b'"PLACEHOLDER"', b"1024417.5"), GVA_MANUFACTURING_ROW).rows
+
+    assert str(rows[0].value) == "1024417.5"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("industry", "Construction"),
+        ("industry", "Total Gross Value Added"),
+        ("revision", "Provisional Estimates"),
+        ("subindustry", "Manufacture of Food Products"),
+        ("institutional_sector", "Households"),
+        ("frequency", "Annual"),
+        ("series", "Back"),
+        ("base_year", "2011-12"),
+        ("indicator", "GVA Growth Rate"),
+        ("unit", "₹ Lakh"),
+    ],
+)
+def test_a_mospi_gva_row_outside_the_requested_industry_is_an_error(field: str, value: str) -> None:
+    body = gva_body([GVA_Q1_2026_27 | {"quarter": "Q2"}, GVA_Q1_2026_27 | {field: value}])
+
+    with pytest.raises(parse.MacroParseError, match=f"2026-27 Q1 row has {field} '{value}'"):
+        parse.mospi_gva(body, GVA_MANUFACTURING_ROW)
+
+
+@pytest.mark.parametrize("field", [*catalogue.GVA_ROW, "industry"])
+def test_a_mospi_gva_row_missing_a_labelled_field_is_an_error(field: str) -> None:
+    row = {key: value for key, value in GVA_Q1_2026_27.items() if key != field}
+
+    with pytest.raises(parse.MacroParseError, match=f"2026-27 Q1 row has no {field}"):
+        parse.mospi_gva(gva_body([row]), GVA_MANUFACTURING_ROW)
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (b'{"msg": "Too many requests.", "statusCode": false, "retryAfter": 60}', "Too many"),
+        (b'{"success": false, "message": "Limit cannot be greater than 200"}', "Limit cannot"),
+        (b'{"data": [], "msg": "No Data Found", "statusCode": true}', "No Data Found"),
+        (b'{"data": [], "meta_data": {"page": 1}, "statusCode": true}', "incomplete"),
+        (
+            b'{"data": [], "meta_data": {"page": 1, "totalRecords": 0, "totalPages": 0}, '
+            b'"msg": "No Data Found", "statusCode": true}',
+            "MOSPI GVA answer has no rows",
+        ),
+        (
+            b'{"data": ["2026-27"], "meta_data": {"page": 1, "totalRecords": 1, "totalPages": 1}, '
+            b'"statusCode": true}',
+            "row is not an object",
+        ),
+    ],
+)
+def test_a_mospi_gva_refusal_or_empty_answer_is_an_error(body: bytes, reason: str) -> None:
+    with pytest.raises(parse.MacroParseError, match=reason):
+        parse.mospi_gva(body, GVA_MANUFACTURING_ROW)

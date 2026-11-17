@@ -14,6 +14,7 @@ from alphapulse.macro.jobs import (
     macro_fred,
     macro_imf,
     macro_mospi_cpi,
+    macro_mospi_gva,
     macro_mospi_iip,
     macro_mospi_wpi,
     macro_world_bank,
@@ -88,6 +89,17 @@ JOBS: Mapping[str, Job] = {
             # A quarter hour after CPI, to spread the requests MOSPI rate-limits by IP.
             schedule="30 19 * * *",
             run=macro_mospi_wpi,
+            catch_up=timedelta(hours=12),
+        ),
+        Job(
+            name="macro_mospi_gva",
+            description="Fetches MOSPI's quarterly real GVA, at 2022-23 prices, for the eight "
+            "broad sectors and the total. Every run reads every quarter of the base, because a "
+            "release can revise any of them, and keeps every revision.",
+            # MOSPI releases GDP at 16:00 IST. A quarter hour after WPI, to spread the requests
+            # MOSPI rate-limits by IP.
+            schedule="45 19 * * *",
+            run=macro_mospi_gva,
             catch_up=timedelta(hours=12),
         ),
         Job(

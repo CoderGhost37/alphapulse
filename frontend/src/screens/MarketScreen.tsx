@@ -58,7 +58,7 @@ export function MarketScreen() {
     {
       id: 'period',
       header: 'Latest period',
-      cell: (item) => (item.latest ? formatPeriod(item.latest.period_start, item.frequency) : '—'),
+      cell: (item) => (item.latest ? <span className={styles.period}>{formatPeriod(item.latest.period_start, item)}</span> : '—'),
     },
     {
       id: 'value',
@@ -94,7 +94,7 @@ export function MarketScreen() {
         title="Market"
         description="Official macro series the research funnel reads. Every value names its source and when AlphaPulse stored it, and each revision is kept."
       />
-      <Card title="Macro series" description="World Bank and IMF yearly series, MOSPI's monthly industrial production and CPI, the Office of the Economic Adviser's monthly WPI served by MOSPI, and FRED's monthly US rates, dollar, Brent and rupee.">
+      <Card title="Macro series" description="World Bank and IMF yearly series, MOSPI's monthly industrial production and CPI and its quarterly real GVA by sector, the Office of the Economic Adviser's monthly WPI served by MOSPI, and FRED's monthly US rates, dollar, Brent and rupee.">
         {series.isPending && <p role="status">Loading the macro series.</p>}
         {series.isError && <p role="alert">{series.error.message}</p>}
         {series.data && series.data.length === 0 && (
@@ -152,14 +152,14 @@ function SeriesDetail({ series }: { series: MacroSeries }) {
   const chartPoints = useMemo(
     () =>
       chronological.map((point) => ({
-        label: formatPeriod(point.period_start, series.frequency),
+        label: formatPeriod(point.period_start, series),
         value: point.value,
       })),
-    [chronological, series.frequency],
+    [chronological, series],
   )
 
   const columns: readonly Column<Observation>[] = [
-    { id: 'period', header: 'Period', cell: (point) => formatPeriod(point.period_start, series.frequency) },
+    { id: 'period', header: 'Period', cell: (point) => <span className={styles.period}>{formatPeriod(point.period_start, series)}</span> },
     { id: 'value', header: 'Value', numeric: true, cell: (point) => point.value },
     { id: 'revisions', header: 'Revisions', numeric: true, cell: (point) => point.revisions },
     { id: 'stored', header: 'Stored', cell: (point) => formatIstDateTime(point.known_from) },

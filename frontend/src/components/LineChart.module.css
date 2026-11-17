@@ -95,3 +95,16 @@
   font-size: 12px;
   color: var(--ap-text-secondary);
 }
+
+.period {
+  white-space: nowrap;
+}
+
+@media (max-width: 899px) {
+  .tooltip {
+    position: static;
+    transform: none !important;
+    margin-top: var(--ap-space-2);
+    white-space: normal;
+  }
+}

@@ -19,6 +19,7 @@ from alphapulse.macro.http import (
     fetch_imf,
     fetch_mospi_cpi,
     fetch_mospi_iip,
+    fetch_mospi_nas,
     fetch_mospi_wpi,
     fetch_world_bank,
     macro_client,
@@ -44,6 +45,12 @@ def _keep(context: JobContext, store: RawStore, source: Source, download: Downlo
 def _write(
     context: JobContext, spec: SeriesSpec, points: list[parse.Point], artifact_id: int
 ) -> int:
+    for point in points:
+        if not spec.starts_period(point.period_start):
+            raise parse.MacroParseError(
+                f"{spec.code} has a value for {point.period_start}, which starts no "
+                f"{spec.frequency} period of a year from month {spec.year_start_month}"
+            )
     series_id = upsert_series(context.session, spec)
     return write_points(
         context.session,
@@ -134,14 +141,14 @@ def _cpi_query(session: Session, today: date) -> dict[str, str]:
     return {**catalogue.CPI_QUERY, "year": f"{today.year - 1},{today.year}"}
 
 
-class _MonthRow(Protocol):
+class _PeriodRow(Protocol):
     @property
-    def month(self) -> date: ...
+    def period_start(self) -> date: ...
 
 
 class _MospiPage(Protocol):
     @property
-    def rows(self) -> Sequence[_MonthRow]: ...
+    def rows(self) -> Sequence[_PeriodRow]: ...
     @property
     def page(self) -> int: ...
     @property
@@ -158,9 +165,9 @@ def _mospi_pages[P: _MospiPage](
     read: Callable[[bytes], P],
 ) -> Iterator[tuple[P, int]]:
     """Each page of one MOSPI headline query with its stored response's id. Raises unless the
-    pages add up to the count MOSPI gave on the first, each month once.
+    pages add up to the count MOSPI gave on the first, each period once.
     """
-    months: set[date] = set()
+    periods: set[date] = set()
     page = 1
     while True:
         download = fetch(page)
@@ -183,16 +190,18 @@ def _mospi_pages[P: _MospiPage](
                 f"{first.total_pages} pages with {first.total_records} rows"
             )
         for row in parsed.rows:
-            if row.month in months:
-                raise parse.MacroParseError(f"MOSPI sent {dataset} for {row.month:%b %Y} twice")
-            months.add(row.month)
+            if row.period_start in periods:
+                raise parse.MacroParseError(
+                    f"MOSPI sent {dataset} for {row.period_start:%b %Y} twice"
+                )
+            periods.add(row.period_start)
         yield parsed, artifact_id
         if page >= first.total_pages:
             break
         page += 1
-    if len(months) != first.total_records:
+    if len(periods) != first.total_records:
         raise parse.MacroParseError(
-            f"MOSPI listed {first.total_records} {dataset} rows but sent {len(months)}"
+            f"MOSPI listed {first.total_records} {dataset} rows but sent {len(periods)}"
         )
 
 
@@ -211,10 +220,10 @@ def ingest_mospi_cpi(context: JobContext, client: httpx2.Client, store: RawStore
         for row in parsed.rows:
             if row.index is not None:
                 spec = catalogue.cpi_series(row.base_year, "index")
-                by_series[spec].append(parse.Point(row.month, row.index))
+                by_series[spec].append(parse.Point(row.period_start, row.index))
             if row.inflation is not None:
                 spec = catalogue.cpi_series(row.base_year, "inflation")
-                by_series[spec].append(parse.Point(row.month, row.inflation))
+                by_series[spec].append(parse.Point(row.period_start, row.inflation))
         for spec, points in by_series.items():
             rows += _write(context, spec, points, artifact_id)
     return rows
@@ -240,8 +249,56 @@ def ingest_mospi_wpi(context: JobContext, client: httpx2.Client, store: RawStore
     )
     rows = 0
     for parsed, artifact_id in pages:
-        points = [parse.Point(row.month, row.index) for row in parsed.rows if row.index is not None]
+        points = [
+            parse.Point(row.period_start, row.index) for row in parsed.rows if row.index is not None
+        ]
         rows += _write(context, catalogue.WPI_SERIES, points, artifact_id)
+    return rows
+
+
+def _gva_pages(
+    context: JobContext, client: httpx2.Client, store: RawStore, code: int
+) -> list[tuple[list[parse.Point], int]]:
+    """Every quarter MOSPI has for one industry, page by page, each with its response's id."""
+    name = catalogue.GVA_INDUSTRIES[code]
+    query = {**catalogue.GVA_QUERY, "industry_code": str(code)}
+    expected = {**catalogue.GVA_ROW, "industry": name}
+    pages = _mospi_pages(
+        context,
+        store,
+        f"{name} GVA",
+        lambda page: fetch_mospi_nas(client, query, page),
+        lambda content: parse.mospi_gva(content, expected),
+    )
+    return [(parsed.rows, artifact_id) for parsed, artifact_id in pages]
+
+
+def ingest_mospi_gva(context: JobContext, client: httpx2.Client, store: RawStore) -> int:
+    """Reads every industry before writing any, and writes only if all cover the same quarters.
+
+    That catches a release landing between two of the requests when it adds a quarter. MOSPI
+    gives no release id, so a release that only revises quarters between two requests goes
+    unseen, and the next run stores its values.
+    """
+    fetched = {code: _gva_pages(context, client, store, code) for code in catalogue.GVA_INDUSTRIES}
+    quarters = {
+        code: {point.period_start for points, _ in pages for point in points}
+        for code, pages in fetched.items()
+    }
+    first, *others = quarters
+    for code in others:
+        if quarters[code] != quarters[first]:
+            extra = sorted(str(day) for day in quarters[code] - quarters[first])
+            missing = sorted(str(day) for day in quarters[first] - quarters[code])
+            raise parse.MacroParseError(
+                f"MOSPI GVA for {catalogue.GVA_INDUSTRIES[code]} has quarters {extra} and lacks "
+                f"{missing} against {catalogue.GVA_INDUSTRIES[first]}"
+            )
+    rows = 0
+    for code, pages in fetched.items():
+        spec = catalogue.gva_series(code)
+        for points, artifact_id in pages:
+            rows += _write(context, spec, points, artifact_id)
     return rows
 
 
@@ -298,3 +355,8 @@ def macro_mospi_cpi(context: JobContext) -> int:
 def macro_mospi_wpi(context: JobContext) -> int:
     with macro_client() as client:
         return ingest_mospi_wpi(context, client, RawStore(Settings().raw_data_dir))
+
+
+def macro_mospi_gva(context: JobContext) -> int:
+    with macro_client() as client:
+        return ingest_mospi_gva(context, client, RawStore(Settings().raw_data_dir))

@@ -1,17 +1,25 @@
+from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 import alphapulse.models  # noqa: F401  (registers every table on Base.metadata)
 from alphapulse.db import Base, database_url
+from alphapulse.macro.catalogue import SeriesSpec
+from alphapulse.macro.store import upsert_series
+from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 CATALOG = text(
     """
     SELECT 'column', table_name || '.' || column_name,
-           concat_ws(' ', data_type, numeric_precision, numeric_scale, is_nullable, column_default)
+           concat_ws(' ', data_type, character_maximum_length, numeric_precision, numeric_scale,
+                     is_nullable, column_default)
     FROM information_schema.columns WHERE table_schema = :schema
     UNION ALL
     SELECT 'constraint', cls.relname || '.' || con.conname, pg_get_constraintdef(con.oid)
@@ -72,3 +80,119 @@ def test_password_file_overrides_url_password(tmp_path: Path) -> None:
     url = database_url(settings)
     assert url.password == "from-file"
     assert url.drivername == "postgresql+psycopg"
+
+
+INSERT_SERIES = text(
+    "INSERT INTO macro_series (source, code, name, unit, frequency, geography) "
+    "VALUES ('fred', :code, 'A series', '%', :frequency, 'USA')"
+)
+
+
+def macro_series_shape(engine: Engine) -> tuple[str, int, bool]:
+    """The revision, the frequency column's length and whether `year_start_month` exists."""
+    with engine.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        lengths: dict[str, int | None] = dict(
+            connection.execute(
+                text(
+                    "SELECT column_name, character_maximum_length FROM information_schema.columns "
+                    "WHERE table_name = 'macro_series'"
+                )
+            ).all()
+        )
+    return str(version), int(lengths["frequency"] or 0), "year_start_month" in lengths
+
+
+@pytest.fixture
+def at_head(alembic_config: Config, clean_ops: Engine) -> Iterator[Engine]:
+    """For tests that move between revisions: leaves the database at head and empty."""
+    try:
+        yield clean_ops
+    finally:
+        command.upgrade(alembic_config, "head")
+
+
+def test_0011_keeps_existing_series_calendar_and_stores_fiscal_quarters(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    command.downgrade(alembic_config, "0010")
+    with at_head.begin() as connection:
+        connection.execute(INSERT_SERIES, {"code": "DGS10", "frequency": "monthly"})
+
+    command.upgrade(alembic_config, "head")
+
+    with at_head.connect() as connection:
+        existing = connection.execute(
+            text("SELECT frequency, year_start_month FROM macro_series WHERE code = 'DGS10'")
+        ).one()
+    assert tuple(existing) == ("monthly", 1)
+    quarterly = SeriesSpec(
+        source=Source.MOSPI,
+        code="nas:test:quarterly",
+        name="A fiscal quarterly series",
+        unit="₹ crore",
+        frequency=MacroFrequency.QUARTERLY,
+        geography="IND",
+        year_start_month=4,
+    )
+    with Session(at_head) as session:
+        upsert_series(session, quarterly)
+        session.commit()
+    with at_head.connect() as connection:
+        stored = connection.execute(
+            text("SELECT frequency, year_start_month FROM macro_series WHERE code = :code"),
+            {"code": quarterly.code},
+        ).one()
+    assert tuple(stored) == ("quarterly", 4)
+
+
+@pytest.mark.parametrize("month", [0, 13])
+def test_a_year_start_outside_the_calendar_is_refused(at_head: Engine, month: int) -> None:
+    with (
+        pytest.raises(IntegrityError, match="year_start_month_is_a_month"),
+        at_head.begin() as connection,
+    ):
+        connection.execute(
+            text(
+                "INSERT INTO macro_series "
+                "(source, code, name, unit, frequency, geography, year_start_month) "
+                "VALUES ('fred', 'X', 'X', '%', 'monthly', 'USA', :month)"
+            ),
+            {"month": month},
+        )
+
+
+@pytest.mark.parametrize(
+    ("frequency", "year_start_month"),
+    [("quarterly", 1), ("monthly", 4)],
+    ids=["quarterly", "april-year"],
+)
+def test_0011_downgrade_refuses_series_the_older_schema_cannot_hold(
+    alembic_config: Config, at_head: Engine, frequency: str, year_start_month: int
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(INSERT_SERIES, {"code": "HELD", "frequency": frequency})
+        connection.execute(
+            text("UPDATE macro_series SET year_start_month = :month WHERE code = 'HELD'"),
+            {"month": year_start_month},
+        )
+
+    with pytest.raises(RuntimeError, match="1 macro series are quarterly or have a year"):
+        command.downgrade(alembic_config, "0010")
+
+    assert macro_series_shape(at_head) == ("0011", 9, True)
+    with at_head.connect() as connection:
+        held = connection.execute(
+            text("SELECT frequency, year_start_month FROM macro_series WHERE code = 'HELD'")
+        ).one()
+    assert tuple(held) == (frequency, year_start_month)
+
+
+def test_0011_downgrades_and_upgrades_an_empty_table(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    command.downgrade(alembic_config, "0010")
+    assert macro_series_shape(at_head) == ("0010", 7, False)
+
+    command.upgrade(alembic_config, "head")
+    assert macro_series_shape(at_head) == ("0011", 9, True)

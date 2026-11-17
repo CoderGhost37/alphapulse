@@ -35,6 +35,13 @@ class SeriesOut(BaseModel):
     name: str
     unit: str
     frequency: MacroFrequency
+    year_start_month: int = Field(
+        ge=1,
+        le=12,
+        description="The month the series' years start in: 1 for calendar years, 4 for India's "
+        "financial year. Annual and quarterly periods count from it. A year that starts after "
+        "January is named by the two calendar years it spans, such as FY 2025-26.",
+    )
     geography: str
     periods: int = Field(description="Periods with a value.")
     latest: LatestPoint | None = Field(description="The latest period's current value.")
@@ -92,6 +99,7 @@ def _series_out(db: Db, series: list[MacroSeries]) -> list[SeriesOut]:
             name=item.name,
             unit=item.unit,
             frequency=item.frequency,
+            year_start_month=item.year_start_month,
             geography=item.geography,
             periods=periods.get(item.id, 0),
             latest=LatestPoint(

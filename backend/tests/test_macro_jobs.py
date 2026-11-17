@@ -1,7 +1,9 @@
 """The macro jobs end to end against Postgres, with each source played by a mock transport."""
 
 import json
+import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -22,6 +24,7 @@ from alphapulse.macro.jobs import (
     ingest_fred,
     ingest_imf,
     ingest_mospi_cpi,
+    ingest_mospi_gva,
     ingest_mospi_iip,
     ingest_mospi_wpi,
     ingest_world_bank,
@@ -49,6 +52,12 @@ WPI = (FIXTURES / "mospi-wpi-2022-23.json").read_bytes()
 WPI_ROWS: list[dict[str, object]] = json.loads(WPI)["data"]
 WPI_INDEX = "wpi:2022-23:All commodities:index"
 WPI_PATH = "/api/wpi/getWpiRecords"
+# MOSPI's quarterly GVA on the 2022-23 base, every industry in one response, as it sent it on
+# 18 Nov 2026: Q1 2022-23 to Q1 2026-27.
+GVA_ROWS: list[dict[str, object]] = json.loads(
+    (FIXTURES / "mospi-gva-quarterly-2022-23.json").read_bytes()
+)["data"]
+GVA_PATH = "/api/nas/getNASData"
 # What MOSPI sends for a filter that matches nothing, per its contract.
 NO_DATA = b'{"data": [], "msg": "No Data Found", "statusCode": true}'
 MONDAY = datetime(2026, 11, 16, 6, 15, tzinfo=IST)
@@ -96,6 +105,26 @@ def wpi_page(
     return json.dumps(body).encode()
 
 
+def gva_rows(code: int) -> list[dict[str, object]]:
+    return [row for row in GVA_ROWS if row["industry"] == catalogue.GVA_INDUSTRIES[code]]
+
+
+def gva_pages() -> dict[tuple[int, int], bytes]:
+    """What MOSPI sends for each industry's request, by (industry code, page)."""
+    return {(code, 1): wpi_page(gva_rows(code)) for code in catalogue.GVA_INDUSTRIES}
+
+
+def revised_gva(code: int, year: str, quarter: str, value: str) -> bytes:
+    return wpi_page(
+        [
+            row | {"constant_price": value}
+            if (row["year"], row["quarter"]) == (year, quarter)
+            else row
+            for row in gva_rows(code)
+        ]
+    )
+
+
 class FakeSources:
     """Answers each source's URL from fixtures. Tests swap bodies to publish revisions."""
 
@@ -110,6 +139,8 @@ class FakeSources:
         self.cpi: dict[tuple[str | None, int], bytes] = {}
         # MOSPI WPI pages by (year filter, page); anything else answers "No Data Found".
         self.wpi: dict[tuple[str | None, int], bytes] = {}
+        # MOSPI GVA pages by (industry code, page); anything else answers "No Data Found".
+        self.gva: dict[tuple[int, int], bytes] = {}
         self.requests: list[httpx2.Request] = []
         self.fail_with: httpx2.Response | None = None
 
@@ -127,6 +158,9 @@ class FakeSources:
                 body = {"error_code": 400, "error_message": "Bad Request.  The api_key is invalid."}
                 return httpx2.Response(400, content=json.dumps(body).encode(), headers=JSON)
             return httpx2.Response(200, content=FRED, headers=JSON)
+        if host == "api.mospi.gov.in" and path == GVA_PATH:
+            industry = (int(request.url.params["industry_code"]), int(request.url.params["page"]))
+            return httpx2.Response(200, content=self.gva.get(industry, NO_DATA), headers=JSON)
         if host == "api.mospi.gov.in" and path == WPI_PATH:
             asked = (request.url.params.get("year"), int(request.url.params["page"]))
             return httpx2.Response(200, content=self.wpi.get(asked, NO_DATA), headers=JSON)
@@ -202,10 +236,10 @@ def harness(clean_ops: Engine, tmp_path: Path) -> Harness:
 
 
 def test_the_macro_jobs_are_scheduled_with_catch_up() -> None:
-    mospi = ("macro_mospi_iip", "macro_mospi_cpi", "macro_mospi_wpi")
+    mospi = ("macro_mospi_iip", "macro_mospi_cpi", "macro_mospi_wpi", "macro_mospi_gva")
     for name in ("macro_world_bank", "macro_imf", *mospi):
         assert JOBS[name].catch_up is not None
-    for name, at in zip(mospi, ("19:00", "19:15", "19:30"), strict=True):
+    for name, at in zip(mospi, ("19:00", "19:15", "19:30", "19:45"), strict=True):
         slot = JOBS[name].trigger.get_next_fire_time(None, MONDAY)
         assert slot is not None
         following = JOBS[name].trigger.get_next_fire_time(None, slot + timedelta(minutes=1))
@@ -254,6 +288,24 @@ def test_an_unchanged_refetch_adds_nothing_and_a_revision_adds_a_row(harness: Ha
     first, second = harness.observations(india.id, date(2025, 1, 1))
     assert (first.value, second.value) == (Decimal("7.56666179284244"), Decimal("7.6"))
     assert first.known_from < second.known_from
+
+
+def test_a_value_that_starts_none_of_its_series_periods_fails_the_run(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    april_years = [
+        (indicator, replace(spec, year_start_month=4))
+        for indicator, spec in catalogue.world_bank_series()
+    ]
+    monkeypatch.setattr(catalogue, "world_bank_series", lambda: april_years)
+
+    result = harness.run("macro_world_bank", ingest_world_bank)
+
+    assert result.status is JobStatus.FAILED
+    assert result.error is not None
+    starts_no_period = r"has a value for \d{4}-01-01, which starts no annual period of a year "
+    assert re.search(starts_no_period + "from month 4", result.error)
+    assert (harness.count(MacroSeries), harness.count(MacroObservation)) == (0, 0)
 
 
 def test_imf_keeps_projections_per_country_and_names_the_world_wld(harness: Harness) -> None:
@@ -669,6 +721,194 @@ def test_iip_and_cpi_backfill_on_their_first_run_after_wpi_has_data(harness: Har
     assert harness.cpi_requests() == [(None, 1)]
     iip_years = [int(r.url.params["year"]) for r in harness.requests_to("/api/iip/getIIPMonthly")]
     assert iip_years == [2023, 2024, 2025, 2026]
+
+
+GVA_CODES = [1, 2, 3, 4, 5, 6, 9, 12, 15]
+
+
+def gva_series_code(code: int) -> str:
+    return f"nas:2022-23:gva:quarterly:{code}:constant"
+
+
+def test_gva_first_run_stores_every_quarter_of_each_industry_from_its_own_request(
+    harness: Harness,
+) -> None:
+    harness.sources.gva = gva_pages()
+
+    result = harness.run("macro_mospi_gva", ingest_mospi_gva)
+
+    assert result.status is JobStatus.SUCCEEDED, result.error
+    requests = harness.requests_to(GVA_PATH)
+    assert [dict(request.url.params) for request in requests] == [
+        {
+            "indicator_code": "1",
+            "base_year": "2022-23",
+            "series": "Current",
+            "frequency_code": "Quarterly",
+            "industry_code": str(code),
+            "page": "1",
+            "limit": "200",
+        }
+        for code in GVA_CODES
+    ]
+    # Nine series of 17 quarters each, Q1 2022-23 to Q1 2026-27.
+    assert (result.rows_changed, harness.count(MacroSeries)) == (153, 9)
+    manufacturing = harness.series(Source.MOSPI, gva_series_code(3))
+    assert (
+        manufacturing.name,
+        manufacturing.unit,
+        manufacturing.frequency,
+        manufacturing.year_start_month,
+        manufacturing.geography,
+    ) == (
+        "Real GVA, Manufacturing",
+        "₹ crore at 2022-23 prices",
+        MacroFrequency.QUARTERLY,
+        4,
+        "IND",
+    )
+    # Q4 of 2025-26 is January to March 2026.
+    (q4,) = harness.observations(manufacturing.id, date(2026, 1, 1))
+    assert (q4.value, q4.known_from) == (Decimal("1347502"), MONDAY)
+    assert harness.observations(manufacturing.id, date(2022, 4, 1))[0].value == Decimal("747011")
+    total = harness.series(Source.MOSPI, gva_series_code(15))
+    assert total.name == "Real GVA, Total Gross Value Added"
+    assert harness.observations(total.id, date(2026, 4, 1))[0].value == Decimal("7382453")
+    with Session(harness.engine) as session:
+        for code, request in zip(GVA_CODES, requests, strict=True):
+            series = harness.series(Source.MOSPI, gva_series_code(code))
+            (artifact_id,) = session.scalars(
+                select(MacroObservation.raw_artifact_id)
+                .where(MacroObservation.series_id == series.id)
+                .group_by(MacroObservation.raw_artifact_id)
+            ).all()
+            artifact = session.get_one(RawArtifact, artifact_id)
+            assert (artifact.source, artifact.name) == (Source.MOSPI, str(request.url))
+            assert harness.store.read(artifact.sha256) == harness.sources.gva[(code, 1)]
+
+
+def test_gva_rereads_every_quarter_and_an_unchanged_repeat_adds_nothing(harness: Harness) -> None:
+    harness.sources.gva = gva_pages()
+    harness.run("macro_mospi_gva", ingest_mospi_gva)
+
+    again = harness.run("macro_mospi_gva", ingest_mospi_gva)
+
+    assert (again.status, again.rows_changed) == (JobStatus.SUCCEEDED, 0)
+    requests = harness.requests_to(GVA_PATH)
+    assert len(requests) == 18
+    assert [r.url.params["industry_code"] for r in requests[9:]] == [str(c) for c in GVA_CODES]
+    assert not [request for request in requests if "year" in request.url.params]
+    assert harness.count(MacroObservation) == 153
+
+
+def test_a_revised_oldest_gva_quarter_adds_one_row_from_its_own_response(
+    harness: Harness,
+) -> None:
+    harness.sources.gva = gva_pages()
+    harness.run("macro_mospi_gva", ingest_mospi_gva)
+    harness.sources.gva[(1, 1)] = revised_gva(1, "2022-23", "Q1", "1068730")
+
+    result = harness.run("macro_mospi_gva", ingest_mospi_gva)
+
+    assert (result.status, result.rows_changed) == (JobStatus.SUCCEEDED, 1)
+    agriculture = harness.series(Source.MOSPI, gva_series_code(1))
+    first, second = harness.observations(agriculture.id, date(2022, 4, 1))
+    assert (first.value, second.value) == (Decimal("1068722"), Decimal("1068730"))
+    assert first.known_from < second.known_from
+    assert first.raw_artifact_id != second.raw_artifact_id
+    with Session(harness.engine) as session:
+        artifact = session.get_one(RawArtifact, second.raw_artifact_id)
+    assert "industry_code=1&" in artifact.name
+    assert harness.store.read(artifact.sha256) == harness.sources.gva[(1, 1)]
+    assert harness.count(MacroObservation) == 154
+
+
+def test_a_failed_ninth_gva_request_keeps_none_of_the_run(harness: Harness) -> None:
+    harness.sources.gva = gva_pages()
+    harness.run("macro_mospi_gva", ingest_mospi_gva)
+    harness.sources.gva[(1, 1)] = revised_gva(1, "2022-23", "Q1", "1068730")
+    harness.sources.gva[(15, 1)] = b'{"msg": "Too many requests.", "statusCode": false}'
+
+    result = harness.run("macro_mospi_gva", ingest_mospi_gva)
+
+    assert result.status is JobStatus.FAILED
+    assert result.error is not None
+    assert "MOSPI error: Too many requests." in result.error
+    assert len(harness.requests_to(GVA_PATH)) == 18
+    agriculture = harness.series(Source.MOSPI, gva_series_code(1))
+    (kept,) = harness.observations(agriculture.id, date(2022, 4, 1))
+    assert kept.value == Decimal("1068722")
+    assert (harness.count(MacroObservation), harness.count(RawArtifact)) == (153, 9)
+
+
+def without_newest_quarter(code: int) -> bytes:
+    return wpi_page([row for row in gva_rows(code) if row["year"] != "2026-27"])
+
+
+def with_repeated_quarter(code: int) -> bytes:
+    rows = gva_rows(code)
+    return wpi_page([*rows, rows[0] | {"constant_price": "192000"}])
+
+
+@pytest.mark.parametrize(
+    ("code", "body", "reason"),
+    [
+        pytest.param(
+            15,
+            b'{"msg": "Too many requests.", "statusCode": false, "retryAfter": 60}',
+            "MOSPI error: Too many requests.",
+            id="ninth-refused",
+        ),
+        pytest.param(9, NO_DATA, "No Data Found", id="no-data"),
+        pytest.param(
+            6,
+            wpi_page(GVA_ROWS),
+            "row has industry 'Agriculture, Livestock, Forestry and Fishing', not 'Trade, Hotels",
+            id="industry-filter-ignored",
+        ),
+        pytest.param(
+            4,
+            with_repeated_quarter(4),
+            "MOSPI sent Electricity, Gas, Water Supply & Other Utility Services GVA for Apr 2026 "
+            "twice",
+            id="repeated-quarter",
+        ),
+        pytest.param(
+            2,
+            wpi_page(gva_rows(2), total_records=18),
+            "MOSPI listed 18 Mining and Quarrying GVA rows but sent 17",
+            id="short-of-its-count",
+        ),
+        pytest.param(
+            12,
+            without_newest_quarter(12),
+            "MOSPI GVA for Public Administration, Defence & Other Services has quarters [] and "
+            "lacks ['2026-04-01']",
+            id="fewer-quarters",
+        ),
+        pytest.param(
+            5,
+            wpi_page([row | {"revision": "Provisional Estimates"} for row in gva_rows(5)]),
+            "row has revision 'Provisional Estimates', not None",
+            id="estimate-label",
+        ),
+    ],
+)
+def test_gva_that_does_not_add_up_fails_the_run_and_stores_nothing(
+    harness: Harness, code: int, body: bytes, reason: str
+) -> None:
+    harness.sources.gva = gva_pages() | {(code, 1): body}
+
+    result = harness.run("macro_mospi_gva", ingest_mospi_gva)
+
+    assert result.status is JobStatus.FAILED
+    assert result.error is not None
+    assert reason in result.error
+    assert (
+        harness.count(MacroSeries),
+        harness.count(MacroObservation),
+        harness.count(RawArtifact),
+    ) == (0, 0, 0)
 
 
 def test_a_source_that_sends_html_fails_the_run_and_stores_nothing(harness: Harness) -> None:

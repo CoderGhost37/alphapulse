@@ -11,6 +11,7 @@ const INDIA_GDP: MacroSeries = {
   name: 'Real GDP growth',
   unit: '% a year',
   frequency: 'annual',
+  year_start_month: 1,
   geography: 'IND',
   periods: 65,
   latest: { period_start: '2025-01-01', value: '7.56666179284244', known_from: '2026-11-17T16:19:11+05:30' },
@@ -23,12 +24,37 @@ const IIP: MacroSeries = {
   name: 'IIP, general index',
   unit: 'index, 2022-23 = 100',
   frequency: 'monthly',
+  year_start_month: 1,
   geography: 'IND',
   periods: 33,
   latest: { period_start: '2026-09-01', value: '124.3', known_from: '2026-11-17T19:00:02+05:30' },
 }
 
 const EMPTY: MacroSeries = { ...INDIA_GDP, id: 3, code: 'NY.GDP.MKTP.KD.ZG:CHN', geography: 'CHN', periods: 0, latest: null }
+
+const MANUFACTURING_GVA: MacroSeries = {
+  id: 4,
+  source: 'mospi',
+  code: 'nas:2022-23:gva:quarterly:3:constant',
+  name: 'Real GVA, Manufacturing',
+  unit: '₹ crore at 2022-23 prices',
+  frequency: 'quarterly',
+  year_start_month: 4,
+  geography: 'IND',
+  periods: 17,
+  latest: { period_start: '2026-04-01', value: '1024417', known_from: '2026-11-18T19:45:03+05:30' },
+}
+
+const GVA_OBSERVATIONS: ObservationSeries = {
+  series: MANUFACTURING_GVA,
+  as_of: '2026-11-18T20:00:00+05:30',
+  points: [
+    { period_start: '2025-10-01', value: '1030560', known_from: '2026-11-18T19:45:03+05:30', revisions: 0, artifact_id: 11 },
+    { period_start: '2026-01-01', value: '1347502', known_from: '2026-11-18T19:45:03+05:30', revisions: 0, artifact_id: 11 },
+    { period_start: '2026-04-01', value: '1024417', known_from: '2026-11-18T19:45:03+05:30', revisions: 0, artifact_id: 11 },
+  ],
+  artifacts: [],
+}
 
 function observations(asOf: string): ObservationSeries {
   return {
@@ -53,6 +79,7 @@ function stubApi(series: MacroSeries[]) {
     if (url.pathname === '/api/macro/series/1/observations') {
       return Promise.resolve(json(observations(url.searchParams.get('as_of') ?? '2026-11-18T10:00:00+05:30')))
     }
+    if (url.pathname === '/api/macro/series/4/observations') return Promise.resolve(json(GVA_OBSERVATIONS))
     return Promise.resolve(new Response('not found', { status: 404 }))
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -109,6 +136,28 @@ describe('Market screen', () => {
     expect(latest.getByText('7.56666179284244')).toBeInTheDocument()
     expect(latest.getByText('1')).toBeInTheDocument()
     expect(latest.getByRole('link', { name: '#9' })).toHaveAttribute('href', '/api/raw-artifacts/9/content')
+  })
+
+  it('names quarters of the financial year in the list, the chart and the table', async () => {
+    const user = userEvent.setup()
+    stubApi([INDIA_GDP, MANUFACTURING_GVA])
+    renderApp('/market')
+
+    await screen.findByRole('region', { name: 'Macro series list' })
+    expect(seriesRow(/^Real GVA, Manufacturing IND MOSPI Q1 FY 2026-27/).getByText('1024417.00')).toBeInTheDocument()
+    expect(seriesRow(/^Real GDP growth IND World Bank 2025/).getByText('7.57')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Show Real GVA, Manufacturing, IND' }))
+
+    const table = await screen.findByRole('region', { name: 'Observations of Real GVA, Manufacturing, IND' })
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(rows.map((row) => row.firstChild?.textContent)).toEqual(['Q1 FY 2026-27', 'Q4 FY 2025-26', 'Q3 FY 2025-26'])
+    expect(within(rows[1]!).getByText('1347502')).toBeInTheDocument()
+    expect(
+      screen.getByRole('img', {
+        name: 'Real GVA, Manufacturing, IND, Q3 FY 2025-26 to Q1 FY 2026-27, ₹ crore at 2022-23 prices',
+      }),
+    ).toBeInTheDocument()
   })
 
   it('asks for values as known at the end of the chosen IST day', async () => {

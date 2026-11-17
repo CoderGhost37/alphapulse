@@ -1,6 +1,6 @@
 # AlphaPulse progress
 
-_Last updated 18 Nov 2026, with the MOSPI WPI slice._
+_Last updated 18 Nov 2026, with the quarterly real GVA slice._
 
 Read this first in a new thread. Then read `CLAUDE.md` (rules and commands), `docs/plan-fable.md` (the dashboard plan) and `docs/plan-research-funnel.md` (the top-down research funnel, built first). Update this file in the PR that changes what it says.
 
@@ -38,8 +38,9 @@ Read this first in a new thread. Then read `CLAUDE.md` (rules and commands), `do
 | #20 | Sectors screen: the Nifty 500 by sector with each placement's basis, reason and NSE industry, review counts and filters. Confirm a placement (`POST /api/universe/instruments/{isin}/sector/confirm`, refused with 409 if the sector changed since it was shown) or move it, both kept by later imports. Upload a dated constituent CSV from the screen (`POST /api/universe/imports`, raw `text/csv`, at most 1 MiB). Imports of one index wait for each other. The API mounts raw data read-write to store uploaded files. Funnel phase R1, partly |
 | #21 | MOSPI CPI job (daily 19:15 IST): All India combined CPI general index and year-on-year inflation, 2024 base, `Current` series only. The first run reads every year, later runs this year and last. Each MOSPI dataset now decides its first-run backfill from its own series codes, so CPI data cannot stop the IIP backfill or the other way round. Funnel phase R2 |
 | #22 | MOSPI WPI job (daily 19:30 IST): the all-commodities Wholesale Price Index on the 2022-23 base, compiled by the Office of the Economic Adviser and served by MOSPI's eSankhyiki API. Index only, no inflation derived, no older base spliced on. The first run reads every year of the base (Apr 2023 on), later runs this year and last. Its first-run check reads only `wpi:2022-23:` codes. CPI and WPI share one set of page checks. Funnel phase R2 |
+| #23 | MOSPI quarterly real GVA job (daily 19:45 IST): GVA at 2022-23 prices for the eight broad sectors and the total, nine series from Q1 2022-23 (153 points on 18 Nov 2026). Every run reads every quarter of the base, one request per industry, because a release can revise any quarter. Migration `0011` adds the `quarterly` frequency and `macro_series.year_start_month` (1 to 12, default 1); India's series use 4. The API sends `year_start_month`, and the Market screen names a January 2026 quarter `Q4 FY 2025-26` while calendar series keep `2025` and `Sep 2026`. A backend test now fails when the committed `openapi.json` is stale, and the schema parity test compares column lengths. No nominal GVA, annual estimates or growth rates. Funnel phase R2. On mobile, the selected chart value sits below the plot so the full label stays visible. |
 
-Scheduled jobs: `heartbeat`, `stale_run_sweep`, `amfi_nav`, `macro_world_bank`, `macro_imf`, `macro_mospi_iip`, `macro_mospi_cpi`, `macro_mospi_wpi`, `macro_fred`. Migrations run to `0010`. Live screens: Market, Sectors and System; every other screen is still a planned placeholder.
+Scheduled jobs: `heartbeat`, `stale_run_sweep`, `amfi_nav`, `macro_world_bank`, `macro_imf`, `macro_mospi_iip`, `macro_mospi_cpi`, `macro_mospi_wpi`, `macro_mospi_gva`, `macro_fred`. Migrations run to `0011`. Live screens: Market, Sectors and System; every other screen is still a planned placeholder.
 
 ## Decisions already made
 
@@ -68,7 +69,7 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
      - Sectoral credit and the repo rate history: the release and policy pages on `rbi.org.in` load, but every file on `rbidocs.rbi.org.in` (the `SIBC*.xlsx` statements, Handbook Table 40) returns an HTML bot challenge to the VPS instead of the file. The path is a file Kushagra downloads in a browser and uploads.
      - DBIE (`data.rbi.org.in`) has no documented public API.
      - Do not automate RBI until this is settled.
-   - **MOSPI GVA by sector.** MOSPI's NAS contract (`esankhyiki.mospi.gov.in/layout/swagger_user_nas.yaml`) lists `/api/nas/getNASData` with industry codes. Which indicator code is GVA, and its rows, are not checked yet. More CPI slices (rural, urban, divisions) and WPI major groups are a catalogue change on their routes if a sector factor needs them.
+   - **More MOSPI national accounts.** Quarterly real GVA by broad sector is built. Not built: annual GVA, which has 15 industries and 18 sub-industries but needs an estimate-stage column (Provisional, First Revised, Final) and a rule for advance estimates of an unfinished year; nominal GVA, which is in the same rows (a product call for Kushagra); and any older-base back series. Source research is in `.data/source-discovery/nas/report.md` on the VPS (18 Nov 2026). More CPI slices (rural, urban, divisions) and WPI major groups are a catalogue change on their routes if a sector factor needs them.
    - **World Bank Pink Sheet** monthly commodity prices. The XLSX link changes and is read from the commodity markets page.
    - **NSDL FPI by sector,** fortnightly. Check its terms first; otherwise upload by hand.
 2. **R0 leftovers:**
@@ -80,6 +81,8 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
 4. **R4: themes.** Theme lifecycle, theme-to-sector exposure matrix, macro tailwind factor.
 5. **R5: sector scoring.** Seven factors, robust Z-scores (median and MAD, clipped at ±3), composite, stage (not started, starting, just started, underway, fading), weights, Sectors screen. Factors 1 and 2 (themes and activity data) need no Upstox. Factors 3 to 7 need Upstox prices and fundamentals, and FPI flows.
 6. **R6 to R8:** sector metric YAML sets, quality gates, the universe screen, deep research, candidates, portfolio proposal, backtest.
+
+Chart follow-ups from PR #23 verification: axis text remains small at 320px, touch selection does not persist, and the mobile readout changes the table position when selected.
 
 ### Needs Kushagra
 
@@ -99,6 +102,7 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
 ## Gotchas learned the hard way
 
 - **Adding a `Source` value** needs a hand-written migration that drops and recreates the `source` CHECK on every table that has one: `transaction`, `corporate_action`, `cash_flow`, `holding_snapshot`, `market_day`, `market_calendar_year`, `raw_artifact` and `macro_series`. Copy `migrations/versions/0010_add_fred_source.py`.
+- **Adding a `MacroFrequency` value** needs a hand-written migration that swaps the `frequency` CHECK and widens the column if the new value is longer, as `0011` does for `quarterly` (`VARCHAR(7)` to `VARCHAR(9)`). Its downgrade refuses while a row uses the new value. `tests/test_db.py` now compares column lengths, so a missed widen fails it.
 - **Every `Numeric` column needs an explicit precision and scale.** `tests/test_schema.py` enforces it.
 - **SQLAlchemy 2.1:** `.distinct(col)` and `Result.tuples()` raise deprecation warnings, and tests turn warnings into errors. Use `.all()`, and avoid `DISTINCT ON`.
 - **Tests:** a test that uses both the rolled-back `session` fixture and `clean_ops` can deadlock, because TRUNCATE waits on the open transaction. Give such a module its own `session` fixture on `clean_ops`, as `tests/test_universe_import.py` does.
@@ -111,6 +115,8 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
   - MOSPI: `limit` can be at most 200. An empty year returns `{"data": [], "msg": "No Data Found"}` with no `meta_data`.
   - MOSPI CPI (`/api/cpi/getCPIData`, contract at `esankhyiki.mospi.gov.in/layout/swagger_user_cpi.yaml`): `limit` is at most 100, and the 2024 base always returns `meta_data`. Filter codes are not validated, so a wrong code returns no data rather than an error. The 2024 base has a `Current` series from Jan 2025 and a `Back` series for 2013 to 2024, which is the 2012-base index rescaled (Dec 2024 inflation 5.22 in both). AlphaPulse keeps only `Current`, so it never splices the two baskets. Inflation on the 2024 base starts in Jan 2026; the 2025 rows have none.
   - MOSPI WPI (`/api/wpi/getWpiRecords`, current contract at `esankhyiki.mospi.gov.in/layout/swagger_user_wpi.yaml`; the older copy in the `nso-india/esankhyiki-mcp` GitHub repo differs, so do not rely on it): guest access, no token, rate-limited per IP; `limit` is 1 to 200. `base_year` defaults to 2011-12, so the job always sends it. WPI is compiled by the Office of the Economic Adviser and MOSPI serves it. On the 2022-23 base, `major_group_code=1000000000` is the all-commodities headline, one row a month from Apr 2023 (43 rows to Oct 2026), with `group`, `sub_group`, `sub_sub_group` and `item` null. Values are strings such as `"113.3"`. The 2011-12 base names its columns `majorgroup`, `subgroup` and `sub_subgroup`. Filter codes are not validated, so a wrong or dropped code answers `200` with `"No Data Found"` and no `meta_data`; the job treats that as an error.
+  - MOSPI NAS (`/api/nas/getNASData`, current contract at `esankhyiki.mospi.gov.in/layout/swagger_user_nas.yaml`): guest access, `limit` 1 to 200. `indicator_code=1` is national GVA. On the 2022-23 base, `frequency_code=Quarterly` has nine industry codes: 1, 2, 3, 4, 5, 6, 9 and 12 are the broad sectors and 15 is the total. Rows carry the industry name, never the code, so the job checks each row's name against the code it asked for. `year` is a financial year such as `2025-26`, from 1 April, so Q4 2025-26 is January to March 2026 and is stored on 1 Jan 2026. Values are integer crore strings, rounded by MOSPI; they matched all 27 Q1 cells of the 31 Aug 2026 press note. Quarterly rows have a null `revision`, yet each release can revise every earlier quarter, and no row, header or route gives a release date or vintage. An unknown query parameter is dropped silently, and a wrong code answers `200` with "No Data Found". The responses carry no `requestId`, though the contract shows one. The server's `Date` header ran about 11 s ahead of the VPS clock.
+  - The GVA job checks that all nine industries answer the same quarters before it writes. That catches a release that adds a quarter between two of its requests, but not one that only revises quarters between them. The next run stores those values.
   - FRED gives monthly averages for finished months only.
   - The Nifty 500 file can contain placeholder rows such as `Dummy HEG Ltd.` with ISIN `DUM545A01024`. They are skipped and counted.
 - **Frontend file inputs in tests:** jsdom ignores files set by `userEvent.upload` when it checks `required` and builds `FormData`, so a file input reads its file through `onChange` into state.

@@ -99,10 +99,13 @@ class MarketDayKind(StrEnum):
 
 
 class MacroFrequency(StrEnum):
-    """How often a macro series has a value. A period is named by its first day."""
+    """How often a macro series has a value. A period is named by its first day. Years and
+    quarters count from the series' `year_start_month`.
+    """
 
     ANNUAL = "annual"
     MONTHLY = "monthly"
+    QUARTERLY = "quarterly"
 
 
 class SectorBasis(StrEnum):
