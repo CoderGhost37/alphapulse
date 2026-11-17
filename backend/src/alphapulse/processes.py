@@ -73,6 +73,18 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Store only this scheme code's NAVs. Repeat for more. Omit to store every scheme.",
     )
 
+    universe = subcommands.add_parser("universe", help="Work with the research universe.")
+    universe_import = universe.add_subparsers(dest="action", required=True).add_parser(
+        "import",
+        help="Load an index constituent CSV from niftyindices.com, as downloaded. Files must be "
+        "loaded in date order; each closes the membership of names it no longer lists.",
+    )
+    universe_import.add_argument(
+        "--as-of", type=date.fromisoformat, required=True, help="The date the file describes."
+    )
+    universe_import.add_argument("--index", default="NIFTY 500", help="Defaults to NIFTY 500.")
+    universe_import.add_argument("file", type=Path)
+
     args = parser.parse_args(argv)
     settings = Settings()
     setup_logging(settings.log_level)
@@ -86,6 +98,11 @@ def main(argv: Sequence[str] | None = None) -> None:
             parser.error(f"--to {end} is before --from {args.start}")
         scope = Scope(args.amc_id, args.start, end, tuple(args.schemes))
         sys.exit(commands.backfill_history(settings, scope))
+    elif args.command == "universe":
+        try:
+            sys.exit(commands.import_universe(settings, args.index, args.as_of, args.file))
+        except (OSError, ValueError) as error:
+            parser.error(f"{args.file}: {error}")
     else:
         try:
             sys.exit(commands.import_calendar(settings, args.year, args.file))

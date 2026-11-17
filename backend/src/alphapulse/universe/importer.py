@@ -1,0 +1,280 @@
+"""Loads an index constituent file: instruments, point-in-time membership and sectors."""
+
+import csv
+import io
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime
+
+from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from alphapulse.models import (
+    AuditLog,
+    IndexImport,
+    IndexMembership,
+    Instrument,
+    InstrumentSector,
+    Sector,
+)
+from alphapulse.models.enums import AssetClass, SectorBasis, Source
+from alphapulse.raw_store import RawStore
+from alphapulse.universe.sectors import SECTORS, UnknownIndustryError, place
+
+NIFTY_500 = "NIFTY 500"
+HEADER = ["Company Name", "Industry", "Symbol", "Series", "ISIN Code"]
+_ISIN = re.compile(r"IN[A-Z0-9]{10}")
+ACTOR = "universe_import"
+
+
+class ConstituentFileError(ValueError):
+    """The file is not a constituent list this importer can trust."""
+
+
+@dataclass(frozen=True)
+class Constituent:
+    name: str
+    industry: str
+    symbol: str
+    isin: str
+
+
+@dataclass(frozen=True)
+class ImportResult:
+    import_id: int
+    members: int
+    added: int
+    removed: int
+    skipped: int
+    # Sector code to member count after the import.
+    sectors: dict[str, int] = field(default_factory=dict)
+    # Members whose sector came from a name rule and has not been set by hand.
+    to_review: int = 0
+
+
+@dataclass(frozen=True)
+class ParsedFile:
+    rows: list[Constituent]
+    # Placeholder rows left out, such as `Dummy HEG Ltd.` with ISIN `DUM545A01024`.
+    skipped: list[str]
+
+
+def _placeholder(symbol: str, isin: str) -> bool:
+    return symbol.startswith("DUMMY") and isin.startswith("DUM")
+
+
+def parse_constituents(content: bytes) -> ParsedFile:
+    text = content.decode("utf-8-sig")
+    reader = csv.reader(io.StringIO(text))
+    header = next(reader, None)
+    if header is None or [cell.strip() for cell in header] != HEADER:
+        raise ConstituentFileError(f"expected the header {','.join(HEADER)}, got {header}")
+    rows: list[Constituent] = []
+    skipped: list[str] = []
+    seen: set[str] = set()
+    for number, cells in enumerate(reader, start=2):
+        if not any(cell.strip() for cell in cells):
+            continue
+        if len(cells) != len(HEADER):
+            raise ConstituentFileError(f"line {number} has {len(cells)} fields, not 5")
+        name, industry, symbol, _series, isin = (cell.strip() for cell in cells)
+        if _placeholder(symbol, isin):
+            skipped.append(name)
+            continue
+        if not _ISIN.fullmatch(isin):
+            raise ConstituentFileError(f"line {number}: {isin!r} is not an Indian ISIN")
+        if isin in seen:
+            raise ConstituentFileError(f"line {number}: {isin} is listed twice")
+        seen.add(isin)
+        rows.append(Constituent(name, industry, symbol, isin))
+    if not rows:
+        raise ConstituentFileError("the file lists no constituents")
+    unknown = sorted({row.industry for row in rows} - _known_industries())
+    if unknown:
+        raise UnknownIndustryError(
+            f"no sector covers NSE industry {', '.join(map(repr, unknown))}; "
+            "add it to alphapulse.universe.sectors first"
+        )
+    return ParsedFile(rows, skipped)
+
+
+def _known_industries() -> set[str]:
+    return {sector.nse_industry for sector in SECTORS}
+
+
+def _sync_sectors(session: Session) -> None:
+    for order, sector in enumerate(SECTORS):
+        values = {
+            "code": sector.code,
+            "name": sector.name,
+            "nse_industry": sector.nse_industry,
+            "sort_order": order,
+        }
+        statement = insert(Sector).values(**values)
+        session.execute(
+            statement.on_conflict_do_update(
+                index_elements=[Sector.code],
+                set_={
+                    key: statement.excluded[key] for key in ("name", "nse_industry", "sort_order")
+                },
+            )
+        )
+
+
+def _upsert_instrument(session: Session, row: Constituent) -> int:
+    statement = insert(Instrument).values(
+        isin=row.isin, symbol=row.symbol, name=row.name, asset_class=AssetClass.EQUITY
+    )
+    return session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[Instrument.isin],
+            set_={"symbol": statement.excluded.symbol, "name": statement.excluded.name},
+        ).returning(Instrument.id)
+    ).scalar_one()
+
+
+def _place(session: Session, instrument_id: int, row: Constituent, now: datetime) -> None:
+    current = session.get(InstrumentSector, instrument_id)
+    if current is not None and current.basis is SectorBasis.MANUAL:
+        current.nse_industry = row.industry
+        return
+    placement = place(row.name, row.industry)
+    before = {"sector": current.sector_code, "basis": current.basis.value} if current else None
+    after = {"sector": placement.sector_code, "basis": placement.basis.value}
+    if current is None:
+        session.add(
+            InstrumentSector(
+                instrument_id=instrument_id,
+                sector_code=placement.sector_code,
+                basis=placement.basis,
+                reason=placement.reason,
+                nse_industry=row.industry,
+                updated_at=now,
+            )
+        )
+    elif before == after and current.nse_industry == row.industry:
+        return
+    else:
+        current.sector_code = placement.sector_code
+        current.basis = placement.basis
+        current.reason = placement.reason
+        current.nse_industry = row.industry
+        current.updated_at = now
+    if before != after:
+        session.add(
+            AuditLog(
+                occurred_at=now,
+                actor=ACTOR,
+                action="place_in_sector",
+                entity_type="instrument",
+                entity_id=row.isin,
+                before=before,
+                after=after,
+            )
+        )
+
+
+def import_constituents(
+    session: Session,
+    store: RawStore,
+    *,
+    index_code: str,
+    as_of: date,
+    file_name: str,
+    content: bytes,
+    now: datetime,
+) -> ImportResult:
+    """Load one file. Files must arrive in date order, since each closes the memberships of
+    instruments it no longer lists.
+    """
+    parsed = parse_constituents(content)
+    rows = parsed.rows
+    latest = session.scalar(
+        select(IndexImport.as_of)
+        .where(IndexImport.index_code == index_code)
+        .order_by(IndexImport.as_of.desc())
+        .limit(1)
+    )
+    if latest is not None and as_of <= latest:
+        raise ConstituentFileError(
+            f"{index_code} already has a file as of {latest}; load files in date order"
+        )
+    artifact = store.put(
+        session,
+        source=Source.NSE_INDICES,
+        name=file_name,
+        content=content,
+        content_type="text/csv",
+        fetched_at=now,
+    )
+    _sync_sectors(session)
+    record = IndexImport(
+        index_code=index_code,
+        as_of=as_of,
+        raw_artifact_id=artifact.id,
+        imported_at=now,
+        members=len(rows),
+        added=0,
+        removed=0,
+        skipped=len(parsed.skipped),
+    )
+    session.add(record)
+    session.flush()
+
+    open_rows = {
+        membership.instrument_id: membership
+        for membership in session.scalars(
+            select(IndexMembership).where(
+                IndexMembership.index_code == index_code, IndexMembership.valid_to.is_(None)
+            )
+        )
+    }
+    listed: set[int] = set()
+    for row in rows:
+        instrument_id = _upsert_instrument(session, row)
+        listed.add(instrument_id)
+        if instrument_id not in open_rows:
+            session.add(
+                IndexMembership(
+                    index_code=index_code,
+                    instrument_id=instrument_id,
+                    valid_from=as_of,
+                    added_by_import_id=record.id,
+                )
+            )
+            record.added += 1
+        _place(session, instrument_id, row, now)
+    gone = [instrument_id for instrument_id in open_rows if instrument_id not in listed]
+    if gone:
+        session.execute(
+            update(IndexMembership)
+            .where(
+                IndexMembership.index_code == index_code,
+                IndexMembership.valid_to.is_(None),
+                IndexMembership.instrument_id.in_(gone),
+            )
+            .values(valid_to=as_of, removed_by_import_id=record.id)
+        )
+    record.removed = len(gone)
+    session.flush()
+
+    placed = list(
+        session.execute(
+            select(InstrumentSector.sector_code, InstrumentSector.basis).where(
+                InstrumentSector.instrument_id.in_(listed)
+            )
+        )
+    )
+    sectors: dict[str, int] = {}
+    for code, _basis in placed:
+        sectors[code] = sectors.get(code, 0) + 1
+    return ImportResult(
+        import_id=record.id,
+        members=len(rows),
+        added=record.added,
+        removed=record.removed,
+        skipped=record.skipped,
+        sectors=sectors,
+        to_review=sum(1 for _code, basis in placed if basis is SectorBasis.NAME_RULE),
+    )

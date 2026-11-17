@@ -256,6 +256,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/universe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Universe */
+        get: operations["get_universe_api_universe_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/universe/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Imports */
+        get: operations["list_imports_api_universe_imports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/universe/instruments/{isin}/sector": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Sector
+         * @description Set an instrument's sector by hand. Later imports keep it.
+         */
+        put: operations["choose_sector_api_universe_instruments__isin__sector_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -399,6 +453,35 @@ export interface components {
             source: components["schemas"]["Source"] | null;
             /** Year */
             year: number;
+        };
+        /** ImportOut */
+        ImportOut: {
+            /** Added */
+            added: number;
+            artifact: components["schemas"]["ArtifactRef"];
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Id */
+            id: number;
+            /**
+             * Imported At
+             * Format: date-time
+             */
+            imported_at: string;
+            /** Index Code */
+            index_code: string;
+            /** Members */
+            members: number;
+            /** Removed */
+            removed: number;
+            /**
+             * Skipped
+             * @description Placeholder rows left out of the file.
+             */
+            skipped: number;
         };
         /** JobOut */
         JobOut: {
@@ -564,6 +647,27 @@ export interface components {
             /** Opens At */
             opens_at: string | null;
             source: components["schemas"]["Source"];
+        };
+        /** MemberOut */
+        MemberOut: {
+            basis: components["schemas"]["SectorBasis"];
+            /** Isin */
+            isin: string;
+            /**
+             * Member Since
+             * Format: date
+             */
+            member_since: string;
+            /** Name */
+            name: string;
+            /** Nse Industry */
+            nse_industry: string;
+            /** Reason */
+            reason: string;
+            /** Sector Code */
+            sector_code: string;
+            /** Symbol */
+            symbol: string | null;
         };
         /** NavFetchOut */
         NavFetchOut: {
@@ -764,6 +868,33 @@ export interface components {
          * @enum {string}
          */
         SchemePlan: "direct" | "regular";
+        /**
+         * SectorBasis
+         * @description Why an instrument sits in its sector.
+         * @enum {string}
+         */
+        SectorBasis: "industry" | "name_rule" | "manual";
+        /** SectorChoice */
+        SectorChoice: {
+            /** Sector Code */
+            sector_code: string;
+        };
+        /** SectorOut */
+        SectorOut: {
+            /** Code */
+            code: string;
+            /** Members */
+            members: number;
+            /** Name */
+            name: string;
+            /** Nse Industry */
+            nse_industry: string;
+            /**
+             * To Review
+             * @description Members placed by a name rule, not yet set by hand.
+             */
+            to_review: number;
+        };
         /** SeriesOut */
         SeriesOut: {
             /**
@@ -814,7 +945,23 @@ export interface components {
          * @description Who asserted a ledger or price fact.
          * @enum {string}
          */
-        Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi";
+        Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices";
+        /** UniverseOut */
+        UniverseOut: {
+            /** Index Code */
+            index_code: string;
+            latest_import: components["schemas"]["ImportOut"] | null;
+            /**
+             * Members
+             * @description Current members, by sector then name.
+             */
+            members: components["schemas"]["MemberOut"][];
+            /**
+             * Sectors
+             * @description Every sector, in the funnel's order.
+             */
+            sectors: components["schemas"]["SectorOut"][];
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1312,6 +1459,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NavSeries"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_universe_api_universe_get: {
+        parameters: {
+            query?: {
+                /** @description The index, as its file is loaded. */
+                index?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UniverseOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_imports_api_universe_imports_get: {
+        parameters: {
+            query?: {
+                /** @description The index, as its file is loaded. */
+                index?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_sector_api_universe_instruments__isin__sector_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SectorChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"];
                 };
             };
             /** @description Validation Error */

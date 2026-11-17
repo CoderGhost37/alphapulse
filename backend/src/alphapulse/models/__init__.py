@@ -26,6 +26,7 @@ from alphapulse.models.reference import (
     MarketDay,
     Scheme,
 )
+from alphapulse.models.universe import IndexImport, IndexMembership, InstrumentSector, Sector
 
 __all__ = [
     "Account",
@@ -35,7 +36,10 @@ __all__ = [
     "CashFlow",
     "CorporateAction",
     "HoldingSnapshot",
+    "IndexImport",
+    "IndexMembership",
     "Instrument",
+    "InstrumentSector",
     "JobRun",
     "Lot",
     "LotMatch",
@@ -48,6 +52,7 @@ __all__ = [
     "ProviderSession",
     "RawArtifact",
     "Scheme",
+    "Sector",
     "Transaction",
     "UserSettings",
 ]

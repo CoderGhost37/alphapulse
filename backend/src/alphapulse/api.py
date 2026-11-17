@@ -15,6 +15,7 @@ from alphapulse.macro_api import router as macro_router
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
 from alphapulse.system_api import router as system_router
+from alphapulse.universe_api import router as universe_router
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +51,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
     app.include_router(system_router)
     app.include_router(fund_router)
     app.include_router(macro_router)
+    app.include_router(universe_router)
     return app
 
 
