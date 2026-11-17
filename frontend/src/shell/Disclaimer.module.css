@@ -1,0 +1,13 @@
+.footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: var(--ap-space-2) var(--ap-space-4);
+  border-top: 1px solid var(--ap-border);
+  background: var(--ap-bg);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  color: var(--ap-text-muted);
+  text-align: center;
+}

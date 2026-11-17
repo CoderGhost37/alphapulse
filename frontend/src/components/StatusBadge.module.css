@@ -1,0 +1,32 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ap-space-1);
+  padding: 2px 8px 2px 6px;
+  border-radius: var(--ap-radius-full);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.good {
+  color: var(--ap-gain);
+  background: var(--ap-gain-subtle);
+}
+
+.warn {
+  color: var(--ap-warning);
+  background: var(--ap-warning-subtle);
+}
+
+.bad {
+  color: var(--ap-loss);
+  background: var(--ap-loss-subtle);
+}
+
+/* info-subtle fails AA with info text in the light theme (4.39:1), so info is an outline. */
+.info {
+  color: var(--ap-info);
+  box-shadow: inset 0 0 0 1px var(--ap-info);
+}
