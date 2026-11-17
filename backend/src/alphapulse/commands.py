@@ -1,6 +1,7 @@
 """One-shot commands. Each returns the process exit code."""
 
 import time
+from datetime import date
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -15,6 +16,7 @@ from alphapulse.market_calendar_store import import_holiday_list, parse_holiday_
 from alphapulse.models.enums import HistoryWindowStatus, JobStatus, Source
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
+from alphapulse.universe.importer import import_constituents
 
 
 def run_job(settings: Settings, name: str) -> int:
@@ -83,3 +85,29 @@ def backfill_history(settings: Settings, scope: Scope) -> int:
     for outcome in outcomes:
         print(_describe(outcome))
     return 0 if all(o.status is HistoryWindowStatus.DONE for o in outcomes) else 1
+
+
+def import_universe(settings: Settings, index_code: str, as_of: date, path: Path) -> int:
+    """Load an index constituent file Kushagra downloaded, as of the date it describes."""
+    content = path.read_bytes()
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            result = import_constituents(
+                session,
+                RawStore(settings.raw_data_dir),
+                index_code=index_code,
+                as_of=as_of,
+                file_name=path.name,
+                content=content,
+                now=utc_now(),
+            )
+            session.commit()
+    finally:
+        engine.dispose()
+    print(
+        f"{index_code} as of {as_of}: {result.members} members, {result.added} added, "
+        f"{result.removed} removed, {result.skipped} placeholder rows skipped, "
+        f"{result.to_review} sector placements to review"
+    )
+    return 0
