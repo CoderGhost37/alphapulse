@@ -321,6 +321,61 @@
         "title": "HolidayListOut",
         "type": "object"
       },
+      "ImportOut": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "artifact": {
+            "$ref": "#/components/schemas/ArtifactRef"
+          },
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "imported_at": {
+            "format": "date-time",
+            "title": "Imported At",
+            "type": "string"
+          },
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Placeholder rows left out of the file.",
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "index_code",
+          "as_of",
+          "imported_at",
+          "members",
+          "added",
+          "removed",
+          "skipped",
+          "artifact"
+        ],
+        "title": "ImportOut",
+        "type": "object"
+      },
       "JobOut": {
         "properties": {
           "catch_up_seconds": {
@@ -760,6 +815,61 @@
           "fetched_at"
         ],
         "title": "MarketDayOut",
+        "type": "object"
+      },
+      "MemberOut": {
+        "properties": {
+          "basis": {
+            "$ref": "#/components/schemas/SectorBasis"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "member_since": {
+            "format": "date",
+            "title": "Member Since",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nse_industry": {
+            "title": "Nse Industry",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "sector_code",
+          "basis",
+          "reason",
+          "nse_industry",
+          "member_since"
+        ],
+        "title": "MemberOut",
         "type": "object"
       },
       "NavFetchOut": {
@@ -1251,6 +1361,63 @@
         "title": "SchemePlan",
         "type": "string"
       },
+      "SectorBasis": {
+        "description": "Why an instrument sits in its sector.",
+        "enum": [
+          "industry",
+          "name_rule",
+          "manual"
+        ],
+        "title": "SectorBasis",
+        "type": "string"
+      },
+      "SectorChoice": {
+        "properties": {
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sector_code"
+        ],
+        "title": "SectorChoice",
+        "type": "object"
+      },
+      "SectorOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nse_industry": {
+            "title": "Nse Industry",
+            "type": "string"
+          },
+          "to_review": {
+            "description": "Members placed by a name rule, not yet set by hand.",
+            "title": "To Review",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "nse_industry",
+          "members",
+          "to_review"
+        ],
+        "title": "SectorOut",
+        "type": "object"
+      },
       "SeriesOut": {
         "properties": {
           "code": {
@@ -1360,10 +1527,53 @@
           "sip_estimate",
           "world_bank",
           "imf",
-          "mospi"
+          "mospi",
+          "nse_indices"
         ],
         "title": "Source",
         "type": "string"
+      },
+      "UniverseOut": {
+        "properties": {
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "latest_import": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "members": {
+            "description": "Current members, by sector then name.",
+            "items": {
+              "$ref": "#/components/schemas/MemberOut"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "sectors": {
+            "description": "Every sector, in the funnel's order.",
+            "items": {
+              "$ref": "#/components/schemas/SectorOut"
+            },
+            "title": "Sectors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "index_code",
+          "latest_import",
+          "sectors",
+          "members"
+        ],
+        "title": "UniverseOut",
+        "type": "object"
       },
       "ValidationError": {
         "properties": {
@@ -2274,6 +2484,153 @@
         "summary": "Nav Series",
         "tags": [
           "funds"
+        ]
+      }
+    },
+    "/api/universe": {
+      "get": {
+        "operationId": "get_universe_api_universe_get",
+        "parameters": [
+          {
+            "description": "The index, as its file is loaded.",
+            "in": "query",
+            "name": "index",
+            "required": false,
+            "schema": {
+              "default": "NIFTY 500",
+              "description": "The index, as its file is loaded.",
+              "title": "Index",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UniverseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Universe",
+        "tags": [
+          "universe"
+        ]
+      }
+    },
+    "/api/universe/imports": {
+      "get": {
+        "operationId": "list_imports_api_universe_imports_get",
+        "parameters": [
+          {
+            "description": "The index, as its file is loaded.",
+            "in": "query",
+            "name": "index",
+            "required": false,
+            "schema": {
+              "default": "NIFTY 500",
+              "description": "The index, as its file is loaded.",
+              "title": "Index",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ImportOut"
+                  },
+                  "title": "Response List Imports Api Universe Imports Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Imports",
+        "tags": [
+          "universe"
+        ]
+      }
+    },
+    "/api/universe/instruments/{isin}/sector": {
+      "put": {
+        "description": "Set an instrument's sector by hand. Later imports keep it.",
+        "operationId": "choose_sector_api_universe_instruments__isin__sector_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SectorChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose Sector",
+        "tags": [
+          "universe"
         ]
       }
     },
