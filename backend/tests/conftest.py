@@ -54,7 +54,7 @@ def clean_ops(engine: Engine) -> Iterator[Engine]:
                 text(
                     "TRUNCATE job_run, market_day, market_calendar_year, user_settings, "
                     "amfi_nav_fetch, amfi_history_window, nav_snapshot, scheme, raw_artifact, "
-                    "audit_log RESTART IDENTITY CASCADE"
+                    "audit_log, macro_observation, macro_series RESTART IDENTITY CASCADE"
                 )
             )
 

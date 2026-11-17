@@ -8,6 +8,7 @@ from alphapulse.models.ledger import (
     LotMatch,
     Transaction,
 )
+from alphapulse.models.macro import MacroObservation, MacroSeries
 from alphapulse.models.ops import (
     AmfiHistoryWindow,
     AmfiNavFetch,
@@ -38,6 +39,8 @@ __all__ = [
     "JobRun",
     "Lot",
     "LotMatch",
+    "MacroObservation",
+    "MacroSeries",
     "MarketCalendarYear",
     "MarketDay",
     "NavSnapshot",
