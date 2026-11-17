@@ -1,0 +1,97 @@
+.figure {
+  position: relative;
+  margin: 0;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.svg:focus-visible {
+  outline: 2px solid var(--ap-focus-ring);
+  outline-offset: 4px;
+  border-radius: var(--ap-radius-sm);
+}
+
+.grid {
+  stroke: var(--ap-border);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.axis {
+  fill: var(--ap-text-muted);
+  font-family: var(--ap-font-mono);
+  font-size: 11px;
+}
+
+.line {
+  fill: none;
+  stroke: var(--ap-chart-1);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.dot {
+  fill: var(--ap-chart-1);
+  stroke: var(--ap-surface);
+  stroke-width: 2;
+}
+
+.endLabel {
+  fill: var(--ap-text);
+  font-family: var(--ap-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.crosshair {
+  stroke: var(--ap-border-strong);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.hit {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+.tooltip {
+  position: absolute;
+  top: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: var(--ap-space-2);
+  padding: var(--ap-space-2) var(--ap-space-3);
+  background: var(--ap-elevated);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+  box-shadow: var(--ap-shadow-popover);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.key {
+  width: 12px;
+  height: 2px;
+  background: var(--ap-chart-1);
+  border-radius: 1px;
+}
+
+.value {
+  font-family: var(--ap-font-mono);
+  font-size: 13px;
+  color: var(--ap-text);
+}
+
+.label {
+  grid-column: 2;
+  font-size: 12px;
+  color: var(--ap-text-secondary);
+}
