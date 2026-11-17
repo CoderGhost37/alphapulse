@@ -1,0 +1,84 @@
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-6);
+}
+
+.eyebrow {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-muted);
+}
+
+.resultLabel {
+  margin-top: var(--ap-space-2);
+  color: var(--ap-text-secondary);
+}
+
+.result {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  margin-bottom: var(--ap-space-2);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ap-text-secondary);
+}
+
+.formula,
+.expression {
+  display: block;
+  padding: var(--ap-space-3);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+  background: var(--ap-bg);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.inputs,
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-3);
+}
+
+.input {
+  padding-bottom: var(--ap-space-3);
+  border-bottom: 1px solid var(--ap-border);
+}
+
+.inputRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ap-space-4);
+}
+
+.provenance {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-muted);
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+}
+
+.expression {
+  background: transparent;
+}
+
+.stepResult {
+  font-weight: 500;
+}

@@ -1,0 +1,23 @@
+import { render, screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { Change } from './Change'
+
+describe('Change', () => {
+  it('shows a gain with a plus sign, an up arrow and the word Up', () => {
+    const { container } = render(<Change kind="inr" value="1240.5" />)
+    expect(container).toHaveTextContent('Up ▲+₹1,240.50')
+    expect(screen.getByText('Up')).toHaveClass('sr-only')
+  })
+
+  it('shows a loss with a minus sign, a down arrow and the word Down', () => {
+    const { container } = render(<Change kind="percent" value="-0.8" />)
+    expect(container).toHaveTextContent('Down ▼−0.80%')
+  })
+
+  it('shows no arrow and no sign for a flat value', () => {
+    const { container } = render(<Change kind="inr" value="-0.004" />)
+    expect(container).toHaveTextContent('Unchanged ₹0.00')
+    expect(container).not.toHaveTextContent('▲')
+    expect(container).not.toHaveTextContent('▼')
+  })
+})
