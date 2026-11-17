@@ -63,7 +63,7 @@ def test_feed_stub_exits_cleanly() -> None:
 
 
 def test_worker_runs_a_requested_job_and_stops_on_sigterm(clean_ops: Engine) -> None:
-    env = {**os.environ, "JOB_POLL_SECONDS": "0.2"}
+    env = {**os.environ, "JOB_POLL_SECONDS": "0.2", "JOB_CATCH_UP": "false"}
     with subprocess.Popen([CLI, "worker"], stderr=subprocess.PIPE, text=True, env=env) as worker:
         assert worker.stderr is not None
         assert "worker started" in worker.stderr.readline()

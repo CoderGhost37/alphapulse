@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     # How often the worker looks for runs requested through the API.
     job_poll_seconds: float = 2.0
+    # Run each job slot missed just before the worker started. Off where a test starts a
+    # worker and must not reach the network.
+    job_catch_up: bool = True
     # Raw downloads, stored by content hash. The worker writes here and the API reads.
     raw_data_dir: Path = Path(".data/raw")
     # The pause between AMFI history requests, so a backfill stays polite.

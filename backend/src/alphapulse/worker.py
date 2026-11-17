@@ -53,7 +53,7 @@ def run(settings: Settings) -> None:
     closed = runner.close_stale_runs()
     scheduler.start()
     for job in JOBS.values():
-        if job.catch_up:
+        if job.catch_up and settings.job_catch_up:
             scheduler.add_job(
                 runner.run_latest_slot, args=[job, job.catch_up], misfire_grace_time=None
             )
