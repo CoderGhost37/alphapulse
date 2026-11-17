@@ -14,6 +14,7 @@ import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState } from '../components/EmptyState'
+import { LineChart } from '../components/LineChart'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { formatIstDate, formatIstDateTime } from '../lib/format'
@@ -146,7 +147,16 @@ export function MarketScreen() {
 function SeriesDetail({ series }: { series: MacroSeries }) {
   const [asOfDay, setAsOfDay] = useState('')
   const observations = useObservations(series.id, asOfDay || null)
-  const points = useMemo(() => [...(observations.data?.points ?? [])].reverse(), [observations.data])
+  const chronological = useMemo(() => observations.data?.points ?? [], [observations.data])
+  const points = useMemo(() => [...chronological].reverse(), [chronological])
+  const chartPoints = useMemo(
+    () =>
+      chronological.map((point) => ({
+        label: formatPeriod(point.period_start, series.frequency),
+        value: point.value,
+      })),
+    [chronological, series.frequency],
+  )
 
   const columns: readonly Column<Observation>[] = [
     { id: 'period', header: 'Period', cell: (point) => formatPeriod(point.period_start, series.frequency) },
@@ -182,6 +192,13 @@ function SeriesDetail({ series }: { series: MacroSeries }) {
           <p className={styles.asOf}>
             Values as AlphaPulse knew them at {formatIstDateTime(observations.data.as_of)}. Newest period first.
           </p>
+          {chartPoints.length > 1 && (
+            <LineChart
+              summary={`${series.name}, ${series.geography}, ${chartPoints[0]!.label} to ${chartPoints[chartPoints.length - 1]!.label}, ${series.unit}`}
+              points={chartPoints}
+              unit={series.unit}
+            />
+          )}
           <DataTable
             caption={`Observations of ${series.name}, ${series.geography}`}
             columns={columns}

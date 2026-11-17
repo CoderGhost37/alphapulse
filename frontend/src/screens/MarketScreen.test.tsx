@@ -102,6 +102,7 @@ describe('Market screen', () => {
     await user.click(await screen.findByRole('button', { name: 'Show Real GDP growth, IND' }))
 
     const table = await screen.findByRole('region', { name: 'Observations of Real GDP growth, IND' })
+    expect(screen.getByRole('img', { name: 'Real GDP growth, IND, 2024 to 2025, % a year' })).toBeInTheDocument()
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows.map((row) => row.firstChild?.textContent)).toEqual(['2025', '2024'])
     const latest = within(rows[0]!)
