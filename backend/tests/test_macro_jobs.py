@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx2
 import pytest
 from conftest import FakeClock
+from pink_workbook import Site
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
@@ -141,6 +142,8 @@ class FakeSources:
         self.wpi: dict[tuple[str | None, int], bytes] = {}
         # MOSPI GVA pages by (industry code, page); anything else answers "No Data Found".
         self.gva: dict[tuple[int, int], bytes] = {}
+        # The World Bank's commodity markets page and the Pink Sheet workbook it links to.
+        self.pink_sheet = Site()
         self.requests: list[httpx2.Request] = []
         self.fail_with: httpx2.Response | None = None
 
@@ -151,6 +154,8 @@ class FakeSources:
         host, path = request.url.host, request.url.path
         if host == "api.worldbank.org":
             return httpx2.Response(200, content=self.world_bank, headers=JSON)
+        if host in ("www.worldbank.org", "thedocs.worldbank.org"):
+            return self.pink_sheet(request)
         if host == "www.imf.org":
             return httpx2.Response(200, content=self.imf[path.rsplit("/", 1)[1]], headers=JSON)
         if host == "api.stlouisfed.org":

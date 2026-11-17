@@ -17,6 +17,7 @@ from alphapulse.macro.jobs import (
     macro_mospi_gva,
     macro_mospi_iip,
     macro_mospi_wpi,
+    macro_pink_sheet,
     macro_world_bank,
 )
 
@@ -100,6 +101,18 @@ JOBS: Mapping[str, Job] = {
             # MOSPI rate-limits by IP.
             schedule="45 19 * * *",
             run=macro_mospi_gva,
+            catch_up=timedelta(hours=12),
+        ),
+        Job(
+            name="macro_pink_sheet",
+            description="Fetches the World Bank Pink Sheet's monthly prices of Dubai crude, "
+            "Australian coal, Japan LNG, aluminium, copper, gold, silver, urea and DAP from "
+            "January 2000, with each series' definition and credit. Every run reads the whole "
+            "workbook and keeps every revision.",
+            # The World Bank posts each month's prices on its second business day, with a date
+            # and no time, so a daily run picks them up within a day.
+            schedule="0 8 * * *",
+            run=macro_pink_sheet,
             catch_up=timedelta(hours=12),
         ),
         Job(
