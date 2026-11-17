@@ -1,6 +1,6 @@
 # AlphaPulse progress
 
-_Last updated 17 Nov 2026, after PR #18._
+_Last updated 17 Nov 2026, after PR #20._
 
 Read this first in a new thread. Then read `CLAUDE.md` (rules and commands), `docs/plan-fable.md` (the dashboard plan) and `docs/plan-research-funnel.md` (the top-down research funnel, built first). Update this file in the PR that changes what it says.
 
@@ -35,8 +35,9 @@ Read this first in a new thread. Then read `CLAUDE.md` (rules and commands), `do
 | #16 | Nifty 500 universe: `alphapulse universe import --as-of DATE FILE`, dated membership, 24 sectors, and Financial Services split by name rules into banks, NBFCs, insurance and capital markets. API to list members and set a sector by hand. Funnel phase R1, partly |
 | #17 | FRED job (daily 07:00 IST): monthly averages of DGS10, DFF, DTWEXBGS, DCOILBRENTEU and DEXINUS, using the key in `FRED_API_KEY_FILE` |
 | #18 | Line chart for a macro series on the Market screen |
+| #20 | Sectors screen: the Nifty 500 by sector with each placement's basis, reason and NSE industry, review counts and filters. Confirm a placement (`POST /api/universe/instruments/{isin}/sector/confirm`, refused with 409 if the sector changed since it was shown) or move it, both kept by later imports. Upload a dated constituent CSV from the screen (`POST /api/universe/imports`, raw `text/csv`, at most 1 MiB). Imports of one index wait for each other. Funnel phase R1, partly |
 
-Scheduled jobs: `heartbeat`, `stale_run_sweep`, `amfi_nav`, `macro_world_bank`, `macro_imf`, `macro_mospi_iip`, `macro_fred`. Migrations run to `0010`. Live screens: Market and System; every other screen is still a planned placeholder.
+Scheduled jobs: `heartbeat`, `stale_run_sweep`, `amfi_nav`, `macro_world_bank`, `macro_imf`, `macro_mospi_iip`, `macro_fred`. Migrations run to `0010`. Live screens: Market, Sectors and System; every other screen is still a planned placeholder.
 
 ## Decisions already made
 
@@ -47,7 +48,7 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
 - **The first detailed sector metric sets:** banks, NBFCs, IT, pharma, capital goods, cement, autos and FMCG.
 - **Small caps** pass the screen only with ₹25 crore daily liquidity, and only in top-ranked or "early" sectors.
 - **Defaults Kushagra has seen and not changed:** real long-term book with a 1–3 year horizon; Z-scores both rank sectors and set weights (top about 6 sectors, `w ∝ exp(0.5·z)`, 30% sector cap); 8% stock cap; Nifty 500 benchmark; sectors scored monthly, companies quarterly.
-- **No scraping.** The Nifty 500 file is uploaded by hand until niftyindices.com's terms of use are checked.
+- **No scraping.** The Nifty 500 file is uploaded by hand, from the Sectors screen or the CLI, until niftyindices.com's terms of use are checked.
 
 ## Secrets
 
@@ -59,21 +60,20 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
 
 ### Next: research funnel
 
-1. **Sector review screen.** Show the Nifty 500 by sector with each placement's basis and reason. Let Kushagra confirm or change the 98 Financial Services placements; this needs a "confirm" action as well as the existing `PUT /api/universe/instruments/{isin}/sector`. Also allow uploading a constituent file from the UI, not only from the CLI.
-2. **More macro sources** (funnel R2):
+1. **More macro sources** (funnel R2):
    - **RBI DBIE:** sectoral deployment of bank credit, repo rate history, USD/INR reference rate. The download route has not been found yet.
    - **MOSPI CPI** (`/api/cpi/getCPIIndex` works), plus the WPI and GVA-by-sector endpoints, which have not been found yet.
    - **World Bank Pink Sheet** monthly commodity prices. The XLSX link changes and is read from the commodity markets page.
    - **NSDL FPI by sector,** fortnightly. Check its terms first; otherwise upload by hand.
-3. **R0 leftovers:**
+2. **R0 leftovers:**
    - Terms of use for niftyindices.com and NSDL.
    - The new location of AMFI's market-cap categorisation list.
    - PDF parsing quality on RBI, IMF, Budget and broker documents.
    - The extraction trial: quote-check pass rate and cost per document.
-4. **R3: documents and extraction.** Source library, page store, extractor port with a quote check against the page text, review queue.
-5. **R4: themes.** Theme lifecycle, theme-to-sector exposure matrix, macro tailwind factor.
-6. **R5: sector scoring.** Seven factors, robust Z-scores (median and MAD, clipped at ±3), composite, stage (not started, starting, just started, underway, fading), weights, Sectors screen. Factors 1 and 2 (themes and activity data) need no Upstox. Factors 3 to 7 need Upstox prices and fundamentals, and FPI flows.
-7. **R6 to R8:** sector metric YAML sets, quality gates, the universe screen, deep research, candidates, portfolio proposal, backtest.
+3. **R3: documents and extraction.** Source library, page store, extractor port with a quote check against the page text, review queue.
+4. **R4: themes.** Theme lifecycle, theme-to-sector exposure matrix, macro tailwind factor.
+5. **R5: sector scoring.** Seven factors, robust Z-scores (median and MAD, clipped at ±3), composite, stage (not started, starting, just started, underway, fading), weights, Sectors screen. Factors 1 and 2 (themes and activity data) need no Upstox. Factors 3 to 7 need Upstox prices and fundamentals, and FPI flows.
+6. **R6 to R8:** sector metric YAML sets, quality gates, the universe screen, deep research, candidates, portfolio proposal, backtest.
 
 ### Needs Kushagra
 
@@ -105,4 +105,5 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
   - MOSPI: `limit` can be at most 200. An empty year returns `{"data": [], "msg": "No Data Found"}` with no `meta_data`.
   - FRED gives monthly averages for finished months only.
   - The Nifty 500 file can contain placeholder rows such as `Dummy HEG Ltd.` with ISIN `DUM545A01024`. They are skipped and counted.
+- **Frontend file inputs in tests:** jsdom ignores files set by `userEvent.upload` when it checks `required` and builds `FormData`, so a file input reads its file through `onChange` into state.
 - **Shell quoting over SSH:** write a script into `.data/` with a quoted heredoc, then run it. Inline nested quotes break.
