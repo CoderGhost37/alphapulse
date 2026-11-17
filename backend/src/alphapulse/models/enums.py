@@ -38,6 +38,7 @@ class Source(StrEnum):
     IMF = "imf"
     MOSPI = "mospi"
     NSE_INDICES = "nse_indices"
+    FRED = "fred"
 
 
 class Provider(StrEnum):
