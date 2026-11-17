@@ -1,7 +1,9 @@
 """The macro jobs end to end against Postgres, with each source played by a mock transport."""
 
 import json
+import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -254,6 +256,24 @@ def test_an_unchanged_refetch_adds_nothing_and_a_revision_adds_a_row(harness: Ha
     first, second = harness.observations(india.id, date(2025, 1, 1))
     assert (first.value, second.value) == (Decimal("7.56666179284244"), Decimal("7.6"))
     assert first.known_from < second.known_from
+
+
+def test_a_value_that_starts_none_of_its_series_periods_fails_the_run(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    april_years = [
+        (indicator, replace(spec, year_start_month=4))
+        for indicator, spec in catalogue.world_bank_series()
+    ]
+    monkeypatch.setattr(catalogue, "world_bank_series", lambda: april_years)
+
+    result = harness.run("macro_world_bank", ingest_world_bank)
+
+    assert result.status is JobStatus.FAILED
+    assert result.error is not None
+    starts_no_period = r"has a value for \d{4}-01-01, which starts no annual period of a year "
+    assert re.search(starts_no_period + "from month 4", result.error)
+    assert (harness.count(MacroSeries), harness.count(MacroObservation)) == (0, 0)
 
 
 def test_imf_keeps_projections_per_country_and_names_the_world_wld(harness: Harness) -> None:

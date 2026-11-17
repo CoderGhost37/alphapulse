@@ -25,13 +25,15 @@ def upsert_series(session: Session, spec: SeriesSpec) -> int:
         "unit": spec.unit,
         "frequency": spec.frequency,
         "geography": spec.geography,
+        "year_start_month": spec.year_start_month,
     }
     statement = insert(MacroSeries).values(**values)
     return session.execute(
         statement.on_conflict_do_update(
             constraint="uq_macro_series_source_code",
             set_={
-                key: statement.excluded[key] for key in ("name", "unit", "frequency", "geography")
+                key: statement.excluded[key]
+                for key in ("name", "unit", "frequency", "geography", "year_start_month")
             },
         ).returning(MacroSeries.id)
     ).scalar_one()

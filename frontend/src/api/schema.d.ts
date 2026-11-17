@@ -663,10 +663,11 @@ export interface components {
         };
         /**
          * MacroFrequency
-         * @description How often a macro series has a value. A period is named by its first day.
+         * @description How often a macro series has a value. A period is named by its first day. Years and
+         *     quarters count from the series' `year_start_month`.
          * @enum {string}
          */
-        MacroFrequency: "annual" | "monthly";
+        MacroFrequency: "annual" | "monthly" | "quarterly";
         /** MarketDayIn */
         MarketDayIn: {
             /**
@@ -986,6 +987,11 @@ export interface components {
             source: components["schemas"]["Source"];
             /** Unit */
             unit: string;
+            /**
+             * Year Start Month
+             * @description The month the series' years start in: 1 for calendar years, 4 for India's financial year. Annual and quarterly periods count from it. A year that starts after January is named by the two calendar years it spans, such as FY 2025-26.
+             */
+            year_start_month: number;
         };
         /** SessionOut */
         SessionOut: {

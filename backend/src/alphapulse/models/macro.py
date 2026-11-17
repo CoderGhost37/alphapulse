@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Numeric, SmallInteger, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base
@@ -12,7 +12,10 @@ class MacroSeries(Base):
     """One official macro series, such as India's real GDP growth from the World Bank."""
 
     __tablename__ = "macro_series"
-    __table_args__ = (UniqueConstraint("source", "code", name="uq_macro_series_source_code"),)
+    __table_args__ = (
+        UniqueConstraint("source", "code", name="uq_macro_series_source_code"),
+        CheckConstraint("year_start_month BETWEEN 1 AND 12", name="year_start_month_is_a_month"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     source: Mapped[Source]
@@ -21,6 +24,10 @@ class MacroSeries(Base):
     name: Mapped[str]
     unit: Mapped[str]
     frequency: Mapped[MacroFrequency]
+    # The month the series' years start in: 1 for calendar years, 4 for India's financial year.
+    # Annual and quarterly periods start in it or every third month after. A year that starts
+    # after January is named by the two calendar years it spans, such as FY 2025-26.
+    year_start_month: Mapped[int] = mapped_column(SmallInteger, server_default="1")
     # ISO 3166 alpha-3, or the source's code for a region such as `WLD`.
     geography: Mapped[str]
 

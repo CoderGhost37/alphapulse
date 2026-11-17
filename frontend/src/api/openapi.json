@@ -758,10 +758,11 @@
         "type": "object"
       },
       "MacroFrequency": {
-        "description": "How often a macro series has a value. A period is named by its first day.",
+        "description": "How often a macro series has a value. A period is named by its first day. Years and\nquarters count from the series' `year_start_month`.",
         "enum": [
           "annual",
-          "monthly"
+          "monthly",
+          "quarterly"
         ],
         "title": "MacroFrequency",
         "type": "string"
@@ -1536,6 +1537,13 @@
           "unit": {
             "title": "Unit",
             "type": "string"
+          },
+          "year_start_month": {
+            "description": "The month the series' years start in: 1 for calendar years, 4 for India's financial year. Annual and quarterly periods count from it. A year that starts after January is named by the two calendar years it spans, such as FY 2025-26.",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Year Start Month",
+            "type": "integer"
           }
         },
         "required": [
@@ -1545,6 +1553,7 @@
           "name",
           "unit",
           "frequency",
+          "year_start_month",
           "geography",
           "periods",
           "latest"

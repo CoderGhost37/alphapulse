@@ -1,7 +1,8 @@
 """Which macro series AlphaPulse keeps. Adding a series here is all a new one needs."""
 
 from dataclasses import dataclass
-from typing import Literal
+from datetime import date
+from typing import Literal, assert_never
 
 from alphapulse.models.enums import MacroFrequency, Source
 
@@ -64,6 +65,25 @@ class SeriesSpec:
     unit: str
     frequency: MacroFrequency
     geography: str
+    # The month the series' years start in, as `MacroSeries.year_start_month` describes.
+    year_start_month: int = 1
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.year_start_month <= 12:
+            raise ValueError(f"{self.code} starts its year in month {self.year_start_month}")
+
+    def starts_period(self, day: date) -> bool:
+        """Whether `day` is the first day of one of this series' periods."""
+        match self.frequency:
+            case MacroFrequency.MONTHLY:
+                months = 1
+            case MacroFrequency.QUARTERLY:
+                months = 3
+            case MacroFrequency.ANNUAL:
+                months = 12
+            case unknown:
+                assert_never(unknown)
+        return day.day == 1 and (day.month - self.year_start_month) % months == 0
 
 
 @dataclass(frozen=True)

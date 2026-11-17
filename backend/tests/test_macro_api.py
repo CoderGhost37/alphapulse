@@ -61,6 +61,7 @@ def test_series_list_each_series_with_its_latest_value_as_a_string(client: TestC
 
     india = next(item for item in listed if item["code"] == INDIA_GDP)
     assert india["source"] == "world_bank"
+    assert (india["frequency"], india["year_start_month"]) == ("annual", 1)
     assert (india["name"], india["unit"], india["geography"]) == (
         "Real GDP growth",
         "% a year",

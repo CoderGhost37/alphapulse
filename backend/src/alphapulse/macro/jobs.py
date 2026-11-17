@@ -44,6 +44,12 @@ def _keep(context: JobContext, store: RawStore, source: Source, download: Downlo
 def _write(
     context: JobContext, spec: SeriesSpec, points: list[parse.Point], artifact_id: int
 ) -> int:
+    for point in points:
+        if not spec.starts_period(point.period_start):
+            raise parse.MacroParseError(
+                f"{spec.code} has a value for {point.period_start}, which starts no "
+                f"{spec.frequency} period of a year from month {spec.year_start_month}"
+            )
     series_id = upsert_series(context.session, spec)
     return write_points(
         context.session,
