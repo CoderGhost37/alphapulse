@@ -1,6 +1,139 @@
 {
   "components": {
     "schemas": {
+      "ArtifactRef": {
+        "properties": {
+          "fetched_at": {
+            "format": "date-time",
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "sha256",
+          "fetched_at"
+        ],
+        "title": "ArtifactRef",
+        "type": "object"
+      },
+      "CalendarStatus": {
+        "properties": {
+          "holiday_lists": {
+            "items": {
+              "$ref": "#/components/schemas/HolidayListOut"
+            },
+            "title": "Holiday Lists",
+            "type": "array"
+          },
+          "is_trading_day": {
+            "title": "Is Trading Day",
+            "type": "boolean"
+          },
+          "market_open": {
+            "title": "Market Open",
+            "type": "boolean"
+          },
+          "next_session": {
+            "$ref": "#/components/schemas/SessionOut",
+            "description": "The session in progress, or the next to open."
+          },
+          "previous_trading_day": {
+            "format": "date",
+            "title": "Previous Trading Day",
+            "type": "string"
+          },
+          "today": {
+            "description": "Today's date in IST.",
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "today_session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "today",
+          "is_trading_day",
+          "market_open",
+          "today_session",
+          "next_session",
+          "previous_trading_day",
+          "holiday_lists",
+          "warnings"
+        ],
+        "title": "CalendarStatus",
+        "type": "object"
+      },
+      "CheckResult": {
+        "properties": {
+          "details": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Details",
+            "type": "object"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "outcome",
+          "summary"
+        ],
+        "title": "CheckResult",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "database": {
@@ -26,6 +159,1251 @@
         ],
         "title": "Health",
         "type": "object"
+      },
+      "HistoryWindowOut": {
+        "properties": {
+          "amc_id": {
+            "title": "Amc Id",
+            "type": "integer"
+          },
+          "artifact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Id"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "disagreements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disagreements"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "from_date": {
+            "format": "date",
+            "title": "From Date",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "rows_changed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows Changed"
+          },
+          "scheme_codes": {
+            "description": "Empty means every scheme of the AMC.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Scheme Codes",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/HistoryWindowStatus"
+          },
+          "to_date": {
+            "format": "date",
+            "title": "To Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "amc_id",
+          "from_date",
+          "to_date",
+          "scheme_codes",
+          "status",
+          "attempts",
+          "artifact_id",
+          "rows_changed",
+          "disagreements",
+          "finished_at",
+          "error"
+        ],
+        "title": "HistoryWindowOut",
+        "type": "object"
+      },
+      "HistoryWindowStatus": {
+        "description": "Where one AMFI history download window is. A failed window is retried on the next run.",
+        "enum": [
+          "pending",
+          "done",
+          "failed"
+        ],
+        "title": "HistoryWindowStatus",
+        "type": "string"
+      },
+      "HolidayListOut": {
+        "properties": {
+          "fetched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          },
+          "loaded": {
+            "title": "Loaded",
+            "type": "boolean"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Source"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "loaded",
+          "source",
+          "fetched_at"
+        ],
+        "title": "HolidayListOut",
+        "type": "object"
+      },
+      "JobOut": {
+        "properties": {
+          "catch_up_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catch Up Seconds"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest run that is not still waiting."
+          },
+          "last_succeeded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Succeeded At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "pending_run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A requested run the worker has not claimed.",
+            "title": "Pending Run Id"
+          },
+          "schedule": {
+            "description": "Crontab line, read in the timezone below.",
+            "title": "Schedule",
+            "type": "string"
+          },
+          "timezone": {
+            "const": "Asia/Kolkata",
+            "default": "Asia/Kolkata",
+            "title": "Timezone",
+            "type": "string"
+          },
+          "trading_days_only": {
+            "title": "Trading Days Only",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "schedule",
+          "trading_days_only",
+          "catch_up_seconds",
+          "next_run_at",
+          "last_run",
+          "last_succeeded_at",
+          "pending_run_id"
+        ],
+        "title": "JobOut",
+        "type": "object"
+      },
+      "JobRunOut": {
+        "properties": {
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "job_name": {
+            "title": "Job Name",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "rows_changed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows Changed"
+          },
+          "scheduled_for": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled For"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/JobTrigger"
+          }
+        },
+        "required": [
+          "id",
+          "job_name",
+          "trigger",
+          "status",
+          "scheduled_for",
+          "requested_at",
+          "started_at",
+          "finished_at",
+          "duration_seconds",
+          "rows_changed",
+          "error"
+        ],
+        "title": "JobRunOut",
+        "type": "object"
+      },
+      "JobRunPage": {
+        "properties": {
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `before` to get the next older page.",
+            "title": "Next Before"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/JobRunOut"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs",
+          "next_before"
+        ],
+        "title": "JobRunPage",
+        "type": "object"
+      },
+      "JobStatus": {
+        "description": "Where a run is in its life. `alphapulse.jobs.ledger.NEXT` lists the legal moves.",
+        "enum": [
+          "pending",
+          "running",
+          "succeeded",
+          "failed",
+          "skipped"
+        ],
+        "title": "JobStatus",
+        "type": "string"
+      },
+      "JobTrigger": {
+        "enum": [
+          "scheduled",
+          "retry",
+          "manual"
+        ],
+        "title": "JobTrigger",
+        "type": "string"
+      },
+      "LatestNav": {
+        "properties": {
+          "artifact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The raw file this NAV was read from."
+          },
+          "nav": {
+            "title": "Nav",
+            "type": "string"
+          },
+          "nav_date": {
+            "description": "The date AMFI gives the NAV for: its as-of date.",
+            "format": "date",
+            "title": "Nav Date",
+            "type": "string"
+          },
+          "source": {
+            "const": "amfi",
+            "default": "amfi",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nav",
+          "nav_date",
+          "artifact"
+        ],
+        "title": "LatestNav",
+        "type": "object"
+      },
+      "LatestPoint": {
+        "properties": {
+          "known_from": {
+            "description": "When AlphaPulse first stored this value.",
+            "format": "date-time",
+            "title": "Known From",
+            "type": "string"
+          },
+          "period_start": {
+            "description": "The first day of the period the value is for.",
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period_start",
+          "value",
+          "known_from"
+        ],
+        "title": "LatestPoint",
+        "type": "object"
+      },
+      "MacroFrequency": {
+        "description": "How often a macro series has a value. A period is named by its first day.",
+        "enum": [
+          "annual",
+          "monthly"
+        ],
+        "title": "MacroFrequency",
+        "type": "string"
+      },
+      "MarketDayIn": {
+        "properties": {
+          "closes": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IST. Set for a special session only.",
+            "title": "Closes"
+          },
+          "description": {
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MarketDayKind"
+          },
+          "opens": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IST. Set for a special session only.",
+            "title": "Opens"
+          }
+        },
+        "required": [
+          "kind",
+          "description"
+        ],
+        "title": "MarketDayIn",
+        "type": "object"
+      },
+      "MarketDayKind": {
+        "description": "How a day departs from the regular Monday to Friday session.",
+        "enum": [
+          "holiday",
+          "special_session"
+        ],
+        "title": "MarketDayKind",
+        "type": "string"
+      },
+      "MarketDayOut": {
+        "properties": {
+          "closes_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closes At"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "fetched_at": {
+            "format": "date-time",
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MarketDayKind"
+          },
+          "opens_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opens At"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        },
+        "required": [
+          "day",
+          "kind",
+          "description",
+          "opens_at",
+          "closes_at",
+          "source",
+          "fetched_at"
+        ],
+        "title": "MarketDayOut",
+        "type": "object"
+      },
+      "NavFetchOut": {
+        "properties": {
+          "artifact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Id"
+          },
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "data_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Rows"
+          },
+          "dormant_schemes": {
+            "title": "Dormant Schemes",
+            "type": "integer"
+          },
+          "etag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etag"
+          },
+          "fetched_at": {
+            "format": "date-time",
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "http_status": {
+            "description": "200 for a new download, 304 when it was unchanged.",
+            "title": "Http Status",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "job_run_id": {
+            "title": "Job Run Id",
+            "type": "integer"
+          },
+          "last_modified": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AMFI's Last-Modified for the file.",
+            "title": "Last Modified"
+          },
+          "newest_nav_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Nav Date"
+          },
+          "problems": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Parser problems by kind.",
+            "title": "Problems",
+            "type": "object"
+          },
+          "scheduled_for": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The slot. Null for a manual run.",
+            "title": "Scheduled For"
+          },
+          "schemes_at_business_date": {
+            "description": "Schemes with a NAV dated on or after the business date at this fetch. Compared across a night's slots, it shows when AMFI publishes.",
+            "title": "Schemes At Business Date",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "job_run_id",
+          "scheduled_for",
+          "fetched_at",
+          "http_status",
+          "last_modified",
+          "etag",
+          "artifact_id",
+          "data_rows",
+          "problems",
+          "newest_nav_date",
+          "business_date",
+          "schemes_at_business_date",
+          "dormant_schemes",
+          "checks"
+        ],
+        "title": "NavFetchOut",
+        "type": "object"
+      },
+      "NavFetchPage": {
+        "properties": {
+          "fetches": {
+            "items": {
+              "$ref": "#/components/schemas/NavFetchOut"
+            },
+            "title": "Fetches",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `before` to get the next older page.",
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "fetches",
+          "next_before"
+        ],
+        "title": "NavFetchPage",
+        "type": "object"
+      },
+      "NavPoint": {
+        "properties": {
+          "artifact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Id"
+          },
+          "nav": {
+            "title": "Nav",
+            "type": "string"
+          },
+          "nav_date": {
+            "format": "date",
+            "title": "Nav Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nav_date",
+          "nav",
+          "artifact_id"
+        ],
+        "title": "NavPoint",
+        "type": "object"
+      },
+      "NavSeries": {
+        "properties": {
+          "artifacts": {
+            "description": "Every raw file the points came from.",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "points": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/NavPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "scheme": {
+            "$ref": "#/components/schemas/SchemeOut"
+          }
+        },
+        "required": [
+          "scheme",
+          "points",
+          "artifacts"
+        ],
+        "title": "NavSeries",
+        "type": "object"
+      },
+      "ObservationOut": {
+        "properties": {
+          "artifact_id": {
+            "title": "Artifact Id",
+            "type": "integer"
+          },
+          "known_from": {
+            "format": "date-time",
+            "title": "Known From",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "revisions": {
+            "description": "Earlier values this period had, as of `as_of`.",
+            "title": "Revisions",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period_start",
+          "value",
+          "known_from",
+          "revisions",
+          "artifact_id"
+        ],
+        "title": "ObservationOut",
+        "type": "object"
+      },
+      "ObservationSeries": {
+        "properties": {
+          "artifacts": {
+            "description": "Every raw response the points came from.",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "as_of": {
+            "description": "Values are those known at this moment.",
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "points": {
+            "description": "Oldest period first.",
+            "items": {
+              "$ref": "#/components/schemas/ObservationOut"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "series": {
+            "$ref": "#/components/schemas/SeriesOut"
+          }
+        },
+        "required": [
+          "series",
+          "as_of",
+          "points",
+          "artifacts"
+        ],
+        "title": "ObservationSeries",
+        "type": "object"
+      },
+      "Outcome": {
+        "enum": [
+          "passed",
+          "failed",
+          "skipped"
+        ],
+        "title": "Outcome",
+        "type": "string"
+      },
+      "RawArtifactOut": {
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "fetched_at": {
+            "description": "When this content was first fetched.",
+            "format": "date-time",
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The URL or file name it was fetched as.",
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Hash of the stored bytes, before any redaction for display.",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "name",
+          "sha256",
+          "fetched_at",
+          "content_type",
+          "size_bytes"
+        ],
+        "title": "RawArtifactOut",
+        "type": "object"
+      },
+      "RawArtifactPage": {
+        "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/RawArtifactOut"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `before` to get the next older page.",
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "artifacts",
+          "next_before"
+        ],
+        "title": "RawArtifactPage",
+        "type": "object"
+      },
+      "SchemeOut": {
+        "properties": {
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "amfi_code": {
+            "title": "Amfi Code",
+            "type": "integer"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "isin_payout_or_growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin Payout Or Growth"
+          },
+          "isin_reinvestment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin Reinvestment"
+          },
+          "latest_nav": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatestNav"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchemePlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "amfi_code",
+          "name",
+          "amc",
+          "category",
+          "plan",
+          "option",
+          "isin_payout_or_growth",
+          "isin_reinvestment",
+          "latest_nav"
+        ],
+        "title": "SchemeOut",
+        "type": "object"
+      },
+      "SchemePlan": {
+        "enum": [
+          "direct",
+          "regular"
+        ],
+        "title": "SchemePlan",
+        "type": "string"
+      },
+      "SeriesOut": {
+        "properties": {
+          "code": {
+            "description": "The source's own key for the series.",
+            "title": "Code",
+            "type": "string"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/MacroFrequency"
+          },
+          "geography": {
+            "title": "Geography",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatestPoint"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest period's current value."
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "periods": {
+            "description": "Periods with a value.",
+            "title": "Periods",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "code",
+          "name",
+          "unit",
+          "frequency",
+          "geography",
+          "periods",
+          "latest"
+        ],
+        "title": "SeriesOut",
+        "type": "object"
+      },
+      "SessionOut": {
+        "properties": {
+          "closes_at": {
+            "format": "date-time",
+            "title": "Closes At",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "opens_at": {
+            "format": "date-time",
+            "title": "Opens At",
+            "type": "string"
+          },
+          "special": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Special"
+          }
+        },
+        "required": [
+          "day",
+          "opens_at",
+          "closes_at",
+          "special"
+        ],
+        "title": "SessionOut",
+        "type": "object"
+      },
+      "Source": {
+        "description": "Who asserted a ledger or price fact.",
+        "enum": [
+          "amfi",
+          "upstox",
+          "groww",
+          "cas",
+          "manual",
+          "sip_estimate",
+          "world_bank",
+          "imf",
+          "mospi"
+        ],
+        "title": "Source",
+        "type": "string"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
       }
     }
   },
@@ -35,6 +1413,870 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/amfi/fetches": {
+      "get": {
+        "description": "Every amfi_nav fetch, newest first, with its checks and publish-time counts.",
+        "operationId": "list_nav_fetches_api_amfi_fetches_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only fetches with a smaller id.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only fetches with a smaller id.",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavFetchPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Nav Fetches",
+        "tags": [
+          "amfi"
+        ]
+      }
+    },
+    "/api/amfi/history-windows": {
+      "get": {
+        "operationId": "list_history_windows_api_amfi_history_windows_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryWindowOut"
+                  },
+                  "title": "Response List History Windows Api Amfi History Windows Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List History Windows",
+        "tags": [
+          "amfi"
+        ]
+      }
+    },
+    "/api/calendar": {
+      "get": {
+        "operationId": "calendar_status_api_calendar_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Calendar Status",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
+    "/api/calendar/days/{day}": {
+      "delete": {
+        "operationId": "remove_market_day_api_calendar_days__day__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Market Day",
+        "tags": [
+          "calendar"
+        ]
+      },
+      "put": {
+        "description": "Enter a holiday or special session by hand. It wins over any imported list.",
+        "operationId": "enter_market_day_api_calendar_days__day__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketDayIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketDayOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enter Market Day",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
+    "/api/jobs": {
+      "get": {
+        "operationId": "list_jobs_api_jobs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobOut"
+                  },
+                  "title": "Response List Jobs Api Jobs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Jobs",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{name}/runs": {
+      "get": {
+        "operationId": "list_runs_api_jobs__name__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only runs with a smaller id.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only runs with a smaller id.",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRunPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Runs",
+        "tags": [
+          "jobs"
+        ]
+      },
+      "post": {
+        "description": "Ask the worker to run the job now. A request already waiting is returned instead.",
+        "operationId": "request_job_run_api_jobs__name__runs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Job Run",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/macro/series": {
+      "get": {
+        "operationId": "list_series_api_macro_series_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Source"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "description": "ISO 3166 alpha-3, or WLD.",
+            "in": "query",
+            "name": "geography",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO 3166 alpha-3, or WLD.",
+              "title": "Geography"
+            }
+          },
+          {
+            "description": "Words of the name.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 2,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Words of the name.",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SeriesOut"
+                  },
+                  "title": "Response List Series Api Macro Series Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Series",
+        "tags": [
+          "macro"
+        ]
+      }
+    },
+    "/api/macro/series/{series_id}/observations": {
+      "get": {
+        "operationId": "series_observations_api_macro_series__series_id__observations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "title": "Series Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Read values as they were known then. Defaults to now.",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Read values as they were known then. Defaults to now.",
+              "title": "As Of"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationSeries"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Series Observations",
+        "tags": [
+          "macro"
+        ]
+      }
+    },
+    "/api/raw-artifacts": {
+      "get": {
+        "operationId": "list_raw_artifacts_api_raw_artifacts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Source"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only artifacts with a smaller id.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only artifacts with a smaller id.",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RawArtifactPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Raw Artifacts",
+        "tags": [
+          "raw data"
+        ]
+      }
+    },
+    "/api/raw-artifacts/{artifact_id}": {
+      "get": {
+        "operationId": "get_raw_artifact_api_raw_artifacts__artifact_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "title": "Artifact Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RawArtifactOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Raw Artifact",
+        "tags": [
+          "raw data"
+        ]
+      }
+    },
+    "/api/raw-artifacts/{artifact_id}/content": {
+      "get": {
+        "description": "The stored file as text with known secret shapes redacted, as the raw data viewer shows.",
+        "operationId": "raw_artifact_content_api_raw_artifacts__artifact_id__content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "title": "Artifact Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file, redacted."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Raw Artifact Content",
+        "tags": [
+          "raw data"
+        ]
+      }
+    },
+    "/api/schemes": {
+      "get": {
+        "operationId": "search_schemes_api_schemes_get",
+        "parameters": [
+          {
+            "description": "An AMFI scheme code, an ISIN, or words of a name.",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "An AMFI scheme code, an ISIN, or words of a name.",
+              "minLength": 2,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SchemeOut"
+                  },
+                  "title": "Response Search Schemes Api Schemes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Schemes",
+        "tags": [
+          "funds"
+        ]
+      }
+    },
+    "/api/schemes/{amfi_code}": {
+      "get": {
+        "operationId": "get_scheme_api_schemes__amfi_code__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "amfi_code",
+            "required": true,
+            "schema": {
+              "title": "Amfi Code",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchemeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Scheme",
+        "tags": [
+          "funds"
+        ]
+      }
+    },
+    "/api/schemes/{amfi_code}/navs": {
+      "get": {
+        "operationId": "nav_series_api_schemes__amfi_code__navs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "amfi_code",
+            "required": true,
+            "schema": {
+              "title": "Amfi Code",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavSeries"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Nav Series",
+        "tags": [
+          "funds"
+        ]
+      }
+    },
     "/healthz": {
       "get": {
         "operationId": "healthz_healthz_get",
