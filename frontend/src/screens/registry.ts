@@ -5,6 +5,7 @@ import {
   Globe,
   HeartPulse,
   Inbox,
+  Layers,
   LayoutDashboard,
   Newspaper,
   Receipt,
@@ -13,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { MarketScreen } from './MarketScreen'
+import { SectorsScreen } from './SectorsScreen'
 import { SystemScreen } from './SystemScreen'
 import type { NavGroup, Screen } from './types'
 
@@ -200,6 +202,15 @@ export const SCREENS = [
     group: 'research',
     status: 'live',
     component: MarketScreen,
+  },
+  {
+    id: 'sectors',
+    path: '/sectors',
+    label: 'Sectors',
+    icon: Layers,
+    group: 'research',
+    status: 'live',
+    component: SectorsScreen,
   },
   {
     id: 'news',
