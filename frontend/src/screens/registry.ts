@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   Upload,
 } from 'lucide-react'
+import { MarketScreen } from './MarketScreen'
 import { SystemScreen } from './SystemScreen'
 import type { NavGroup, Screen } from './types'
 
@@ -197,15 +198,8 @@ export const SCREENS = [
     label: 'Market',
     icon: Globe,
     group: 'research',
-    status: 'planned',
-    plan: {
-      summary: 'The wider market the book sits in.',
-      will: [
-        { label: 'Macro series', detail: 'India VIX, indices and FII and DII flows, each with source and date.' },
-        { label: 'Valuation', detail: 'Nifty valuation files.' },
-      ],
-      arrives: [{ item: 24, what: 'macro strip, Market screen and News feed' }],
-    },
+    status: 'live',
+    component: MarketScreen,
   },
   {
     id: 'news',
