@@ -1,8 +1,9 @@
 """The macro jobs, one per source, so one source failing leaves the others' runs untouched."""
 
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import date
+from typing import Protocol
 
 import httpx2
 from sqlalchemy import select
@@ -72,9 +73,9 @@ def ingest_imf(context: JobContext, client: httpx2.Client, store: RawStore) -> i
     return rows
 
 
-# The CPI headline is one row a month, so ten pages of 100 hold decades. More means a filter
-# was ignored, and reading on would walk MOSPI's whole CPI table.
-CPI_MAX_PAGES = 10
+# A MOSPI headline is one row a month, so ten pages hold decades. More means a filter was
+# ignored, and reading on would walk the dataset's whole table.
+MOSPI_MAX_PAGES = 10
 
 
 def _has_values(session: Session, code_prefix: str) -> bool:
@@ -132,23 +133,43 @@ def _cpi_query(session: Session, today: date) -> dict[str, str]:
     return {**catalogue.CPI_QUERY, "year": f"{today.year - 1},{today.year}"}
 
 
-def _cpi_pages(
-    context: JobContext, client: httpx2.Client, store: RawStore, query: dict[str, str]
-) -> Iterator[tuple[parse.CpiPage, int]]:
-    """Each page with its stored response's id. Raises unless the pages add up to the count
-    MOSPI gave on the first, each month once.
+class _MonthRow(Protocol):
+    @property
+    def month(self) -> date: ...
+
+
+class _MospiPage(Protocol):
+    @property
+    def rows(self) -> Sequence[_MonthRow]: ...
+    @property
+    def page(self) -> int: ...
+    @property
+    def total_pages(self) -> int: ...
+    @property
+    def total_records(self) -> int: ...
+
+
+def _mospi_pages[P: _MospiPage](
+    context: JobContext,
+    store: RawStore,
+    dataset: str,
+    fetch: Callable[[int], Download],
+    read: Callable[[bytes], P],
+) -> Iterator[tuple[P, int]]:
+    """Each page of one MOSPI headline query with its stored response's id. Raises unless the
+    pages add up to the count MOSPI gave on the first, each month once.
     """
     months: set[date] = set()
     page = 1
     while True:
-        download = fetch_mospi_cpi(client, query, page)
+        download = fetch(page)
         artifact_id = _keep(context, store, Source.MOSPI, download)
-        parsed = parse.mospi_cpi(download.content, catalogue.CPI_ROW)
+        parsed = read(download.content)
         if page == 1:
             first = parsed
-            if first.total_pages > CPI_MAX_PAGES:
+            if first.total_pages > MOSPI_MAX_PAGES:
                 raise parse.MacroParseError(
-                    f"MOSPI lists {first.total_pages} CPI pages, more than {CPI_MAX_PAGES}"
+                    f"MOSPI lists {first.total_pages} {dataset} pages, more than {MOSPI_MAX_PAGES}"
                 )
         if (parsed.page, parsed.total_pages, parsed.total_records) != (
             page,
@@ -156,13 +177,13 @@ def _cpi_pages(
             first.total_records,
         ):
             raise parse.MacroParseError(
-                f"MOSPI CPI page {page} came back as page {parsed.page} of "
+                f"MOSPI {dataset} page {page} came back as page {parsed.page} of "
                 f"{parsed.total_pages} with {parsed.total_records} rows, after "
                 f"{first.total_pages} pages with {first.total_records} rows"
             )
         for row in parsed.rows:
             if row.month in months:
-                raise parse.MacroParseError(f"MOSPI sent CPI for {row.month:%b %Y} twice")
+                raise parse.MacroParseError(f"MOSPI sent {dataset} for {row.month:%b %Y} twice")
             months.add(row.month)
         yield parsed, artifact_id
         if page >= first.total_pages:
@@ -170,14 +191,21 @@ def _cpi_pages(
         page += 1
     if len(months) != first.total_records:
         raise parse.MacroParseError(
-            f"MOSPI listed {first.total_records} CPI rows but sent {len(months)}"
+            f"MOSPI listed {first.total_records} {dataset} rows but sent {len(months)}"
         )
 
 
 def ingest_mospi_cpi(context: JobContext, client: httpx2.Client, store: RawStore) -> int:
     query = _cpi_query(context.session, context.started_at.astimezone(IST).date())
     rows = 0
-    for parsed, artifact_id in _cpi_pages(context, client, store, query):
+    pages = _mospi_pages(
+        context,
+        store,
+        "CPI",
+        lambda page: fetch_mospi_cpi(client, query, page),
+        lambda content: parse.mospi_cpi(content, catalogue.CPI_ROW),
+    )
+    for parsed, artifact_id in pages:
         by_series: dict[SeriesSpec, list[parse.Point]] = defaultdict(list)
         for row in parsed.rows:
             if row.index is not None:
