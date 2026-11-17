@@ -43,3 +43,29 @@
 .period {
   white-space: nowrap;
 }
+
+.edition {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--ap-space-3);
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.edition dt {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-muted);
+}
+
+.edition dd {
+  overflow-wrap: anywhere;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.credit {
+  white-space: pre-line;
+}

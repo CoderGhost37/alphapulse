@@ -1,6 +1,6 @@
 """Writes macro series and their observations, keeping every revision."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -9,8 +9,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from alphapulse.macro.catalogue import SeriesSpec
-from alphapulse.macro.parse import Point
-from alphapulse.models import MacroObservation, MacroSeries
+from alphapulse.macro.parse import Point, SeriesNote
+from alphapulse.models import MacroObservation, MacroPublication, MacroSeries, MacroSeriesEdition
 
 # The column's scale. A value is rounded to it before comparing, or a source that sends more
 # digits than Postgres keeps would look revised on every fetch.
@@ -74,4 +74,49 @@ def write_points(
     ]
     if rows:
         session.execute(insert(MacroObservation), rows)
+    return len(rows)
+
+
+def record_edition(
+    session: Session,
+    *,
+    artifact_id: int,
+    known_from: datetime,
+    published_on: date,
+    notes: Sequence[tuple[SeriesSpec, SeriesNote]],
+) -> int:
+    """Record the date a stored file says it was published and what it says about each of its
+    series. Returns how many series gained an edition.
+
+    The publication belongs to the file's bytes, so it is written once and kept. A series gains
+    an edition, captured at `known_from`, only when its latest edition came from another file.
+    So rereading the same file adds nothing, and a file that comes back after another one is
+    captured again at this run, though its raw artifact was first fetched earlier.
+    """
+    session.execute(
+        insert(MacroPublication)
+        .values(raw_artifact_id=artifact_id, published_on=published_on)
+        .on_conflict_do_nothing()
+    )
+    rows = []
+    for spec, note in notes:
+        series_id = upsert_series(session, spec)
+        latest = session.scalar(
+            select(MacroSeriesEdition.raw_artifact_id)
+            .where(MacroSeriesEdition.series_id == series_id)
+            .order_by(MacroSeriesEdition.known_from.desc())
+            .limit(1)
+        )
+        if latest != artifact_id:
+            rows.append(
+                {
+                    "series_id": series_id,
+                    "known_from": known_from,
+                    "raw_artifact_id": artifact_id,
+                    "definition": note.definition,
+                    "attribution": note.attribution,
+                }
+            )
+    if rows:
+        session.execute(insert(MacroSeriesEdition), rows)
     return len(rows)

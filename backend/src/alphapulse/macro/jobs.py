@@ -1,5 +1,6 @@
 """The macro jobs, one per source, so one source failing leaves the others' runs untouched."""
 
+import logging
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Sequence
 from datetime import date
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.jobs.job import JobContext
-from alphapulse.macro import catalogue, parse
+from alphapulse.macro import catalogue, parse, pink_sheet
 from alphapulse.macro.catalogue import SeriesSpec
 from alphapulse.macro.http import (
     Download,
@@ -24,11 +25,13 @@ from alphapulse.macro.http import (
     fetch_world_bank,
     macro_client,
 )
-from alphapulse.macro.store import upsert_series, write_points
+from alphapulse.macro.store import record_edition, upsert_series, write_points
 from alphapulse.models import MacroObservation, MacroSeries
 from alphapulse.models.enums import Source
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
+
+log = logging.getLogger(__name__)
 
 
 def _keep(context: JobContext, store: RawStore, source: Source, download: Download) -> int:
@@ -302,6 +305,34 @@ def ingest_mospi_gva(context: JobContext, client: httpx2.Client, store: RawStore
     return rows
 
 
+def ingest_pink_sheet(context: JobContext, client: httpx2.Client, store: RawStore) -> int:
+    """Reads the whole workbook every run, so the first run is the backfill and a changed past
+    month is a revision. Returns observation rows only, like every macro job: a file that
+    changes only definitions or credit adds editions and returns 0.
+    """
+    download = pink_sheet.download(client)
+    sheet = pink_sheet.read(download.content, catalogue.PINK_SHEET_COMMODITIES)
+    today = context.started_at.astimezone(IST).date()
+    if sheet.published_on > today:
+        raise parse.MacroParseError(
+            f"the Pink Sheet says it was updated on {sheet.published_on}, after {today} in IST"
+        )
+    artifact_id = _keep(context, store, Source.WORLD_BANK, download)
+    rows = sum(_write(context, item.spec, item.points, artifact_id) for item in sheet.commodities)
+    editions = record_edition(
+        context.session,
+        artifact_id=artifact_id,
+        known_from=context.started_at,
+        published_on=sheet.published_on,
+        notes=[(item.spec, item.note) for item in sheet.commodities],
+    )
+    log.info(
+        "Pink Sheet read",
+        extra={"published_on": sheet.published_on, "rows": rows, "editions": editions},
+    )
+    return rows
+
+
 def ingest_fred(context: JobContext, client: httpx2.Client, store: RawStore, api_key: str) -> int:
     rows = 0
     for series_id, spec in catalogue.fred_series():
@@ -360,3 +391,8 @@ def macro_mospi_wpi(context: JobContext) -> int:
 def macro_mospi_gva(context: JobContext) -> int:
     with macro_client() as client:
         return ingest_mospi_gva(context, client, RawStore(Settings().raw_data_dir))
+
+
+def macro_pink_sheet(context: JobContext) -> int:
+    with macro_client() as client:
+        return ingest_pink_sheet(context, client, RawStore(Settings().raw_data_dir))

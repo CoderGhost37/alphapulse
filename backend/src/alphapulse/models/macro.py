@@ -51,3 +51,35 @@ class MacroObservation(Base):
     # World Bank prints for a growth rate, since Postgres rounds extra digits silently.
     value: Mapped[Decimal] = mapped_column(Numeric(32, 16))
     raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
+
+
+class MacroPublication(Base):
+    """The date a source file says it was published, such as the Pink Sheet's "Updated on".
+
+    A fact about the file's bytes, so it never changes. The date has no time or zone. It is not
+    when AlphaPulse fetched the file, and not when any one value in it was first released.
+    """
+
+    __tablename__ = "macro_publication"
+
+    raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"), primary_key=True)
+    published_on: Mapped[date]
+
+
+class MacroSeriesEdition(Base):
+    """What a series' source file says about it, from when AlphaPulse captured that file.
+
+    A run adds a row only when the series' latest edition came from another file. So the
+    edition read for a past moment is the one AlphaPulse had then, even when an older file
+    comes back after a newer one.
+    """
+
+    __tablename__ = "macro_series_edition"
+
+    series_id: Mapped[int] = mapped_column(ForeignKey("macro_series.id"), primary_key=True)
+    known_from: Mapped[datetime] = mapped_column(primary_key=True)
+    raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("macro_publication.raw_artifact_id"))
+    # The file's own text, with its benchmark changes and estimated months.
+    definition: Mapped[str]
+    # The credit line the publisher's terms ask for.
+    attribution: Mapped[str]

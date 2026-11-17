@@ -54,6 +54,48 @@ const GVA_OBSERVATIONS: ObservationSeries = {
     { period_start: '2026-04-01', value: '1024417', known_from: '2026-11-18T19:45:03+05:30', revisions: 0, artifact_id: 11 },
   ],
   artifacts: [],
+  edition: null,
+}
+
+const GOLD: MacroSeries = {
+  id: 5,
+  source: 'world_bank',
+  code: 'pink:gold',
+  name: 'Gold',
+  unit: 'US$ a troy ounce, monthly average',
+  frequency: 'monthly',
+  year_start_month: 1,
+  geography: 'WLD',
+  periods: 322,
+  latest: { period_start: '2026-10-01', value: '4105', known_from: '2026-11-18T08:00:02+05:30' },
+}
+
+const CREDIT = [
+  'The World Bank: Commodity Prices - History and Projections: Bloomberg Finance L.P.; Kitco.com; World Bank.',
+  'The World Bank data catalogue lists this dataset under Creative Commons Attribution 4.0 (CC BY 4.0): https://datacatalog.worldbank.org/search/dataset/0038238/commodity-prices-history-and-projections',
+  'AlphaPulse keeps selected series from January 2000 and rounds each value to 15 significant digits.',
+].join('\n')
+
+const GOLD_OBSERVATIONS: ObservationSeries = {
+  series: GOLD,
+  as_of: '2026-11-18T10:00:00+05:30',
+  points: [
+    { period_start: '2026-09-01', value: '4319', known_from: '2026-11-18T08:00:02+05:30', revisions: 0, artifact_id: 12 },
+    { period_start: '2026-10-01', value: '4105', known_from: '2026-11-18T08:00:02+05:30', revisions: 0, artifact_id: 12 },
+  ],
+  artifacts: [],
+  edition: {
+    published_on: '2026-11-03',
+    known_from: '2026-11-18T08:00:02+05:30',
+    definition: 'Gold, spot average of daily rates, from June 2025; previously (UK), 99.5% fine, London afternoon fixing, average of daily rates',
+    attribution: CREDIT,
+    artifact: {
+      id: 12,
+      name: 'https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Historical-Data-Monthly.xlsx',
+      sha256: '3c8d9d8dbb48342fdbf24777c39a8ce8964cc2fd0958f72f6779e6e4ad99cde2',
+      fetched_at: '2026-11-17T21:00:00+05:30',
+    },
+  },
 }
 
 function observations(asOf: string): ObservationSeries {
@@ -65,6 +107,7 @@ function observations(asOf: string): ObservationSeries {
       { period_start: '2025-01-01', value: '7.56666179284244', known_from: '2026-11-17T16:19:11+05:30', revisions: 1, artifact_id: 9 },
     ],
     artifacts: [],
+    edition: null,
   }
 }
 
@@ -80,6 +123,7 @@ function stubApi(series: MacroSeries[]) {
       return Promise.resolve(json(observations(url.searchParams.get('as_of') ?? '2026-11-18T10:00:00+05:30')))
     }
     if (url.pathname === '/api/macro/series/4/observations') return Promise.resolve(json(GVA_OBSERVATIONS))
+    if (url.pathname === '/api/macro/series/5/observations') return Promise.resolve(json(GOLD_OBSERVATIONS))
     return Promise.resolve(new Response('not found', { status: 404 }))
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -88,6 +132,11 @@ function stubApi(series: MacroSeries[]) {
 
 function seriesRow(name: RegExp) {
   return within(screen.getByRole('row', { name }))
+}
+
+/** What the detail card says for one term of its source file. */
+function described(term: string) {
+  return screen.getByText(term, { selector: 'dt' }).nextElementSibling
 }
 
 describe('Market screen', () => {
@@ -174,6 +223,38 @@ describe('Market screen', () => {
       expect(urls.some((url) => url.searchParams.get('as_of') === '2026-11-17T23:59:59+05:30')).toBe(true)
     })
     expect(await screen.findByText(/at 17 Nov 2026, 23:59 IST/)).toBeInTheDocument()
+  })
+
+  it('shows the source file the values came from: its date, when it was captured, definition and credit', async () => {
+    const user = userEvent.setup()
+    stubApi([INDIA_GDP, GOLD])
+    renderApp('/market')
+
+    await user.click(await screen.findByRole('button', { name: 'Show Gold, WLD' }))
+
+    await screen.findByRole('region', { name: 'Observations of Gold, WLD' })
+    expect(described('Publisher updated')).toHaveTextContent('3 Nov 2026')
+    expect(described('Captured')).toHaveTextContent('18 Nov 2026, 08:00 IST')
+    expect(described('Definition')).toHaveTextContent(/^Gold, spot average of daily rates, from June 2025; previously \(UK\)/)
+    expect(described('Credit')?.textContent).toBe(CREDIT)
+    expect(within(described('Source file') as HTMLElement).getByRole('link', { name: '#12' })).toHaveAttribute(
+      'href',
+      '/api/raw-artifacts/12/content',
+    )
+    const rows = within(screen.getByRole('region', { name: 'Observations of Gold, WLD' })).getAllByRole('row').slice(1)
+    expect(rows.map((row) => row.firstChild?.textContent)).toEqual(['Oct 2026', 'Sep 2026'])
+  })
+
+  it('shows no source file for a series whose source states no publication date', async () => {
+    const user = userEvent.setup()
+    stubApi([INDIA_GDP])
+    renderApp('/market')
+
+    await user.click(await screen.findByRole('button', { name: 'Show Real GDP growth, IND' }))
+
+    await screen.findByRole('region', { name: 'Observations of Real GDP growth, IND' })
+    expect(screen.queryByText('Publisher updated')).not.toBeInTheDocument()
+    expect(screen.queryByText('Credit')).not.toBeInTheDocument()
   })
 
   it('says so when no series has been stored yet', async () => {

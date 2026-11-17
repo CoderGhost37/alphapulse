@@ -5,6 +5,7 @@ import type { components } from './schema'
 export type MacroSeries = components['schemas']['SeriesOut']
 export type ObservationSeries = components['schemas']['ObservationSeries']
 export type Observation = components['schemas']['ObservationOut']
+export type SeriesEdition = components['schemas']['SeriesEditionOut']
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
