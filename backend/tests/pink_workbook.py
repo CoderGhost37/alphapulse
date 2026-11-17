@@ -8,7 +8,11 @@ from dataclasses import dataclass, field, replace
 from io import BytesIO
 from xml.sax.saxutils import escape, quoteattr
 
+import httpx2
+
 from alphapulse.macro.catalogue import PINK_SHEET_COMMODITIES, Commodity
+from alphapulse.macro.pink_sheet import PAGE_URL
+from alphapulse.raw_store import XLSX_MEDIA_TYPE
 
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 RELATIONSHIPS = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -261,3 +265,46 @@ def pack(
 
 def workbook(book: Book | None = None) -> bytes:
     return pack(parts(book))
+
+
+# The links the commodity markets page had on 18 Nov 2026, beside the monthly workbook.
+FOLDER = "https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related"
+WORKBOOK_URL = f"{FOLDER}/CMO-Historical-Data-Monthly.xlsx"
+OTHER_LINKS = (
+    f"{FOLDER}/CMO-Historical-Data-Annual.xlsx",
+    f"{FOLDER}/CMO-Pink-Sheet-November-2026.pdf",
+    "https://thedocs.worldbank.org/en/doc/2ac43f46629cf90c2ea5b8929a343593-0050012026/related/"
+    "CMO-October-2026-Forecasts.pdf",
+    "/en/research/commodity-markets#1",
+)
+
+
+def page(*links: str) -> bytes:
+    anchors = "".join(f"<li><a href={quoteattr(link)}>A link</a></li>" for link in links)
+    return f"<!DOCTYPE html><html><body><ul>{anchors}</ul></body></html>".encode()
+
+
+class Site:
+    """The commodity markets page and the workbook it links to. Tests swap either response."""
+
+    def __init__(self) -> None:
+        self.page = httpx2.Response(
+            200,
+            content=page(WORKBOOK_URL, *OTHER_LINKS),
+            headers={"Content-Type": "text/html;charset=utf-8"},
+        )
+        self.workbooks = {WORKBOOK_URL: workbook()}
+        self.workbook_type = XLSX_MEDIA_TYPE
+        self.requests: list[httpx2.Request] = []
+
+    def publish(self, content: bytes) -> None:
+        self.workbooks[WORKBOOK_URL] = content
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        if str(request.url) == PAGE_URL:
+            return self.page
+        content = self.workbooks.get(str(request.url))
+        if content is None:
+            return httpx2.Response(404)
+        return httpx2.Response(200, content=content, headers={"Content-Type": self.workbook_type})

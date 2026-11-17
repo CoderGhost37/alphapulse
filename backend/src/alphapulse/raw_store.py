@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session
 from alphapulse.models import RawArtifact
 from alphapulse.models.enums import Source
 
+XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
 
 @dataclass(frozen=True)
 class StoredArtifact:

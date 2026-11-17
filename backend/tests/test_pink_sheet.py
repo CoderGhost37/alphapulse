@@ -2,6 +2,7 @@
 credit, and every way a workbook outside the known layout is refused.
 """
 
+import gzip
 import warnings
 import zipfile
 from collections.abc import Callable
@@ -9,12 +10,30 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
+import httpx2
 import pytest
-from pink_workbook import PERIODS, Book, Column, Raw, Text, months, pack, parts, workbook
+from pink_workbook import (
+    FOLDER,
+    OTHER_LINKS,
+    PERIODS,
+    WORKBOOK_URL,
+    Book,
+    Column,
+    Raw,
+    Site,
+    Text,
+    months,
+    pack,
+    page,
+    parts,
+    workbook,
+)
 
 from alphapulse.macro.catalogue import PINK_SHEET_COMMODITIES, Commodity
+from alphapulse.macro.http import Download, MacroResponseError, macro_client
 from alphapulse.macro.parse import MacroParseError, Point
-from alphapulse.macro.pink_sheet import read
+from alphapulse.macro.pink_sheet import PAGE_URL, download, read
+from alphapulse.raw_store import XLSX_MEDIA_TYPE
 
 DUBAI, COAL, LNG, ALUMINIUM, COPPER, GOLD, SILVER, UREA, DAP = PINK_SHEET_COMMODITIES
 
@@ -450,3 +469,141 @@ def test_a_package_outside_the_known_dialect_is_refused(
         read(data, PINK_SHEET_COMMODITIES)
 
     assert reason in str(raised.value)
+
+
+def fetch(site: Site) -> Download:
+    with macro_client(httpx2.MockTransport(site)) as client:
+        return download(client)
+
+
+def test_download_takes_the_one_monthly_workbook_the_page_links_to() -> None:
+    site = Site()
+    site.page = httpx2.Response(
+        200,
+        # The same link twice, once scheme-relative with a fragment, beside the other files.
+        content=page(*OTHER_LINKS, WORKBOOK_URL, f"{WORKBOOK_URL.removeprefix('https:')}#xls"),
+        headers={"Content-Type": "text/html;charset=utf-8"},
+    )
+
+    fetched = fetch(site)
+
+    assert fetched == Download(WORKBOOK_URL, site.workbooks[WORKBOOK_URL], XLSX_MEDIA_TYPE)
+    assert [str(request.url) for request in site.requests] == [PAGE_URL, WORKBOOK_URL]
+
+
+@pytest.mark.parametrize(
+    ("links", "reason"),
+    [
+        pytest.param(OTHER_LINKS, "links to 0 monthly workbooks, not one", id="none"),
+        pytest.param(
+            (WORKBOOK_URL, WORKBOOK_URL.replace("74e8be41", "00000000")),
+            "links to 2 monthly workbooks, not one",
+            id="two",
+        ),
+        pytest.param(
+            (WORKBOOK_URL.replace("https:", "http:"),),
+            "links to 0 monthly workbooks",
+            id="plain-http",
+        ),
+        pytest.param(
+            (WORKBOOK_URL.replace("thedocs.worldbank.org", "thedocs.worldbank.org.example.com"),),
+            "links to 0 monthly workbooks",
+            id="other-host",
+        ),
+        pytest.param(
+            ("/en/research/CMO-Historical-Data-Monthly.xlsx",),
+            "links to 0 monthly workbooks",
+            id="page-host",
+        ),
+        pytest.param(
+            (f"{FOLDER}/CMO-Historical-Data-Annual.xlsx",),
+            "links to 0 monthly workbooks",
+            id="annual",
+        ),
+    ],
+)
+def test_a_page_without_exactly_one_monthly_workbook_link_fails(
+    links: tuple[str, ...], reason: str
+) -> None:
+    site = Site()
+    site.page = httpx2.Response(200, content=page(*links), headers={"Content-Type": "text/html"})
+
+    with pytest.raises(MacroResponseError, match=reason):
+        fetch(site)
+
+    assert [str(request.url) for request in site.requests] == [PAGE_URL]
+
+
+def gzipped(content: bytes, content_type: str) -> httpx2.Response:
+    return httpx2.Response(
+        200,
+        content=gzip.compress(content),
+        headers={"Content-Type": content_type, "Content-Encoding": "gzip"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        pytest.param(
+            lambda site: setattr(site, "page", httpx2.Response(403)),
+            f"{PAGE_URL} answered HTTP 403",
+            id="refused",
+        ),
+        pytest.param(
+            lambda site: setattr(
+                site, "page", httpx2.Response(302, headers={"Location": WORKBOOK_URL})
+            ),
+            f"{PAGE_URL} answered HTTP 302",
+            id="redirect-not-followed",
+        ),
+        pytest.param(
+            lambda site: setattr(
+                site,
+                "page",
+                httpx2.Response(200, content=b"{}", headers={"Content-Type": "application/json"}),
+            ),
+            "sent application/json, not text/html",
+            id="page-not-html",
+        ),
+        pytest.param(
+            lambda site: setattr(
+                site, "page", gzipped(page(WORKBOOK_URL) + b" " * 2 * 2**20, "text/html")
+            ),
+            f"{PAGE_URL} sent more than 2097152 bytes",
+            id="page-too-big",
+        ),
+        pytest.param(
+            lambda site: setattr(site, "workbook_type", "application/octet-stream"),
+            "sent application/octet-stream, not application/vnd.openxmlformats",
+            id="workbook-not-xlsx",
+        ),
+        pytest.param(
+            lambda site: site.publish(b"<html>Just a moment...</html>"),
+            "sent a workbook that is not a ZIP file",
+            id="not-a-zip",
+        ),
+    ],
+)
+def test_a_refused_or_unexpected_response_fails(
+    change: Callable[[Site], None], reason: str
+) -> None:
+    site = Site()
+    change(site)
+
+    with pytest.raises(MacroResponseError, match=reason):
+        fetch(site)
+
+
+def test_a_workbook_that_unzips_past_its_cap_on_the_wire_fails() -> None:
+    site = Site()
+    bomb = gzipped(b"PK\x03\x04" + b"\0" * 8 * 2**20, XLSX_MEDIA_TYPE)
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        return bomb if request.url.host == "thedocs.worldbank.org" else site(request)
+
+    with (
+        macro_client(httpx2.MockTransport(answer)) as client,
+        pytest.raises(MacroResponseError, match=f"{WORKBOOK_URL} sent more than 8388608 bytes"),
+    ):
+        download(client)

@@ -1,8 +1,9 @@
 """The World Bank Pink Sheet: monthly commodity prices from the workbook the commodity markets
 page links to.
 
-Only this module knows the workbook's ZIP and XML layout and its quirks. Callers get the date
-the workbook says it was updated, dated `Decimal` prices and each series' definition and credit.
+Only this module knows the page, the workbook's ZIP and XML layout and its quirks. Callers get
+the downloaded file, then the date it says it was updated, dated `Decimal` prices and each
+series' definition and credit.
 """
 
 import calendar
@@ -15,12 +16,28 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Context, Decimal
 from enum import Enum, auto
+from html.parser import HTMLParser
 from io import BytesIO
+from urllib.parse import urljoin, urlsplit, urlunsplit
 from xml.etree import ElementTree
+
+import httpx2
 
 from alphapulse.macro import catalogue
 from alphapulse.macro.catalogue import Commodity, SeriesSpec
+from alphapulse.macro.http import Download, MacroResponseError
 from alphapulse.macro.parse import MONTHS, MacroParseError, Point, SeriesNote
+from alphapulse.raw_store import XLSX_MEDIA_TYPE
+
+PAGE_URL = "https://www.worldbank.org/en/research/commodity-markets"
+# The page links the monthly workbook beside the annual one and the PDFs, under a folder id that
+# changes, so the link is found by host and file name.
+WORKBOOK_HOST = "thedocs.worldbank.org"
+WORKBOOK_NAME = "/CMO-Historical-Data-Monthly.xlsx"
+# Sizes on 18 Nov 2026: the page 56,230 bytes and the workbook 587,760, each sent gzipped with
+# no Content-Length, so the caps count bytes as they arrive.
+MAX_PAGE_BYTES = 2 * 2**20
+MAX_WORKBOOK_BYTES = 8 * 2**20
 
 # Sizes on 18 Nov 2026: every part 3,558,583 bytes unzipped, the largest one read (Monthly
 # Prices) 2,378,539, and no part more than 17.8 times its compressed size.
@@ -64,6 +81,65 @@ class PinkSheet:
     # published, not when any one price was first released.
     published_on: date
     commodities: list[CommodityPrices]
+
+
+def download(client: httpx2.Client) -> Download:
+    """The monthly workbook the commodity markets page links to. Reads the page's links, never
+    its tables, and follows no redirect.
+
+    Raises MacroResponseError for a refused request, another content type, a body over its cap,
+    or a page without exactly one link to the monthly workbook.
+    """
+    page = _get(client, PAGE_URL, "text/html", MAX_PAGE_BYTES)
+    workbook = _get(client, _workbook_link(page.content), XLSX_MEDIA_TYPE, MAX_WORKBOOK_BYTES)
+    if not workbook.content.startswith(b"PK\x03\x04"):
+        raise MacroResponseError(f"{workbook.url} sent a workbook that is not a ZIP file")
+    return workbook
+
+
+def _get(client: httpx2.Client, url: str, media_type: str, limit: int) -> Download:
+    with client.stream("GET", url, follow_redirects=False) as response:
+        if response.status_code != 200:
+            raise MacroResponseError(f"{url} answered HTTP {response.status_code}")
+        content_type = response.headers.get("Content-Type", "")
+        if content_type.split(";", 1)[0].strip().lower() != media_type:
+            raise MacroResponseError(
+                f"{url} sent {content_type or 'no content type'}, not {media_type}"
+            )
+        body = bytearray()
+        for chunk in response.iter_bytes():
+            body += chunk
+            if len(body) > limit or response.num_bytes_downloaded > limit:
+                raise MacroResponseError(f"{url} sent more than {limit} bytes")
+    return Download(url=url, content=bytes(body), content_type=content_type)
+
+
+class _Anchors(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.hrefs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a":
+            self.hrefs.extend(value for name, value in attrs if name == "href" and value)
+
+
+def _workbook_link(page: bytes) -> str:
+    anchors = _Anchors()
+    anchors.feed(page.decode("utf-8", errors="replace"))
+    anchors.close()
+    found: set[str] = set()
+    for href in anchors.hrefs:
+        link = urlsplit(urljoin(PAGE_URL, href.strip()))
+        if (link.scheme, link.netloc) == ("https", WORKBOOK_HOST) and link.path.endswith(
+            WORKBOOK_NAME
+        ):
+            found.add(urlunsplit(link._replace(fragment="")))
+    if len(found) != 1:
+        raise MacroResponseError(
+            f"{PAGE_URL} links to {len(found)} monthly workbooks, not one: {sorted(found)}"
+        )
+    return found.pop()
 
 
 def read(content: bytes, commodities: Sequence[Commodity]) -> PinkSheet:
