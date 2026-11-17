@@ -4,6 +4,258 @@
  */
 
 export interface paths {
+    "/api/amfi/fetches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Nav Fetches
+         * @description Every amfi_nav fetch, newest first, with its checks and publish-time counts.
+         */
+        get: operations["list_nav_fetches_api_amfi_fetches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/amfi/history-windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List History Windows */
+        get: operations["list_history_windows_api_amfi_history_windows_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Calendar Status */
+        get: operations["calendar_status_api_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/days/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Enter Market Day
+         * @description Enter a holiday or special session by hand. It wins over any imported list.
+         */
+        put: operations["enter_market_day_api_calendar_days__day__put"];
+        post?: never;
+        /** Remove Market Day */
+        delete: operations["remove_market_day_api_calendar_days__day__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Jobs */
+        get: operations["list_jobs_api_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{name}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Runs */
+        get: operations["list_runs_api_jobs__name__runs_get"];
+        put?: never;
+        /**
+         * Request Job Run
+         * @description Ask the worker to run the job now. A request already waiting is returned instead.
+         */
+        post: operations["request_job_run_api_jobs__name__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/macro/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Series */
+        get: operations["list_series_api_macro_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/macro/series/{series_id}/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Series Observations */
+        get: operations["series_observations_api_macro_series__series_id__observations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/raw-artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Raw Artifacts */
+        get: operations["list_raw_artifacts_api_raw_artifacts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/raw-artifacts/{artifact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Raw Artifact */
+        get: operations["get_raw_artifact_api_raw_artifacts__artifact_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/raw-artifacts/{artifact_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Raw Artifact Content
+         * @description The stored file as text with known secret shapes redacted, as the raw data viewer shows.
+         */
+        get: operations["raw_artifact_content_api_raw_artifacts__artifact_id__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schemes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Schemes */
+        get: operations["search_schemes_api_schemes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schemes/{amfi_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Scheme */
+        get: operations["get_scheme_api_schemes__amfi_code__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schemes/{amfi_code}/navs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Nav Series */
+        get: operations["nav_series_api_schemes__amfi_code__navs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -25,6 +277,65 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ArtifactRef */
+        ArtifactRef: {
+            /**
+             * Fetched At
+             * Format: date-time
+             */
+            fetched_at: string;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Sha256 */
+            sha256: string;
+        };
+        /** CalendarStatus */
+        CalendarStatus: {
+            /** Holiday Lists */
+            holiday_lists: components["schemas"]["HolidayListOut"][];
+            /** Is Trading Day */
+            is_trading_day: boolean;
+            /** Market Open */
+            market_open: boolean;
+            /** @description The session in progress, or the next to open. */
+            next_session: components["schemas"]["SessionOut"];
+            /**
+             * Previous Trading Day
+             * Format: date
+             */
+            previous_trading_day: string;
+            /**
+             * Today
+             * Format: date
+             * @description Today's date in IST.
+             */
+            today: string;
+            today_session: components["schemas"]["SessionOut"] | null;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** CheckResult */
+        CheckResult: {
+            /**
+             * Details
+             * @default {}
+             */
+            details: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name: string;
+            outcome: components["schemas"]["Outcome"];
+            /** Summary */
+            summary: string;
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
         /** Health */
         Health: {
             /**
@@ -38,6 +349,485 @@ export interface components {
              */
             status: "ok" | "degraded";
         };
+        /** HistoryWindowOut */
+        HistoryWindowOut: {
+            /** Amc Id */
+            amc_id: number;
+            /** Artifact Id */
+            artifact_id: number | null;
+            /** Attempts */
+            attempts: number;
+            /** Disagreements */
+            disagreements: number | null;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * From Date
+             * Format: date
+             */
+            from_date: string;
+            /** Id */
+            id: number;
+            /** Rows Changed */
+            rows_changed: number | null;
+            /**
+             * Scheme Codes
+             * @description Empty means every scheme of the AMC.
+             */
+            scheme_codes: number[];
+            status: components["schemas"]["HistoryWindowStatus"];
+            /**
+             * To Date
+             * Format: date
+             */
+            to_date: string;
+        };
+        /**
+         * HistoryWindowStatus
+         * @description Where one AMFI history download window is. A failed window is retried on the next run.
+         * @enum {string}
+         */
+        HistoryWindowStatus: "pending" | "done" | "failed";
+        /** HolidayListOut */
+        HolidayListOut: {
+            /** Fetched At */
+            fetched_at: string | null;
+            /** Loaded */
+            loaded: boolean;
+            source: components["schemas"]["Source"] | null;
+            /** Year */
+            year: number;
+        };
+        /** JobOut */
+        JobOut: {
+            /** Catch Up Seconds */
+            catch_up_seconds: number | null;
+            /** Description */
+            description: string;
+            /** @description The latest run that is not still waiting. */
+            last_run: components["schemas"]["JobRunOut"] | null;
+            /** Last Succeeded At */
+            last_succeeded_at: string | null;
+            /** Name */
+            name: string;
+            /** Next Run At */
+            next_run_at: string | null;
+            /**
+             * Pending Run Id
+             * @description A requested run the worker has not claimed.
+             */
+            pending_run_id: number | null;
+            /**
+             * Schedule
+             * @description Crontab line, read in the timezone below.
+             */
+            schedule: string;
+            /**
+             * Timezone
+             * @default Asia/Kolkata
+             * @constant
+             */
+            timezone: "Asia/Kolkata";
+            /** Trading Days Only */
+            trading_days_only: boolean;
+        };
+        /** JobRunOut */
+        JobRunOut: {
+            /** Duration Seconds */
+            duration_seconds: number | null;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: number;
+            /** Job Name */
+            job_name: string;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Rows Changed */
+            rows_changed: number | null;
+            /** Scheduled For */
+            scheduled_for: string | null;
+            /** Started At */
+            started_at: string | null;
+            status: components["schemas"]["JobStatus"];
+            trigger: components["schemas"]["JobTrigger"];
+        };
+        /** JobRunPage */
+        JobRunPage: {
+            /**
+             * Next Before
+             * @description Pass as `before` to get the next older page.
+             */
+            next_before: number | null;
+            /** Runs */
+            runs: components["schemas"]["JobRunOut"][];
+        };
+        /**
+         * JobStatus
+         * @description Where a run is in its life. `alphapulse.jobs.ledger.NEXT` lists the legal moves.
+         * @enum {string}
+         */
+        JobStatus: "pending" | "running" | "succeeded" | "failed" | "skipped";
+        /**
+         * JobTrigger
+         * @enum {string}
+         */
+        JobTrigger: "scheduled" | "retry" | "manual";
+        /** LatestNav */
+        LatestNav: {
+            /** @description The raw file this NAV was read from. */
+            artifact: components["schemas"]["ArtifactRef"] | null;
+            /** Nav */
+            nav: string;
+            /**
+             * Nav Date
+             * Format: date
+             * @description The date AMFI gives the NAV for: its as-of date.
+             */
+            nav_date: string;
+            /**
+             * Source
+             * @default amfi
+             * @constant
+             */
+            source: "amfi";
+        };
+        /** LatestPoint */
+        LatestPoint: {
+            /**
+             * Known From
+             * Format: date-time
+             * @description When AlphaPulse first stored this value.
+             */
+            known_from: string;
+            /**
+             * Period Start
+             * Format: date
+             * @description The first day of the period the value is for.
+             */
+            period_start: string;
+            /** Value */
+            value: string;
+        };
+        /**
+         * MacroFrequency
+         * @description How often a macro series has a value. A period is named by its first day.
+         * @enum {string}
+         */
+        MacroFrequency: "annual" | "monthly";
+        /** MarketDayIn */
+        MarketDayIn: {
+            /**
+             * Closes
+             * @description IST. Set for a special session only.
+             */
+            closes?: string | null;
+            /** Description */
+            description: string;
+            kind: components["schemas"]["MarketDayKind"];
+            /**
+             * Opens
+             * @description IST. Set for a special session only.
+             */
+            opens?: string | null;
+        };
+        /**
+         * MarketDayKind
+         * @description How a day departs from the regular Monday to Friday session.
+         * @enum {string}
+         */
+        MarketDayKind: "holiday" | "special_session";
+        /** MarketDayOut */
+        MarketDayOut: {
+            /** Closes At */
+            closes_at: string | null;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Description */
+            description: string;
+            /**
+             * Fetched At
+             * Format: date-time
+             */
+            fetched_at: string;
+            kind: components["schemas"]["MarketDayKind"];
+            /** Opens At */
+            opens_at: string | null;
+            source: components["schemas"]["Source"];
+        };
+        /** NavFetchOut */
+        NavFetchOut: {
+            /** Artifact Id */
+            artifact_id: number | null;
+            /**
+             * Business Date
+             * Format: date
+             */
+            business_date: string;
+            /** Checks */
+            checks: components["schemas"]["CheckResult"][];
+            /** Data Rows */
+            data_rows: number | null;
+            /** Dormant Schemes */
+            dormant_schemes: number;
+            /** Etag */
+            etag: string | null;
+            /**
+             * Fetched At
+             * Format: date-time
+             */
+            fetched_at: string;
+            /**
+             * Http Status
+             * @description 200 for a new download, 304 when it was unchanged.
+             */
+            http_status: number;
+            /** Id */
+            id: number;
+            /** Job Run Id */
+            job_run_id: number;
+            /**
+             * Last Modified
+             * @description AMFI's Last-Modified for the file.
+             */
+            last_modified: string | null;
+            /** Newest Nav Date */
+            newest_nav_date: string | null;
+            /**
+             * Problems
+             * @description Parser problems by kind.
+             */
+            problems: {
+                [key: string]: number;
+            };
+            /**
+             * Scheduled For
+             * @description The slot. Null for a manual run.
+             */
+            scheduled_for: string | null;
+            /**
+             * Schemes At Business Date
+             * @description Schemes with a NAV dated on or after the business date at this fetch. Compared across a night's slots, it shows when AMFI publishes.
+             */
+            schemes_at_business_date: number;
+        };
+        /** NavFetchPage */
+        NavFetchPage: {
+            /** Fetches */
+            fetches: components["schemas"]["NavFetchOut"][];
+            /**
+             * Next Before
+             * @description Pass as `before` to get the next older page.
+             */
+            next_before: number | null;
+        };
+        /** NavPoint */
+        NavPoint: {
+            /** Artifact Id */
+            artifact_id: number | null;
+            /** Nav */
+            nav: string;
+            /**
+             * Nav Date
+             * Format: date
+             */
+            nav_date: string;
+        };
+        /** NavSeries */
+        NavSeries: {
+            /**
+             * Artifacts
+             * @description Every raw file the points came from.
+             */
+            artifacts: components["schemas"]["ArtifactRef"][];
+            /**
+             * Points
+             * @description Oldest first.
+             */
+            points: components["schemas"]["NavPoint"][];
+            scheme: components["schemas"]["SchemeOut"];
+        };
+        /** ObservationOut */
+        ObservationOut: {
+            /** Artifact Id */
+            artifact_id: number;
+            /**
+             * Known From
+             * Format: date-time
+             */
+            known_from: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Revisions
+             * @description Earlier values this period had, as of `as_of`.
+             */
+            revisions: number;
+            /** Value */
+            value: string;
+        };
+        /** ObservationSeries */
+        ObservationSeries: {
+            /**
+             * Artifacts
+             * @description Every raw response the points came from.
+             */
+            artifacts: components["schemas"]["ArtifactRef"][];
+            /**
+             * As Of
+             * Format: date-time
+             * @description Values are those known at this moment.
+             */
+            as_of: string;
+            /**
+             * Points
+             * @description Oldest period first.
+             */
+            points: components["schemas"]["ObservationOut"][];
+            series: components["schemas"]["SeriesOut"];
+        };
+        /**
+         * Outcome
+         * @enum {string}
+         */
+        Outcome: "passed" | "failed" | "skipped";
+        /** RawArtifactOut */
+        RawArtifactOut: {
+            /** Content Type */
+            content_type: string;
+            /**
+             * Fetched At
+             * Format: date-time
+             * @description When this content was first fetched.
+             */
+            fetched_at: string;
+            /** Id */
+            id: number;
+            /**
+             * Name
+             * @description The URL or file name it was fetched as.
+             */
+            name: string;
+            /**
+             * Sha256
+             * @description Hash of the stored bytes, before any redaction for display.
+             */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+            source: components["schemas"]["Source"];
+        };
+        /** RawArtifactPage */
+        RawArtifactPage: {
+            /** Artifacts */
+            artifacts: components["schemas"]["RawArtifactOut"][];
+            /**
+             * Next Before
+             * @description Pass as `before` to get the next older page.
+             */
+            next_before: number | null;
+        };
+        /** SchemeOut */
+        SchemeOut: {
+            /** Amc */
+            amc: string;
+            /** Amfi Code */
+            amfi_code: number;
+            /** Category */
+            category: string | null;
+            /** Isin Payout Or Growth */
+            isin_payout_or_growth: string | null;
+            /** Isin Reinvestment */
+            isin_reinvestment: string | null;
+            latest_nav: components["schemas"]["LatestNav"] | null;
+            /** Name */
+            name: string;
+            /** Option */
+            option: string | null;
+            plan: components["schemas"]["SchemePlan"] | null;
+        };
+        /**
+         * SchemePlan
+         * @enum {string}
+         */
+        SchemePlan: "direct" | "regular";
+        /** SeriesOut */
+        SeriesOut: {
+            /**
+             * Code
+             * @description The source's own key for the series.
+             */
+            code: string;
+            frequency: components["schemas"]["MacroFrequency"];
+            /** Geography */
+            geography: string;
+            /** Id */
+            id: number;
+            /** @description The latest period's current value. */
+            latest: components["schemas"]["LatestPoint"] | null;
+            /** Name */
+            name: string;
+            /**
+             * Periods
+             * @description Periods with a value.
+             */
+            periods: number;
+            source: components["schemas"]["Source"];
+            /** Unit */
+            unit: string;
+        };
+        /** SessionOut */
+        SessionOut: {
+            /**
+             * Closes At
+             * Format: date-time
+             */
+            closes_at: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Opens At
+             * Format: date-time
+             */
+            opens_at: string;
+            /** Special */
+            special: string | null;
+        };
+        /**
+         * Source
+         * @description Who asserted a ledger or price fact.
+         * @enum {string}
+         */
+        Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi";
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -47,6 +837,494 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_nav_fetches_api_amfi_fetches_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Only fetches with a smaller id. */
+                before?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NavFetchPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_history_windows_api_amfi_history_windows_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryWindowOut"][];
+                };
+            };
+        };
+    };
+    calendar_status_api_calendar_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarStatus"];
+                };
+            };
+        };
+    };
+    enter_market_day_api_calendar_days__day__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarketDayIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketDayOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_market_day_api_calendar_days__day__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_jobs_api_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"][];
+                };
+            };
+        };
+    };
+    list_runs_api_jobs__name__runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Only runs with a smaller id. */
+                before?: number | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRunPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_job_run_api_jobs__name__runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_series_api_macro_series_get: {
+        parameters: {
+            query?: {
+                source?: components["schemas"]["Source"] | null;
+                /** @description ISO 3166 alpha-3, or WLD. */
+                geography?: string | null;
+                /** @description Words of the name. */
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    series_observations_api_macro_series__series_id__observations_get: {
+        parameters: {
+            query?: {
+                /** @description Read values as they were known then. Defaults to now. */
+                as_of?: string | null;
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObservationSeries"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_raw_artifacts_api_raw_artifacts_get: {
+        parameters: {
+            query?: {
+                source?: components["schemas"]["Source"] | null;
+                limit?: number;
+                /** @description Only artifacts with a smaller id. */
+                before?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RawArtifactPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_raw_artifact_api_raw_artifacts__artifact_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                artifact_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RawArtifactOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    raw_artifact_content_api_raw_artifacts__artifact_id__content_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                artifact_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, redacted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_schemes_api_schemes_get: {
+        parameters: {
+            query: {
+                /** @description An AMFI scheme code, an ISIN, or words of a name. */
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchemeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_scheme_api_schemes__amfi_code__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                amfi_code: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchemeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    nav_series_api_schemes__amfi_code__navs_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                amfi_code: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NavSeries"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     healthz_healthz_get: {
         parameters: {
             query?: never;
