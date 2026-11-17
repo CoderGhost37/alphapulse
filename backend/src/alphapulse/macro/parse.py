@@ -59,7 +59,7 @@ class IipPage:
 @dataclass(frozen=True)
 class CpiRow:
     base_year: str
-    month: date
+    period_start: date
     index: Decimal | None
     inflation: Decimal | None
 
@@ -75,7 +75,7 @@ class CpiPage:
 @dataclass(frozen=True)
 class WpiRow:
     base_year: str
-    month: date
+    period_start: date
     index: Decimal | None
 
 
@@ -200,7 +200,7 @@ def mospi_cpi(content: bytes, expected: Mapping[str, str | None]) -> CpiPage:
         rows.append(
             CpiRow(
                 base_year=str(base_year),
-                month=month,
+                period_start=month,
                 index=_number(row.get("index")),
                 inflation=_number(row.get("inflation")),
             )

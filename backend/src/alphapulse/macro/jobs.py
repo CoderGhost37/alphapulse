@@ -134,14 +134,14 @@ def _cpi_query(session: Session, today: date) -> dict[str, str]:
     return {**catalogue.CPI_QUERY, "year": f"{today.year - 1},{today.year}"}
 
 
-class _MonthRow(Protocol):
+class _PeriodRow(Protocol):
     @property
-    def month(self) -> date: ...
+    def period_start(self) -> date: ...
 
 
 class _MospiPage(Protocol):
     @property
-    def rows(self) -> Sequence[_MonthRow]: ...
+    def rows(self) -> Sequence[_PeriodRow]: ...
     @property
     def page(self) -> int: ...
     @property
@@ -158,9 +158,9 @@ def _mospi_pages[P: _MospiPage](
     read: Callable[[bytes], P],
 ) -> Iterator[tuple[P, int]]:
     """Each page of one MOSPI headline query with its stored response's id. Raises unless the
-    pages add up to the count MOSPI gave on the first, each month once.
+    pages add up to the count MOSPI gave on the first, each period once.
     """
-    months: set[date] = set()
+    periods: set[date] = set()
     page = 1
     while True:
         download = fetch(page)
@@ -183,16 +183,18 @@ def _mospi_pages[P: _MospiPage](
                 f"{first.total_pages} pages with {first.total_records} rows"
             )
         for row in parsed.rows:
-            if row.month in months:
-                raise parse.MacroParseError(f"MOSPI sent {dataset} for {row.month:%b %Y} twice")
-            months.add(row.month)
+            if row.period_start in periods:
+                raise parse.MacroParseError(
+                    f"MOSPI sent {dataset} for {row.period_start:%b %Y} twice"
+                )
+            periods.add(row.period_start)
         yield parsed, artifact_id
         if page >= first.total_pages:
             break
         page += 1
-    if len(months) != first.total_records:
+    if len(periods) != first.total_records:
         raise parse.MacroParseError(
-            f"MOSPI listed {first.total_records} {dataset} rows but sent {len(months)}"
+            f"MOSPI listed {first.total_records} {dataset} rows but sent {len(periods)}"
         )
 
 
@@ -211,10 +213,10 @@ def ingest_mospi_cpi(context: JobContext, client: httpx2.Client, store: RawStore
         for row in parsed.rows:
             if row.index is not None:
                 spec = catalogue.cpi_series(row.base_year, "index")
-                by_series[spec].append(parse.Point(row.month, row.index))
+                by_series[spec].append(parse.Point(row.period_start, row.index))
             if row.inflation is not None:
                 spec = catalogue.cpi_series(row.base_year, "inflation")
-                by_series[spec].append(parse.Point(row.month, row.inflation))
+                by_series[spec].append(parse.Point(row.period_start, row.inflation))
         for spec, points in by_series.items():
             rows += _write(context, spec, points, artifact_id)
     return rows
@@ -240,7 +242,9 @@ def ingest_mospi_wpi(context: JobContext, client: httpx2.Client, store: RawStore
     )
     rows = 0
     for parsed, artifact_id in pages:
-        points = [parse.Point(row.month, row.index) for row in parsed.rows if row.index is not None]
+        points = [
+            parse.Point(row.period_start, row.index) for row in parsed.rows if row.index is not None
+        ]
         rows += _write(context, catalogue.WPI_SERIES, points, artifact_id)
     return rows
 
