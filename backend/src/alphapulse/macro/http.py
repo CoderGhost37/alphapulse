@@ -11,6 +11,7 @@ WORLD_BANK_URL = "https://api.worldbank.org/v2/country/{country}/indicator/{indi
 IMF_URL = "https://www.imf.org/external/datamapper/api/v1/{indicator}"
 MOSPI_IIP_URL = "https://api.mospi.gov.in/api/iip/getIIPMonthly"
 MOSPI_CPI_URL = "https://api.mospi.gov.in/api/cpi/getCPIData"
+MOSPI_WPI_URL = "https://api.mospi.gov.in/api/wpi/getWpiRecords"
 FRED_URL = "https://api.stlouisfed.org/fred/series/observations"
 # FRED's own monthly averages, which it gives only for finished months.
 FRED_FIRST_MONTH = "2000-01-01"
@@ -79,6 +80,11 @@ def fetch_mospi_iip(client: httpx2.Client, base_year: str, year: int, page: int)
 def fetch_mospi_cpi(client: httpx2.Client, filters: Mapping[str, str], page: int) -> Download:
     params = {**filters, "page": str(page), "limit": str(MOSPI_CPI_PAGE_SIZE)}
     return _json(client, str(httpx2.URL(MOSPI_CPI_URL, params=params)))
+
+
+def fetch_mospi_wpi(client: httpx2.Client, filters: Mapping[str, str], page: int) -> Download:
+    params = {**filters, "page": str(page), "limit": str(MOSPI_PAGE_SIZE)}
+    return _json(client, str(httpx2.URL(MOSPI_WPI_URL, params=params)))
 
 
 def fetch_fred(client: httpx2.Client, series_id: str, api_key: str) -> Download:

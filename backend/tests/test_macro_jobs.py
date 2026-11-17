@@ -23,6 +23,7 @@ from alphapulse.macro.jobs import (
     ingest_imf,
     ingest_mospi_cpi,
     ingest_mospi_iip,
+    ingest_mospi_wpi,
     ingest_world_bank,
 )
 from alphapulse.models import MacroObservation, MacroSeries, RawArtifact
@@ -42,6 +43,14 @@ CPI_ROWS: list[dict[str, object]] = json.loads((FIXTURES / "mospi-cpi-2024.json"
 CPI_INDEX = "cpi:2024:All India:Combined:General:index"
 CPI_INFLATION = "cpi:2024:All India:Combined:General:inflation"
 CPI_PATH = "/api/cpi/getCPIData"
+# The WPI job's first-run request on 18 Nov 2026: every month of the 2022-23 base headline,
+# Apr 2023 to Oct 2026, as MOSPI sent it.
+WPI = (FIXTURES / "mospi-wpi-2022-23.json").read_bytes()
+WPI_ROWS: list[dict[str, object]] = json.loads(WPI)["data"]
+WPI_INDEX = "wpi:2022-23:All commodities:index"
+WPI_PATH = "/api/wpi/getWpiRecords"
+# What MOSPI sends for a filter that matches nothing, per its contract.
+NO_DATA = b'{"data": [], "msg": "No Data Found", "statusCode": true}'
 MONDAY = datetime(2026, 11, 16, 6, 15, tzinfo=IST)
 JSON = {"Content-Type": "application/json;charset=utf-8"}
 
@@ -71,6 +80,22 @@ def cpi_page(
     return json.dumps(body).encode()
 
 
+def wpi_page(
+    rows: list[dict[str, object]],
+    page: int = 1,
+    total_pages: int = 1,
+    total_records: int | None = None,
+) -> bytes:
+    meta = {
+        "page": page,
+        "totalRecords": len(rows) if total_records is None else total_records,
+        "totalPages": total_pages,
+        "recordPerPage": 200,
+    }
+    body = {"data": rows, "meta_data": meta, "msg": "Data fetched successfully", "statusCode": True}
+    return json.dumps(body).encode()
+
+
 class FakeSources:
     """Answers each source's URL from fixtures. Tests swap bodies to publish revisions."""
 
@@ -83,6 +108,8 @@ class FakeSources:
         self.mospi: dict[tuple[int, int], dict[str, object]] = {}
         # MOSPI CPI pages by (year filter, page); anything else answers the empty 2024 page.
         self.cpi: dict[tuple[str | None, int], bytes] = {}
+        # MOSPI WPI pages by (year filter, page); anything else answers "No Data Found".
+        self.wpi: dict[tuple[str | None, int], bytes] = {}
         self.requests: list[httpx2.Request] = []
         self.fail_with: httpx2.Response | None = None
 
@@ -100,6 +127,9 @@ class FakeSources:
                 body = {"error_code": 400, "error_message": "Bad Request.  The api_key is invalid."}
                 return httpx2.Response(400, content=json.dumps(body).encode(), headers=JSON)
             return httpx2.Response(200, content=FRED, headers=JSON)
+        if host == "api.mospi.gov.in" and path == WPI_PATH:
+            asked = (request.url.params.get("year"), int(request.url.params["page"]))
+            return httpx2.Response(200, content=self.wpi.get(asked, NO_DATA), headers=JSON)
         if host == "api.mospi.gov.in" and path == CPI_PATH:
             asked = (request.url.params.get("year"), int(request.url.params["page"]))
             content = self.cpi.get(asked, cpi_page([], page=asked[1]))
@@ -147,9 +177,15 @@ class Harness:
             )
 
     def cpi_requests(self) -> list[tuple[str | None, int]]:
+        return self.year_pages(CPI_PATH)
+
+    def wpi_requests(self) -> list[tuple[str | None, int]]:
+        return self.year_pages(WPI_PATH)
+
+    def year_pages(self, path: str) -> list[tuple[str | None, int]]:
         return [
             (request.url.params.get("year"), int(request.url.params["page"]))
-            for request in self.requests_to(CPI_PATH)
+            for request in self.requests_to(path)
         ]
 
     def requests_to(self, path: str) -> list[httpx2.Request]:
@@ -166,12 +202,16 @@ def harness(clean_ops: Engine, tmp_path: Path) -> Harness:
 
 
 def test_the_macro_jobs_are_scheduled_with_catch_up() -> None:
-    for name in ("macro_world_bank", "macro_imf", "macro_mospi_iip", "macro_mospi_cpi"):
+    mospi = ("macro_mospi_iip", "macro_mospi_cpi", "macro_mospi_wpi")
+    for name in ("macro_world_bank", "macro_imf", *mospi):
         assert JOBS[name].catch_up is not None
-    for name, at in (("macro_mospi_iip", "Mon 19:00"), ("macro_mospi_cpi", "Mon 19:15")):
+    for name, at in zip(mospi, ("19:00", "19:15", "19:30"), strict=True):
         slot = JOBS[name].trigger.get_next_fire_time(None, MONDAY)
         assert slot is not None
-        assert slot.astimezone(IST).strftime("%a %H:%M") == at
+        following = JOBS[name].trigger.get_next_fire_time(None, slot + timedelta(minutes=1))
+        assert following is not None
+        assert slot.astimezone(IST).strftime("%a %H:%M") == f"Mon {at}"
+        assert following.astimezone(IST).strftime("%a %H:%M") == f"Tue {at}"
 
 
 def test_world_bank_stores_each_series_with_its_points_and_raw_response(
@@ -423,6 +463,212 @@ def test_cpi_backfills_after_iip_has_data(harness: Harness) -> None:
 
     assert result.rows_changed == 22 + 10
     assert harness.cpi_requests() == [(None, 1)]
+
+
+RECENT_WPI_ROWS = [row for row in WPI_ROWS if row["year"] in (2025, 2026)]
+
+
+def revised(
+    rows: list[dict[str, object]], month: str, year: int, value: object
+) -> list[dict[str, object]]:
+    return [
+        row | {"index_value": value} if (row["month"], row["year"]) == (month, year) else row
+        for row in rows
+    ]
+
+
+def test_wpi_first_run_stores_every_month_of_the_headline_on_its_base(harness: Harness) -> None:
+    harness.sources.wpi = {(None, 1): WPI}
+
+    result = harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+
+    assert result.status is JobStatus.SUCCEEDED, result.error
+    (request,) = harness.sources.requests
+    assert dict(request.url.params) == {
+        "base_year": "2022-23",
+        "major_group_code": "1000000000",
+        "page": "1",
+        "limit": "200",
+    }
+    index = harness.series(Source.MOSPI, WPI_INDEX)
+    assert (index.name, index.unit, index.frequency, index.geography) == (
+        "WPI, all commodities, 2022-23 base",
+        "index, 2022-23 = 100",
+        MacroFrequency.MONTHLY,
+        "IND",
+    )
+    assert result.rows_changed == 43
+    (october,) = harness.observations(index.id, date(2026, 10, 1))
+    assert (october.value, october.known_from) == (Decimal("113.3"), MONDAY)
+    assert harness.observations(index.id, date(2023, 4, 1))[0].value == Decimal("99.0")
+    assert harness.observations(index.id, date(2023, 3, 1)) == []
+    with Session(harness.engine) as session:
+        artifact = session.get_one(RawArtifact, october.raw_artifact_id)
+    assert (artifact.source, artifact.name) == (Source.MOSPI, str(request.url))
+    assert harness.store.read(artifact.sha256) == WPI
+
+
+def test_a_wpi_month_without_a_value_is_left_out_not_stored_as_zero(harness: Harness) -> None:
+    rows = revised(revised(WPI_ROWS, "October", 2026, None), "September", 2026, "NA")
+    harness.sources.wpi = {(None, 1): wpi_page(rows)}
+
+    result = harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+
+    assert (result.status, result.rows_changed) == (JobStatus.SUCCEEDED, 41)
+    index = harness.series(Source.MOSPI, WPI_INDEX)
+    assert harness.observations(index.id, date(2026, 10, 1)) == []
+    assert harness.observations(index.id, date(2026, 9, 1)) == []
+    assert harness.observations(index.id, date(2026, 8, 1))[0].value == Decimal("110.8")
+
+
+def test_wpi_later_runs_refetch_this_year_and_last_and_keep_each_revision(
+    harness: Harness,
+) -> None:
+    harness.sources.wpi = {(None, 1): WPI}
+    harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+    harness.sources.wpi = {("2025,2026", 1): wpi_page(RECENT_WPI_ROWS)}
+
+    again = harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+
+    assert (again.status, again.rows_changed) == (JobStatus.SUCCEEDED, 0)
+    assert harness.wpi_requests() == [(None, 1), ("2025,2026", 1)]
+
+    final = revised(RECENT_WPI_ROWS, "August", 2026, "111.0")
+    harness.sources.wpi = {("2025,2026", 1): wpi_page(final)}
+    result = harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+
+    assert result.rows_changed == 1
+    index = harness.series(Source.MOSPI, WPI_INDEX)
+    first, second = harness.observations(index.id, date(2026, 8, 1))
+    assert (first.value, second.value) == (Decimal("110.8"), Decimal("111.0"))
+    assert first.known_from < second.known_from
+    assert first.raw_artifact_id != second.raw_artifact_id
+
+
+def test_wpi_reads_every_page_it_is_told_about(harness: Harness) -> None:
+    harness.sources.wpi = {
+        (None, 1): wpi_page(WPI_ROWS[:20], total_pages=3, total_records=43),
+        (None, 2): wpi_page(WPI_ROWS[20:40], page=2, total_pages=3, total_records=43),
+        (None, 3): wpi_page(WPI_ROWS[40:], page=3, total_pages=3, total_records=43),
+    }
+
+    result = harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+
+    assert result.status is JobStatus.SUCCEEDED, result.error
+    assert harness.wpi_requests() == [(None, 1), (None, 2), (None, 3)]
+    assert result.rows_changed == 43
+
+
+@pytest.mark.parametrize(
+    ("pages", "reason"),
+    [
+        pytest.param(
+            [
+                wpi_page(WPI_ROWS[:20], total_pages=2, total_records=43),
+                wpi_page(WPI_ROWS[20:30], page=2, total_pages=2, total_records=30),
+            ],
+            "came back as page 2 of 2 with 30 rows, after 2 pages with 43 rows",
+            id="count-changed-mid-read",
+        ),
+        pytest.param(
+            [
+                wpi_page(WPI_ROWS[:20], total_pages=2, total_records=43),
+                wpi_page([], page=2, total_pages=2, total_records=43),
+            ],
+            "listed 43 WPI rows but sent 20",
+            id="empty-last-page",
+        ),
+        pytest.param(
+            [
+                wpi_page(WPI_ROWS[:20], total_pages=2, total_records=43),
+                wpi_page(WPI_ROWS[20:42], page=2, total_pages=2, total_records=43),
+            ],
+            "listed 43 WPI rows but sent 42",
+            id="short-last-page",
+        ),
+        pytest.param(
+            [
+                wpi_page(WPI_ROWS[:21], total_pages=2, total_records=43),
+                wpi_page(WPI_ROWS[20:42], page=2, total_pages=2, total_records=43),
+            ],
+            "MOSPI sent WPI for Feb 2025 twice",
+            id="repeated-month",
+        ),
+        pytest.param(
+            [wpi_page(WPI_ROWS, total_pages=11, total_records=2200)],
+            "MOSPI lists 11 WPI pages, more than 10",
+            id="too-many-pages",
+        ),
+        pytest.param(
+            [wpi_page([*WPI_ROWS[:42], WPI_ROWS[42] | {"group": "Food articles"}])],
+            "April 2023 row has group 'Food articles', not None",
+            id="group-row",
+        ),
+        pytest.param([NO_DATA], "No Data Found", id="no-data"),
+        pytest.param(
+            [b'{"msg": "Too many requests.", "statusCode": false, "retryAfter": 60}'],
+            "MOSPI error: Too many requests.",
+            id="refused",
+        ),
+    ],
+)
+def test_wpi_that_does_not_add_up_fails_the_run_and_stores_nothing(
+    harness: Harness, pages: list[bytes], reason: str
+) -> None:
+    harness.sources.wpi = {(None, number): body for number, body in enumerate(pages, start=1)}
+
+    result = harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+
+    assert result.status is JobStatus.FAILED
+    assert result.error is not None
+    assert reason in result.error
+    assert len(harness.wpi_requests()) == len(pages)
+    assert (harness.count(MacroSeries), harness.count(RawArtifact)) == (0, 0)
+
+
+def test_a_failed_wpi_refetch_keeps_the_values_already_stored(harness: Harness) -> None:
+    harness.sources.wpi = {(None, 1): WPI}
+    harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+    final = revised(RECENT_WPI_ROWS, "October", 2026, "113.6")
+    harness.sources.wpi = {
+        ("2025,2026", 1): wpi_page(final[:11], total_pages=2, total_records=22),
+        ("2025,2026", 2): wpi_page(final[11:21], page=2, total_pages=2, total_records=22),
+    }
+
+    result = harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+
+    assert result.status is JobStatus.FAILED
+    index = harness.series(Source.MOSPI, WPI_INDEX)
+    (october,) = harness.observations(index.id, date(2026, 10, 1))
+    assert october.value == Decimal("113.3")
+    assert (harness.count(MacroObservation), harness.count(RawArtifact)) == (43, 1)
+
+
+def test_wpi_backfills_on_its_first_run_after_iip_and_cpi_have_data(harness: Harness) -> None:
+    harness.sources.mospi = {(2026, 1): {"data": MOSPI["data"], "meta_data": {"totalPages": 1}}}
+    harness.sources.cpi = {(None, 1): cpi_page(CPI_ROWS)}
+    harness.sources.wpi = {(None, 1): WPI}
+
+    harness.run("macro_mospi_iip", ingest_mospi_iip)
+    harness.run("macro_mospi_cpi", ingest_mospi_cpi)
+    result = harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+
+    assert (result.status, result.rows_changed) == (JobStatus.SUCCEEDED, 43)
+    assert harness.wpi_requests() == [(None, 1)]
+
+
+def test_iip_and_cpi_backfill_on_their_first_run_after_wpi_has_data(harness: Harness) -> None:
+    harness.sources.mospi = {(2026, 1): {"data": MOSPI["data"], "meta_data": {"totalPages": 1}}}
+    harness.sources.cpi = {(None, 1): cpi_page(CPI_ROWS)}
+    harness.sources.wpi = {(None, 1): WPI}
+
+    harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+    harness.run("macro_mospi_cpi", ingest_mospi_cpi)
+    harness.run("macro_mospi_iip", ingest_mospi_iip)
+
+    assert harness.cpi_requests() == [(None, 1)]
+    iip_years = [int(r.url.params["year"]) for r in harness.requests_to("/api/iip/getIIPMonthly")]
+    assert iip_years == [2023, 2024, 2025, 2026]
 
 
 def test_a_source_that_sends_html_fails_the_run_and_stores_nothing(harness: Harness) -> None:

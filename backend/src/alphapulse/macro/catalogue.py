@@ -39,6 +39,22 @@ CPI_ROW: dict[str, str | None] = {
     "item": None,
 }
 
+# The Office of the Economic Adviser compiles WPI and MOSPI's eSankhyiki API serves it. Each base
+# year is its own basket, so AlphaPulse reads only the 2022-23 base, which has rows from 2023,
+# and never splices the older bases on (contract checked 18 Nov 2026).
+WPI_BASE_YEAR = "2022-23"
+# Major group 1000000000 on the 2022-23 base is the all-commodities headline.
+WPI_QUERY = {"base_year": WPI_BASE_YEAR, "major_group_code": "1000000000"}
+# What every row of that query says. Anything else came through a filter MOSPI ignored.
+WPI_ROW: dict[str, str | None] = {
+    "base_year": WPI_BASE_YEAR,
+    "major_group": "Wholesale Price Index",
+    "group": None,
+    "sub_group": None,
+    "sub_sub_group": None,
+    "item": None,
+}
+
 
 @dataclass(frozen=True)
 class SeriesSpec:
@@ -168,3 +184,13 @@ def cpi_series(base_year: str, measure: Literal["index", "inflation"]) -> Series
         frequency=MacroFrequency.MONTHLY,
         geography="IND",
     )
+
+
+WPI_SERIES = SeriesSpec(
+    source=Source.MOSPI,
+    code=f"wpi:{WPI_BASE_YEAR}:All commodities:index",
+    name=f"WPI, all commodities, {WPI_BASE_YEAR} base",
+    unit=f"index, {WPI_BASE_YEAR} = 100",
+    frequency=MacroFrequency.MONTHLY,
+    geography="IND",
+)

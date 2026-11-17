@@ -8,10 +8,27 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
-from test_macro_jobs import CPI_INDEX, CPI_ROWS, MONDAY, WORLD_BANK, Harness, cpi_page
+from test_macro_jobs import (
+    CPI_INDEX,
+    CPI_ROWS,
+    MONDAY,
+    RECENT_WPI_ROWS,
+    WORLD_BANK,
+    WPI,
+    WPI_INDEX,
+    Harness,
+    cpi_page,
+    revised,
+    wpi_page,
+)
 
 from alphapulse.api import create_app
-from alphapulse.macro.jobs import ingest_imf, ingest_mospi_cpi, ingest_world_bank
+from alphapulse.macro.jobs import (
+    ingest_imf,
+    ingest_mospi_cpi,
+    ingest_mospi_wpi,
+    ingest_world_bank,
+)
 from alphapulse.settings import Settings
 
 INDIA_GDP = "NY.GDP.MKTP.KD.ZG:IND"
@@ -115,6 +132,38 @@ def test_a_revised_cpi_month_reads_as_known_before_and_after_the_revision(
     assert [(p["value"], p["revisions"]) for p in now["points"]] == [("110.2", 1)]
     (artifact,) = now["artifacts"]
     assert "getCPIData" in artifact["name"]
+    assert artifact["id"] == now["points"][0]["artifact_id"] != before["points"][0]["artifact_id"]
+
+
+def test_wpi_is_listed_with_its_base_and_a_revision_reads_as_known_at_each_moment(
+    clean_ops: Engine, tmp_path: Path
+) -> None:
+    harness = Harness(clean_ops, tmp_path)
+    harness.sources.wpi = {(None, 1): WPI}
+    harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+    final = revised(RECENT_WPI_ROWS, "August", 2026, "111.2")
+    harness.sources.wpi = {("2025,2026", 1): wpi_page(final)}
+    harness.run("macro_mospi_wpi", ingest_mospi_wpi)
+    app = create_app(Settings(raw_data_dir=tmp_path), clock=lambda: MONDAY + timedelta(days=1))
+
+    with TestClient(app) as client:
+        (listed,) = client.get("/api/macro/series", params={"source": "mospi"}).json()
+        url = f"/api/macro/series/{series_id(client, WPI_INDEX)}/observations"
+        august = {"from": "2026-08-01", "to": "2026-08-01"}
+        before = client.get(url, params={**august, "as_of": MONDAY.isoformat()}).json()
+        now = client.get(url, params=august).json()
+
+    assert (listed["code"], listed["name"], listed["unit"], listed["periods"]) == (
+        WPI_INDEX,
+        "WPI, all commodities, 2022-23 base",
+        "index, 2022-23 = 100",
+        43,
+    )
+    assert (listed["latest"]["period_start"], listed["latest"]["value"]) == ("2026-10-01", "113.3")
+    assert [(p["value"], p["revisions"]) for p in before["points"]] == [("110.8", 0)]
+    assert [(p["value"], p["revisions"]) for p in now["points"]] == [("111.2", 1)]
+    (artifact,) = now["artifacts"]
+    assert "getWpiRecords" in artifact["name"]
     assert artifact["id"] == now["points"][0]["artifact_id"] != before["points"][0]["artifact_id"]
 
 
