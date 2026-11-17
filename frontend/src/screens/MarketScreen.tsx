@@ -1,0 +1,196 @@
+import Big from 'big.js'
+import { Globe } from 'lucide-react'
+import { useId, useMemo, useState } from 'react'
+import {
+  formatPeriod,
+  rawContentUrl,
+  SOURCE_LABELS,
+  useMacroSeries,
+  useObservations,
+  type MacroSeries,
+  type Observation,
+} from '../api/macro'
+import { Button } from '../components/Button'
+import { Card } from '../components/Card'
+import { DataTable, type Column } from '../components/DataTable'
+import { EmptyState } from '../components/EmptyState'
+import { Page } from '../components/Page'
+import { PageHeader } from '../components/PageHeader'
+import { formatIstDate, formatIstDateTime } from '../lib/format'
+import styles from './MarketScreen.module.css'
+
+type SourceFilter = 'all' | MacroSeries['source']
+
+/** Two decimals for scanning. The detail table shows the value exactly as stored. */
+function shortValue(value: string): string {
+  return new Big(value).toFixed(2)
+}
+
+function matches(series: MacroSeries, words: string[]): boolean {
+  const text = `${series.name} ${series.code} ${series.geography}`.toLowerCase()
+  return words.every((word) => text.includes(word))
+}
+
+export function MarketScreen() {
+  const series = useMacroSeries()
+  const [source, setSource] = useState<SourceFilter>('all')
+  const [search, setSearch] = useState('')
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const sourceId = useId()
+
+  const sources = useMemo(
+    () => [...new Set((series.data ?? []).map((item) => item.source))],
+    [series.data],
+  )
+  const rows = useMemo(() => {
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean)
+    return (series.data ?? []).filter(
+      (item) => (source === 'all' || item.source === source) && matches(item, words),
+    )
+  }, [series.data, source, search])
+  const selected = series.data?.find((item) => item.id === selectedId) ?? null
+
+  const columns: readonly Column<MacroSeries>[] = [
+    { id: 'name', header: 'Series', cell: (item) => item.name },
+    { id: 'area', header: 'Area', cell: (item) => item.geography },
+    { id: 'source', header: 'Source', cell: (item) => SOURCE_LABELS[item.source] },
+    {
+      id: 'period',
+      header: 'Latest period',
+      cell: (item) => (item.latest ? formatPeriod(item.latest.period_start, item.frequency) : '—'),
+    },
+    {
+      id: 'value',
+      header: 'Value',
+      numeric: true,
+      cell: (item) => (item.latest ? shortValue(item.latest.value) : '—'),
+    },
+    { id: 'unit', header: 'Unit', cell: (item) => item.unit },
+    {
+      id: 'stored',
+      header: 'Stored',
+      cell: (item) => (item.latest ? formatIstDate(item.latest.known_from) : '—'),
+    },
+    {
+      id: 'open',
+      header: 'Detail',
+      cell: (item) => (
+        <Button
+          variant="secondary"
+          aria-label={`Show ${item.name}, ${item.geography}`}
+          aria-pressed={item.id === selectedId}
+          onClick={() => setSelectedId(item.id)}
+        >
+          Show
+        </Button>
+      ),
+    },
+  ]
+
+  return (
+    <Page>
+      <PageHeader
+        title="Market"
+        description="Official macro series the research funnel reads. Every value names its source and when AlphaPulse stored it, and each revision is kept."
+      />
+      <Card title="Macro series" description="World Bank and IMF yearly series, and MOSPI's monthly industrial production.">
+        {series.isPending && <p role="status">Loading the macro series.</p>}
+        {series.isError && <p role="alert">{series.error.message}</p>}
+        {series.data && series.data.length === 0 && (
+          <EmptyState icon={Globe} title="No macro series yet">
+            <p>The macro jobs have not stored anything. Run them from the System screen.</p>
+          </EmptyState>
+        )}
+        {series.data && series.data.length > 0 && (
+          <>
+            <div className={styles.filters}>
+              <div className={styles.field}>
+                <label htmlFor={sourceId}>Source</label>
+                <select id={sourceId} value={source} onChange={(event) => setSource(event.target.value as SourceFilter)}>
+                  <option value="all">All sources</option>
+                  {sources.map((item) => (
+                    <option key={item} value={item}>
+                      {SOURCE_LABELS[item]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className={styles.field}>
+                <span>Search</span>
+                <input
+                  type="search"
+                  value={search}
+                  placeholder="Name, code or area"
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </label>
+              <p className={styles.count} aria-live="polite">
+                {rows.length} of {series.data.length} series
+              </p>
+            </div>
+            <DataTable
+              caption="Macro series list"
+              columns={columns}
+              rows={rows}
+              rowKey={(item) => String(item.id)}
+              empty={<p>No series match.</p>}
+            />
+          </>
+        )}
+      </Card>
+      {selected && <SeriesDetail series={selected} />}
+    </Page>
+  )
+}
+
+function SeriesDetail({ series }: { series: MacroSeries }) {
+  const [asOfDay, setAsOfDay] = useState('')
+  const observations = useObservations(series.id, asOfDay || null)
+  const points = useMemo(() => [...(observations.data?.points ?? [])].reverse(), [observations.data])
+
+  const columns: readonly Column<Observation>[] = [
+    { id: 'period', header: 'Period', cell: (point) => formatPeriod(point.period_start, series.frequency) },
+    { id: 'value', header: 'Value', numeric: true, cell: (point) => point.value },
+    { id: 'revisions', header: 'Revisions', numeric: true, cell: (point) => point.revisions },
+    { id: 'stored', header: 'Stored', cell: (point) => formatIstDateTime(point.known_from) },
+    {
+      id: 'raw',
+      header: 'Raw response',
+      cell: (point) => (
+        <a href={rawContentUrl(point.artifact_id)} target="_blank" rel="noreferrer">
+          #{point.artifact_id}
+        </a>
+      ),
+    },
+  ]
+
+  return (
+    <Card
+      title={`${series.name}, ${series.geography}`}
+      description={`${SOURCE_LABELS[series.source]} · ${series.code} · ${series.unit}`}
+      actions={
+        <label className={styles.field}>
+          <span>As known on</span>
+          <input type="date" value={asOfDay} onChange={(event) => setAsOfDay(event.target.value)} />
+        </label>
+      }
+    >
+      {observations.isPending && <p role="status">Loading observations.</p>}
+      {observations.isError && <p role="alert">{observations.error.message}</p>}
+      {observations.data && (
+        <>
+          <p className={styles.asOf}>
+            Values as AlphaPulse knew them at {formatIstDateTime(observations.data.as_of)}. Newest period first.
+          </p>
+          <DataTable
+            caption={`Observations of ${series.name}, ${series.geography}`}
+            columns={columns}
+            rows={points}
+            rowKey={(point) => point.period_start}
+            empty={<p>Nothing was stored for this series by then.</p>}
+          />
+        </>
+      )}
+    </Card>
+  )
+}

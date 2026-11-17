@@ -1,0 +1,41 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ap-space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.field select,
+.field input {
+  min-height: 36px;
+  padding: 0 var(--ap-space-3);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ap-text);
+  background: var(--ap-elevated);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+}
+
+.field input[type="search"] {
+  min-width: min(260px, 100%);
+}
+
+.count {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--ap-text-muted);
+}
+
+.asOf {
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
