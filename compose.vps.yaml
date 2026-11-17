@@ -30,8 +30,11 @@ services:
 
   worker:
     <<: *db-client
-    # The only service that sees broker credentials.
-    secrets: [db_password, broker]
+    environment:
+      DATABASE_PASSWORD_FILE: /run/secrets/db_password
+      FRED_API_KEY_FILE: /run/secrets/fred_api_key
+    # The only service that sees broker credentials and API keys.
+    secrets: [db_password, broker, fred_api_key]
 
   feed:
     <<: *db-client
@@ -45,3 +48,5 @@ secrets:
     file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/db_password
   broker:
     file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/broker.sops.yaml
+  fred_api_key:
+    file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/fred_api_key
