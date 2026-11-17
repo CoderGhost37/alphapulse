@@ -1,6 +1,6 @@
 # AlphaPulse: top-down research funnel
 
-_Drafted 17 Nov 2026. Companion to `docs/plan-fable.md`. Status: design, with defaults chosen for the open questions (see the last section)._
+_Drafted 17 Nov 2026. Companion to `docs/plan-fable.md`. Status: in build. Decisions recorded 17 Nov 2026 (see the last section)._
 
 ## The idea
 
@@ -223,8 +223,8 @@ Each step records how many companies went in and came out, and why each one drop
 
 1. **Nifty 500, point in time.** From the official constituent file, stored with its date. The list changes in March and September.
 2. **Selected sectors** from L3.
-3. **Market-cap bucket** from **AMFI's half-yearly list**: large is ranks 1–100, mid is 101–250, small is 251 and below. This is the official SEBI definition. Default: all buckets pass, with the bucket shown. An optional target mix applies at the portfolio step.
-4. **Liquidity:** median 20-day traded value above a floor (default ₹10 crore), computed from Upstox bars.
+3. **Market-cap bucket** from **AMFI's half-yearly list**: large is ranks 1–100, mid is 101–250, small is 251 and below. This is the official SEBI definition. Large and mid caps pass, with the bucket shown. **Small caps pass only through a stricter gate:** a ₹25 crore liquidity floor, and only in sectors that are top-ranked or flagged early. An optional target mix applies at the portfolio step.
+4. **Liquidity:** median 20-day traded value above a floor (₹10 crore for large and mid caps, ₹25 crore for small caps), computed from Upstox bars.
 5. **Quality gates** (hard filters, all editable): negative operating cash flow in 3 of the last 5 years; promoter pledge above 25%; debt to equity above a per-sector limit (not for financials); a stated auditor concern (set by hand).
 6. **Within-sector score** from L4, then the **top K per sector** (default 5). That gives a shortlist of about 25–35 names.
 
@@ -319,7 +319,7 @@ Each run is a `research_run` row. The Research screen can compare any two runs (
 
 ## Build order
 
-This depends on the Upstox wrappers, daily bars and fundamentals (main plan steps 13, 15 and 23). It can start once Phase 2 is done and run alongside Phases 3–5.
+**The funnel comes first** (Kushagra, 17 Nov 2026). Steps that need Upstox data (sector indices, liquidity, fundamentals) pull in the main plan's Upstox wrappers, daily bars and fundamentals (steps 13, 15 and 23) as they are reached. The rest of the dashboard follows.
 
 **Phase R0: spikes.** Each ends in a short findings note.
 
@@ -345,22 +345,19 @@ This depends on the Upstox wrappers, daily bars and fundamentals (main plan step
 
 **Phase R8: portfolio and checking.** Portfolio proposal, drift link, sector-model backtest, candidate journal.
 
-## Defaults chosen and questions for Kushagra
+## Decisions
 
-The previous round of questions (in the Notion page) is still unanswered. The design above uses these defaults. Each can be changed without redesigning.
+Answered by Kushagra on 17 Nov 2026, or defaults he has seen and not changed. Each can still change without a redesign.
 
-| Question | Default used |
+| Question | Decision |
 |---|---|
-| Real money or research? Horizon? | Real long-term book, 1–3 year horizon |
-| What do Z-scores do? | Both: rank sectors for research **and** set sector weights (concentrated mode) |
-| Market-cap filter | AMFI buckets shown, none excluded; optional target mix at the portfolio step; ₹10 crore liquidity floor |
-| Sector metrics | Used to rank companies within a sector; several metrics per sector |
-| Final output | Shortlist with theses, plus suggested weights; Nifty 500 as benchmark; caps of 8% per stock and 30% per sector |
-| Cadence and sources | Sectors monthly, companies quarterly; free official sources plus reports Kushagra downloads |
-
-**Still needed:**
-
-1. **AI model for extraction.** Option A: a paid API, which is automatic, with a monthly cap. Option B: manual runs through Claude Code at no extra cost, which needs Kushagra to start each run. *Recommendation:* A, with a small cap, after the R0 cost check.
-2. **Priority against the dashboard.** Start Phase R once Phase 2 of the main plan lands, alongside the tax desk? Or does the research funnel come first, with the tax desk and live watchlist after?
-3. **The first 8 sectors for detailed metric sets.** *Default:* banks, NBFCs, IT services, capital goods, autos, FMCG, pharma, cement.
-4. **Small caps.** Should small caps go through the same screen, or need a stricter gate, such as a higher liquidity floor or only in "early" sectors?
+| Real money or research? Horizon? | Real long-term book, 1–3 year horizon (default) |
+| What do Z-scores do? | Both: rank sectors for research **and** set sector weights (concentrated mode) (default) |
+| Market-cap filter | Large and mid caps pass; small caps through a stricter gate (₹25 crore liquidity, top-ranked or early sectors only). ₹10 crore liquidity floor otherwise. **Decided.** |
+| Sector metrics | Rank companies within a sector; several metrics per sector (default) |
+| First detailed metric sets | Banks, NBFCs, IT services, pharma, capital goods, cement, autos and FMCG. **Decided.** |
+| Final output | Shortlist with theses, plus suggested weights; Nifty 500 as benchmark; caps of 8% per stock and 30% per sector (default) |
+| Cadence and sources | Sectors monthly, companies quarterly; free official sources plus reports Kushagra downloads (default) |
+| AI model for extraction | A paid API, automatic, with a monthly spending cap in Settings shown on the System screen. The R0 extraction trial sets the cap. **Decided.** |
+| Priority against the dashboard | The research funnel first; Upstox pieces are built when a funnel step needs them. **Decided.** |
+| FRED | Kushagra's free API key is stored on the VPS outside the repo. **Done.** |
