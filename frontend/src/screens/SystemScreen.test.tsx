@@ -1,0 +1,131 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { renderApp } from '../test/renderApp'
+import { SYSTEM_SECTIONS } from './systemSections'
+
+function healthResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+function stubFetch(...answers: (Response | Error)[]) {
+  const fetchMock = vi.fn(() => {
+    const next = answers.length > 1 ? answers.shift()! : answers[0]!
+    return next instanceof Error ? Promise.reject(next) : Promise.resolve(next.clone())
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+function healthRow(name: string) {
+  const row = screen.getByRole('row', { name: new RegExp(`^${name}`) })
+  return within(row)
+}
+
+describe('System screen health', () => {
+  it('says it is checking while the first reading is on its way', () => {
+    vi.stubGlobal('fetch', () => new Promise(() => {}))
+    renderApp('/system')
+    expect(screen.getByRole('status')).toHaveTextContent('Checking the API.')
+  })
+
+  it('shows a healthy api and database with the IST time of the check', async () => {
+    const fetchMock = stubFetch(healthResponse({ status: 'ok', database: 'ok' }))
+    renderApp('/system')
+
+    await waitFor(() => expect(healthRow('API').getByText('OK')).toBeInTheDocument())
+    expect(healthRow('Database').getByText('OK')).toBeInTheDocument()
+    expect(screen.getByText(/Checked at \d{2}:\d{2}:\d{2} IST\./)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    const request = fetchMock.mock.calls[0] as unknown as [Request]
+    expect(new URL(request[0].url).pathname).toBe('/healthz')
+  })
+
+  it('shows a reachable api with a failing database as degraded, not as an outage', async () => {
+    stubFetch(healthResponse({ status: 'degraded', database: 'error' }, 503))
+    renderApp('/system')
+
+    await waitFor(() => expect(healthRow('API').getByText('Degraded')).toBeInTheDocument())
+    expect(healthRow('Database').getByText('Error')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows an outage when the api cannot be reached', async () => {
+    stubFetch(new TypeError('Failed to fetch'))
+    renderApp('/system')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The browser could not reach the API.')
+    expect(healthRow('API').getByText('Unreachable')).toBeInTheDocument()
+    expect(healthRow('Database').getByText('Unknown')).toBeInTheDocument()
+    expect(screen.queryByText(/Checked at/)).not.toBeInTheDocument()
+  })
+
+  it('shows an outage when a proxy answers with an error and no health reading', async () => {
+    stubFetch(new Response('', { status: 504 }))
+    renderApp('/system')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 504')
+    expect(healthRow('API').getByText('Unreachable')).toBeInTheDocument()
+  })
+
+  it('recovers when the api comes back and the reader checks again', async () => {
+    stubFetch(new TypeError('Failed to fetch'), healthResponse({ status: 'ok', database: 'ok' }))
+    renderApp('/system')
+    await screen.findByRole('alert')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
+
+    await waitFor(() => expect(healthRow('API').getByText('OK')).toBeInTheDocument())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('does not present an old reading as current after the api goes away', async () => {
+    stubFetch(healthResponse({ status: 'ok', database: 'ok' }), new TypeError('Failed to fetch'))
+    renderApp('/system')
+    await waitFor(() => expect(healthRow('API').getByText('OK')).toBeInTheDocument())
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/last good reading was at \d{2}:\d{2}:\d{2} IST/)
+    expect(healthRow('API').getByText('Unreachable')).toBeInTheDocument()
+    expect(screen.queryByText(/Checked at/)).not.toBeInTheDocument()
+  })
+
+  it('opens the calculation behind the status with its source and time', async () => {
+    stubFetch(healthResponse({ status: 'ok', database: 'ok' }))
+    renderApp('/system')
+    await waitFor(() => expect(healthRow('API').getByText('OK')).toBeInTheDocument())
+
+    await userEvent.click(screen.getByRole('button', { name: /how was this calculated/i }))
+
+    const dialog = screen.getByRole('dialog', { name: 'How was this calculated' })
+    expect(within(dialog).getByText(/status = "ok" when the database check passes/)).toBeInTheDocument()
+    expect(within(dialog).getAllByText(/GET \/healthz, as of .* IST/).length).toBe(2)
+  })
+})
+
+describe('System screen sections without data', () => {
+  it('lists every section from the plan as a labelled empty state with its build item', () => {
+    renderApp('/system')
+    const titles = SYSTEM_SECTIONS.map((s) => s.title)
+    expect(titles).toEqual([
+      'Jobs',
+      'Connections',
+      'Rate limits',
+      'WebSocket',
+      'Reconciliation',
+      'Raw data',
+      'Notification log',
+      'Audit log',
+    ])
+    for (const section of SYSTEM_SECTIONS) {
+      const card = screen.getByRole('region', { name: section.title })
+      expect(within(card).getByText('Not available yet')).toBeInTheDocument()
+      expect(within(card).getAllByText(/^Item \d+$/).length).toBe(section.arrives.length)
+    }
+  })
+})

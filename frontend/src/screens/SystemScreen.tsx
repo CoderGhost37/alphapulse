@@ -1,0 +1,30 @@
+import { Card } from '../components/Card'
+import { EmptyState } from '../components/EmptyState'
+import { Page } from '../components/Page'
+import { PageHeader } from '../components/PageHeader'
+import { ArrivesWith } from './ArrivesWith'
+import { SystemHealth } from './SystemHealth'
+import styles from './SystemScreen.module.css'
+import { SYSTEM_SECTIONS } from './systemSections'
+
+export function SystemScreen() {
+  return (
+    <Page>
+      <PageHeader
+        title="System"
+        description="What the app is doing, and whether you can trust what it shows. Parts that have no data yet say so instead of looking healthy."
+      />
+      <SystemHealth />
+      <div className={styles.grid}>
+        {SYSTEM_SECTIONS.map((section) => (
+          <Card key={section.id} title={section.title}>
+            <EmptyState compact icon={section.icon} title="Not available yet">
+              <p>{section.shows}</p>
+              <ArrivesWith arrives={section.arrives} />
+            </EmptyState>
+          </Card>
+        ))}
+      </div>
+    </Page>
+  )
+}

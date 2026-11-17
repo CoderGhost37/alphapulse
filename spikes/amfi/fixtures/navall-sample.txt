@@ -1,0 +1,254 @@
+Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
+ 
+Open Ended Schemes(Children’s Fund - Childrens' Fund)
+ 
+Axis Mutual Fund
+ 
+135762;INF846K01WO1;-;Axis Children's Fund;Direct Plan;Growth Option;31.0814;13-Nov-2026
+135765;INF846K01WP8;-;Axis Children's Fund;Direct Plan;IDCW Option;28.6316;13-Nov-2026
+135759;INF846K01WJ1;-;Axis Children's Fund;Regular Plan;Growth Option;27.0280;13-Nov-2026
+ 
+Open Ended Schemes(Debt Scheme - Credit Risk Fund)
+ 
+Franklin Templeton Mutual Fund
+ 
+118553;INF090I01JL3;-;Franklin India Credit Risk Fund (No. of segregated portfolios-3);Direct Plan;;25.5650;11-Jun-2023
+118552;INF090I01JJ7;INF090I01JK5;Franklin India Credit Risk Fund (No. of segregated portfolios-3);Direct Plan;;14.0105;11-Jun-2023
+116153;INF090I01ET7;-;Franklin India Credit Risk Fund (No. of segregated portfolios-3);;;25.3348;11-Jun-2023
+116154;INF090I01ES9;INF090I01ER1;Franklin India Credit Risk Fund (No. of segregated portfolios-3);;;13.5858;11-Jun-2023
+148304;INF090I01VZ8;-;Franklin India Credit Risk Fund (No. of segregated portfolios-3);Direct Plan;Growth;0.0000;13-Nov-2026
+148303;INF090I01VX3;-;Franklin India Credit Risk Fund (No. of segregated portfolios-3);Regular Plan;Growth;0.0000;13-Nov-2026
+147956;INF090I01TK4;-;Franklin India Credit Risk Fund (No. of segregated portfolios-3);Direct Plan;;0.0000;20-Jul-2020
+147955;INF090I01TL2;-;Franklin India Credit Risk Fund (No. of segregated portfolios-3);Direct Plan;;0.0000;20-Jul-2020
+147957;INF090I01TI8;-;Franklin India Credit Risk Fund (No. of segregated portfolios-3);;;0.0000;20-Jul-2020
+147954;INF090I01TJ6;-;Franklin India Credit Risk Fund (No. of segregated portfolios-3);;;0.0000;20-Jul-2020
+ 
+UTI Mutual Fund
+ 
+148239;INF789F1ARG8;INF789F1ARH6;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148241;INF789F1ARK0;INF789F1ARL8;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148242;INF789F1ARF0;-;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148238;INF789F1ARI4;INF789F1ARJ2;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148240;INF789F1ARM6;INF789F1ARN4;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148245;INF789F1ARD5;INF789F1ARE3;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148234;INF789F1ARR5;INF789F1ARS3;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148236;INF789F1ARV7;INF789F1ARW5;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148237;INF789F1ARQ7;-;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148235;INF789F1ART1;INF789F1ARU9;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148244;INF789F1ARX3;INF789F1ARY1;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148243;INF789F1ARO2;INF789F1ARP9;UTI - Credit Risk Fund (Segregated - 06032020);;;0;13-Nov-2026
+148432;-;-;UTI - Credit Risk Fund (Segregated - 07072020);;;0;14-Jul-2020
+148427;-;-;UTI - Credit Risk Fund (Segregated - 07072020);;;0;14-Jul-2020
+ 
+Open Ended Schemes(Debt Scheme - Gilt Fund)
+ 
+Bandhan Mutual Fund
+ 
+108557;INF194K01EH8;INF194K01EG0;Bandhan Gilt    Fund;Regular Plan;Quarterly IDCW;12.0253;13-Nov-2026
+118467;INF194K01Q78;INF194K01Q60;Bandhan Gilt   Fund;Direct Plan;Annual IDCW;12.7863;13-Nov-2026
+118464;INF194K01Q29;-;Bandhan Gilt   Fund;Direct Plan;Growth;41.0880;13-Nov-2026
+118465;INF194K01Q45;INF194K01Q37;Bandhan Gilt   Fund;Direct Plan;Half Yearly IDCW;12.1868;13-Nov-2026
+118463;INF194K01R36;INF194K01R28;Bandhan Gilt   Fund;Direct Plan;IDCW;15.8421;13-Nov-2026
+ 
+Open Ended Schemes(Debt Scheme - Liquid Fund)
+ 
+Bajaj Finserv Mutual Fund
+ 
+151835;-;INF0QA701029;Bajaj Finserv Liquid Fund;Direct Plan;Daily - IDCW;1034.6939;15-Nov-2026
+151838;INF0QA701078;INF0QA701045;Bajaj Finserv Liquid Fund;Direct Plan;Fortnightly - IDCW;1037.6341;15-Nov-2026
+151833;INF0QA701011;-;Bajaj Finserv Liquid Fund;Direct Plan;Growth;1253.4022;15-Nov-2026
+151836;INF0QA701086;INF0QA701052;Bajaj Finserv Liquid Fund;Direct Plan;Monthly - IDCW;1040.4345;15-Nov-2026
+151834;INF0QA701060;INF0QA701037;Bajaj Finserv Liquid Fund;Direct Plan;Weekly - IDCW;1035.9709;15-Nov-2026
+ 
+Bandhan Mutual Fund
+ 
+108694;INF194K01VP5;INF194K01VO8;BANDHAN LIQUID Fund;;;0;02-Oct-2008
+108692;INF194K01VZ4;INF194K01VY7;BANDHAN LIQUID Fund;Regular Plan;Daily IDCW;1001.4161;15-Nov-2026
+108690;INF194K01VX9;-;BANDHAN LIQUID Fund;Regular Plan;Growth;3425.9406;15-Nov-2026
+108693;INF194K01WF4;INF194K01WE7;BANDHAN LIQUID Fund;Regular Plan;Monthly IDCW;1004.4672;15-Nov-2026
+115489;INF194K01WC1;INF194K01WB3;BANDHAN LIQUID Fund;Regular Plan;Periodic IDCW;1479.1140;15-Nov-2026
+108691;INF194K01WI8;INF194K01WH0;BANDHAN LIQUID Fund;Regular Plan;Weekly IDCW;1001.7263;15-Nov-2026
+139582;INF194KA14C0;-;BANDHAN LIQUID Fund;;Unclaimed IDCW Less than 3 years;1.8462;15-Nov-2026
+139583;INF194KA15C7;-;BANDHAN LIQUID Fund;;Unclaimed IDCW More than 3 years;1.0000;15-Nov-2026
+139584;INF194KA12C4;-;BANDHAN LIQUID Fund;;Unclaimed Redemption Less than 3 years;1.8462;15-Nov-2026
+139585;INF194KA13C2;-;BANDHAN LIQUID Fund;;Unclaimed Redemption More than 3 years;1.0000;15-Nov-2026
+118365;INF194K01J36;INF194K01J28;BANDHAN LIQUID Fund;Direct Plan;Monthly IDCW;1010.7149;15-Nov-2026
+118367;INF194KB1JT8;INF194K01J51;BANDHAN LIQUID Fund;Direct Plan;Weekly IDCW;1007.4713;15-Nov-2026
+ 
+Capitalmind Mutual Fund
+ 
+154011;INF226401034;-;Capitalmind Liquid Fund;Direct Plan;Growth;1064.3842;15-Nov-2026
+154010;INF226401042;-;Capitalmind Liquid Fund;Regular Plan;Growth;1062.3294;15-Nov-2026
+ 
+Franklin Templeton Mutual Fund
+ 
+100541;-;INF090I01BA3;Franklin India Liquid Fund;Regular Plan;Daily IDCW;1508.8499;15-Nov-2026
+100538;INF090I01BB1;-;Franklin India Liquid Fund;Regular Plan;Growth;6378.4826;15-Nov-2026
+100537;INF090I01BL0;INF090I01BI6;Franklin India Liquid Fund;Regular Plan;Weekly IDCW;1244.2967;15-Nov-2026
+118577;INF090I01JV2;-;Franklin India Liquid Fund;Direct Plan;Super Institutional Growth;4318.8436;15-Nov-2026
+100547;-;INF090I01BF2;Franklin India Liquid Fund;Regular Plan;Super Institutional Daily IDCW;1000.0000;15-Nov-2026
+ 
+HDFC Mutual Fund
+ 
+119091;INF179KB1HP9;-;HDFC Liquid Fund;Direct Plan;Growth Option;5637.4947;15-Nov-2026
+100868;INF179KB1HK0;-;HDFC Liquid Fund;Regular Plan;Growth Option;5570.0803;15-Nov-2026
+100875;-;INF179KB1IC5;HDFC Liquid Fund;Regular Plan;IDCW Daily;1019.82;15-Nov-2026
+119089;-;INF179KB1HV7;HDFC Liquid Fund;Direct Plan;IDCW Daily;1019.82;15-Nov-2026
+100876;INF179KB1HM6;INF179KB1HL8;HDFC Liquid Fund;Regular Plan;IDCW Monthly;1030.5982;15-Nov-2026
+119090;INF179KB1HO2;INF179KB1HQ7;HDFC Liquid Fund;Direct Plan;IDCW Monthly;1030.6558;15-Nov-2026
+ 
+Open Ended Schemes(Equity Scheme - Flexi Cap Fund)
+ 
+Aditya Birla Sun Life Mutual Fund
+ 
+120564;INF209K01XX1;-;Aditya Birla Sun Life Flexi Cap Fund;Direct Plan;GROWTH;2268.84;13-Nov-2026
+103166;INF209K01AJ8;-;Aditya Birla Sun Life Flexi Cap Fund;Regular Plan;GROWTH;2009.35;13-Nov-2026
+120565;INF209KA1LE0;INF209K01XY9;Aditya Birla Sun Life Flexi Cap Fund;Direct Plan;IDCW;247.03;13-Nov-2026
+ 
+Bajaj Finserv Mutual Fund
+ 
+151898;INF0QA701383;-;Bajaj Finserv Flexi Cap Fund;Regular Plan;Growth;16.102;13-Nov-2026
+151895;INF0QA701342;-;Bajaj Finserv Flexi Cap Fund;Direct Plan;Growth;16.837;13-Nov-2026
+151896;INF0QA701359;INF0QA701367;Bajaj Finserv Flexi Cap Fund;Direct Plan;IDCW;16.837;13-Nov-2026
+ 
+Bandhan Mutual Fund
+ 
+108594;INF194K01391;-;BANDHAN Flexi Cap Fund;Regular Plan;Growth;217.785;13-Nov-2026
+108595;INF194K01409;INF194K01417;BANDHAN Flexi Cap Fund;Regular Plan;IDCW;48.744;13-Nov-2026
+118424;INF194K01W62;-;BANDHAN Flexi Cap Fund;Direct Plan;Growth;240.379;13-Nov-2026
+ 
+Bank of India Mutual Fund
+ 
+148404;INF761K01FF5;-;BANK OF INDIA FLEXI CAP FUND;Direct Plan;Growth;43.31;13-Nov-2026
+148406;INF761K01FE8;INF761K01FG3;BANK OF INDIA FLEXI CAP FUND;Direct Plan;IDCW;37.01;13-Nov-2026
+148405;INF761K01FI9;-;BANK OF INDIA FLEXI CAP FUND;Regular Plan;Growth;39.27;13-Nov-2026
+ 
+Baroda BNP Paribas Mutual Fund
+ 
+150387;INF251K01QZ2;-;Baroda BNP Paribas Flexi Cap Fund;Direct Plan;Growth Option;17.0773;13-Nov-2026
+150388;INF251K01RA3;INF251K01RB1;Baroda BNP Paribas Flexi Cap Fund;Direct Plan;IDCW Option;14.2621;13-Nov-2026
+150385;INF251K01QW9;-;Baroda BNP Paribas Flexi Cap Fund;Regular Plan;Growth Option;16.1229;13-Nov-2026
+ 
+Capitalmind Mutual Fund
+ 
+153738;INF226401018;-;Capitalmind Flexi Cap Fund;Direct Plan;Growth;10.6763;14-Nov-2026
+153739;INF226401026;-;Capitalmind Flexi Cap Fund;Regular Plan;Growth;10.4843;14-Nov-2026
+ 
+Open Ended Schemes(Hybrid Scheme - Arbitrage Fund)
+ 
+Bandhan Mutual Fund
+ 
+108844;INF194K01623;INF194K01631;BANDHAN Arbitrage Fund;;;14.86269632;17-Feb-2017
+108846;INF194K01615;-;BANDHAN Arbitrage Fund;;;21.25167644;17-Feb-2017
+133680;INF194KA1YD2;INF194KA1YE0;BANDHAN Arbitrage Fund;Regular Plan;Annual IDCW;11.0451;13-Nov-2026
+ 
+Open Ended Schemes(Income/Debt Oriented Schemes - Corporate Bond Fund)
+ 
+Kotak Mahindra Mutual Fund
+ 
+133770;-;-;Kotak Corporate Bond Fund;;;2034.9063;21-Oct-2016
+154609;INF174KA1E82;INF174KA1E66;Kotak Corporate Bond Fund;Direct Plan;IDCW;1003.503;13-Nov-2026
+154511;INF174KA1B93;INF174KA1C19;Kotak Corporate Bond Fund;Regular Plan;IDCW Weekly;1000.4299;13-Nov-2026
+133772;INF178L01921;-;Kotak Corporate Bond Fund;;;2090.4924;21-Oct-2016
+133777;INF178L01BR4;-;Kotak Corporate Bond Fund;Regular Plan;Quarterly Dividend Option;1066.6837;15-Sep-2017
+133779;INF178L01855;-;Kotak Corporate Bond Fund;;;1040.0538;21-Oct-2016
+133771;INF178L01897;-;Kotak Corporate Bond Fund;;;1052.3061;21-Oct-2016
+133783;-;-;Kotak Corporate Bond Fund;;;1052.6393;21-Oct-2016
+133776;INF178L01BU8;-;Kotak Corporate Bond Fund;;;1052.7994;21-Oct-2016
+133786;-;INF178L01BT0 ;Kotak Corporate Bond Fund;;;1202.9939;21-Oct-2016
+ 
+Open Ended Schemes(Other Scheme - Index Funds)
+ 
+HDFC Mutual Fund
+ 
+151728;INF179KC1GG9;-;HDFC BSE 500 Index Fund;Direct Plan;Growth Option;16.0704;13-Nov-2026
+151729;INF179KC1GH7;-;HDFC BSE 500 Index Fund;Regular Plan;Growth Option;15.7536;13-Nov-2026
+153958;INF179KC1JX8;-;HDFC BSE India Sector Leaders Index Fund;Regular Plan;Growth Option;9.7395;13-Nov-2026
+152713;INF179KC1IM3;HDFCNIVODG;HDFC NIFTY100 Low Volatility 30 Index Fund;Direct Plan;Growth Option;10.5076;13-Nov-2026
+ 
+Interval Fund Schemes(Income)
+ 
+Kotak Mahindra Mutual Fund
+ 
+146839;-;INF174KA1DD0;Kotak Monthly Interval Plan Series 4;;;10.0087785;17-Apr-2019
+146837;INF174KA1DB4;-;Kotak Monthly Interval Plan Series 4;;;0.0001;22-Apr-2019
+146840;-;INF174KA1DC2;Kotak Monthly Interval Plan Series 4;;;10.00871954;17-Apr-2019
+146835;INF174KA1CZ5;-;Kotak Monthly Interval Plan Series 4;;;10.07183073;17-Apr-2019
+145440;INF174KA1913;-;Kotak Quarterly Interval Plan Sr. 12;;;10.40029408;05-May-2019
+145441;INF174KA1863;-;Kotak Quarterly Interval Plan Sr. 12;;;10.018167;05-May-2019
+ 
+Nippon India Mutual Fund
+ 
+118804;INF204K01B81;-;Nippon India Interval Fund Annual Interval Fund Series-I;;;28.6530;22-Apr-2026
+105660;INF204K01ED4;INF204K01EE2;Nippon India Interval Fund Annual Interval Fund Series-I;;;13.3009;22-Apr-2026
+105662;INF204K01EA0;INF204K01EB8;Nippon India Interval Fund Annual Interval Fund Series-I;;;13.2403;22-Apr-2026
+105663;INF204K01EC6;-;Nippon India Interval Fund Annual Interval Fund Series-I;;;28.3256;22-Apr-2026
+105661;INF204K01DZ9;-;Nippon India Interval Fund Annual Interval Fund Series-I;;;38.0238;22-Apr-2026
+145667;INF204KB1P74;-;Nippon India Interval Fund V - Series 2;;;10.0000;19-Dec-2019
+ 
+Close Ended Schemes(Income)
+ 
+HDFC Mutual Fund
+ 
+151865;INF179KC1HC6;-;HDFC  Charity Fund for Cancer Cure;Regular Plan;50% IDCW Donation Option;10.2977;13-Nov-2026
+151863;INF179KC1HD4;-;HDFC  Charity Fund for Cancer Cure;Regular Plan;75% IDCW Donation Option;10.2977;13-Nov-2026
+151862;INF179KC1HA0;-;HDFC  Charity Fund for Cancer Cure;Direct Plan;50% IDCW Donation Option;10.2978;13-Nov-2026
+151864;INF179KC1HB8;-;HDFC  Charity Fund for Cancer Cure;Direct Plan;75% IDCW Donation Option;10.2978;13-Nov-2026
+147236;INF179KC1932;-;HDFC FMP 1100D April 2019 (1);;;12.3999;11-May-2022
+147237;INF179KC1908;-;HDFC FMP 1100D April 2019 (1);;;12.4731;11-May-2022
+147235;INF179KC1940;-;HDFC FMP 1100D April 2019 (1);;;10;11-May-2022
+147233;INF179KC1916;-;HDFC FMP 1100D April 2019 (1);;;10;11-May-2022
+ 
+IL&FS Mutual Fund (IDF)
+ 
+130565;INF613Q01025;Redeemed;IL&FS Infrastructure Debt Fund Series 1A;;;1680494.0463;31-Dec-2018
+129287;INF613Q01017;Redeemed;IL&FS Infrastructure Debt Fund Series 1A;;;1680494.0463;31-Dec-2018
+129288;INF613Q01058;Redeemed;IL&FS Infrastructure Debt Fund Series 1C;;;2185944.3803;31-Mar-2024
+130567;INF613Q01066;Redeemed;IL&FS Infrastructure Debt Fund Series 1C;;;2185944.3903;31-Mar-2024
+148397;INF613Q01140;-;IL&FS Infrastructure Debt Fund Series 2A;;;2004851.5347;30-Sep-2026
+148398;INF613Q01157;-;IL&FS Infrastructure Debt Fund Series 2B;;;2540201.9508;30-Sep-2026
+ 
+Nippon India Mutual Fund
+ 
+139338;INF204KB1403;-;Nippon India Dual Advantage Fixed Tenure Fund IX- Plan D;Direct Plan;IDCW Option;10.0000;23-Dec-2019
+139337;INF204KB1411;-;Nippon India Dual Advantage Fixed Tenure Fund IX- Plan D;Direct Plan;Growth Option;13.4753;23-Dec-2019
+139336;INF204KB1429;-;Nippon India Dual Advantage Fixed Tenure Fund IX- Plan D;Regular Plan;IDCW Option;10.0000;23-Dec-2019
+139335;INF204KB1437;-;Nippon India Dual Advantage Fixed Tenure Fund IX- Plan D;Regular Plan;Growth Option;12.9173;23-Dec-2019
+142916;INF204KB1XN0;-;Nippon India Fixed Horizon Fund XXXVI- Series 9;;;10.0000;10-May-2021
+142913;INF204KB1XK6;-;Nippon India Fixed Horizon Fund XXXVI- Series 9;;;12.4655;10-May-2021
+143451;INF204KB1XN0;-;Nippon India Fixed Horizon Fund XXXVII- Series 9;;;13.5859;26-May-2022
+143452;INF204KB1XK6;-;Nippon India Fixed Horizon Fund XXXVII- Series 9;;;13.4372;26-May-2022
+ 
+SBI Mutual Fund
+ 
+146974;INF200KA1D03;-;SBI Fixed Maturity Plan (FMP) - Series 1 (3668 Days);Direct Plan;Growth;17.8374;13-Nov-2026
+146975;INF200KA1D11;-;SBI Fixed Maturity Plan (FMP) - Series 1 (3668 Days);Direct Plan;IDCW;17.8562;13-Nov-2026
+146976;INF200KA1C87;-;SBI Fixed Maturity Plan (FMP) - Series 1 (3668 Days);Regular Plan;Growth;17.6068;13-Nov-2026
+149043;INF200KA1X41;-;SBI Fixed Maturity Plan (FMP) - Series 46 (1850 Days);;;13.5756;30-Jul-2026
+149044;INF200KA1X58;-;SBI Fixed Maturity Plan (FMP) - Series 46 (1850 Days);;;13.5756;30-Jul-2026
+149045;INF200KA1X25;-;SBI Fixed Maturity Plan (FMP) - Series 46 (1850 Days);;;13.4800;30-Jul-2026
+149042;INF200KA1X33;-;SBI Fixed Maturity Plan (FMP) - Series 46 (1850 Days);;;13.4801;30-Jul-2026
+149822;INF200KA19D2;-;SBI Fixed Maturity Plan (FMP) - Series 59 (1618 Days);;;13.0157;06-Jul-2026
+ 
+Tata Mutual Fund
+ 
+152495;INF277KA1AC4;-;Tata Fixed Maturity Plan Series 61 Scheme A (91 days);;;10.1918;11-Jun-2024
+152496;INF277KA1AE0;-;Tata Fixed Maturity Plan Series 61 Scheme A (91 days);;;10.1918;11-Jun-2024
+152498;-;INF277KA1AD2;Tata Fixed Maturity Plan Series 61 Scheme A (91 days);;;10.1918;11-Jun-2024
+152493;INF277KA1992;-;Tata Fixed Maturity Plan Series 61 Scheme A (91 days);;;10.1872;11-Jun-2024
+152494;INF277KA1AB6;-;Tata Fixed Maturity Plan Series 61 Scheme A (91 days);;;10.1872;11-Jun-2024
+ 
+Close Ended Schemes(Income/Debt Oriented Schemes - Fixed Term Plan)
+ 
+Mirae Asset Mutual Fund
+ 
+154834;INF769K01RZ1;-;Mirae Asset Fixed Maturity Plan - Series VI- 3 to 6 Months;Direct Plan;Growth;10.0446;13-Nov-2026
+154835;INF769K01SA2;-;Mirae Asset Fixed Maturity Plan - Series VI- 3 to 6 Months;Direct Plan;IDCW;10.0446;13-Nov-2026
+154836;INF769K01RX6;-;Mirae Asset Fixed Maturity Plan - Series VI- 3 to 6 Months;Regular Plan;Growth;10.0440;13-Nov-2026
+ 
+UTI Mutual Fund
+ 
+151485;INF789F1AXP7;-;UTI Fixed Term Income Fund Series XXXVI - I (1574 Days);Direct Plan;Growth;13.1394;13-Nov-2026
+151484;INF789F1AXO0;-;UTI Fixed Term Income Fund Series XXXVI - I (1574 Days);Direct Plan;IDCW;12.566;13-Nov-2026
+151483;INF789F1AXN2;-;UTI Fixed Term Income Fund Series XXXVI - I (1574 Days);Regular Plan;Growth;12.9487;13-Nov-2026
+

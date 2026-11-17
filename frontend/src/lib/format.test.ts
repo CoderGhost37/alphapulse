@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest'
+import {
+  formatAsOf,
+  formatInr,
+  formatIstDate,
+  formatIstDateTime,
+  formatIstTime,
+  formatPercent,
+  formatQuantity,
+  signOfDecimal,
+} from './format'
+
+describe('formatInr', () => {
+  it('groups digits the Indian way', () => {
+    expect(formatInr('1234567.89')).toBe('₹12,34,567.89')
+    expect(formatInr('12340.5')).toBe('₹12,340.50')
+    expect(formatInr('999')).toBe('₹999.00')
+    expect(formatInr('100000')).toBe('₹1,00,000.00')
+    expect(formatInr('123456789012')).toBe('₹1,23,45,67,89,012.00')
+  })
+
+  it('shows negatives with a real minus sign and never a plain hyphen', () => {
+    expect(formatInr('-830')).toBe('−₹830.00')
+    expect(formatInr('-1234567.891')).toBe('−₹12,34,567.89')
+  })
+
+  it('adds a plus on request and only for gains', () => {
+    expect(formatInr('1240.5', { signed: true })).toBe('+₹1,240.50')
+    expect(formatInr('-830', { signed: true })).toBe('−₹830.00')
+    expect(formatInr('0', { signed: true })).toBe('₹0.00')
+  })
+
+  it('does not show a minus on a value that rounds to zero', () => {
+    expect(formatInr('-0.004')).toBe('₹0.00')
+  })
+
+  it('keeps every digit of a value a float cannot hold', () => {
+    expect(Number('9007199254740993')).toBe(9007199254740992)
+    expect(formatInr('9007199254740993.01')).toBe('₹9,00,71,99,25,47,40,993.01')
+    expect(formatInr('0.1')).toBe('₹0.10')
+  })
+
+  it('rounds half up to the paisa on the decimal string', () => {
+    expect(formatInr('1.005')).toBe('₹1.01')
+    expect(formatInr('2.675')).toBe('₹2.68')
+  })
+
+  it('uses lakh and crore only when compact', () => {
+    expect(formatInr('12500000', { compact: true })).toBe('₹1.25 Cr')
+    expect(formatInr('4520000', { compact: true })).toBe('₹45.20 L')
+    expect(formatInr('99999.99', { compact: true })).toBe('₹99,999.99')
+    expect(formatInr('-4520000', { compact: true })).toBe('−₹45.20 L')
+    expect(formatInr('4520000')).toBe('₹45,20,000.00')
+  })
+
+  it('shows a dash for a missing value and rejects a malformed one', () => {
+    expect(formatInr(null)).toBe('–')
+    expect(formatInr(undefined)).toBe('–')
+    expect(() => formatInr('12,34')).toThrow(TypeError)
+    expect(() => formatInr('1e5')).toThrow(TypeError)
+    expect(() => formatInr('')).toThrow(TypeError)
+  })
+})
+
+describe('formatQuantity', () => {
+  it('keeps the precision the API sent', () => {
+    expect(formatQuantity('1234.5678')).toBe('1,234.5678')
+    expect(formatQuantity('250')).toBe('250')
+    expect(formatQuantity('1234567.100')).toBe('12,34,567.100')
+  })
+
+  it('rounds only when asked', () => {
+    expect(formatQuantity('1234.56789', { decimals: 3 })).toBe('1,234.568')
+    expect(formatQuantity('10', { decimals: 3 })).toBe('10.000')
+  })
+
+  it('handles negatives', () => {
+    expect(formatQuantity('-1500.25')).toBe('−1,500.25')
+  })
+})
+
+describe('formatPercent', () => {
+  it('takes percent units and shows two places by default', () => {
+    expect(formatPercent('1.2399')).toBe('1.24%')
+    expect(formatPercent('-0.8')).toBe('−0.80%')
+  })
+
+  it('signs gains on request and supports one-place weights', () => {
+    expect(formatPercent('1.24', { signed: true })).toBe('+1.24%')
+    expect(formatPercent('12.54', { decimals: 1 })).toBe('12.5%')
+    expect(formatPercent('0.00', { signed: true })).toBe('0.00%')
+    expect(formatPercent(null)).toBe('–')
+  })
+})
+
+describe('signOfDecimal', () => {
+  it('judges the sign after rounding to the displayed places', () => {
+    expect(signOfDecimal('12.30')).toBe('up')
+    expect(signOfDecimal('-0.01')).toBe('down')
+    expect(signOfDecimal('-0.004')).toBe('flat')
+    expect(signOfDecimal('0')).toBe('flat')
+  })
+})
+
+describe('IST dates and times', () => {
+  it('converts a UTC instant to IST', () => {
+    expect(formatIstTime('2026-11-15T09:59:58Z')).toBe('15:29:58 IST')
+    expect(formatIstDateTime('2026-11-15T09:59:58Z')).toBe('15 Nov 2026, 15:29 IST')
+  })
+
+  it('rolls the IST calendar date forward across midnight', () => {
+    expect(formatIstDate('2026-11-14T20:00:00Z')).toBe('15 Nov 2026')
+    expect(formatIstDateTime('2026-12-31T19:00:00Z')).toBe('1 Jan 2027, 00:30 IST')
+  })
+
+  it('shows a market date as written, with no timezone shift', () => {
+    expect(formatIstDate('2026-11-14')).toBe('14 Nov 2026')
+    expect(formatIstDate('2026-01-05')).toBe('5 Jan 2026')
+  })
+
+  it('stamps an as-of value with a time only when it has one', () => {
+    expect(formatAsOf('2026-11-14')).toBe('14 Nov 2026')
+    expect(formatAsOf('2026-11-15T09:59:58Z')).toBe('15 Nov 2026, 15:29 IST')
+  })
+
+  it('accepts epoch milliseconds, as query caches report them', () => {
+    expect(formatIstTime(Date.UTC(2026, 10, 15, 9, 59, 58))).toBe('15:29:58 IST')
+  })
+
+  it('honours an offset in the input', () => {
+    expect(formatIstTime('2026-11-15T15:29:58+05:30')).toBe('15:29:58 IST')
+  })
+
+  it('shows a dash for missing input and rejects garbage', () => {
+    expect(formatIstTime(null)).toBe('–')
+    expect(() => formatIstDateTime('yesterday')).toThrow(TypeError)
+  })
+})
