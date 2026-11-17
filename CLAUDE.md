@@ -8,7 +8,7 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 - `backend/` is the Python 3.12 package `alphapulse`, managed with uv.
 - `backend/src/alphapulse/processes.py` registers the long-running processes `api`, `worker` and `feed`. Compose, the commands below and the docs follow it. `tests/test_processes.py` checks that they agree.
 - `backend/src/alphapulse/settings.py` holds every setting in one typed `Settings` model, read from env vars of the same name.
-- `backend/migrations/` holds Alembic migrations. Models subclass `alphapulse.db.Base`.
+- `backend/migrations/` holds Alembic migrations. Models subclass `alphapulse.db.Base` and live in `backend/src/alphapulse/models/`, one module per plan group, with every enum in `models/enums.py`.
 - `frontend/` is Vite, React and TypeScript, managed with bun. It imports `docs/brand/tokens.css` directly. Do not copy the tokens.
 - `compose.yaml` is the dev stack for the Mac. `compose.vps.yaml` overlays it for the VPS.
 - `scripts/dev-db` runs a local Postgres from a pip package, with no Docker.
@@ -29,7 +29,9 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 
 ## Rules
 
-- Money is `decimal.Decimal` in Python and `Numeric` in Postgres, never float. Send money to the frontend as strings.
+- Money is `decimal.Decimal` in Python and `Numeric` in Postgres, never float. Send money to the frontend as strings. Type model columns `Mapped[Money]`, `Mapped[Price]` or `Mapped[Quantity]` from `alphapulse.db`, never a bare `Decimal`.
+- An enum column is a `StrEnum` from `models/enums.py`. `Base` stores it as text with a CHECK, so a new value needs a migration.
+- Autogenerate misses a CHECK added to or changed on an existing table, so write that migration step by hand. `tests/test_db.py` fails if models and migrations build different columns, constraints or indexes.
 - Store timestamps as UTC `timestamptz`. Market dates, sessions and schedules are IST: use `alphapulse.clock.IST`. Ruff's DTZ rules reject naive datetimes.
 - No order code. The app sends suggestions and Kushagra places every order himself. `tests/test_no_order_code.py` fails on any broker order method, SDK class or REST path. Do not weaken it.
 - No scraping. Use only broker APIs under their terms, AMFI's public files, official RSS feeds and files Kushagra uploads.

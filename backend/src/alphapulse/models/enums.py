@@ -1,0 +1,82 @@
+"""Every enumeration the schema stores.
+
+Columns typed with these enums are VARCHAR plus a CHECK constraint (see `alphapulse.db.Base`),
+so adding a value is a migration that swaps one constraint, not an `ALTER TYPE`.
+"""
+
+from enum import StrEnum
+
+
+class AssetClass(StrEnum):
+    """What a listed instrument tracks. Funds are schemes, so they have no value here."""
+
+    EQUITY = "equity"
+    GOLD = "gold"
+    SILVER = "silver"
+
+
+class AccountKind(StrEnum):
+    DEMAT = "demat"
+    FOLIO = "folio"
+
+
+class SchemePlan(StrEnum):
+    DIRECT = "direct"
+    REGULAR = "regular"
+
+
+class Source(StrEnum):
+    """Who asserted a ledger or price fact."""
+
+    AMFI = "amfi"
+    UPSTOX = "upstox"
+    GROWW = "groww"
+    CAS = "cas"
+    MANUAL = "manual"
+    SIP_ESTIMATE = "sip_estimate"
+
+
+class Provider(StrEnum):
+    """An external service the worker holds a login session for."""
+
+    UPSTOX = "upstox"
+    GROWW = "groww"
+
+
+class TransactionType(StrEnum):
+    BUY = "buy"
+    SELL = "sell"
+    SWITCH_IN = "switch_in"
+    SWITCH_OUT = "switch_out"
+    DIVIDEND_REINVESTMENT = "dividend_reinvestment"
+
+
+class CashFlowKind(StrEnum):
+    """Money that moves without units moving. Buys and sells are transactions."""
+
+    DIVIDEND = "dividend"
+    CHARGE = "charge"
+
+
+class CorporateActionType(StrEnum):
+    SPLIT = "split"
+    BONUS = "bonus"
+
+
+class Timeframe(StrEnum):
+    DAY = "day"
+    MINUTE_15 = "15m"
+    MINUTE_5 = "5m"
+    MINUTE_1 = "1m"
+
+
+class JobTrigger(StrEnum):
+    SCHEDULED = "scheduled"
+    RETRY = "retry"
+    MANUAL = "manual"
+
+
+class JobStatus(StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"

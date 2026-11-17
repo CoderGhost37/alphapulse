@@ -1,0 +1,450 @@
+"""What the schema guarantees to the importers and jobs that write it."""
+
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import Numeric, func, select, text
+from sqlalchemy.dialects.postgresql import distinct_on, insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from sqlalchemy.types import DateTime, Float
+
+from alphapulse.clock import IST
+from alphapulse.db import Base
+from alphapulse.models import (
+    Account,
+    CashFlow,
+    CorporateAction,
+    HoldingSnapshot,
+    Instrument,
+    JobRun,
+    Lot,
+    NavSnapshot,
+    PriceBar,
+    Scheme,
+    Transaction,
+)
+from alphapulse.models.enums import (
+    AccountKind,
+    AssetClass,
+    CashFlowKind,
+    CorporateActionType,
+    JobStatus,
+    JobTrigger,
+    Source,
+    Timeframe,
+    TransactionType,
+)
+
+TRADE_DATE = date(2026, 11, 13)
+
+
+def rejected(session: Session, *rows: Base) -> bool:
+    try:
+        with session.begin_nested():
+            session.add_all(rows)
+            session.flush()
+    except IntegrityError:
+        return True
+    return False
+
+
+@pytest.fixture
+def account(session: Session) -> Account:
+    account = Account(kind=AccountKind.DEMAT, institution="Groww", number="1208160000000001")
+    session.add(account)
+    session.flush()
+    return account
+
+
+@pytest.fixture
+def instrument(session: Session) -> Instrument:
+    instrument = Instrument(
+        isin="INF204KB17I5", symbol="GOLDBEES", name="Nippon Gold BeES", asset_class=AssetClass.GOLD
+    )
+    session.add(instrument)
+    session.flush()
+    return instrument
+
+
+@pytest.fixture
+def scheme(session: Session) -> Scheme:
+    scheme = Scheme(
+        amfi_code=135762,
+        isin_payout_or_growth="INF846K01WO1",
+        name="Axis Children's Fund",
+        option="Growth Option",
+        amc="Axis Mutual Fund",
+    )
+    session.add(scheme)
+    session.flush()
+    return scheme
+
+
+def buy(account: Account, source_ref: str, **target: int) -> Transaction:
+    return Transaction(
+        account_id=account.id,
+        type=TransactionType.BUY,
+        trade_date=TRADE_DATE,
+        quantity=Decimal(10),
+        price=Decimal("31.0814"),
+        amount=Decimal("310.81"),
+        source=Source.GROWW,
+        source_ref=source_ref,
+        **target,
+    )
+
+
+def dividend(account: Account, source_ref: str, **target: int) -> CashFlow:
+    return CashFlow(
+        account_id=account.id,
+        kind=CashFlowKind.DIVIDEND,
+        paid_on=TRADE_DATE,
+        amount=Decimal("12.50"),
+        source=Source.CAS,
+        source_ref=source_ref,
+        **target,
+    )
+
+
+def snapshot(account: Account, source_ref: str, **target: int) -> HoldingSnapshot:
+    return HoldingSnapshot(
+        source=Source.GROWW,
+        account_id=account.id,
+        as_of=TRADE_DATE.replace(day=int(source_ref)),
+        quantity=Decimal(10),
+        **target,
+    )
+
+
+def lot(account: Account, transaction: Transaction, **target: int) -> Lot:
+    return Lot(
+        account_id=account.id,
+        acquired_on=transaction.trade_date,
+        original_quantity=transaction.quantity,
+        remaining_quantity=transaction.quantity,
+        unit_cost=transaction.price,
+        transaction_id=transaction.id,
+        **target,
+    )
+
+
+def bought(session: Session, transaction: Transaction) -> Transaction:
+    session.add(transaction)
+    session.flush()
+    return transaction
+
+
+@pytest.mark.parametrize("table", ["transaction", "cash_flow", "holding_snapshot", "lot"])
+def test_ledger_row_names_exactly_one_of_instrument_or_scheme(
+    session: Session, account: Account, instrument: Instrument, scheme: Scheme, table: str
+) -> None:
+    def row(ref: str, **target: int) -> Base:
+        match table:
+            case "transaction":
+                return buy(account, ref, **target)
+            case "cash_flow":
+                return dividend(account, ref, **target)
+            case "holding_snapshot":
+                return snapshot(account, ref, **target)
+            case _:
+                source = bought(session, buy(account, ref, instrument_id=instrument.id))
+                return lot(account, source, **target)
+
+    assert not rejected(session, row("1", instrument_id=instrument.id))
+    assert not rejected(session, row("2", scheme_id=scheme.id))
+    assert rejected(session, row("3", instrument_id=instrument.id, scheme_id=scheme.id))
+    assert rejected(session, row("4"))
+
+
+def test_transaction_rerun_upserts_on_source_and_source_ref(
+    session: Session, account: Account, instrument: Instrument
+) -> None:
+    row = {
+        "account_id": account.id,
+        "instrument_id": instrument.id,
+        "type": TransactionType.BUY,
+        "trade_date": TRADE_DATE,
+        "quantity": Decimal(10),
+        "price": Decimal("31.08"),
+        "amount": Decimal("310.80"),
+        "source": Source.GROWW,
+        "source_ref": "GROWW-TRADE-1",
+    }
+    for fees in (Decimal("15.93"), Decimal("16.10")):
+        session.execute(
+            insert(Transaction)
+            .values({**row, "fees": fees})
+            .on_conflict_do_update(index_elements=["source", "source_ref"], set_={"fees": fees})
+        )
+
+    assert session.scalars(select(Transaction.fees)).all() == [Decimal("16.10")]
+    assert rejected(session, buy(account, "GROWW-TRADE-1", instrument_id=instrument.id))
+
+
+def test_same_ref_from_another_source_is_another_transaction(
+    session: Session, account: Account, instrument: Instrument
+) -> None:
+    from_groww = buy(account, "ref-1", instrument_id=instrument.id)
+    from_cas = buy(account, "ref-1", instrument_id=instrument.id)
+    from_cas.source = Source.CAS
+
+    assert not rejected(session, from_groww, from_cas)
+
+
+def test_cash_flow_dedupes_on_source_and_source_ref(
+    session: Session, account: Account, scheme: Scheme
+) -> None:
+    assert not rejected(session, dividend(account, "cas-row-hash", scheme_id=scheme.id))
+    assert rejected(session, dividend(account, "cas-row-hash", scheme_id=scheme.id))
+
+
+def test_holding_snapshot_resync_on_the_same_date_upserts(
+    session: Session, account: Account, instrument: Instrument
+) -> None:
+    for quantity in (Decimal(10), Decimal(12)):
+        session.execute(
+            insert(HoldingSnapshot)
+            .values(
+                source=Source.GROWW,
+                account_id=account.id,
+                instrument_id=instrument.id,
+                as_of=TRADE_DATE,
+                quantity=quantity,
+            )
+            .on_conflict_do_update(
+                index_elements=["source", "account_id", "instrument_id", "scheme_id", "as_of"],
+                set_={"quantity": quantity},
+            )
+        )
+
+    assert session.scalars(select(HoldingSnapshot.quantity)).all() == [Decimal(12)]
+
+
+def test_nav_rerun_upserts_on_scheme_and_date_and_latest_nav_is_per_scheme(
+    session: Session, scheme: Scheme
+) -> None:
+    other = Scheme(amfi_code=135765, name="Axis Children's Fund", amc="Axis Mutual Fund")
+    session.add(other)
+    session.flush()
+    navs = [
+        (scheme.id, TRADE_DATE - timedelta(days=1), Decimal("31.0001")),
+        (scheme.id, TRADE_DATE, Decimal("31.0814")),
+        (scheme.id, TRADE_DATE, Decimal("31.0815")),
+        (other.id, TRADE_DATE - timedelta(days=30), Decimal("28.6316")),
+    ]
+    for scheme_id, nav_date, nav in navs:
+        session.execute(
+            insert(NavSnapshot)
+            .values(scheme_id=scheme_id, nav_date=nav_date, nav=nav)
+            .on_conflict_do_update(index_elements=["scheme_id", "nav_date"], set_={"nav": nav})
+        )
+
+    latest = session.execute(
+        select(NavSnapshot.scheme_id, NavSnapshot.nav_date, NavSnapshot.nav)
+        .ext(distinct_on(NavSnapshot.scheme_id))
+        .order_by(NavSnapshot.scheme_id, NavSnapshot.nav_date.desc())
+    ).all()
+    assert [tuple(row) for row in latest] == [
+        (scheme.id, TRADE_DATE, Decimal("31.0815")),
+        (other.id, TRADE_DATE - timedelta(days=30), Decimal("28.6316")),
+    ]
+    assert session.scalar(select(func.count()).select_from(NavSnapshot)) == 3
+
+
+def test_zero_nav_is_not_stored(session: Session, scheme: Scheme) -> None:
+    assert rejected(session, NavSnapshot(scheme_id=scheme.id, nav_date=TRADE_DATE, nav=Decimal(0)))
+
+
+def test_scheme_is_keyed_by_amfi_code_and_isin_may_repeat_or_be_missing(session: Session) -> None:
+    shared_isin = "INF204K01XY1"
+
+    def scheme(code: int, isin: str | None) -> Scheme:
+        return Scheme(amfi_code=code, isin_payout_or_growth=isin, name="FHF", amc="Nippon")
+
+    assert not rejected(session, scheme(100001, shared_isin), scheme(100002, shared_isin))
+    assert not rejected(session, scheme(100003, None))
+    assert rejected(session, scheme(100001, None))
+    assert rejected(session, scheme(100004, "Redeemed"))
+
+
+def test_database_rejects_values_outside_an_enum(session: Session) -> None:
+    def insert_instrument(asset_class: str) -> None:
+        with session.begin_nested():
+            session.execute(
+                text(
+                    "INSERT INTO instrument (isin, name, asset_class) "
+                    "VALUES ('INE002A01018', 'Reliance', :asset_class)"
+                ),
+                {"asset_class": asset_class},
+            )
+
+    with pytest.raises(IntegrityError):
+        insert_instrument("fund")
+    insert_instrument("equity")
+    assert session.scalar(select(Instrument.asset_class)) is AssetClass.EQUITY
+
+
+def test_money_quantity_and_price_round_trip_as_exact_decimals(
+    session: Session, account: Account, scheme: Scheme
+) -> None:
+    quantity = Decimal("12345678901234.123456")
+    price = Decimal("2540201.95081234")
+    amount = Decimal("99999999999999.9999")
+    transaction = Transaction(
+        account_id=account.id,
+        scheme_id=scheme.id,
+        type=TransactionType.BUY,
+        trade_date=TRADE_DATE,
+        quantity=quantity,
+        price=price,
+        amount=amount,
+        fees=Decimal("0.0150"),
+        source=Source.CAS,
+        source_ref="precision",
+    )
+    session.add(transaction)
+    session.flush()
+    session.expire_all()
+
+    stored = session.execute(
+        select(Transaction.quantity, Transaction.price, Transaction.amount, Transaction.fees)
+    ).one()
+    assert tuple(stored) == (quantity, price, amount, Decimal("0.0150"))
+    assert all(type(value) is Decimal for value in stored)
+
+
+def test_every_numeric_column_is_exact_and_every_timestamp_has_a_zone() -> None:
+    columns = [column for table in Base.metadata.tables.values() for column in table.columns]
+    numeric = {c.key: c.type for c in columns if isinstance(c.type, Numeric)}
+    timestamps = {c.key: c.type for c in columns if isinstance(c.type, DateTime)}
+
+    assert numeric
+    assert timestamps
+    assert not [k for k, t in numeric.items() if isinstance(t, Float) or not t.asdecimal]
+    assert not [k for k, t in numeric.items() if t.precision is None or t.scale is None]
+    assert not [k for k, t in timestamps.items() if not t.timezone]
+
+
+def test_lot_comes_from_one_transaction_or_one_corporate_action_on_a_parent(
+    session: Session, account: Account, instrument: Instrument
+) -> None:
+    parent = lot(
+        account,
+        bought(session, buy(account, "parent", instrument_id=instrument.id)),
+        instrument_id=instrument.id,
+    )
+    session.add(parent)
+    session.flush()
+    split = CorporateAction(
+        instrument_id=instrument.id,
+        type=CorporateActionType.SPLIT,
+        ex_date=TRADE_DATE,
+        ratio_from=1,
+        ratio_to=5,
+        source=Source.UPSTOX,
+    )
+    session.add(split)
+    session.flush()
+
+    def child(**origin: int | None) -> Lot:
+        return Lot(
+            account_id=account.id,
+            instrument_id=instrument.id,
+            acquired_on=parent.acquired_on,
+            original_quantity=Decimal(50),
+            remaining_quantity=Decimal(50),
+            unit_cost=Decimal("6.21628"),
+            **origin,
+        )
+
+    assert not rejected(session, child(corporate_action_id=split.id, parent_lot_id=parent.id))
+    assert rejected(session, child(corporate_action_id=split.id, parent_lot_id=parent.id))
+    assert rejected(session, child(corporate_action_id=split.id))
+    assert rejected(session, child(transaction_id=parent.transaction_id))
+    assert rejected(
+        session,
+        child(
+            transaction_id=parent.transaction_id,
+            corporate_action_id=split.id,
+            parent_lot_id=parent.id,
+        ),
+    )
+    assert rejected(session, child())
+
+
+def test_lot_remaining_quantity_stays_within_original(
+    session: Session, account: Account, scheme: Scheme
+) -> None:
+    def lot_with_remaining(ref: str, remaining: Decimal) -> Lot:
+        bought_lot = lot(
+            account, bought(session, buy(account, ref, scheme_id=scheme.id)), scheme_id=scheme.id
+        )
+        bought_lot.remaining_quantity = remaining
+        return bought_lot
+
+    assert not rejected(session, lot_with_remaining("sold", Decimal(0)))
+    oversold = lot_with_remaining("oversold", Decimal(-1))
+    overfilled = lot_with_remaining("overfilled", Decimal(11))
+
+    assert rejected(session, oversold)
+    assert rejected(session, overfilled)
+
+
+def test_a_scheduled_job_slot_runs_once_but_can_be_retried(session: Session) -> None:
+    slot = datetime(2026, 11, 16, 21, 30, tzinfo=IST)
+
+    def run(trigger: JobTrigger) -> JobRun:
+        return JobRun(job_name="amfi_nav", trigger=trigger, scheduled_for=slot)
+
+    assert not rejected(session, run(JobTrigger.SCHEDULED))
+    assert rejected(session, run(JobTrigger.SCHEDULED))
+    assert not rejected(session, run(JobTrigger.RETRY), run(JobTrigger.RETRY))
+    assert not rejected(session, JobRun(job_name="amfi_nav", trigger=JobTrigger.MANUAL))
+    assert rejected(session, JobRun(job_name="amfi_nav", trigger=JobTrigger.SCHEDULED))
+
+
+def test_a_job_run_finishes_with_a_time_and_a_failure_carries_its_error(
+    session: Session,
+) -> None:
+    started = datetime(2026, 11, 16, 16, 0, tzinfo=UTC)
+
+    def run(status: JobStatus, finished_at: datetime | None, error: str | None = None) -> JobRun:
+        return JobRun(
+            job_name="daily_bars",
+            trigger=JobTrigger.MANUAL,
+            started_at=started,
+            status=status,
+            finished_at=finished_at,
+            error=error,
+        )
+
+    finished = started + timedelta(seconds=40)
+    assert not rejected(session, run(JobStatus.RUNNING, None))
+    assert not rejected(session, run(JobStatus.SUCCEEDED, finished))
+    assert not rejected(session, run(JobStatus.FAILED, finished, "Upstox 503"))
+    assert rejected(session, run(JobStatus.SUCCEEDED, None))
+    assert rejected(session, run(JobStatus.RUNNING, finished))
+    assert rejected(session, run(JobStatus.FAILED, finished))
+    assert rejected(session, run(JobStatus.SUCCEEDED, started - timedelta(seconds=1)))
+
+
+def test_a_daily_bar_starts_at_ist_midnight(session: Session, instrument: Instrument) -> None:
+    def bar(timeframe: Timeframe, starts_at: datetime) -> PriceBar:
+        return PriceBar(
+            instrument_id=instrument.id,
+            timeframe=timeframe,
+            starts_at=starts_at,
+            open=Decimal("74.10"),
+            high=Decimal("74.90"),
+            low=Decimal("73.85"),
+            close=Decimal("74.42"),
+            volume=1_250_000,
+        )
+
+    session_open = datetime(2026, 11, 13, 9, 15, tzinfo=IST)
+    assert not rejected(session, bar(Timeframe.DAY, datetime(2026, 11, 13, tzinfo=IST)))
+    assert not rejected(session, bar(Timeframe.MINUTE_15, session_open))
+    assert rejected(session, bar(Timeframe.DAY, session_open))
+    assert rejected(session, bar(Timeframe.DAY, datetime(2026, 11, 14, tzinfo=UTC)))

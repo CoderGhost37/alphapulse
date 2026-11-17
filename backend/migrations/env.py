@@ -1,5 +1,6 @@
 from alembic import context
 
+import alphapulse.models  # noqa: F401  (registers every table on Base.metadata)
 from alphapulse.db import Base, create_db_engine
 from alphapulse.logs import setup_logging
 from alphapulse.settings import Settings
