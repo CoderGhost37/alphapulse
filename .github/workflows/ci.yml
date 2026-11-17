@@ -85,6 +85,11 @@ jobs:
         run: docker compose up --detach --wait api worker web
       - run: curl -fsS http://127.0.0.1:8000/healthz
       - run: curl -fsS -o /dev/null http://127.0.0.1:8080/
+      - name: Upload a constituent file through the API
+        run: |
+          curl -fsS -X POST -H 'Content-Type: text/csv' \
+            --data-binary @backend/tests/fixtures/universe/ind_nifty500list.csv \
+            'http://127.0.0.1:8000/api/universe/imports?as_of=2026-01-01&file_name=ci-nifty500.csv'
       - name: Feed stub exits cleanly
         run: docker compose run --rm feed
       - name: VPS overlay renders

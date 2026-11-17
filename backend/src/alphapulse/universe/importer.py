@@ -1,15 +1,17 @@
 """Loads an index constituent file: instruments, point-in-time membership and sectors."""
 
 import csv
+import hashlib
 import io
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from alphapulse.clock import IST
 from alphapulse.models import (
     AuditLog,
     IndexImport,
@@ -30,6 +32,10 @@ ACTOR = "universe_import"
 
 class ConstituentFileError(ValueError):
     """The file is not a constituent list this importer can trust."""
+
+
+class OutOfOrderError(ConstituentFileError):
+    """The index already has a file dated on or after this one."""
 
 
 @dataclass(frozen=True)
@@ -65,15 +71,24 @@ def _placeholder(symbol: str, isin: str) -> bool:
 
 
 def parse_constituents(content: bytes) -> ParsedFile:
-    text = content.decode("utf-8-sig")
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise ConstituentFileError(
+            f"the file is not UTF-8 text: byte {error.start} cannot be read"
+        ) from None
     reader = csv.reader(io.StringIO(text))
-    header = next(reader, None)
+    try:
+        lines = list(reader)
+    except csv.Error as error:
+        raise ConstituentFileError(f"line {reader.line_num} is not valid CSV: {error}") from None
+    header = lines[0] if lines else None
     if header is None or [cell.strip() for cell in header] != HEADER:
         raise ConstituentFileError(f"expected the header {','.join(HEADER)}, got {header}")
     rows: list[Constituent] = []
     skipped: list[str] = []
     seen: set[str] = set()
-    for number, cells in enumerate(reader, start=2):
+    for number, cells in enumerate(lines[1:], start=2):
         if not any(cell.strip() for cell in cells):
             continue
         if len(cells) != len(HEADER):
@@ -122,6 +137,11 @@ def _sync_sectors(session: Session) -> None:
         )
 
 
+def _lock_key(index_code: str) -> int:
+    digest = hashlib.blake2b(f"alphapulse.index_import:{index_code}".encode(), digest_size=8)
+    return int.from_bytes(digest.digest(), "big", signed=True)
+
+
 def _upsert_instrument(session: Session, row: Constituent) -> int:
     statement = insert(Instrument).values(
         isin=row.isin, symbol=row.symbol, name=row.name, asset_class=AssetClass.EQUITY
@@ -135,7 +155,9 @@ def _upsert_instrument(session: Session, row: Constituent) -> int:
 
 
 def _place(session: Session, instrument_id: int, row: Constituent, now: datetime) -> None:
-    current = session.get(InstrumentSector, instrument_id)
+    # Locked so a sector confirmed or chosen meanwhile waits for this import, then checks
+    # against what it wrote.
+    current = session.get(InstrumentSector, instrument_id, with_for_update=True)
     if current is not None and current.basis is SectorBasis.MANUAL:
         current.nse_industry = row.industry
         return
@@ -185,11 +207,15 @@ def import_constituents(
     content: bytes,
     now: datetime,
 ) -> ImportResult:
-    """Load one file. Files must arrive in date order, since each closes the memberships of
-    instruments it no longer lists.
+    """Load one file in the caller's transaction. Files must arrive in date order, since each
+    closes the memberships of instruments it no longer lists. Imports of one index wait for
+    each other until the earlier one's transaction ends, so the later one sees its date.
     """
+    if as_of > now.astimezone(IST).date():
+        raise ConstituentFileError(f"{as_of} is in the future; give the date the file describes")
     parsed = parse_constituents(content)
     rows = parsed.rows
+    session.execute(select(func.pg_advisory_xact_lock(_lock_key(index_code))))
     latest = session.scalar(
         select(IndexImport.as_of)
         .where(IndexImport.index_code == index_code)
@@ -197,7 +223,7 @@ def import_constituents(
         .limit(1)
     )
     if latest is not None and as_of <= latest:
-        raise ConstituentFileError(
+        raise OutOfOrderError(
             f"{index_code} already has a file as of {latest}; load files in date order"
         )
     artifact = store.put(

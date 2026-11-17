@@ -1,0 +1,139 @@
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-3) var(--ap-space-8);
+}
+
+.counts dt,
+.summary dt {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-muted);
+}
+
+.counts dd {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ap-space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--ap-space-1);
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.field select,
+.field input,
+.placementControls select {
+  min-height: 36px;
+  padding: 0 var(--ap-space-3);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ap-text);
+  background: var(--ap-elevated);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+}
+
+.field input[type="search"] {
+  min-width: min(260px, 100%);
+}
+
+.field input[type="file"] {
+  padding: var(--ap-space-1) var(--ap-space-2);
+  max-width: 100%;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--ap-space-2);
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.shown {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--ap-text-muted);
+}
+
+.saved:empty {
+  display: none;
+}
+
+.saved,
+.loaded {
+  font-size: 13px;
+  color: var(--ap-gain);
+}
+
+.company {
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+}
+
+.codes {
+  font-family: var(--ap-font-mono);
+  font-size: 12px;
+  color: var(--ap-text-muted);
+}
+
+.placement {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+}
+
+.placementControls {
+  display: flex;
+  align-items: center;
+  gap: var(--ap-space-2);
+}
+
+.placementControls select {
+  min-height: 32px;
+  font-size: 13px;
+}
+
+.reason {
+  display: block;
+  min-width: 220px;
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.error {
+  font-size: 13px;
+  color: var(--ap-loss);
+}
+
+.placement .error {
+  max-width: 320px;
+}
+
+.explain {
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--ap-space-3);
+  font-size: 14px;
+}

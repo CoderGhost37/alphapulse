@@ -283,7 +283,12 @@ export interface paths {
         /** List Imports */
         get: operations["list_imports_api_universe_imports_get"];
         put?: never;
-        post?: never;
+        /**
+         * Upload Constituents
+         * @description Load a constituent file as downloaded. It sets the index's members as of its date, so
+         *     files go in date order. All of it loads or none of it does.
+         */
+        post: operations["upload_constituents_api_universe_imports_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -304,6 +309,29 @@ export interface paths {
          */
         put: operations["choose_sector_api_universe_instruments__isin__sector_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/universe/instruments/{isin}/sector/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Sector
+         * @description Keep an instrument in the sector it is in now, so later imports leave it there.
+         *
+         *     `sector_code` is the sector Kushagra saw. If the placement has moved since, nothing is
+         *     saved and the answer is 409. Confirming again changes nothing.
+         */
+        post: operations["confirm_sector_api_universe_instruments__isin__sector_confirm_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -482,6 +510,40 @@ export interface components {
              * @description Placeholder rows left out of the file.
              */
             skipped: number;
+        };
+        /** ImportedOut */
+        ImportedOut: {
+            /** Added */
+            added: number;
+            artifact: components["schemas"]["ArtifactRef"];
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Id */
+            id: number;
+            /**
+             * Imported At
+             * Format: date-time
+             */
+            imported_at: string;
+            /** Index Code */
+            index_code: string;
+            /** Members */
+            members: number;
+            /** Removed */
+            removed: number;
+            /**
+             * Skipped
+             * @description Placeholder rows left out of the file.
+             */
+            skipped: number;
+            /**
+             * To Review
+             * @description Current members placed by a name rule, not yet confirmed or set by hand.
+             */
+            to_review: number;
         };
         /** JobOut */
         JobOut: {
@@ -808,6 +870,11 @@ export interface components {
          * @enum {string}
          */
         Outcome: "passed" | "failed" | "skipped";
+        /** Problem */
+        Problem: {
+            /** Detail */
+            detail: string;
+        };
         /** RawArtifactOut */
         RawArtifactOut: {
             /** Content Type */
@@ -1536,6 +1603,72 @@ export interface operations {
             };
         };
     };
+    upload_constituents_api_universe_imports_post: {
+        parameters: {
+            query: {
+                /** @description The date the file describes. */
+                as_of: string;
+                file_name: string;
+                /** @description The index, as its file is loaded. */
+                index?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportedOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     choose_sector_api_universe_instruments__isin__sector_put: {
         parameters: {
             query?: never;
@@ -1558,6 +1691,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_sector_api_universe_instruments__isin__sector_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SectorChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Validation Error */
