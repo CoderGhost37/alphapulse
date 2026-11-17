@@ -94,7 +94,7 @@ export function MarketScreen() {
         title="Market"
         description="Official macro series the research funnel reads. Every value names its source and when AlphaPulse stored it, and each revision is kept."
       />
-      <Card title="Macro series" description="World Bank and IMF yearly series, MOSPI's monthly industrial production, and FRED's monthly US rates, dollar, Brent and rupee.">
+      <Card title="Macro series" description="World Bank and IMF yearly series, MOSPI's monthly industrial production and CPI, and FRED's monthly US rates, dollar, Brent and rupee.">
         {series.isPending && <p role="status">Loading the macro series.</p>}
         {series.isError && <p role="alert">{series.error.message}</p>}
         {series.data && series.data.length === 0 && (
