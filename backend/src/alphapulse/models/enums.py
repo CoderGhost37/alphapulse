@@ -37,6 +37,7 @@ class Source(StrEnum):
     WORLD_BANK = "world_bank"
     IMF = "imf"
     MOSPI = "mospi"
+    NSE_INDICES = "nse_indices"
 
 
 class Provider(StrEnum):
@@ -101,6 +102,17 @@ class MacroFrequency(StrEnum):
 
     ANNUAL = "annual"
     MONTHLY = "monthly"
+
+
+class SectorBasis(StrEnum):
+    """Why an instrument sits in its sector."""
+
+    # The sector follows from NSE's industry with no judgement.
+    INDUSTRY = "industry"
+    # A name rule proposed it. Kushagra confirms or changes it.
+    NAME_RULE = "name_rule"
+    # Kushagra set it. Imports leave it alone.
+    MANUAL = "manual"
 
 
 class HistoryWindowStatus(StrEnum):
