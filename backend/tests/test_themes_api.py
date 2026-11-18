@@ -348,11 +348,18 @@ def test_details_are_corrected_and_audited_once(
         f"/api/themes/{theme_id}/details", json={**corrected, "title": "rates FALLING"}
     )
     assert taken.status_code == 409
+    assert taken.json()["detail"] == (
+        "A theme called “Rates falling” already exists. Choose another title."
+    )
     assert audit_actions(clean_ops).count("correct_theme_details") == 1
+    recased = client.put(
+        f"/api/themes/{theme_id}/details", json={**corrected, "title": "CRUDE FALLING"}
+    )
+    assert recased.json()["theme"]["title"] == "CRUDE FALLING"
     with Session(clean_ops) as session:
         change = session.scalars(
-            select(AuditLog).where(AuditLog.action == "correct_theme_details")
-        ).one()
+            select(AuditLog).where(AuditLog.action == "correct_theme_details").order_by(AuditLog.id)
+        ).all()[0]
     assert change.before is not None and change.after is not None
     assert (change.before["title"], change.after["title"]) == ("Crude oil falling", "Crude falling")
 

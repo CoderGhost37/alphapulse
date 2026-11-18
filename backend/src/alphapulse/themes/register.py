@@ -14,7 +14,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
@@ -187,7 +187,7 @@ def create_theme(
     _check_strength(strength)
     review_by = _review_day(review_by, now)
     _lock_titles(session)
-    _check_title_free(session, details.title, None)
+    _check_title_free(session, details.title, None, "Add this evidence to it instead.")
     found = _verified(session, quote)
     theme = Theme(
         **_details_columns(details),
@@ -212,9 +212,9 @@ def correct_details(session: Session, theme_id: int, details: Details, *, now: d
     before = _snapshot(theme)
     if _details(theme) == details:
         return
-    if details.title.casefold() != theme.title.casefold():
+    if details.title != theme.title:
         _lock_titles(session)
-        _check_title_free(session, details.title, theme_id)
+        _check_title_free(session, details.title, theme_id, "Choose another title.")
     for name, value in _details_columns(details).items():
         setattr(theme, name, value)
     _audit(session, now, "correct_theme_details", theme_id, before, _snapshot(theme))
@@ -298,7 +298,13 @@ def themes(session: Session, *, today: date, status: ThemeStatus | None = None) 
     statement = select(Theme, _evidence_count())
     if status is not None:
         statement = statement.where(Theme.status == status)
-    rows = session.execute(statement.order_by(Theme.status, func.lower(Theme.title), Theme.id))
+    rows = session.execute(
+        statement.order_by(
+            case((Theme.status == ThemeStatus.ACTIVE, 0), else_=1),
+            func.lower(Theme.title),
+            Theme.id,
+        )
+    )
     return [_view(theme, count, today) for theme, count in rows]
 
 
@@ -400,15 +406,13 @@ def _lock_titles(session: Session) -> None:
     session.execute(select(func.pg_advisory_xact_lock(_TITLE_LOCK)))
 
 
-def _check_title_free(session: Session, title: str, theme_id: int | None) -> None:
-    statement = select(Theme.title).where(func.lower(Theme.title) == title.lower())
+def _check_title_free(session: Session, title: str, theme_id: int | None, advice: str) -> None:
+    statement = select(Theme.title).where(func.lower(Theme.title) == func.lower(title))
     if theme_id is not None:
         statement = statement.where(Theme.id != theme_id)
     taken = session.scalar(statement)
     if taken is not None:
-        raise TitleTakenError(
-            f"A theme called “{taken}” already exists. Add this evidence to it instead."
-        )
+        raise TitleTakenError(f"A theme called “{taken}” already exists. {advice}")
 
 
 def _locked(session: Session, theme_id: int) -> Theme:

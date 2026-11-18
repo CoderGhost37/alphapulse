@@ -93,8 +93,8 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint("strength BETWEEN -2 AND 2", name=op.f("ck_theme_strength_in_range")),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_theme")),
-        sa.UniqueConstraint("title", name=op.f("uq_theme_title")),
     )
+    op.create_index("ix_theme_title_folded", "theme", [sa.text("lower(title)")], unique=True)
     op.create_table(
         "theme_evidence",
         sa.Column("id", sa.Integer(), nullable=False),

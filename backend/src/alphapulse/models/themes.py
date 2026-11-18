@@ -1,6 +1,14 @@
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, String, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base
@@ -23,10 +31,12 @@ class Theme(Base):
     __table_args__ = (
         CheckConstraint("title <> '' AND title = btrim(title)", name="title_trimmed"),
         CheckConstraint("strength BETWEEN -2 AND 2", name="strength_in_range"),
+        # One theme per title in any case. Postgres folds the case, so Python cannot disagree.
+        Index("ix_theme_title_folded", text("lower(title)"), unique=True),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    title: Mapped[str] = mapped_column(String(200), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
     geography: Mapped[ThemeGeography]
     driver: Mapped[ThemeDriver]
     direction: Mapped[ThemeDirection]
