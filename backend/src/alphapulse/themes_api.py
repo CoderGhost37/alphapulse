@@ -284,8 +284,10 @@ _STATUS = {
 }
 
 
-def _refused(error: ThemeError) -> HTTPException:
-    return HTTPException(_STATUS[type(error)], str(error))
+def refused(error: ThemeError) -> HTTPException:
+    """The HTTP answer for a refused theme change."""
+    code = next(_STATUS[kind] for kind in type(error).__mro__ if kind in _STATUS)
+    return HTTPException(code, str(error))
 
 
 def _detail(db: Db, theme_id: int, today: date) -> ThemeDetailOut:
@@ -360,7 +362,7 @@ def create_theme(body: ThemeCreateIn, db: Db, now: Now) -> ThemeDetailOut:
             now=now,
         )
     except ThemeError as error:
-        raise _refused(error) from None
+        raise refused(error) from None
     db.commit()
     return _detail(db, theme_id, register.ist_day(now))
 
@@ -376,7 +378,7 @@ def correct_details(theme_id: int, details: ThemeDetailsIn, db: Db, now: Now) ->
     try:
         register.correct_details(db, theme_id, details.as_details(), now=now)
     except ThemeError as error:
-        raise _refused(error) from None
+        raise refused(error) from None
     db.commit()
     return _detail(db, theme_id, register.ist_day(now))
 
@@ -387,7 +389,7 @@ def review_theme(theme_id: int, body: ReviewIn, db: Db, now: Now) -> ThemeDetail
     try:
         register.review(db, theme_id, strength=body.strength, review_by=body.review_by, now=now)
     except ThemeError as error:
-        raise _refused(error) from None
+        raise refused(error) from None
     db.commit()
     return _detail(db, theme_id, register.ist_day(now))
 
@@ -398,7 +400,7 @@ def set_status(theme_id: int, body: StatusIn, db: Db, now: Now) -> ThemeDetailOu
     try:
         register.set_status(db, theme_id, body.status, now=now)
     except ThemeError as error:
-        raise _refused(error) from None
+        raise refused(error) from None
     db.commit()
     return _detail(db, theme_id, register.ist_day(now))
 
@@ -421,7 +423,7 @@ def add_evidence(
     try:
         outcome, evidence_id = register.add_evidence(db, theme_id, body.as_quote(), now=now)
     except ThemeError as error:
-        raise _refused(error) from None
+        raise refused(error) from None
     db.commit()
     if outcome is register.EvidenceOutcome.ALREADY_RECORDED:
         response.status_code = status.HTTP_200_OK
@@ -438,7 +440,7 @@ def remove_evidence(theme_id: int, evidence_id: int, db: Db, now: Now) -> ThemeD
     try:
         register.remove_evidence(db, theme_id, evidence_id, now=now)
     except ThemeError as error:
-        raise _refused(error) from None
+        raise refused(error) from None
     db.commit()
     return _detail(db, theme_id, register.ist_day(now))
 
@@ -453,7 +455,7 @@ def set_exposure(
     try:
         register.set_exposure(db, theme_id, sector_code, body.exposure, body.reason, now=now)
     except ThemeError as error:
-        raise _refused(error) from None
+        raise refused(error) from None
     db.commit()
     return _detail(db, theme_id, register.ist_day(now))
 
@@ -464,6 +466,6 @@ def remove_exposure(theme_id: int, sector_code: str, db: Db, now: Now) -> ThemeD
     try:
         register.remove_exposure(db, theme_id, sector_code, now=now)
     except ThemeError as error:
-        raise _refused(error) from None
+        raise refused(error) from None
     db.commit()
     return _detail(db, theme_id, register.ist_day(now))

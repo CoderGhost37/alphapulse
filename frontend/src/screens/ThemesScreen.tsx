@@ -30,48 +30,9 @@ import { PageHeader } from '../components/PageHeader'
 import { StatusBadge } from '../components/StatusBadge'
 import { StoredExcerpt } from '../components/StoredExcerpt'
 import { formatIstDate, formatIstDateTime, formatScore } from '../lib/format'
+import { DetailsFields, ReviewFields } from './themeFields'
+import { EXPOSURES, HORIZON, labels, STAGE } from './themeLabels'
 import styles from './ThemesScreen.module.css'
-
-type Geography = ThemeDetails['geography']
-type Driver = ThemeDetails['driver']
-type Direction = ThemeDetails['direction']
-type Horizon = ThemeDetails['horizon']
-type Stage = ThemeDetails['stage']
-
-const GEOGRAPHY: Record<Geography, string> = { global: 'Global', india: 'India' }
-const DRIVER: Record<Driver, string> = {
-  rates: 'Rates',
-  inflation: 'Inflation',
-  growth: 'Growth',
-  commodity: 'Commodity',
-  currency: 'Currency',
-  trade: 'Trade',
-  fiscal: 'Fiscal',
-  regulation: 'Regulation',
-  geopolitics: 'Geopolitics',
-  weather: 'Weather',
-}
-const DIRECTION: Record<Direction, string> = { up: 'Up', down: 'Down' }
-const HORIZON: Record<Horizon, string> = {
-  under_6_months: 'Under 6 months',
-  '6_to_18_months': '6 to 18 months',
-  over_18_months: 'Over 18 months',
-}
-const STAGE: Record<Stage, string> = {
-  emerging: 'Emerging',
-  underway: 'Underway',
-  mature: 'Mature',
-  fading: 'Fading',
-}
-const STRENGTHS = [2, 1, 0, -1, -2] as const
-const EXPOSURES = [2, 1, -1, -2] as const
-const STRENGTH_HINT: Record<(typeof STRENGTHS)[number], string> = {
-  2: 'holds strongly',
-  1: 'holds',
-  0: 'no view',
-  '-1': 'evidence points the other way',
-  '-2': 'evidence points strongly the other way',
-}
 
 const BLANK: ThemeDetails = {
   title: '',
@@ -85,21 +46,6 @@ const BLANK: ThemeDetails = {
 function positive(value: string | null): number | null {
   if (value === null || !/^[1-9]\d*$/.test(value)) return null
   return Number(value)
-}
-
-function labels(theme: ThemeDetails): string {
-  return `${DRIVER[theme.driver]} · ${GEOGRAPHY[theme.geography]} · ${DIRECTION[theme.direction]}`
-}
-
-/** The day after an ISO date, as an ISO date. */
-function dayAfter(day: string): string {
-  const next = new Date(`${day}T00:00:00Z`)
-  next.setUTCDate(next.getUTCDate() + 1)
-  return next.toISOString().slice(0, 10)
-}
-
-function strengthOption(value: number): string {
-  return `${formatScore(String(value))}, ${STRENGTH_HINT[value as (typeof STRENGTHS)[number]]}`
 }
 
 export function ThemesScreen() {
@@ -210,106 +156,6 @@ function ThemeList({ selectedId, onOpen }: { selectedId: number | null; onOpen: 
         />
       )}
     </Card>
-  )
-}
-
-function Select<Value extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string
-  value: Value
-  options: Record<Value, string>
-  onChange: (value: Value) => void
-}) {
-  return (
-    <label className={styles.field}>
-      <span>{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value as Value)}>
-        {(Object.entries(options) as [Value, string][]).map(([key, text]) => (
-          <option key={key} value={key}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
-}
-
-function DetailsFields({ value, onChange }: { value: ThemeDetails; onChange: (value: ThemeDetails) => void }) {
-  return (
-    <>
-      <label className={`${styles.field} ${styles.wide}`}>
-        <span>Title</span>
-        <input
-          type="text"
-          maxLength={200}
-          value={value.title}
-          onChange={(event) => onChange({ ...value, title: event.target.value })}
-        />
-      </label>
-      <Select label="Driver" value={value.driver} options={DRIVER} onChange={(driver) => onChange({ ...value, driver })} />
-      <Select
-        label="Geography"
-        value={value.geography}
-        options={GEOGRAPHY}
-        onChange={(geography) => onChange({ ...value, geography })}
-      />
-      <Select
-        label="Direction"
-        value={value.direction}
-        options={DIRECTION}
-        onChange={(direction) => onChange({ ...value, direction })}
-      />
-      <Select label="Horizon" value={value.horizon} options={HORIZON} onChange={(horizon) => onChange({ ...value, horizon })} />
-      <Select label="Stage" value={value.stage} options={STAGE} onChange={(stage) => onChange({ ...value, stage })} />
-    </>
-  )
-}
-
-function ReviewFields({
-  strength,
-  reviewBy,
-  onStrength,
-  onReviewBy,
-}: {
-  strength: number
-  reviewBy: string
-  onStrength: (value: number) => void
-  onReviewBy: (value: string) => void
-}) {
-  const id = useId()
-  // The API's IST day, so the earliest choice matches what it accepts.
-  const today = useThemes().data?.today
-  return (
-    <>
-      <label className={styles.field}>
-        <span>Strength</span>
-        <select value={strength} onChange={(event) => onStrength(Number(event.target.value))}>
-          {STRENGTHS.map((value) => (
-            <option key={value} value={value}>
-              {strengthOption(value)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className={styles.field}>
-        <label htmlFor={id}>Review by (optional)</label>
-        <input
-          id={id}
-          type="date"
-          value={reviewBy}
-          min={today === undefined ? undefined : dayAfter(today)}
-          aria-describedby={`${id}-hint`}
-          onChange={(event) => onReviewBy(event.target.value)}
-        />
-        <span id={`${id}-hint`} className={styles.hint}>
-          A day after today in India. Left empty, three months from today.
-        </span>
-      </div>
-    </>
   )
 }
 

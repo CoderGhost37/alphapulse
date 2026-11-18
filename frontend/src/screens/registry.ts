@@ -1,5 +1,6 @@
 import {
   Briefcase,
+  ClipboardCheck,
   Eye,
   FileSearch,
   FileText,
@@ -16,6 +17,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { MarketScreen } from './MarketScreen'
+import { ReviewScreen } from './ReviewScreen'
 import { SectorsScreen } from './SectorsScreen'
 import { SourcesScreen } from './SourcesScreen'
 import { SystemScreen } from './SystemScreen'
@@ -233,6 +235,15 @@ export const SCREENS = [
     group: 'research',
     status: 'live',
     component: ThemesScreen,
+  },
+  {
+    id: 'review',
+    path: '/review',
+    label: 'Review',
+    icon: ClipboardCheck,
+    group: 'research',
+    status: 'live',
+    component: ReviewScreen,
   },
   {
     id: 'news',

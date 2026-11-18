@@ -23,6 +23,7 @@ import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { LINE_END_HYPHEN, StoredExcerpt, StoredText } from '../components/StoredExcerpt'
 import { formatIstDate, formatIstDateTime, formatQuantity } from '../lib/format'
+import { ExtractionPanel } from './ExtractionPanel'
 import styles from './SourcesScreen.module.css'
 
 // Anything but spaces, line breaks and control characters.
@@ -333,6 +334,7 @@ function DocumentDetail({ document, page, onPage }: { document: SourceDocument; 
           </span>
         </Detail>
       </dl>
+      <ExtractionPanel key={document.id} document={document} />
       <PageView document={document} page={shown} onPage={onPage} />
     </Card>
   )

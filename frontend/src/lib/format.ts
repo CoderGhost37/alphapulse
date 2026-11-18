@@ -193,3 +193,14 @@ export function formatScore(value: string | null | undefined): string {
   const amount = parse(value)
   return `${signSymbol(signOf(amount), true)}${amount.abs().toFixed()}`
 }
+
+/**
+ * Formats US dollars paid to a provider, sent as a decimal string, with at least two places and
+ * every place the API sent: `US$10.00`, `US$0.0077`.
+ */
+export function formatUsd(value: string | null | undefined): string {
+  if (value == null) return MISSING
+  const amount = parse(value)
+  const places = Math.max(2, value.trim().split('.')[1]?.length ?? 0)
+  return `${amount.lt(0) ? MINUS : ''}US$${groupFixed(amount.abs(), places)}`
+}

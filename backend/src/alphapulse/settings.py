@@ -25,5 +25,7 @@ class Settings(BaseSettings):
     raw_data_dir: Path = Path(".data/raw")
     # A file holding Kushagra's FRED API key. Only the worker mounts it.
     fred_api_key_file: Path | None = None
+    # A file holding the OpenAI API key for document extraction. Only the worker mounts it.
+    openai_api_key_file: Path | None = None
     # The pause between AMFI history requests, so a backfill stays polite.
     amfi_history_delay_seconds: float = 5.0

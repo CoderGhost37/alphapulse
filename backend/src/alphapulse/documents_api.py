@@ -74,6 +74,10 @@ class DocumentOut(BaseModel):
     title: str
     published_on: date | None = Field(description="As supplied. Null makes no claim.")
     uploaded_at: IstDatetime
+    may_send: bool = Field(
+        description="Kushagra marked it as public, so its page text may be sent to OpenAI for "
+        "extraction. False until he does."
+    )
     file: StoredFileOut
     parse: ParseOut = Field(description="The parse made when the document was added.")
 
@@ -86,6 +90,7 @@ class DocumentOut(BaseModel):
             title=details.title,
             published_on=details.published_on,
             uploaded_at=document.uploaded_at,
+            may_send=document.may_send,
             file=StoredFileOut(name=file.name, size_bytes=file.size_bytes, sha256=file.sha256),
             parse=ParseOut(
                 id=parse.id,
@@ -160,6 +165,12 @@ class QuoteCheckOut(BaseModel):
     number: int = Field(description="The physical page, from 1 in the file's page order.")
     policy: str = Field(description="The matching grammar used, such as quote-check/1.")
     result: Annotated[QuoteFoundOut | QuoteNotVerifiedOut, Field(discriminator="status")]
+
+
+class SendingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    may_send: bool
 
 
 class DocumentList(BaseModel):
@@ -277,6 +288,21 @@ def correct_details(document_id: int, details: DocumentDetails, db: Db, now: Now
     """
     correction = library.correct_details(db, document_id, details.as_details(), now=now)
     if correction is library.Correction.NOT_FOUND:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no document {document_id}")
+    db.commit()
+    return DocumentOut.of(_found(db, document_id))
+
+
+@router.put("/api/documents/{document_id}/sending", responses=problems(404))
+def set_sending(document_id: int, body: SendingIn, db: Db, now: Now) -> DocumentOut:
+    """Mark a public document as safe to send to OpenAI, or take the mark away. Only marked
+    documents can be queued for extraction, and a queued run whose mark is taken away is not
+    sent. A change is kept in the audit log.
+    """
+    if (
+        library.set_may_send(db, document_id, body.may_send, now=now)
+        is library.Correction.NOT_FOUND
+    ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"no document {document_id}")
     db.commit()
     return DocumentOut.of(_found(db, document_id))

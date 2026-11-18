@@ -186,3 +186,44 @@ class ThemeStatus(StrEnum):
 
     ACTIVE = "active"
     RETIRED = "retired"
+
+
+class ExtractionStatus(StrEnum):
+    """Where one extraction run is. `sending` is written before the request goes out, so a run
+    found in it after a crash may have been billed and is never sent again by itself.
+    """
+
+    QUEUED = "queued"
+    SENDING = "sending"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class ExtractionOutcome(StrEnum):
+    """Why a run ended as it did. Only `proposals` carries themes."""
+
+    PROPOSALS = "proposals"
+    EMPTY = "empty"
+    API_ERROR = "api_error"
+    INCOMPLETE = "incomplete"
+    REFUSAL = "refusal"
+    MALFORMED = "malformed"
+    SCHEMA_INVALID = "schema_invalid"
+    # Nothing was sent: this month's spend plus the run's reservation would pass the cap.
+    OVER_CAP = "over_cap"
+    # Nothing was sent: the document is no longer marked as safe to send.
+    NOT_SENDABLE = "not_sendable"
+    # Nothing was sent: the request is above the input size its rates and reservation cover.
+    TOO_LONG = "too_long"
+    # Sent, but no answer was recorded. OpenAI may have billed it, so its reservation counts.
+    NO_ANSWER = "no_answer"
+
+
+class ProposalStatus(StrEnum):
+    AWAITING_REVIEW = "awaiting_review"
+    AUTO_REJECTED = "auto_rejected"
+    # Kushagra made it a new theme.
+    ACCEPTED = "accepted"
+    # Kushagra added its quotes to a theme that already existed.
+    ADDED_TO_THEME = "added_to_theme"
+    REJECTED = "rejected"

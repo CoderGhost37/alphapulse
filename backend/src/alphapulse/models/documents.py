@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base
@@ -31,6 +31,8 @@ class SourceDocument(Base):
     # The day Kushagra says the document was published. Null makes no claim about the source.
     published_on: Mapped[date | None]
     uploaded_at: Mapped[datetime]
+    # Kushagra marks a public document as safe to send to OpenAI. Nothing else is ever sent.
+    may_send: Mapped[bool] = mapped_column(server_default=false())
 
 
 class DocumentParse(Base):

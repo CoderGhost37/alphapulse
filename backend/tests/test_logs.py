@@ -8,6 +8,7 @@ from alphapulse.logs import setup_logging
 
 SECRET = "s3cr3t-Val_9"
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.c2lnbmF0dXJlLWJ5dGVz"  # gitleaks:allow
+OPENAI_KEY = "sk-proj-fake-openai-key-for-tests"  # gitleaks:allow
 
 log = logging.getLogger("alphapulse.test")
 
@@ -35,6 +36,12 @@ CASES: list[tuple[str, str, str, Callable[[], None]]] = [
     ),
     ("bare bearer token", SECRET, "sending", lambda: log.info("sending Bearer %s", SECRET)),
     ("jwt anywhere", JWT, "minted", lambda: log.info("minted %s for upstox", JWT)),
+    (
+        "openai key anywhere",
+        OPENAI_KEY,
+        "extraction",
+        lambda: log.info("extraction key %s was refused", OPENAI_KEY),
+    ),
     (
         "token in a query string",
         SECRET,
