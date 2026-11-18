@@ -257,8 +257,8 @@ def _prices(
         this_month = _month(period)
         if month is not None and this_month != _next_month(month):
             raise MacroParseError(
-                f"{period.where} is {this_month:%Y}M{this_month:%m}, not the month after "
-                f"{month:%b %Y}"
+                f"{period.where} is {this_month.year:04}M{this_month.month:02}, "
+                f"not the month after {month:%b %Y}"
             )
         month, next_row = this_month, number + 1
         if month < catalogue.PINK_SHEET_FIRST_MONTH:

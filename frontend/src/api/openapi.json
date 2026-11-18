@@ -191,7 +191,7 @@
             "description": "The list in use at `as_of`."
           },
           "caps": {
-            "description": "One per ISIN asked for, in that order.",
+            "description": "One per distinct ISIN after trimming and uppercasing, in first-occurrence order.",
             "items": {
               "$ref": "#/components/schemas/IsinCapOut"
             },

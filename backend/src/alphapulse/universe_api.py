@@ -141,7 +141,10 @@ class IsinCapOut(BaseModel):
 class CapLookupOut(BaseModel):
     as_of: IstDatetime
     cap_list: CapListOut | None = Field(description="The list in use at `as_of`.")
-    caps: list[IsinCapOut] = Field(description="One per ISIN asked for, in that order.")
+    caps: list[IsinCapOut] = Field(
+        description="One per distinct ISIN after trimming and uppercasing, "
+        "in first-occurrence order."
+    )
 
 
 class ImportOut(BaseModel):

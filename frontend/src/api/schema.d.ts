@@ -502,7 +502,7 @@ export interface components {
             cap_list: components["schemas"]["CapListOut"] | null;
             /**
              * Caps
-             * @description One per ISIN asked for, in that order.
+             * @description One per distinct ISIN after trimming and uppercasing, in first-occurrence order.
              */
             caps: components["schemas"]["IsinCapOut"][];
         };
