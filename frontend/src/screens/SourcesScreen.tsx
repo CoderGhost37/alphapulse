@@ -66,7 +66,7 @@ export function SourcesScreen() {
     <Page>
       <PageHeader
         title="Sources"
-        description="Reports and official documents you upload, with the text of each physical page as AlphaPulse read it. Files stay on this machine. Quote checks and extraction come later."
+        description="Reports and official documents you upload, with the text from each physical PDF page. Read the page text and download the unchanged file."
       />
       <AddDocument onAdded={open} />
       <Library selectedId={documentId} onOpen={open} />
@@ -110,11 +110,11 @@ function AddDocument({ onAdded }: { onAdded: (documentId: number) => void }) {
   }
 
   return (
-    <Card title="Add a PDF" description="Saved as uploaded. Nothing is sent outside AlphaPulse.">
+    <Card title="Add a PDF" description="Saved as uploaded. No AI service receives the file.">
       <p className={styles.explain}>
-        AlphaPulse reads each physical page&apos;s text with PDFium in a separate process, clipped to the page&apos;s
-        visible area. It runs no OCR, so text inside images is not read. Files may be up to 16 MiB and 300 pages. The
-        same file uploaded again, under any name, is the document already in the library.
+        AlphaPulse reads text within the visible area of each PDF page. It runs no OCR, so text inside images is
+        not read. Files may be up to 16 MiB and 300 pages. The same file uploaded again, under any name, is the
+        document already in the library.
       </p>
       <form ref={form} className={styles.form} onSubmit={submit}>
         <label className={styles.field}>
@@ -429,6 +429,9 @@ function PageView({ document, page, onPage }: { document: SourceDocument; page: 
       </div>
       <p className={styles.hint}>
         The page&apos;s position in the file, counted from 1. A number printed on the page can differ.
+      </p>
+      <p className={styles.hint}>
+        Text can lose table columns or characters. Use the unchanged PDF to check them.
       </p>
       {text.isPending && <p role="status">Loading PDF page {page}.</p>}
       {text.isError && (
