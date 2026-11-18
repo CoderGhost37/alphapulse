@@ -306,9 +306,9 @@ Each run is a `research_run` row. The Research screen can compare any two runs (
 ## AI extraction step
 
 - **One port, `extractor`,** with a fixed JSON schema per document type (macro, research report, company document). Prompts live in the repo and are versioned. Each output records the prompt version and model used.
-- **Model provider: open** (see the questions below). The port allows a paid API adapter, or a manual adapter in which extraction runs in a Claude Code session and the JSON is imported.
-- **Cost control:** extraction runs once per document (keyed by hash), a monthly spending cap is set in Settings, and use is shown on the System screen.
-- **Privacy:** only public macro documents and research reports go to the model. Holdings and personal data are never sent in extraction calls.
+- **Model provider: OpenAI** (Kushagra, 19 Nov 2026). OpenAI is the only AI provider anywhere in AlphaPulse. The port has one adapter, OpenAI's API, called by the worker with a key read from a file outside the repo. The R0 trial picks the model and records it with each output.
+- **Cost control:** extraction runs once per document (keyed by hash). The monthly spending cap is **US$10** (Kushagra, 19 Nov 2026), editable in Settings. Once a month's spend reaches it, extraction stops until the next month. Spend and the cap are shown on the System screen.
+- **Privacy:** only public documents go to OpenAI, such as IMF, World Bank, RBI and Government of India releases (Kushagra, 19 Nov 2026). Each document carries a flag saying whether it may be sent. Broker and other research reports whose terms call them confidential are refused for extraction and stay local. Holdings and personal data are never sent in extraction calls.
 
 ## Screens
 
@@ -364,6 +364,6 @@ Answered by Kushagra on 17 Nov 2026, or defaults he has seen and not changed. Ea
 | First detailed metric sets | Banks, NBFCs, IT services, pharma, capital goods, cement, autos and FMCG. **Decided.** |
 | Final output | Shortlist with theses, plus suggested weights; Nifty 500 as benchmark; caps of 8% per stock and 30% per sector (default) |
 | Cadence and sources | Sectors monthly, companies quarterly; free official sources plus reports Kushagra downloads (default) |
-| AI model for extraction | A paid API, automatic, with a monthly spending cap in Settings shown on the System screen. The R0 extraction trial sets the cap. **Decided.** |
+| AI model for extraction | OpenAI's paid API, automatic, and the only AI provider in the app. US$10 a month cap, in Settings and shown on the System screen. Public documents only; confidential broker reports are not sent. The R0 trial picks the model. **Decided** (19 Nov 2026). |
 | Priority against the dashboard | The research funnel first; Upstox pieces are built when a funnel step needs them. **Decided.** |
 | FRED | Kushagra's free API key is stored on the VPS outside the repo. **Done.** |
