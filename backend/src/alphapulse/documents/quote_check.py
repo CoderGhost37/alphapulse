@@ -266,7 +266,9 @@ def _splits_line_end_hyphen(hay: str, i: int) -> bool:
 
 
 def _drops_leading_point(hay: str, i: int) -> bool:
-    return _at(hay, i - 1) == "." and _number(_at(hay, i)) and not _token(_at(hay, i - 2))
+    before = _at(hay, i - 2)
+    after_word = _token(before) and _category(before) != "Cf"
+    return _at(hay, i - 1) == "." and _number(_at(hay, i)) and not after_word
 
 
 def _starts_numeric(needle: str) -> bool:
@@ -276,9 +278,11 @@ def _starts_numeric(needle: str) -> bool:
     k = _past_openings(needle, 0)
     if _sign(_at(needle, k)):
         k = _past_openings(needle, _past_space(needle, k + 1))
-    currency_end = _currency_end(needle, k)
-    if currency_end != k:
+    if _currency(_at(needle, k)):
         return True
+    label_end = _currency_end(needle, k)
+    if label_end != k:
+        k = _past_space(needle, label_end)
     return _number(_at(needle, k))
 
 

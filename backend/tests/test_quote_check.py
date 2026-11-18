@@ -131,6 +131,31 @@ def test_invisible_format_characters_do_not_split_a_word(mark: str) -> None:
     assert check(page, page) == Found(Span(0, len(page)))
 
 
+@pytest.mark.parametrize(
+    "mark", ["\u00ad", "\u200b", "\u2060", "\u200d", "\ufeff", "\u061c", "\u200e"]
+)
+@pytest.mark.parametrize("prefix", ["", "Loss "])
+def test_invisible_format_characters_do_not_hide_a_leading_decimal(mark: str, prefix: str) -> None:
+    page = f"{prefix}{mark}.5 crore"
+    start = len(prefix) + 2
+    assert check(page, "5 crore") == NotVerified(Reason.PARTIAL, Span(start, len(page)))
+    assert check(page, page) == Found(Span(0, len(page)))
+
+
+@pytest.mark.parametrize(
+    ("page", "quote"),
+    [
+        ("• GDP growth slowed.", "GDP growth slowed."),
+        ("2026 GDP growth slowed.", "GDP growth slowed."),
+        ("(RBI)", "RBI"),
+        ("(WEO.)", "WEO."),
+    ],
+)
+def test_an_acronym_without_an_amount_is_not_a_numeric_prefix(page: str, quote: str) -> None:
+    start = page.index(quote)
+    assert check(page, quote) == Found(Span(start, start + len(quote)))
+
+
 # A sign or minus separated from the number by any whitespace still belongs to it.
 OMITTED_MINUS = [
     ("Loss was \u2212 5 percent.", "5 percent.", P),
