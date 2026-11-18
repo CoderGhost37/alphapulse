@@ -7,11 +7,16 @@ import {
   useCorrectTheme,
   useCreateTheme,
   useRemoveEvidence,
+  useRemoveExposure,
   useReviewTheme,
+  useSetExposure,
   useSetThemeStatus,
+  useTailwind,
   useTheme,
   useThemes,
   type Evidence,
+  type Exposure,
+  type SectorTailwind,
   type Theme,
   type ThemeDetail,
   type ThemeDetails,
@@ -59,6 +64,7 @@ const STAGE: Record<Stage, string> = {
   fading: 'Fading',
 }
 const STRENGTHS = [2, 1, 0, -1, -2] as const
+const EXPOSURES = [2, 1, -1, -2] as const
 const STRENGTH_HINT: Record<(typeof STRENGTHS)[number], string> = {
   2: 'holds strongly',
   1: 'holds',
@@ -113,6 +119,7 @@ export function ThemesScreen() {
       <NewTheme onCreated={open} />
       <ThemeList selectedId={themeId} onOpen={open} />
       {themeId !== null && <ThemeView key={themeId} themeId={themeId} />}
+      <TailwindCard />
     </Page>
   )
 }
@@ -503,6 +510,7 @@ function ThemeCard({ detail }: { detail: ThemeDetail }) {
         <p className={styles.hint}>A retired theme counts for nothing. Reopen it to review it again.</p>
       )}
       <EvidenceList detail={detail} />
+      <ExposureList detail={detail} />
     </Card>
   )
 }
@@ -725,5 +733,180 @@ function AddEvidence({ themeId }: { themeId: number }) {
         </p>
       )}
     </form>
+  )
+}
+
+function ExposureList({ detail }: { detail: ThemeDetail }) {
+  const themeId = detail.theme.id
+  const remove = useRemoveExposure(themeId)
+  const columns: readonly Column<Exposure>[] = [
+    { id: 'sector', header: 'Sector', cell: (exposure) => exposure.sector_name },
+    { id: 'exposure', header: 'Exposure', numeric: true, cell: (exposure) => formatScore(String(exposure.exposure)) },
+    { id: 'reason', header: 'Reason', cell: (exposure) => <span className={styles.reason}>{exposure.reason}</span> },
+    {
+      id: 'remove',
+      header: 'Remove',
+      cell: (exposure) => (
+        <Button
+          variant="ghost"
+          disabled={remove.isPending && remove.variables === exposure.sector_code}
+          onClick={() => remove.mutate(exposure.sector_code)}
+        >
+          Remove <span className="sr-only">{exposure.sector_name}</span>
+        </Button>
+      ),
+    },
+  ]
+  return (
+    <section className={styles.evidence} aria-label="Sector exposure">
+      <h3 className={styles.subheading}>Sector exposure</h3>
+      <p className={styles.hint}>
+        How this theme moves each sector, from −2 to +2. A sector not listed is not exposed. Each exposure adds its
+        theme&apos;s counted strength times the exposure to that sector&apos;s macro tailwind.
+      </p>
+      {remove.isError && (
+        <p role="alert" className={styles.error}>
+          {remove.error.message}
+        </p>
+      )}
+      <DataTable
+        caption={`Sectors ${detail.theme.title} moves`}
+        columns={columns}
+        rows={detail.exposures}
+        rowKey={(exposure) => exposure.sector_code}
+        empty={<p className={styles.hint}>No sector exposure yet.</p>}
+      />
+      <SetExposure themeId={themeId} exposures={detail.exposures} />
+    </section>
+  )
+}
+
+function SetExposure({ themeId, exposures }: { themeId: number; exposures: readonly Exposure[] }) {
+  const set = useSetExposure(themeId)
+  const tailwind = useTailwind()
+  const sectors = tailwind.data?.sectors ?? []
+  const [sectorCode, setSectorCode] = useState('')
+  const [exposure, setExposure] = useState(1)
+  const [reason, setReason] = useState('')
+  const existing = exposures.find((candidate) => candidate.sector_code === sectorCode)
+  const ready = sectorCode !== '' && reason.trim() !== ''
+
+  function choose(code: string) {
+    setSectorCode(code)
+    const found = exposures.find((candidate) => candidate.sector_code === code)
+    if (found) {
+      setExposure(found.exposure)
+      setReason(found.reason)
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!ready) return
+    set.mutate(
+      { sectorCode, exposure, reason },
+      {
+        onSuccess: () => {
+          setSectorCode('')
+          setExposure(1)
+          setReason('')
+        },
+      },
+    )
+  }
+
+  return (
+    <form className={styles.form} onSubmit={submit} aria-label="Set an exposure">
+      <label className={styles.field}>
+        <span>Sector</span>
+        <select value={sectorCode} onChange={(event) => choose(event.target.value)}>
+          <option value="">Choose a sector</option>
+          {sectors.map((sector) => (
+            <option key={sector.sector_code} value={sector.sector_code}>
+              {sector.sector_name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={styles.field}>
+        <span>Exposure</span>
+        <select value={exposure} onChange={(event) => setExposure(Number(event.target.value))}>
+          {EXPOSURES.map((value) => (
+            <option key={value} value={value}>
+              {formatScore(String(value))}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={`${styles.field} ${styles.wide}`}>
+        <span>Reason</span>
+        <input type="text" maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} />
+      </label>
+      <div className={styles.actions}>
+        <Button type="submit" variant="primary" disabled={!ready || set.isPending}>
+          {set.isPending ? 'Saving…' : existing ? 'Replace exposure' : 'Save exposure'}
+        </Button>
+      </div>
+      {tailwind.isError && (
+        <p role="alert" className={`${styles.error} ${styles.full}`}>
+          The sector list could not be loaded.
+        </p>
+      )}
+      {set.isError && (
+        <p role="alert" className={`${styles.error} ${styles.full}`}>
+          {set.error.message}
+        </p>
+      )}
+    </form>
+  )
+}
+
+function TailwindCard() {
+  const tailwind = useTailwind()
+  const columns: readonly Column<SectorTailwind>[] = [
+    { id: 'sector', header: 'Sector', cell: (sector) => sector.sector_name },
+    { id: 'tailwind', header: 'Tailwind', numeric: true, cell: (sector) => formatScore(sector.tailwind) },
+    {
+      id: 'from',
+      header: 'From',
+      cell: (sector) =>
+        sector.contributions.length === 0 ? (
+          <span className={styles.hint}>No active theme</span>
+        ) : (
+          <ul className={styles.terms}>
+            {sector.contributions.map((term) => (
+              <li key={term.theme_id}>
+                {term.title}: {formatScore(term.counted_strength)} × {formatScore(String(term.exposure))} ={' '}
+                {formatScore(term.contribution)}
+              </li>
+            ))}
+          </ul>
+        ),
+    },
+  ]
+  return (
+    <Card
+      title="Macro tailwind by sector"
+      description={
+        tailwind.data
+          ? `For ${formatIstDate(tailwind.data.today)}: the sum over active themes of counted strength × exposure.`
+          : 'The sum over active themes of counted strength × exposure.'
+      }
+    >
+      {tailwind.isPending && <p role="status">Loading the tailwind.</p>}
+      {tailwind.isError && (
+        <p role="alert" className={styles.error}>
+          {tailwind.error.message}
+        </p>
+      )}
+      {tailwind.data && (
+        <DataTable
+          caption="Macro tailwind by sector"
+          columns={columns}
+          rows={tailwind.data.sectors}
+          rowKey={(sector) => sector.sector_code}
+        />
+      )}
+    </Card>
   )
 }

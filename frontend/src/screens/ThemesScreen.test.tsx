@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { SourceDocument } from '../api/documents'
-import type { Evidence, Theme, ThemeDetail } from '../api/themes'
+import type { Evidence, Tailwind, Theme, ThemeDetail } from '../api/themes'
 import { renderApp } from '../test/renderApp'
 
 const IMF: SourceDocument = {
@@ -55,13 +55,28 @@ const QUOTE: Evidence = {
   added_at: '2026-08-01T10:00:00+05:30',
 }
 
+const SECTORS = [
+  { sector_code: 'banks', sector_name: 'Banks' },
+  { sector_code: 'autos', sector_name: 'Autos and auto components' },
+  { sector_code: 'oil_gas', sector_name: 'Oil, gas and fuels' },
+]
+const TAILWIND: Tailwind = {
+  today: '2026-11-18',
+  sectors: SECTORS.map((sector) => ({ ...sector, tailwind: '0', contributions: [] })),
+}
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
 
 type Handler = (request: Request) => Response | Promise<Response>
 
-function stubApi(themes: Theme[], details: Record<number, ThemeDetail>, writes: Record<string, Handler> = {}) {
+function stubApi(
+  themes: Theme[],
+  details: Record<number, ThemeDetail>,
+  writes: Record<string, Handler> = {},
+  tailwind: Tailwind = TAILWIND,
+) {
   const fetchMock = vi.fn(async (request: Request) => {
     const url = new URL(request.url)
     const handler = writes[`${request.method} ${url.pathname}`]
@@ -69,6 +84,7 @@ function stubApi(themes: Theme[], details: Record<number, ThemeDetail>, writes: 
     if (request.method !== 'GET') return json({ detail: 'not found' }, 404)
     if (url.pathname === '/api/documents') return json({ documents: [IMF], next_before: null })
     if (url.pathname === '/api/themes') return json({ today: '2026-11-18', themes })
+    if (url.pathname === '/api/themes/tailwind') return json(tailwind)
     const one = /^\/api\/themes\/(\d+)$/.exec(url.pathname)
     const found = one && details[Number(one[1])]
     if (found) return json(found)
@@ -193,5 +209,69 @@ describe('Themes screen', () => {
     expect(await sent(fetchMock, 'PUT', '/api/themes/3/status')[0]?.json()).toEqual({ status: 'retired' })
     await waitFor(() => expect(card.getByRole('button', { name: 'Reopen' })).toBeInTheDocument())
     expect(card.queryByRole('form', { name: 'Review' })).not.toBeInTheDocument()
+  })
+
+  it('sets a sector exposure with its reason', async () => {
+    const user = userEvent.setup()
+    const detail: ThemeDetail = { theme: CRUDE, evidence: [QUOTE], exposures: [] }
+    const exposed: ThemeDetail = {
+      ...detail,
+      exposures: [
+        {
+          sector_code: 'autos',
+          sector_name: 'Autos and auto components',
+          exposure: 2,
+          reason: 'Cheaper fuel lifts demand',
+          updated_at: '2026-11-18T10:00:00+05:30',
+        },
+      ],
+    }
+    const fetchMock = stubApi([CRUDE], { 3: detail }, { 'PUT /api/themes/3/exposures/autos': () => json(exposed) })
+    renderApp('/themes?theme=3')
+
+    const card = within(await screen.findByRole('region', { name: 'Crude oil falling' }))
+    expect(card.getByText('No sector exposure yet.')).toBeInTheDocument()
+    const form = within(card.getByRole('form', { name: 'Set an exposure' }))
+    await form.findByRole('option', { name: 'Autos and auto components' })
+    await user.selectOptions(form.getByLabelText('Sector'), 'autos')
+    await user.selectOptions(form.getByLabelText('Exposure'), '2')
+    await user.type(form.getByLabelText('Reason'), 'Cheaper fuel lifts demand')
+    await user.click(form.getByRole('button', { name: 'Save exposure' }))
+
+    expect(await sent(fetchMock, 'PUT', '/api/themes/3/exposures/autos')[0]?.json()).toEqual({
+      exposure: 2,
+      reason: 'Cheaper fuel lifts demand',
+    })
+    const table = within(await card.findByRole('region', { name: 'Sectors Crude oil falling moves' }))
+    const row = within(table.getByRole('row', { name: /Autos and auto components/ }))
+    expect(row.getByText('+2')).toBeInTheDocument()
+    expect(row.getByText('Cheaper fuel lifts demand')).toBeInTheDocument()
+  })
+
+  it('shows each sector tailwind with the terms that make it up', async () => {
+    stubApi([CRUDE], {}, {}, {
+      today: '2026-12-02',
+      sectors: [
+        {
+          sector_code: 'autos',
+          sector_name: 'Autos and auto components',
+          tailwind: '3.5',
+          contributions: [
+            { theme_id: 3, title: 'Crude oil falling', counted_strength: '2', exposure: 2, contribution: '4' },
+            { theme_id: 5, title: 'Rates rising', counted_strength: '-0.5', exposure: 1, contribution: '-0.5' },
+          ],
+        },
+        { sector_code: 'banks', sector_name: 'Banks', tailwind: '0', contributions: [] },
+      ],
+    })
+    renderApp('/themes')
+
+    const table = within(await screen.findByRole('region', { name: 'Macro tailwind by sector' }))
+    const autos = within(await table.findByRole('row', { name: /Autos and auto components/ }))
+    expect(autos.getByText('+3.5')).toBeInTheDocument()
+    expect(autos.getByText('Crude oil falling: +2 × +2 = +4')).toBeInTheDocument()
+    expect(autos.getByText('Rates rising: −0.5 × +1 = −0.5')).toBeInTheDocument()
+    const banks = within(table.getByRole('row', { name: /Banks/ }))
+    expect(banks.getByText('No active theme')).toBeInTheDocument()
   })
 })
