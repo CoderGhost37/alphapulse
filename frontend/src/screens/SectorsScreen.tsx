@@ -428,13 +428,13 @@ function CapListCard({ universe }: { universe: Universe | null }) {
   return (
     <Card
       title="AMFI market-cap list"
-      description="AMFI's half-yearly ranking of listed companies by average market cap, uploaded as downloaded from amfiindia.com."
+      description="AMFI's half-yearly ranking of listed securities by average market cap, uploaded as downloaded from amfiindia.com."
     >
       <p className={styles.explain}>
-        Each company gets SEBI's category from its rank: 1 to 100 large cap, 101 to 250 mid cap, 251 on small cap.
+        Each security gets SEBI's category from its rank: 1 to 100 large cap, 101 to 250 mid cap, 251 on small cap.
         Members are matched by exact ISIN, so a company whose ISIN changed shows as not in the list. The period comes
-        from the file's title. A list for an older period is kept as history, and a file already loaded changes
-        nothing. Files must be 4 MiB or smaller. The whole file loads or none of it does.
+        from the file's title. A list for an older period is kept as history. Uploading the latest file for a
+        period again changes nothing. Files must be 4 MiB or smaller. The whole file loads or none of it does.
       </p>
       <form className={styles.filters} onSubmit={submit}>
         <label className={styles.field}>
@@ -475,7 +475,7 @@ function CapListSummary({ capList, members }: { capList: CapList; members: reado
         <dd>{formatIstDate(capList.period_end)}</dd>
       </div>
       <div>
-        <dt>Companies ranked</dt>
+        <dt>Securities ranked</dt>
         <dd className="tabular">{capList.entries}</dd>
       </div>
       <div>
@@ -505,7 +505,7 @@ function CapCaptures() {
   const lists = useCapLists()
   const columns: readonly Column<CapList>[] = [
     { id: 'period', header: 'Six months ended', cell: (list) => formatIstDate(list.period_end) },
-    { id: 'entries', header: 'Companies', numeric: true, cell: (list) => list.entries },
+    { id: 'entries', header: 'Securities', numeric: true, cell: (list) => list.entries },
     { id: 'captured', header: 'Captured', cell: (list) => formatIstDateTime(list.captured_at) },
     {
       id: 'status',
