@@ -224,6 +224,7 @@ Each step records how many companies went in and came out, and why each one drop
 1. **Nifty 500, point in time.** From the official constituent file, stored with its date. The list changes in March and September.
 2. **Selected sectors** from L3.
 3. **Market-cap bucket** from **AMFI's half-yearly list**: large is ranks 1–100, mid is 101–250, small is 251 and below. This is the official SEBI definition. Large and mid caps pass, with the bucket shown. **Small caps pass only through a stricter gate:** a ₹25 crore liquidity floor, and only in sectors that are top-ranked or flagged early. An optional target mix applies at the portfolio step.
+   - **As built (manual upload, Nov 2026):** there is no `cap_bucket` table. Each AMFI file is kept whole as a list (`cap_list`, one row per file content), its companies (`cap_list_entry`, every ISIN AMFI ranks, with rank, category and average as published) and each upload (`cap_list_capture`). The bucket for a name at a moment is read from the list in use then: the latest six-month period among the lists captured by that moment, then its latest capture. It is matched by exact ISIN and never copied onto instruments, so a name whose ISIN AMFI lists differently shows as not in the list.
 4. **Liquidity:** median 20-day traded value above a floor (₹10 crore for large and mid caps, ₹25 crore for small caps), computed from Upstox bars.
 5. **Quality gates** (hard filters, all editable): negative operating cash flow in 3 of the last 5 years; promoter pledge above 25%; debt to equity above a per-sector limit (not for financials); a stated auditor concern (set by hand).
 6. **Within-sector score** from L4, then the **top K per sector** (default 5). That gives a shortlist of about 25–35 names.
@@ -293,7 +294,7 @@ Each run is a `research_run` row. The Research screen can compare any two runs (
 | Taxonomy | `sector`, `instrument_sector`, `sector_activity_series` | Editable mappings with history |
 | Scoring | `research_run`, `sector_factor_value`, `sector_score` | Raw value, Z-score, weight and contribution per factor; stage; composite |
 | Metrics | `sector_metric_def` (loaded from YAML), `company_metric_value` | Source: computed, extracted or verified; as-of date |
-| Screen | `index_membership`, `cap_bucket`, `screen_result` | Point-in-time membership; AMFI bucket by period; the step where each name dropped out and why |
+| Screen | `index_membership`, `cap_list`, `cap_list_entry`, `cap_list_capture`, `screen_result` | Point-in-time membership; AMFI lists by period and capture, read by ISIN at a moment in place of a `cap_bucket` table (see L5); the step where each name dropped out and why |
 | Research | `research_report`, `report_extract`, `thesis`, `candidate` | Candidate states: screened, researching, candidate, watchlist, rejected |
 | Portfolio | `target_allocation` | Sector and stock targets per run |
 

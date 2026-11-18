@@ -361,9 +361,13 @@ def get_raw_artifact(artifact_id: int, db: Db) -> RawArtifactOut:
 
 
 # The only files sent as their exact bytes, by source and media type, with the extension their
-# download gets. They are public files that hold no secrets and that text would garble. Any
-# other file, a broker's workbook included, is shown as redacted text.
-_DOWNLOADS: Mapping[tuple[Source, str], str] = {(Source.WORLD_BANK, XLSX_MEDIA_TYPE): ".xlsx"}
+# download gets: the World Bank's workbook and AMFI's market-cap list. They are public files
+# that hold no secrets and that text would garble. Any other file, a broker's workbook and
+# AMFI's NAV text included, is shown as redacted text.
+_DOWNLOADS: Mapping[tuple[Source, str], str] = {
+    (Source.WORLD_BANK, XLSX_MEDIA_TYPE): ".xlsx",
+    (Source.AMFI, XLSX_MEDIA_TYPE): ".xlsx",
+}
 
 
 def _download_name(artifact: RawArtifact, extension: str) -> str:
@@ -384,13 +388,13 @@ def _download_name(artifact: RawArtifact, extension: str) -> str:
                 XLSX_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
             },
             "description": "The file as text with known secret shapes redacted, or a World Bank "
-            "workbook as its exact bytes, to download.",
+            "or AMFI workbook as its exact bytes, to download.",
         }
     },
 )
 def raw_artifact_content(artifact_id: int, db: Db, request: Request) -> Response:
     """The stored file as text with known secret shapes redacted, as the raw data viewer shows.
-    A World Bank workbook comes back as the exact bytes stored, as an attachment.
+    A World Bank or AMFI workbook comes back as the exact bytes stored, as an attachment.
     """
     artifact = _artifact(db, artifact_id)
     store: RawStore = request.app.state.raw_store

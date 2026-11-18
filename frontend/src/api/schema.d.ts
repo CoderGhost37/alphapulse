@@ -195,7 +195,7 @@ export interface paths {
         /**
          * Raw Artifact Content
          * @description The stored file as text with known secret shapes redacted, as the raw data viewer shows.
-         *     A World Bank workbook comes back as the exact bytes stored, as an attachment.
+         *     A World Bank or AMFI workbook comes back as the exact bytes stored, as an attachment.
          */
         get: operations["raw_artifact_content_api_raw_artifacts__artifact_id__content_get"];
         put?: never;
@@ -264,8 +264,58 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Universe */
+        /**
+         * Get Universe
+         * @description The index's current members, each with its category on the AMFI list in use now.
+         */
         get: operations["get_universe_api_universe_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/universe/cap-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Cap Lists
+         * @description AMFI lists captured, newest capture first.
+         */
+        get: operations["list_cap_lists_api_universe_cap_lists_get"];
+        put?: never;
+        /**
+         * Upload Cap List
+         * @description Load AMFI's market-cap list as downloaded, all of it or none. The period comes from the
+         *     file's title. A list for an older period is kept as history.
+         */
+        post: operations["upload_cap_list_api_universe_cap_lists_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/universe/caps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Caps
+         * @description Each ISIN's category on the AMFI list in use at `as_of`, matched by exact ISIN.
+         *
+         *     This is the classification AlphaPulse had at that moment, not index membership then.
+         */
+        get: operations["lookup_caps_api_universe_caps_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -399,6 +449,68 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /**
+         * CapCategory
+         * @description SEBI's market-cap category for a rank on AMFI's list: 1 to 100 large, 101 to 250 mid,
+         *     251 on small (Master Circular for Mutual Funds, clause 3.9.1).
+         * @enum {string}
+         */
+        CapCategory: "large" | "mid" | "small";
+        /** CapImportOut */
+        CapImportOut: {
+            in_use: components["schemas"]["CapListOut"];
+            /** @description Current Nifty 500 members on the list in use. */
+            members: components["schemas"]["MemberCounts"];
+            /** @description unchanged: the file was already the latest for its period, and nothing was written. in_use: captured and in use. history: captured, but a list for a later period stays in use. */
+            outcome: components["schemas"]["CaptureOutcome"];
+            uploaded: components["schemas"]["CapListOut"];
+        };
+        /** CapListOut */
+        CapListOut: {
+            /** Capture Id */
+            capture_id: number;
+            /**
+             * Captured At
+             * Format: date-time
+             * @description When AlphaPulse captured this upload.
+             */
+            captured_at: string;
+            /** Entries */
+            entries: number;
+            /** @description The file as this upload stored it, unchanged. */
+            file: components["schemas"]["ArtifactRef"];
+            /**
+             * In Use
+             * @description Whether this capture is the one in use now.
+             */
+            in_use: boolean;
+            /**
+             * Period End
+             * Format: date
+             * @description The last day of the six months the averages cover.
+             */
+            period_end: string;
+        };
+        /** CapLookupOut */
+        CapLookupOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** @description The list in use at `as_of`. */
+            cap_list: components["schemas"]["CapListOut"] | null;
+            /**
+             * Caps
+             * @description One per distinct ISIN after trimming and uppercasing, in first-occurrence order.
+             */
+            caps: components["schemas"]["IsinCapOut"][];
+        };
+        /**
+         * CaptureOutcome
+         * @enum {string}
+         */
+        CaptureOutcome: "unchanged" | "in_use" | "history";
         /** CheckResult */
         CheckResult: {
             /**
@@ -546,6 +658,18 @@ export interface components {
              */
             to_review: number;
         };
+        /** IsinCapOut */
+        IsinCapOut: {
+            /** Cap */
+            cap: components["schemas"]["ListedCap"] | components["schemas"]["NotInListCap"] | components["schemas"]["NotLoadedCap"];
+            /**
+             * Company Name
+             * @description As AMFI's list names it, when listed.
+             */
+            company_name: string | null;
+            /** Isin */
+            isin: string;
+        };
         /** JobOut */
         JobOut: {
             /** Catch Up Seconds */
@@ -662,6 +786,22 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** ListedCap */
+        ListedCap: {
+            /**
+             * Average Crore
+             * @description AMFI's six-month average market cap across exchanges, in INR crore, exactly as its file states it.
+             */
+            average_crore: string;
+            category: components["schemas"]["CapCategory"];
+            /** Rank */
+            rank: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "listed";
+        };
         /**
          * MacroFrequency
          * @description How often a macro series has a value. A period is named by its first day. Years and
@@ -711,6 +851,19 @@ export interface components {
             /** Opens At */
             opens_at: string | null;
             source: components["schemas"]["Source"];
+        };
+        /** MemberCounts */
+        MemberCounts: {
+            /** Large */
+            large: number;
+            /** Members */
+            members: number;
+            /** Mid */
+            mid: number;
+            /** Not In List */
+            not_in_list: number;
+            /** Small */
+            small: number;
         };
         /** MemberOut */
         MemberOut: {
@@ -824,6 +977,28 @@ export interface components {
              */
             points: components["schemas"]["NavPoint"][];
             scheme: components["schemas"]["SchemeOut"];
+        };
+        /**
+         * NotInListCap
+         * @description A list is in use and this ISIN is not on it. Matching is by exact ISIN only.
+         */
+        NotInListCap: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "not_in_list";
+        };
+        /**
+         * NotLoadedCap
+         * @description No AMFI list had been loaded by then.
+         */
+        NotLoadedCap: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "not_loaded";
         };
         /** ObservationOut */
         ObservationOut: {
@@ -1049,8 +1224,33 @@ export interface components {
          * @enum {string}
          */
         Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices" | "fred";
+        /** UniverseMemberOut */
+        UniverseMemberOut: {
+            basis: components["schemas"]["SectorBasis"];
+            /** Cap */
+            cap: components["schemas"]["ListedCap"] | components["schemas"]["NotInListCap"] | components["schemas"]["NotLoadedCap"];
+            /** Isin */
+            isin: string;
+            /**
+             * Member Since
+             * Format: date
+             */
+            member_since: string;
+            /** Name */
+            name: string;
+            /** Nse Industry */
+            nse_industry: string;
+            /** Reason */
+            reason: string;
+            /** Sector Code */
+            sector_code: string;
+            /** Symbol */
+            symbol: string | null;
+        };
         /** UniverseOut */
         UniverseOut: {
+            /** @description The AMFI list in use now, if any. */
+            cap_list: components["schemas"]["CapListOut"] | null;
             /** Index Code */
             index_code: string;
             latest_import: components["schemas"]["ImportOut"] | null;
@@ -1058,7 +1258,7 @@ export interface components {
              * Members
              * @description Current members, by sector then name.
              */
-            members: components["schemas"]["MemberOut"][];
+            members: components["schemas"]["UniverseMemberOut"][];
             /**
              * Sectors
              * @description Every sector, in the funnel's order.
@@ -1457,7 +1657,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file as text with known secret shapes redacted, or a World Bank workbook as its exact bytes, to download. */
+            /** @description The file as text with known secret shapes redacted, or a World Bank or AMFI workbook as its exact bytes, to download. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1604,6 +1804,133 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_cap_lists_api_universe_cap_lists_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapListOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_cap_list_api_universe_cap_lists_post: {
+        parameters: {
+            query: {
+                file_name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+            };
+        };
+        responses: {
+            /** @description The file was already the latest for its period. Nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapImportOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapImportOut"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    lookup_caps_api_universe_caps_get: {
+        parameters: {
+            query: {
+                /** @description One to 500 ISINs. */
+                isin: string[];
+                /** @description Read the list in use at this moment. Defaults to now. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapLookupOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

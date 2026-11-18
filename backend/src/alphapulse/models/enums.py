@@ -119,6 +119,16 @@ class SectorBasis(StrEnum):
     MANUAL = "manual"
 
 
+class CapCategory(StrEnum):
+    """SEBI's market-cap category for a rank on AMFI's list: 1 to 100 large, 101 to 250 mid,
+    251 on small (Master Circular for Mutual Funds, clause 3.9.1).
+    """
+
+    LARGE = "large"
+    MID = "mid"
+    SMALL = "small"
+
+
 class HistoryWindowStatus(StrEnum):
     """Where one AMFI history download window is. A failed window is retried on the next run."""
 

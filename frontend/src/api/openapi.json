@@ -93,6 +93,129 @@
         "title": "CalendarStatus",
         "type": "object"
       },
+      "CapCategory": {
+        "description": "SEBI's market-cap category for a rank on AMFI's list: 1 to 100 large, 101 to 250 mid,\n251 on small (Master Circular for Mutual Funds, clause 3.9.1).",
+        "enum": [
+          "large",
+          "mid",
+          "small"
+        ],
+        "title": "CapCategory",
+        "type": "string"
+      },
+      "CapImportOut": {
+        "properties": {
+          "in_use": {
+            "$ref": "#/components/schemas/CapListOut"
+          },
+          "members": {
+            "$ref": "#/components/schemas/MemberCounts",
+            "description": "Current Nifty 500 members on the list in use."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/CaptureOutcome",
+            "description": "unchanged: the file was already the latest for its period, and nothing was written. in_use: captured and in use. history: captured, but a list for a later period stays in use."
+          },
+          "uploaded": {
+            "$ref": "#/components/schemas/CapListOut"
+          }
+        },
+        "required": [
+          "outcome",
+          "uploaded",
+          "in_use",
+          "members"
+        ],
+        "title": "CapImportOut",
+        "type": "object"
+      },
+      "CapListOut": {
+        "properties": {
+          "capture_id": {
+            "title": "Capture Id",
+            "type": "integer"
+          },
+          "captured_at": {
+            "description": "When AlphaPulse captured this upload.",
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "file": {
+            "$ref": "#/components/schemas/ArtifactRef",
+            "description": "The file as this upload stored it, unchanged."
+          },
+          "in_use": {
+            "description": "Whether this capture is the one in use now.",
+            "title": "In Use",
+            "type": "boolean"
+          },
+          "period_end": {
+            "description": "The last day of the six months the averages cover.",
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "capture_id",
+          "period_end",
+          "entries",
+          "captured_at",
+          "in_use",
+          "file"
+        ],
+        "title": "CapListOut",
+        "type": "object"
+      },
+      "CapLookupOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "cap_list": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapListOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The list in use at `as_of`."
+          },
+          "caps": {
+            "description": "One per distinct ISIN after trimming and uppercasing, in first-occurrence order.",
+            "items": {
+              "$ref": "#/components/schemas/IsinCapOut"
+            },
+            "title": "Caps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "cap_list",
+          "caps"
+        ],
+        "title": "CapLookupOut",
+        "type": "object"
+      },
+      "CaptureOutcome": {
+        "enum": [
+          "unchanged",
+          "in_use",
+          "history"
+        ],
+        "title": "CaptureOutcome",
+        "type": "string"
+      },
       "CheckResult": {
         "properties": {
           "details": {
@@ -437,6 +560,55 @@
         "title": "ImportedOut",
         "type": "object"
       },
+      "IsinCapOut": {
+        "properties": {
+          "cap": {
+            "discriminator": {
+              "mapping": {
+                "listed": "#/components/schemas/ListedCap",
+                "not_in_list": "#/components/schemas/NotInListCap",
+                "not_loaded": "#/components/schemas/NotLoadedCap"
+              },
+              "propertyName": "status"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListedCap"
+              },
+              {
+                "$ref": "#/components/schemas/NotInListCap"
+              },
+              {
+                "$ref": "#/components/schemas/NotLoadedCap"
+              }
+            ],
+            "title": "Cap"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As AMFI's list names it, when listed.",
+            "title": "Company Name"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "company_name",
+          "cap"
+        ],
+        "title": "IsinCapOut",
+        "type": "object"
+      },
       "JobOut": {
         "properties": {
           "catch_up_seconds": {
@@ -757,6 +929,35 @@
         "title": "LatestPoint",
         "type": "object"
       },
+      "ListedCap": {
+        "properties": {
+          "average_crore": {
+            "description": "AMFI's six-month average market cap across exchanges, in INR crore, exactly as its file states it.",
+            "title": "Average Crore",
+            "type": "string"
+          },
+          "category": {
+            "$ref": "#/components/schemas/CapCategory"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "status": {
+            "const": "listed",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "category",
+          "rank",
+          "average_crore"
+        ],
+        "title": "ListedCap",
+        "type": "object"
+      },
       "MacroFrequency": {
         "description": "How often a macro series has a value. A period is named by its first day. Years and\nquarters count from the series' `year_start_month`.",
         "enum": [
@@ -877,6 +1078,39 @@
           "fetched_at"
         ],
         "title": "MarketDayOut",
+        "type": "object"
+      },
+      "MemberCounts": {
+        "properties": {
+          "large": {
+            "title": "Large",
+            "type": "integer"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "mid": {
+            "title": "Mid",
+            "type": "integer"
+          },
+          "not_in_list": {
+            "title": "Not In List",
+            "type": "integer"
+          },
+          "small": {
+            "title": "Small",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "members",
+          "large",
+          "mid",
+          "small",
+          "not_in_list"
+        ],
+        "title": "MemberCounts",
         "type": "object"
       },
       "MemberOut": {
@@ -1163,6 +1397,36 @@
           "artifacts"
         ],
         "title": "NavSeries",
+        "type": "object"
+      },
+      "NotInListCap": {
+        "description": "A list is in use and this ISIN is not on it. Matching is by exact ISIN only.",
+        "properties": {
+          "status": {
+            "const": "not_in_list",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "NotInListCap",
+        "type": "object"
+      },
+      "NotLoadedCap": {
+        "description": "No AMFI list had been loaded by then.",
+        "properties": {
+          "status": {
+            "const": "not_loaded",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "NotLoadedCap",
         "type": "object"
       },
       "ObservationOut": {
@@ -1668,8 +1932,97 @@
         "title": "Source",
         "type": "string"
       },
+      "UniverseMemberOut": {
+        "properties": {
+          "basis": {
+            "$ref": "#/components/schemas/SectorBasis"
+          },
+          "cap": {
+            "discriminator": {
+              "mapping": {
+                "listed": "#/components/schemas/ListedCap",
+                "not_in_list": "#/components/schemas/NotInListCap",
+                "not_loaded": "#/components/schemas/NotLoadedCap"
+              },
+              "propertyName": "status"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListedCap"
+              },
+              {
+                "$ref": "#/components/schemas/NotInListCap"
+              },
+              {
+                "$ref": "#/components/schemas/NotLoadedCap"
+              }
+            ],
+            "title": "Cap"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "member_since": {
+            "format": "date",
+            "title": "Member Since",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nse_industry": {
+            "title": "Nse Industry",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "sector_code",
+          "basis",
+          "reason",
+          "nse_industry",
+          "member_since",
+          "cap"
+        ],
+        "title": "UniverseMemberOut",
+        "type": "object"
+      },
       "UniverseOut": {
         "properties": {
+          "cap_list": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapListOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AMFI list in use now, if any."
+          },
           "index_code": {
             "title": "Index Code",
             "type": "string"
@@ -1687,7 +2040,7 @@
           "members": {
             "description": "Current members, by sector then name.",
             "items": {
-              "$ref": "#/components/schemas/MemberOut"
+              "$ref": "#/components/schemas/UniverseMemberOut"
             },
             "title": "Members",
             "type": "array"
@@ -1704,6 +2057,7 @@
         "required": [
           "index_code",
           "latest_import",
+          "cap_list",
           "sectors",
           "members"
         ],
@@ -2402,7 +2756,7 @@
     },
     "/api/raw-artifacts/{artifact_id}/content": {
       "get": {
-        "description": "The stored file as text with known secret shapes redacted, as the raw data viewer shows.\nA World Bank workbook comes back as the exact bytes stored, as an attachment.",
+        "description": "The stored file as text with known secret shapes redacted, as the raw data viewer shows.\nA World Bank or AMFI workbook comes back as the exact bytes stored, as an attachment.",
         "operationId": "raw_artifact_content_api_raw_artifacts__artifact_id__content_get",
         "parameters": [
           {
@@ -2430,7 +2784,7 @@
                 }
               }
             },
-            "description": "The file as text with known secret shapes redacted, or a World Bank workbook as its exact bytes, to download."
+            "description": "The file as text with known secret shapes redacted, or a World Bank or AMFI workbook as its exact bytes, to download."
           },
           "422": {
             "content": {
@@ -2630,6 +2984,7 @@
     },
     "/api/universe": {
       "get": {
+        "description": "The index's current members, each with its category on the AMFI list in use now.",
         "operationId": "get_universe_api_universe_get",
         "parameters": [
           {
@@ -2668,6 +3023,209 @@
           }
         },
         "summary": "Get Universe",
+        "tags": [
+          "universe"
+        ]
+      }
+    },
+    "/api/universe/cap-lists": {
+      "get": {
+        "description": "AMFI lists captured, newest capture first.",
+        "operationId": "list_cap_lists_api_universe_cap_lists_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CapListOut"
+                  },
+                  "title": "Response List Cap Lists Api Universe Cap Lists Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Cap Lists",
+        "tags": [
+          "universe"
+        ]
+      },
+      "post": {
+        "description": "Load AMFI's market-cap list as downloaded, all of it or none. The period comes from the\nfile's title. A list for an older period is kept as history.",
+        "operationId": "upload_cap_list_api_universe_cap_lists_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "file_name",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "File Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapImportOut"
+                }
+              }
+            },
+            "description": "The file was already the latest for its period. Nothing changed."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Upload Cap List",
+        "tags": [
+          "universe"
+        ]
+      }
+    },
+    "/api/universe/caps": {
+      "get": {
+        "description": "Each ISIN's category on the AMFI list in use at `as_of`, matched by exact ISIN.\n\nThis is the classification AlphaPulse had at that moment, not index membership then.",
+        "operationId": "lookup_caps_api_universe_caps_get",
+        "parameters": [
+          {
+            "description": "One to 500 ISINs.",
+            "in": "query",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "description": "One to 500 ISINs.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 500,
+              "minItems": 1,
+              "title": "Isin",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Read the list in use at this moment. Defaults to now.",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Read the list in use at this moment. Defaults to now.",
+              "title": "As Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapLookupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Lookup Caps",
         "tags": [
           "universe"
         ]

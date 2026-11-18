@@ -16,7 +16,8 @@ from alphapulse.market_calendar_store import import_holiday_list, parse_holiday_
 from alphapulse.models.enums import HistoryWindowStatus, JobStatus, Source
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
-from alphapulse.universe.importer import import_constituents
+from alphapulse.universe.caps import CapImport, CaptureOutcome, import_cap_file
+from alphapulse.universe.importer import NIFTY_500, import_constituents
 
 
 def run_job(settings: Settings, name: str) -> int:
@@ -110,4 +111,52 @@ def import_universe(settings: Settings, index_code: str, as_of: date, path: Path
         f"{result.removed} removed, {result.skipped} placeholder rows skipped, "
         f"{result.to_review} sector placements to review"
     )
+    return 0
+
+
+def _cap_sentences(result: CapImport) -> list[str]:
+    uploaded, in_use = result.uploaded, result.in_use
+    period = f"the six months ended {uploaded.period_end:%d %b %Y}"
+    current = f"the six months ended {in_use.period_end:%d %b %Y}"
+    match result.outcome:
+        case CaptureOutcome.IN_USE:
+            lines = [f"AMFI list for {period}: {uploaded.entries} companies. Now in use."]
+        case CaptureOutcome.HISTORY:
+            lines = [
+                f"AMFI list for {period}: {uploaded.entries} companies. Kept as history. "
+                f"The list in use is still the one for {current}."
+            ]
+        case CaptureOutcome.UNCHANGED:
+            lines = [f"This file is already the latest list for {period}. Nothing changed."]
+            if in_use.id != uploaded.id:
+                lines.append(f"The list in use is the one for {current}.")
+    counts = result.members
+    if counts.members:
+        lines.append(
+            f"{NIFTY_500} members: {counts.large} large, {counts.mid} mid, {counts.small} small, "
+            f"{counts.not_in_list} not in the list."
+        )
+    else:
+        lines.append(f"No {NIFTY_500} members are loaded yet.")
+    return lines
+
+
+def import_cap_list(settings: Settings, path: Path) -> int:
+    """Load AMFI's market-cap list XLSX as Kushagra downloaded it."""
+    content = path.read_bytes()
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            result = import_cap_file(
+                session,
+                RawStore(settings.raw_data_dir),
+                file_name=path.name,
+                content=content,
+                clock=utc_now,
+            )
+            session.commit()
+    finally:
+        engine.dispose()
+    for line in _cap_sentences(result):
+        print(line)
     return 0

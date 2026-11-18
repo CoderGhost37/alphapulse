@@ -79,6 +79,7 @@
 .loaded {
   font-size: 13px;
   color: var(--ap-gain);
+  overflow-wrap: anywhere;
 }
 
 .company {
@@ -120,6 +121,7 @@
 .error {
   font-size: 13px;
   color: var(--ap-loss);
+  overflow-wrap: anywhere;
 }
 
 .placement .error {
@@ -129,6 +131,7 @@
 .explain {
   font-size: 13px;
   color: var(--ap-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .summary {
@@ -136,4 +139,20 @@
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: var(--ap-space-3);
   font-size: 14px;
+}
+
+.muted {
+  font-size: 13px;
+  color: var(--ap-text-muted);
+}
+
+.subheading {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.summary dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

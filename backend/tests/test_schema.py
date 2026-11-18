@@ -14,6 +14,8 @@ from alphapulse.clock import IST
 from alphapulse.db import Base
 from alphapulse.models import (
     Account,
+    CapList,
+    CapListEntry,
     CashFlow,
     CorporateAction,
     HoldingSnapshot,
@@ -29,6 +31,7 @@ from alphapulse.models import (
 from alphapulse.models.enums import (
     AccountKind,
     AssetClass,
+    CapCategory,
     CashFlowKind,
     CorporateActionType,
     JobStatus,
@@ -509,3 +512,72 @@ def test_a_market_day_is_a_holiday_or_a_session_on_that_ist_date(session: Sessio
     early = day(nov(10), special, "03:00", "04:00")
     early.day = nov(9)
     assert rejected(session, early)
+
+
+def cap_list(session: Session, sha256: str = "c" * 64) -> CapList:
+    found = CapList(sha256=sha256, period_end=date(2026, 6, 30), entries=1)
+    session.add(found)
+    session.flush()
+    return found
+
+
+def cap_entry(list_id: int, **values: object) -> CapListEntry:
+    fields: dict[str, object] = {
+        "list_id": list_id,
+        "isin": "INE002A01018",
+        "rank": 1,
+        "company_name": "Reliance Industries Ltd",
+        "category": CapCategory.LARGE,
+        "average_crore": Decimal("1873286.7750478899"),
+    }
+    return CapListEntry(**(fields | values))
+
+
+def test_a_crore_keeps_all_38_digits(session: Session) -> None:
+    widest = Decimal("12345678901234.123456789012345678901234")
+    session.add(cap_entry(cap_list(session).id, average_crore=widest))
+    session.flush()
+    session.expire_all()
+
+    stored = session.scalar(select(CapListEntry.average_crore))
+
+    assert type(stored) is Decimal
+    assert str(stored) == "12345678901234.123456789012345678901234"
+
+
+@pytest.mark.parametrize(
+    ("period_end", "entries"),
+    [(date(2026, 6, 29), 5), (date(2026, 3, 31), 5), (date(2026, 12, 30), 5), (TRADE_DATE, 0)],
+)
+def test_a_cap_list_covers_a_half_year_and_has_entries(
+    session: Session, period_end: date, entries: int
+) -> None:
+    assert rejected(session, CapList(sha256="d" * 64, period_end=period_end, entries=entries))
+
+
+def test_one_file_content_is_one_cap_list(session: Session) -> None:
+    cap_list(session, "e" * 64)
+
+    assert rejected(session, CapList(sha256="e" * 64, period_end=date(2025, 12, 31), entries=1))
+    assert rejected(session, CapList(sha256="E" * 64, period_end=date(2025, 12, 31), entries=1))
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"isin": "DUM545A01024"},
+        {"isin": "ine002a01018"},
+        {"rank": 0},
+        {"average_crore": Decimal(0)},
+        {"isin": "INE040A01034", "rank": 1},
+    ],
+    ids=["placeholder-isin", "lowercase-isin", "rank-zero", "average-zero", "rank-twice"],
+)
+def test_a_cap_list_entry_has_an_isin_a_rank_and_a_positive_average(
+    session: Session, values: dict[str, object]
+) -> None:
+    listed = cap_list(session)
+    session.add(cap_entry(listed.id))
+    session.flush()
+
+    assert rejected(session, cap_entry(listed.id, **values))

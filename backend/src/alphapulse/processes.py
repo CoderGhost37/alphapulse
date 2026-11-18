@@ -74,7 +74,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
 
     universe = subcommands.add_parser("universe", help="Work with the research universe.")
-    universe_import = universe.add_subparsers(dest="action", required=True).add_parser(
+    universe_actions = universe.add_subparsers(dest="action", required=True)
+    universe_import = universe_actions.add_parser(
         "import",
         help="Load an index constituent CSV from niftyindices.com, as downloaded. Files must be "
         "loaded in date order; each closes the membership of names it no longer lists.",
@@ -84,6 +85,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     universe_import.add_argument("--index", default="NIFTY 500", help="Defaults to NIFTY 500.")
     universe_import.add_argument("file", type=Path)
+    universe_caps = universe_actions.add_parser(
+        "caps",
+        help="Load AMFI's market-cap list XLSX, as downloaded. The period comes from its title. "
+        "A list for an older period is kept as history; a repeat changes nothing.",
+    )
+    universe_caps.add_argument("file", type=Path)
 
     args = parser.parse_args(argv)
     settings = Settings()
@@ -100,6 +107,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(commands.backfill_history(settings, scope))
     elif args.command == "universe":
         try:
+            if args.action == "caps":
+                sys.exit(commands.import_cap_list(settings, args.file))
             sys.exit(commands.import_universe(settings, args.index, args.as_of, args.file))
         except (OSError, ValueError) as error:
             parser.error(f"{args.file}: {error}")

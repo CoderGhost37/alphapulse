@@ -74,6 +74,19 @@ export function formatInr(value: string | null | undefined, options: InrOptions 
   return `${prefix}${groupFixed(rounded.abs(), 2)}`
 }
 
+const SMALLEST_CRORE = new Big('0.005')
+
+/**
+ * Formats an amount in crore of rupees, sent as a decimal string: `₹1,06,346.15 Cr`. A positive
+ * amount that would show as `₹0.00 Cr` shows as `<₹0.01 Cr` instead.
+ */
+export function formatCrore(value: string | null | undefined): string {
+  if (value == null) return MISSING
+  const amount = parse(value)
+  if (amount.gt(0) && amount.lt(SMALLEST_CRORE)) return `<${RUPEE}0.01 Cr`
+  return `${formatInr(value)} Cr`
+}
+
 export interface QuantityOptions {
   /** Round to this many places. By default the digits the API sent are kept as they are. */
   decimals?: number

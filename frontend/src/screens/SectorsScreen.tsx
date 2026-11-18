@@ -2,12 +2,19 @@ import { Layers } from 'lucide-react'
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { rawContentUrl, SOURCE_LABELS } from '../api/macro'
 import {
+  CAP_LIST_LIMIT,
+  useCapLists,
   useLatestPlacement,
   usePlacement,
   useUniverse,
+  useUploadCapList,
   useUploadConstituents,
+  type CapCategory,
+  type CapImport,
+  type CapList,
   type ImportRecord,
   type Member,
+  type MemberCap,
   type SectorBasis,
   type SectorSummary,
   type Universe,
@@ -19,13 +26,59 @@ import { EmptyState } from '../components/EmptyState'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { StatusBadge, type Status } from '../components/StatusBadge'
-import { formatIstDate, formatIstDateTime } from '../lib/format'
+import { formatCrore, formatIstDate, formatIstDateTime } from '../lib/format'
 import styles from './SectorsScreen.module.css'
 
 const BASIS: Record<SectorBasis, { label: string; status?: Status }> = {
   industry: { label: 'NSE industry' },
   name_rule: { label: 'Needs review', status: 'warning' },
   manual: { label: 'Set by hand', status: 'ok' },
+}
+
+const CATEGORY: Record<CapCategory, string> = {
+  large: 'Large cap',
+  mid: 'Mid cap',
+  small: 'Small cap',
+}
+const CAP_FILTERS = ['large', 'mid', 'small', 'not_in_list'] as const
+type CapFilter = 'all' | (typeof CAP_FILTERS)[number]
+const CAP_FILTER_LABELS: Record<(typeof CAP_FILTERS)[number], string> = {
+  ...CATEGORY,
+  not_in_list: 'Not in AMFI list',
+}
+
+function capFilter(value: string): CapFilter {
+  return CAP_FILTERS.find((key) => key === value) ?? 'all'
+}
+
+function capKey(cap: MemberCap): CapFilter | 'not_loaded' {
+  return cap.status === 'listed' ? cap.category : cap.status
+}
+
+function CapCell({ cap }: { cap: MemberCap }) {
+  switch (cap.status) {
+    case 'listed':
+      return (
+        <span className={styles.company} title={`AMFI's six-month average: ${cap.average_crore} crore`}>
+          {CATEGORY[cap.category]}
+          <span className={styles.codes}>
+            Rank {cap.rank} · {formatCrore(cap.average_crore)}
+          </span>
+        </span>
+      )
+    case 'not_in_list':
+      return <StatusBadge status="warning" label="Not in AMFI list" />
+    case 'not_loaded':
+      return <span className={styles.muted}>Not loaded</span>
+    default: {
+      const unknown: never = cap
+      return unknown
+    }
+  }
+}
+
+function sixMonths(periodEnd: string): string {
+  return `the six months ended ${formatIstDate(periodEnd)}`
 }
 
 function matches(member: Member, words: string[]): boolean {
@@ -45,15 +98,18 @@ export function SectorsScreen() {
       {universe.isError && <p role="alert">{universe.error.message}</p>}
       {universe.data && <Members universe={universe.data} />}
       <ConstituentUpload latest={universe.data?.latest_import ?? null} />
+      <CapListCard universe={universe.data ?? null} />
     </Page>
   )
 }
 
 function Members({ universe }: { universe: Universe }) {
   const [sector, setSector] = useState('all')
+  const [cap, setCap] = useState<CapFilter>('all')
   const [reviewOnly, setReviewOnly] = useState(false)
   const [search, setSearch] = useState('')
   const sectorId = useId()
+  const capId = useId()
   const latest = useLatestPlacement()
 
   const names = useMemo(() => new Map(universe.sectors.map((item) => [item.code, item.name])), [universe.sectors])
@@ -62,13 +118,15 @@ function Members({ universe }: { universe: Universe }) {
     return universe.members.filter(
       (member) =>
         (sector === 'all' || member.sector_code === sector) &&
+        (cap === 'all' || capKey(member.cap) === cap) &&
         (!reviewOnly || member.basis === 'name_rule') &&
         matches(member, words),
     )
-  }, [universe.members, sector, reviewOnly, search])
+  }, [universe.members, sector, cap, reviewOnly, search])
 
   const counts: Record<SectorBasis, number> = { industry: 0, name_rule: 0, manual: 0 }
   for (const member of universe.members) counts[member.basis] += 1
+  const capCounts = countCaps(universe.members)
 
   const columns: readonly Column<Member>[] = [
     {
@@ -83,6 +141,7 @@ function Members({ universe }: { universe: Universe }) {
         </span>
       ),
     },
+    { id: 'cap', header: 'Market cap (AMFI)', cell: (member) => <CapCell cap={member.cap} /> },
     { id: 'industry', header: 'NSE industry', cell: (member) => member.nse_industry },
     {
       id: 'sector',
@@ -114,9 +173,14 @@ function Members({ universe }: { universe: Universe }) {
   return (
     <Card
       title="Members"
-      description={
-        universe.latest_import ? `${universe.index_code} as of ${formatIstDate(universe.latest_import.as_of)}.` : undefined
-      }
+      description={[
+        universe.latest_import && `${universe.index_code} as of ${formatIstDate(universe.latest_import.as_of)}.`,
+        universe.cap_list
+          ? `Market caps from AMFI's list for ${sixMonths(universe.cap_list.period_end)}.`
+          : 'No AMFI market-cap list is loaded yet.',
+      ]
+        .filter(Boolean)
+        .join(' ')}
     >
       <dl className={styles.counts}>
         <div>
@@ -149,6 +213,19 @@ function Members({ universe }: { universe: Universe }) {
             ))}
           </select>
         </div>
+        {universe.cap_list && (
+          <div className={styles.field}>
+            <label htmlFor={capId}>Market cap</label>
+            <select id={capId} value={cap} onChange={(event) => setCap(capFilter(event.target.value))}>
+              <option value="all">All market caps</option>
+              {CAP_FILTERS.map((key) => (
+                <option key={key} value={key}>
+                  {CAP_FILTER_LABELS[key]} ({capCounts[key]})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <label className={styles.field}>
           <span>Search</span>
           <input
@@ -179,6 +256,12 @@ function Members({ universe }: { universe: Universe }) {
       />
     </Card>
   )
+}
+
+function countCaps(members: readonly Member[]): Record<CapFilter | 'not_loaded', number> {
+  const counts = { all: members.length, large: 0, mid: 0, small: 0, not_in_list: 0, not_loaded: 0 }
+  for (const member of members) counts[capKey(member.cap)] += 1
+  return counts
 }
 
 function PlacementEditor({ member, sectors }: { member: Member; sectors: readonly SectorSummary[] }) {
@@ -313,5 +396,145 @@ function ImportSummary({ record }: { record: ImportRecord }) {
         </dd>
       </div>
     </dl>
+  )
+}
+
+function outcomeText(result: CapImport): string {
+  const { uploaded, in_use: inUse } = result
+  switch (result.outcome) {
+    case 'in_use':
+      return `Loaded ${uploaded.file.name}. AMFI's list for ${sixMonths(uploaded.period_end)} is now in use.`
+    case 'history':
+      return `Kept ${uploaded.file.name} as history. It covers ${sixMonths(uploaded.period_end)}, and the list for ${sixMonths(inUse.period_end)} stays in use.`
+    case 'unchanged':
+      return `This file is already the latest list for ${sixMonths(uploaded.period_end)}. Nothing changed.`
+    default: {
+      const unknown: never = result.outcome
+      return unknown
+    }
+  }
+}
+
+function CapListCard({ universe }: { universe: Universe | null }) {
+  const upload = useUploadCapList()
+  const [file, setFile] = useState<File | null>(null)
+  const inUse = universe?.cap_list ?? null
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (file) upload.mutate(file)
+  }
+
+  return (
+    <Card
+      title="AMFI market-cap list"
+      description="AMFI's half-yearly ranking of listed securities by average market cap, uploaded as downloaded from amfiindia.com."
+    >
+      <p className={styles.explain}>
+        Each security gets SEBI's category from its rank: 1 to 100 large cap, 101 to 250 mid cap, 251 on small cap.
+        Members are matched by exact ISIN, so a company whose ISIN changed shows as not in the list. The period comes
+        from the file's title. A list for an older period is kept as history. Uploading the latest file for a
+        period again changes nothing. Files must be 4 MiB or smaller. The whole file loads or none of it does.
+      </p>
+      <form className={styles.filters} onSubmit={submit}>
+        <label className={styles.field}>
+          <span>AMFI XLSX</span>
+          <input
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+          />
+        </label>
+        <Button type="submit" variant="primary" disabled={!file || upload.isPending}>
+          {upload.isPending ? 'Uploading…' : 'Upload AMFI list'}
+        </Button>
+      </form>
+      {upload.isError && (
+        <p role="alert" className={styles.error}>
+          {upload.error.message}
+        </p>
+      )}
+      {upload.data && (
+        <p role="status" className={upload.data.outcome === 'in_use' ? styles.loaded : styles.explain}>
+          {outcomeText(upload.data)}
+        </p>
+      )}
+      {inUse && universe && <CapListSummary capList={inUse} members={universe.members} />}
+      {/* Mounted only once a list exists, so a first visit asks for no captures. */}
+      {inUse && <CapCaptures />}
+    </Card>
+  )
+}
+
+function CapListSummary({ capList, members }: { capList: CapList; members: readonly Member[] }) {
+  const counts = countCaps(members)
+  return (
+    <dl className={styles.summary} aria-label="AMFI list in use">
+      <div>
+        <dt>In use: six months ended</dt>
+        <dd>{formatIstDate(capList.period_end)}</dd>
+      </div>
+      <div>
+        <dt>Securities ranked</dt>
+        <dd className="tabular">{capList.entries}</dd>
+      </div>
+      <div>
+        <dt>Captured</dt>
+        <dd>{formatIstDateTime(capList.captured_at)}</dd>
+      </div>
+      <div>
+        <dt>Nifty 500 members</dt>
+        <dd className="tabular">
+          {counts.large} large · {counts.mid} mid · {counts.small} small · {counts.not_in_list} not in the list
+        </dd>
+      </div>
+      <div>
+        <dt>File</dt>
+        <dd>
+          <a href={rawContentUrl(capList.file.id)}>Download as uploaded (unchanged file)</a>{' '}
+          <span className={styles.codes}>
+            {capList.file.name} ({SOURCE_LABELS.amfi}, #{capList.file.id})
+          </span>
+        </dd>
+      </div>
+    </dl>
+  )
+}
+
+function CapCaptures() {
+  const lists = useCapLists()
+  const columns: readonly Column<CapList>[] = [
+    { id: 'period', header: 'Six months ended', cell: (list) => formatIstDate(list.period_end) },
+    { id: 'entries', header: 'Securities', numeric: true, cell: (list) => list.entries },
+    { id: 'captured', header: 'Captured', cell: (list) => formatIstDateTime(list.captured_at) },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (list) => (list.in_use ? <StatusBadge status="ok" label="In use" /> : 'History'),
+    },
+    {
+      id: 'file',
+      header: 'File',
+      cell: (list) => (
+        <span className={styles.company}>
+          <a href={rawContentUrl(list.file.id)}>
+            Download as uploaded (unchanged file)
+            <span className="sr-only">{`, ${list.file.name} captured ${formatIstDateTime(list.captured_at)}`}</span>
+          </a>
+          <span className={styles.codes}>{list.file.name}</span>
+        </span>
+      ),
+    },
+  ]
+  if (lists.isPending) return <p className={styles.explain}>Loading the AMFI lists.</p>
+  if (lists.isError) return <p className={styles.error}>{lists.error.message}</p>
+  return (
+    <>
+      <h3 className={styles.subheading}>Lists loaded</h3>
+      <DataTable caption="AMFI lists loaded" columns={columns} rows={lists.data} rowKey={(list) => String(list.capture_id)} />
+      {lists.data.length === CAP_LIST_LIMIT && (
+        <p className={styles.explain}>The latest {CAP_LIST_LIMIT} uploads are shown.</p>
+      )}
+    </>
   )
 }

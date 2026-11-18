@@ -180,7 +180,7 @@ def test_0011_downgrade_refuses_series_the_older_schema_cannot_hold(
     with pytest.raises(RuntimeError, match="1 macro series are quarterly or have a year"):
         command.downgrade(alembic_config, "0010")
 
-    assert macro_series_shape(at_head) == ("0012", 9, True)
+    assert macro_series_shape(at_head) == ("0013", 9, True)
     with at_head.connect() as connection:
         held = connection.execute(
             text("SELECT frequency, year_start_month FROM macro_series WHERE code = 'HELD'")
@@ -253,7 +253,7 @@ def test_0012_downgrade_refuses_while_a_file_or_edition_is_held(
     with pytest.raises(RuntimeError, match=reason):
         command.downgrade(alembic_config, "0011")
 
-    assert edition_tables(at_head) == ("0012", {"macro_publication", "macro_series_edition"})
+    assert edition_tables(at_head) == ("0013", {"macro_publication", "macro_series_edition"})
     with at_head.connect() as connection:
         held = connection.execute(
             text(
@@ -268,5 +268,94 @@ def test_0012_downgrades_and_upgrades_empty_tables(alembic_config: Config, at_he
     command.downgrade(alembic_config, "0011")
     assert edition_tables(at_head) == ("0011", set())
 
-    command.upgrade(alembic_config, "head")
+    command.upgrade(alembic_config, "0012")
     assert edition_tables(at_head) == ("0012", {"macro_publication", "macro_series_edition"})
+
+
+CAP_TABLES = {"cap_list", "cap_list_entry", "cap_list_capture"}
+
+
+def cap_tables(engine: Engine) -> tuple[str, set[str]]:
+    """The revision, and which of the three market-cap tables exist."""
+    with engine.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        tables = connection.scalars(
+            text(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' "
+                "AND table_name LIKE 'cap_list%'"
+            )
+        )
+        return str(version), set(tables)
+
+
+def hold_a_cap_list(engine: Engine, captured: bool) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO cap_list (sha256, period_end, entries) "
+                "VALUES (:sha, DATE '2026-06-30', 1)"
+            ),
+            {"sha": "a" * 64},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO cap_list_entry (list_id, isin, rank, company_name, category, "
+                "average_crore) SELECT id, 'INE002A01018', 1, 'Held Ltd', 'large', "
+                "0.00049799999999999996 FROM cap_list"
+            )
+        )
+        if captured:
+            connection.execute(
+                text(
+                    "INSERT INTO raw_artifact (source, name, sha256, fetched_at, content_type, "
+                    "size_bytes) VALUES ('amfi', 'held.xlsx', :sha, now(), 'x', 1)"
+                ),
+                {"sha": "a" * 64},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO cap_list_capture (list_id, raw_artifact_id, captured_at) "
+                    "SELECT cap_list.id, raw_artifact.id, now() FROM cap_list, raw_artifact"
+                )
+            )
+
+
+@pytest.mark.parametrize(
+    ("captured", "reason"),
+    [
+        (False, "1 market-cap lists with 1 entries and 0 captures would be lost"),
+        (True, "1 market-cap lists with 1 entries and 1 captures would be lost"),
+    ],
+    ids=["list", "captured-list"],
+)
+def test_0013_downgrade_refuses_while_a_list_is_held(
+    alembic_config: Config, at_head: Engine, captured: bool, reason: str
+) -> None:
+    hold_a_cap_list(at_head, captured)
+
+    with pytest.raises(RuntimeError, match=reason):
+        command.downgrade(alembic_config, "0012")
+
+    assert cap_tables(at_head) == ("0013", CAP_TABLES)
+    with at_head.connect() as connection:
+        held = connection.execute(
+            text(
+                "SELECT period_end, isin, average_crore, "
+                "(SELECT count(*) FROM cap_list_capture) FROM cap_list JOIN cap_list_entry "
+                "ON cap_list_entry.list_id = cap_list.id"
+            )
+        ).one()
+    assert (str(held[0]), held[1], str(held[2]), held[3]) == (
+        "2026-06-30",
+        "INE002A01018",
+        "0.000497999999999999960000",
+        int(captured),
+    )
+
+
+def test_0013_downgrades_and_upgrades_empty_tables(alembic_config: Config, at_head: Engine) -> None:
+    command.downgrade(alembic_config, "0012")
+    assert cap_tables(at_head) == ("0012", set())
+
+    command.upgrade(alembic_config, "head")
+    assert cap_tables(at_head) == ("0013", CAP_TABLES)
