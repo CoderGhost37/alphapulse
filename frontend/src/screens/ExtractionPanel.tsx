@@ -57,7 +57,7 @@ export function ExtractionPanel({ document }: { document: SourceDocument }) {
   const spend = useSpend()
   const id = useId()
   const live = runs.data?.some(isLive) ?? false
-  const done = runs.data?.some((run) => run.status === 'done') ?? false
+  const done = runs.data?.some((run) => run.status === 'done' && run.current) ?? false
 
   return (
     <section className={styles.panel} aria-labelledby={`${id}-heading`}>

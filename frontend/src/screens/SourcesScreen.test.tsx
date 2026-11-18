@@ -591,7 +591,7 @@ describe('Quote check on a page', () => {
       status: 'done', outcome: 'proposals', requested_at: '2026-11-18T10:00:00+05:30',
       sent_at: '2026-11-18T10:00:00+05:30', finished_at: '2026-11-18T10:01:00+05:30',
       input_tokens: 60448, output_tokens: 2855, reserved_usd: '0.72945', cost_usd: '0.164391',
-      detail: null, proposals: 9, awaiting_review: 9,
+      detail: null, proposals: 9, awaiting_review: 9, current: true,
     }
     let runs: unknown[] = []
     const { state, fetchMock } = stubApi([IMF], {

@@ -27,7 +27,7 @@ export function ReviewScreen() {
     <Page>
       <PageHeader
         title="Review"
-        description="Themes OpenAI proposed from documents you marked as public. Every quote below was found on its stored page. That shows the text is there, not that the theme follows from it. Nothing counts until you accept it."
+        description="Themes OpenAI proposed from documents you marked as public. Every quote in a proposal waiting for review was found on its stored page. That shows the text is there, not that the theme follows from it. Nothing counts until you accept it."
       />
       <Waiting />
       <AutoRejected />

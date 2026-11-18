@@ -1,3 +1,4 @@
+import Big from 'big.js'
 import { useId, useState, type FormEvent } from 'react'
 import { useSetCap, useSpend } from '../api/extraction'
 import { Button } from '../components/Button'
@@ -6,6 +7,11 @@ import { formatIstDate, formatUsd } from '../lib/format'
 import styles from './SpendCard.module.css'
 
 const CAP = /^\d{1,4}(\.\d{1,2})?$/
+const MAX_CAP = new Big('1000')
+
+function validCap(value: string): boolean {
+  return CAP.test(value) && new Big(value).lte(MAX_CAP)
+}
 
 /** This IST month's OpenAI spend against the cap, and the cap itself. */
 export function SpendCard() {
@@ -16,7 +22,7 @@ export function SpendCard() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (CAP.test(draft)) setCap.mutate(draft, { onSuccess: () => setDraft('') })
+    if (validCap(draft)) setCap.mutate(draft, { onSuccess: () => setDraft('') })
   }
 
   return (
@@ -61,10 +67,10 @@ export function SpendCard() {
             onChange={(event) => setDraft(event.target.value.trim())}
           />
           <span id={`${id}-hint`} className={styles.hint}>
-            A request is sent only if its most possible cost fits in what is left this month.
+            Up to US$1,000. A request is sent only if its most possible cost fits in what is left this month.
           </span>
         </div>
-        <Button type="submit" disabled={!CAP.test(draft) || setCap.isPending}>
+        <Button type="submit" disabled={!validCap(draft) || setCap.isPending}>
           {setCap.isPending ? 'Saving…' : 'Save cap'}
         </Button>
       </form>

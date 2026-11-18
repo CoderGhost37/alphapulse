@@ -334,7 +334,7 @@ function DocumentDetail({ document, page, onPage }: { document: SourceDocument; 
           </span>
         </Detail>
       </dl>
-      <ExtractionPanel document={document} />
+      <ExtractionPanel key={document.id} document={document} />
       <PageView document={document} page={shown} onPage={onPage} />
     </Card>
   )
