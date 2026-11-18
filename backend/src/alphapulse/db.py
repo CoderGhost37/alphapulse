@@ -13,6 +13,12 @@ from alphapulse.settings import Settings
 Money = Annotated[Decimal, mapped_column(Numeric(18, 4))]
 Price = Annotated[Decimal, mapped_column(Numeric(20, 8))]
 Quantity = Annotated[Decimal, mapped_column(Numeric(20, 6))]
+# INR crore exactly as a source states it, never rounded. AMFI's six-month averages are Excel
+# doubles written out to as many as 20 decimal places, such as 0.00049799999999999996, and are
+# kept digit for digit so they match the file. Fourteen digits before the point is far above
+# any company's market cap.
+CRORE_PRECISION, CRORE_SCALE = 38, 24
+Crore = Annotated[Decimal, mapped_column(Numeric(CRORE_PRECISION, CRORE_SCALE))]
 
 
 class Base(DeclarativeBase):

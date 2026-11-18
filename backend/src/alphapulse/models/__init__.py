@@ -31,13 +31,24 @@ from alphapulse.models.reference import (
     MarketDay,
     Scheme,
 )
-from alphapulse.models.universe import IndexImport, IndexMembership, InstrumentSector, Sector
+from alphapulse.models.universe import (
+    CapList,
+    CapListCapture,
+    CapListEntry,
+    IndexImport,
+    IndexMembership,
+    InstrumentSector,
+    Sector,
+)
 
 __all__ = [
     "Account",
     "AmfiHistoryWindow",
     "AmfiNavFetch",
     "AuditLog",
+    "CapList",
+    "CapListCapture",
+    "CapListEntry",
     "CashFlow",
     "CorporateAction",
     "HoldingSnapshot",

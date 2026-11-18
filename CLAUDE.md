@@ -35,7 +35,7 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 
 ## Rules
 
-- Money is `decimal.Decimal` in Python and `Numeric` in Postgres, never float. Send money to the frontend as strings. Type model columns `Mapped[Money]`, `Mapped[Price]` or `Mapped[Quantity]` from `alphapulse.db`, never a bare `Decimal`.
+- Money is `decimal.Decimal` in Python and `Numeric` in Postgres, never float. Send money to the frontend as strings. Type model columns `Mapped[Money]`, `Mapped[Price]`, `Mapped[Quantity]` or `Mapped[Crore]` (INR crore exactly as a source states it, up to 24 decimal places) from `alphapulse.db`, never a bare `Decimal`.
 - An enum column is a `StrEnum` from `models/enums.py`. `Base` stores it as text with a CHECK, so a new value needs a migration.
 - Autogenerate misses a CHECK added to or changed on an existing table, so write that migration step by hand. `tests/test_db.py` fails if models and migrations build different columns, constraints or indexes.
 - Store timestamps as UTC `timestamptz`. Market dates, sessions and schedules are IST: use `alphapulse.clock.IST`. Ruff's DTZ rules reject naive datetimes.

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from alphapulse.db import CRORE_PRECISION, CRORE_SCALE
 from alphapulse.models.enums import CapCategory
 from alphapulse.ooxml import (
     Cell,
@@ -55,8 +56,8 @@ CATEGORIES = {
 # A list that ranks fewer companies has no small caps, so it cannot be AMFI's full list. More
 # rows than this do not prove the list is complete.
 MIN_ENTRIES = 251
-# The average is stored exactly in Numeric(38, 24), never rounded, so it must fit.
-MAX_INTEGER_DIGITS, MAX_FRACTION_DIGITS = 14, 24
+# The average is stored exactly as `Crore`, never rounded, so it must fit.
+MAX_INTEGER_DIGITS, MAX_FRACTION_DIGITS = CRORE_PRECISION - CRORE_SCALE, CRORE_SCALE
 
 _ISIN = re.compile(r"IN[A-Z0-9]{9}[0-9]")
 _SYMBOLS = ("D", "F", "H")
