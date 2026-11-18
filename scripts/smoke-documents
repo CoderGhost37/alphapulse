@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Uploads a synthetic PDF to a running AlphaPulse and checks what comes back.
+
+    scripts/smoke-documents http://127.0.0.1:8080    through the web container's nginx
+    scripts/smoke-documents http://127.0.0.1:8000    straight to the API
+
+The PDF is 2 MiB, above nginx's 1 MiB default, so through nginx it shows the documents route
+takes larger bodies. It checks the stored page text and the downloaded bytes, that a renamed
+repeat is the same document, that a 16 MiB body reaches the API and that one byte more is
+refused. It needs only the standard library and curl, so CI runs it without the backend's
+environment.
+"""
+
+import hashlib
+import json
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from email.message import Message
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend" / "tests"))
+from pdf_files import dense_page, pdf
+
+MIB = 1024 * 1024
+LIMIT = 16 * MIB
+DETAILS = {"publisher": "AlphaPulse CI", "title": "Compose smoke test"}
+
+
+def call(
+    base: str, method: str, path: str, body: bytes | None = None, **query: str
+) -> tuple[int, Message, bytes]:
+    url = f"{base}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
+    headers = {"content-type": "application/pdf"} if body is not None else {}
+    # main() accepts only an http or https base.
+    request = urllib.request.Request(url, data=body, method=method, headers=headers)  # noqa: S310
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:  # noqa: S310
+            return response.status, response.headers, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers, error.read()
+
+
+def upload(base: str, content: bytes, name: str) -> tuple[int, Message, bytes]:
+    return call(base, "POST", "/api/documents", content, file_name=name, **DETAILS)
+
+
+def refused_size(base: str, size: int) -> int:
+    """The status for a body of this size. curl, unlike urllib, stops sending when the server
+    answers before the body is read, as both nginx and the API do for a body too large.
+    """
+    url = f"{base}/api/documents?file_name=zeros.pdf&publisher=CI&title=CI"
+    write = ["-sS", "-o", "/dev/null", "-w", "%{http_code}"]
+    send = ["-H", "content-type: application/pdf", "--data-binary", "@-", url]
+    finished = subprocess.run(  # noqa: S603  (curl from PATH, with a URL main() checked)
+        ["curl", *write, *send],  # noqa: S607
+        input=b"0" * size,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+    return int(finished.stdout or 0)
+
+
+def check(ok: bool, what: str) -> None:
+    print(("ok    " if ok else "FAIL  ") + what, flush=True)
+    if not ok:
+        sys.exit(1)
+
+
+def main(base: str) -> None:
+    pages = [dense_page(number) for number in (1, 2, 3)]
+    content = pdf(pages, size=2 * MIB)
+    sha256 = hashlib.sha256(content).hexdigest()
+
+    status, _, body = upload(base, content, "smoke.pdf")
+    check(status in (200, 201), f"a {len(content):,} byte PDF is accepted ({status})")
+    document = json.loads(body)["document"]
+    check(document["file"]["sha256"] == sha256, "the stored hash is the file's")
+    check(document["parse"]["page_count"] == 3, "every physical page was read")
+
+    parse = document["parse"]["id"]
+    status, _, body = call(base, "GET", f"/api/document-parses/{parse}/pages/2")
+    expected = "\r\n".join(run.text for run in pages[1].runs)
+    check(status == 200 and json.loads(body)["text"] == expected, "page 2's text is exact")
+
+    status, headers, body = call(base, "GET", f"/api/documents/{document['id']}/file")
+    check(status == 200 and body == content, "the download is the uploaded bytes")
+    check(headers["content-type"] == "application/pdf", "the download is a PDF")
+    check(headers["x-content-type-options"] == "nosniff", "the download is not sniffed")
+    check(headers["x-raw-sha256"] == sha256, "the download names its hash")
+
+    status, _, body = upload(base, content, "renamed.pdf")
+    repeat = json.loads(body)
+    check(
+        status == 200
+        and repeat["outcome"] == "already_in_library"
+        and repeat["document"]["id"] == document["id"],
+        "the same bytes renamed are the same document",
+    )
+
+    status, _, body = upload(base, b"0" * LIMIT, "zeros.pdf")
+    check(
+        status == 422 and json.loads(body)["detail"].startswith("The file is not a PDF."),
+        f"a {LIMIT:,} byte body reaches the API ({status})",
+    )
+    status = refused_size(base, LIMIT + 1)
+    check(status == 413, f"a {LIMIT + 1:,} byte body is refused ({status})")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or not sys.argv[1].startswith(("http://", "https://")):
+        sys.exit("usage: scripts/smoke-documents http://HOST:PORT")
+    main(sys.argv[1].rstrip("/"))
