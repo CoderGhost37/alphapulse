@@ -64,7 +64,6 @@ class ExtractionRun(Base):
     # Written and committed before the request goes out.
     sent_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
-    # The counted input. Output comes from the answer's usage.
     input_tokens: Mapped[int | None]
     output_tokens: Mapped[int | None]
     # The most the request could cost. It counts against the cap until a cost replaces it.

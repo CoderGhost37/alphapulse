@@ -221,7 +221,6 @@ class ExtractionOutcome(StrEnum):
 
 class ProposalStatus(StrEnum):
     AWAITING_REVIEW = "awaiting_review"
-    # A quote failed the quote check, or the proposal repeats an earlier one.
     AUTO_REJECTED = "auto_rejected"
     # Kushagra made it a new theme.
     ACCEPTED = "accepted"

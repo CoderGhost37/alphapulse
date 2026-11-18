@@ -75,7 +75,6 @@ class ProposalView:
 def proposals(
     session: Session, *, status: ProposalStatus | None = None, run_id: int | None = None
 ) -> list[ProposalView]:
-    """Newest run first, then in the model's order."""
     statement = (
         select(ExtractionProposal, ExtractionRun.parse_id, SourceDocument)
         .join(ExtractionRun, ExtractionRun.id == ExtractionProposal.run_id)

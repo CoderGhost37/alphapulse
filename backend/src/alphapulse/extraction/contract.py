@@ -84,7 +84,6 @@ class ProposedTheme(_Strict):
 
 
 def _output_model(document_ref: str, page_count: int) -> type[BaseModel]:
-    """The batch the model must return for this one document, as a strict Pydantic model."""
     ref_type = Literal[(document_ref,)]  # type: ignore[valid-type]
     sector_type = Literal[SECTOR_CODES]  # type: ignore[valid-type]
     driver_type = Literal[DRIVERS]  # type: ignore[valid-type]
@@ -257,7 +256,7 @@ def count_body(document: DocumentIdentity, pages: Sequence[str]) -> dict[str, An
 
 
 def request_body(document: DocumentIdentity, pages: Sequence[str]) -> dict[str, Any]:
-    """The body for `POST /v1/responses`. Nothing is stored at OpenAI and caching is off."""
+    """The body for `POST /v1/responses`."""
     return {
         "model": MODEL,
         "instructions": instructions(),
@@ -326,10 +325,6 @@ def _usage(raw: object) -> Usage | None:
 
 @dataclass(frozen=True)
 class Answer:
-    """One response body read: its outcome, the parsed themes when there are any, the usage
-    when the response reported it, and a short reason for anything else.
-    """
-
     outcome: ExtractionOutcome
     themes: tuple[ProposedTheme, ...] = ()
     usage: Usage | None = None
@@ -369,10 +364,7 @@ def read_answer(body: object, document: DocumentIdentity, page_count: int) -> An
             usage=usage,
             detail=f"{error.error_count()} schema errors",
         )
-    themes = tuple(
-        ProposedTheme.model_validate(theme.model_dump())
-        for theme in batch.themes  # type: ignore[attr-defined]
-    )
+    themes = tuple(ProposedTheme.model_validate(theme) for theme in batch.model_dump()["themes"])
     if not themes:
         return Answer(ExtractionOutcome.EMPTY, usage=usage, detail="no themes proposed")
     return Answer(ExtractionOutcome.PROPOSALS, themes=themes, usage=usage)
@@ -384,7 +376,6 @@ def _error_text(error: dict[str, Any]) -> str:
 
 
 def _output_text(output: list[Any]) -> tuple[ExtractionOutcome | None, str]:
-    """The one output text of a completed response, or the outcome that explains its absence."""
     items = [i for i in output if not (isinstance(i, dict) and i.get("type") == "reasoning")]
     if len(items) != 1 or not isinstance(items[0], dict) or items[0].get("type") != "message":
         return ExtractionOutcome.MALFORMED, "expected one message"

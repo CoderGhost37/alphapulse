@@ -1,5 +1,3 @@
-"""The worker job that sends queued extraction runs to OpenAI."""
-
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 

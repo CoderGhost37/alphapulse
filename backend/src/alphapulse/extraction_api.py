@@ -29,7 +29,6 @@ from alphapulse.themes_api import (
 )
 
 JOB = "extract_documents"
-# Sent as text, never a float, without trailing zeros.
 UsdOut = Annotated[
     Decimal, PlainSerializer(lambda value: f"{value.normalize():f}", return_type=str)
 ]

@@ -267,7 +267,7 @@ def _pages(session: Session, parse_id: int) -> tuple[str, ...]:
 
 
 def identity(document: SourceDocument) -> DocumentIdentity:
-    """How the request names the document. The model may cite only this reference."""
+    """How the request names the document."""
     return DocumentIdentity(
         ref=f"document-{document.id}@{document.sha256[:12]}",
         publisher=document.publisher,
@@ -377,7 +377,6 @@ def _keep_answer(engine: Engine, run_id: int, reply: Reply) -> None:
 
 
 def _parse(engine: Engine, run_id: int, now: datetime) -> None:
-    """Read the kept answer into an outcome, a cost and proposals, and end the run."""
     with Session(engine) as session:
         run = session.get_one(ExtractionRun, run_id, with_for_update=True)
         document = session.get_one(SourceDocument, run.document_id)
@@ -413,9 +412,6 @@ class _CheckedTheme:
 
 
 def _checked(answer: Answer, prepared: _Prepared) -> list[_CheckedTheme]:
-    """Every quote under quote-check/1 on its cited page, and the extractor's own rules: no
-    quote repeated on a page, no sector listed twice, no theme repeated.
-    """
     checked = []
     seen_themes: dict[tuple[str, ...], int] = {}
     for index, theme in enumerate(answer.themes):

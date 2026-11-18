@@ -1,6 +1,4 @@
-"""The two OpenAI calls the extractor makes. Tests pass a mock transport, so nothing here reaches
-the network on its own.
-"""
+"""The two OpenAI calls the extractor makes."""
 
 import json
 from dataclasses import dataclass
