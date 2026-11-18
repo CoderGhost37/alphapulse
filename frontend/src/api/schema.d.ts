@@ -383,6 +383,145 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/themes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Themes */
+        get: operations["list_themes_api_themes_get"];
+        put?: never;
+        /**
+         * Create Theme
+         * @description Add an active theme with its first quote. The quote must pass quote-check/1 on the page
+         *     it cites, or nothing is saved.
+         */
+        post: operations["create_theme_api_themes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes/{theme_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Theme */
+        get: operations["get_theme_api_themes__theme_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes/{theme_id}/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Correct Details
+         * @description Replace the title and labels. Strength, review-by day and evidence stay as they are.
+         */
+        put: operations["correct_details_api_themes__theme_id__details_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes/{theme_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Evidence
+         * @description Add a quote that passes quote-check/1 on the page it cites.
+         */
+        post: operations["add_evidence_api_themes__theme_id__evidence_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes/{theme_id}/evidence/{evidence_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Evidence
+         * @description Remove a quote. The last one cannot be removed: a theme always has evidence.
+         */
+        delete: operations["remove_evidence_api_themes__theme_id__evidence__evidence_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes/{theme_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Theme
+         * @description Set the strength and the next review-by day. Only an active theme is reviewed.
+         */
+        post: operations["review_theme_api_themes__theme_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes/{theme_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Status
+         * @description Retire a theme, so it counts for nothing, or reopen it as it was.
+         */
+        put: operations["set_status_api_themes__theme_id__status_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/universe": {
         parameters: {
             query?: never;
@@ -663,6 +802,17 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /** CitedDocumentOut */
+        CitedDocumentOut: {
+            /** Id */
+            id: number;
+            /** Published On */
+            published_on: string | null;
+            /** Publisher */
+            publisher: string;
+            /** Title */
+            title: string;
+        };
         /** DocumentDetails */
         DocumentDetails: {
             /**
@@ -724,6 +874,67 @@ export interface components {
              */
             text: string;
         };
+        /** EvidenceAddedOut */
+        EvidenceAddedOut: {
+            detail: components["schemas"]["ThemeDetailOut"];
+            /** Evidence Id */
+            evidence_id: number;
+            /** @description already_recorded: this place on this page already backs the theme. Nothing was written. */
+            outcome: components["schemas"]["EvidenceOutcome"];
+        };
+        /** EvidenceExcerptOut */
+        EvidenceExcerptOut: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /**
+             * End
+             * @description Code-point offset just after the match.
+             */
+            end: number;
+            /**
+             * Match
+             * @description The stored text matched, as stored.
+             */
+            match: string;
+            /**
+             * Start
+             * @description Code-point offset of the match in the stored page text.
+             */
+            start: number;
+        };
+        /** EvidenceOut */
+        EvidenceOut: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            document: components["schemas"]["CitedDocumentOut"];
+            excerpt: components["schemas"]["EvidenceExcerptOut"];
+            /** Id */
+            id: number;
+            /** Page Number */
+            page_number: number;
+            /** Parse Id */
+            parse_id: number;
+            /**
+             * Policy
+             * @description The quote-check policy it passed, such as quote-check/1.
+             */
+            policy: string;
+            /**
+             * Quote
+             * @description As Kushagra typed it.
+             */
+            quote: string;
+        };
+        /**
+         * EvidenceOutcome
+         * @enum {string}
+         */
+        EvidenceOutcome: "added" | "already_recorded";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1336,6 +1547,21 @@ export interface components {
              */
             status: "found";
         };
+        /** QuoteIn */
+        QuoteIn: {
+            /**
+             * Page Number
+             * @description The physical page, from 1.
+             */
+            page_number: number;
+            /** Parse Id */
+            parse_id: number;
+            /**
+             * Quote
+             * @description Exactly as on the page. It must pass quote-check/1 there to be kept.
+             */
+            quote: string;
+        };
         /** QuoteNotVerifiedOut */
         QuoteNotVerifiedOut: {
             /** @description Only for partial: the first occurrence inside a longer word or number. */
@@ -1390,6 +1616,24 @@ export interface components {
          * @enum {string}
          */
         Reason: "empty" | "too_long" | "not_found" | "partial" | "too_many_partials" | "unsupported_format";
+        /** ReviewIn */
+        ReviewIn: {
+            /**
+             * Review By
+             * @description An IST day after today. Left out, it is 3 months from today.
+             */
+            review_by?: string | null;
+            /**
+             * Strength
+             * @description How strongly the theme holds now, from -2 to +2. Negative means the evidence now points the other way.
+             */
+            strength: number;
+        };
+        /**
+         * ReviewState
+         * @enum {string}
+         */
+        ReviewState: "current" | "overdue" | "retired";
         /** SchemeOut */
         SchemeOut: {
             /** Amc */
@@ -1524,6 +1768,10 @@ export interface components {
          * @enum {string}
          */
         Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices" | "fred";
+        /** StatusIn */
+        StatusIn: {
+            status: components["schemas"]["ThemeStatus"];
+        };
         /** StoredFileOut */
         StoredFileOut: {
             /**
@@ -1539,6 +1787,131 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
+        /** ThemeCreateIn */
+        ThemeCreateIn: {
+            details: components["schemas"]["ThemeDetailsIn"];
+            /** @description The first quote. A theme always has at least one. */
+            evidence: components["schemas"]["QuoteIn"];
+            /**
+             * Review By
+             * @description An IST day after today. Left out, it is 3 months from today.
+             */
+            review_by?: string | null;
+            /**
+             * Strength
+             * @description How strongly the theme holds now, from -2 to +2. Negative means the evidence now points the other way.
+             */
+            strength: number;
+        };
+        /** ThemeDetailOut */
+        ThemeDetailOut: {
+            /**
+             * Evidence
+             * @description Oldest first.
+             */
+            evidence: components["schemas"]["EvidenceOut"][];
+            theme: components["schemas"]["ThemeOut"];
+        };
+        /** ThemeDetailsIn */
+        ThemeDetailsIn: {
+            direction: components["schemas"]["ThemeDirection"];
+            driver: components["schemas"]["ThemeDriver"];
+            geography: components["schemas"]["ThemeGeography"];
+            horizon: components["schemas"]["ThemeHorizon"];
+            stage: components["schemas"]["ThemeStage"];
+            /** Title */
+            title: string;
+        };
+        /**
+         * ThemeDirection
+         * @enum {string}
+         */
+        ThemeDirection: "up" | "down";
+        /**
+         * ThemeDriver
+         * @description The kind of macro force behind a theme.
+         * @enum {string}
+         */
+        ThemeDriver: "rates" | "inflation" | "growth" | "commodity" | "currency" | "trade" | "fiscal" | "regulation" | "geopolitics" | "weather";
+        /**
+         * ThemeGeography
+         * @description Where a theme acts.
+         * @enum {string}
+         */
+        ThemeGeography: "global" | "india";
+        /**
+         * ThemeHorizon
+         * @description How long Kushagra expects a theme to matter.
+         * @enum {string}
+         */
+        ThemeHorizon: "under_6_months" | "6_to_18_months" | "over_18_months";
+        /** ThemeList */
+        ThemeList: {
+            /**
+             * Themes
+             * @description Active themes first, then by title.
+             */
+            themes: components["schemas"]["ThemeOut"][];
+            /**
+             * Today
+             * Format: date
+             * @description The IST day review states were judged on.
+             */
+            today: string;
+        };
+        /** ThemeOut */
+        ThemeOut: {
+            /**
+             * Counted Strength
+             * @description What the theme counts for today: the strength, half of it once the review is overdue, and 0 once retired.
+             */
+            counted_strength: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            direction: components["schemas"]["ThemeDirection"];
+            driver: components["schemas"]["ThemeDriver"];
+            /** Evidence Count */
+            evidence_count: number;
+            geography: components["schemas"]["ThemeGeography"];
+            horizon: components["schemas"]["ThemeHorizon"];
+            /** Id */
+            id: number;
+            /**
+             * Review By
+             * Format: date
+             */
+            review_by: string;
+            review_state: components["schemas"]["ReviewState"];
+            /**
+             * Reviewed At
+             * Format: date-time
+             */
+            reviewed_at: string;
+            stage: components["schemas"]["ThemeStage"];
+            status: components["schemas"]["ThemeStatus"];
+            /**
+             * Strength
+             * @description As Kushagra set it at the last review.
+             */
+            strength: number;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ThemeStage
+         * @description Where a theme is in its own life, as Kushagra reads it.
+         * @enum {string}
+         */
+        ThemeStage: "emerging" | "underway" | "mature" | "fading";
+        /**
+         * ThemeStatus
+         * @description Only an active theme counts. A retired one is kept with its evidence.
+         * @enum {string}
+         */
+        ThemeStatus: "active" | "retired";
         /** UniverseMemberOut */
         UniverseMemberOut: {
             basis: components["schemas"]["SectorBasis"];
@@ -2429,6 +2802,373 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NavSeries"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_themes_api_themes_get: {
+        parameters: {
+            query?: {
+                /** @description Only themes in this status. */
+                status?: components["schemas"]["ThemeStatus"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_theme_api_themes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThemeCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeDetailOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_theme_api_themes__theme_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                theme_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    correct_details_api_themes__theme_id__details_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                theme_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThemeDetailsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_evidence_api_themes__theme_id__evidence_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                theme_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteIn"];
+            };
+        };
+        responses: {
+            /** @description This place on this page already backs the theme. Nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceAddedOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceAddedOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_evidence_api_themes__theme_id__evidence__evidence_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                theme_id: number;
+                evidence_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_theme_api_themes__theme_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                theme_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_status_api_themes__theme_id__status_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                theme_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Validation Error */

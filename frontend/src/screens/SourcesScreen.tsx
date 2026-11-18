@@ -1,5 +1,5 @@
 import { FileText } from 'lucide-react'
-import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import {
   documentFileUrl,
@@ -12,7 +12,6 @@ import {
   type Added,
   type DocumentDetails,
   type QuoteCheck,
-  type QuoteExcerpt,
   type QuoteResult,
   type SourceDocument,
 } from '../api/documents'
@@ -22,11 +21,10 @@ import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState } from '../components/EmptyState'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
+import { LINE_END_HYPHEN, StoredExcerpt, StoredText } from '../components/StoredExcerpt'
 import { formatIstDate, formatIstDateTime, formatQuantity } from '../lib/format'
 import styles from './SourcesScreen.module.css'
 
-/** PDFium's mark where it joined a word hyphenated across a line end. */
-const LINE_END_HYPHEN = '\u0002'
 // Anything but spaces, line breaks and control characters.
 const VISIBLE = /[^\s\p{Cc}]/u
 
@@ -482,26 +480,6 @@ function PageBody({ text }: { text: string }) {
   )
 }
 
-/**
- * Stored page text for display only. CRLF shows as a line break and each U+0002 as an underlined
- * hyphen, and the text itself is never changed.
- */
-function StoredText({ text }: { text: string }) {
-  return text
-    .replace(/\r\n?/g, '\n')
-    .split(LINE_END_HYPHEN)
-    .map((part, index) => (
-      <Fragment key={index}>
-        {index > 0 && (
-          <span className={styles.mark} title="Line-end hyphen joined by PDFium (U+0002 in the stored text)">
-            -
-          </span>
-        )}
-        {part}
-      </Fragment>
-    ))
-}
-
 function CheckQuote({ document, page }: { document: SourceDocument; page: number }) {
   const check = useQuoteCheck()
   const [draft, setDraft] = useState('')
@@ -600,27 +578,12 @@ function QuoteAnswer({ answer }: { answer: QuoteCheck }) {
     <div role="status" className={styles.answer}>
       <p className={styles.answerHeading}>{headline(result)}</p>
       <p>{result.message}</p>
-      {label !== null && result.excerpt !== null && <Excerpt label={label} excerpt={result.excerpt} />}
+      {label !== null && result.excerpt !== null && <StoredExcerpt label={label} excerpt={result.excerpt} />}
       <p className={styles.hint}>
         Checked with {answer.policy} against parse #{answer.parse_id}, PDF page {answer.number}. A match shows the
         text is on this stored page. It does not show what the text means, which year or column a number belongs to,
         or that a claim built on it is right.
       </p>
     </div>
-  )
-}
-
-function Excerpt({ label, excerpt }: { label: string; excerpt: QuoteExcerpt }) {
-  return (
-    <figure className={styles.excerptFigure}>
-      <figcaption className={styles.hint}>{label}</figcaption>
-      <pre className={styles.excerpt} aria-label="Stored excerpt">
-        <StoredText text={excerpt.before} />
-        <mark className={styles.match}>
-          <StoredText text={excerpt.match} />
-        </mark>
-        <StoredText text={excerpt.after} />
-      </pre>
-    </figure>
   )
 }

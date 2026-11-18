@@ -269,6 +269,42 @@
         "title": "CheckResult",
         "type": "object"
       },
+      "CitedDocumentOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "published_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published On"
+          },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "publisher",
+          "title",
+          "published_on"
+        ],
+        "title": "CitedDocumentOut",
+        "type": "object"
+      },
       "DocumentDetails": {
         "properties": {
           "published_on": {
@@ -416,6 +452,121 @@
         ],
         "title": "DocumentPageOut",
         "type": "object"
+      },
+      "EvidenceAddedOut": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ThemeDetailOut"
+          },
+          "evidence_id": {
+            "title": "Evidence Id",
+            "type": "integer"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/EvidenceOutcome",
+            "description": "already_recorded: this place on this page already backs the theme. Nothing was written."
+          }
+        },
+        "required": [
+          "outcome",
+          "evidence_id",
+          "detail"
+        ],
+        "title": "EvidenceAddedOut",
+        "type": "object"
+      },
+      "EvidenceExcerptOut": {
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "end": {
+            "description": "Code-point offset just after the match.",
+            "title": "End",
+            "type": "integer"
+          },
+          "match": {
+            "description": "The stored text matched, as stored.",
+            "title": "Match",
+            "type": "string"
+          },
+          "start": {
+            "description": "Code-point offset of the match in the stored page text.",
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "before",
+          "match",
+          "after"
+        ],
+        "title": "EvidenceExcerptOut",
+        "type": "object"
+      },
+      "EvidenceOut": {
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "document": {
+            "$ref": "#/components/schemas/CitedDocumentOut"
+          },
+          "excerpt": {
+            "$ref": "#/components/schemas/EvidenceExcerptOut"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "page_number": {
+            "title": "Page Number",
+            "type": "integer"
+          },
+          "parse_id": {
+            "title": "Parse Id",
+            "type": "integer"
+          },
+          "policy": {
+            "description": "The quote-check policy it passed, such as quote-check/1.",
+            "title": "Policy",
+            "type": "string"
+          },
+          "quote": {
+            "description": "As Kushagra typed it.",
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "document",
+          "parse_id",
+          "page_number",
+          "quote",
+          "policy",
+          "excerpt",
+          "added_at"
+        ],
+        "title": "EvidenceOut",
+        "type": "object"
+      },
+      "EvidenceOutcome": {
+        "enum": [
+          "added",
+          "already_recorded"
+        ],
+        "title": "EvidenceOutcome",
+        "type": "string"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1857,6 +2008,33 @@
         "title": "QuoteFoundOut",
         "type": "object"
       },
+      "QuoteIn": {
+        "additionalProperties": false,
+        "properties": {
+          "page_number": {
+            "description": "The physical page, from 1.",
+            "minimum": 1.0,
+            "title": "Page Number",
+            "type": "integer"
+          },
+          "parse_id": {
+            "title": "Parse Id",
+            "type": "integer"
+          },
+          "quote": {
+            "description": "Exactly as on the page. It must pass quote-check/1 there to be kept.",
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parse_id",
+          "page_number",
+          "quote"
+        ],
+        "title": "QuoteIn",
+        "type": "object"
+      },
       "QuoteNotVerifiedOut": {
         "properties": {
           "excerpt": {
@@ -1977,6 +2155,45 @@
           "unsupported_format"
         ],
         "title": "Reason",
+        "type": "string"
+      },
+      "ReviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "review_by": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An IST day after today. Left out, it is 3 months from today.",
+            "title": "Review By"
+          },
+          "strength": {
+            "description": "How strongly the theme holds now, from -2 to +2. Negative means the evidence now points the other way.",
+            "maximum": 2.0,
+            "minimum": -2.0,
+            "title": "Strength",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "strength"
+        ],
+        "title": "ReviewIn",
+        "type": "object"
+      },
+      "ReviewState": {
+        "enum": [
+          "current",
+          "overdue",
+          "retired"
+        ],
+        "title": "ReviewState",
         "type": "string"
       },
       "SchemeOut": {
@@ -2300,6 +2517,19 @@
         "title": "Source",
         "type": "string"
       },
+      "StatusIn": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ThemeStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "StatusIn",
+        "type": "object"
+      },
       "StoredFileOut": {
         "properties": {
           "name": {
@@ -2324,6 +2554,272 @@
         ],
         "title": "StoredFileOut",
         "type": "object"
+      },
+      "ThemeCreateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "details": {
+            "$ref": "#/components/schemas/ThemeDetailsIn"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/QuoteIn",
+            "description": "The first quote. A theme always has at least one."
+          },
+          "review_by": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An IST day after today. Left out, it is 3 months from today.",
+            "title": "Review By"
+          },
+          "strength": {
+            "description": "How strongly the theme holds now, from -2 to +2. Negative means the evidence now points the other way.",
+            "maximum": 2.0,
+            "minimum": -2.0,
+            "title": "Strength",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "strength",
+          "details",
+          "evidence"
+        ],
+        "title": "ThemeCreateIn",
+        "type": "object"
+      },
+      "ThemeDetailOut": {
+        "properties": {
+          "evidence": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceOut"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/ThemeOut"
+          }
+        },
+        "required": [
+          "theme",
+          "evidence"
+        ],
+        "title": "ThemeDetailOut",
+        "type": "object"
+      },
+      "ThemeDetailsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/ThemeDirection"
+          },
+          "driver": {
+            "$ref": "#/components/schemas/ThemeDriver"
+          },
+          "geography": {
+            "$ref": "#/components/schemas/ThemeGeography"
+          },
+          "horizon": {
+            "$ref": "#/components/schemas/ThemeHorizon"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/ThemeStage"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "geography",
+          "driver",
+          "direction",
+          "horizon",
+          "stage"
+        ],
+        "title": "ThemeDetailsIn",
+        "type": "object"
+      },
+      "ThemeDirection": {
+        "enum": [
+          "up",
+          "down"
+        ],
+        "title": "ThemeDirection",
+        "type": "string"
+      },
+      "ThemeDriver": {
+        "description": "The kind of macro force behind a theme.",
+        "enum": [
+          "rates",
+          "inflation",
+          "growth",
+          "commodity",
+          "currency",
+          "trade",
+          "fiscal",
+          "regulation",
+          "geopolitics",
+          "weather"
+        ],
+        "title": "ThemeDriver",
+        "type": "string"
+      },
+      "ThemeGeography": {
+        "description": "Where a theme acts.",
+        "enum": [
+          "global",
+          "india"
+        ],
+        "title": "ThemeGeography",
+        "type": "string"
+      },
+      "ThemeHorizon": {
+        "description": "How long Kushagra expects a theme to matter.",
+        "enum": [
+          "under_6_months",
+          "6_to_18_months",
+          "over_18_months"
+        ],
+        "title": "ThemeHorizon",
+        "type": "string"
+      },
+      "ThemeList": {
+        "properties": {
+          "themes": {
+            "description": "Active themes first, then by title.",
+            "items": {
+              "$ref": "#/components/schemas/ThemeOut"
+            },
+            "title": "Themes",
+            "type": "array"
+          },
+          "today": {
+            "description": "The IST day review states were judged on.",
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today",
+          "themes"
+        ],
+        "title": "ThemeList",
+        "type": "object"
+      },
+      "ThemeOut": {
+        "properties": {
+          "counted_strength": {
+            "description": "What the theme counts for today: the strength, half of it once the review is overdue, and 0 once retired.",
+            "title": "Counted Strength",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/ThemeDirection"
+          },
+          "driver": {
+            "$ref": "#/components/schemas/ThemeDriver"
+          },
+          "evidence_count": {
+            "title": "Evidence Count",
+            "type": "integer"
+          },
+          "geography": {
+            "$ref": "#/components/schemas/ThemeGeography"
+          },
+          "horizon": {
+            "$ref": "#/components/schemas/ThemeHorizon"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "review_by": {
+            "format": "date",
+            "title": "Review By",
+            "type": "string"
+          },
+          "review_state": {
+            "$ref": "#/components/schemas/ReviewState"
+          },
+          "reviewed_at": {
+            "format": "date-time",
+            "title": "Reviewed At",
+            "type": "string"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/ThemeStage"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ThemeStatus"
+          },
+          "strength": {
+            "description": "As Kushagra set it at the last review.",
+            "title": "Strength",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "geography",
+          "driver",
+          "direction",
+          "horizon",
+          "stage",
+          "status",
+          "strength",
+          "counted_strength",
+          "review_by",
+          "review_state",
+          "created_at",
+          "reviewed_at",
+          "evidence_count"
+        ],
+        "title": "ThemeOut",
+        "type": "object"
+      },
+      "ThemeStage": {
+        "description": "Where a theme is in its own life, as Kushagra reads it.",
+        "enum": [
+          "emerging",
+          "underway",
+          "mature",
+          "fading"
+        ],
+        "title": "ThemeStage",
+        "type": "string"
+      },
+      "ThemeStatus": {
+        "description": "Only an active theme counts. A retired one is kept with its evidence.",
+        "enum": [
+          "active",
+          "retired"
+        ],
+        "title": "ThemeStatus",
+        "type": "string"
       },
       "UniverseMemberOut": {
         "properties": {
@@ -3918,6 +4414,513 @@
         "summary": "Nav Series",
         "tags": [
           "funds"
+        ]
+      }
+    },
+    "/api/themes": {
+      "get": {
+        "operationId": "list_themes_api_themes_get",
+        "parameters": [
+          {
+            "description": "Only themes in this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ThemeStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only themes in this status.",
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Themes",
+        "tags": [
+          "themes"
+        ]
+      },
+      "post": {
+        "description": "Add an active theme with its first quote. The quote must pass quote-check/1 on the page\nit cites, or nothing is saved.",
+        "operationId": "create_theme_api_themes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThemeCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Create Theme",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
+    "/api/themes/{theme_id}": {
+      "get": {
+        "operationId": "get_theme_api_themes__theme_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "theme_id",
+            "required": true,
+            "schema": {
+              "title": "Theme Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Theme",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
+    "/api/themes/{theme_id}/details": {
+      "put": {
+        "description": "Replace the title and labels. Strength, review-by day and evidence stay as they are.",
+        "operationId": "correct_details_api_themes__theme_id__details_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "theme_id",
+            "required": true,
+            "schema": {
+              "title": "Theme Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThemeDetailsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Correct Details",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
+    "/api/themes/{theme_id}/evidence": {
+      "post": {
+        "description": "Add a quote that passes quote-check/1 on the page it cites.",
+        "operationId": "add_evidence_api_themes__theme_id__evidence_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "theme_id",
+            "required": true,
+            "schema": {
+              "title": "Theme Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceAddedOut"
+                }
+              }
+            },
+            "description": "This place on this page already backs the theme. Nothing changed."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceAddedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Add Evidence",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
+    "/api/themes/{theme_id}/evidence/{evidence_id}": {
+      "delete": {
+        "description": "Remove a quote. The last one cannot be removed: a theme always has evidence.",
+        "operationId": "remove_evidence_api_themes__theme_id__evidence__evidence_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "theme_id",
+            "required": true,
+            "schema": {
+              "title": "Theme Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "title": "Evidence Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Evidence",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
+    "/api/themes/{theme_id}/review": {
+      "post": {
+        "description": "Set the strength and the next review-by day. Only an active theme is reviewed.",
+        "operationId": "review_theme_api_themes__theme_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "theme_id",
+            "required": true,
+            "schema": {
+              "title": "Theme Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Review Theme",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
+    "/api/themes/{theme_id}/status": {
+      "put": {
+        "description": "Retire a theme, so it counts for nothing, or reopen it as it was.",
+        "operationId": "set_status_api_themes__theme_id__status_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "theme_id",
+            "required": true,
+            "schema": {
+              "title": "Theme Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Status",
+        "tags": [
+          "themes"
         ]
       }
     },

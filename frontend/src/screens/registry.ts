@@ -8,6 +8,7 @@ import {
   Inbox,
   Layers,
   LayoutDashboard,
+  Lightbulb,
   Newspaper,
   Receipt,
   Settings,
@@ -18,6 +19,7 @@ import { MarketScreen } from './MarketScreen'
 import { SectorsScreen } from './SectorsScreen'
 import { SourcesScreen } from './SourcesScreen'
 import { SystemScreen } from './SystemScreen'
+import { ThemesScreen } from './ThemesScreen'
 import type { NavGroup, Screen } from './types'
 
 export const NAV_GROUPS: readonly { id: NavGroup; label: string }[] = [
@@ -222,6 +224,15 @@ export const SCREENS = [
     group: 'research',
     status: 'live',
     component: SourcesScreen,
+  },
+  {
+    id: 'themes',
+    path: '/themes',
+    label: 'Themes',
+    icon: Lightbulb,
+    group: 'research',
+    status: 'live',
+    component: ThemesScreen,
   },
   {
     id: 'news',

@@ -103,6 +103,8 @@ The extraction step reads each new document and proposes themes in a fixed schem
 - If a newer document says the same thing, it is added as further evidence on the existing theme rather than as a duplicate.
 - A theme has a review-by date (default 3 months). If no newer document or data confirms it by then, its strength halves and it is flagged.
 
+**Built first by hand (18 Nov 2026).** Before the extractor exists, Kushagra enters themes himself on Research → Themes, and each needs at least one quote that passes `quote-check/1` on a stored page. Strength is a whole number from −2 to +2. A lapsed review halves it once, computed when read from the IST day, until the next review sets a new strength and day; it does not keep halving. Retiring a theme makes it count for nothing and keeps it with its quotes. A newer quote is added to an existing theme; a second theme with the same title in any case is refused.
+
 ### Theme → sector exposure matrix
 
 This is the bridge from macro to sectors. It is a table of themes × sectors with values from −2 to +2. For example, "crude falling" might be +2 for paints, aviation and oil marketing companies, +1 for tyres and −2 for upstream oil.
