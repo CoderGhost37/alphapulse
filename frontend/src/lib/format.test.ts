@@ -8,6 +8,7 @@ import {
   formatIstTime,
   formatPercent,
   formatQuantity,
+  formatScore,
   signOfDecimal,
 } from './format'
 
@@ -159,5 +160,15 @@ describe('IST dates and times', () => {
   it('shows a dash for missing input and rejects garbage', () => {
     expect(formatIstTime(null)).toBe('–')
     expect(() => formatIstDateTime('yesterday')).toThrow(TypeError)
+  })
+})
+
+describe('formatScore', () => {
+  it('signs every non-zero score and keeps halves', () => {
+    expect(formatScore('2')).toBe('+2')
+    expect(formatScore('-0.5')).toBe('−0.5')
+    expect(formatScore('0')).toBe('0')
+    expect(formatScore('1.0')).toBe('+1')
+    expect(formatScore(null)).toBe('–')
   })
 })

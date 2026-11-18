@@ -186,3 +186,10 @@ export function formatIstDateTime(value: Instant | null | undefined): string {
   const parts = istParts(value)
   return `${dateText(parts.day!, parts.month!, parts.year!)}, ${parts.hour}:${parts.minute} IST`
 }
+
+/** Formats a whole or half score from −2 to +2, such as a theme's strength: `+2`, `−0.5`, `0`. */
+export function formatScore(value: string | null | undefined): string {
+  if (value == null) return MISSING
+  const amount = parse(value)
+  return `${signSymbol(signOf(amount), true)}${amount.abs().toFixed()}`
+}
