@@ -1,6 +1,6 @@
 # AlphaPulse progress
 
-_Last updated 18 Nov 2026, with the theme exposure matrix and macro tailwind._
+_Last updated 19 Nov 2026, with OpenAI chosen as the AI provider._
 
 Read this first in a new thread. Then read `CLAUDE.md` (rules and commands), `docs/plan-fable.md` (the dashboard plan) and `docs/plan-research-funnel.md` (the top-down research funnel, built first). Update this file in the PR that changes what it says.
 
@@ -53,7 +53,7 @@ Scheduled jobs: `heartbeat`, `stale_run_sweep`, `amfi_nav`, `macro_world_bank`, 
 These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The ones that steer the next work:
 
 - **The research funnel is built before the rest of the dashboard.** Upstox pieces are built when a funnel step needs them.
-- **Extraction of report text uses a paid AI API** with a monthly spending cap shown in Settings and on the System screen. The R0 trial on four documents sets the cap.
+- **OpenAI is the AI provider everywhere in the app** (Kushagra, 19 Nov 2026). Extraction of report text uses OpenAI's paid API with a **US$10 monthly cap**, shown in Settings and on the System screen. **Only public documents** go to OpenAI; confidential broker reports never do. The R0 trial picks the model.
 - **The first detailed sector metric sets:** banks, NBFCs, IT, pharma, capital goods, cement, autos and FMCG.
 - **Small caps** pass the screen only with ₹25 crore daily liquidity, and only in top-ranked or "early" sectors.
 - **Defaults Kushagra has seen and not changed:** real long-term book with a 1–3 year horizon; Z-scores both rank sectors and set weights (top about 6 sectors, `w ∝ exp(0.5·z)`, 30% sector cap); 8% stock cap; Nifty 500 benchmark; sectors scored monthly, companies quarterly.
@@ -62,6 +62,7 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
 ## Secrets
 
 - **FRED API key:** on the VPS at `~/code/alphapulse/.data/secrets/fred_api_key` (mode 600). For a local run, set `FRED_API_KEY_FILE` to that path. The VPS Compose overlay expects it at `/etc/alphapulse/fred_api_key`; Kushagra copies it there himself if Docker is ever used on the VPS.
+- **OpenAI API key:** goes on the VPS at `~/code/alphapulse/.data/secrets/openai_api_key` (mode 600), read through a `Settings` file path like the FRED key. Only the worker reads it; the API holds none.
 - **Not yet supplied:** the Upstox Analytics Token, and the Groww TOTP.
 - Ask for a secret with the `request_secret` tool, never in chat.
 
@@ -83,9 +84,9 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
    - Terms of use for niftyindices.com and NSDL.
    - **AMFI market-cap list:** found and built as a manual upload (see the table). Automating the twice-yearly download is technically open but deferred until Kushagra reads AMFI's terms (see Gotchas). Source research is in `.data/source-discovery/amfi-marketcap/report.md` on the VPS (18 Nov 2026). AMFI's monthly list for new listings and demergers (SEBI Master Circular clause 3.9.4) was not found and is not built.
    - **PDF parsing quality:** partly done. The spike in `.data/source-discovery/pdf-quality/report.md` on the VPS (18 Nov 2026) read the IMF WEO chapter, Budget at a Glance and one broker report; PDFium's text clipped to each page's visible box is what the Sources library stores. It is evidence about those three files, not general PDF accuracy: tables lose their columns, and Devanagari, chart images and footnotes have known gaps. **RBI is not done:** `rbidocs.rbi.org.in` answers with an HTML bot challenge, which is not to be bypassed. Follow-up: an RBI policy statement Kushagra downloads in a browser and uploads.
-   - **The extraction trial (paid):** not run. It measures the `quote-check/1` pass rate (the check is built), schema validity and cost per document on the same documents. The provider, API key and monthly budget are unset, and the broker report's terms call it confidential, so sending it to an external AI provider needs Kushagra's decision first. Nothing in the Sources library sends a document anywhere.
+   - **The extraction trial (paid):** not run. It measures the `quote-check/1` pass rate (the check is built), schema validity, the model to use and the cost per document. Provider: OpenAI. Budget: US$10 a month. Documents: the public ones only (IMF WEO chapter, Budget at a Glance, and an RBI policy statement once uploaded); the confidential broker report is left out. Nothing in the Sources library sends a document anywhere yet.
 3. **R3: documents and extraction.** The source library and page store are built in #26, and the quote check in #27. Next:
-   - **The extractor port,** after the paid trial sets the provider and budget. Each proposal cites a parse and physical page and passes `quote-check/1` before review; a quote that is not found, or found only inside a longer word or number, is rejected and logged.
+   - **The extractor port,** with its OpenAI adapter, after the paid trial picks the model. It needs a per-document "may be sent" flag and the monthly cap check before any call. Each proposal cites a parse and physical page and passes `quote-check/1` before review; a quote that is not found, or found only inside a longer word or number, is rejected and logged.
    - **The review queue,** showing each proposal beside its stored excerpt. Kushagra still accepts each one, because a match shows presence, not meaning.
    - **Quote-check limits,** each a new policy version if ever built: text across a page break, unhyphenated line-end words and glued footnote markers. On the saved IMF chapter and Budget at a Glance (offline, 18 Nov 2026) the check found 15 of 21 English anchors and 1 of 5 Hindi, and refused all 18 negatives. Each miss is named in `.data/quote-check/implementation/EVIDENCE.md` on the VPS. Two documents are not a recall measure.
    - Not built and not promised: delete or archive of a document, month-only publication dates, and OCR.
