@@ -6,6 +6,8 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from amfi_workbook import JUN_2026, book
+from amfi_workbook import workbook as amfi_workbook
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from pink_workbook import WORKBOOK_URL, workbook
@@ -214,15 +216,40 @@ def test_a_world_bank_workbook_downloads_as_its_exact_bytes(
     assert response.headers["content-disposition"] == f'attachment; filename="{download}"'
 
 
+def test_an_amfi_market_cap_list_downloads_as_its_exact_bytes(
+    files: tuple[TestClient, Path], clean_ops: Engine
+) -> None:
+    client, root = files
+    content = amfi_workbook(book(JUN_2026).first(260))
+    name = "AverageMarketCapitalization30Jun2026.xlsx"
+    artifact_id = stored(clean_ops, root, Source.AMFI, name, content, XLSX_MEDIA_TYPE)
+
+    response = client.get(f"/api/raw-artifacts/{artifact_id}/content")
+
+    assert response.content == content
+    assert response.headers["x-raw-sha256"] == hashlib.sha256(content).hexdigest()
+    assert response.headers["content-type"] == XLSX_MEDIA_TYPE
+    assert response.headers["content-disposition"] == f'attachment; filename="{name}"'
+
+
 @pytest.mark.parametrize(
     ("source", "kind"),
     [
         (Source.UPSTOX, XLSX_MEDIA_TYPE),
         (Source.WORLD_BANK, "application/octet-stream"),
         (Source.WORLD_BANK, "text/plain"),
-        (Source.AMFI, XLSX_MEDIA_TYPE),
+        (Source.AMFI, "text/plain"),
+        (Source.AMFI, "application/octet-stream"),
+        (Source.NSE_INDICES, XLSX_MEDIA_TYPE),
     ],
-    ids=["broker-workbook", "world-bank-unknown-binary", "world-bank-text", "amfi-workbook"],
+    ids=[
+        "broker-workbook",
+        "world-bank-unknown-binary",
+        "world-bank-text",
+        "amfi-nav-text",
+        "amfi-unknown-binary",
+        "nse-workbook",
+    ],
 )
 def test_any_other_file_is_shown_as_redacted_text(
     files: tuple[TestClient, Path], clean_ops: Engine, source: Source, kind: str

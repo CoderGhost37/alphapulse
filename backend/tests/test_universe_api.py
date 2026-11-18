@@ -80,7 +80,9 @@ def test_the_universe_lists_members_with_sector_basis_and_reason(client: TestCli
         "reason": "Financial Services; the name contains 'Bank'",
         "nse_industry": "Financial Services",
         "member_since": "2026-11-17",
+        "cap": {"status": "not_loaded"},
     }
+    assert body["cap_list"] is None
     latest = body["latest_import"]
     assert (latest["as_of"], latest["members"], latest["added"], latest["skipped"]) == (
         "2026-11-17",
@@ -154,7 +156,10 @@ def test_confirming_keeps_the_sector_and_records_where_it_came_from(
         "manual",
         "Confirmed by Kushagra (Financial Services; the name contains 'Bank')",
     )
-    assert member(client.get("/api/universe").json(), HDFC_BANK) == confirmed
+    # The universe adds each member's market-cap category to what a confirmation returns.
+    assert member(client.get("/api/universe").json(), HDFC_BANK) == confirmed | {
+        "cap": {"status": "not_loaded"}
+    }
     assert audit(clean_ops, HDFC_BANK) == [
         (
             "confirm_sector",

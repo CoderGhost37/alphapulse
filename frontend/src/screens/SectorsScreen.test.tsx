@@ -25,6 +25,7 @@ const HDFC: Member = {
   reason: "Financial Services; the name contains 'Bank'",
   nse_industry: 'Financial Services',
   member_since: '2026-11-17',
+  cap: { status: 'not_loaded' },
 }
 const BSE: Member = {
   isin: 'INE118H01025',
@@ -35,6 +36,7 @@ const BSE: Member = {
   reason: 'Financial Services; no name rule matched, so NBFCs until checked',
   nse_industry: 'Financial Services',
   member_since: '2026-11-17',
+  cap: { status: 'not_loaded' },
 }
 const BAJAJ: Member = {
   ...BSE,
@@ -53,6 +55,7 @@ const TCS: Member = {
   reason: 'NSE industry Information Technology',
   nse_industry: 'Information Technology',
   member_since: '2026-09-30',
+  cap: { status: 'not_loaded' },
 }
 
 const SECTORS: [code: string, name: string, industry: string][] = [
@@ -70,7 +73,7 @@ function universe(members: Member[], latest: ImportRecord | null = IMPORT): Univ
     members: members.filter((m) => m.sector_code === code).length,
     to_review: members.filter((m) => m.sector_code === code && m.basis === 'name_rule').length,
   }))
-  return { index_code: 'NIFTY 500', latest_import: latest, sectors, members }
+  return { index_code: 'NIFTY 500', latest_import: latest, cap_list: null, sectors, members }
 }
 
 function json(body: unknown, status = 200) {

@@ -3,7 +3,9 @@ import { api } from './client'
 import type { components } from './schema'
 
 export type Universe = components['schemas']['UniverseOut']
-export type Member = components['schemas']['MemberOut']
+export type Member = components['schemas']['UniverseMemberOut']
+/** A member as a sector confirmation or move returns it, without its market-cap category. */
+export type PlacedMember = components['schemas']['MemberOut']
 export type SectorSummary = components['schemas']['SectorOut']
 export type ImportRecord = components['schemas']['ImportOut']
 export type Imported = components['schemas']['ImportedOut']
@@ -20,7 +22,7 @@ export interface Placement {
 }
 
 export interface PlacementOutcome extends Placement {
-  member: Member
+  member: PlacedMember
 }
 
 export interface Upload {
