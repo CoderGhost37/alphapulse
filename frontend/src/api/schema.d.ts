@@ -79,6 +79,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/document-parses/{parse_id}/pages/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Page
+         * @description One physical page's text exactly as this parse read it.
+         */
+        get: operations["get_page_api_document_parses__parse_id__pages__number__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Documents
+         * @description The library, newest upload first.
+         */
+        get: operations["list_documents_api_documents_get"];
+        put?: never;
+        /**
+         * Add Document
+         * @description Add a PDF as uploaded, with the details Kushagra supplies. Its pages are read here, in
+         *     a child process. Nothing leaves this machine.
+         */
+        post: operations["add_document_api_documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Document */
+        get: operations["get_document_api_documents__document_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Correct Details
+         * @description Replace the publisher, title and publication date. The file, its hash, its parse and
+         *     its page text stay as they are. A change is kept in the audit log; the same details again
+         *     change nothing.
+         */
+        put: operations["correct_details_api_documents__document_id__details_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download File
+         * @description The document's file as uploaded, unchanged.
+         */
+        get: operations["download_file_api_documents__document_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs": {
         parameters: {
             query?: never;
@@ -410,6 +514,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AddOutcome
+         * @enum {string}
+         */
+        AddOutcome: "added" | "already_in_library";
+        /** AddedOut */
+        AddedOut: {
+            document: components["schemas"]["DocumentOut"];
+            /** @description added: a new document. already_in_library: these exact bytes were already there, under any name. Nothing was written and the details sent were ignored. */
+            outcome: components["schemas"]["AddOutcome"];
+        };
         /** ArtifactRef */
         ArtifactRef: {
             /**
@@ -525,6 +640,67 @@ export interface components {
             outcome: components["schemas"]["Outcome"];
             /** Summary */
             summary: string;
+        };
+        /** DocumentDetails */
+        DocumentDetails: {
+            /**
+             * Published On
+             * @description The day the document gives for its publication. Leave it out when the document gives no single day; nothing then claims one.
+             */
+            published_on?: string | null;
+            /** Publisher */
+            publisher: string;
+            /** Title */
+            title: string;
+        };
+        /** DocumentList */
+        DocumentList: {
+            /** Documents */
+            documents: components["schemas"]["DocumentOut"][];
+            /**
+             * Next Before
+             * @description Pass as `before` to get the next older page.
+             */
+            next_before: number | null;
+        };
+        /** DocumentOut */
+        DocumentOut: {
+            file: components["schemas"]["StoredFileOut"];
+            /** Id */
+            id: number;
+            /** @description The parse made when the document was added. */
+            parse: components["schemas"]["ParseOut"];
+            /**
+             * Published On
+             * @description As supplied. Null makes no claim.
+             */
+            published_on: string | null;
+            /** Publisher */
+            publisher: string;
+            /** Title */
+            title: string;
+            /**
+             * Uploaded At
+             * Format: date-time
+             */
+            uploaded_at: string;
+        };
+        /** DocumentPageOut */
+        DocumentPageOut: {
+            /** Document Id */
+            document_id: number;
+            /**
+             * Number
+             * @description The physical page, from 1 in the file's page order.
+             */
+            number: number;
+            /** Parse Id */
+            parse_id: number;
+            /**
+             * Text
+             * @description Exactly as stored: CRLF line breaks, U+0002 where PDFium joined a hyphenated line end, U+FFFD for text it could not decode.
+             */
+            text: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1049,6 +1225,31 @@ export interface components {
          * @enum {string}
          */
         Outcome: "passed" | "failed" | "skipped";
+        /** ParseOut */
+        ParseOut: {
+            /**
+             * Id
+             * @description Read pages by this id, so a citation names the exact parse.
+             */
+            id: number;
+            /** Page Count */
+            page_count: number;
+            /**
+             * Pages Without Text
+             * @description Pages with no characters but spaces, line breaks and control marks. Such a page may be blank, an image or text PDFium cannot read; nothing here says which.
+             */
+            pages_without_text: number;
+            /**
+             * Parsed At
+             * Format: date-time
+             */
+            parsed_at: string;
+            /**
+             * Parser
+             * @description The extraction policy, pypdfium2 and PDFium versions.
+             */
+            parser: string;
+        };
         /** Problem */
         Problem: {
             /** Detail */
@@ -1224,6 +1425,21 @@ export interface components {
          * @enum {string}
          */
         Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices" | "fred";
+        /** StoredFileOut */
+        StoredFileOut: {
+            /**
+             * Name
+             * @description The file's name when it was first added.
+             */
+            name: string;
+            /**
+             * Sha256
+             * @description Of the exact bytes, which identify the document.
+             */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
         /** UniverseMemberOut */
         UniverseMemberOut: {
             basis: components["schemas"]["SectorBasis"];
@@ -1412,6 +1628,288 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_page_api_document_parses__parse_id__pages__number__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                parse_id: number;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPageOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_documents_api_documents_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description A document id: only documents listed after it. */
+                before?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentList"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_document_api_documents_post: {
+        parameters: {
+            query: {
+                publisher: string;
+                title: string;
+                /** @description The day the document gives for its publication. Leave it out when the document gives no single day; nothing then claims one. */
+                published_on?: string | null;
+                file_name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/pdf": string;
+            };
+        };
+        responses: {
+            /** @description These exact bytes were already in the library. Nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedOut"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_document_api_documents__document_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    correct_details_api_documents__document_id__details_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentDetails"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_file_api_documents__document_id__file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file exactly as uploaded, as an attachment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
             };
             /** @description Validation Error */
             422: {

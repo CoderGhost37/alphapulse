@@ -1,6 +1,31 @@
 {
   "components": {
     "schemas": {
+      "AddOutcome": {
+        "enum": [
+          "added",
+          "already_in_library"
+        ],
+        "title": "AddOutcome",
+        "type": "string"
+      },
+      "AddedOut": {
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/DocumentOut"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/AddOutcome",
+            "description": "added: a new document. already_in_library: these exact bytes were already there, under any name. Nothing was written and the details sent were ignored."
+          }
+        },
+        "required": [
+          "outcome",
+          "document"
+        ],
+        "title": "AddedOut",
+        "type": "object"
+      },
       "ArtifactRef": {
         "properties": {
           "fetched_at": {
@@ -242,6 +267,154 @@
           "summary"
         ],
         "title": "CheckResult",
+        "type": "object"
+      },
+      "DocumentDetails": {
+        "properties": {
+          "published_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day the document gives for its publication. Leave it out when the document gives no single day; nothing then claims one.",
+            "title": "Published On"
+          },
+          "publisher": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Publisher",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publisher",
+          "title"
+        ],
+        "title": "DocumentDetails",
+        "type": "object"
+      },
+      "DocumentList": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentOut"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `before` to get the next older page.",
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "documents",
+          "next_before"
+        ],
+        "title": "DocumentList",
+        "type": "object"
+      },
+      "DocumentOut": {
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/StoredFileOut"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "parse": {
+            "$ref": "#/components/schemas/ParseOut",
+            "description": "The parse made when the document was added."
+          },
+          "published_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As supplied. Null makes no claim.",
+            "title": "Published On"
+          },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "uploaded_at": {
+            "format": "date-time",
+            "title": "Uploaded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "publisher",
+          "title",
+          "published_on",
+          "uploaded_at",
+          "file",
+          "parse"
+        ],
+        "title": "DocumentOut",
+        "type": "object"
+      },
+      "DocumentPageOut": {
+        "properties": {
+          "document_id": {
+            "title": "Document Id",
+            "type": "integer"
+          },
+          "number": {
+            "description": "The physical page, from 1 in the file's page order.",
+            "title": "Number",
+            "type": "integer"
+          },
+          "parse_id": {
+            "title": "Parse Id",
+            "type": "integer"
+          },
+          "text": {
+            "description": "Exactly as stored: CRLF line breaks, U+0002 where PDFium joined a hyphenated line end, U+FFFD for text it could not decode.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parse_id",
+          "document_id",
+          "number",
+          "text"
+        ],
+        "title": "DocumentPageOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1523,6 +1696,43 @@
         "title": "Outcome",
         "type": "string"
       },
+      "ParseOut": {
+        "properties": {
+          "id": {
+            "description": "Read pages by this id, so a citation names the exact parse.",
+            "title": "Id",
+            "type": "integer"
+          },
+          "page_count": {
+            "title": "Page Count",
+            "type": "integer"
+          },
+          "pages_without_text": {
+            "description": "Pages with no characters but spaces, line breaks and control marks. Such a page may be blank, an image or text PDFium cannot read; nothing here says which.",
+            "title": "Pages Without Text",
+            "type": "integer"
+          },
+          "parsed_at": {
+            "format": "date-time",
+            "title": "Parsed At",
+            "type": "string"
+          },
+          "parser": {
+            "description": "The extraction policy, pypdfium2 and PDFium versions.",
+            "title": "Parser",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parser",
+          "parsed_at",
+          "page_count",
+          "pages_without_text"
+        ],
+        "title": "ParseOut",
+        "type": "object"
+      },
       "Problem": {
         "properties": {
           "detail": {
@@ -1932,6 +2142,31 @@
         "title": "Source",
         "type": "string"
       },
+      "StoredFileOut": {
+        "properties": {
+          "name": {
+            "description": "The file's name when it was first added.",
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Of the exact bytes, which identify the document.",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size_bytes",
+          "sha256"
+        ],
+        "title": "StoredFileOut",
+        "type": "object"
+      },
       "UniverseMemberOut": {
         "properties": {
           "basis": {
@@ -2307,6 +2542,448 @@
         "summary": "Enter Market Day",
         "tags": [
           "calendar"
+        ]
+      }
+    },
+    "/api/document-parses/{parse_id}/pages/{number}": {
+      "get": {
+        "description": "One physical page's text exactly as this parse read it.",
+        "operationId": "get_page_api_document_parses__parse_id__pages__number__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "parse_id",
+            "required": true,
+            "schema": {
+              "title": "Parse Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Page",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/documents": {
+      "get": {
+        "description": "The library, newest upload first.",
+        "operationId": "list_documents_api_documents_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "A document id: only documents listed after it.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A document id: only documents listed after it.",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Documents",
+        "tags": [
+          "documents"
+        ]
+      },
+      "post": {
+        "description": "Add a PDF as uploaded, with the details Kushagra supplies. Its pages are read here, in\na child process. Nothing leaves this machine.",
+        "operationId": "add_document_api_documents_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "publisher",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+              "title": "Publisher",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "title",
+            "required": true,
+            "schema": {
+              "maxLength": 300,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The day the document gives for its publication. Leave it out when the document gives no single day; nothing then claims one.",
+            "in": "query",
+            "name": "published_on",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The day the document gives for its publication. Leave it out when the document gives no single day; nothing then claims one.",
+              "title": "Published On"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file_name",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "File Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedOut"
+                }
+              }
+            },
+            "description": "These exact bytes were already in the library. Nothing changed."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Add Document",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/documents/{document_id}": {
+      "get": {
+        "operationId": "get_document_api_documents__document_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Document",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/documents/{document_id}/details": {
+      "put": {
+        "description": "Replace the publisher, title and publication date. The file, its hash, its parse and\nits page text stay as they are. A change is kept in the audit log; the same details again\nchange nothing.",
+        "operationId": "correct_details_api_documents__document_id__details_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Correct Details",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/documents/{document_id}/file": {
+      "get": {
+        "description": "The document's file as uploaded, unchanged.",
+        "operationId": "download_file_api_documents__document_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file exactly as uploaded, as an attachment."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download File",
+        "tags": [
+          "documents"
         ]
       }
     },
