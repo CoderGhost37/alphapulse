@@ -135,3 +135,54 @@ class HistoryWindowStatus(StrEnum):
     PENDING = "pending"
     DONE = "done"
     FAILED = "failed"
+
+
+class ThemeGeography(StrEnum):
+    """Where a theme acts."""
+
+    GLOBAL = "global"
+    INDIA = "india"
+
+
+class ThemeDriver(StrEnum):
+    """The kind of macro force behind a theme."""
+
+    RATES = "rates"
+    INFLATION = "inflation"
+    GROWTH = "growth"
+    COMMODITY = "commodity"
+    CURRENCY = "currency"
+    TRADE = "trade"
+    FISCAL = "fiscal"
+    REGULATION = "regulation"
+    GEOPOLITICS = "geopolitics"
+    WEATHER = "weather"
+
+
+class ThemeDirection(StrEnum):
+    UP = "up"
+    DOWN = "down"
+
+
+class ThemeHorizon(StrEnum):
+    """How long Kushagra expects a theme to matter."""
+
+    UNDER_6_MONTHS = "under_6_months"
+    MONTHS_6_TO_18 = "6_to_18_months"
+    OVER_18_MONTHS = "over_18_months"
+
+
+class ThemeStage(StrEnum):
+    """Where a theme is in its own life, as Kushagra reads it."""
+
+    EMERGING = "emerging"
+    UNDERWAY = "underway"
+    MATURE = "mature"
+    FADING = "fading"
+
+
+class ThemeStatus(StrEnum):
+    """Only an active theme counts. A retired one is kept with its evidence."""
+
+    ACTIVE = "active"
+    RETIRED = "retired"

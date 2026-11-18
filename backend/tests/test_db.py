@@ -15,6 +15,9 @@ from alphapulse.macro.store import upsert_series
 from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
+# The revision a test leaves the database at after a refused downgrade.
+HEAD = "0015"
+
 CATALOG = text(
     """
     SELECT 'column', table_name || '.' || column_name,
@@ -180,7 +183,7 @@ def test_0011_downgrade_refuses_series_the_older_schema_cannot_hold(
     with pytest.raises(RuntimeError, match="1 macro series are quarterly or have a year"):
         command.downgrade(alembic_config, "0010")
 
-    assert macro_series_shape(at_head) == ("0014", 9, True)
+    assert macro_series_shape(at_head) == (HEAD, 9, True)
     with at_head.connect() as connection:
         held = connection.execute(
             text("SELECT frequency, year_start_month FROM macro_series WHERE code = 'HELD'")
@@ -253,7 +256,7 @@ def test_0012_downgrade_refuses_while_a_file_or_edition_is_held(
     with pytest.raises(RuntimeError, match=reason):
         command.downgrade(alembic_config, "0011")
 
-    assert edition_tables(at_head) == ("0014", {"macro_publication", "macro_series_edition"})
+    assert edition_tables(at_head) == (HEAD, {"macro_publication", "macro_series_edition"})
     with at_head.connect() as connection:
         held = connection.execute(
             text(
@@ -336,7 +339,7 @@ def test_0013_downgrade_refuses_while_a_list_is_held(
     with pytest.raises(RuntimeError, match=reason):
         command.downgrade(alembic_config, "0012")
 
-    assert cap_tables(at_head) == ("0014", CAP_TABLES)
+    assert cap_tables(at_head) == (HEAD, CAP_TABLES)
     with at_head.connect() as connection:
         held = connection.execute(
             text(
@@ -358,7 +361,7 @@ def test_0013_downgrades_and_upgrades_empty_tables(alembic_config: Config, at_he
     assert cap_tables(at_head) == ("0012", set())
 
     command.upgrade(alembic_config, "head")
-    assert cap_tables(at_head) == ("0014", CAP_TABLES)
+    assert cap_tables(at_head) == (HEAD, CAP_TABLES)
 
 
 SOURCE_TABLES = {"source_document", "document_parse", "document_page"}
@@ -425,7 +428,7 @@ def test_0014_downgrade_refuses_while_a_document_is_held(
     with pytest.raises(RuntimeError, match=reason):
         command.downgrade(alembic_config, "0013")
 
-    assert source_tables(at_head) == ("0014", SOURCE_TABLES)
+    assert source_tables(at_head) == (HEAD, SOURCE_TABLES)
     with at_head.connect() as connection:
         held = connection.execute(
             text(
@@ -441,4 +444,55 @@ def test_0014_downgrades_and_upgrades_empty_tables(alembic_config: Config, at_he
     assert source_tables(at_head) == ("0013", set())
 
     command.upgrade(alembic_config, "head")
-    assert source_tables(at_head) == ("0014", SOURCE_TABLES)
+    assert source_tables(at_head) == (HEAD, SOURCE_TABLES)
+
+
+THEME_TABLES = {"theme", "theme_evidence"}
+
+
+def theme_tables(engine: Engine) -> tuple[str, set[str]]:
+    """The revision, and which of the two theme tables exist."""
+    with engine.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        tables = connection.scalars(
+            text(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' "
+                "AND table_name IN ('theme', 'theme_evidence')"
+            )
+        )
+        return str(version), set(tables)
+
+
+def test_0015_downgrade_refuses_while_a_theme_is_held(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    hold_a_document(at_head, parsed=True)
+    with at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO theme (title, geography, driver, direction, horizon, stage, "
+                "strength, review_by, status, created_at, reviewed_at) VALUES ('Held theme', "
+                "'global', 'commodity', 'down', 'under_6_months', 'emerging', 1, "
+                "'2027-02-18', 'active', now(), now())"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO theme_evidence (theme_id, parse_id, page_number, quote, policy, "
+                "match_start, match_end, added_at) SELECT theme.id, document_parse.id, 1, "
+                "'Held', 'quote-check/1', 0, 4, now() FROM theme, document_parse"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="1 themes with 1 pieces of evidence would be lost"):
+        command.downgrade(alembic_config, "0014")
+
+    assert theme_tables(at_head) == (HEAD, THEME_TABLES)
+
+
+def test_0015_downgrades_and_upgrades_empty_tables(alembic_config: Config, at_head: Engine) -> None:
+    command.downgrade(alembic_config, "0014")
+    assert theme_tables(at_head) == ("0014", set())
+
+    command.upgrade(alembic_config, "head")
+    assert theme_tables(at_head) == (HEAD, THEME_TABLES)
