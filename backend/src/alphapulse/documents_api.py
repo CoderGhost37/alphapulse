@@ -1,19 +1,20 @@
 """What the Sources screen reads and changes: PDFs Kushagra uploads, the text of each physical
-page as it was read when the file was added, the details he supplied, and the file itself.
+page as it was read when the file was added, the details he supplied, the file itself, and
+whether a quote appears on a stored page.
 """
 
 import re
 from datetime import date
 from functools import partial
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import Clock
-from alphapulse.documents import library
+from alphapulse.documents import library, quote_check
 from alphapulse.documents.pdf_text import DEFAULT_LIMITS, PdfReadError, Refusal, read_pdf
 from alphapulse.http_body import problems, raw_body
 from alphapulse.raw_store import RawStore
@@ -114,6 +115,53 @@ class DocumentPageOut(BaseModel):
     )
 
 
+class QuoteCheckIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    quote: str = Field(
+        description=f"The text to look for. At most {quote_check.MAX_QUOTE_CHARS:,} characters "
+        "are checked; a longer quote is answered as too_long."
+    )
+
+
+class QuoteExcerptOut(BaseModel):
+    start: int = Field(description="Code-point offset of the match in the stored page text.")
+    end: int = Field(description="Code-point offset just after the match.")
+    before: str = Field(
+        description=f"Up to {quote_check.CONTEXT_CHARS} code points of stored text before it."
+    )
+    match: str = Field(
+        description="The stored text matched, never shortened: CRLF line breaks and U+0002 "
+        "marks as stored."
+    )
+    after: str = Field(
+        description=f"Up to {quote_check.CONTEXT_CHARS} code points of stored text after it."
+    )
+
+
+class QuoteFoundOut(BaseModel):
+    status: Literal["found"]
+    message: str
+    excerpt: QuoteExcerptOut = Field(description="The first whole occurrence in page order.")
+
+
+class QuoteNotVerifiedOut(BaseModel):
+    status: Literal["not_verified"]
+    reason: quote_check.Reason
+    message: str
+    excerpt: QuoteExcerptOut | None = Field(
+        description="Only for partial: the first occurrence inside a longer word or number."
+    )
+
+
+class QuoteCheckOut(BaseModel):
+    parse_id: int
+    document_id: int
+    number: int = Field(description="The physical page, from 1 in the file's page order.")
+    policy: str = Field(description="The matching grammar used, such as quote-check/1.")
+    result: Annotated[QuoteFoundOut | QuoteNotVerifiedOut, Field(discriminator="status")]
+
+
 class DocumentList(BaseModel):
     documents: list[DocumentOut]
     next_before: int | None = Field(description="Pass as `before` to get the next older page.")
@@ -121,6 +169,12 @@ class DocumentList(BaseModel):
 
 router = APIRouter(tags=["documents"])
 _pdf_body = raw_body(library.PDF_MEDIA_TYPE, MAX_FILE_BYTES)
+# Room for the longest quote checked even when every code point is sent as a JSON surrogate-pair
+# escape (12 bytes), so a quote over the limit is answered as too_long rather than refused.
+_quote_body = raw_body(
+    "application/json", 12 * quote_check.MAX_QUOTE_CHARS + 1024, what="the request body"
+)
+_BAD_QUOTE = 'Send JSON of the form {"quote": "..."}, with the quote as text.'
 
 
 def _scratch(request: Request) -> Path:
@@ -236,6 +290,61 @@ def get_page(parse_id: int, number: int, db: Db) -> DocumentPageOut:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"parse {parse_id} has no page {number}")
     return DocumentPageOut(
         parse_id=found.parse_id, document_id=found.document_id, number=found.number, text=found.text
+    )
+
+
+@router.post(
+    "/api/document-parses/{parse_id}/pages/{number}/quote-check",
+    responses=problems(404, 413, 415, 422),
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": QuoteCheckIn.model_json_schema()}},
+        }
+    },
+)
+def check_quote(
+    parse_id: int, number: int, body: Annotated[bytes, Depends(_quote_body)], db: Db
+) -> QuoteCheckOut:
+    """Whether a quote appears on one physical page as this parse read it, under quote-check/1.
+    Found shows presence on the stored page, never meaning. Nothing is stored or logged, and no
+    refusal repeats what was sent.
+    """
+    try:
+        quote = QuoteCheckIn.model_validate_json(body).quote
+    except ValidationError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _BAD_QUOTE) from None
+    found = library.page(db, parse_id, number)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"parse {parse_id} has no page {number}")
+    result = quote_check.check(found.text, quote)
+    return QuoteCheckOut(
+        parse_id=found.parse_id,
+        document_id=found.document_id,
+        number=found.number,
+        policy=quote_check.POLICY,
+        result=_quote_result(result, found.text),
+    )
+
+
+def _quote_result(result: quote_check.Result, page: str) -> QuoteFoundOut | QuoteNotVerifiedOut:
+    message = quote_check.message(result)
+    match result:
+        case quote_check.Found(span=span):
+            return QuoteFoundOut(status="found", message=message, excerpt=_excerpt(page, span))
+        case quote_check.NotVerified(reason=reason, partial=partial):
+            return QuoteNotVerifiedOut(
+                status="not_verified",
+                reason=reason,
+                message=message,
+                excerpt=None if partial is None else _excerpt(page, partial),
+            )
+
+
+def _excerpt(page: str, span: quote_check.Span) -> QuoteExcerptOut:
+    shown = quote_check.excerpt(page, span)
+    return QuoteExcerptOut(
+        start=span.start, end=span.end, before=shown.before, match=shown.match, after=shown.after
     )
 
 

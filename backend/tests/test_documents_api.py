@@ -1,9 +1,11 @@
-"""The Sources library over HTTP: uploads, repeats, page text, corrections, the stored file and
-what is refused.
+"""The Sources library over HTTP: uploads, repeats, page text, corrections, the stored file,
+quote checks and what is refused.
 """
 
 import contextlib
 import hashlib
+import json
+import logging
 import sys
 import threading
 import time
@@ -20,6 +22,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from alphapulse.api import create_app
+from alphapulse.documents import quote_check
 from alphapulse.documents.pdf_text import MIB, PdfReadError, read_pdf
 from alphapulse.documents_api import MAX_FILE_BYTES
 from alphapulse.models import AuditLog, DocumentPage, RawArtifact, SourceDocument
@@ -311,3 +314,233 @@ def test_a_300_page_file_of_exactly_16_mib_is_added(client: TestClient) -> None:
     assert body["document"]["parse"]["page_count"] == 300
     page = client.get(f"/api/document-parses/{body['document']['parse']['id']}/pages/300").json()
     assert page["text"].startswith("Page 300 line 00 ")
+
+
+QUOTE_PATH = "/api/document-parses/{parse}/pages/{number}/quote-check"
+JSON = {"content-type": "application/json"}
+BAD_QUOTE = {"detail": 'Send JSON of the form {"quote": "..."}, with the quote as text.'}
+
+
+def check_quote(
+    client: TestClient,
+    parse: int,
+    number: int,
+    body: bytes | str,
+    headers: dict[str, str] = JSON,
+) -> tuple[int, dict[str, Any]]:
+    response = client.post(
+        QUOTE_PATH.format(parse=parse, number=number), content=body, headers=headers
+    )
+    return response.status_code, response.json()
+
+
+def quote(text: str) -> str:
+    return json.dumps({"quote": text})
+
+
+def test_a_found_quote_names_the_parse_page_policy_and_stored_excerpt(
+    client: TestClient,
+) -> None:
+    _, body = upload(client, REPORT)
+    document, parse = body["document"]["id"], body["document"]["parse"]["id"]
+
+    status, found = check_quote(client, parse, 3, quote("went on.  Range"))
+
+    assert status == 200
+    assert found == {
+        "parse_id": parse,
+        "document_id": document,
+        "number": 3,
+        "policy": "quote-check/1",
+        "result": {
+            "status": "found",
+            "message": quote_check.FOUND_MESSAGE,
+            "excerpt": {
+                "start": 19,
+                "end": 34,
+                "before": "The mani\x02festation ",
+                "match": "went on.\r\nRange",
+                "after": " 1-\r\n2 crore.",
+            },
+        },
+    }
+
+
+def test_a_partial_quote_shows_the_stored_text_around_its_first_occurrence(
+    client: TestClient,
+) -> None:
+    _, body = upload(client, REPORT)
+    parse = body["document"]["parse"]["id"]
+
+    _, partial = check_quote(client, parse, 3, quote("festation went on."))
+
+    assert partial["result"] == {
+        "status": "not_verified",
+        "reason": "partial",
+        "message": quote_check.message(
+            quote_check.NotVerified(quote_check.Reason.PARTIAL, quote_check.Span(9, 27))
+        ),
+        "excerpt": {
+            "start": 9,
+            "end": 27,
+            "before": "The mani\x02",
+            "match": "festation went on.",
+            "after": "\r\nRange 1-\r\n2 crore.",
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("The manifestation went on.", "not_found"),
+        ("Page one says this.", "not_found"),
+        (" \r\n\t", "empty"),
+        ("x" * 2001, "too_long"),
+        ("\N{BAR CHART}" * 2001, "too_long"),
+    ],
+    ids=["unhyphenated", "another-page", "blank", "too-long", "too-long-escaped"],
+)
+def test_a_quote_not_verified_is_an_answer_with_a_reason_and_no_excerpt(
+    client: TestClient, text: str, reason: str
+) -> None:
+    _, body = upload(client, REPORT)
+    parse = body["document"]["parse"]["id"]
+
+    status, answer = check_quote(client, parse, 3, quote(text))
+
+    assert status == 200
+    assert answer["result"]["status"] == "not_verified"
+    assert answer["result"]["reason"] == reason
+    assert answer["result"]["excerpt"] is None
+    assert answer["result"]["message"]
+
+
+def test_the_longest_quote_fits_the_body_limit_even_fully_escaped(client: TestClient) -> None:
+    _, body = upload(client, REPORT)
+    parse = body["document"]["parse"]["id"]
+    longest = quote("\N{BAR CHART}" * 2000)
+
+    status, answer = check_quote(client, parse, 3, longest)
+
+    assert len(longest.encode()) > 24_000
+    assert (status, answer["result"]["reason"]) == (200, "not_found")
+
+
+def test_a_quote_is_checked_only_against_the_page_and_parse_named(client: TestClient) -> None:
+    _, first = upload(client, REPORT)
+    _, other = upload(client, OTHER)
+    parse, other_parse = first["document"]["parse"]["id"], other["document"]["parse"]["id"]
+    text = quote("A different file.")
+
+    answers = [
+        check_quote(client, parse, 1, text),
+        check_quote(client, other_parse, 1, text),
+    ]
+
+    assert [(a["parse_id"], a["document_id"], a["number"]) for _, a in answers] == [
+        (parse, first["document"]["id"], 1),
+        (other_parse, other["document"]["id"], 1),
+    ]
+    assert [a["result"]["status"] for _, a in answers] == ["not_verified", "found"]
+
+
+def test_a_quote_for_a_page_that_does_not_exist_is_404(client: TestClient) -> None:
+    _, body = upload(client, REPORT)
+    parse = body["document"]["parse"]["id"]
+    text = quote("Page one says this.")
+
+    assert check_quote(client, parse, 4, text) == (404, {"detail": f"parse {parse} has no page 4"})
+    assert check_quote(client, parse, 0, text)[0] == 404
+    assert check_quote(client, parse + 1, 1, text)[0] == 404
+
+
+PRIVATE = "a private quote"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"quote": "' + PRIVATE,
+        b'{"quote": "' + PRIVATE.encode() + b'\xff"}',
+        '{"quote": "' + PRIVATE + '\\ud800"}',
+        '{"quote": "\\ud800\\ud800 ' + PRIVATE + '"}',
+        json.dumps({"quote": [PRIVATE]}),
+        json.dumps({"quote": 5}),
+        json.dumps({"quote": None}),
+        json.dumps({"text": PRIVATE}),
+        json.dumps({"quote": "ok", "note": PRIVATE}),
+        json.dumps([PRIVATE]),
+        "",
+    ],
+    ids=[
+        "not-json",
+        "not-utf-8",
+        "lone-surrogate",
+        "surrogates-first",
+        "list",
+        "number",
+        "null",
+        "other-field",
+        "extra-field",
+        "array",
+        "empty-body",
+    ],
+)
+def test_a_malformed_body_gets_one_fixed_answer_that_repeats_nothing(
+    client: TestClient, caplog: pytest.LogCaptureFixture, body: bytes | str
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    _, added = upload(client, REPORT)
+    parse = added["document"]["parse"]["id"]
+
+    response = client.post(QUOTE_PATH.format(parse=parse, number=3), content=body, headers=JSON)
+
+    assert (response.status_code, response.json()) == (422, BAD_QUOTE)
+    assert PRIVATE not in response.text
+    assert PRIVATE not in caplog.text
+
+
+def test_a_body_over_the_limit_is_refused_before_it_is_read(client: TestClient) -> None:
+    _, added = upload(client, REPORT)
+    path = QUOTE_PATH.format(parse=added["document"]["parse"]["id"], number=3)
+    limit = 12 * quote_check.MAX_QUOTE_CHARS + 1024
+    too_large = {"detail": f"the request body is larger than {limit:,} bytes"}
+
+    declared = client.post(
+        path, content=quote("short"), headers={**JSON, "content-length": str(limit + 1)}
+    )
+    streamed = client.post(path, content=iter([b'{"quote": "', b"x" * limit, b'"}']), headers=JSON)
+
+    assert (declared.status_code, declared.json()) == (413, too_large)
+    assert "content-length" not in streamed.request.headers
+    assert (streamed.status_code, streamed.json()) == (413, too_large)
+
+
+def test_a_quote_sent_as_another_media_type_is_refused(client: TestClient) -> None:
+    _, added = upload(client, REPORT)
+    parse = added["document"]["parse"]["id"]
+
+    refused = check_quote(
+        client, parse, 3, quote("went on."), headers={"content-type": "text/plain"}
+    )
+
+    assert refused == (415, {"detail": "send the request body as application/json"})
+
+
+def test_checking_quotes_writes_nothing_and_logs_no_quote(
+    client: TestClient, clean_ops: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    _, added = upload(client, REPORT)
+    parse = added["document"]["parse"]["id"]
+    before = counts(clean_ops)
+
+    answers = [
+        check_quote(client, parse, 3, quote(text))[1]["result"]["status"]
+        for text in (f"went on. {PRIVATE}", "went on. Range", PRIVATE)
+    ]
+
+    assert answers == ["not_verified", "found", "not_verified"]
+    assert counts(clean_ops) == before
+    assert PRIVATE not in caplog.text

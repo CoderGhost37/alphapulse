@@ -1746,6 +1746,152 @@
         "title": "Problem",
         "type": "object"
       },
+      "QuoteCheckOut": {
+        "properties": {
+          "document_id": {
+            "title": "Document Id",
+            "type": "integer"
+          },
+          "number": {
+            "description": "The physical page, from 1 in the file's page order.",
+            "title": "Number",
+            "type": "integer"
+          },
+          "parse_id": {
+            "title": "Parse Id",
+            "type": "integer"
+          },
+          "policy": {
+            "description": "The matching grammar used, such as quote-check/1.",
+            "title": "Policy",
+            "type": "string"
+          },
+          "result": {
+            "discriminator": {
+              "mapping": {
+                "found": "#/components/schemas/QuoteFoundOut",
+                "not_verified": "#/components/schemas/QuoteNotVerifiedOut"
+              },
+              "propertyName": "status"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteFoundOut"
+              },
+              {
+                "$ref": "#/components/schemas/QuoteNotVerifiedOut"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "required": [
+          "parse_id",
+          "document_id",
+          "number",
+          "policy",
+          "result"
+        ],
+        "title": "QuoteCheckOut",
+        "type": "object"
+      },
+      "QuoteExcerptOut": {
+        "properties": {
+          "after": {
+            "description": "Up to 80 code points of stored text after it.",
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "description": "Up to 80 code points of stored text before it.",
+            "title": "Before",
+            "type": "string"
+          },
+          "end": {
+            "description": "Code-point offset just after the match.",
+            "title": "End",
+            "type": "integer"
+          },
+          "match": {
+            "description": "The stored text matched, never shortened: CRLF line breaks and U+0002 marks as stored.",
+            "title": "Match",
+            "type": "string"
+          },
+          "start": {
+            "description": "Code-point offset of the match in the stored page text.",
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "before",
+          "match",
+          "after"
+        ],
+        "title": "QuoteExcerptOut",
+        "type": "object"
+      },
+      "QuoteFoundOut": {
+        "properties": {
+          "excerpt": {
+            "$ref": "#/components/schemas/QuoteExcerptOut",
+            "description": "The first whole occurrence in page order."
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "const": "found",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message",
+          "excerpt"
+        ],
+        "title": "QuoteFoundOut",
+        "type": "object"
+      },
+      "QuoteNotVerifiedOut": {
+        "properties": {
+          "excerpt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteExcerptOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for partial: the first occurrence inside a longer word or number."
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "status": {
+            "const": "not_verified",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "message",
+          "excerpt"
+        ],
+        "title": "QuoteNotVerifiedOut",
+        "type": "object"
+      },
       "RawArtifactOut": {
         "properties": {
           "content_type": {
@@ -1820,6 +1966,17 @@
         ],
         "title": "RawArtifactPage",
         "type": "object"
+      },
+      "Reason": {
+        "enum": [
+          "empty",
+          "too_long",
+          "not_found",
+          "partial",
+          "too_many_partials"
+        ],
+        "title": "Reason",
+        "type": "string"
       },
       "SchemeOut": {
         "properties": {
@@ -2602,6 +2759,110 @@
           }
         },
         "summary": "Get Page",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/document-parses/{parse_id}/pages/{number}/quote-check": {
+      "post": {
+        "description": "Whether a quote appears on one physical page as this parse read it, under quote-check/1.\nFound shows presence on the stored page, never meaning. Nothing is stored or logged, and no\nrefusal repeats what was sent.",
+        "operationId": "check_quote_api_document_parses__parse_id__pages__number__quote_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "parse_id",
+            "required": true,
+            "schema": {
+              "title": "Parse Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "quote": {
+                    "description": "The text to look for. At most 2,000 characters are checked; a longer quote is answered as too_long.",
+                    "title": "Quote",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "quote"
+                ],
+                "title": "QuoteCheckIn",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Check Quote",
         "tags": [
           "documents"
         ]

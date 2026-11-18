@@ -99,6 +99,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/document-parses/{parse_id}/pages/{number}/quote-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Quote
+         * @description Whether a quote appears on one physical page as this parse read it, under quote-check/1.
+         *     Found shows presence on the stored page, never meaning. Nothing is stored or logged, and no
+         *     refusal repeats what was sent.
+         */
+        post: operations["check_quote_api_document_parses__parse_id__pages__number__quote_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents": {
         parameters: {
             query?: never;
@@ -1255,6 +1277,78 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** QuoteCheckOut */
+        QuoteCheckOut: {
+            /** Document Id */
+            document_id: number;
+            /**
+             * Number
+             * @description The physical page, from 1 in the file's page order.
+             */
+            number: number;
+            /** Parse Id */
+            parse_id: number;
+            /**
+             * Policy
+             * @description The matching grammar used, such as quote-check/1.
+             */
+            policy: string;
+            /** Result */
+            result: components["schemas"]["QuoteFoundOut"] | components["schemas"]["QuoteNotVerifiedOut"];
+        };
+        /** QuoteExcerptOut */
+        QuoteExcerptOut: {
+            /**
+             * After
+             * @description Up to 80 code points of stored text after it.
+             */
+            after: string;
+            /**
+             * Before
+             * @description Up to 80 code points of stored text before it.
+             */
+            before: string;
+            /**
+             * End
+             * @description Code-point offset just after the match.
+             */
+            end: number;
+            /**
+             * Match
+             * @description The stored text matched, never shortened: CRLF line breaks and U+0002 marks as stored.
+             */
+            match: string;
+            /**
+             * Start
+             * @description Code-point offset of the match in the stored page text.
+             */
+            start: number;
+        };
+        /** QuoteFoundOut */
+        QuoteFoundOut: {
+            /** @description The first whole occurrence in page order. */
+            excerpt: components["schemas"]["QuoteExcerptOut"];
+            /** Message */
+            message: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "found";
+        };
+        /** QuoteNotVerifiedOut */
+        QuoteNotVerifiedOut: {
+            /** @description Only for partial: the first occurrence inside a longer word or number. */
+            excerpt: components["schemas"]["QuoteExcerptOut"] | null;
+            /** Message */
+            message: string;
+            reason: components["schemas"]["Reason"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "not_verified";
+        };
         /** RawArtifactOut */
         RawArtifactOut: {
             /** Content Type */
@@ -1291,6 +1385,11 @@ export interface components {
              */
             next_before: number | null;
         };
+        /**
+         * Reason
+         * @enum {string}
+         */
+        Reason: "empty" | "too_long" | "not_found" | "partial" | "too_many_partials";
         /** SchemeOut */
         SchemeOut: {
             /** Amc */
@@ -1677,6 +1776,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_quote_api_document_parses__parse_id__pages__number__quote_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                parse_id: number;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Quote
+                     * @description The text to look for. At most 2,000 characters are checked; a longer quote is answered as too_long.
+                     */
+                    quote: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteCheckOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };
