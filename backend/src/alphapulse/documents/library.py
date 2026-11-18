@@ -87,6 +87,8 @@ class Document:
     id: int
     details: Details
     uploaded_at: datetime
+    # Kushagra marked it as public and safe to send to OpenAI.
+    may_send: bool
     file: StoredFile
     # The parse made when the document was added. Later parses never replace it here.
     parse: ParseSummary
@@ -205,6 +207,34 @@ def correct_details(
     return Correction.CORRECTED
 
 
+def set_may_send(
+    session: Session, document_id: int, may_send: bool, *, now: datetime
+) -> Correction:
+    """Mark a document as safe to send to OpenAI, or take the mark away, in the caller's
+    transaction. Each change is audited; the same value again changes nothing.
+    """
+    document = session.scalars(
+        select(SourceDocument).where(SourceDocument.id == document_id).with_for_update()
+    ).one_or_none()
+    if document is None:
+        return Correction.NOT_FOUND
+    if document.may_send == may_send:
+        return Correction.UNCHANGED
+    document.may_send = may_send
+    session.add(
+        AuditLog(
+            occurred_at=now,
+            actor="user",
+            action="set_document_may_send",
+            entity_type="source_document",
+            entity_id=str(document_id),
+            before={"may_send": not may_send},
+            after={"may_send": may_send},
+        )
+    )
+    return Correction.CORRECTED
+
+
 def _details(document: SourceDocument) -> Details:
     return Details(document.publisher, document.title, document.published_on)
 
@@ -245,6 +275,7 @@ def _document(
         id=document.id,
         details=_details(document),
         uploaded_at=document.uploaded_at,
+        may_send=document.may_send,
         file=StoredFile(artifact.id, artifact.name, artifact.size_bytes, document.sha256),
         parse=ParseSummary(parse.id, parse.parser, parse.parsed_at, page_count, pages_without_text),
     )

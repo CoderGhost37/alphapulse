@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from alphapulse.clock import Clock, utc_now
 from alphapulse.db import check_database, create_db_engine
 from alphapulse.documents_api import router as documents_router
+from alphapulse.extraction_api import router as extraction_router
 from alphapulse.fund_api import router as fund_router
 from alphapulse.macro_api import router as macro_router
 from alphapulse.raw_store import RawStore
@@ -59,6 +60,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
     app.include_router(universe_router)
     app.include_router(documents_router)
     app.include_router(themes_router)
+    app.include_router(extraction_router)
     return app
 
 

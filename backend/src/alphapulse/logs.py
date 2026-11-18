@@ -33,6 +33,7 @@ REDACTION_RULES: tuple[RedactionRule, ...] = (
         "bearer_token", re.compile(r"(?i)\b(bearer\s+)[\w.~+/-]+=*"), rf"\g<1>{REDACTED}"
     ),
     RedactionRule("jwt", re.compile(r"\beyJ[\w-]+\.[\w-]+\.[\w-]+"), REDACTED),
+    RedactionRule("openai_key", re.compile(r"\bsk-[\w-]{20,}"), REDACTED),
     RedactionRule("otpauth_uri", re.compile(r"(?i)\botpauth://\S+"), REDACTED),
     RedactionRule(
         "secret_key_value",

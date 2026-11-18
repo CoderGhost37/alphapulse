@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from datetime import timedelta
 
 from alphapulse.amfi.nav_job import amfi_nav
+from alphapulse.extraction.job import extract_documents
 from alphapulse.jobs.housekeeping import heartbeat, stale_run_sweep
 from alphapulse.jobs.job import Job
 from alphapulse.macro.jobs import (
@@ -29,6 +30,15 @@ JOBS: Mapping[str, Job] = {
             description="Shows the worker is alive and can reach Postgres.",
             schedule="*/5 * * * *",
             run=heartbeat,
+        ),
+        Job(
+            name="extract_documents",
+            description="Sends each document Kushagra queued for extraction to OpenAI once, under "
+            "the monthly cap, and stores the proposed themes with their checked quotes.",
+            # The API wakes the worker when a document is queued. This hourly slot only picks
+            # up runs left by a stopped worker.
+            schedule="7 * * * *",
+            run=extract_documents,
         ),
         Job(
             name="stale_run_sweep",

@@ -1,6 +1,47 @@
 {
   "components": {
     "schemas": {
+      "AcceptIn": {
+        "additionalProperties": false,
+        "properties": {
+          "details": {
+            "$ref": "#/components/schemas/ThemeDetailsIn"
+          },
+          "exposures": {
+            "description": "Sector exposures for the new theme. The proposal's sectors are only a suggestion.",
+            "items": {
+              "$ref": "#/components/schemas/SectorExposureIn"
+            },
+            "title": "Exposures",
+            "type": "array"
+          },
+          "review_by": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review By"
+          },
+          "strength": {
+            "description": "How strongly the theme holds now, from -2 to +2. Negative means the evidence now points the other way.",
+            "maximum": 2.0,
+            "minimum": -2.0,
+            "title": "Strength",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "details",
+          "strength"
+        ],
+        "title": "AcceptIn",
+        "type": "object"
+      },
       "AddOutcome": {
         "enum": [
           "added",
@@ -8,6 +49,20 @@
         ],
         "title": "AddOutcome",
         "type": "string"
+      },
+      "AddToThemeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "theme_id": {
+            "title": "Theme Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "theme_id"
+        ],
+        "title": "AddToThemeIn",
+        "type": "object"
       },
       "AddedOut": {
         "properties": {
@@ -152,6 +207,29 @@
           "members"
         ],
         "title": "CapImportOut",
+        "type": "object"
+      },
+      "CapIn": {
+        "additionalProperties": false,
+        "properties": {
+          "monthly_usd": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Monthly Usd"
+          }
+        },
+        "required": [
+          "monthly_usd"
+        ],
+        "title": "CapIn",
         "type": "object"
       },
       "CapListOut": {
@@ -339,6 +417,42 @@
         "title": "ContributionOut",
         "type": "object"
       },
+      "DecisionOut": {
+        "properties": {
+          "proposal": {
+            "$ref": "#/components/schemas/ProposalOut"
+          },
+          "quotes_added": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for add-to-theme: quotes that were new to the theme.",
+            "title": "Quotes Added"
+          },
+          "theme_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme Id"
+          }
+        },
+        "required": [
+          "proposal",
+          "theme_id"
+        ],
+        "title": "DecisionOut",
+        "type": "object"
+      },
       "DocumentDetails": {
         "properties": {
           "published_on": {
@@ -414,6 +528,11 @@
             "title": "Id",
             "type": "integer"
           },
+          "may_send": {
+            "description": "Kushagra marked it as public, so its page text may be sent to OpenAI for extraction. False until he does.",
+            "title": "May Send",
+            "type": "boolean"
+          },
           "parse": {
             "$ref": "#/components/schemas/ParseOut",
             "description": "The parse made when the document was added."
@@ -451,6 +570,7 @@
           "title",
           "published_on",
           "uploaded_at",
+          "may_send",
           "file",
           "parse"
         ],
@@ -660,6 +780,35 @@
         ],
         "title": "ExposureOut",
         "type": "object"
+      },
+      "ExtractionOutcome": {
+        "description": "Why a run ended as it did. Only `proposals` carries themes.",
+        "enum": [
+          "proposals",
+          "empty",
+          "api_error",
+          "incomplete",
+          "refusal",
+          "malformed",
+          "schema_invalid",
+          "over_cap",
+          "not_sendable",
+          "too_long",
+          "no_answer"
+        ],
+        "title": "ExtractionOutcome",
+        "type": "string"
+      },
+      "ExtractionStatus": {
+        "description": "Where one extraction run is. `sending` is written before the request goes out, so a run\nfound in it after a crash may have been billed and is never sent again by itself.",
+        "enum": [
+          "queued",
+          "sending",
+          "done",
+          "failed"
+        ],
+        "title": "ExtractionStatus",
+        "type": "string"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1990,6 +2139,207 @@
         "title": "Problem",
         "type": "object"
       },
+      "ProposalList": {
+        "properties": {
+          "proposals": {
+            "description": "Newest run first, then in the model's order.",
+            "items": {
+              "$ref": "#/components/schemas/ProposalOut"
+            },
+            "title": "Proposals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "proposals"
+        ],
+        "title": "ProposalList",
+        "type": "object"
+      },
+      "ProposalOut": {
+        "properties": {
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "direction": {
+            "title": "Direction",
+            "type": "string"
+          },
+          "document": {
+            "$ref": "#/components/schemas/CitedDocumentOut"
+          },
+          "driver": {
+            "title": "Driver",
+            "type": "string"
+          },
+          "geography": {
+            "title": "Geography",
+            "type": "string"
+          },
+          "horizon": {
+            "title": "Horizon",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "parse_id": {
+            "title": "Parse Id",
+            "type": "integer"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalQuoteOut"
+            },
+            "title": "Quotes",
+            "type": "array"
+          },
+          "reasons": {
+            "description": "Why it was auto-rejected, if it was.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          },
+          "sectors": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalSectorOut"
+            },
+            "title": "Sectors",
+            "type": "array"
+          },
+          "stage": {
+            "description": "The model's stage hint.",
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatus"
+          },
+          "theme_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "document",
+          "parse_id",
+          "title",
+          "geography",
+          "driver",
+          "direction",
+          "horizon",
+          "stage",
+          "status",
+          "reasons",
+          "theme_id",
+          "decided_at",
+          "quotes",
+          "sectors"
+        ],
+        "title": "ProposalOut",
+        "type": "object"
+      },
+      "ProposalQuoteOut": {
+        "properties": {
+          "excerpt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceExcerptOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for a found quote."
+          },
+          "page_number": {
+            "title": "Page Number",
+            "type": "integer"
+          },
+          "quote": {
+            "description": "As the model wrote it.",
+            "title": "Quote",
+            "type": "string"
+          },
+          "result": {
+            "description": "found, a quote-check/1 reason, or duplicate_evidence for a quote repeated on its page.",
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_number",
+          "quote",
+          "result",
+          "excerpt"
+        ],
+        "title": "ProposalQuoteOut",
+        "type": "object"
+      },
+      "ProposalSectorOut": {
+        "properties": {
+          "positive": {
+            "title": "Positive",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "As the model wrote it.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sector_code",
+          "positive",
+          "reason"
+        ],
+        "title": "ProposalSectorOut",
+        "type": "object"
+      },
+      "ProposalStatus": {
+        "enum": [
+          "awaiting_review",
+          "auto_rejected",
+          "accepted",
+          "added_to_theme",
+          "rejected"
+        ],
+        "title": "ProposalStatus",
+        "type": "string"
+      },
       "QuoteCheckOut": {
         "properties": {
           "document_id": {
@@ -2250,6 +2600,31 @@
         "title": "Reason",
         "type": "string"
       },
+      "RequestOutcome": {
+        "enum": [
+          "queued",
+          "already"
+        ],
+        "title": "RequestOutcome",
+        "type": "string"
+      },
+      "RequestedOut": {
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/RequestOutcome",
+            "description": "already: a run for this document, prompt and model is queued, sending or done, so nothing new was queued."
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunOut"
+          }
+        },
+        "required": [
+          "outcome",
+          "run"
+        ],
+        "title": "RequestedOut",
+        "type": "object"
+      },
       "ReviewIn": {
         "additionalProperties": false,
         "properties": {
@@ -2288,6 +2663,176 @@
         ],
         "title": "ReviewState",
         "type": "string"
+      },
+      "RunList": {
+        "properties": {
+          "runs": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/RunOut"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "title": "RunList",
+        "type": "object"
+      },
+      "RunOut": {
+        "properties": {
+          "awaiting_review": {
+            "title": "Awaiting Review",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the answer's token usage at published rates plus 10%. Null when no usage came back, and then the reservation counts against the cap.",
+            "title": "Cost Usd"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractionOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "parse_id": {
+            "title": "Parse Id",
+            "type": "integer"
+          },
+          "prompt_version": {
+            "title": "Prompt Version",
+            "type": "string"
+          },
+          "proposals": {
+            "title": "Proposals",
+            "type": "integer"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "reserved_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most the request could cost.",
+            "title": "Reserved Usd"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the request went to OpenAI, if it did.",
+            "title": "Sent At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExtractionStatus"
+          }
+        },
+        "required": [
+          "id",
+          "document_id",
+          "parse_id",
+          "prompt_version",
+          "model",
+          "status",
+          "outcome",
+          "requested_at",
+          "sent_at",
+          "finished_at",
+          "input_tokens",
+          "output_tokens",
+          "reserved_usd",
+          "cost_usd",
+          "detail",
+          "proposals",
+          "awaiting_review"
+        ],
+        "title": "RunOut",
+        "type": "object"
       },
       "SchemeOut": {
         "properties": {
@@ -2413,6 +2958,36 @@
         "title": "SectorChoice",
         "type": "object"
       },
+      "SectorExposureIn": {
+        "additionalProperties": false,
+        "properties": {
+          "exposure": {
+            "description": "How the theme moves the sector, from -2 to +2. 0 is refused: remove the sector instead.",
+            "maximum": 2.0,
+            "minimum": -2.0,
+            "title": "Exposure",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exposure",
+          "reason",
+          "sector_code"
+        ],
+        "title": "SectorExposureIn",
+        "type": "object"
+      },
       "SectorOut": {
         "properties": {
           "code": {
@@ -2478,6 +3053,20 @@
           "contributions"
         ],
         "title": "SectorTailwindOut",
+        "type": "object"
+      },
+      "SendingIn": {
+        "additionalProperties": false,
+        "properties": {
+          "may_send": {
+            "title": "May Send",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "may_send"
+        ],
+        "title": "SendingIn",
         "type": "object"
       },
       "SeriesEditionOut": {
@@ -2642,6 +3231,37 @@
         ],
         "title": "Source",
         "type": "string"
+      },
+      "SpendOut": {
+        "properties": {
+          "cap_usd": {
+            "title": "Cap Usd",
+            "type": "string"
+          },
+          "month": {
+            "description": "The first day of the IST month counted.",
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "remaining_usd": {
+            "title": "Remaining Usd",
+            "type": "string"
+          },
+          "spent_usd": {
+            "description": "Costs of this month's sent runs, or their reservations where no usage came back.",
+            "title": "Spent Usd",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "spent_usd",
+          "cap_usd",
+          "remaining_usd"
+        ],
+        "title": "SpendOut",
+        "type": "object"
       },
       "StatusIn": {
         "additionalProperties": false,
@@ -3850,6 +4470,129 @@
         ]
       }
     },
+    "/api/documents/{document_id}/extractions": {
+      "get": {
+        "operationId": "list_extractions_api_documents__document_id__extractions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Extractions",
+        "tags": [
+          "extraction"
+        ]
+      },
+      "post": {
+        "description": "Queue the document for OpenAI extraction and wake the worker. Only a document marked as\nsafe to send can be queued. A failed run can be queued again; a queued, sending or done\none is returned instead.",
+        "operationId": "request_extraction_api_documents__document_id__extractions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestedOut"
+                }
+              }
+            },
+            "description": "A run already exists. Nothing changed."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Extraction",
+        "tags": [
+          "extraction"
+        ]
+      }
+    },
     "/api/documents/{document_id}/file": {
       "get": {
         "description": "The document's file as uploaded, unchanged.",
@@ -3901,6 +4644,410 @@
         "summary": "Download File",
         "tags": [
           "documents"
+        ]
+      }
+    },
+    "/api/documents/{document_id}/sending": {
+      "put": {
+        "description": "Mark a public document as safe to send to OpenAI, or take the mark away. Only marked\ndocuments can be queued for extraction, and a queued run whose mark is taken away is not\nsent. A change is kept in the audit log.",
+        "operationId": "set_sending_api_documents__document_id__sending_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Sending",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/extraction/cap": {
+      "put": {
+        "description": "Set the monthly cap in US dollars. A run is sent only if its reservation fits.",
+        "operationId": "set_cap_api_extraction_cap_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Cap",
+        "tags": [
+          "extraction"
+        ]
+      }
+    },
+    "/api/extraction/proposals": {
+      "get": {
+        "operationId": "list_proposals_api_extraction_proposals_get",
+        "parameters": [
+          {
+            "description": "Only proposals in this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ProposalStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only proposals in this status.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Only this run's proposals.",
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this run's proposals.",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Proposals",
+        "tags": [
+          "extraction"
+        ]
+      }
+    },
+    "/api/extraction/proposals/{proposal_id}/accept": {
+      "post": {
+        "description": "Make the proposal a new theme with all its quotes, each checked again, and the chosen\nexposures. Kushagra's title, labels and strength are used, not the model's.",
+        "operationId": "accept_proposal_api_extraction_proposals__proposal_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Accept Proposal",
+        "tags": [
+          "extraction"
+        ]
+      }
+    },
+    "/api/extraction/proposals/{proposal_id}/add-to-theme": {
+      "post": {
+        "description": "Add the proposal's quotes to a theme that exists. Quotes it already has are skipped.",
+        "operationId": "add_proposal_to_theme_api_extraction_proposals__proposal_id__add_to_theme_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddToThemeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Add Proposal To Theme",
+        "tags": [
+          "extraction"
+        ]
+      }
+    },
+    "/api/extraction/proposals/{proposal_id}/reject": {
+      "post": {
+        "operationId": "reject_proposal_api_extraction_proposals__proposal_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Proposal",
+        "tags": [
+          "extraction"
+        ]
+      }
+    },
+    "/api/extraction/spend": {
+      "get": {
+        "description": "This IST month's OpenAI spend against the cap.",
+        "operationId": "get_spend_api_extraction_spend_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Spend",
+        "tags": [
+          "extraction"
         ]
       }
     },

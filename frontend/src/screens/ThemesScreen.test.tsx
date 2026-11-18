@@ -11,6 +11,7 @@ const IMF: SourceDocument = {
   title: 'World Economic Outlook',
   published_on: '2026-10-13',
   uploaded_at: '2026-11-18T10:00:00+05:30',
+  may_send: false,
   file: { name: 'weo.pdf', size_bytes: 1000, sha256: 'a'.repeat(64) },
   parse: { id: 11, parser: 'pdf-text/1', parsed_at: '2026-11-18T10:00:00+05:30', page_count: 30, pages_without_text: 0 },
 }

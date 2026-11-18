@@ -12,6 +12,7 @@ const IMF: SourceDocument = {
   title: 'World Economic Outlook, October 2026, Chapter 1',
   published_on: null,
   uploaded_at: '2026-11-18T10:00:00+05:30',
+  may_send: false,
   file: {
     name: 'ch1.pdf',
     size_bytes: 1242447,
@@ -25,6 +26,7 @@ const BUDGET: SourceDocument = {
   title: 'Budget at a Glance 2026-2027',
   published_on: '2026-02-01',
   uploaded_at: '2026-11-18T11:00:00+05:30',
+  may_send: false,
   file: { name: 'bag.pdf', size_bytes: 2744811, sha256: 'c64dde0951fa592b3b3948a4686a610bf902b77f7ada1a8eb3c9a9b2c53b5789' },
   parse: { id: 12, parser: PARSER, parsed_at: '2026-11-18T11:00:00+05:30', page_count: 25, pages_without_text: 2 },
 }

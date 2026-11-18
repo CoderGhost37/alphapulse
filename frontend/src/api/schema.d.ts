@@ -185,6 +185,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/{document_id}/extractions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Extractions */
+        get: operations["list_extractions_api_documents__document_id__extractions_get"];
+        put?: never;
+        /**
+         * Request Extraction
+         * @description Queue the document for OpenAI extraction and wake the worker. Only a document marked as
+         *     safe to send can be queued. A failed run can be queued again; a queued, sending or done
+         *     one is returned instead.
+         */
+        post: operations["request_extraction_api_documents__document_id__extractions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/{document_id}/file": {
         parameters: {
             query?: never;
@@ -197,6 +220,143 @@ export interface paths {
          * @description The document's file as uploaded, unchanged.
          */
         get: operations["download_file_api_documents__document_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/sending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Sending
+         * @description Mark a public document as safe to send to OpenAI, or take the mark away. Only marked
+         *     documents can be queued for extraction, and a queued run whose mark is taken away is not
+         *     sent. A change is kept in the audit log.
+         */
+        put: operations["set_sending_api_documents__document_id__sending_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extraction/cap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Cap
+         * @description Set the monthly cap in US dollars. A run is sent only if its reservation fits.
+         */
+        put: operations["set_cap_api_extraction_cap_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extraction/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Proposals */
+        get: operations["list_proposals_api_extraction_proposals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extraction/proposals/{proposal_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Proposal
+         * @description Make the proposal a new theme with all its quotes, each checked again, and the chosen
+         *     exposures. Kushagra's title, labels and strength are used, not the model's.
+         */
+        post: operations["accept_proposal_api_extraction_proposals__proposal_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extraction/proposals/{proposal_id}/add-to-theme": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Proposal To Theme
+         * @description Add the proposal's quotes to a theme that exists. Quotes it already has are skipped.
+         */
+        post: operations["add_proposal_to_theme_api_extraction_proposals__proposal_id__add_to_theme_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extraction/proposals/{proposal_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Proposal */
+        post: operations["reject_proposal_api_extraction_proposals__proposal_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extraction/spend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Spend
+         * @description This IST month's OpenAI spend against the cap.
+         */
+        get: operations["get_spend_api_extraction_spend_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -721,11 +881,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptIn */
+        AcceptIn: {
+            details: components["schemas"]["ThemeDetailsIn"];
+            /**
+             * Exposures
+             * @description Sector exposures for the new theme. The proposal's sectors are only a suggestion.
+             */
+            exposures?: components["schemas"]["SectorExposureIn"][];
+            /** Review By */
+            review_by?: string | null;
+            /**
+             * Strength
+             * @description How strongly the theme holds now, from -2 to +2. Negative means the evidence now points the other way.
+             */
+            strength: number;
+        };
         /**
          * AddOutcome
          * @enum {string}
          */
         AddOutcome: "added" | "already_in_library";
+        /** AddToThemeIn */
+        AddToThemeIn: {
+            /** Theme Id */
+            theme_id: number;
+        };
         /** AddedOut */
         AddedOut: {
             document: components["schemas"]["DocumentOut"];
@@ -786,6 +967,11 @@ export interface components {
             /** @description unchanged: the file was already the latest for its period, and nothing was written. in_use: captured and in use. history: captured, but a list for a later period stays in use. */
             outcome: components["schemas"]["CaptureOutcome"];
             uploaded: components["schemas"]["CapListOut"];
+        };
+        /** CapIn */
+        CapIn: {
+            /** Monthly Usd */
+            monthly_usd: number | string;
         };
         /** CapListOut */
         CapListOut: {
@@ -875,6 +1061,17 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** DecisionOut */
+        DecisionOut: {
+            proposal: components["schemas"]["ProposalOut"];
+            /**
+             * Quotes Added
+             * @description Only for add-to-theme: quotes that were new to the theme.
+             */
+            quotes_added?: number | null;
+            /** Theme Id */
+            theme_id: number | null;
+        };
         /** DocumentDetails */
         DocumentDetails: {
             /**
@@ -902,6 +1099,11 @@ export interface components {
             file: components["schemas"]["StoredFileOut"];
             /** Id */
             id: number;
+            /**
+             * May Send
+             * @description Kushagra marked it as public, so its page text may be sent to OpenAI for extraction. False until he does.
+             */
+            may_send: boolean;
             /** @description The parse made when the document was added. */
             parse: components["schemas"]["ParseOut"];
             /**
@@ -1023,6 +1225,19 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * ExtractionOutcome
+         * @description Why a run ended as it did. Only `proposals` carries themes.
+         * @enum {string}
+         */
+        ExtractionOutcome: "proposals" | "empty" | "api_error" | "incomplete" | "refusal" | "malformed" | "schema_invalid" | "over_cap" | "not_sendable" | "too_long" | "no_answer";
+        /**
+         * ExtractionStatus
+         * @description Where one extraction run is. `sending` is written before the request goes out, so a run
+         *     found in it after a crash may have been billed and is never sent again by itself.
+         * @enum {string}
+         */
+        ExtractionStatus: "queued" | "sending" | "done" | "failed";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1576,6 +1791,87 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** ProposalList */
+        ProposalList: {
+            /**
+             * Proposals
+             * @description Newest run first, then in the model's order.
+             */
+            proposals: components["schemas"]["ProposalOut"][];
+        };
+        /** ProposalOut */
+        ProposalOut: {
+            /** Decided At */
+            decided_at: string | null;
+            /** Direction */
+            direction: string;
+            document: components["schemas"]["CitedDocumentOut"];
+            /** Driver */
+            driver: string;
+            /** Geography */
+            geography: string;
+            /** Horizon */
+            horizon: string;
+            /** Id */
+            id: number;
+            /** Parse Id */
+            parse_id: number;
+            /** Quotes */
+            quotes: components["schemas"]["ProposalQuoteOut"][];
+            /**
+             * Reasons
+             * @description Why it was auto-rejected, if it was.
+             */
+            reasons: string[];
+            /** Run Id */
+            run_id: number;
+            /** Sectors */
+            sectors: components["schemas"]["ProposalSectorOut"][];
+            /**
+             * Stage
+             * @description The model's stage hint.
+             */
+            stage: string;
+            status: components["schemas"]["ProposalStatus"];
+            /** Theme Id */
+            theme_id: number | null;
+            /** Title */
+            title: string;
+        };
+        /** ProposalQuoteOut */
+        ProposalQuoteOut: {
+            /** @description Only for a found quote. */
+            excerpt: components["schemas"]["EvidenceExcerptOut"] | null;
+            /** Page Number */
+            page_number: number;
+            /**
+             * Quote
+             * @description As the model wrote it.
+             */
+            quote: string;
+            /**
+             * Result
+             * @description found, a quote-check/1 reason, or duplicate_evidence for a quote repeated on its page.
+             */
+            result: string;
+        };
+        /** ProposalSectorOut */
+        ProposalSectorOut: {
+            /** Positive */
+            positive: boolean;
+            /**
+             * Reason
+             * @description As the model wrote it.
+             */
+            reason: string;
+            /** Sector Code */
+            sector_code: string;
+        };
+        /**
+         * ProposalStatus
+         * @enum {string}
+         */
+        ProposalStatus: "awaiting_review" | "auto_rejected" | "accepted" | "added_to_theme" | "rejected";
         /** QuoteCheckOut */
         QuoteCheckOut: {
             /** Document Id */
@@ -1704,6 +2000,17 @@ export interface components {
          * @enum {string}
          */
         Reason: "empty" | "too_long" | "not_found" | "partial" | "too_many_partials" | "unsupported_format";
+        /**
+         * RequestOutcome
+         * @enum {string}
+         */
+        RequestOutcome: "queued" | "already";
+        /** RequestedOut */
+        RequestedOut: {
+            /** @description already: a run for this document, prompt and model is queued, sending or done, so nothing new was queued. */
+            outcome: components["schemas"]["RequestOutcome"];
+            run: components["schemas"]["RunOut"];
+        };
         /** ReviewIn */
         ReviewIn: {
             /**
@@ -1722,6 +2029,61 @@ export interface components {
          * @enum {string}
          */
         ReviewState: "current" | "overdue" | "retired";
+        /** RunList */
+        RunList: {
+            /**
+             * Runs
+             * @description Newest first.
+             */
+            runs: components["schemas"]["RunOut"][];
+        };
+        /** RunOut */
+        RunOut: {
+            /** Awaiting Review */
+            awaiting_review: number;
+            /**
+             * Cost Usd
+             * @description From the answer's token usage at published rates plus 10%. Null when no usage came back, and then the reservation counts against the cap.
+             */
+            cost_usd: string | null;
+            /** Detail */
+            detail: string | null;
+            /** Document Id */
+            document_id: number;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: number;
+            /** Input Tokens */
+            input_tokens: number | null;
+            /** Model */
+            model: string;
+            outcome: components["schemas"]["ExtractionOutcome"] | null;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /** Parse Id */
+            parse_id: number;
+            /** Prompt Version */
+            prompt_version: string;
+            /** Proposals */
+            proposals: number;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /**
+             * Reserved Usd
+             * @description The most the request could cost.
+             */
+            reserved_usd: string | null;
+            /**
+             * Sent At
+             * @description When the request went to OpenAI, if it did.
+             */
+            sent_at: string | null;
+            status: components["schemas"]["ExtractionStatus"];
+        };
         /** SchemeOut */
         SchemeOut: {
             /** Amc */
@@ -1757,6 +2119,18 @@ export interface components {
             /** Sector Code */
             sector_code: string;
         };
+        /** SectorExposureIn */
+        SectorExposureIn: {
+            /**
+             * Exposure
+             * @description How the theme moves the sector, from -2 to +2. 0 is refused: remove the sector instead.
+             */
+            exposure: number;
+            /** Reason */
+            reason: string;
+            /** Sector Code */
+            sector_code: string;
+        };
         /** SectorOut */
         SectorOut: {
             /** Code */
@@ -1789,6 +2163,11 @@ export interface components {
              * @description The sum of the contributions, 0 for none.
              */
             tailwind: string;
+        };
+        /** SendingIn */
+        SendingIn: {
+            /** May Send */
+            may_send: boolean;
         };
         /** SeriesEditionOut */
         SeriesEditionOut: {
@@ -1873,6 +2252,24 @@ export interface components {
          * @enum {string}
          */
         Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices" | "fred";
+        /** SpendOut */
+        SpendOut: {
+            /** Cap Usd */
+            cap_usd: string;
+            /**
+             * Month
+             * Format: date
+             * @description The first day of the IST month counted.
+             */
+            month: string;
+            /** Remaining Usd */
+            remaining_usd: string;
+            /**
+             * Spent Usd
+             * @description Costs of this month's sent runs, or their reservations where no usage came back.
+             */
+            spent_usd: string;
+        };
         /** StatusIn */
         StatusIn: {
             status: components["schemas"]["ThemeStatus"];
@@ -2547,6 +2944,104 @@ export interface operations {
             };
         };
     };
+    list_extractions_api_documents__document_id__extractions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunList"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_extraction_api_documents__document_id__extractions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A run already exists. Nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestedOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestedOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     download_file_api_documents__document_id__file_get: {
         parameters: {
             query?: never;
@@ -2583,6 +3078,292 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_sending_api_documents__document_id__sending_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_cap_api_extraction_cap_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_proposals_api_extraction_proposals_get: {
+        parameters: {
+            query?: {
+                /** @description Only proposals in this status. */
+                status?: components["schemas"]["ProposalStatus"] | null;
+                /** @description Only this run's proposals. */
+                run_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_proposal_api_extraction_proposals__proposal_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    add_proposal_to_theme_api_extraction_proposals__proposal_id__add_to_theme_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddToThemeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reject_proposal_api_extraction_proposals__proposal_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_spend_api_extraction_spend_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendOut"];
                 };
             };
         };

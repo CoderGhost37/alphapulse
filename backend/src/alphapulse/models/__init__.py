@@ -1,6 +1,12 @@
 """Every table, imported here so `Base.metadata` is complete for Alembic and tests."""
 
 from alphapulse.models.documents import DocumentPage, DocumentParse, SourceDocument
+from alphapulse.models.extraction import (
+    ExtractionProposal,
+    ExtractionQuote,
+    ExtractionRun,
+    ExtractionSector,
+)
 from alphapulse.models.ledger import (
     CashFlow,
     CorporateAction,
@@ -55,6 +61,10 @@ __all__ = [
     "CorporateAction",
     "DocumentPage",
     "DocumentParse",
+    "ExtractionProposal",
+    "ExtractionQuote",
+    "ExtractionRun",
+    "ExtractionSector",
     "HoldingSnapshot",
     "IndexImport",
     "IndexMembership",

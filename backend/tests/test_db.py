@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0016"
+HEAD = "0017"
 
 CATALOG = text(
     """
@@ -530,3 +530,18 @@ def test_0015_downgrades_and_upgrades_empty_tables(alembic_config: Config, at_he
 
     command.upgrade(alembic_config, "head")
     assert theme_tables(at_head) == (HEAD, THEME_TABLES)
+
+
+def test_0017_downgrade_refuses_while_a_run_or_a_mark_is_held(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    hold_a_document(at_head, parsed=True)
+    with at_head.begin() as connection:
+        connection.execute(text("UPDATE source_document SET may_send = true"))
+
+    with pytest.raises(RuntimeError, match="0 extraction runs and 1 documents marked"):
+        command.downgrade(alembic_config, "0016")
+
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+    assert version == HEAD

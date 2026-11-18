@@ -95,6 +95,7 @@ def test_an_upload_adds_a_document_and_names_its_parse(client: TestClient) -> No
         "title": "World Economic Outlook",
         "published_on": "2026-10-13",
         "uploaded_at": "2026-11-18T10:00:00+05:30",
+        "may_send": False,
         "file": {
             "name": "weo-ch1.pdf",
             "size_bytes": len(REPORT),

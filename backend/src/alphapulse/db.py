@@ -19,6 +19,8 @@ Quantity = Annotated[Decimal, mapped_column(Numeric(20, 6))]
 # any company's market cap.
 CRORE_PRECISION, CRORE_SCALE = 38, 24
 Crore = Annotated[Decimal, mapped_column(Numeric(CRORE_PRECISION, CRORE_SCALE))]
+# US dollars spent on a provider such as OpenAI, to a millionth of a dollar.
+Usd = Annotated[Decimal, mapped_column(Numeric(12, 6))]
 
 
 class Base(DeclarativeBase):
