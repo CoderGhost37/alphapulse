@@ -213,7 +213,14 @@ describe('Themes screen', () => {
 
   it('sets a sector exposure with its reason', async () => {
     const user = userEvent.setup()
-    const detail: ThemeDetail = { theme: CRUDE, evidence: [QUOTE], exposures: [] }
+    const power = {
+      sector_code: 'oil_gas',
+      sector_name: 'Oil, gas and fuels',
+      exposure: -2,
+      reason: 'Upstream earns less',
+      updated_at: '2026-11-18T10:00:00+05:30',
+    }
+    const detail: ThemeDetail = { theme: CRUDE, evidence: [QUOTE], exposures: [power] }
     const exposed: ThemeDetail = {
       ...detail,
       exposures: [
@@ -230,10 +237,14 @@ describe('Themes screen', () => {
     renderApp('/themes?theme=3')
 
     const card = within(await screen.findByRole('region', { name: 'Crude oil falling' }))
-    expect(card.getByText('No sector exposure yet.')).toBeInTheDocument()
     const form = within(card.getByRole('form', { name: 'Set an exposure' }))
     await form.findByRole('option', { name: 'Autos and auto components' })
+    await user.selectOptions(form.getByLabelText('Sector'), 'oil_gas')
+    expect(form.getByLabelText('Reason')).toHaveValue('Upstream earns less')
+    expect(form.getByRole('button', { name: 'Replace exposure' })).toBeInTheDocument()
     await user.selectOptions(form.getByLabelText('Sector'), 'autos')
+    expect(form.getByLabelText('Reason')).toHaveValue('')
+    expect(form.getByLabelText('Exposure')).toHaveValue('1')
     await user.selectOptions(form.getByLabelText('Exposure'), '2')
     await user.type(form.getByLabelText('Reason'), 'Cheaper fuel lifts demand')
     await user.click(form.getByRole('button', { name: 'Save exposure' }))

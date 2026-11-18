@@ -749,7 +749,7 @@ function ExposureList({ detail }: { detail: ThemeDetail }) {
       cell: (exposure) => (
         <Button
           variant="ghost"
-          disabled={remove.isPending && remove.variables === exposure.sector_code}
+          disabled={remove.isPending}
           onClick={() => remove.mutate(exposure.sector_code)}
         >
           Remove <span className="sr-only">{exposure.sector_name}</span>
@@ -793,11 +793,10 @@ function SetExposure({ themeId, exposures }: { themeId: number; exposures: reado
 
   function choose(code: string) {
     setSectorCode(code)
+    set.reset()
     const found = exposures.find((candidate) => candidate.sector_code === code)
-    if (found) {
-      setExposure(found.exposure)
-      setReason(found.reason)
-    }
+    setExposure(found?.exposure ?? 1)
+    setReason(found?.reason ?? '')
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -848,9 +847,7 @@ function SetExposure({ themeId, exposures }: { themeId: number; exposures: reado
         </Button>
       </div>
       {tailwind.isError && (
-        <p role="alert" className={`${styles.error} ${styles.full}`}>
-          The sector list could not be loaded.
-        </p>
+        <p className={`${styles.hint} ${styles.full}`}>The sector list could not be loaded. See the tailwind below.</p>
       )}
       {set.isError && (
         <p role="alert" className={`${styles.error} ${styles.full}`}>
