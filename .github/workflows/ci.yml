@@ -90,6 +90,10 @@ jobs:
           curl -fsS -X POST -H 'Content-Type: text/csv' \
             --data-binary @backend/tests/fixtures/universe/ind_nifty500list.csv \
             'http://127.0.0.1:8000/api/universe/imports?as_of=2026-01-01&file_name=ci-nifty500.csv'
+      - name: Upload a PDF through the web proxy
+        # 2 MiB is over nginx's 1 MiB default, so this shows the documents route takes it, the
+        # API's PDFium child runs in its image, and 16 MiB is the limit through nginx.
+        run: python3 scripts/smoke-documents http://127.0.0.1:8080
       - name: Feed stub exits cleanly
         run: docker compose run --rm feed
       - name: VPS overlay renders

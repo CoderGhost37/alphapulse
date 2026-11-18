@@ -2,6 +2,7 @@ import {
   Briefcase,
   Eye,
   FileSearch,
+  FileText,
   Globe,
   HeartPulse,
   Inbox,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react'
 import { MarketScreen } from './MarketScreen'
 import { SectorsScreen } from './SectorsScreen'
+import { SourcesScreen } from './SourcesScreen'
 import { SystemScreen } from './SystemScreen'
 import type { NavGroup, Screen } from './types'
 
@@ -211,6 +213,15 @@ export const SCREENS = [
     group: 'research',
     status: 'live',
     component: SectorsScreen,
+  },
+  {
+    id: 'sources',
+    path: '/sources',
+    label: 'Sources',
+    icon: FileText,
+    group: 'research',
+    status: 'live',
+    component: SourcesScreen,
   },
   {
     id: 'news',

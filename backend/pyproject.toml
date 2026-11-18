@@ -10,6 +10,7 @@ dependencies = [
     "httpx2>=2.16.2",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
+    "pypdfium2==5.15.2",
     "sqlalchemy>=2.1.8",
     "tzdata>=2026.6",
     "uvicorn[standard]>=0.54.0",
@@ -40,10 +41,17 @@ target-version = "py312"
 
 [tool.ruff.lint]
 # DTZ rejects naive datetimes, which is how the IST rule in CLAUDE.md is enforced.
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "DTZ", "S"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "DTZ", "S", "TID251"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S603", "S607"]
+"src/alphapulse/documents/_pdfium_child.py" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# PDFium is not thread-safe and parses untrusted files in native code, so it loads only in the
+# child process that alphapulse.documents.pdf_text starts.
+"pypdfium2".msg = "read PDFs through alphapulse.documents.pdf_text.read_pdf"
+"pypdfium2_raw".msg = "read PDFs through alphapulse.documents.pdf_text.read_pdf"
 
 [tool.mypy]
 strict = true
@@ -51,8 +59,8 @@ plugins = ["pydantic.mypy"]
 files = ["src", "tests", "migrations"]
 
 [[tool.mypy.overrides]]
-# APScheduler 3 ships no type hints.
-module = ["apscheduler.*"]
+# APScheduler 3 and pypdfium2 ship no type hints.
+module = ["apscheduler.*", "pypdfium2.*", "pypdfium2"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

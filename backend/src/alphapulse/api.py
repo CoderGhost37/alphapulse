@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from alphapulse.clock import Clock, utc_now
 from alphapulse.db import check_database, create_db_engine
+from alphapulse.documents_api import router as documents_router
 from alphapulse.fund_api import router as fund_router
 from alphapulse.macro_api import router as macro_router
 from alphapulse.raw_store import RawStore
@@ -48,10 +49,14 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
     app.state.engine = engine
     app.state.clock = clock
     app.state.raw_store = RawStore(settings.raw_data_dir)
+    # Where a PDF and its page text pass between the API and its PDFium child, as anonymous
+    # files. On the raw data volume because the API can always write there.
+    app.state.pdf_scratch = settings.raw_data_dir / "scratch"
     app.include_router(system_router)
     app.include_router(fund_router)
     app.include_router(macro_router)
     app.include_router(universe_router)
+    app.include_router(documents_router)
     return app
 
 

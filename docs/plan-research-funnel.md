@@ -288,7 +288,7 @@ Each run is a `research_run` row. The Research screen can compare any two runs (
 
 | Group | Tables | Notes |
 |---|---|---|
-| Sources | `source_document`, `document_page` | Publisher, title, date, URL, hash, link to `raw_artifact`; page text |
+| Sources | `source_document`, `document_parse`, `document_page` | Publisher, title and an optional day as supplied, content hash, link to `raw_artifact`; each parse's parser identity; every physical page's text by parse |
 | Macro | `macro_series`, `macro_observation` | Period and release date kept separately |
 | Themes | `theme`, `theme_evidence`, `theme_sector_exposure`, `extraction_proposal` | Proposal status: proposed, accepted, edited, rejected, auto-rejected (quote not found) |
 | Taxonomy | `sector`, `instrument_sector`, `sector_activity_series` | Editable mappings with history |
@@ -314,7 +314,7 @@ Each run is a `research_run` row. The Research screen can compare any two runs (
 | Research → Sectors | Scoreboard (factor Z-scores, composite, 1- and 3-month change, stage, weight); the rotation chart; sector detail drawer |
 | Research → Screen | Funnel counts at each step, the shortlist, and the reason each name dropped out |
 | Research → Candidates | Board: screened → researching → candidate → watchlist or rejected |
-| Research → Documents | Library of uploaded and fetched documents, with extraction status |
+| Research → Sources | Library of uploaded documents with each physical page's text; fetched documents and extraction status come later |
 | Dossier → Research tab | Consensus, peer view, valuation, red flags, thesis |
 | Settings → Research | Factor weights, λ, N, caps, liquidity floor, quality gates, extraction budget |
 

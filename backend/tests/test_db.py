@@ -180,7 +180,7 @@ def test_0011_downgrade_refuses_series_the_older_schema_cannot_hold(
     with pytest.raises(RuntimeError, match="1 macro series are quarterly or have a year"):
         command.downgrade(alembic_config, "0010")
 
-    assert macro_series_shape(at_head) == ("0013", 9, True)
+    assert macro_series_shape(at_head) == ("0014", 9, True)
     with at_head.connect() as connection:
         held = connection.execute(
             text("SELECT frequency, year_start_month FROM macro_series WHERE code = 'HELD'")
@@ -253,7 +253,7 @@ def test_0012_downgrade_refuses_while_a_file_or_edition_is_held(
     with pytest.raises(RuntimeError, match=reason):
         command.downgrade(alembic_config, "0011")
 
-    assert edition_tables(at_head) == ("0013", {"macro_publication", "macro_series_edition"})
+    assert edition_tables(at_head) == ("0014", {"macro_publication", "macro_series_edition"})
     with at_head.connect() as connection:
         held = connection.execute(
             text(
@@ -336,7 +336,7 @@ def test_0013_downgrade_refuses_while_a_list_is_held(
     with pytest.raises(RuntimeError, match=reason):
         command.downgrade(alembic_config, "0012")
 
-    assert cap_tables(at_head) == ("0013", CAP_TABLES)
+    assert cap_tables(at_head) == ("0014", CAP_TABLES)
     with at_head.connect() as connection:
         held = connection.execute(
             text(
@@ -358,4 +358,87 @@ def test_0013_downgrades_and_upgrades_empty_tables(alembic_config: Config, at_he
     assert cap_tables(at_head) == ("0012", set())
 
     command.upgrade(alembic_config, "head")
-    assert cap_tables(at_head) == ("0013", CAP_TABLES)
+    assert cap_tables(at_head) == ("0014", CAP_TABLES)
+
+
+SOURCE_TABLES = {"source_document", "document_parse", "document_page"}
+
+
+def source_tables(engine: Engine) -> tuple[str, set[str]]:
+    """The revision, and which of the three Sources tables exist."""
+    with engine.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        tables = connection.scalars(
+            text(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' "
+                "AND table_name IN ('source_document', 'document_parse', 'document_page')"
+            )
+        )
+        return str(version), set(tables)
+
+
+def hold_a_document(engine: Engine, parsed: bool) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO raw_artifact (source, name, sha256, fetched_at, content_type, "
+                "size_bytes) VALUES ('manual', 'held.pdf', :sha, now(), 'application/pdf', 1)"
+            ),
+            {"sha": "b" * 64},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO source_document (sha256, raw_artifact_id, publisher, title, "
+                "uploaded_at) SELECT :sha, id, 'Held publisher', 'Held title', now() "
+                "FROM raw_artifact"
+            ),
+            {"sha": "b" * 64},
+        )
+        if parsed:
+            connection.execute(
+                text(
+                    "INSERT INTO document_parse (document_id, parser, parsed_at) "
+                    "SELECT id, 'pdf-text/1; held', now() FROM source_document"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO document_page (parse_id, page_number, text) "
+                    "SELECT id, 1, E'Held\\r\\npage' FROM document_parse"
+                )
+            )
+
+
+@pytest.mark.parametrize(
+    ("parsed", "reason"),
+    [
+        (False, "1 source documents with 0 parses and 0 pages would be lost"),
+        (True, "1 source documents with 1 parses and 1 pages would be lost"),
+    ],
+    ids=["document", "parsed-document"],
+)
+def test_0014_downgrade_refuses_while_a_document_is_held(
+    alembic_config: Config, at_head: Engine, parsed: bool, reason: str
+) -> None:
+    hold_a_document(at_head, parsed)
+
+    with pytest.raises(RuntimeError, match=reason):
+        command.downgrade(alembic_config, "0013")
+
+    assert source_tables(at_head) == ("0014", SOURCE_TABLES)
+    with at_head.connect() as connection:
+        held = connection.execute(
+            text(
+                "SELECT title, (SELECT string_agg(text, '') FROM document_page) "
+                "FROM source_document"
+            )
+        ).one()
+    assert tuple(held) == ("Held title", "Held\r\npage" if parsed else None)
+
+
+def test_0014_downgrades_and_upgrades_empty_tables(alembic_config: Config, at_head: Engine) -> None:
+    command.downgrade(alembic_config, "0013")
+    assert source_tables(at_head) == ("0013", set())
+
+    command.upgrade(alembic_config, "head")
+    assert source_tables(at_head) == ("0014", SOURCE_TABLES)

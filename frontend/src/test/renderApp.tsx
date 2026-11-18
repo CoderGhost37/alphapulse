@@ -4,11 +4,16 @@ import { RouterProvider } from 'react-router'
 import { createQueryClient } from '../api/queryClient'
 import { createTestRouter } from '../router'
 
-/** Renders the whole app at a path, with a fresh query cache so tests do not share readings. */
+/**
+ * Renders the whole app at a path, with a fresh query cache so tests do not share readings.
+ * The router is returned so a test can read the address the screen moved to.
+ */
 export function renderApp(path: string) {
-  return render(
+  const router = createTestRouter([path])
+  const rendered = render(
     <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={createTestRouter([path])} />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return { ...rendered, router }
 }

@@ -11,6 +11,7 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 - `backend/src/alphapulse/jobs/registry.py` lists every scheduled job in `JOBS`. The worker and the API read it.
 - `backend/src/alphapulse/settings.py` holds every setting in one typed `Settings` model, read from env vars of the same name.
 - `backend/migrations/` holds Alembic migrations. Models subclass `alphapulse.db.Base` and live in `backend/src/alphapulse/models/`, one module per plan group, with every enum in `models/enums.py`.
+- `backend/src/alphapulse/documents/` is the Sources library. Only `_pdfium_child.py` imports pypdfium2, which Ruff enforces. Read PDFs with `pdf_text.read_pdf`.
 - `frontend/` is Vite, React and TypeScript, managed with bun. It imports `docs/brand/tokens.css` directly. Do not copy the tokens.
 - `frontend/src/screens/registry.ts` lists every screen once, and the router and nav both read it. Add a screen there.
 - Show money, quantities, percentages and IST times only through `frontend/src/lib/format.ts`. Show gains and losses only through the `Change` component. Money stays a string in the frontend and never goes through a JS number.
@@ -30,7 +31,7 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 - One job now, in this process: `uv run alphapulse job run heartbeat`. Holidays: `uv run alphapulse calendar import --year 2027 holidays.csv`.
 - Migrate: `uv run alembic upgrade head`. Create the next one with `uv run alembic revision --autogenerate --rev-id 0002 -m "add instrument"`, using the next four-digit id.
 - Frontend: `bun install`, then `bun run typecheck`, `bun run lint`, `bun run test`, `bun run build` or `bun run dev`. The dev server proxies the api from `127.0.0.1:8000`.
-- Full stack: `docker compose up --build` from the repo root.
+- Full stack: `docker compose up --build` from the repo root. `scripts/smoke-documents http://127.0.0.1:8080` then uploads a synthetic PDF through the web container.
 - Git hooks (gitleaks and ruff): `uv run pre-commit install`, once.
 
 ## Rules
