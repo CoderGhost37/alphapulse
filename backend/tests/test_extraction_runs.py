@@ -17,6 +17,10 @@ from sqlalchemy.orm import Session
 
 from alphapulse.documents import library
 from alphapulse.extraction import contract, runs
+from alphapulse.extraction.job import send_queued
+from alphapulse.jobs.job import Job, JobContext
+from alphapulse.jobs.registry import JOBS
+from alphapulse.jobs.runner import Runner
 from alphapulse.models import ExtractionProposal, ExtractionQuote, ExtractionRun, SourceDocument
 from alphapulse.models.enums import ExtractionOutcome, ExtractionStatus, ProposalStatus
 
@@ -264,3 +268,30 @@ def test_an_answer_kept_before_the_worker_stopped_is_read_on_the_next_pass(
     run = run_row(clean_ops, run_id)
     assert (run.outcome, run.cost_usd) == (ExtractionOutcome.PROPOSALS, Decimal("0.007700"))
     assert spent(clean_ops) == Decimal("0.007700")
+
+
+def test_the_worker_job_sends_queued_runs_under_its_lock(
+    clean_ops: Engine, document_id: int, ref: str
+) -> None:
+    queue(clean_ops, document_id)
+    openai = FakeOpenAI(answer=response([theme(ref=ref)]))
+
+    def body(context: JobContext) -> int:
+        with openai.client() as http:
+            return send_queued(context, http, FakeClock(NOW))
+
+    job = JOBS["extract_documents"]
+    result = Runner(clean_ops, clock=FakeClock(NOW)).run_now(
+        Job(job.name, "test", job.schedule, body)
+    )
+
+    assert (result.error, result.rows_changed) == (None, 1)
+    assert len(openai.generations) == 1
+
+
+def test_the_worker_job_does_nothing_and_needs_no_key_when_nothing_is_queued(
+    clean_ops: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY_FILE", raising=False)
+    result = Runner(clean_ops, clock=FakeClock(NOW)).run_now(JOBS["extract_documents"])
+    assert (result.error, result.rows_changed) == (None, 0)
