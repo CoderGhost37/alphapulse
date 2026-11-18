@@ -53,6 +53,10 @@ function stubApi(documents: SourceDocument[], writes: Record<string, Handler> = 
     if (url.pathname === '/api/documents') {
       return json({ documents: [...state.documents].reverse(), next_before: null })
     }
+    if (/^\/api\/documents\/\d+\/extractions$/.test(url.pathname)) return json({ runs: [] })
+    if (url.pathname === '/api/extraction/spend') {
+      return json({ month: '2026-11-01', spent_usd: '0', cap_usd: '10', remaining_usd: '10' })
+    }
     const one = /^\/api\/documents\/(\d+)$/.exec(url.pathname)
     const found = one && state.documents.find((document) => document.id === Number(one[1]))
     if (found) return json(found)
@@ -578,4 +582,44 @@ describe('Quote check on a page', () => {
 
     expect(await form.findByRole('alert')).toHaveTextContent('the request body is larger than 25,024 bytes')
   })
+
+  it('marks a public document for OpenAI before it can ask for themes, and shows each run', async () => {
+    const user = userEvent.setup()
+    const marked = { ...IMF, may_send: true }
+    const run = {
+      id: 4, document_id: 7, parse_id: 11, prompt_version: 'r0-theme-en/1', model: 'gpt-6.2-sol',
+      status: 'done', outcome: 'proposals', requested_at: '2026-11-18T10:00:00+05:30',
+      sent_at: '2026-11-18T10:00:00+05:30', finished_at: '2026-11-18T10:01:00+05:30',
+      input_tokens: 60448, output_tokens: 2855, reserved_usd: '0.72945', cost_usd: '0.164391',
+      detail: null, proposals: 9, awaiting_review: 9,
+    }
+    let runs: unknown[] = []
+    const { state, fetchMock } = stubApi([IMF], {
+      'PUT /api/documents/7/sending': () => {
+        state.documents = [marked]
+        return json(marked)
+      },
+      'POST /api/documents/7/extractions': () => {
+        runs = [run]
+        return json({ outcome: 'queued', run: { ...run, status: 'queued', outcome: null } }, 201)
+      },
+      'GET /api/documents/7/extractions': () => json({ runs }),
+    })
+    renderApp('/sources?document=7&page=1')
+
+    const card = await documentCard(IMF.title)
+    const panel = within(card.getByRole('region', { name: 'Themes from OpenAI' }))
+    expect(panel.getByRole('button', { name: 'Propose themes' })).toBeDisabled()
+    await user.click(panel.getByRole('checkbox', { name: /Public document/ }))
+    expect(await sentTo(fetchMock, 'PUT', '/api/documents/7/sending')[0]?.json()).toEqual({ may_send: true })
+
+    await waitFor(() => expect(panel.getByRole('button', { name: 'Propose themes' })).toBeEnabled())
+    await user.click(panel.getByRole('button', { name: 'Propose themes' }))
+
+    const runsList = within(await panel.findByRole('list', { name: 'Extraction runs' }))
+    expect(runsList.getByText('Themes proposed')).toBeInTheDocument()
+    expect(runsList.getByText(/US\$0\.164391/)).toBeInTheDocument()
+    expect(runsList.getByRole('link', { name: 'Review them' })).toHaveAttribute('href', '/review')
+  })
 })
+

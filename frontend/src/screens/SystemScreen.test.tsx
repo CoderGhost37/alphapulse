@@ -11,8 +11,13 @@ function healthResponse(body: unknown, status = 200) {
   })
 }
 
+const SPEND = { month: '2026-11-01', spent_usd: '0.1494', cap_usd: '10', remaining_usd: '9.8506' }
+
 function stubFetch(...answers: (Response | Error)[]) {
-  const fetchMock = vi.fn(() => {
+  const fetchMock = vi.fn((request: Request) => {
+    if (new URL(request.url).pathname === '/api/extraction/spend') {
+      return Promise.resolve(healthResponse(SPEND))
+    }
     const next = answers.length > 1 ? answers.shift()! : answers[0]!
     return next instanceof Error ? Promise.reject(next) : Promise.resolve(next.clone())
   })
@@ -129,3 +134,30 @@ describe('System screen sections without data', () => {
     }
   })
 })
+
+describe('System screen OpenAI spend', () => {
+  it('shows this month against the cap and saves a new cap', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname
+      if (path === '/api/extraction/cap') {
+        return healthResponse({ ...SPEND, cap_usd: '25', remaining_usd: '24.8506' })
+      }
+      if (path === '/api/extraction/spend') return healthResponse(SPEND)
+      return healthResponse({ status: 'ok', database: 'ok' })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp('/system')
+
+    const card = within(await screen.findByRole('region', { name: 'OpenAI spend' }))
+    const figures = within(await card.findByLabelText('OpenAI spend this month'))
+    expect(figures.getByText('US$0.1494')).toBeInTheDocument()
+    await user.type(card.getByLabelText('New monthly cap (US$)'), '25')
+    await user.click(card.getByRole('button', { name: 'Save cap' }))
+
+    expect(await card.findByText('US$25.00')).toBeInTheDocument()
+    const [saved] = fetchMock.mock.calls.map(([r]) => r).filter((r) => r.method === 'PUT')
+    expect(await saved?.json()).toEqual({ monthly_usd: '25' })
+  })
+})
+

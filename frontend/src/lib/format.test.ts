@@ -9,6 +9,7 @@ import {
   formatPercent,
   formatQuantity,
   formatScore,
+  formatUsd,
   signOfDecimal,
 } from './format'
 
@@ -170,5 +171,14 @@ describe('formatScore', () => {
     expect(formatScore('0')).toBe('0')
     expect(formatScore('1.0')).toBe('+1')
     expect(formatScore(null)).toBe('–')
+  })
+})
+
+describe('formatUsd', () => {
+  it('keeps every place sent and shows at least cents', () => {
+    expect(formatUsd('10')).toBe('US$10.00')
+    expect(formatUsd('2.5')).toBe('US$2.50')
+    expect(formatUsd('0.0077')).toBe('US$0.0077')
+    expect(formatUsd(null)).toBe('–')
   })
 })
