@@ -417,7 +417,9 @@ def test_a_quote_not_verified_is_an_answer_with_a_reason_and_no_excerpt(
     assert answer["result"]["message"]
 
 
-@pytest.mark.parametrize("mark", ["\u00ad", "\u200b", "\u2060", "\u200d", "\ufeff"])
+@pytest.mark.parametrize(
+    "mark", ["\u00ad", "\u200b", "\u2060", "\u200d", "\ufeff", "\u034f", "\ufe0f", "\u180b"]
+)
 def test_a_page_with_format_characters_returns_an_explicit_refusal(
     client: TestClient, clean_ops: Engine, tmp_path: Path, mark: str
 ) -> None:

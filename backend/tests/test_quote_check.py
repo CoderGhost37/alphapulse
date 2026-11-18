@@ -6,6 +6,7 @@ taken from a run. The property tests share no edge code with the checker.
 
 import re
 import unicodedata
+from pathlib import Path
 
 import pytest
 from hypothesis import given, settings
@@ -29,7 +30,21 @@ from alphapulse.documents.quote_check import (
 F, NF, P, UF = "found", "not_found", "partial", "unsupported_format"
 
 
-@pytest.mark.parametrize("mark", ["\u00ad", "\u200b", "\u2060", "\u200d", "\ufeff", "\x01", "\x7f"])
+@pytest.mark.parametrize(
+    "mark",
+    [
+        "\u00ad",
+        "\u200b",
+        "\u2060",
+        "\u200d",
+        "\ufeff",
+        "\x01",
+        "\x7f",
+        "\u034f",
+        "\ufe0f",
+        "\u180b",
+    ],
+)
 @pytest.mark.parametrize(
     ("page", "quote"),
     [
@@ -51,13 +66,41 @@ def test_every_unsupported_control_or_format_character_refuses_the_page() -> Non
     for codepoint in range(0x110000):
         character = chr(codepoint)
         if (
-            unicodedata.category(character) in ("Cf", "Cc")
+            unicodedata.category(character) in ("Cf", "Cc", "Cn")
             and not character.isspace()
             and character != "\x02"
         ):
             assert check(f"Unrelated text {character}", "Unrelated text") == NotVerified(
                 Reason.UNSUPPORTED_FORMAT
             )
+
+
+def test_every_unicode_default_ignorable_refuses_the_page() -> None:
+    fixture = Path(__file__).parent / "fixtures/unicode/default-ignorable-15.0.0.txt"
+    count = 0
+    for line in fixture.read_text().splitlines():
+        if line.startswith("#") or not line:
+            continue
+        ends = line.split("..")
+        first, last = int(ends[0], 16), int(ends[-1], 16)
+        for codepoint in range(first, last + 1):
+            mark = chr(codepoint)
+            assert check(f"Loss 5.{mark}5 crore", f"{mark}5 crore") == NotVerified(
+                Reason.UNSUPPORTED_FORMAT
+            )
+            count += 1
+    assert count == 4174
+
+
+def test_the_policy_unicode_version_is_reviewed_with_python_upgrades() -> None:
+    assert unicodedata.unidata_version == "15.0.0", "Review quote-check/1 before upgrading Unicode"
+
+
+def test_an_unreviewed_unicode_runtime_cannot_accept_a_quote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(unicodedata, "unidata_version", "unreviewed")
+    assert check("Plain text", "Plain text") == NotVerified(Reason.UNSUPPORTED_FORMAT)
 
 
 def outcome(result: Result) -> str:

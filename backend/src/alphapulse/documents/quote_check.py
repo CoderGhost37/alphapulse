@@ -8,9 +8,9 @@ One normalization reads the page and the quote alike. PDFium's line-end mark U+0
 case, dash, quote-mark, ligature or compatibility folding, and nothing is deleted. So `re-sign`
 matches stored `re\\x02sign`, and `resign` does not.
 
-Pages with Unicode format characters (Cf) or non-whitespace controls (Cc) other than PDFium's
-U+0002 mark are unsupported. These characters can hide numeric separators, and this policy does
-not interpret their effect on text layout.
+Pages with Unicode default-ignorables, unassigned characters (Cn), format characters (Cf), or
+non-whitespace controls (Cc) other than PDFium's U+0002 mark are unsupported. These characters
+can hide numeric separators. The character data is pinned to Unicode 15.0.0.
 
 On a supported page, an occurrence is whole unless one of these rules holds at its start or
 its end. The page's own start and end never cut.
@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 POLICY = "quote-check/1"
+UNICODE_VERSION = "15.0.0"
 MAX_QUOTE_CHARS = 2000
 # Only occurrences the rules refuse count. The search stops at this many.
 MAX_PARTIALS = 200
@@ -46,6 +47,12 @@ CONTEXT_CHARS = 80
 LINE_END_MARK = "\x02"
 _WHITESPACE = re.compile(r"\s+")
 _WHITESPACE_RUN = re.compile(r"\s{2,}")
+# Default_Ignorable_Code_Point outside Cf/Cn, from Unicode 15.0.0 DerivedCoreProperties.txt:
+# https://www.unicode.org/Public/15.0.0/ucd/DerivedCoreProperties.txt
+_DEFAULT_IGNORABLE_LETTERS_AND_MARKS = re.compile(
+    r"[\u034f\u115f-\u1160\u17b4-\u17b5\u180b-\u180d\u180f\u3164"
+    r"\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
+)
 _CURRENCY_LABEL = re.compile(r"(?:Rs\.?|[A-Z]{3})(?![A-Za-z])")
 
 # PDFium writes the replacement character for text it could not decode, which may be inside a word.
@@ -119,8 +126,8 @@ FOUND_MESSAGE = (
 )
 _MESSAGES = {
     Reason.UNSUPPORTED_FORMAT: (
-        "This page contains control or invisible Unicode format characters. This policy cannot "
-        "reliably check quotes on it. Check the unchanged PDF instead."
+        "This page's text is outside this policy's Unicode support. "
+        "Check the unchanged PDF instead."
     ),
     Reason.EMPTY: "Type or paste the text to look for.",
     Reason.TOO_LONG: (
@@ -161,11 +168,15 @@ def check(page: str, quote: str) -> Result:
     needle = normalize(quote).strip(" ")
     if not needle:
         return NotVerified(Reason.EMPTY)
-    if any(
-        unicodedata.category(character) in ("Cf", "Cc")
-        and character != LINE_END_MARK
-        and not character.isspace()
-        for character in page
+    if (
+        unicodedata.unidata_version != UNICODE_VERSION
+        or _DEFAULT_IGNORABLE_LETTERS_AND_MARKS.search(page) is not None
+        or any(
+            unicodedata.category(character) in ("Cf", "Cc", "Cn")
+            and character != LINE_END_MARK
+            and not character.isspace()
+            for character in page
+        )
     ):
         return NotVerified(Reason.UNSUPPORTED_FORMAT)
     hay = normalize(page)
