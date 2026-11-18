@@ -170,3 +170,28 @@
   text-decoration: underline dotted;
   text-underline-offset: 3px;
 }
+
+@media (min-width: 900px) {
+  .title {
+    max-width: 280px;
+    overflow-wrap: anywhere;
+  }
+
+  .publisher {
+    display: block;
+    min-width: 120px;
+    max-width: 180px;
+    overflow-wrap: anywhere;
+  }
+
+  .fileName {
+    display: block;
+    min-width: 160px;
+    max-width: 240px;
+  }
+
+  .addedAt {
+    display: block;
+    min-width: 120px;
+  }
+}

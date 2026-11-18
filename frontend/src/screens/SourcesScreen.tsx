@@ -172,15 +172,15 @@ function Library({ selectedId, onOpen }: { selectedId: number | null; onOpen: (d
   const documents = library.data?.pages.flatMap((page) => page.documents) ?? []
   const columns: readonly Column<SourceDocument>[] = [
     { id: 'title', header: 'Title', cell: (document) => <span className={styles.title}>{document.title}</span> },
-    { id: 'publisher', header: 'Publisher', cell: (document) => document.publisher },
+    { id: 'publisher', header: 'Publisher', cell: (document) => <span className={styles.publisher}>{document.publisher}</span> },
     {
       id: 'published',
       header: 'Published',
       cell: (document) => (document.published_on === null ? <span className={styles.muted}>Not supplied</span> : formatIstDate(document.published_on)),
     },
     { id: 'pages', header: 'Pages', numeric: true, cell: (document) => document.parse.page_count },
-    { id: 'added', header: 'Added', cell: (document) => formatIstDateTime(document.uploaded_at) },
-    { id: 'file', header: 'File', cell: (document) => <span className={styles.codes}>{document.file.name}</span> },
+    { id: 'added', header: 'Added', cell: (document) => <span className={styles.addedAt}>{formatIstDateTime(document.uploaded_at)}</span> },
+    { id: 'file', header: 'File', cell: (document) => <span className={`${styles.codes} ${styles.fileName}`}>{document.file.name}</span> },
     {
       id: 'open',
       header: 'Open',
