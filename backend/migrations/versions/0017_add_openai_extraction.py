@@ -65,6 +65,7 @@ def upgrade() -> None:
         sa.Column("reserved_usd", sa.Numeric(precision=12, scale=6), nullable=True),
         sa.Column("cost_usd", sa.Numeric(precision=12, scale=6), nullable=True),
         sa.Column("response_text", sa.String(), nullable=True),
+        sa.Column("http_status", sa.Integer(), nullable=True),
         sa.Column("detail", sa.String(length=500), nullable=True),
         sa.CheckConstraint(
             "(finished_at IS NULL) = (status IN ('queued', 'sending'))",

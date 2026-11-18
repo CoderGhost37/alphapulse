@@ -2041,6 +2041,11 @@ export interface components {
              * @description From the answer's token usage at published rates plus 10%. Null when no usage came back, and then the reservation counts against the cap.
              */
             cost_usd: string | null;
+            /**
+             * Current
+             * @description Under today's prompt version and model. Only a failed run, or one that is not current, lets the document be queued again.
+             */
+            current: boolean;
             /** Detail */
             detail: string | null;
             /** Document Id */

@@ -295,3 +295,71 @@ def test_the_worker_job_does_nothing_and_needs_no_key_when_nothing_is_queued(
     monkeypatch.delenv("OPENAI_API_KEY_FILE", raising=False)
     result = Runner(clean_ops, clock=FakeClock(NOW)).run_now(JOBS["extract_documents"])
     assert (result.error, result.rows_changed) == (None, 0)
+
+
+def test_an_answer_that_cannot_be_stored_ends_its_run_and_the_queue_moves_on(
+    clean_ops: Engine, tmp_path: Path, document_id: int, ref: str
+) -> None:
+    _, broken = queue(clean_ops, document_id)
+    other = add_document(clean_ops, tmp_path, content=b"%PDF-1.7 other")
+    _, waiting = queue(clean_ops, other)
+    nul = theme("Crude\u0000oil", ref=ref)
+
+    process(clean_ops, FakeOpenAI(answer=response([nul])))
+
+    run = run_row(clean_ops, broken)
+    assert (run.status, run.outcome, run.cost_usd) == (
+        ExtractionStatus.FAILED,
+        ExtractionOutcome.MALFORMED,
+        Decimal("0.007700"),
+    )
+    assert run_row(clean_ops, waiting).status is not ExtractionStatus.QUEUED
+
+
+def test_an_error_answer_refused_before_generation_costs_nothing(
+    clean_ops: Engine, document_id: int
+) -> None:
+    _, run_id = queue(clean_ops, document_id)
+    limited = {"error": {"type": "rate_limit_error", "message": "slow down"}}
+
+    process(clean_ops, FakeOpenAI(answer=lambda _: httpx2.Response(429, json=limited)))
+
+    run = run_row(clean_ops, run_id)
+    assert (run.outcome, run.http_status, run.cost_usd) == (
+        ExtractionOutcome.API_ERROR,
+        429,
+        Decimal(0),
+    )
+    assert spent(clean_ops) == 0
+
+
+def test_a_proposal_is_not_rejected_for_repeating_one_that_was_rejected(
+    clean_ops: Engine, document_id: int, ref: str
+) -> None:
+    queue(clean_ops, document_id)
+    process(
+        clean_ops,
+        FakeOpenAI(
+            answer=response([theme(quotes=[(1, "Oil prices will rise")], ref=ref), theme(ref=ref)])
+        ),
+    )
+
+    with Session(clean_ops) as session:
+        statuses = session.scalars(
+            select(ExtractionProposal.status).order_by(ExtractionProposal.ordinal)
+        ).all()
+    assert statuses == [ProposalStatus.AUTO_REJECTED, ProposalStatus.AWAITING_REVIEW]
+
+
+def test_a_worker_without_a_key_ends_queued_runs_with_the_reason(
+    clean_ops: Engine, document_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY_FILE", raising=False)
+    _, run_id = queue(clean_ops, document_id)
+
+    result = Runner(clean_ops, clock=FakeClock(NOW)).run_now(JOBS["extract_documents"])
+
+    assert result.error is not None and "OPENAI_API_KEY_FILE is not set" in result.error
+    run = run_row(clean_ops, run_id)
+    assert (run.status, run.sent_at) == (ExtractionStatus.FAILED, None)
+    assert "OPENAI_API_KEY_FILE is not set" in (run.detail or "")

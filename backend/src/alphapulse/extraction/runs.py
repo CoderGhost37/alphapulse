@@ -19,6 +19,7 @@ from enum import StrEnum
 import httpx2
 from sqlalchemy import Engine, func, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST, Clock
@@ -26,6 +27,7 @@ from alphapulse.documents import quote_check
 from alphapulse.extraction import contract
 from alphapulse.extraction.contract import Answer, DocumentIdentity, ProposedTheme
 from alphapulse.extraction.openai_client import OpenAIError, Reply, count_input_tokens, generate
+from alphapulse.logs import redact
 from alphapulse.models import (
     AuditLog,
     DocumentPage,
@@ -169,9 +171,24 @@ def request_extraction(
         status=ExtractionStatus.QUEUED,
         requested_at=now,
     )
-    session.add(run)
-    session.flush()
+    try:
+        with session.begin_nested():
+            session.add(run)
+    except IntegrityError:
+        return request_extraction(session, document_id, now=now)
     return RequestOutcome.QUEUED, run.id
+
+
+def fail_queued(engine: Engine, now: datetime, detail: str) -> int:
+    """End every queued run unsent, so the screen shows why nothing was sent."""
+    with Session(engine) as session:
+        queued = session.scalars(
+            select(ExtractionRun).where(ExtractionRun.status == ExtractionStatus.QUEUED)
+        ).all()
+        for run in queued:
+            _finish(run, ExtractionStatus.FAILED, ExtractionOutcome.API_ERROR, now, detail)
+        session.commit()
+        return len(queued)
 
 
 def has_work(session: Session) -> bool:
@@ -303,7 +320,7 @@ def _process(engine: Engine, http: httpx2.Client, clock: Clock, prepared: _Prepa
     except httpx2.ConnectError as error:
         _release(engine, prepared.run_id, clock(), f"OpenAI could not be reached: {error}")
         return
-    except httpx2.TransportError as error:
+    except httpx2.RequestError as error:
         log.warning("extraction run %s got no answer: %s", prepared.run_id, type(error).__name__)
         _end(
             engine,
@@ -373,10 +390,50 @@ def _keep_answer(engine: Engine, run_id: int, reply: Reply) -> None:
     with Session(engine) as session:
         run = session.get_one(ExtractionRun, run_id, with_for_update=True)
         run.response_text = reply.text
+        run.http_status = reply.status
         session.commit()
 
 
 def _parse(engine: Engine, run_id: int, now: datetime) -> None:
+    """Read the kept answer. An answer that cannot be stored, such as one holding a NUL, ends
+    the run as malformed instead of leaving it `sending` to fail again on every pass.
+    """
+    try:
+        _parse_once(engine, run_id, now)
+    except Exception:
+        log.exception("extraction run %s: the answer could not be stored", run_id)
+        _end_unstorable(engine, run_id, now)
+
+
+def _end_unstorable(engine: Engine, run_id: int, now: datetime) -> None:
+    with Session(engine) as session:
+        run = session.get_one(ExtractionRun, run_id, with_for_update=True)
+        _settle(run, contract.answer_usage(Reply(0, run.response_text or "").json()))
+        _finish(
+            run,
+            ExtractionStatus.FAILED,
+            ExtractionOutcome.MALFORMED,
+            now,
+            "The answer could not be stored. It is kept on the run as received.",
+        )
+        session.commit()
+
+
+def _settle(run: ExtractionRun, usage: contract.Usage | None) -> None:
+    """Replace the reservation with the answer's cost where that is known. A 4xx answer with
+    no usage was refused before any generation, so it cost nothing. Usage above the input limit
+    may be priced at long-context rates, so the reservation keeps counting then.
+    """
+    if usage is not None:
+        run.input_tokens = usage.input_tokens
+        run.output_tokens = usage.output_tokens
+        if usage.input_tokens <= contract.MAX_INPUT_TOKENS:
+            run.cost_usd = usage.cost_usd
+    elif run.http_status is not None and 400 <= run.http_status < 500:
+        run.cost_usd = Decimal(0)
+
+
+def _parse_once(engine: Engine, run_id: int, now: datetime) -> None:
     with Session(engine) as session:
         run = session.get_one(ExtractionRun, run_id, with_for_update=True)
         document = session.get_one(SourceDocument, run.document_id)
@@ -384,10 +441,7 @@ def _parse(engine: Engine, run_id: int, now: datetime) -> None:
         answer = contract.read_answer(
             Reply(0, run.response_text or "").json(), prepared.document, len(prepared.pages)
         )
-        if answer.usage is not None:
-            run.input_tokens = answer.usage.input_tokens
-            run.output_tokens = answer.usage.output_tokens
-            run.cost_usd = answer.usage.cost_usd
+        _settle(run, answer.usage)
         done = answer.outcome in (ExtractionOutcome.PROPOSALS, ExtractionOutcome.EMPTY)
         status = ExtractionStatus.DONE if done else ExtractionStatus.FAILED
         _finish(run, status, answer.outcome, now, answer.detail)
@@ -432,6 +486,8 @@ def _checked(answer: Answer, prepared: _Prepared) -> list[_CheckedTheme]:
             if outcome != "found":
                 reasons.append(f"Quote {number} on page {evidence.page}: {outcome}")
             quotes.append(_CheckedQuote(evidence.page, evidence.quote, outcome, span))
+        if not theme.title.strip():
+            reasons.append("The title is blank")
         codes = [sector.sector for sector in theme.affected_sectors]
         for code in sorted({code for code in codes if codes.count(code) > 1}):
             reasons.append(f"Sector {code} is listed twice")
@@ -443,7 +499,7 @@ def _checked(answer: Answer, prepared: _Prepared) -> list[_CheckedTheme]:
         )
         if key_of_theme in seen_themes:
             reasons.append(f"Repeats proposal {seen_themes[key_of_theme] + 1}")
-        else:
+        elif not reasons:
             seen_themes[key_of_theme] = index
         checked.append(_CheckedTheme(theme, tuple(quotes), tuple(reasons)))
     return checked
@@ -454,7 +510,7 @@ def _store_proposal(session: Session, run_id: int, ordinal: int, checked: _Check
     proposal = ExtractionProposal(
         run_id=run_id,
         ordinal=ordinal,
-        title=theme.title.strip(),
+        title=theme.title.strip() or "(blank title)",
         geography=ThemeGeography(theme.geography),
         driver=ThemeDriver(theme.driver),
         direction=ThemeDirection(theme.direction),
@@ -499,4 +555,4 @@ def _finish(
     run.status = status
     run.outcome = outcome
     run.finished_at = now
-    run.detail = detail[:500] if detail else None
+    run.detail = redact(detail)[:500] if detail else None

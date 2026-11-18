@@ -13,7 +13,11 @@ def extract_documents(context: JobContext) -> int:
     with Session(_engine(context)) as session:
         if not runs.has_work(session):
             return 0
-    key = openai_client.api_key(Settings())
+    try:
+        key = openai_client.api_key(Settings())
+    except openai_client.KeyMissingError as error:
+        runs.fail_queued(_engine(context), utc_now(), f"Not sent: {error}.")
+        raise
     with openai_client.client(key) as http:
         return send_queued(context, http)
 

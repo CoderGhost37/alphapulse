@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from alphapulse.extraction import review, runs
+from alphapulse.extraction import contract, review, runs
 from alphapulse.http_body import problems
 from alphapulse.jobs.ledger import request_run
 from alphapulse.models import ExtractionProposal, ExtractionRun, SourceDocument
@@ -66,6 +66,10 @@ class RunOut(BaseModel):
     detail: str | None
     proposals: int
     awaiting_review: int
+    current: bool = Field(
+        description="Under today's prompt version and model. Only a failed run, or one that is "
+        "not current, lets the document be queued again."
+    )
 
     @classmethod
     def of(cls, db: Session, run: ExtractionRun) -> "RunOut":
@@ -95,6 +99,7 @@ class RunOut(BaseModel):
             detail=run.detail,
             proposals=sum(counts.values()),
             awaiting_review=counts.get(ProposalStatus.AWAITING_REVIEW, 0),
+            current=(run.prompt_version, run.model) == (contract.PROMPT_VERSION, contract.MODEL),
         )
 
 

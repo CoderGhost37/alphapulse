@@ -323,6 +323,11 @@ def _usage(raw: object) -> Usage | None:
     return Usage(inp, out, written)
 
 
+def answer_usage(body: object) -> Usage | None:
+    """The usage a response body reports, whatever else it holds."""
+    return _usage(body.get("usage")) if isinstance(body, dict) else None
+
+
 @dataclass(frozen=True)
 class Answer:
     outcome: ExtractionOutcome

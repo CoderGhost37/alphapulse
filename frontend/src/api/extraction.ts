@@ -32,6 +32,7 @@ export function isLive(run: ExtractionRun): boolean {
 }
 
 export function useExtractionRuns(documentId: number) {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: runsKey(documentId),
     queryFn: async () => {
@@ -39,6 +40,12 @@ export function useExtractionRuns(documentId: number) {
         params: { path: { document_id: documentId } },
       })
       if (error || !response.ok) throw refusal(error, 'The extraction runs could not be loaded.')
+      const previous = queryClient.getQueryData<ExtractionRun[]>(runsKey(documentId))
+      const ended = data.runs.some((run) => !isLive(run) && previous?.some((was) => was.id === run.id && isLive(was)))
+      if (ended) {
+        void queryClient.invalidateQueries({ queryKey: SPEND })
+        void queryClient.invalidateQueries({ queryKey: PROPOSALS })
+      }
       return data.runs
     },
     refetchInterval: (query) => (query.state.data?.some(isLive) ? LIVE_POLL_MS : false),

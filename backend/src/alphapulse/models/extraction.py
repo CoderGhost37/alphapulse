@@ -70,8 +70,9 @@ class ExtractionRun(Base):
     reserved_usd: Mapped[Usd | None]
     # From the answer's usage at published rates. Null when no usage came back.
     cost_usd: Mapped[Usd | None]
-    # The answer's body exactly as received.
+    # The answer's body exactly as received, and its HTTP status.
     response_text: Mapped[str | None]
+    http_status: Mapped[int | None]
     detail: Mapped[str | None] = mapped_column(String(500))
 
 
