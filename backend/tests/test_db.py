@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0015"
+HEAD = "0016"
 
 CATALOG = text(
     """
@@ -488,6 +488,40 @@ def test_0015_downgrade_refuses_while_a_theme_is_held(
         command.downgrade(alembic_config, "0014")
 
     assert theme_tables(at_head) == (HEAD, THEME_TABLES)
+
+
+def test_0016_downgrade_refuses_while_an_exposure_is_held(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO sector (code, name, nse_industry, sort_order) "
+                "VALUES ('power', 'Power', 'Power', 0)"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO theme (title, geography, driver, direction, horizon, stage, "
+                "strength, review_by, status, created_at, reviewed_at) VALUES ('Held theme', "
+                "'india', 'fiscal', 'up', 'over_18_months', 'underway', 2, "
+                "'2027-02-18', 'active', now(), now())"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO theme_sector_exposure (theme_id, sector_code, exposure, reason, "
+                "updated_at) SELECT id, 'power', 2, 'Held reason', now() FROM theme"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="1 theme sector exposures would be lost"):
+        command.downgrade(alembic_config, "0015")
+
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        held = connection.scalar(text("SELECT reason FROM theme_sector_exposure"))
+    assert (version, held) == (HEAD, "Held reason")
 
 
 def test_0015_downgrades_and_upgrades_empty_tables(alembic_config: Config, at_head: Engine) -> None:

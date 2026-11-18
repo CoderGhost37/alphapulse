@@ -19,7 +19,14 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.documents import library, quote_check
-from alphapulse.models import AuditLog, DocumentParse, SourceDocument, Theme, ThemeEvidence
+from alphapulse.models import (
+    AuditLog,
+    DocumentParse,
+    SourceDocument,
+    Theme,
+    ThemeEvidence,
+    ThemeSectorExposure,
+)
 from alphapulse.models.enums import (
     ThemeDirection,
     ThemeDriver,
@@ -28,6 +35,8 @@ from alphapulse.models.enums import (
     ThemeStage,
     ThemeStatus,
 )
+from alphapulse.universe.importer import sync_sectors
+from alphapulse.universe.sectors import SECTORS
 
 REVIEW_MONTHS = 3
 MIN_STRENGTH, MAX_STRENGTH = -2, 2
@@ -102,9 +111,38 @@ class ThemeView:
 
 
 @dataclass(frozen=True)
+class Exposure:
+    sector_code: str
+    sector_name: str
+    exposure: int
+    reason: str
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
 class ThemeWithEvidence:
     theme: ThemeView
     evidence: list[Evidence]
+    # In the funnel's sector order.
+    exposures: list[Exposure]
+
+
+@dataclass(frozen=True)
+class Contribution:
+    theme_id: int
+    title: str
+    counted_strength: Decimal
+    exposure: int
+    contribution: Decimal
+
+
+@dataclass(frozen=True)
+class SectorTailwind:
+    sector_code: str
+    sector_name: str
+    tailwind: Decimal
+    # Largest effect first, then by title.
+    contributions: list[Contribution]
 
 
 class ThemeError(Exception):
@@ -315,7 +353,11 @@ def theme(session: Session, theme_id: int, *, today: date) -> ThemeWithEvidence 
     if row is None:
         return None
     found, count = row
-    return ThemeWithEvidence(_view(found, count, today), _evidence_of(session, theme_id))
+    return ThemeWithEvidence(
+        _view(found, count, today),
+        _evidence_of(session, theme_id),
+        _exposures_of(session, theme_id),
+    )
 
 
 def _evidence_count() -> Any:
@@ -502,3 +544,101 @@ def _audit(
             after=after,
         )
     )
+
+
+EXPOSURE_RANGE = (-2, 2)
+_SECTOR_NAMES = {sector.code: sector.name for sector in SECTORS}
+_SECTOR_ORDER = {sector.code: order for order, sector in enumerate(SECTORS)}
+
+
+class ExposureOutcome(StrEnum):
+    SET = "set"
+    UNCHANGED = "unchanged"
+
+
+def set_exposure(
+    session: Session, theme_id: int, sector_code: str, exposure: int, reason: str, *, now: datetime
+) -> ExposureOutcome:
+    """Set how a theme moves one sector, in the caller's transaction."""
+    low, high = EXPOSURE_RANGE
+    if exposure == 0 or not low <= exposure <= high:
+        raise InvalidChangeError(
+            f"Exposure runs from {low} to +{high}, and not 0. Remove the sector instead of "
+            "setting 0."
+        )
+    if sector_code not in _SECTOR_NAMES:
+        raise NotFoundError(f"no sector {sector_code!r}")
+    _locked(session, theme_id)
+    sync_sectors(session)
+    row = session.get(ThemeSectorExposure, (theme_id, sector_code), with_for_update=True)
+    before = None if row is None else _exposure_json(row)
+    if row is not None and (row.exposure, row.reason) == (exposure, reason):
+        return ExposureOutcome.UNCHANGED
+    if row is None:
+        row = ThemeSectorExposure(theme_id=theme_id, sector_code=sector_code)
+        session.add(row)
+    row.exposure = exposure
+    row.reason = reason
+    row.updated_at = now
+    session.flush()
+    _audit(session, now, "set_theme_exposure", theme_id, before, _exposure_json(row))
+    return ExposureOutcome.SET
+
+
+def remove_exposure(session: Session, theme_id: int, sector_code: str, *, now: datetime) -> None:
+    _locked(session, theme_id)
+    row = session.get(ThemeSectorExposure, (theme_id, sector_code), with_for_update=True)
+    if row is None:
+        raise NotFoundError(f"theme {theme_id} has no exposure to {sector_code!r}")
+    before = _exposure_json(row)
+    session.delete(row)
+    _audit(session, now, "remove_theme_exposure", theme_id, before, None)
+
+
+def tailwind(session: Session, *, today: date) -> list[SectorTailwind]:
+    """For every sector, the sum over active themes of counted strength times exposure."""
+    rows = session.execute(
+        select(Theme, ThemeSectorExposure)
+        .join(ThemeSectorExposure, ThemeSectorExposure.theme_id == Theme.id)
+        .where(Theme.status == ThemeStatus.ACTIVE)
+    )
+    by_sector: dict[str, list[Contribution]] = {sector.code: [] for sector in SECTORS}
+    for theme, exposure in rows:
+        counted = effective_strength(theme.status, theme.strength, theme.review_by, today)
+        by_sector[exposure.sector_code].append(
+            Contribution(
+                theme.id, theme.title, counted, exposure.exposure, counted * exposure.exposure
+            )
+        )
+    return [
+        SectorTailwind(
+            sector_code=code,
+            sector_name=_SECTOR_NAMES[code],
+            tailwind=sum((c.contribution for c in found), Decimal(0)),
+            contributions=sorted(
+                found, key=lambda c: (-abs(c.contribution), c.title.casefold(), c.theme_id)
+            ),
+        )
+        for code, found in by_sector.items()
+    ]
+
+
+def _exposures_of(session: Session, theme_id: int) -> list[Exposure]:
+    rows = session.scalars(
+        select(ThemeSectorExposure).where(ThemeSectorExposure.theme_id == theme_id)
+    )
+    found = [
+        Exposure(
+            row.sector_code,
+            _SECTOR_NAMES[row.sector_code],
+            row.exposure,
+            row.reason,
+            row.updated_at,
+        )
+        for row in rows
+    ]
+    return sorted(found, key=lambda exposure: _SECTOR_ORDER[exposure.sector_code])
+
+
+def _exposure_json(row: ThemeSectorExposure) -> dict[str, Any]:
+    return {"sector_code": row.sector_code, "exposure": row.exposure, "reason": row.reason}

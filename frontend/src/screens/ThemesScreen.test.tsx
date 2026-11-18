@@ -105,6 +105,7 @@ describe('Themes screen', () => {
     const created: ThemeDetail = {
       theme: { ...CRUDE, counted_strength: '2', review_state: 'current', review_by: '2027-02-18' },
       evidence: [QUOTE],
+      exposures: [],
     }
     const fetchMock = stubApi([], { 3: created }, { 'POST /api/themes': () => json(created, 201) })
     renderApp('/themes')
@@ -161,14 +162,16 @@ describe('Themes screen', () => {
 
   it('reviews a theme, retires it, and keeps the last quote', async () => {
     const user = userEvent.setup()
-    const detail: ThemeDetail = { theme: CRUDE, evidence: [QUOTE] }
+    const detail: ThemeDetail = { theme: CRUDE, evidence: [QUOTE], exposures: [] }
     const reviewed: ThemeDetail = {
       theme: { ...CRUDE, strength: 1, counted_strength: '1', review_state: 'current', review_by: '2027-02-18' },
       evidence: [QUOTE],
+      exposures: [],
     }
     const retired: ThemeDetail = {
       theme: { ...reviewed.theme, status: 'retired', counted_strength: '0', review_state: 'retired' },
       evidence: [QUOTE],
+      exposures: [],
     }
     const fetchMock = stubApi([CRUDE], { 3: detail }, {
       'POST /api/themes/3/review': () => json(reviewed),

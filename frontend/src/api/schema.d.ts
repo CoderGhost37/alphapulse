@@ -405,6 +405,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/themes/tailwind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Tailwind
+         * @description Macro tailwind per sector: the sum over active themes of counted strength times
+         *     exposure. Retired themes count for nothing, and an overdue review counts at half.
+         */
+        get: operations["get_tailwind_api_themes_tailwind_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/themes/{theme_id}": {
         parameters: {
             query?: never;
@@ -477,6 +498,31 @@ export interface paths {
          * @description Remove a quote. The last one cannot be removed: a theme always has evidence.
          */
         delete: operations["remove_evidence_api_themes__theme_id__evidence__evidence_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes/{theme_id}/exposures/{sector_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Exposure
+         * @description Set how the theme moves one sector, with the reason. The same values again change
+         *     nothing.
+         */
+        put: operations["set_exposure_api_themes__theme_id__exposures__sector_code__put"];
+        post?: never;
+        /**
+         * Remove Exposure
+         * @description The theme no longer moves this sector.
+         */
+        delete: operations["remove_exposure_api_themes__theme_id__exposures__sector_code__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -813,6 +859,22 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ContributionOut */
+        ContributionOut: {
+            /**
+             * Contribution
+             * @description Counted strength times exposure.
+             */
+            contribution: string;
+            /** Counted Strength */
+            counted_strength: string;
+            /** Exposure */
+            exposure: number;
+            /** Theme Id */
+            theme_id: number;
+            /** Title */
+            title: string;
+        };
         /** DocumentDetails */
         DocumentDetails: {
             /**
@@ -935,6 +997,32 @@ export interface components {
          * @enum {string}
          */
         EvidenceOutcome: "added" | "already_recorded";
+        /** ExposureIn */
+        ExposureIn: {
+            /**
+             * Exposure
+             * @description How the theme moves the sector, from -2 to +2. 0 is refused: remove the sector instead.
+             */
+            exposure: number;
+            /** Reason */
+            reason: string;
+        };
+        /** ExposureOut */
+        ExposureOut: {
+            /** Exposure */
+            exposure: number;
+            /** Reason */
+            reason: string;
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1685,6 +1773,23 @@ export interface components {
              */
             to_review: number;
         };
+        /** SectorTailwindOut */
+        SectorTailwindOut: {
+            /**
+             * Contributions
+             * @description One per active theme with an exposure here, largest effect first.
+             */
+            contributions: components["schemas"]["ContributionOut"][];
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /**
+             * Tailwind
+             * @description The sum of the contributions, 0 for none.
+             */
+            tailwind: string;
+        };
         /** SeriesEditionOut */
         SeriesEditionOut: {
             /** @description The file. Its `fetched_at` is when AlphaPulse first fetched these bytes, which can be before this capture. */
@@ -1787,6 +1892,20 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
+        /** TailwindOut */
+        TailwindOut: {
+            /**
+             * Sectors
+             * @description Every sector, in the funnel's order.
+             */
+            sectors: components["schemas"]["SectorTailwindOut"][];
+            /**
+             * Today
+             * Format: date
+             * @description The IST day counted strengths were judged on.
+             */
+            today: string;
+        };
         /** ThemeCreateIn */
         ThemeCreateIn: {
             details: components["schemas"]["ThemeDetailsIn"];
@@ -1810,6 +1929,11 @@ export interface components {
              * @description Oldest first.
              */
             evidence: components["schemas"]["EvidenceOut"][];
+            /**
+             * Exposures
+             * @description Sectors the theme moves, in the funnel's sector order. Any sector not listed has no exposure.
+             */
+            exposures: components["schemas"]["ExposureOut"][];
             theme: components["schemas"]["ThemeOut"];
         };
         /** ThemeDetailsIn */
@@ -2889,6 +3013,26 @@ export interface operations {
             };
         };
     };
+    get_tailwind_api_themes_tailwind_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TailwindOut"];
+                };
+            };
+        };
+    };
     get_theme_api_themes__theme_id__get: {
         parameters: {
             query?: never;
@@ -3067,6 +3211,92 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_exposure_api_themes__theme_id__exposures__sector_code__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                theme_id: number;
+                sector_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExposureIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_exposure_api_themes__theme_id__exposures__sector_code__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                theme_id: number;
+                sector_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

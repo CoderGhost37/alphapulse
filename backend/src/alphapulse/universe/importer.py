@@ -118,7 +118,8 @@ def _known_industries() -> set[str]:
     return {sector.nse_industry for sector in SECTORS}
 
 
-def _sync_sectors(session: Session) -> None:
+def sync_sectors(session: Session) -> None:
+    """Write the sector list in `alphapulse.universe.sectors` to the `sector` table."""
     for order, sector in enumerate(SECTORS):
         values = {
             "code": sector.code,
@@ -234,7 +235,7 @@ def import_constituents(
         content_type="text/csv",
         fetched_at=now,
     )
-    _sync_sectors(session)
+    sync_sectors(session)
     record = IndexImport(
         index_code=index_code,
         as_of=as_of,

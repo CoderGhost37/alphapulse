@@ -395,3 +395,142 @@ def test_the_default_review_day_is_three_months_on_in_india(
 ) -> None:
     clock.now = ist_now
     assert create(client, parse_id)[1]["theme"]["review_by"] == review_by
+
+
+def expose(
+    client: TestClient, theme_id: int, sector: str, exposure: int, reason: str = "Input costs"
+) -> Any:
+    return client.put(
+        f"/api/themes/{theme_id}/exposures/{sector}", json={"exposure": exposure, "reason": reason}
+    )
+
+
+def test_a_theme_is_exposed_to_sectors_with_reasons(
+    client: TestClient, parse_id: int, clean_ops: Engine
+) -> None:
+    _, body = create(client, parse_id)
+    theme_id = body["theme"]["id"]
+    assert body["exposures"] == []
+
+    expose(client, theme_id, "power", -1, "Fuel is a pass-through")
+    response = expose(client, theme_id, "autos", 2, "  Cheaper fuel lifts demand ")
+    assert response.status_code == 200
+    assert response.json()["exposures"] == [
+        {
+            "sector_code": "autos",
+            "sector_name": "Autos and auto components",
+            "exposure": 2,
+            "reason": "Cheaper fuel lifts demand",
+            "updated_at": "2026-11-18T10:00:00+05:30",
+        },
+        {
+            "sector_code": "power",
+            "sector_name": "Power",
+            "exposure": -1,
+            "reason": "Fuel is a pass-through",
+            "updated_at": "2026-11-18T10:00:00+05:30",
+        },
+    ]
+    expose(client, theme_id, "autos", 2, "Cheaper fuel lifts demand")
+    changed = expose(client, theme_id, "autos", 1, "Cheaper fuel lifts demand")
+    assert changed.json()["exposures"][0]["exposure"] == 1
+
+    removed = client.delete(f"/api/themes/{theme_id}/exposures/power")
+    assert [e["sector_code"] for e in removed.json()["exposures"]] == ["autos"]
+    assert client.delete(f"/api/themes/{theme_id}/exposures/power").status_code == 404
+    assert audit_actions(clean_ops)[2:] == [
+        "set_theme_exposure",
+        "set_theme_exposure",
+        "set_theme_exposure",
+        "remove_theme_exposure",
+    ]
+    with Session(clean_ops) as session:
+        change = session.scalars(
+            select(AuditLog).where(AuditLog.action == "set_theme_exposure").order_by(AuditLog.id)
+        ).all()[-1]
+    assert (change.before, change.after) == (
+        {"sector_code": "autos", "exposure": 2, "reason": "Cheaper fuel lifts demand"},
+        {"sector_code": "autos", "exposure": 1, "reason": "Cheaper fuel lifts demand"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("sector", "exposure", "reason", "status"),
+    [
+        ("power", 0, "No effect", 422),
+        ("power", 3, "Too much", 422),
+        ("power", 1, "   ", 422),
+        ("shipping", 1, "Freight", 404),
+    ],
+    ids=["zero", "above", "no-reason", "unknown-sector"],
+)
+def test_an_exposure_out_of_bounds_is_refused(
+    client: TestClient,
+    parse_id: int,
+    clean_ops: Engine,
+    sector: str,
+    exposure: int,
+    reason: str,
+    status: int,
+) -> None:
+    _, body = create(client, parse_id)
+    before = audit_actions(clean_ops)
+
+    assert expose(client, body["theme"]["id"], sector, exposure, reason).status_code == status
+    assert audit_actions(clean_ops) == before
+    assert expose(client, 99, "power", 1).status_code == 404
+
+
+def test_the_tailwind_sums_counted_strength_times_exposure_over_active_themes(
+    client: TestClient, parse_id: int, clock: FakeClock
+) -> None:
+    crude = create(client, parse_id)[1]["theme"]["id"]  # strength +2
+    rates = create(
+        client,
+        parse_id,
+        details={**CRUDE, "title": "Rates rising", "driver": "rates"},
+        strength=-1,
+        review_by="2026-12-01",
+    )[1]["theme"]["id"]
+    retired = create(client, parse_id, details={**CRUDE, "title": "Old theme"})[1]["theme"]["id"]
+    expose(client, crude, "autos", 2)
+    expose(client, crude, "oil_gas", -2)
+    expose(client, rates, "autos", 1)
+    expose(client, retired, "autos", 2)
+    client.put(f"/api/themes/{retired}/status", json={"status": "retired"})
+    clock.now = datetime(2026, 12, 2, 4, 30, tzinfo=UTC)  # the rates review has lapsed
+
+    body = client.get("/api/themes/tailwind").json()
+
+    assert body["today"] == "2026-12-02"
+    sectors = {sector["sector_code"]: sector for sector in body["sectors"]}
+    assert len(body["sectors"]) == 24
+    assert body["sectors"][0]["sector_code"] == "banks"
+    assert sectors["autos"] == {
+        "sector_code": "autos",
+        "sector_name": "Autos and auto components",
+        "tailwind": "3.5",
+        "contributions": [
+            {
+                "theme_id": crude,
+                "title": "Crude oil falling",
+                "counted_strength": "2",
+                "exposure": 2,
+                "contribution": "4",
+            },
+            {
+                "theme_id": rates,
+                "title": "Rates rising",
+                "counted_strength": "-0.5",
+                "exposure": 1,
+                "contribution": "-0.5",
+            },
+        ],
+    }
+    assert sectors["oil_gas"]["tailwind"] == "-4"
+    assert sectors["power"] == {
+        "sector_code": "power",
+        "sector_name": "Power",
+        "tailwind": "0",
+        "contributions": [],
+    }
