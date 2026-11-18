@@ -579,6 +579,7 @@ function excerptLabel(result: QuoteResult): string | null {
         case 'too_long':
         case 'not_found':
         case 'too_many_partials':
+        case 'unsupported_format':
           return null
         default: {
           const unknown: never = result.reason

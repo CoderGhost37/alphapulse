@@ -22,10 +22,11 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from alphapulse.api import create_app
-from alphapulse.documents import quote_check
-from alphapulse.documents.pdf_text import MIB, PdfReadError, read_pdf
+from alphapulse.documents import library, quote_check
+from alphapulse.documents.pdf_text import MIB, PdfReadError, PdfText, read_pdf
 from alphapulse.documents_api import MAX_FILE_BYTES
 from alphapulse.models import AuditLog, DocumentPage, RawArtifact, SourceDocument
+from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
 
 NOW = datetime(2026, 11, 18, 4, 30, tzinfo=UTC)
@@ -414,6 +415,40 @@ def test_a_quote_not_verified_is_an_answer_with_a_reason_and_no_excerpt(
     assert answer["result"]["reason"] == reason
     assert answer["result"]["excerpt"] is None
     assert answer["result"]["message"]
+
+
+@pytest.mark.parametrize("mark", ["\u00ad", "\u200b", "\u2060", "\u200d", "\ufeff"])
+def test_a_page_with_format_characters_returns_an_explicit_refusal(
+    client: TestClient, clean_ops: Engine, tmp_path: Path, mark: str
+) -> None:
+    text = f"Paid 5,{mark}000 crore"
+    with Session(clean_ops) as db:
+        added = library.add_document(
+            db,
+            RawStore(tmp_path / "raw"),
+            file_name="format.pdf",
+            content=REPORT,
+            details=library.Details("Test", "Format characters", None),
+            clock=lambda: NOW,
+            read=lambda _: PdfText("test-reader", (text,)),
+        )
+        db.commit()
+        document = library.document(db, added.document_id)
+        assert document is not None
+        parse = document.parse.id
+    before = counts(clean_ops)
+    for submitted in (f"{mark}000 crore", text):
+        status, answer = check_quote(client, parse, 1, quote(submitted))
+        assert status == 200
+        assert answer["result"] == {
+            "status": "not_verified",
+            "reason": "unsupported_format",
+            "message": quote_check.message(
+                quote_check.NotVerified(quote_check.Reason.UNSUPPORTED_FORMAT)
+            ),
+            "excerpt": None,
+        }
+    assert counts(clean_ops) == before
 
 
 def test_the_longest_quote_fits_the_body_limit_even_fully_escaped(client: TestClient) -> None:

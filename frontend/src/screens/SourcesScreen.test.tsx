@@ -404,6 +404,20 @@ async function openQuoteForm(path = '/sources?document=7&page=3') {
 }
 
 describe('Quote check on a page', () => {
+  it('shows the unsupported-format message without a success or excerpt', async () => {
+    const user = userEvent.setup()
+    const message = 'This page contains invisible Unicode format characters. Check the unchanged PDF instead.'
+    stubApi([IMF], { [`POST ${QUOTE_PATH}`]: () => json({ ...NOT_FOUND, result: {
+      status: 'not_verified', reason: 'unsupported_format', message, excerpt: null,
+    } }) })
+    const { form } = await openQuoteForm()
+    await user.type(form.getByLabelText('Quote to check on PDF page 3'), '5 crore')
+    await user.click(form.getByRole('button', { name: 'Check' }))
+    expect(await form.findByRole('status')).toHaveTextContent(message)
+    expect(form.queryByText('Found on this PDF page')).not.toBeInTheDocument()
+    expect(form.queryByLabelText('Stored excerpt')).not.toBeInTheDocument()
+  })
+
   it('sends the quote in the body and shows the stored excerpt with its marks', async () => {
     const user = userEvent.setup()
     const { fetchMock } = stubApi([IMF], { [`POST ${QUOTE_PATH}`]: () => json(FOUND) })

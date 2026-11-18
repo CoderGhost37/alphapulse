@@ -98,6 +98,7 @@ The extraction step reads each new document and proposes themes in a fixed schem
 **Safeguards on AI output:**
 
 - Every quote is checked against its stored page under `quote-check/1`: only whitespace may differ, PDFium's line-end mark reads as a hyphen, and the quote must stand as whole words and numbers. A quote not found, or found only inside a longer word or number, rejects the proposal automatically, and the rejection is logged. No fuzzy match: a 0.9 similarity rule accepted altered numbers in the R0 spike. A match shows the text is on that page, never which year, column or claim a number belongs to.
+- Pages containing invisible Unicode format characters or non-whitespace controls other than the reader hyphen mark are unsupported by this first quote policy. They return an explicit refusal for manual PDF review, never a successful match.
 - Nothing proposed counts until Kushagra accepts it. On accepting, he sets the theme's **strength** from −2 to +2. The model's suggestion is shown but is only a starting value.
 - If a newer document says the same thing, it is added as further evidence on the existing theme rather than as a duplicate.
 - A theme has a review-by date (default 3 months). If no newer document or data confirms it by then, its strength halves and it is flagged.

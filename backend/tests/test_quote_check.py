@@ -5,6 +5,7 @@ taken from a run. The property tests share no edge code with the checker.
 """
 
 import re
+import unicodedata
 
 import pytest
 from hypothesis import given, settings
@@ -25,7 +26,38 @@ from alphapulse.documents.quote_check import (
     message,
 )
 
-F, NF, P = "found", "not_found", "partial"
+F, NF, P, UF = "found", "not_found", "partial", "unsupported_format"
+
+
+@pytest.mark.parametrize("mark", ["\u00ad", "\u200b", "\u2060", "\u200d", "\ufeff", "\x01", "\x7f"])
+@pytest.mark.parametrize(
+    ("page", "quote"),
+    [
+        ("Loss \u2212.{mark}5 crore", "{mark}5 crore"),
+        ("Loss 5.{mark}5 crore", "{mark}5 crore"),
+        ("Paid 5,{mark}000 crore", "{mark}000 crore"),
+        ("Loss 5{mark}.5 crore", "Loss 5{mark}"),
+        ("un{mark}able to pay", "able to pay"),
+        ("safe text elsewhere {mark}", "safe text"),
+    ],
+)
+def test_format_pages_are_explicitly_unsupported(mark: str, page: str, quote: str) -> None:
+    page, quote = page.format(mark=mark), quote.format(mark=mark)
+    assert check(page, quote) == NotVerified(Reason.UNSUPPORTED_FORMAT)
+    assert check(page, page) == NotVerified(Reason.UNSUPPORTED_FORMAT)
+
+
+def test_every_unsupported_control_or_format_character_refuses_the_page() -> None:
+    for codepoint in range(0x110000):
+        character = chr(codepoint)
+        if (
+            unicodedata.category(character) in ("Cf", "Cc")
+            and not character.isspace()
+            and character != "\x02"
+        ):
+            assert check(f"Unrelated text {character}", "Unrelated text") == NotVerified(
+                Reason.UNSUPPORTED_FORMAT
+            )
 
 
 def outcome(result: Result) -> str:
@@ -96,11 +128,11 @@ RULES = {
 CURRENCY_AND_SIGN = [
     ("Loss \u2212Rs. (5) crore", "Rs. (5) crore", P),
     ("Loss \u2212Rs. \u22125 crore", "Rs. \u22125 crore", P),
-    ("Loss \u2212USD\u200b5", "USD\u200b5", P),
+    ("Loss \u2212USD\u200b5", "USD\u200b5", UF),
     ("Loss \u2212Rs. .5 crore", "Rs. .5 crore", P),
     ("Loss Rs. (5) crore", "Rs. (5) crore", F),
     ("Loss Rs. \u22125 crore", "Rs. \u22125 crore", F),
-    ("Loss USD\u200b5", "USD\u200b5", F),
+    ("Loss USD\u200b5", "USD\u200b5", UF),
     ("Loss Rs. .5 crore", "Rs. .5 crore", F),
     ("Loss \u2212Rs. (5) crore", "\u2212Rs. (5) crore", F),
     ("salary \u20b9pay", "\u20b9pay", F),
@@ -135,37 +167,6 @@ CURRENCY_AND_SIGN = [
 ]
 
 
-@pytest.mark.parametrize("mark", ["\u00ad", "\u200b", "\u2060", "\u200d", "\ufeff"])
-def test_invisible_format_characters_do_not_split_a_word(mark: str) -> None:
-    page = f"un{mark}able to pay"
-    assert check(page, "able to pay") == NotVerified(Reason.PARTIAL, Span(3, len(page)))
-    assert check(page, "un") == NotVerified(Reason.PARTIAL, Span(0, 2))
-    assert check(page, page) == Found(Span(0, len(page)))
-
-
-@pytest.mark.parametrize(
-    "mark", ["\u00ad", "\u200b", "\u2060", "\u200d", "\ufeff", "\u061c", "\u200e"]
-)
-@pytest.mark.parametrize("prefix", ["", "Loss "])
-def test_invisible_format_characters_do_not_hide_a_leading_decimal(mark: str, prefix: str) -> None:
-    page = f"{prefix}{mark}.5 crore"
-    start = len(prefix) + 2
-    assert check(page, "5 crore") == NotVerified(Reason.PARTIAL, Span(start, len(page)))
-    assert check(page, page) == Found(Span(0, len(page)))
-
-
-@pytest.mark.parametrize("mark", ["\u00ad", "\u200b", "\u2060", "\u200d", "\ufeff"])
-def test_invisible_numeric_edges_do_not_hide_neighbouring_signs(mark: str) -> None:
-    page = f"Loss \u2212{mark}5 crore"
-    start = page.index(mark)
-    assert check(page, f"{mark}5 crore") == NotVerified(Reason.PARTIAL, Span(start, len(page)))
-    assert check(page, page) == Found(Span(0, len(page)))
-    assert check(f"Paid {mark}5 crore", f"{mark}5 crore") == Found(
-        Span(5, 5 + len(mark + "5 crore"))
-    )
-    assert check(f"5{mark}%", f"5{mark}") == NotVerified(Reason.PARTIAL, Span(0, 2))
-
-
 @pytest.mark.parametrize(
     ("page", "quote"),
     [
@@ -186,7 +187,7 @@ OMITTED_MINUS = [
     ("Loss was \u2212\u00a05 percent.", "5 percent.", P),
     ("Loss was \u2212\n 5 percent.", "5 percent.", P),
     ("Loss was \u2212\r\n    5 percent.", "5 percent.", P),
-    ("Loss was \u2212\u200b5 crore.", "5 crore.", P),
+    ("Loss was \u2212\u200b5 crore.", "5 crore.", UF),
 ]
 
 # What the PDF spike's matchers accepted wrongly, and the plan's fuzzy rule with them.
@@ -230,7 +231,7 @@ NO_FOLDING = [
     ("fell \u20130.5 percent", "fell -0.5 percent", NF),
     ("the \u201ccore\u201d rate", 'the "core" rate', NF),
     ("\uff47\uff52\uff4f\uff57\uff54\uff48 here", "growth here", NF),
-    ("growth\u200bis slow", "growth is slow", NF),
+    ("growth\u200bis slow", "growth is slow", UF),
 ]
 
 WHITESPACE = [
@@ -467,4 +468,4 @@ def test_a_reason_matches_what_the_page_and_quote_hold(page_quote: tuple[str, st
     if outcome(result) == "empty":
         assert not needle
     if needle and needle in plain(page):
-        assert outcome(result) in (F, P, "too_many_partials")
+        assert outcome(result) in (F, P, "too_many_partials", UF)

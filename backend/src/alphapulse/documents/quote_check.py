@@ -8,20 +8,23 @@ One normalization reads the page and the quote alike. PDFium's line-end mark U+0
 case, dash, quote-mark, ligature or compatibility folding, and nothing is deleted. So `re-sign`
 matches stored `re\\x02sign`, and `resign` does not.
 
-An occurrence of the quote on the normalized page is whole unless one of these rules holds at
-its start or its end. The page's own start and end never cut.
+Pages with Unicode format characters (Cf) or non-whitespace controls (Cc) other than PDFium's
+U+0002 mark are unsupported. These characters can hide numeric separators, and this policy does
+not interpret their effect on text layout.
 
-1. Token characters, including invisible format characters, sit on both sides of the edge.
+On a supported page, an occurrence is whole unless one of these rules holds at its start or
+its end. The page's own start and end never cut.
+
+1. Token characters sit on both sides of the edge.
 2. The edge touches a word joiner with tokens directly on both of its sides, or a digit joiner
    with numbers directly on both of its sides.
 3. A hyphen is glued to a token and followed by one whitespace run and a token, and the edge is
    at the hyphen or in the run.
-4. "." sits directly before a number at the edge, and not directly after a token other than a
-   format character.
+4. "." sits directly before a number at the edge, and not directly after a token.
 5. The quote starts as a number or currency symbol after any sequence of opening brackets,
-   signs, points, spaces, format characters and Rs. or three-uppercase-letter labels. Labels
+   signs, points, spaces and Rs. or three-uppercase-letter labels. Labels
    alone do not count. It ends as a number or numeric suffix before any closing brackets,
-   spaces or format characters. Beyond a numeric edge, past one space and at most one currency
+   or spaces. Beyond a numeric edge, past one space and at most one currency
    prefix with a space on either side, comes anything but the page edge, a letter or prose
    punctuation.
 
@@ -45,8 +48,7 @@ _WHITESPACE = re.compile(r"\s+")
 _WHITESPACE_RUN = re.compile(r"\s{2,}")
 _CURRENCY_LABEL = re.compile(r"(?:Rs\.?|[A-Z]{3})(?![A-Za-z])")
 
-# Tokens include format characters so an invisible character cannot split a word. PDFium
-# writes the replacement character for text it could not decode, which may be inside a word.
+# PDFium writes the replacement character for text it could not decode, which may be inside a word.
 _TOKEN_EXTRA = frozenset(
     "\N{REPLACEMENT CHARACTER}\N{SUPERSCRIPT PLUS SIGN}\N{SUPERSCRIPT MINUS}"
     "\N{SUBSCRIPT PLUS SIGN}\N{SUBSCRIPT MINUS}"
@@ -72,6 +74,7 @@ class Reason(StrEnum):
     NOT_FOUND = "not_found"
     PARTIAL = "partial"
     TOO_MANY_PARTIALS = "too_many_partials"
+    UNSUPPORTED_FORMAT = "unsupported_format"
 
 
 @dataclass(frozen=True)
@@ -115,6 +118,10 @@ FOUND_MESSAGE = (
     "breaks may differ."
 )
 _MESSAGES = {
+    Reason.UNSUPPORTED_FORMAT: (
+        "This page contains control or invisible Unicode format characters. This policy cannot "
+        "reliably check quotes on it. Check the unchanged PDF instead."
+    ),
     Reason.EMPTY: "Type or paste the text to look for.",
     Reason.TOO_LONG: (
         f"A quote can be at most {MAX_QUOTE_CHARS:,} characters. Check a shorter part."
@@ -154,6 +161,13 @@ def check(page: str, quote: str) -> Result:
     needle = normalize(quote).strip(" ")
     if not needle:
         return NotVerified(Reason.EMPTY)
+    if any(
+        unicodedata.category(character) in ("Cf", "Cc")
+        and character != LINE_END_MARK
+        and not character.isspace()
+        for character in page
+    ):
+        return NotVerified(Reason.UNSUPPORTED_FORMAT)
     hay = normalize(page)
     numeric_start, numeric_end = _starts_numeric(needle), _ends_numeric(needle)
     starts, ends = _RawOffsets(page), _RawOffsets(page)
@@ -216,11 +230,7 @@ def _category(character: str) -> str:
 
 
 def _token(character: str) -> bool:
-    return (
-        _category(character)[:1] in ("L", "M", "N")
-        or _category(character) == "Cf"
-        or character in _TOKEN_EXTRA
-    )
+    return _category(character)[:1] in ("L", "M", "N") or character in _TOKEN_EXTRA
 
 
 def _number(character: str) -> bool:
@@ -269,9 +279,7 @@ def _splits_line_end_hyphen(hay: str, i: int) -> bool:
 
 
 def _drops_leading_point(hay: str, i: int) -> bool:
-    before = _at(hay, i - 2)
-    after_word = _token(before) and _category(before) != "Cf"
-    return _at(hay, i - 1) == "." and _number(_at(hay, i)) and not after_word
+    return _at(hay, i - 1) == "." and _number(_at(hay, i)) and not _token(_at(hay, i - 2))
 
 
 def _starts_numeric(needle: str) -> bool:
@@ -281,7 +289,7 @@ def _starts_numeric(needle: str) -> bool:
         character = needle[k]
         if _number(character) or _currency(character):
             return True
-        if character == " " or _sign(character) or _category(character) in ("Ps", "Cf"):
+        if character == " " or _sign(character) or _category(character) == "Ps":
             k += 1
         else:
             label_end = _currency_end(needle, k)
@@ -307,7 +315,7 @@ def _currency_start(text: str, k: int) -> int:
 
 def _ends_numeric(needle: str) -> bool:
     k = len(needle) - 1
-    while k >= 0 and (_category(needle[k]) in ("Pe", "Cf") or needle[k] == " "):
+    while k >= 0 and (_category(needle[k]) == "Pe" or needle[k] == " "):
         k -= 1
     return _number(_at(needle, k)) or _at(needle, k) in _NUMERIC_SUFFIXES
 

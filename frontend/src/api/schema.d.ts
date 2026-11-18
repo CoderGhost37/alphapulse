@@ -1389,7 +1389,7 @@ export interface components {
          * Reason
          * @enum {string}
          */
-        Reason: "empty" | "too_long" | "not_found" | "partial" | "too_many_partials";
+        Reason: "empty" | "too_long" | "not_found" | "partial" | "too_many_partials" | "unsupported_format";
         /** SchemeOut */
         SchemeOut: {
             /** Amc */

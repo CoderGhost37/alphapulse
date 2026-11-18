@@ -1973,7 +1973,8 @@
           "too_long",
           "not_found",
           "partial",
-          "too_many_partials"
+          "too_many_partials",
+          "unsupported_format"
         ],
         "title": "Reason",
         "type": "string"
