@@ -1,16 +1,13 @@
 import zipfile
-from types import SimpleNamespace
+from io import BytesIO
 
-import pytest
 from pink_workbook import workbook
 
 
-def test_same_workbook_bytes_do_not_depend_on_wall_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    stamp = [(2026, 11, 18, 12, 0, 0, 2, 322, 0)]
-    clock = SimpleNamespace(time=lambda: 0, localtime=lambda _: stamp[0])
-    monkeypatch.setattr(zipfile, "time", clock)
-
+def test_same_workbook_bytes_use_fixed_zip_timestamps() -> None:
     first = workbook()
-    stamp[0] = (2026, 11, 18, 12, 0, 4, 2, 322, 0)
+
+    with zipfile.ZipFile(BytesIO(first)) as archive:
+        assert {member.date_time for member in archive.infolist()} == {(1980, 1, 1, 0, 0, 0)}
 
     assert workbook() == first
