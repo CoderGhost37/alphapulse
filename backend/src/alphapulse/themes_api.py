@@ -193,9 +193,70 @@ class EvidenceOut(BaseModel):
         )
 
 
+class ExposureIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    exposure: int = Field(
+        ge=register.EXPOSURE_RANGE[0],
+        le=register.EXPOSURE_RANGE[1],
+        description="How the theme moves the sector, from -2 to +2. 0 is refused: remove the "
+        "sector instead.",
+    )
+    reason: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=300, pattern=r"^[^\x00-\x1f\x7f]*$"
+        ),
+    ]
+
+
+class ExposureOut(BaseModel):
+    sector_code: str
+    sector_name: str
+    exposure: int
+    reason: str
+    updated_at: IstDatetime
+
+    @classmethod
+    def of(cls, exposure: register.Exposure) -> "ExposureOut":
+        return cls(
+            sector_code=exposure.sector_code,
+            sector_name=exposure.sector_name,
+            exposure=exposure.exposure,
+            reason=exposure.reason,
+            updated_at=exposure.updated_at,
+        )
+
+
 class ThemeDetailOut(BaseModel):
     theme: ThemeOut
     evidence: list[EvidenceOut] = Field(description="Oldest first.")
+    exposures: list[ExposureOut] = Field(
+        description="Sectors the theme moves, in the funnel's sector order. Any sector not "
+        "listed has no exposure."
+    )
+
+
+class ContributionOut(BaseModel):
+    theme_id: int
+    title: str
+    counted_strength: CountedStrength
+    exposure: int
+    contribution: CountedStrength = Field(description="Counted strength times exposure.")
+
+
+class SectorTailwindOut(BaseModel):
+    sector_code: str
+    sector_name: str
+    tailwind: CountedStrength = Field(description="The sum of the contributions, 0 for none.")
+    contributions: list[ContributionOut] = Field(
+        description="One per active theme with an exposure here, largest effect first."
+    )
+
+
+class TailwindOut(BaseModel):
+    today: date = Field(description="The IST day counted strengths were judged on.")
+    sectors: list[SectorTailwindOut] = Field(description="Every sector, in the funnel's order.")
 
 
 class EvidenceAddedOut(BaseModel):
@@ -232,7 +293,9 @@ def _detail(db: Db, theme_id: int, today: date) -> ThemeDetailOut:
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"no theme {theme_id}")
     return ThemeDetailOut(
-        theme=ThemeOut.of(found.theme), evidence=[EvidenceOut.of(e) for e in found.evidence]
+        theme=ThemeOut.of(found.theme),
+        evidence=[EvidenceOut.of(e) for e in found.evidence],
+        exposures=[ExposureOut.of(e) for e in found.exposures],
     )
 
 
@@ -249,6 +312,35 @@ def list_themes(
         today=today,
         themes=[
             ThemeOut.of(view) for view in register.themes(db, today=today, status=status_filter)
+        ],
+    )
+
+
+@router.get("/tailwind")
+def get_tailwind(db: Db, now: Now) -> TailwindOut:
+    """Macro tailwind per sector: the sum over active themes of counted strength times
+    exposure. Retired themes count for nothing, and an overdue review counts at half.
+    """
+    today = register.ist_day(now)
+    return TailwindOut(
+        today=today,
+        sectors=[
+            SectorTailwindOut(
+                sector_code=sector.sector_code,
+                sector_name=sector.sector_name,
+                tailwind=sector.tailwind,
+                contributions=[
+                    ContributionOut(
+                        theme_id=c.theme_id,
+                        title=c.title,
+                        counted_strength=c.counted_strength,
+                        exposure=c.exposure,
+                        contribution=c.contribution,
+                    )
+                    for c in sector.contributions
+                ],
+            )
+            for sector in register.tailwind(db, today=today)
         ],
     )
 
@@ -345,6 +437,32 @@ def remove_evidence(theme_id: int, evidence_id: int, db: Db, now: Now) -> ThemeD
     """Remove a quote. The last one cannot be removed: a theme always has evidence."""
     try:
         register.remove_evidence(db, theme_id, evidence_id, now=now)
+    except ThemeError as error:
+        raise _refused(error) from None
+    db.commit()
+    return _detail(db, theme_id, register.ist_day(now))
+
+
+@router.put("/{theme_id}/exposures/{sector_code}", responses=problems(404, 422))
+def set_exposure(
+    theme_id: int, sector_code: str, body: ExposureIn, db: Db, now: Now
+) -> ThemeDetailOut:
+    """Set how the theme moves one sector, with the reason. The same values again change
+    nothing.
+    """
+    try:
+        register.set_exposure(db, theme_id, sector_code, body.exposure, body.reason, now=now)
+    except ThemeError as error:
+        raise _refused(error) from None
+    db.commit()
+    return _detail(db, theme_id, register.ist_day(now))
+
+
+@router.delete("/{theme_id}/exposures/{sector_code}", responses=problems(404))
+def remove_exposure(theme_id: int, sector_code: str, db: Db, now: Now) -> ThemeDetailOut:
+    """The theme no longer moves this sector."""
+    try:
+        register.remove_exposure(db, theme_id, sector_code, now=now)
     except ThemeError as error:
         raise _refused(error) from None
     db.commit()

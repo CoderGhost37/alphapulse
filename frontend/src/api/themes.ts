@@ -11,9 +11,14 @@ export type QuoteCitation = components['schemas']['QuoteIn']
 export type Evidence = components['schemas']['EvidenceOut']
 export type EvidenceAdded = components['schemas']['EvidenceAddedOut']
 export type ThemeStatus = Theme['status']
+export type Exposure = components['schemas']['ExposureOut']
+export type ExposureChange = components['schemas']['ExposureIn']
+export type Tailwind = components['schemas']['TailwindOut']
+export type SectorTailwind = components['schemas']['SectorTailwindOut']
 
 const THEMES = ['themes'] as const
 const LIST = [...THEMES, 'list'] as const
+const TAILWIND = [...THEMES, 'tailwind'] as const
 
 function refusal(error: unknown, fallback: string): Error {
   if (typeof error === 'object' && error !== null && 'detail' in error && typeof error.detail === 'string') {
@@ -47,12 +52,27 @@ export function useTheme(themeId: number | null) {
   })
 }
 
-/** Keeps the open theme and the list in step with what a change returned. */
+/** Macro tailwind per sector, from active themes' counted strengths and exposures. */
+export function useTailwind() {
+  return useQuery({
+    queryKey: TAILWIND,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/themes/tailwind')
+      if (error || !response.ok) throw new Error('The tailwind could not be loaded.')
+      return data
+    },
+  })
+}
+
+/** Keeps the open theme, the list and the tailwind in step with what a change returned. */
 function useSaved() {
   const queryClient = useQueryClient()
   return (detail: ThemeDetail) => {
     queryClient.setQueryData([...THEMES, detail.theme.id], detail)
-    return queryClient.invalidateQueries({ queryKey: LIST })
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: LIST }),
+      queryClient.invalidateQueries({ queryKey: TAILWIND }),
+    ])
   }
 }
 
@@ -136,6 +156,35 @@ export function useRemoveEvidence(themeId: number) {
         params: { path: { theme_id: themeId, evidence_id: evidenceId } },
       })
       if (error || !response.ok) throw refusal(error, 'The quote could not be removed.')
+      return data
+    },
+    onSuccess: saved,
+  })
+}
+
+export function useSetExposure(themeId: number) {
+  const saved = useSaved()
+  return useMutation({
+    mutationFn: async ({ sectorCode, ...body }: ExposureChange & { sectorCode: string }): Promise<ThemeDetail> => {
+      const { data, error, response } = await api.PUT('/api/themes/{theme_id}/exposures/{sector_code}', {
+        params: { path: { theme_id: themeId, sector_code: sectorCode } },
+        body,
+      })
+      if (error || !response.ok) throw refusal(error, 'The exposure could not be saved.')
+      return data
+    },
+    onSuccess: saved,
+  })
+}
+
+export function useRemoveExposure(themeId: number) {
+  const saved = useSaved()
+  return useMutation({
+    mutationFn: async (sectorCode: string): Promise<ThemeDetail> => {
+      const { data, error, response } = await api.DELETE('/api/themes/{theme_id}/exposures/{sector_code}', {
+        params: { path: { theme_id: themeId, sector_code: sectorCode } },
+      })
+      if (error || !response.ok) throw refusal(error, 'The exposure could not be removed.')
       return data
     },
     onSuccess: saved,

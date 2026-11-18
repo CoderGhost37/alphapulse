@@ -32,7 +32,7 @@ from alphapulse.models.reference import (
     MarketDay,
     Scheme,
 )
-from alphapulse.models.themes import Theme, ThemeEvidence
+from alphapulse.models.themes import Theme, ThemeEvidence, ThemeSectorExposure
 from alphapulse.models.universe import (
     CapList,
     CapListCapture,
@@ -78,6 +78,7 @@ __all__ = [
     "SourceDocument",
     "Theme",
     "ThemeEvidence",
+    "ThemeSectorExposure",
     "Transaction",
     "UserSettings",
 ]

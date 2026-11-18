@@ -85,3 +85,21 @@ class ThemeEvidence(Base):
     match_start: Mapped[int]
     match_end: Mapped[int]
     added_at: Mapped[datetime]
+
+
+class ThemeSectorExposure(Base):
+    """How a theme moves one sector, from -2 to +2, and Kushagra's reason. No row means no
+    exposure. Changes are in `audit_log`.
+    """
+
+    __tablename__ = "theme_sector_exposure"
+    __table_args__ = (
+        CheckConstraint("exposure BETWEEN -2 AND 2 AND exposure <> 0", name="exposure_in_range"),
+        CheckConstraint("reason <> '' AND reason = btrim(reason)", name="reason_trimmed"),
+    )
+
+    theme_id: Mapped[int] = mapped_column(ForeignKey("theme.id"), primary_key=True)
+    sector_code: Mapped[str] = mapped_column(ForeignKey("sector.code"), primary_key=True)
+    exposure: Mapped[int]
+    reason: Mapped[str] = mapped_column(String(300))
+    updated_at: Mapped[datetime]

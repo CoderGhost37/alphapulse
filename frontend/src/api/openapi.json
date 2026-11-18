@@ -305,6 +305,40 @@
         "title": "CitedDocumentOut",
         "type": "object"
       },
+      "ContributionOut": {
+        "properties": {
+          "contribution": {
+            "description": "Counted strength times exposure.",
+            "title": "Contribution",
+            "type": "string"
+          },
+          "counted_strength": {
+            "title": "Counted Strength",
+            "type": "string"
+          },
+          "exposure": {
+            "title": "Exposure",
+            "type": "integer"
+          },
+          "theme_id": {
+            "title": "Theme Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "theme_id",
+          "title",
+          "counted_strength",
+          "exposure",
+          "contribution"
+        ],
+        "title": "ContributionOut",
+        "type": "object"
+      },
       "DocumentDetails": {
         "properties": {
           "published_on": {
@@ -567,6 +601,65 @@
         ],
         "title": "EvidenceOutcome",
         "type": "string"
+      },
+      "ExposureIn": {
+        "additionalProperties": false,
+        "properties": {
+          "exposure": {
+            "description": "How the theme moves the sector, from -2 to +2. 0 is refused: remove the sector instead.",
+            "maximum": 2.0,
+            "minimum": -2.0,
+            "title": "Exposure",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exposure",
+          "reason"
+        ],
+        "title": "ExposureIn",
+        "type": "object"
+      },
+      "ExposureOut": {
+        "properties": {
+          "exposure": {
+            "title": "Exposure",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sector_code",
+          "sector_name",
+          "exposure",
+          "reason",
+          "updated_at"
+        ],
+        "title": "ExposureOut",
+        "type": "object"
       },
       "HTTPValidationError": {
         "properties": {
@@ -2354,6 +2447,39 @@
         "title": "SectorOut",
         "type": "object"
       },
+      "SectorTailwindOut": {
+        "properties": {
+          "contributions": {
+            "description": "One per active theme with an exposure here, largest effect first.",
+            "items": {
+              "$ref": "#/components/schemas/ContributionOut"
+            },
+            "title": "Contributions",
+            "type": "array"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "tailwind": {
+            "description": "The sum of the contributions, 0 for none.",
+            "title": "Tailwind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sector_code",
+          "sector_name",
+          "tailwind",
+          "contributions"
+        ],
+        "title": "SectorTailwindOut",
+        "type": "object"
+      },
       "SeriesEditionOut": {
         "properties": {
           "artifact": {
@@ -2555,6 +2681,30 @@
         "title": "StoredFileOut",
         "type": "object"
       },
+      "TailwindOut": {
+        "properties": {
+          "sectors": {
+            "description": "Every sector, in the funnel's order.",
+            "items": {
+              "$ref": "#/components/schemas/SectorTailwindOut"
+            },
+            "title": "Sectors",
+            "type": "array"
+          },
+          "today": {
+            "description": "The IST day counted strengths were judged on.",
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today",
+          "sectors"
+        ],
+        "title": "TailwindOut",
+        "type": "object"
+      },
       "ThemeCreateIn": {
         "additionalProperties": false,
         "properties": {
@@ -2604,13 +2754,22 @@
             "title": "Evidence",
             "type": "array"
           },
+          "exposures": {
+            "description": "Sectors the theme moves, in the funnel's sector order. Any sector not listed has no exposure.",
+            "items": {
+              "$ref": "#/components/schemas/ExposureOut"
+            },
+            "title": "Exposures",
+            "type": "array"
+          },
           "theme": {
             "$ref": "#/components/schemas/ThemeOut"
           }
         },
         "required": [
           "theme",
-          "evidence"
+          "evidence",
+          "exposures"
         ],
         "title": "ThemeDetailOut",
         "type": "object"
@@ -4518,6 +4677,28 @@
         ]
       }
     },
+    "/api/themes/tailwind": {
+      "get": {
+        "description": "Macro tailwind per sector: the sum over active themes of counted strength times\nexposure. Retired themes count for nothing, and an overdue review counts at half.",
+        "operationId": "get_tailwind_api_themes_tailwind_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TailwindOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Tailwind",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
     "/api/themes/{theme_id}": {
       "get": {
         "operationId": "get_theme_api_themes__theme_id__get",
@@ -4783,6 +4964,138 @@
           }
         },
         "summary": "Remove Evidence",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
+    "/api/themes/{theme_id}/exposures/{sector_code}": {
+      "delete": {
+        "description": "The theme no longer moves this sector.",
+        "operationId": "remove_exposure_api_themes__theme_id__exposures__sector_code__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "theme_id",
+            "required": true,
+            "schema": {
+              "title": "Theme Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sector_code",
+            "required": true,
+            "schema": {
+              "title": "Sector Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Exposure",
+        "tags": [
+          "themes"
+        ]
+      },
+      "put": {
+        "description": "Set how the theme moves one sector, with the reason. The same values again change\nnothing.",
+        "operationId": "set_exposure_api_themes__theme_id__exposures__sector_code__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "theme_id",
+            "required": true,
+            "schema": {
+              "title": "Theme Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sector_code",
+            "required": true,
+            "schema": {
+              "title": "Sector Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExposureIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Exposure",
         "tags": [
           "themes"
         ]

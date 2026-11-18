@@ -113,6 +113,8 @@ This is the bridge from macro to sectors. It is a table of themes × sectors wit
 - **Macro tailwind for a sector** = Σ over active themes of (theme strength × exposure). This becomes factor 1 in L3.
 - The drawer for any sector shows which themes contributed and by how much.
 
+**Built by hand (18 Nov 2026).** Each exposure is a whole number from −2 to +2, never 0 (no row means no exposure), with a reason. The tailwind is computed when read from each active theme's counted strength (half once its review lapses), so it moves with the calendar. R5's research runs will store the values they used.
+
 ### Hard activity data per sector
 
 A mapping table links each sector to the official series that measure its real activity, where one exists:
