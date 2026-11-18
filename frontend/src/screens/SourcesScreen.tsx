@@ -1,5 +1,5 @@
 import { FileText } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import {
   documentFileUrl,
@@ -8,8 +8,12 @@ import {
   useDocument,
   useDocuments,
   usePageText,
+  useQuoteCheck,
   type Added,
   type DocumentDetails,
+  type QuoteCheck,
+  type QuoteExcerpt,
+  type QuoteResult,
   type SourceDocument,
 } from '../api/documents'
 import { Button } from '../components/Button'
@@ -433,6 +437,7 @@ function PageView({ document, page, onPage }: { document: SourceDocument; page: 
       <p className={styles.hint}>
         Text can lose table columns or characters. Use the unchanged PDF to check them.
       </p>
+      <CheckQuote document={document} page={page} />
       {text.isPending && <p role="status">Loading PDF page {page}.</p>}
       {text.isError && (
         <p role="alert" className={styles.error}>
@@ -462,27 +467,159 @@ function PageBody({ text }: { text: string }) {
       </EmptyState>
     )
   }
-  const parts = text.replace(/\r\n?/g, '\n').split(LINE_END_HYPHEN)
   return (
     <>
       <pre className={styles.text} aria-label="Page text">
-        {parts.map((part, index) => (
-          <span key={index}>
-            {index > 0 && (
-              <span className={styles.mark} title="Line-end hyphen joined by PDFium (U+0002 in the stored text)">
-                -
-              </span>
-            )}
-            {part}
-          </span>
-        ))}
+        <StoredText text={text} />
       </pre>
-      {parts.length > 1 && (
+      {text.includes(LINE_END_HYPHEN) && (
         <p className={styles.hint}>
           An underlined <span className={styles.mark}>-</span> is where PDFium joined a word hyphenated across a line
           end. The stored text has U+0002 there, and nothing else is changed.
         </p>
       )}
     </>
+  )
+}
+
+/**
+ * Stored page text for display only. CRLF shows as a line break and each U+0002 as an underlined
+ * hyphen, and the text itself is never changed.
+ */
+function StoredText({ text }: { text: string }) {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split(LINE_END_HYPHEN)
+    .map((part, index) => (
+      <Fragment key={index}>
+        {index > 0 && (
+          <span className={styles.mark} title="Line-end hyphen joined by PDFium (U+0002 in the stored text)">
+            -
+          </span>
+        )}
+        {part}
+      </Fragment>
+    ))
+}
+
+function CheckQuote({ document, page }: { document: SourceDocument; page: number }) {
+  const check = useQuoteCheck()
+  const [draft, setDraft] = useState('')
+  const id = useId()
+  const sent = check.variables
+  // A check's answer or error shows only beside the page and exact text it was sent for, so an
+  // edit, another page or a late reply never shows an answer for something else.
+  const current =
+    sent !== undefined &&
+    sent.documentId === document.id &&
+    sent.parseId === document.parse.id &&
+    sent.number === page &&
+    sent.quote === draft
+  const pending = current && check.isPending
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (draft.trim() === '' || pending) return
+    check.mutate({ documentId: document.id, parseId: document.parse.id, number: page, quote: draft })
+  }
+
+  return (
+    <form className={styles.quoteForm} onSubmit={submit} aria-label="Check a quote">
+      <label className={`${styles.field} ${styles.quoteField}`}>
+        <span>Quote to check on PDF page {page}</span>
+        <textarea
+          rows={3}
+          value={draft}
+          aria-describedby={`${id}-hint`}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+      </label>
+      <p id={`${id}-hint`} className={styles.hint}>
+        Looks for the text on this stored page only, as whole words and numbers. Nothing you type is saved.
+      </p>
+      <div className={styles.actions}>
+        <Button type="submit" variant="primary" disabled={draft.trim() === '' || pending}>
+          {pending ? 'Checking…' : 'Check'}
+        </Button>
+      </div>
+      {pending && <p role="status">Checking PDF page {page}.</p>}
+      {current && check.isError && (
+        <p role="alert" className={styles.error}>
+          {check.error.message}
+        </p>
+      )}
+      {current && check.data && <QuoteAnswer answer={check.data} />}
+    </form>
+  )
+}
+
+function headline(result: QuoteResult): string {
+  switch (result.status) {
+    case 'found':
+      return 'Found on this PDF page'
+    case 'not_verified':
+      return 'Could not verify on this PDF page'
+    default: {
+      const unknown: never = result
+      return unknown
+    }
+  }
+}
+
+/** What the excerpt shows, or null for an answer that has none. */
+function excerptLabel(result: QuoteResult): string | null {
+  switch (result.status) {
+    case 'found':
+      return 'Stored text, with what comes before and after it'
+    case 'not_verified':
+      switch (result.reason) {
+        case 'partial':
+          return 'Found only inside a longer word or number'
+        case 'empty':
+        case 'too_long':
+        case 'not_found':
+        case 'too_many_partials':
+          return null
+        default: {
+          const unknown: never = result.reason
+          return unknown
+        }
+      }
+    default: {
+      const unknown: never = result
+      return unknown
+    }
+  }
+}
+
+function QuoteAnswer({ answer }: { answer: QuoteCheck }) {
+  const { result } = answer
+  const label = excerptLabel(result)
+  return (
+    <div role="status" className={styles.answer}>
+      <p className={styles.answerHeading}>{headline(result)}</p>
+      <p>{result.message}</p>
+      {label !== null && result.excerpt !== null && <Excerpt label={label} excerpt={result.excerpt} />}
+      <p className={styles.hint}>
+        Checked with {answer.policy} against parse #{answer.parse_id}, PDF page {answer.number}. A match shows the
+        text is on this stored page. It does not show what the text means, which year or column a number belongs to,
+        or that a claim built on it is right.
+      </p>
+    </div>
+  )
+}
+
+function Excerpt({ label, excerpt }: { label: string; excerpt: QuoteExcerpt }) {
+  return (
+    <figure className={styles.excerptFigure}>
+      <figcaption className={styles.hint}>{label}</figcaption>
+      <pre className={styles.excerpt} aria-label="Stored excerpt">
+        <StoredText text={excerpt.before} />
+        <mark className={styles.match}>
+          <StoredText text={excerpt.match} />
+        </mark>
+        <StoredText text={excerpt.after} />
+      </pre>
+    </figure>
   )
 }

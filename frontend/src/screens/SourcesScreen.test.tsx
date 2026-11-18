@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { Added, PageText, SourceDocument } from '../api/documents'
+import type { Added, PageText, QuoteCheck, SourceDocument } from '../api/documents'
 import { renderApp } from '../test/renderApp'
 
 const PARSER = 'pdf-text/1; pypdfium2 5.15.2; PDFium 159.0.8149.0; get_text_bounded (page box); errors=replace'
@@ -350,5 +350,216 @@ describe('Sources screen', () => {
     expect(screen.queryByRole('button', { name: 'Show older documents' })).not.toBeInTheDocument()
     const [, older] = sentTo(fetchMock, 'GET', '/api/documents')
     expect(Object.fromEntries(new URL(older!.url).searchParams)).toEqual({ limit: '50', before: '8' })
+  })
+})
+
+const QUOTE_PATH = '/api/document-parses/11/pages/3/quote-check'
+const STORED = 'The mani\x02festation went on.'
+const FOUND: QuoteCheck = {
+  parse_id: 11,
+  document_id: 7,
+  number: 3,
+  policy: 'quote-check/1',
+  result: {
+    status: 'found',
+    message: 'This text appears on the stored page as whole words and numbers.',
+    excerpt: { start: 0, end: 27, before: '', match: STORED, after: '\r\nRange 1-\r\n2 crore.' },
+  },
+}
+const PARTIAL: QuoteCheck = {
+  ...FOUND,
+  result: {
+    status: 'not_verified',
+    reason: 'partial',
+    message: 'This text appears only as part of a longer word or number.',
+    excerpt: { start: 29, end: 36, before: 'The mani\x02festation went on.\r\n', match: 'Range 1', after: '-\r\n2 crore.' },
+  },
+}
+const NOT_FOUND: QuoteCheck = {
+  ...FOUND,
+  result: { status: 'not_verified', reason: 'not_found', message: 'This text is not on the stored page as typed.', excerpt: null },
+}
+
+/** A reply the test sends when it chooses, to model a slow API. */
+function deferred() {
+  let send: (response: Response) => void = () => {}
+  const reply = new Promise<Response>((resolve) => {
+    send = resolve
+  })
+  return { reply, send }
+}
+
+/** Lets a reply already sent reach the screen: TanStack Query delivers results on a timer tick. */
+async function settle(response: Response) {
+  await waitFor(() => expect(response.bodyUsed).toBe(true))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+}
+
+async function openQuoteForm(path = '/sources?document=7&page=3') {
+  const result = renderApp(path)
+  const card = await documentCard(IMF.title)
+  const form = within(await card.findByRole('form', { name: 'Check a quote' }))
+  return { ...result, card, form }
+}
+
+describe('Quote check on a page', () => {
+  it('sends the quote in the body and shows the stored excerpt with its marks', async () => {
+    const user = userEvent.setup()
+    const { fetchMock } = stubApi([IMF], { [`POST ${QUOTE_PATH}`]: () => json(FOUND) })
+    const { form } = await openQuoteForm()
+
+    await user.type(form.getByLabelText('Quote to check on PDF page 3'), 'The mani-festation went on.')
+    await user.click(form.getByRole('button', { name: 'Check' }))
+
+    const answer = await form.findByRole('status')
+    expect(answer).toHaveTextContent('Found on this PDF page')
+    expect(answer).toHaveTextContent(FOUND.result.message)
+    const excerpt = within(answer).getByLabelText('Stored excerpt')
+    expect(excerpt.textContent).toBe('The mani-festation went on.\nRange 1-\n2 crore.')
+    expect(excerpt.querySelector('mark')?.textContent).toBe('The mani-festation went on.')
+    expect(within(excerpt).getByTitle('Line-end hyphen joined by PDFium (U+0002 in the stored text)')).toHaveTextContent('-')
+    expect(answer).toHaveTextContent('Checked with quote-check/1 against parse #11, PDF page 3.')
+    expect(answer).toHaveTextContent('It does not show what the text means')
+
+    const [sent] = sentTo(fetchMock, 'POST', QUOTE_PATH)
+    expect(new URL(sent!.url).search).toBe('')
+    expect(sent!.headers.get('content-type')).toBe('application/json')
+    expect(await sent!.json()).toEqual({ quote: 'The mani-festation went on.' })
+  })
+
+  it('says a quote found only inside a longer number could not be verified, and shows where', async () => {
+    const user = userEvent.setup()
+    stubApi([IMF], { [`POST ${QUOTE_PATH}`]: () => json(PARTIAL) })
+    const { form } = await openQuoteForm()
+
+    await user.type(form.getByLabelText('Quote to check on PDF page 3'), 'Range 1')
+    await user.click(form.getByRole('button', { name: 'Check' }))
+
+    const answer = await form.findByRole('status')
+    expect(answer).toHaveTextContent('Could not verify on this PDF page')
+    expect(answer).toHaveTextContent('Found only inside a longer word or number')
+    expect(within(answer).getByLabelText('Stored excerpt').querySelector('mark')?.textContent).toBe('Range 1')
+  })
+
+  it('answers a quote not on the page with its reason and no excerpt', async () => {
+    const user = userEvent.setup()
+    stubApi([IMF], { [`POST ${QUOTE_PATH}`]: () => json(NOT_FOUND) })
+    const { form } = await openQuoteForm()
+
+    await user.type(form.getByLabelText('Quote to check on PDF page 3'), 'The manifestation went on.')
+    await user.click(form.getByRole('button', { name: 'Check' }))
+
+    const answer = await form.findByRole('status')
+    expect(answer).toHaveTextContent('Could not verify on this PDF page')
+    expect(answer).toHaveTextContent(NOT_FOUND.result.message)
+    expect(within(answer).queryByLabelText('Stored excerpt')).not.toBeInTheDocument()
+  })
+
+  it('never shows a late answer on another page, and shows it on its own page without sending again', async () => {
+    const user = userEvent.setup()
+    const slow = deferred()
+    const { fetchMock } = stubApi([IMF], { [`POST ${QUOTE_PATH}`]: () => slow.reply })
+    const { card, form } = await openQuoteForm()
+
+    await user.type(form.getByLabelText('Quote to check on PDF page 3'), 'The mani-festation went on.')
+    await user.click(form.getByRole('button', { name: 'Check' }))
+    expect(await form.findByRole('status')).toHaveTextContent('Checking PDF page 3.')
+    expect(form.getByRole('button', { name: 'Checking…' })).toBeDisabled()
+
+    await user.click(card.getByRole('button', { name: 'Previous page' }))
+    expect(await card.findByRole('heading', { name: 'PDF page 2 of 3' })).toBeInTheDocument()
+    const late = json(FOUND)
+    slow.send(late)
+    await settle(late)
+
+    expect(form.getByLabelText('Quote to check on PDF page 2')).toHaveValue('The mani-festation went on.')
+    expect(form.queryByRole('status')).not.toBeInTheDocument()
+    expect(card.queryByText('Found on this PDF page')).not.toBeInTheDocument()
+
+    await user.click(card.getByRole('button', { name: 'Next page' }))
+    expect(await form.findByRole('status')).toHaveTextContent('Found on this PDF page')
+    expect(sentTo(fetchMock, 'POST', QUOTE_PATH)).toHaveLength(1)
+  })
+
+  it('hides an answer once the quote is edited and checks again on every press', async () => {
+    const user = userEvent.setup()
+    const { fetchMock } = stubApi([IMF], { [`POST ${QUOTE_PATH}`]: () => json(FOUND) })
+    const { form } = await openQuoteForm()
+    const input = form.getByLabelText('Quote to check on PDF page 3')
+
+    await user.type(input, 'The mani-festation went on.')
+    await user.click(form.getByRole('button', { name: 'Check' }))
+    expect(await form.findByRole('status')).toHaveTextContent('Found on this PDF page')
+    await user.click(form.getByRole('button', { name: 'Check' }))
+    expect(await form.findByRole('status')).toHaveTextContent('Found on this PDF page')
+    expect(sentTo(fetchMock, 'POST', QUOTE_PATH)).toHaveLength(2)
+
+    await user.type(input, ' Then')
+
+    expect(form.queryByRole('status')).not.toBeInTheDocument()
+    expect(sentTo(fetchMock, 'POST', QUOTE_PATH)).toHaveLength(2)
+  })
+
+  it('keeps the draft across pages of a document and starts empty for another document', async () => {
+    const user = userEvent.setup()
+    const { fetchMock } = stubApi([IMF, BUDGET], { 'POST /api/document-parses/11/pages/1/quote-check': () => json({ ...NOT_FOUND, number: 1 }) })
+    const { card, form } = await openQuoteForm('/sources?document=7&page=1')
+
+    await user.type(form.getByLabelText('Quote to check on PDF page 1'), 'Global growth')
+    await user.click(form.getByRole('button', { name: 'Check' }))
+    expect(await form.findByRole('status')).toHaveTextContent('Could not verify on this PDF page')
+    await user.click(card.getByRole('button', { name: 'Next page' }))
+    expect(await form.findByLabelText('Quote to check on PDF page 2')).toHaveValue('Global growth')
+
+    await user.click(screen.getByRole('button', { name: `Open ${BUDGET.title}` }))
+    const budget = await documentCard(BUDGET.title)
+    expect(await budget.findByLabelText('Quote to check on PDF page 1')).toHaveValue('')
+    await user.click(screen.getByRole('button', { name: `Open ${IMF.title}` }))
+    const imf = await documentCard(IMF.title)
+    expect(await imf.findByLabelText('Quote to check on PDF page 1')).toHaveValue('')
+    expect(imf.queryByText('Could not verify on this PDF page')).not.toBeInTheDocument()
+    expect(sentTo(fetchMock, 'POST', '/api/document-parses/11/pages/1/quote-check')).toHaveLength(1)
+  })
+
+  it('cannot check a blank quote', async () => {
+    const user = userEvent.setup()
+    const { fetchMock } = stubApi([IMF])
+    const { form } = await openQuoteForm()
+    const check = form.getByRole('button', { name: 'Check' })
+
+    expect(check).toBeDisabled()
+    await user.type(form.getByLabelText('Quote to check on PDF page 3'), '   ')
+    expect(check).toBeDisabled()
+    await user.type(form.getByLabelText('Quote to check on PDF page 3'), 'x')
+    expect(check).toBeEnabled()
+    expect(sentTo(fetchMock, 'POST', QUOTE_PATH)).toEqual([])
+  })
+
+  it.each([
+    ['another parse', { ...FOUND, parse_id: 12 }],
+    ['another page', { ...FOUND, number: 2 }],
+    ['another document', { ...FOUND, document_id: 8 }],
+  ])('refuses an answer for %s', async (_, answer) => {
+    const user = userEvent.setup()
+    stubApi([IMF], { [`POST ${QUOTE_PATH}`]: () => json(answer) })
+    const { form } = await openQuoteForm()
+
+    await user.type(form.getByLabelText('Quote to check on PDF page 3'), 'The mani-festation went on.')
+    await user.click(form.getByRole('button', { name: 'Check' }))
+
+    expect(await form.findByRole('alert')).toHaveTextContent('The answer was for another page, so it is not shown.')
+    expect(form.queryByText('Found on this PDF page')).not.toBeInTheDocument()
+  })
+
+  it('shows why the API refused a check', async () => {
+    const user = userEvent.setup()
+    stubApi([IMF], { [`POST ${QUOTE_PATH}`]: () => json({ detail: 'the request body is larger than 25,024 bytes' }, 413) })
+    const { form } = await openQuoteForm()
+
+    await user.type(form.getByLabelText('Quote to check on PDF page 3'), 'x')
+    await user.click(form.getByRole('button', { name: 'Check' }))
+
+    expect(await form.findByRole('alert')).toHaveTextContent('the request body is larger than 25,024 bytes')
   })
 })
