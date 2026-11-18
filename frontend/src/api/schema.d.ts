@@ -1803,15 +1803,11 @@ export interface components {
         ProposalOut: {
             /** Decided At */
             decided_at: string | null;
-            /** Direction */
-            direction: string;
+            direction: components["schemas"]["ThemeDirection"];
             document: components["schemas"]["CitedDocumentOut"];
-            /** Driver */
-            driver: string;
-            /** Geography */
-            geography: string;
-            /** Horizon */
-            horizon: string;
+            driver: components["schemas"]["ThemeDriver"];
+            geography: components["schemas"]["ThemeGeography"];
+            horizon: components["schemas"]["ThemeHorizon"];
             /** Id */
             id: number;
             /** Parse Id */
@@ -1827,11 +1823,8 @@ export interface components {
             run_id: number;
             /** Sectors */
             sectors: components["schemas"]["ProposalSectorOut"][];
-            /**
-             * Stage
-             * @description The model's stage hint.
-             */
-            stage: string;
+            /** @description The model's stage hint. */
+            stage: components["schemas"]["ThemeStage"];
             status: components["schemas"]["ProposalStatus"];
             /** Theme Id */
             theme_id: number | null;
@@ -1866,6 +1859,8 @@ export interface components {
             reason: string;
             /** Sector Code */
             sector_code: string;
+            /** Sector Name */
+            sector_name: string;
         };
         /**
          * ProposalStatus

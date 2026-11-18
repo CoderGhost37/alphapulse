@@ -16,7 +16,16 @@ from alphapulse.extraction import review, runs
 from alphapulse.http_body import problems
 from alphapulse.jobs.ledger import request_run
 from alphapulse.models import ExtractionProposal, ExtractionRun, SourceDocument
-from alphapulse.models.enums import ExtractionOutcome, ExtractionStatus, ProposalStatus
+from alphapulse.models.enums import (
+    ExtractionOutcome,
+    ExtractionStatus,
+    ProposalStatus,
+    ThemeDirection,
+    ThemeDriver,
+    ThemeGeography,
+    ThemeHorizon,
+    ThemeStage,
+)
 from alphapulse.system_api import Db, IstDatetime, Now
 from alphapulse.themes.register import ThemeError
 from alphapulse.themes_api import (
@@ -27,8 +36,10 @@ from alphapulse.themes_api import (
     ThemeDetailsIn,
     refused,
 )
+from alphapulse.universe.sectors import SECTORS
 
 JOB = "extract_documents"
+SECTOR_NAMES = {sector.code: sector.name for sector in SECTORS}
 UsdOut = Annotated[
     Decimal, PlainSerializer(lambda value: f"{value.normalize():f}", return_type=str)
 ]
@@ -136,6 +147,7 @@ class ProposalQuoteOut(BaseModel):
 
 class ProposalSectorOut(BaseModel):
     sector_code: str
+    sector_name: str
     positive: bool
     reason: str = Field(description="As the model wrote it.")
 
@@ -146,11 +158,11 @@ class ProposalOut(BaseModel):
     document: CitedDocumentOut
     parse_id: int
     title: str
-    geography: str
-    driver: str
-    direction: str
-    horizon: str
-    stage: str = Field(description="The model's stage hint.")
+    geography: ThemeGeography
+    driver: ThemeDriver
+    direction: ThemeDirection
+    horizon: ThemeHorizon
+    stage: ThemeStage = Field(description="The model's stage hint.")
     status: ProposalStatus
     reasons: list[str] = Field(description="Why it was auto-rejected, if it was.")
     theme_id: int | None
@@ -200,7 +212,10 @@ class ProposalOut(BaseModel):
             ],
             sectors=[
                 ProposalSectorOut(
-                    sector_code=sector.sector_code, positive=sector.positive, reason=sector.reason
+                    sector_code=sector.sector_code,
+                    sector_name=SECTOR_NAMES.get(sector.sector_code, sector.sector_code),
+                    positive=sector.positive,
+                    reason=sector.reason,
                 )
                 for sector in view.sectors
             ],

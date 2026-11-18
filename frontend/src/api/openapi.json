@@ -2171,23 +2171,19 @@
             "title": "Decided At"
           },
           "direction": {
-            "title": "Direction",
-            "type": "string"
+            "$ref": "#/components/schemas/ThemeDirection"
           },
           "document": {
             "$ref": "#/components/schemas/CitedDocumentOut"
           },
           "driver": {
-            "title": "Driver",
-            "type": "string"
+            "$ref": "#/components/schemas/ThemeDriver"
           },
           "geography": {
-            "title": "Geography",
-            "type": "string"
+            "$ref": "#/components/schemas/ThemeGeography"
           },
           "horizon": {
-            "title": "Horizon",
-            "type": "string"
+            "$ref": "#/components/schemas/ThemeHorizon"
           },
           "id": {
             "title": "Id",
@@ -2224,9 +2220,8 @@
             "type": "array"
           },
           "stage": {
-            "description": "The model's stage hint.",
-            "title": "Stage",
-            "type": "string"
+            "$ref": "#/components/schemas/ThemeStage",
+            "description": "The model's stage hint."
           },
           "status": {
             "$ref": "#/components/schemas/ProposalStatus"
@@ -2319,10 +2314,15 @@
           "sector_code": {
             "title": "Sector Code",
             "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
           }
         },
         "required": [
           "sector_code",
+          "sector_name",
           "positive",
           "reason"
         ],
