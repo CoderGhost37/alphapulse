@@ -4,10 +4,9 @@ Kushagra's own sector choices, and a new constituent file or AMFI list he upload
 """
 
 import re
-from collections.abc import Awaitable, Callable
 from datetime import date, datetime
 from decimal import Context, Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field, PlainSerializer
@@ -16,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import Clock
 from alphapulse.fund_api import ArtifactRef
+from alphapulse.http_body import problems, raw_body
 from alphapulse.models import (
     AuditLog,
     IndexImport,
@@ -177,42 +177,8 @@ class SectorChoice(BaseModel):
     sector_code: str
 
 
-class Problem(BaseModel):
-    detail: str
-
-
-def _problems(*codes: int) -> dict[int | str, dict[str, Any]]:
-    return {code: {"model": Problem} for code in codes}
-
-
-def _body(media_type: str, limit: int) -> Callable[[Request], Awaitable[bytes]]:
-    """A dependency for a file sent as the raw request body, refused before it is read in full
-    when it is too large.
-    """
-
-    async def read(request: Request) -> bytes:
-        sent = request.headers.get("content-type", "").split(";")[0].strip().lower()
-        if sent != media_type:
-            raise HTTPException(
-                status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"send the file as {media_type}"
-            )
-        too_large = HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE, f"the file is larger than {limit:,} bytes"
-        )
-        if int(request.headers.get("content-length") or 0) > limit:
-            raise too_large
-        body = bytearray()
-        async for chunk in request.stream():
-            body += chunk
-            if len(body) > limit:
-                raise too_large
-        return bytes(body)
-
-    return read
-
-
-_csv_body = _body("text/csv", MAX_FILE_BYTES)
-_xlsx_body = _body(XLSX_MEDIA_TYPE, MAX_CAP_FILE_BYTES)
+_csv_body = raw_body("text/csv", MAX_FILE_BYTES)
+_xlsx_body = raw_body(XLSX_MEDIA_TYPE, MAX_CAP_FILE_BYTES)
 
 
 router = APIRouter(prefix="/api/universe", tags=["universe"])
@@ -334,7 +300,7 @@ def list_imports(db: Db, index: IndexCode = NIFTY_500) -> list[ImportOut]:
 @router.post(
     "/imports",
     status_code=status.HTTP_201_CREATED,
-    responses=_problems(409, 413, 415),
+    responses=problems(409, 413, 415),
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -386,7 +352,7 @@ def list_cap_lists(
 @router.post(
     "/cap-lists",
     status_code=status.HTTP_201_CREATED,
-    responses=_problems(413, 415, 422)
+    responses=problems(413, 415, 422)
     | {
         200: {
             "model": CapImportOut,
@@ -439,7 +405,7 @@ def upload_cap_list(
     )
 
 
-@router.get("/caps", responses=_problems(422))
+@router.get("/caps", responses=problems(422))
 def lookup_caps(
     db: Db,
     now: Now,
@@ -534,7 +500,7 @@ def _member(db: Session, instrument: Instrument, placement: InstrumentSector) ->
     return _member_out(instrument, placement, since)
 
 
-@router.put("/instruments/{isin}/sector", responses=_problems(404))
+@router.put("/instruments/{isin}/sector", responses=problems(404))
 def choose_sector(isin: str, choice: SectorChoice, db: Db, now: Now) -> MemberOut:
     """Set an instrument's sector by hand. Later imports keep it."""
     instrument, placement = _locked_placement(db, isin)
@@ -555,7 +521,7 @@ def choose_sector(isin: str, choice: SectorChoice, db: Db, now: Now) -> MemberOu
     return _member(db, instrument, placement)
 
 
-@router.post("/instruments/{isin}/sector/confirm", responses=_problems(404, 409))
+@router.post("/instruments/{isin}/sector/confirm", responses=problems(404, 409))
 def confirm_sector(isin: str, seen: SectorChoice, db: Db, now: Now) -> MemberOut:
     """Keep an instrument in the sector it is in now, so later imports leave it there.
 
