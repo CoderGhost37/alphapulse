@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatAsOf,
+  formatCrore,
   formatInr,
   formatIstDate,
   formatIstDateTime,
@@ -59,6 +60,30 @@ describe('formatInr', () => {
     expect(() => formatInr('12,34')).toThrow(TypeError)
     expect(() => formatInr('1e5')).toThrow(TypeError)
     expect(() => formatInr('')).toThrow(TypeError)
+  })
+})
+
+describe('formatCrore', () => {
+  it('shows crore of rupees with Indian grouping to two places', () => {
+    expect(formatCrore('106346.15475678749')).toBe('₹1,06,346.15 Cr')
+    expect(formatCrore('1873286.7750478899')).toBe('₹18,73,286.78 Cr')
+    expect(formatCrore('33441.936679180493')).toBe('₹33,441.94 Cr')
+  })
+
+  it('keeps every digit of a value a float cannot hold', () => {
+    expect(formatCrore('12345678901234.123456789012345678901234')).toBe('₹1,23,45,67,89,01,234.12 Cr')
+    expect(formatCrore('9007199254740993.005')).toBe('₹9,00,71,99,25,47,40,993.01 Cr')
+  })
+
+  it('never shows a positive amount as zero', () => {
+    expect(formatCrore('0.00049799999999999996')).toBe('<₹0.01 Cr')
+    expect(formatCrore('0.005')).toBe('₹0.01 Cr')
+    expect(formatCrore('0.024500000000000001')).toBe('₹0.02 Cr')
+  })
+
+  it('shows a dash for a missing value and rejects a malformed one', () => {
+    expect(formatCrore(null)).toBe('–')
+    expect(() => formatCrore('4.98E-4')).toThrow(TypeError)
   })
 })
 

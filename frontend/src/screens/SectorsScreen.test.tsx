@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { Imported, ImportRecord, Member, SectorSummary, Universe } from '../api/universe'
+import type { CapImport, CapList, Imported, ImportRecord, Member, SectorSummary, Universe } from '../api/universe'
 import { renderApp } from '../test/renderApp'
 
 const IMPORT: ImportRecord = {
@@ -65,7 +65,7 @@ const SECTORS: [code: string, name: string, industry: string][] = [
   ['it', 'Information technology', 'Information Technology'],
 ]
 
-function universe(members: Member[], latest: ImportRecord | null = IMPORT): Universe {
+function universe(members: Member[], latest: ImportRecord | null = IMPORT, capList: CapList | null = null): Universe {
   const sectors: SectorSummary[] = SECTORS.map(([code, name, industry]) => ({
     code,
     name,
@@ -73,7 +73,7 @@ function universe(members: Member[], latest: ImportRecord | null = IMPORT): Univ
     members: members.filter((m) => m.sector_code === code).length,
     to_review: members.filter((m) => m.sector_code === code && m.basis === 'name_rule').length,
   }))
-  return { index_code: 'NIFTY 500', latest_import: latest, cap_list: null, sectors, members }
+  return { index_code: 'NIFTY 500', latest_import: latest, cap_list: capList, sectors, members }
 }
 
 function json(body: unknown, status = 200) {
@@ -83,12 +83,17 @@ function json(body: unknown, status = 200) {
 type Handler = (request: Request) => Response | Promise<Response>
 
 /** A fake api that serves the universe and lets a test answer each write. */
-function stubApi(members: Member[], writes: Record<string, Handler> = {}, latest: ImportRecord | null = IMPORT) {
-  const state = { members, latest }
+function stubApi(
+  members: Member[],
+  writes: Record<string, Handler> = {},
+  latest: ImportRecord | null = IMPORT,
+  capList: CapList | null = null,
+) {
+  const state = { members, latest, capList }
   const fetchMock = vi.fn(async (request: Request) => {
     const url = new URL(request.url)
     if (request.method === 'GET' && url.pathname === '/api/universe') {
-      return json(universe(state.members, state.latest))
+      return json(universe(state.members, state.latest, state.capList))
     }
     const handler = writes[`${request.method} ${url.pathname}`]
     return handler ? handler(request) : new Response('not found', { status: 404 })
@@ -339,5 +344,192 @@ describe('Sectors screen', () => {
     expect(button).toBeDisabled()
     await user.type(screen.getByLabelText('As of'), '2026-11-17')
     expect(button).toBeEnabled()
+  })
+
+  describe('AMFI market caps', () => {
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    const JUNE: CapList = {
+      capture_id: 3,
+      period_end: '2026-06-30',
+      entries: 5427,
+      captured_at: '2026-11-18T09:30:00+05:30',
+      in_use: true,
+      file: { id: 21, name: 'AverageMarketCapitalization30Jun2026.xlsx', sha256: '8e12', fetched_at: '2026-11-18T09:30:00+05:30' },
+    }
+    const DECEMBER: CapList = {
+      ...JUNE,
+      capture_id: 4,
+      period_end: '2025-12-31',
+      entries: 5372,
+      captured_at: '2026-11-18T09:40:00+05:30',
+      in_use: false,
+      file: { ...JUNE.file, id: 22, name: 'AverageMarketCapitalization31Dec2025.xlsx' },
+    }
+    const COUNTS = { members: 4, large: 2, mid: 1, small: 0, not_in_list: 1 }
+    const listed: Member[] = [
+      { ...HDFC, cap: { status: 'listed', category: 'large', rank: 2, average_crore: '1286453.2326860451' } },
+      { ...BSE, cap: { status: 'listed', category: 'mid', rank: 140, average_crore: '87321.5' } },
+      { ...BAJAJ, cap: { status: 'not_in_list' } },
+      { ...TCS, cap: { status: 'listed', category: 'large', rank: 5, average_crore: '1103224.0008' } },
+    ]
+
+    function amfiCard() {
+      return within(screen.getByText('AMFI market-cap list').closest('section')!)
+    }
+
+    function sentTo(fetchMock: ReturnType<typeof vi.fn>, method: string, path: string): Request[] {
+      return fetchMock.mock.calls
+        .map(([request]) => request as Request)
+        .filter((request) => request.method === method && new URL(request.url).pathname === path)
+    }
+
+    it('shows each member as listed with category, rank and average, or not in the list, and filters by market cap', async () => {
+      const user = userEvent.setup()
+      stubApi(listed, { 'GET /api/universe/cap-lists': () => json([JUNE]) }, IMPORT, JUNE)
+      renderApp('/sectors')
+      await screen.findByRole('region', { name: 'Nifty 500 members and their sectors' })
+
+      const hdfc = memberRow(/^HDFC Bank Ltd\./)
+      expect(hdfc.getByText('Large cap')).toBeInTheDocument()
+      expect(hdfc.getByText('Rank 2 · ₹12,86,453.23 Cr')).toBeInTheDocument()
+      expect(hdfc.getByTitle("AMFI's six-month average: 1286453.2326860451 crore")).toBeInTheDocument()
+      expect(memberRow(/^Bajaj Finance/).getByText('Not in AMFI list')).toBeInTheDocument()
+      expect(screen.getByText(/Market caps from AMFI's list for the six months ended 30 Jun 2026\./)).toBeInTheDocument()
+      const filter = screen.getByLabelText('Market cap')
+      expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual([
+        'All market caps',
+        'Large cap (2)',
+        'Mid cap (1)',
+        'Small cap (0)',
+        'Not in AMFI list (1)',
+      ])
+
+      await user.selectOptions(filter, 'not_in_list')
+      expect(screen.getByText('1 of 4 members')).toBeInTheDocument()
+      expect(screen.getByRole('row', { name: /^Bajaj Finance/ })).toBeInTheDocument()
+      await user.selectOptions(filter, 'large')
+      expect(screen.getByText('2 of 4 members')).toBeInTheDocument()
+      await user.selectOptions(screen.getByLabelText('Sector'), 'banks')
+      expect(screen.getByText('1 of 4 members')).toBeInTheDocument()
+    })
+
+    it('says Not loaded for every member before any list, without a filter or a list request', async () => {
+      const { fetchMock } = stubApi([HDFC, BSE, TCS])
+      renderApp('/sectors')
+      await screen.findByRole('region', { name: 'Nifty 500 members and their sectors' })
+
+      expect(memberRow(/^HDFC Bank Ltd\./).getByText('Not loaded')).toBeInTheDocument()
+      expect(screen.getAllByText('Not loaded')).toHaveLength(3)
+      expect(screen.queryByLabelText('Market cap')).not.toBeInTheDocument()
+      expect(screen.getByText(/No AMFI market-cap list is loaded yet\./)).toBeInTheDocument()
+      expect(sentTo(fetchMock, 'GET', '/api/universe/cap-lists')).toHaveLength(0)
+    })
+
+    it('uploads the XLSX as raw bytes with its type when the browser gives none, and shows the list in use', async () => {
+      const user = userEvent.setup()
+      const loaded: CapImport = { outcome: 'in_use', uploaded: JUNE, in_use: JUNE, members: COUNTS }
+      const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3])
+      const { state, fetchMock } = stubApi([HDFC, BSE, BAJAJ, TCS], {
+        'POST /api/universe/cap-lists': () => {
+          state.members = listed
+          state.capList = JUNE
+          return json(loaded, 201)
+        },
+        'GET /api/universe/cap-lists': () => json([JUNE]),
+      })
+      renderApp('/sectors')
+      await screen.findByRole('region', { name: 'Nifty 500 members and their sectors' })
+      const card = amfiCard()
+      expect(card.queryByLabelText(/as of/i)).not.toBeInTheDocument()
+
+      const file = new File([bytes], 'AverageMarketCapitalization30Jun2026.xlsx')
+      expect(file.type).toBe('')
+      await user.upload(card.getByLabelText('AMFI XLSX'), file)
+      await user.click(card.getByRole('button', { name: 'Upload AMFI list' }))
+
+      expect(
+        await card.findByText(
+          "Loaded AverageMarketCapitalization30Jun2026.xlsx. AMFI's list for the six months ended 30 Jun 2026 is now in use.",
+        ),
+      ).toHaveAttribute('role', 'status')
+      const [sent] = sentTo(fetchMock, 'POST', '/api/universe/cap-lists')
+      expect(Object.fromEntries(new URL(sent!.url).searchParams)).toEqual({
+        file_name: 'AverageMarketCapitalization30Jun2026.xlsx',
+      })
+      expect(sent!.headers.get('content-type')).toBe(XLSX)
+      expect(new Uint8Array(await sent!.arrayBuffer())).toEqual(bytes)
+
+      const summary = within(await screen.findByLabelText('AMFI list in use'))
+      expect(summary.getByText('30 Jun 2026')).toBeInTheDocument()
+      expect(summary.getByText('5427')).toBeInTheDocument()
+      expect(summary.getByText('18 Nov 2026, 09:30 IST')).toBeInTheDocument()
+      expect(summary.getByText('2 large · 1 mid · 0 small · 1 not in the list')).toBeInTheDocument()
+      expect(summary.getByRole('link', { name: 'Download as uploaded (unchanged file)' })).toHaveAttribute(
+        'href',
+        '/api/raw-artifacts/21/content',
+      )
+      const history = within(await screen.findByRole('region', { name: 'AMFI lists loaded' }))
+      expect(history.getByText('In use')).toBeInTheDocument()
+      const [listRequest] = sentTo(fetchMock, 'GET', '/api/universe/cap-lists')
+      expect(new URL(listRequest!.url).searchParams.get('limit')).toBe('20')
+      await waitFor(() => expect(memberRow(/^HDFC Bank Ltd\./).getByText('Large cap')).toBeInTheDocument())
+    })
+
+    it('says when an upload is kept as history or changed nothing', async () => {
+      const user = userEvent.setup()
+      const answers: CapImport[] = [
+        { outcome: 'history', uploaded: DECEMBER, in_use: JUNE, members: COUNTS },
+        { outcome: 'unchanged', uploaded: DECEMBER, in_use: JUNE, members: COUNTS },
+      ]
+      stubApi(
+        listed,
+        {
+          'POST /api/universe/cap-lists': () => json(answers.shift(), answers.length === 1 ? 201 : 200),
+          'GET /api/universe/cap-lists': () => json([DECEMBER, JUNE]),
+        },
+        IMPORT,
+        JUNE,
+      )
+      renderApp('/sectors')
+      await screen.findByRole('region', { name: 'Nifty 500 members and their sectors' })
+      const card = amfiCard()
+      const file = new File([new Uint8Array([0x50, 0x4b, 3, 4])], 'AverageMarketCapitalization31Dec2025.xlsx')
+
+      await user.upload(card.getByLabelText('AMFI XLSX'), file)
+      await user.click(card.getByRole('button', { name: 'Upload AMFI list' }))
+      expect(
+        await card.findByText(
+          'Kept AverageMarketCapitalization31Dec2025.xlsx as history. It covers the six months ended 31 Dec 2025, and the list for the six months ended 30 Jun 2026 stays in use.',
+        ),
+      ).toBeInTheDocument()
+
+      await user.click(card.getByRole('button', { name: 'Upload AMFI list' }))
+      expect(
+        await card.findByText('This file is already the latest list for the six months ended 31 Dec 2025. Nothing changed.'),
+      ).toBeInTheDocument()
+      const history = within(screen.getByRole('region', { name: 'AMFI lists loaded' }))
+      expect(history.getByText('History')).toBeInTheDocument()
+      expect(history.getAllByRole('link', { name: /^Download as uploaded \(unchanged file\)/ })).toHaveLength(2)
+    })
+
+    it('refuses a file over 4 MiB before sending it, and shows why the api refused one', async () => {
+      const user = userEvent.setup()
+      const { fetchMock } = stubApi(listed, {
+        'POST /api/universe/cap-lists': () => json({ detail: 'FINAL J5 holds a formula with no cached result' }, 422),
+        'GET /api/universe/cap-lists': () => json([JUNE]),
+      }, IMPORT, JUNE)
+      renderApp('/sectors')
+      await screen.findByRole('region', { name: 'Nifty 500 members and their sectors' })
+      const card = amfiCard()
+
+      await user.upload(card.getByLabelText('AMFI XLSX'), new File([new Uint8Array(4 * 1024 * 1024 + 1)], 'big.xlsx'))
+      await user.click(card.getByRole('button', { name: 'Upload AMFI list' }))
+      expect(await card.findByRole('alert')).toHaveTextContent('larger than 4 MiB')
+      expect(sentTo(fetchMock, 'POST', '/api/universe/cap-lists')).toHaveLength(0)
+
+      await user.upload(card.getByLabelText('AMFI XLSX'), new File([new Uint8Array([0x50, 0x4b])], 'list.xlsx'))
+      await user.click(card.getByRole('button', { name: 'Upload AMFI list' }))
+      await waitFor(() => expect(card.getByRole('alert')).toHaveTextContent('FINAL J5 holds a formula with no cached result'))
+    })
   })
 })
