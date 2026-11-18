@@ -16,11 +16,14 @@ its start or its end. The page's own start and end never cut.
    with numbers directly on both of its sides.
 3. A hyphen is glued to a token and followed by one whitespace run and a token, and the edge is
    at the hyphen or in the run.
-4. "." sits directly before a number at the edge, and not directly after a token.
-5. The quote starts or ends as a number, possibly bracketed or prefixed by a sign, currency
-   symbol, Rs. or three uppercase ASCII letters. Beyond that edge, past one space and at most
-   one currency prefix with a space on either side, comes anything but the page edge, a letter
-   or prose punctuation.
+4. "." sits directly before a number at the edge, and not directly after a token other than a
+   format character.
+5. The quote starts as a number or currency symbol after any sequence of opening brackets,
+   signs, points, spaces, format characters and Rs. or three-uppercase-letter labels. Labels
+   alone do not count. It ends as a number or numeric suffix before any closing brackets,
+   spaces or format characters. Beyond a numeric edge, past one space and at most one currency
+   prefix with a space on either side, comes anything but the page edge, a letter or prose
+   punctuation.
 
 Rule 5 refuses any symbol it does not name, so some real table cells, footnotes and notation are
 refused too. The first whole occurrence in page order is the answer.
@@ -272,24 +275,20 @@ def _drops_leading_point(hay: str, i: int) -> bool:
 
 
 def _starts_numeric(needle: str) -> bool:
-    """A number with optional brackets, sign and currency prefix. Three uppercase ASCII
-    letters are treated as currency-style notation, without interpreting their meaning.
-    """
-    k = _past_openings(needle, 0)
-    if _sign(_at(needle, k)):
-        k = _past_openings(needle, _past_space(needle, k + 1))
-    if _currency(_at(needle, k)):
-        return True
-    label_end = _currency_end(needle, k)
-    if label_end != k:
-        k = _past_space(needle, label_end)
-    return _number(_at(needle, k))
-
-
-def _past_openings(text: str, k: int) -> int:
-    while _category(_at(text, k)) == "Ps":
-        k = _past_space(text, k + 1)
-    return k
+    """Recognize decorated numeric notation without removing characters from the match."""
+    k = 0
+    while k < len(needle):
+        character = needle[k]
+        if _number(character) or _currency(character):
+            return True
+        if character == " " or _sign(character) or _category(character) in ("Ps", "Cf"):
+            k += 1
+        else:
+            label_end = _currency_end(needle, k)
+            if label_end == k:
+                return False
+            k = label_end
+    return False
 
 
 def _currency_end(text: str, k: int) -> int:
@@ -306,16 +305,10 @@ def _currency_start(text: str, k: int) -> int:
     return k + 1
 
 
-def _past_space(text: str, k: int) -> int:
-    return k + 1 if _at(text, k) == " " else k
-
-
 def _ends_numeric(needle: str) -> bool:
     k = len(needle) - 1
-    while _category(_at(needle, k)) == "Pe":
+    while k >= 0 and (_category(needle[k]) in ("Pe", "Cf") or needle[k] == " "):
         k -= 1
-        if _at(needle, k) == " ":
-            k -= 1
     return _number(_at(needle, k)) or _at(needle, k) in _NUMERIC_SUFFIXES
 
 

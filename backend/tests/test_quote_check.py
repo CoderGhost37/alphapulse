@@ -94,6 +94,18 @@ RULES = {
 # The parent's corrections to rule 5: a currency sign must not hide what is beyond it, and a
 # sign may stand apart from its number.
 CURRENCY_AND_SIGN = [
+    ("Loss \u2212Rs. (5) crore", "Rs. (5) crore", P),
+    ("Loss \u2212Rs. \u22125 crore", "Rs. \u22125 crore", P),
+    ("Loss \u2212USD\u200b5", "USD\u200b5", P),
+    ("Loss \u2212Rs. .5 crore", "Rs. .5 crore", P),
+    ("Loss Rs. (5) crore", "Rs. (5) crore", F),
+    ("Loss Rs. \u22125 crore", "Rs. \u22125 crore", F),
+    ("Loss USD\u200b5", "USD\u200b5", F),
+    ("Loss Rs. .5 crore", "Rs. .5 crore", F),
+    ("Loss \u2212Rs. (5) crore", "\u2212Rs. (5) crore", F),
+    ("salary \u20b9pay", "\u20b9pay", F),
+    ("salary (\u20b9pay)", "\u20b9pay", P),
+    ("a\u0301.5 crore", "5 crore", F),
     ("Loss \u2212Rs. 5 crore", "Rs. 5 crore", P),
     ("Loss \u2212Rs. 5 crore", "5 crore", P),
     ("Loss \u2212 INR 5 crore", "INR 5 crore", P),
@@ -140,6 +152,18 @@ def test_invisible_format_characters_do_not_hide_a_leading_decimal(mark: str, pr
     start = len(prefix) + 2
     assert check(page, "5 crore") == NotVerified(Reason.PARTIAL, Span(start, len(page)))
     assert check(page, page) == Found(Span(0, len(page)))
+
+
+@pytest.mark.parametrize("mark", ["\u00ad", "\u200b", "\u2060", "\u200d", "\ufeff"])
+def test_invisible_numeric_edges_do_not_hide_neighbouring_signs(mark: str) -> None:
+    page = f"Loss \u2212{mark}5 crore"
+    start = page.index(mark)
+    assert check(page, f"{mark}5 crore") == NotVerified(Reason.PARTIAL, Span(start, len(page)))
+    assert check(page, page) == Found(Span(0, len(page)))
+    assert check(f"Paid {mark}5 crore", f"{mark}5 crore") == Found(
+        Span(5, 5 + len(mark + "5 crore"))
+    )
+    assert check(f"5{mark}%", f"5{mark}") == NotVerified(Reason.PARTIAL, Span(0, 2))
 
 
 @pytest.mark.parametrize(
