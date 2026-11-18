@@ -94,6 +94,21 @@ RULES = {
 # The parent's corrections to rule 5: a currency sign must not hide what is beyond it, and a
 # sign may stand apart from its number.
 CURRENCY_AND_SIGN = [
+    ("Loss \u2212Rs. 5 crore", "Rs. 5 crore", P),
+    ("Loss \u2212Rs. 5 crore", "5 crore", P),
+    ("Loss \u2212 INR 5 crore", "INR 5 crore", P),
+    ("Loss \u2212 INR 5 crore", "5 crore", P),
+    ("Loss \u2212USD 5 crore", "USD 5 crore", P),
+    ("Loss \u2212(5)", "(5)", P),
+    ("Loss \u2212((5))", "((5))", P),
+    ("Loss \u2212(₹5)", "(₹5)", P),
+    ("Total (5) \u2212 6", "Total (5)", P),
+    ("Total Rs. 5 crore", "Rs. 5 crore", F),
+    ("Total Rs. 5 crore", "5 crore", F),
+    ("Total INR 5 crore", "INR 5 crore", F),
+    ("Total INR 5 crore", "5 crore", F),
+    ("Total (5)", "(5)", F),
+    ("Loss \u2212(5)", "\u2212(5)", F),
     ("Loss was \u2212\u20b95 crore.", "5 crore.", P),
     ("Loss was \u2212 \u20b9 5 crore.", "5 crore.", P),
     ("Loss was \u2212\u00a0\u20b9\r\n5 crore.", "5 crore.", P),
@@ -106,6 +121,15 @@ CURRENCY_AND_SIGN = [
     ("costs 5 \u20b9 6 now", "costs 5", P),
     ("costs 5 \u20b9. Then", "costs 5", F),
 ]
+
+
+@pytest.mark.parametrize("mark", ["\u00ad", "\u200b", "\u2060", "\u200d", "\ufeff"])
+def test_invisible_format_characters_do_not_split_a_word(mark: str) -> None:
+    page = f"un{mark}able to pay"
+    assert check(page, "able to pay") == NotVerified(Reason.PARTIAL, Span(3, len(page)))
+    assert check(page, "un") == NotVerified(Reason.PARTIAL, Span(0, 2))
+    assert check(page, page) == Found(Span(0, len(page)))
+
 
 # A sign or minus separated from the number by any whitespace still belongs to it.
 OMITTED_MINUS = [

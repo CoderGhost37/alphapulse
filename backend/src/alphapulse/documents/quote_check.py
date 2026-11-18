@@ -11,15 +11,16 @@ matches stored `re\\x02sign`, and `resign` does not.
 An occurrence of the quote on the normalized page is whole unless one of these rules holds at
 its start or its end. The page's own start and end never cut.
 
-1. Token characters sit on both sides of the edge.
+1. Token characters, including invisible format characters, sit on both sides of the edge.
 2. The edge touches a word joiner with tokens directly on both of its sides, or a digit joiner
    with numbers directly on both of its sides.
 3. A hyphen is glued to a token and followed by one whitespace run and a token, and the edge is
    at the hyphen or in the run.
 4. "." sits directly before a number at the edge, and not directly after a token.
-5. The quote starts or ends as a number, and beyond that edge, past one space and at most one
-   currency sign with a space on either side, comes anything but the page edge, a letter or
-   prose punctuation.
+5. The quote starts or ends as a number, possibly bracketed or prefixed by a sign, currency
+   symbol, Rs. or three uppercase ASCII letters. Beyond that edge, past one space and at most
+   one currency prefix with a space on either side, comes anything but the page edge, a letter
+   or prose punctuation.
 
 Rule 5 refuses any symbol it does not name, so some real table cells, footnotes and notation are
 refused too. The first whole occurrence in page order is the answer.
@@ -39,8 +40,9 @@ CONTEXT_CHARS = 80
 LINE_END_MARK = "\x02"
 _WHITESPACE = re.compile(r"\s+")
 _WHITESPACE_RUN = re.compile(r"\s{2,}")
+_CURRENCY_LABEL = re.compile(r"(?:Rs\.?|[A-Z]{3})(?![A-Za-z])")
 
-# Tokens are letters, marks and numbers of any script (categories L, M and N), and these. PDFium
+# Tokens include format characters so an invisible character cannot split a word. PDFium
 # writes the replacement character for text it could not decode, which may be inside a word.
 _TOKEN_EXTRA = frozenset(
     "\N{REPLACEMENT CHARACTER}\N{SUPERSCRIPT PLUS SIGN}\N{SUPERSCRIPT MINUS}"
@@ -211,7 +213,11 @@ def _category(character: str) -> str:
 
 
 def _token(character: str) -> bool:
-    return _category(character)[:1] in ("L", "M", "N") or character in _TOKEN_EXTRA
+    return (
+        _category(character)[:1] in ("L", "M", "N")
+        or _category(character) == "Cf"
+        or character in _TOKEN_EXTRA
+    )
 
 
 def _number(character: str) -> bool:
@@ -264,17 +270,36 @@ def _drops_leading_point(hay: str, i: int) -> bool:
 
 
 def _starts_numeric(needle: str) -> bool:
-    """A currency sign, or an optional sign or point, an optional space, an optional currency
-    sign and another optional space, then a number.
+    """A number with optional brackets, sign and currency prefix. Three uppercase ASCII
+    letters are treated as currency-style notation, without interpreting their meaning.
     """
-    if _currency(needle[0]):
+    k = _past_openings(needle, 0)
+    if _sign(_at(needle, k)):
+        k = _past_openings(needle, _past_space(needle, k + 1))
+    currency_end = _currency_end(needle, k)
+    if currency_end != k:
         return True
-    k = 0
-    if _sign(needle[k]):
-        k = _past_space(needle, k + 1)
-    if _currency(_at(needle, k)):
-        k = _past_space(needle, k + 1)
     return _number(_at(needle, k))
+
+
+def _past_openings(text: str, k: int) -> int:
+    while _category(_at(text, k)) == "Ps":
+        k = _past_space(text, k + 1)
+    return k
+
+
+def _currency_end(text: str, k: int) -> int:
+    if _currency(_at(text, k)):
+        return k + 1
+    label = _CURRENCY_LABEL.match(text, k)
+    return label.end() if label is not None else k
+
+
+def _currency_start(text: str, k: int) -> int:
+    for start in range(max(0, k - 3), k + 1):
+        if _currency_end(text, start) == k + 1:
+            return start
+    return k + 1
 
 
 def _past_space(text: str, k: int) -> int:
@@ -282,19 +307,29 @@ def _past_space(text: str, k: int) -> int:
 
 
 def _ends_numeric(needle: str) -> bool:
-    return _number(needle[-1]) or needle[-1] in _NUMERIC_SUFFIXES
+    k = len(needle) - 1
+    while _category(_at(needle, k)) == "Pe":
+        k -= 1
+        if _at(needle, k) == " ":
+            k -= 1
+    return _number(_at(needle, k)) or _at(needle, k) in _NUMERIC_SUFFIXES
 
 
 def _quiet_beyond(hay: str, i: int, step: int) -> bool:
     """Rule 5: whether the nearest page character from `i` on in direction `step`, past one
-    space and at most one currency sign with its space, is the page edge, a letter or prose
-    punctuation. A second currency sign is not.
+    space and at most one currency prefix with its space, is the page edge, a letter or prose
+    punctuation. A second currency prefix is not.
     """
     if _at(hay, i) == " ":
         i += step
-    if _currency(_at(hay, i)):
-        i += step
+    currency_edge = _currency_start(hay, i) if step == -1 else _currency_end(hay, i)
+    has_currency = currency_edge != (i + 1 if step == -1 else i)
+    if has_currency:
+        i = currency_edge - 1 if step == -1 else currency_edge
         if _at(hay, i) == " ":
             i += step
+        second = _currency_start(hay, i) if step == -1 else _currency_end(hay, i)
+        if second != (i + 1 if step == -1 else i):
+            return False
     character = _at(hay, i)
     return character == "" or _category(character).startswith("L") or character in _PROSE
