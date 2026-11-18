@@ -1,5 +1,5 @@
 import { Lightbulb } from 'lucide-react'
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useDocuments, type SourceDocument } from '../api/documents'
 import {
@@ -83,6 +83,13 @@ function positive(value: string | null): number | null {
 
 function labels(theme: ThemeDetails): string {
   return `${DRIVER[theme.driver]} · ${GEOGRAPHY[theme.geography]} · ${DIRECTION[theme.direction]}`
+}
+
+/** The day after an ISO date, as an ISO date. */
+function dayAfter(day: string): string {
+  const next = new Date(`${day}T00:00:00Z`)
+  next.setUTCDate(next.getUTCDate() + 1)
+  return next.toISOString().slice(0, 10)
 }
 
 function strengthOption(value: number): string {
@@ -267,6 +274,8 @@ function ReviewFields({
   onReviewBy: (value: string) => void
 }) {
   const id = useId()
+  // The API's IST day, so the earliest choice matches what it accepts.
+  const today = useThemes().data?.today
   return (
     <>
       <label className={styles.field}>
@@ -285,11 +294,12 @@ function ReviewFields({
           id={id}
           type="date"
           value={reviewBy}
+          min={today === undefined ? undefined : dayAfter(today)}
           aria-describedby={`${id}-hint`}
           onChange={(event) => onReviewBy(event.target.value)}
         />
         <span id={`${id}-hint`} className={styles.hint}>
-          A day after today. Left empty, three months from today.
+          A day after today in India. Left empty, three months from today.
         </span>
       </div>
     </>
@@ -364,8 +374,13 @@ function CitationFields({
   )
 }
 
+/** Every document in the library, so any of them can be cited. */
 function useLibrary(): readonly SourceDocument[] {
   const library = useDocuments()
+  const { hasNextPage, isFetchingNextPage, isError, fetchNextPage } = library
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage()
+  }, [hasNextPage, isFetchingNextPage, isError, fetchNextPage])
   return library.data?.pages.flatMap((page) => page.documents) ?? []
 }
 
@@ -564,7 +579,18 @@ function ReviewTheme({ theme }: { theme: Theme }) {
   return (
     <form className={styles.form} onSubmit={submit} aria-label="Review">
       <h3 className={`${styles.subheading} ${styles.full}`}>Review</h3>
-      <ReviewFields strength={strength} reviewBy={reviewBy} onStrength={setStrength} onReviewBy={setReviewBy} />
+      <ReviewFields
+        strength={strength}
+        reviewBy={reviewBy}
+        onStrength={(value) => {
+          setSaved(false)
+          setStrength(value)
+        }}
+        onReviewBy={(value) => {
+          setSaved(false)
+          setReviewBy(value)
+        }}
+      />
       <div className={styles.actions}>
         <Button type="submit" variant="primary" disabled={review.isPending}>
           {review.isPending ? 'Saving…' : 'Save review'}
@@ -599,6 +625,7 @@ function EvidenceList({ detail }: { detail: ThemeDetail }) {
           {remove.error.message}
         </p>
       )}
+      {only && <p className={styles.hint}>A theme keeps at least one quote, so add another before removing this one.</p>}
       <ul className={styles.quotes}>
         {detail.evidence.map((evidence) => (
           <EvidenceItem
@@ -647,7 +674,6 @@ function EvidenceItem({
         <Button
           variant="ghost"
           disabled={!removable || removing}
-          title={removable ? undefined : 'A theme keeps at least one quote. Add another first.'}
           onClick={onRemove}
         >
           {removing ? 'Removing…' : 'Remove quote'}
@@ -673,7 +699,14 @@ function AddEvidence({ themeId }: { themeId: number }) {
   return (
     <form className={styles.form} onSubmit={submit} aria-label="Add a quote">
       <h3 className={`${styles.subheading} ${styles.full}`}>Add a quote</h3>
-      <CitationFields documents={documents} value={citation} onChange={setCitation} />
+      <CitationFields
+        documents={documents}
+        value={citation}
+        onChange={(value) => {
+          add.reset()
+          setCitation(value)
+        }}
+      />
       <div className={styles.actions}>
         <Button type="submit" variant="primary" disabled={!ready || add.isPending}>
           {add.isPending ? 'Checking…' : 'Add quote'}
