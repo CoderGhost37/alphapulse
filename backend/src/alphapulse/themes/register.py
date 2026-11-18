@@ -22,6 +22,7 @@ from alphapulse.documents import library, quote_check
 from alphapulse.models import (
     AuditLog,
     DocumentParse,
+    Sector,
     SourceDocument,
     Theme,
     ThemeEvidence,
@@ -548,7 +549,6 @@ def _audit(
 
 EXPOSURE_RANGE = (-2, 2)
 _SECTOR_NAMES = {sector.code: sector.name for sector in SECTORS}
-_SECTOR_ORDER = {sector.code: order for order, sector in enumerate(SECTORS)}
 
 
 class ExposureOutcome(StrEnum):
@@ -569,7 +569,8 @@ def set_exposure(
     if sector_code not in _SECTOR_NAMES:
         raise NotFoundError(f"no sector {sector_code!r}")
     _locked(session, theme_id)
-    sync_sectors(session)
+    if session.get(Sector, sector_code) is None:
+        sync_sectors(session)
     row = session.get(ThemeSectorExposure, (theme_id, sector_code), with_for_update=True)
     before = None if row is None else _exposure_json(row)
     if row is not None and (row.exposure, row.reason) == (exposure, reason):
@@ -598,23 +599,27 @@ def remove_exposure(session: Session, theme_id: int, sector_code: str, *, now: d
 def tailwind(session: Session, *, today: date) -> list[SectorTailwind]:
     """For every sector, the sum over active themes of counted strength times exposure."""
     rows = session.execute(
-        select(Theme, ThemeSectorExposure)
+        select(Theme, ThemeSectorExposure, Sector.name)
         .join(ThemeSectorExposure, ThemeSectorExposure.theme_id == Theme.id)
+        .join(Sector, Sector.code == ThemeSectorExposure.sector_code)
         .where(Theme.status == ThemeStatus.ACTIVE)
     )
+    # Every sector the funnel scores now, then any that left the list but still has exposures.
+    names = dict(_SECTOR_NAMES)
     by_sector: dict[str, list[Contribution]] = {sector.code: [] for sector in SECTORS}
-    for theme, exposure in rows:
+    for theme, exposure, sector_name in rows:
+        names.setdefault(exposure.sector_code, sector_name)
         counted = effective_strength(theme.status, theme.strength, theme.review_by, today)
-        by_sector[exposure.sector_code].append(
+        by_sector.setdefault(exposure.sector_code, []).append(
             Contribution(
-                theme.id, theme.title, counted, exposure.exposure, counted * exposure.exposure
+                theme.id, theme.title, counted, exposure.exposure, counted * exposure.exposure + 0
             )
         )
     return [
         SectorTailwind(
             sector_code=code,
-            sector_name=_SECTOR_NAMES[code],
-            tailwind=sum((c.contribution for c in found), Decimal(0)),
+            sector_name=names[code],
+            tailwind=sum((c.contribution for c in found), Decimal(0)) + 0,
             contributions=sorted(
                 found, key=lambda c: (-abs(c.contribution), c.title.casefold(), c.theme_id)
             ),
@@ -624,20 +629,16 @@ def tailwind(session: Session, *, today: date) -> list[SectorTailwind]:
 
 
 def _exposures_of(session: Session, theme_id: int) -> list[Exposure]:
-    rows = session.scalars(
-        select(ThemeSectorExposure).where(ThemeSectorExposure.theme_id == theme_id)
+    rows = session.execute(
+        select(ThemeSectorExposure, Sector.name)
+        .join(Sector, Sector.code == ThemeSectorExposure.sector_code)
+        .where(ThemeSectorExposure.theme_id == theme_id)
+        .order_by(Sector.sort_order, Sector.code)
     )
-    found = [
-        Exposure(
-            row.sector_code,
-            _SECTOR_NAMES[row.sector_code],
-            row.exposure,
-            row.reason,
-            row.updated_at,
-        )
-        for row in rows
+    return [
+        Exposure(row.sector_code, name, row.exposure, row.reason, row.updated_at)
+        for row, name in rows
     ]
-    return sorted(found, key=lambda exposure: _SECTOR_ORDER[exposure.sector_code])
 
 
 def _exposure_json(row: ThemeSectorExposure) -> dict[str, Any]:

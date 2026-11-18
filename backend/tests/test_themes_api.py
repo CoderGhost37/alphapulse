@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from conftest import FakeClock
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 
 from alphapulse.api import create_app
@@ -534,3 +534,31 @@ def test_the_tailwind_sums_counted_strength_times_exposure_over_active_themes(
         "tailwind": "0",
         "contributions": [],
     }
+
+
+def test_a_sector_that_left_the_list_still_shows_with_its_exposure(
+    client: TestClient, parse_id: int, clean_ops: Engine
+) -> None:
+    theme_id = create(client, parse_id, strength=0)[1]["theme"]["id"]
+    expose(client, theme_id, "power", -2)
+    with clean_ops.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO sector (code, name, nse_industry, sort_order) "
+                "VALUES ('shipping', 'Shipping', 'Shipping', 99)"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO theme_sector_exposure (theme_id, sector_code, exposure, reason, "
+                "updated_at) VALUES (:theme, 'shipping', 1, 'Freight', now())"
+            ),
+            {"theme": theme_id},
+        )
+
+    detail = client.get(f"/api/themes/{theme_id}").json()
+    assert [e["sector_code"] for e in detail["exposures"]] == ["power", "shipping"]
+    sectors = client.get("/api/themes/tailwind").json()["sectors"]
+    assert sectors[-1]["sector_name"] == "Shipping"
+    power = next(s for s in sectors if s["sector_code"] == "power")
+    assert (power["tailwind"], power["contributions"][0]["contribution"]) == ("0", "0")
