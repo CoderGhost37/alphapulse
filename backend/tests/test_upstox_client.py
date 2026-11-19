@@ -521,3 +521,30 @@ def test_a_statement_in_another_shape_fails_the_read(
     harness.upstox.answer = income_answer(content.replace(*change, 1).encode())
     with harness.client() as client, pytest.raises(UpstoxResponseError, match="bad statement"):
         client.income_statement("INE002A01018", StatementBasis.CONSOLIDATED, PeriodKind.QUARTERLY)
+
+
+HOLIDAYS = "https://api.upstox.com/v2/market/holidays"
+
+
+def test_the_holiday_list_is_allowlisted_without_a_query(harness: Harness) -> None:
+    with harness.client() as client:
+        client._http.get(HOLIDAYS)
+    assert [str(r.url) for r in harness.upstox.requests] == [HOLIDAYS]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [f"{HOLIDAYS}?year=2027", f"{HOLIDAYS}/2027-01-26", f"{HOLIDAYS}/", f"{HOLIDAYS}%2F2027"],
+    ids=["query", "one day", "trailing slash", "escaped slash"],
+)
+def test_only_the_whole_holiday_list_is_allowlisted(harness: Harness, url: str) -> None:
+    with harness.client() as client, pytest.raises(ForbiddenRequestError):
+        client._http.get(url)
+    assert harness.upstox.requests == []
+
+
+def test_a_holiday_list_that_is_not_a_list_fails_the_read(harness: Harness) -> None:
+    body = json.dumps({"status": "success", "data": {"date": "2026-12-25"}}).encode()
+    harness.upstox.answer = lambda _: httpx2.Response(200, content=body, headers=JSON)
+    with harness.client() as client, pytest.raises(UpstoxResponseError, match="not a list"):
+        client.market_holidays()
