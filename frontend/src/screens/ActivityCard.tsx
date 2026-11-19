@@ -60,7 +60,7 @@ function SeriesCell({ sector }: { sector: SectorActivity }) {
       {series.name}
       <span className={styles.hint}>
         {sector.latest_period ? `Latest ${formatPeriod(sector.latest_period, series)}` : 'No values yet'}
-        {sector.status === 'not_enough_data' && sector.detail ? `. ${sector.detail}` : ''}
+        {sector.status !== 'measured' && sector.detail ? `. ${sector.detail}` : ''}
       </span>
     </>
   )
@@ -129,7 +129,7 @@ function ChooseSeries({ sectors }: { sectors: readonly SectorActivity[] }) {
   const [reason, setReason] = useState('')
   const sector = sectors.find((candidate) => candidate.sector_code === sectorCode)
   const suggested = sector?.suggestion?.series ?? null
-  const ready = sectorCode !== '' && seriesId !== '' && reason.trim() !== ''
+  const ready = series.data !== undefined && sectorCode !== '' && seriesId !== '' && reason.trim() !== ''
   const busy = set.isPending || remove.isPending
 
   function chooseSector(code: string) {
@@ -156,6 +156,7 @@ function ChooseSeries({ sectors }: { sectors: readonly SectorActivity[] }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!ready) return
+    remove.reset()
     set.mutate({ sectorCode, seriesId: Number(seriesId), reason }, { onSuccess: clear })
   }
 
@@ -192,7 +193,10 @@ function ChooseSeries({ sectors }: { sectors: readonly SectorActivity[] }) {
           {set.isPending ? 'Saving…' : sector?.choice ? 'Replace series' : 'Save series'}
         </Button>
         {sector?.choice && (
-          <Button disabled={busy} onClick={() => remove.mutate(sectorCode, { onSuccess: clear })}>
+          <Button disabled={busy} onClick={() => {
+              set.reset()
+              remove.mutate(sectorCode, { onSuccess: clear })
+            }}>
             {remove.isPending ? 'Removing…' : 'Remove series'}
           </Button>
         )}

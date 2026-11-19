@@ -39,9 +39,17 @@ export function useActivitySeries() {
   })
 }
 
+/** The write's answer replaces the cache. A read already under way is cancelled so it cannot land after it. */
 function useSaved() {
   const queryClient = useQueryClient()
-  return (activity: Activity) => queryClient.setQueryData(ACTIVITY, activity)
+  return {
+    onSuccess: async (activity: Activity) => {
+      await queryClient.cancelQueries({ queryKey: ACTIVITY, exact: true })
+      queryClient.setQueryData(ACTIVITY, activity)
+    },
+    // A refusal can mean another tab changed the choice, so read it again.
+    onError: () => queryClient.invalidateQueries({ queryKey: ACTIVITY, exact: true }),
+  }
 }
 
 export function useSetActivitySeries() {
@@ -63,7 +71,7 @@ export function useSetActivitySeries() {
       if (error || !response.ok) throw refusal(error, 'The series could not be saved.')
       return data
     },
-    onSuccess: saved,
+    ...saved,
   })
 }
 
@@ -77,6 +85,6 @@ export function useRemoveActivitySeries() {
       if (error || !response.ok) throw refusal(error, 'The series could not be removed.')
       return data
     },
-    onSuccess: saved,
+    ...saved,
   })
 }

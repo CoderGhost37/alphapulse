@@ -202,4 +202,42 @@ describe('Activity acceleration card', () => {
 
     expect(await form.findByRole('alert')).toHaveTextContent('IIP, growth is not an activity series.')
   })
+
+  it('shows a stale series with its values and why', async () => {
+    stubApi([
+      {
+        ...MEASURED,
+        status: 'stale',
+        detail: 'The newest value is for the period starting 2026-09-01, older than 2026-10-01, so the series may have stopped.',
+      },
+    ])
+    renderApp('/sectors')
+
+    const row = within((await card()).getByRole('row', { name: /Capital goods/ }))
+    expect(row.getByText(/Latest Sep 2026\. The newest value is for the period starting 2026-09-01/)).toBeInTheDocument()
+    expect(row.getByText('+1.50 pp')).toBeInTheDocument()
+  })
+
+  it('prefills an existing choice for replacing, and clears an old refusal once a later change works', async () => {
+    const sent: string[] = []
+    stubApi([MEASURED], async (request) => {
+      const path = new URL(request.url).pathname
+      sent.push(`${request.method} ${path}`)
+      if (request.method === 'PUT') return json({ detail: 'Refused once.' }, 422)
+      return json({ as_of: AS_OF, sectors: [{ ...AUTOS, sector_code: 'capital_goods', sector_name: 'Capital goods' }] })
+    })
+    renderApp('/sectors')
+    await card()
+
+    const form = within(screen.getByRole('form', { name: 'Choose an activity series' }))
+    await userEvent.selectOptions(form.getByLabelText('Sector to measure'), 'capital_goods')
+    await waitFor(() => expect(form.getByLabelText('Series')).toHaveValue('7'))
+    expect(form.getByLabelText('Reason')).toHaveValue('Machinery output')
+    await userEvent.click(form.getByRole('button', { name: 'Replace series' }))
+    expect(await form.findByRole('alert')).toHaveTextContent('Refused once.')
+
+    await userEvent.click(form.getByRole('button', { name: 'Remove series' }))
+    await waitFor(() => expect(sent).toContain('DELETE /api/sectors/capital_goods/activity-series'))
+    await waitFor(() => expect(form.queryByRole('alert')).not.toBeInTheDocument())
+  })
 })
