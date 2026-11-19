@@ -22,6 +22,7 @@ from alphapulse.macro.jobs import (
     macro_world_bank,
 )
 from alphapulse.scoring.runs import score_sectors
+from alphapulse.upstox.catalogue import upstox_instruments
 
 JOBS: Mapping[str, Job] = {
     job.name: job
@@ -133,6 +134,15 @@ JOBS: Mapping[str, Job] = {
             # After the US close, when FRED has posted the previous day.
             schedule="0 7 * * *",
             run=macro_fred,
+            catch_up=timedelta(hours=12),
+        ),
+        Job(
+            name="upstox_instruments",
+            description="Keeps every NSE listing and index in Upstox's public instruments file, "
+            "marking those a file drops, so stocks join to Upstox keys by ISIN.",
+            # Upstox rewrites the file about 05:20 IST (Last-Modified on 19 Nov 2026).
+            schedule="0 8 * * *",
+            run=upstox_instruments,
             catch_up=timedelta(hours=12),
         ),
         Job(

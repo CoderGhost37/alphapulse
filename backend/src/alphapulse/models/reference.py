@@ -1,10 +1,17 @@
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base
-from alphapulse.models.enums import AccountKind, AssetClass, MarketDayKind, SchemePlan, Source
+from alphapulse.models.enums import (
+    AccountKind,
+    AssetClass,
+    MarketDayKind,
+    SchemePlan,
+    Source,
+    UpstoxSegment,
+)
 
 ISIN_PATTERN = "'^IN[A-Z0-9]{10}$'"
 
@@ -106,3 +113,28 @@ class MarketCalendarYear(Base):
     year: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     source: Mapped[Source]
     fetched_at: Mapped[datetime]
+
+
+class UpstoxInstrument(Base):
+    __tablename__ = "upstox_instrument"
+    __table_args__ = (
+        CheckConstraint("(segment = 'NSE_EQ') = (isin IS NOT NULL)", name="isin_iff_equity"),
+        CheckConstraint(f"isin ~ {ISIN_PATTERN}", name="isin_format"),
+        CheckConstraint(
+            "segment <> 'NSE_EQ' OR instrument_key = 'NSE_EQ|' || isin", name="equity_key_is_isin"
+        ),
+        CheckConstraint("removed_on >= first_seen_on", name="removed_after_seen"),
+    )
+
+    instrument_key: Mapped[str] = mapped_column(primary_key=True)
+    segment: Mapped[UpstoxSegment]
+    isin: Mapped[str | None] = mapped_column(unique=True)
+    trading_symbol: Mapped[str]
+    name: Mapped[str]
+    # NSE's series from `instrument_type`, such as `EQ`, `BE`, `SM` or `INDEX`. Free text,
+    # because NSE has dozens, government securities among them.
+    series: Mapped[str]
+    security_type: Mapped[str | None]
+    first_seen_on: Mapped[date]
+    removed_on: Mapped[date | None]
+    raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))

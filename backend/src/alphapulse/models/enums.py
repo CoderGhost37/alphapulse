@@ -273,3 +273,8 @@ class ValueStatus(StrEnum):
     UNSCORED = "unscored"
     SKIPPED = "skipped"
     MISSING = "missing"
+
+
+class UpstoxSegment(StrEnum):
+    NSE_EQ = "NSE_EQ"
+    NSE_INDEX = "NSE_INDEX"
