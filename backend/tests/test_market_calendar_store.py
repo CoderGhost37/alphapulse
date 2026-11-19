@@ -1,6 +1,6 @@
 """Loading holiday data into Postgres and reading it back. Every date here is made up."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import Engine
@@ -15,6 +15,7 @@ from alphapulse.market_calendar_store import (
     parse_holiday_csv,
     set_market_day,
 )
+from alphapulse.models import MarketCalendarYear
 from alphapulse.models.enums import Source
 
 FETCHED = datetime(2026, 11, 16, 8, 0, tzinfo=UTC)
@@ -70,6 +71,27 @@ def test_a_reimport_replaces_that_sources_rows_for_the_year(clean_ops: Engine) -
     calendar = load(clean_ops)
     assert calendar.is_trading_day(FRI_20)
     assert not calendar.is_trading_day(FRI_27)
+
+
+def test_loading_the_list_already_stored_writes_nothing_and_keeps_when_it_was_loaded(
+    clean_ops: Engine,
+) -> None:
+    enter_by_hand(clean_ops, Holiday(MON_23, "entered by hand"))
+    listed: list[CalendarEntry] = [Holiday(FRI_20, "test holiday"), MUHURAT, Holiday(MON_23, "x")]
+    later, latest = FETCHED + timedelta(days=1), FETCHED + timedelta(days=2)
+
+    def reload(entries: list[CalendarEntry], at: datetime) -> tuple[int, datetime]:
+        with Session(clean_ops) as session, session.begin():
+            written = import_holiday_list(session, 2026, entries, Source.UPSTOX, at)
+            return written, session.get_one(MarketCalendarYear, 2026).fetched_at
+
+    assert reload(listed, FETCHED) == (2, FETCHED)
+    assert reload(listed, later) == (0, FETCHED)
+    assert reload(listed[:1], latest) == (1, latest)
+    assert load(clean_ops).entries == {
+        FRI_20: Holiday(FRI_20, "test holiday"),
+        MON_23: Holiday(MON_23, "entered by hand"),
+    }
 
 
 def test_a_manual_entry_survives_a_later_import(clean_ops: Engine) -> None:
