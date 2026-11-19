@@ -236,6 +236,36 @@ const ALLOCATION: Allocation = {
   detail: null,
 }
 
+const TILTED: Allocation = {
+  settings: { ...CONCENTRATED, mode: 'benchmark_tilt', lambda: '1.00' },
+  rows: [
+    {
+      sector_code: 'banks',
+      sector_name: 'Banks',
+      composite: null,
+      exp_term: '1.0000',
+      benchmark_weight: '60.0000',
+      weight: '60.00',
+      bound: null,
+      selected_as: null,
+      detail: 'No composite in this run, so its Z counts as 0.',
+    },
+    {
+      sector_code: 'capital_goods',
+      sector_name: 'Capital goods',
+      composite: '2.2869',
+      exp_term: '9.8436',
+      benchmark_weight: '20.0000',
+      weight: '40.00',
+      bound: 'high',
+      selected_as: null,
+      detail: null,
+    },
+  ],
+  unallocated: '0.00',
+  detail: null,
+}
+
 function run(of: ResearchRunSummary, against: ResearchRunSummary | null, sectors: SectorScore[] = [BANKS, CAPITAL_GOODS]): ResearchRun {
   return {
     allocation: ALLOCATION,
@@ -274,6 +304,7 @@ function stubApi(runs: ResearchRunSummary[], writes: Record<string, Handler> = {
     if (request.method === 'GET') reads.push(`${url.pathname}${url.search}`)
     if (key === 'GET /api/sectors/runs') return json({ runs: state.runs })
     if (key === 'GET /api/sectors/factor-weights') return json(WEIGHTS)
+    if (key === 'GET /api/sectors/allocation') return json(CONCENTRATED)
     const runId = /^GET \/api\/sectors\/runs\/(\d+)$/.exec(key)?.[1]
     if (runId) return json(details(runId, url.searchParams.get('against')))
     if (key === 'GET /api/sectors/activity') return json({ as_of: SECOND.taken_at, sectors: [] })
@@ -742,3 +773,89 @@ describe('Sector scores card', () => {
   })
 })
 
+describe('Sector weights card', () => {
+  async function weights() {
+    return within(await screen.findByRole('table', { name: 'Sector weights' }))
+  }
+
+  it('shows the selected run’s weights in concentrated mode, with why each sector is held and what is left as cash', async () => {
+    stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+
+    const table = await weights()
+    expect(table.queryByRole('columnheader', { name: 'Nifty 500 weight' })).not.toBeInTheDocument()
+    const capitalGoods = within(table.getByRole('row', { name: /Capital goods/ }))
+    expect(capitalGoods.getByText('+2.2869')).toBeInTheDocument()
+    expect(capitalGoods.getByText('3.1386')).toBeInTheDocument()
+    expect(capitalGoods.getByText('30.00%')).toBeInTheDocument()
+    expect(capitalGoods.getByText('Top 6 and early. Held at the 30% cap')).toBeInTheDocument()
+    expect(within(table.getByRole('row', { name: /Banks/ })).getByText('Top 6. Held at the 30% cap')).toBeInTheDocument()
+    expect(screen.getByText('Unallocated, held as cash: 40.00%')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Concentrated: the top 6 sectors by composite and every early sector with a composite above 0, λ 0.5, each capped at 30%.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/^w = 100% × exp\(λ·z\) ÷ the sum of exp\(λ·z\) over the selected sectors/)).toBeInTheDocument()
+  })
+
+  it('shows each sector’s Nifty 500 weight and bound in benchmark tilt', async () => {
+    stubApi([SECOND, FIRST], {}, () => ({ ...run(SECOND, FIRST), allocation: TILTED }))
+    renderApp('/sectors')
+
+    const table = await weights()
+    expect(table.getByRole('columnheader', { name: 'Nifty 500 weight' })).toBeInTheDocument()
+    const banks = within(table.getByRole('row', { name: /Banks/ }))
+    expect(banks.getAllByText('60.00%')).toHaveLength(2)
+    expect(banks.getByText('No composite in this run, so its Z counts as 0.')).toBeInTheDocument()
+    const capitalGoods = within(table.getByRole('row', { name: /Capital goods/ }))
+    expect(capitalGoods.getByText('20.00%')).toBeInTheDocument()
+    expect(capitalGoods.getByText('Held at 2× the benchmark')).toBeInTheDocument()
+    expect(screen.queryByText(/Unallocated/)).not.toBeInTheDocument()
+    expect(screen.getByText('Benchmark tilt: every sector, λ 1, each between 0.5× and 2× its Nifty 500 weight.')).toBeInTheDocument()
+  })
+
+  it('says why a run has no weights', async () => {
+    const none: Allocation = { ...TILTED, rows: [], unallocated: '100.00', detail: 'No Nifty 500 member has a weight and a close on the run’s date.' }
+    stubApi([SECOND, FIRST], {}, () => ({ ...run(SECOND, FIRST), allocation: none }))
+    renderApp('/sectors')
+
+    expect(await screen.findByText('No Nifty 500 member has a weight and a close on the run’s date.')).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: 'Sector weights' })).not.toBeInTheDocument()
+  })
+
+  it('saves the settings, reloads the run and shows a refusal', async () => {
+    const sent: unknown[] = []
+    let refuse = false
+    const { reads } = stubApi([SECOND, FIRST], {
+      'PUT /api/sectors/allocation': async (request) => {
+        sent.push(await request.json())
+        if (refuse) return json({ detail: 'N is 30. Choose a whole number of sectors from 1 to 24.' }, 422)
+        return json({ ...CONCENTRATED, mode: 'benchmark_tilt', lambda: '1.00' })
+      },
+    })
+    renderApp('/sectors')
+    const form = within(await screen.findByRole('form', { name: 'Sector weight settings' }))
+    await weights()
+    const runReads = () => reads.filter((read) => read === '/api/sectors/runs/2?against=1').length
+    const before = runReads()
+
+    await userEvent.selectOptions(form.getByLabelText('Mode'), 'benchmark_tilt')
+    await userEvent.clear(form.getByLabelText('λ (lambda)'))
+    await userEvent.type(form.getByLabelText('λ (lambda)'), '1')
+    await userEvent.click(form.getByRole('button', { name: 'Save settings' }))
+
+    expect(await form.findByText('Settings saved. The weights above use them.')).toBeInTheDocument()
+    expect(sent).toEqual([{ mode: 'benchmark_tilt', top_n: 6, lambda: '1', sector_cap: 30 }])
+    expect(form.getByLabelText('λ (lambda)')).toHaveValue('1.00')
+    expect(form.getByLabelText('Mode')).toHaveValue('benchmark_tilt')
+    await waitFor(() => expect(runReads()).toBeGreaterThan(before))
+
+    refuse = true
+    await userEvent.clear(form.getByLabelText('Top N sectors'))
+    await userEvent.type(form.getByLabelText('Top N sectors'), '30')
+    await userEvent.click(form.getByRole('button', { name: 'Save settings' }))
+
+    expect(await form.findByRole('alert')).toHaveTextContent('N is 30. Choose a whole number of sectors from 1 to 24.')
+  })
+})

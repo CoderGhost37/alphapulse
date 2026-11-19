@@ -88,6 +88,9 @@ function stubApi(sectors: SectorActivity[], write?: (request: Request) => Respon
     }
     if (request.method === 'GET' && url.pathname === '/api/sectors/runs') return json({ runs: [] })
     if (request.method === 'GET' && url.pathname === '/api/sectors/factor-weights') return json({ factors: [] })
+    if (request.method === 'GET' && url.pathname === '/api/sectors/allocation') {
+      return json({ mode: 'concentrated', top_n: 6, lambda: '0.50', sector_cap: 30, tilt_low: '0.5', tilt_high: '2' })
+    }
     if (request.method === 'GET' && url.pathname === '/api/universe') {
       return json({ index_code: 'NIFTY 500', latest_import: null, cap_list: null, sectors: [], members: [] })
     }

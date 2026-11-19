@@ -100,10 +100,14 @@ export type FactorValue = components['schemas']['FactorValueOut']
 export type FactorWeights = components['schemas']['FactorWeightsOut']
 export type Factor = components['schemas']['Factor']
 export type Allocation = components['schemas']['AllocationOut']
+export type AllocationRow = components['schemas']['AllocationRowOut']
 export type AllocationSettings = components['schemas']['AllocationSettingsOut']
+export type AllocationSettingsIn = components['schemas']['AllocationSettingsIn']
+export type AllocationMode = components['schemas']['AllocationMode']
 
 const RUNS = ['sectors', 'runs'] as const
 const WEIGHTS = ['sectors', 'factor-weights'] as const
+const ALLOCATION = ['sectors', 'allocation'] as const
 
 function runKey(runId: number, against: number | null) {
   return [...RUNS, runId, against] as const
@@ -174,5 +178,34 @@ export function useSetFactorWeights() {
       queryClient.setQueryData(WEIGHTS, weights)
     },
     onError: () => queryClient.invalidateQueries({ queryKey: WEIGHTS, exact: true }),
+  })
+}
+
+export function useAllocationSettings() {
+  return useQuery({
+    queryKey: ALLOCATION,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/sectors/allocation')
+      if (error || !response.ok) throw new Error('The sector weight settings could not be loaded.')
+      return data
+    },
+  })
+}
+
+/** Every run shows its weights under the settings in force, so a save reloads the runs too. */
+export function useSetAllocationSettings() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (settings: AllocationSettingsIn): Promise<AllocationSettings> => {
+      const { data, error, response } = await api.PUT('/api/sectors/allocation', { body: settings })
+      if (error || !response.ok) throw refusal(error, 'The settings could not be saved.')
+      return data
+    },
+    onSuccess: async (settings) => {
+      await queryClient.cancelQueries({ queryKey: ALLOCATION, exact: true })
+      queryClient.setQueryData(ALLOCATION, settings)
+      await queryClient.invalidateQueries({ queryKey: RUNS })
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: ALLOCATION, exact: true }),
   })
 }
