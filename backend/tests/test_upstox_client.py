@@ -317,32 +317,48 @@ def test_an_index_key_is_sent_with_its_space_escaped_and_its_old_09_15_stamps_re
     "row",
     [
         [stamp(date(2026, 11, 18)), 10, 11, 9],
-        [stamp(date(2026, 11, 18)), 10, 9, 11, 10, 0, 0],
-        [stamp(date(2026, 11, 18)), 10, 11, 0, 10, 0, 0],
-        [stamp(date(2026, 11, 18)), 10, 11, 9, -1, 0, 0],
-        [stamp(date(2026, 11, 18)), 10, 11, 9, 10, -5, 0],
         [stamp(date(2026, 11, 18)), "10", 11, 9, 10, 0, 0],
+        [stamp(date(2026, 11, 18)), 10, 11, 9, 10, 1.5, 0],
         ["2026-11-18T00:00:00", 10, 11, 9, 10, 0, 0],
         [stamp(date(2016, 11, 1)), 10, 11, 9, 10, 0, 0],
     ],
-    ids=[
-        "missing field",
-        "low above high",
-        "zero low",
-        "negative close",
-        "negative volume",
-        "text price",
-        "no offset",
-        "outside window",
-    ],
+    ids=["missing field", "text price", "fractional volume", "no offset", "outside window"],
 )
-def test_a_bad_candle_fails_the_read_instead_of_being_dropped(
+def test_a_candle_in_another_shape_fails_the_read_instead_of_being_dropped(
     harness: Harness, row: list[object]
 ) -> None:
     body = candles_body([row])
     harness.upstox.answer = lambda _: httpx2.Response(200, content=body, headers=JSON)
     with harness.client() as client, pytest.raises(UpstoxResponseError):
         client.daily_candles(RELIANCE, date(2026, 11, 1), date(2026, 11, 19))
+
+
+def test_values_come_back_as_sent_for_the_caller_to_judge(harness: Harness) -> None:
+    rows = [[stamp(date(2004, 12, 13)), 0, 0, 0, 0, 17601600, 0]]
+    rows += [[stamp(date(2009, 5, 18)), 3197.95, 3291.5, 3197.95, 3293.35, -81259413, 0]]
+    harness.upstox.answer = lambda _: httpx2.Response(200, content=candles_body(rows), headers=JSON)
+    with harness.client() as client:
+        candles = client.daily_candles(RELIANCE, date(2000, 1, 1), date(2009, 11, 19))
+    assert [(c.low, c.close, c.volume) for c in candles] == [
+        (Decimal(0), Decimal(0), 17601600),
+        (Decimal("3197.95"), Decimal("3293.35"), -81259413),
+    ]
+
+
+def test_a_day_sent_twice_keeps_its_midnight_row(harness: Harness) -> None:
+    day = date(2015, 12, 31)
+    rows = [
+        [stamp(date(2016, 1, 1), time(9, 15)), 15.0, 15.95, 14.8, 15.0, 456242, 0],
+        [stamp(day, time(9, 21)), 15.8, 16.4, 14.8, 15.05, 410374, 0],
+        [stamp(day), 15.8, 16.39, 14.8, 15.05, 410374, 0],
+    ]
+    harness.upstox.answer = lambda _: httpx2.Response(200, content=candles_body(rows), headers=JSON)
+    with harness.client() as client:
+        candles = client.daily_candles(RELIANCE, date(2015, 12, 1), date(2016, 1, 1))
+    assert [(c.day, c.high) for c in candles] == [
+        (day, Decimal("16.39")),
+        (date(2016, 1, 1), Decimal("15.95")),
+    ]
 
 
 def test_two_different_candles_for_one_day_fail_the_read(harness: Harness) -> None:

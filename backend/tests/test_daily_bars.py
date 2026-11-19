@@ -3,6 +3,7 @@ import logging
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import cast
 
 import httpx2
 import pytest
@@ -215,6 +216,17 @@ def test_no_call_before_the_next_session_closes_even_across_a_holiday(harness: H
     assert harness.upstox.requests == []
 
 
+def test_while_upstox_lacks_the_session_on_the_index_only_the_index_asks_for_it(
+    harness: Harness,
+) -> None:
+    harness.run(AFTER_CLOSE)
+    friday = date(2026, 11, 20)
+    harness.upstox.histories[eq(RELIANCE)][friday] = flat(3000)
+    result = harness.run(datetime.combine(friday, time(17, 0), IST))
+    assert (result.status, result.rows_changed) == (JobStatus.SUCCEEDED, 0)
+    assert harness.upstox.windows() == [(INDEX, THURSDAY, friday)]
+
+
 def test_the_next_session_tops_up_from_the_overlap_day(harness: Harness) -> None:
     harness.run(AFTER_CLOSE)
     friday = date(2026, 11, 20)
@@ -241,6 +253,7 @@ def test_a_changed_close_on_the_overlap_day_replaces_the_whole_history(
     }
     harness.upstox.histories[eq(RELIANCE)] = adjusted | {friday: flat(700)}
     harness.upstox.histories[eq(HYUNDAI)][friday] = flat(2100)
+    harness.upstox.histories[INDEX][friday] = flat(3000, 0)
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="alphapulse.upstox.bars"):
         result = harness.run(datetime.combine(friday, time(16, 0), IST))
@@ -256,11 +269,10 @@ def test_a_changed_close_on_the_overlap_day_replaces_the_whole_history(
         date(2000, 1, 1),
     ]
     logged = summary(caplog)
-    # The index has no Friday bar yet, so it reads only the overlap day and writes nothing.
     assert (logged["readjusted"], logged["topped_up"], result.rows_changed) == (
         1,
         2,
-        len(adjusted) + 2,
+        len(adjusted) + 3,
     )
 
 
@@ -281,8 +293,27 @@ def test_a_run_stopped_part_way_keeps_what_it_stored_and_the_next_run_resumes(
     assert harness.closes(HYUNDAI) == expected(eq(HYUNDAI))
 
 
-def test_a_bad_candle_fails_its_target_only_and_the_run_names_it(harness: Harness) -> None:
-    harness.upstox.histories[eq(RELIANCE)][date(2026, 11, 18)] = (10, 9, 11, 10, 0)
+def test_candles_that_cannot_be_bars_are_dropped_and_counted(
+    harness: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    broken = {
+        date(2016, 11, 15): (0.0, 0.5, 0.0, 0.1, 62397800),
+        date(2026, 11, 16): (3197.95, 3291.5, 3197.95, 3293.35, 0),
+        date(2026, 11, 17): (16.44, 16.44, 15.39, 15.64, -81259413),
+    }
+    harness.upstox.histories[eq(RELIANCE)] |= broken
+    with caplog.at_level(logging.INFO, logger="alphapulse.upstox.bars"):
+        result = harness.run(AFTER_CLOSE)
+    assert result.status is JobStatus.SUCCEEDED
+    kept = {day: c for day, c in expected(eq(RELIANCE)).items() if day not in broken}
+    assert harness.closes(RELIANCE) == kept
+    assert summary(caplog)["dropped_candles"] == 3
+    (warning,) = [r for r in caplog.records if r.getMessage() == "daily bars dropped candles"]
+    assert (vars(warning)["target"], vars(warning)["dropped"]) == (RELIANCE, 3)
+
+
+def test_a_candle_upstox_sends_in_another_shape_fails_its_target_only(harness: Harness) -> None:
+    harness.upstox.histories[eq(RELIANCE)][date(2026, 11, 18)] = cast(Row, ("10", 11, 9, 10, 0))
     result = harness.run(AFTER_CLOSE)
     assert result.status is JobStatus.FAILED
     assert result.error is not None and RELIANCE in result.error

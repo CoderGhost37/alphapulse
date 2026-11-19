@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
@@ -163,8 +163,8 @@ def _windows(first: date, last: date) -> Iterator[tuple[date, date]]:
 
 
 def _price(value: object) -> Decimal:
-    if isinstance(value, bool) or not isinstance(value, Decimal | int) or value <= 0:
-        raise ValueError(f"price {value!r} is not a positive number")
+    if isinstance(value, bool) or not isinstance(value, Decimal | int):
+        raise ValueError(f"price {value!r} is not a number")
     return Decimal(value)
 
 
@@ -173,23 +173,25 @@ def _volume(value: object) -> int:
         return 0
     if isinstance(value, Decimal) and value == value.to_integral_value():
         value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"volume {value!r} is not a whole number at least 0")
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"volume {value!r} is not a whole number")
     return value
 
 
-def _candle(row: object, response: CandleResponse) -> Candle:
+def _candle(row: object, response: CandleResponse) -> tuple[Candle, bool]:
+    """The candle in a row as sent, and whether it is stamped at IST midnight. Its values are
+    not judged here: Upstox's history holds zero prices and closes outside the day's range.
+    """
     if not isinstance(row, list) or len(row) < 6 or not isinstance(row[0], str):
         raise ValueError(f"{row!r} is not [timestamp, open, high, low, close, volume, oi]")
     stamped = datetime.fromisoformat(row[0])
     if stamped.tzinfo is None:
         raise ValueError(f"timestamp {row[0]!r} has no offset")
     open_, high, low, close = (_price(value) for value in row[1:5])
-    if not low <= min(open_, close) or not high >= max(open_, close):
-        raise ValueError(f"{row!r} has open or close outside low to high")
     # India VIX stamps 09:15 before 30 Nov 2018 and midnight after; the IST day is the session.
-    day = stamped.astimezone(IST).date()
-    return Candle(day, open_, high, low, close, _volume(row[5]), response)
+    local = stamped.astimezone(IST)
+    candle = Candle(local.date(), open_, high, low, close, _volume(row[5]), response)
+    return candle, local.time() == time(0)
 
 
 def _error(body: object) -> tuple[str, str]:
@@ -246,7 +248,7 @@ class UpstoxClient:
         Walks back from `last` in windows under 10 years and stops at the first empty window,
         which is the listing day or the start of Upstox's history.
         """
-        days: dict[date, Candle] = {}
+        days: dict[date, tuple[Candle, bool]] = {}
         for start, to in _windows(first, last):
             path = f"/v3/historical-candle/{key.wire()}/days/1/{to:%Y-%m-%d}/{start:%Y-%m-%d}"
             content, data = self._fetch(path)
@@ -256,17 +258,21 @@ class UpstoxClient:
                 raise UpstoxResponseError(f"GET {path} has no candles")
             for row in rows:
                 try:
-                    candle = _candle(row, response)
+                    candle, midnight = _candle(row, response)
                 except ValueError as error:
                     raise UpstoxResponseError(f"GET {path} sent a bad candle: {error}") from error
                 if not start <= candle.day <= to:
                     raise UpstoxResponseError(f"GET {path} sent a candle for {candle.day}")
-                held = days.setdefault(candle.day, candle)
-                if held != candle:
+                # Some days come twice, such as 31 Dec 2015 stamped both 09:21 and midnight with
+                # a tick between them. The midnight row is the day's bar.
+                held = days.get(candle.day)
+                if held and held[0] != candle and held[1] == midnight:
                     raise UpstoxResponseError(f"GET {path} sent two candles for {candle.day}")
+                if held is None or (midnight and not held[1]):
+                    days[candle.day] = candle, midnight
             if not rows:
                 break
-        return [days[day] for day in sorted(days)]
+        return [days[day][0] for day in sorted(days)]
 
     def _data(self, path: str) -> Mapping[str, object]:
         return self._fetch(path)[1]

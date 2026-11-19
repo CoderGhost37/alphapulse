@@ -5,6 +5,11 @@ One job is both the backfill and the daily top-up. A target with no bars is read
 Upstox's close for it has changed, Upstox has adjusted the series again (its prices look
 adjusted for splits and bonuses), so the whole history is read again and replaces the stored
 one. Each target commits on its own, so a stopped run resumes where it stopped.
+
+A candle that breaks the rules `price_bar` and `index_bar` check (prices above 0, open and
+close within low to high, volume at least 0) is dropped and counted, never stored. Upstox's
+history has such rows: zero prices where adjusted old prices round to 0, closes outside the
+day's range on days without trades, and a negative volume.
 """
 
 import logging
@@ -140,6 +145,38 @@ class Outcome(StrEnum):
     READJUSTED = "readjusted"
     FAILED = "failed"
 
+    @property
+    def fetched(self) -> bool:
+        return self in (Outcome.TOPPED_UP, Outcome.BACKFILLED, Outcome.READJUSTED)
+
+
+@dataclass(frozen=True)
+class Refreshed:
+    outcome: Outcome
+    latest_stored: date | None = None
+    written: int = 0
+    dropped: tuple[str, ...] = ()
+
+
+def problem(candle: Candle) -> str | None:
+    if min(candle.open, candle.high, candle.low, candle.close) <= 0:
+        return "a price is not above 0"
+    if candle.low > min(candle.open, candle.close) or candle.high < max(candle.open, candle.close):
+        return "open or close outside low to high"
+    if candle.volume < 0:
+        return "negative volume"
+    return None
+
+
+def _bars(candles: Sequence[Candle], dropped: list[str]) -> list[Candle]:
+    kept = []
+    for candle in candles:
+        if reason := problem(candle):
+            dropped.append(f"{candle.day} {reason}")
+        else:
+            kept.append(candle)
+    return kept
+
 
 def _ohlcv(candle: Candle) -> dict[str, object]:
     return {
@@ -199,13 +236,14 @@ def refresh(
     target: Target,
     latest: date,
     now: datetime,
-) -> tuple[Outcome, int]:
-    """Bring one target's bars up to `latest` in one transaction. Returns the bars written."""
+) -> Refreshed:
     with Session(engine) as session:
         end = target.end(session)
     if end is not None and end.day >= latest:
-        return Outcome.UP_TO_DATE, 0
-    candles = client.daily_candles(target.key, end.day if end else HISTORY_START, latest)
+        return Refreshed(Outcome.UP_TO_DATE, end.day)
+    dropped: list[str] = []
+    first = end.day if end else HISTORY_START
+    candles = _bars(client.daily_candles(target.key, first, latest), dropped)
     outcome = Outcome.BACKFILLED
     if end is not None:
         overlap = next((c for c in candles if c.day == end.day), None)
@@ -214,7 +252,8 @@ def refresh(
             candles = [c for c in candles if c.day > end.day]
         else:
             outcome = Outcome.READJUSTED
-            candles = client.daily_candles(target.key, HISTORY_START, latest)
+            dropped.clear()
+            candles = _bars(client.daily_candles(target.key, HISTORY_START, latest), dropped)
             if not candles:
                 raise UpstoxResponseError(f"{target.label} has no history left on Upstox")
     with Session(engine) as session, session.begin():
@@ -222,7 +261,8 @@ def refresh(
             target.clear(session)
         if candles:
             target.add(session, candles, _store(session, store, candles, now))
-    return outcome, len(candles)
+    latest_stored = candles[-1].day if candles else end.day if end else None
+    return Refreshed(outcome, latest_stored, len(candles), tuple(dropped))
 
 
 def refresh_all(context: JobContext, client: UpstoxClient, store: RawStore) -> int:
@@ -235,32 +275,51 @@ def refresh_all(context: JobContext, client: UpstoxClient, store: RawStore) -> i
             "no holiday list for %s, so every weekday counts as a session",
             ", ".join(map(str, missing)),
         )
-    latest = latest_completed_session(calendar, now)
+    latest = published = latest_completed_session(calendar, now)
     outcomes: Counter[Outcome] = Counter()
     failed: list[str] = []
-    rows = 0
-    for target in found:
-        try:
-            outcome, written = refresh(engine, client, store, target, latest, now)
-        except (UpstoxResponseError, UpstoxRefusedError) as error:
-            reason = {"target": target.label, "reason": str(error)}
-            log.warning("daily bars failed for one target", extra=reason)
-            outcome, written = Outcome.FAILED, 0
-            failed.append(target.label)
-        outcomes[outcome] += 1
-        rows += written
-    log.info(
-        "daily bars stored",
-        extra={
-            "latest_session": latest,
-            "targets": len(found),
-            "fetched": len(found) - outcomes[Outcome.UP_TO_DATE] - outcomes[Outcome.FAILED],
-            **{outcome.value: outcomes[outcome] for outcome in Outcome},
-            "not_on_upstox": len(not_on_upstox),
-            "requests": client.requests_sent,
-            "rows": rows,
-        },
-    )
+    rows = dropped = 0
+    try:
+        for target in found:
+            try:
+                result = refresh(engine, client, store, target, published, now)
+            except (UpstoxResponseError, UpstoxRefusedError) as error:
+                reason = {"target": target.label, "reason": str(error)}
+                log.warning("daily bars failed for one target", extra=reason)
+                result = Refreshed(Outcome.FAILED)
+                failed.append(target.label)
+            if result.dropped:
+                shown = {"target": target.label, "dropped": len(result.dropped)}
+                log.warning(
+                    "daily bars dropped candles", extra=shown | {"first": result.dropped[:3]}
+                )
+            # Upstox posts a session's bars hours after the close. The index goes first, so
+            # while it lacks the session no member asks for it.
+            if (
+                isinstance(target, IndexTarget)
+                and result.latest_stored
+                and result.latest_stored < published
+            ):
+                published = result.latest_stored
+            outcomes[result.outcome] += 1
+            rows += result.written
+            dropped += len(result.dropped)
+    finally:
+        log.info(
+            "daily bars stored",
+            extra={
+                "latest_session": latest,
+                "published_to": published,
+                "targets": len(found),
+                "fetched": sum(outcomes[o] for o in Outcome if o.fetched),
+                **{outcome.value: outcomes[outcome] for outcome in Outcome},
+                "not_reached": len(found) - outcomes.total(),
+                "not_on_upstox": len(not_on_upstox),
+                "dropped_candles": dropped,
+                "requests": client.requests_sent,
+                "rows": rows,
+            },
+        )
     if failed:
         raise DailyBarsError(
             f"{len(failed)} of {len(found)} targets failed, the rest are stored: "
