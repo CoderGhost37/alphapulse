@@ -132,6 +132,8 @@ A mapping table links each sector to the official series that measure its real a
 
 **Activity acceleration** = latest 3-month average growth minus 12-month average growth. A sector without a series simply skips this factor.
 
+**Built (19 Nov 2026).** Kushagra chooses one series per sector on the Sectors screen, from MOSPI's IIP indices and real GVA by quarter, starting from suggestions in `alphapulse/scoring/activity.py`. Growth is on the same period a year earlier, worked out from the levels known at the moment asked; a quarterly series has one quarter in the 3-month window and four in the 12. The RBI and trade series in the table above are not stored yet, so their sectors skip this factor.
+
 ## L3: sector scoring with Z-scores
 
 ### Sector taxonomy
