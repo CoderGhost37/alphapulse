@@ -66,7 +66,8 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
 
 - **FRED API key:** on the VPS at `~/code/alphapulse/.data/secrets/fred_api_key` (mode 600). For a local run, set `FRED_API_KEY_FILE` to that path. The VPS Compose overlay expects it at `/etc/alphapulse/fred_api_key`; Kushagra copies it there himself if Docker is ever used on the VPS.
 - **OpenAI API key:** on the VPS at `~/code/alphapulse/.data/secrets/openai_api_key` (mode 600, supplied 19 Nov 2026). For a local worker, set `OPENAI_API_KEY_FILE` to that path. The VPS Compose overlay mounts it into the worker only, from `/etc/alphapulse/openai_api_key`, which Kushagra copies there himself if Docker is ever used on the VPS. The API holds none.
-- **Not yet supplied:** the Upstox Analytics Token, and the Groww TOTP.
+- **Upstox Analytics Token:** on the VPS at `~/code/alphapulse/.data/secrets/upstox_analytics_token` (mode 600, supplied 19 Nov 2026). It is read-only and cannot place orders. It was issued on 2 Sep 2026 and expires on 3 Sep 2027 at 03:30 IST, so Kushagra generates a new one before then. A read-only Nifty 50 quote returned HTTP 200 with it on 19 Nov 2026. No setting reads it yet; the Upstox wrapper (main plan Phase 0 item 1) adds one, as `FRED_API_KEY_FILE` does for FRED.
+- **Not yet supplied:** the Groww TOTP.
 - Ask for a secret with the `request_secret` tool, never in chat.
 
 ## Remaining work, in order
@@ -97,7 +98,7 @@ These are all in `docs/plan-fable.md` and `docs/plan-research-funnel.md`. The on
 4. **R4: themes.** Built by hand in #28 and #29: themes with quotes, strength and review lapse, the exposure matrix and the macro tailwind. Left for later: AI-proposed themes and exposure rows through the review queue (after the R3 extractor), and a sector drawer that shows the tailwind's terms next to the other factors (R5).
 5. **R5: sector scoring.** Seven factors, robust Z-scores (median and MAD, clipped at ±3), composite, stage (not started, starting, just started, underway, fading), weights, Sectors screen. Factors 1 and 2 (themes and activity data) need no Upstox. Factors 3 to 7 need Upstox prices and fundamentals, and FPI flows.
    - **Built:** factor 1, the macro tailwind (#29), factor 2, activity acceleration (#33), and research runs (#34): stored, comparable snapshots of both with robust Z-scores, a partial composite and factor weights, taken from the Sectors screen or by the monthly `score_sectors` job.
-   - **Next unit:** factors 3 to 7 wait for the Upstox token and FPI flows; each is a reader in `scoring/factors.py`'s `FACTORS` plus its tests. Without new data, the next unit is the plan's Z-score trend: the change in each sector's composite over 1 and 3 months, read from stored runs (the newest run at or before each date, since an unchanged month writes no run).
+   - **Next unit:** factors 3 to 7 need the Upstox wrapper (the token is supplied) and FPI flows; each is a reader in `scoring/factors.py`'s `FACTORS` plus its tests. Without new data, the next unit is the plan's Z-score trend: the change in each sector's composite over 1 and 3 months, read from stored runs (the newest run at or before each date, since an unchanged month writes no run).
    - **Known behaviour:** with few themed sectors the tailwind's scale is the mean absolute deviation, so every themed sector's Z moves when any theme changes, and two or three themed sectors clip at ±3. Activity has no Z until 5 sectors have a measured series.
    - **Activity series not built:** one series per sector only (the plan lists two for capital goods and banks); RBI credit, core industries and exports are not stored, so banks, NBFCs, realty, IT and pharma exports have no series.
 6. **R6 to R8:** sector metric YAML sets, quality gates, the universe screen, deep research, candidates, portfolio proposal, backtest.
@@ -106,7 +107,6 @@ Chart follow-ups from PR #23 verification: axis text remains small at 320px, tou
 
 ### Needs Kushagra
 
-- **Upstox Analytics Token,** for main plan Phase 0 item 1 and everything that needs prices or fundamentals.
 - **Groww login test** (Phase 0 item 2) and a real CAS and Groww trade export (item 4).
 
 ### Main dashboard, after the funnel or when the funnel needs it
