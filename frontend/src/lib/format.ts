@@ -204,3 +204,10 @@ export function formatUsd(value: string | null | undefined): string {
   const places = Math.max(2, value.trim().split('.')[1]?.length ?? 0)
   return `${amount.lt(0) ? MINUS : ''}US$${groupFixed(amount.abs(), places)}`
 }
+
+/** Formats a difference of two percentages, in percentage points: `+1.50 pp`, `−3.58 pp`. */
+export function formatPoints(value: string | null | undefined, decimals = 2): string {
+  if (value == null) return MISSING
+  const rounded = parse(value).round(decimals, Big.roundHalfUp)
+  return `${signSymbol(signOf(rounded), true)}${groupFixed(rounded.abs(), decimals)} pp`
+}
