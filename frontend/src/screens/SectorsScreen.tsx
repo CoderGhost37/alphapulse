@@ -27,6 +27,7 @@ import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { StatusBadge, type Status } from '../components/StatusBadge'
 import { formatCrore, formatIstDate, formatIstDateTime } from '../lib/format'
+import { ActivityCard } from './ActivityCard'
 import styles from './SectorsScreen.module.css'
 
 const BASIS: Record<SectorBasis, { label: string; status?: Status }> = {
@@ -92,13 +93,14 @@ export function SectorsScreen() {
     <Page>
       <PageHeader
         title="Sectors"
-        description="The sector each Nifty 500 member is studied in, and why. Name rules split NSE's Financial Services into banks, NBFCs, insurance and capital markets, so each of those waits for you to confirm or change it. Sector scores come later."
+        description="The sector each Nifty 500 member is studied in, and why. Name rules split NSE's Financial Services into banks, NBFCs, insurance and capital markets, so each of those waits for you to confirm or change it. Activity acceleration is the first sector score here; the others come later."
       />
       {universe.isPending && <p role="status">Loading the Nifty 500.</p>}
       {universe.isError && <p role="alert">{universe.error.message}</p>}
       {universe.data && <Members universe={universe.data} />}
       <ConstituentUpload latest={universe.data?.latest_import ?? null} />
       <CapListCard universe={universe.data ?? null} />
+      <ActivityCard />
     </Page>
   )
 }

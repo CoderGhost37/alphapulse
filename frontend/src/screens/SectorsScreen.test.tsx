@@ -95,6 +95,12 @@ function stubApi(
     if (request.method === 'GET' && url.pathname === '/api/universe') {
       return json(universe(state.members, state.latest, state.capList))
     }
+    if (request.method === 'GET' && url.pathname === '/api/sectors/activity') {
+      return json({ as_of: '2026-11-17T16:30:00+05:30', sectors: [] })
+    }
+    if (request.method === 'GET' && url.pathname === '/api/sectors/activity/series') {
+      return json({ series: [] })
+    }
     const handler = writes[`${request.method} ${url.pathname}`]
     return handler ? handler(request) : new Response('not found', { status: 404 })
   })

@@ -7,6 +7,7 @@ import {
   formatIstDateTime,
   formatIstTime,
   formatPercent,
+  formatPoints,
   formatQuantity,
   formatScore,
   formatUsd,
@@ -180,5 +181,15 @@ describe('formatUsd', () => {
     expect(formatUsd('2.5')).toBe('US$2.50')
     expect(formatUsd('0.0077')).toBe('US$0.0077')
     expect(formatUsd(null)).toBe('–')
+  })
+})
+
+describe('formatPoints', () => {
+  it('signs every non-zero difference and rounds half up to two places', () => {
+    expect(formatPoints('1.4977')).toBe('+1.50 pp')
+    expect(formatPoints('-3.5843')).toBe('−3.58 pp')
+    expect(formatPoints('-0.0040')).toBe('0.00 pp')
+    expect(formatPoints('0.0050')).toBe('+0.01 pp')
+    expect(formatPoints(null)).toBe('–')
   })
 })

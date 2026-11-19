@@ -543,6 +543,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sectors/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Activity
+         * @description Activity acceleration per sector: average growth on a year earlier over the latest 3
+         *     months minus that over the latest 12, from the series chosen for the sector.
+         */
+        get: operations["get_activity_api_sectors_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sectors/activity/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Activity Series */
+        get: operations["list_activity_series_api_sectors_activity_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sectors/{sector_code}/activity-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Activity Series
+         * @description Choose the series that measures this sector's activity, with the reason. The same
+         *     values again change nothing.
+         */
+        put: operations["set_activity_series_api_sectors__sector_code__activity_series_put"];
+        post?: never;
+        /**
+         * Remove Activity Series
+         * @description The sector no longer measures its activity, so it skips this factor.
+         */
+        delete: operations["remove_activity_series_api_sectors__sector_code__activity_series_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/themes": {
         parameters: {
             query?: never;
@@ -897,6 +960,50 @@ export interface components {
              */
             strength: number;
         };
+        /** ActivityOut */
+        ActivityOut: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description Values are those known at this moment.
+             */
+            as_of: string;
+            /**
+             * Sectors
+             * @description Every sector, in the funnel's order.
+             */
+            sectors: components["schemas"]["SectorActivityOut"][];
+        };
+        /** ActivitySeriesList */
+        ActivitySeriesList: {
+            /**
+             * Series
+             * @description Every stored series a sector can measure its activity with, by name.
+             */
+            series: components["schemas"]["ActivitySeriesOut"][];
+        };
+        /** ActivitySeriesOut */
+        ActivitySeriesOut: {
+            /** Code */
+            code: string;
+            frequency: components["schemas"]["MacroFrequency"];
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
+            /**
+             * Year Start Month
+             * @description The month the series' years start in.
+             */
+            year_start_month: number;
+        };
+        /**
+         * ActivityStatus
+         * @enum {string}
+         */
+        ActivityStatus: "measured" | "no_series" | "not_enough_data" | "stale";
         /**
          * AddOutcome
          * @enum {string}
@@ -1033,6 +1140,24 @@ export interface components {
             outcome: components["schemas"]["Outcome"];
             /** Summary */
             summary: string;
+        };
+        /** ChoiceIn */
+        ChoiceIn: {
+            /** Reason */
+            reason: string;
+            /** Series Id */
+            series_id: number;
+        };
+        /** ChoiceOut */
+        ChoiceOut: {
+            /** Reason */
+            reason: string;
+            series: components["schemas"]["ActivitySeriesOut"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** CitedDocumentOut */
         CitedDocumentOut: {
@@ -1238,6 +1363,30 @@ export interface components {
          * @enum {string}
          */
         ExtractionStatus: "queued" | "sending" | "done" | "failed";
+        /** GrowthTermOut */
+        GrowthTermOut: {
+            /**
+             * Growth
+             * @description Percent on a year earlier, rounded to 4 places here.
+             */
+            growth: string;
+            /**
+             * Period
+             * Format: date
+             * @description The first day of the period.
+             */
+            period: string;
+            /** Value */
+            value: string;
+            /**
+             * Year Ago
+             * Format: date
+             * @description The first day of the same period a year earlier.
+             */
+            year_ago: string;
+            /** Year Ago Value */
+            year_ago_value: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2108,6 +2257,54 @@ export interface components {
          * @enum {string}
          */
         SchemePlan: "direct" | "regular";
+        /** SectorActivityOut */
+        SectorActivityOut: {
+            /**
+             * Acceleration
+             * @description Recent minus trailing growth, in percentage points.
+             */
+            acceleration: string | null;
+            /** @description The series Kushagra chose, or null for none. */
+            choice: components["schemas"]["ChoiceOut"] | null;
+            /**
+             * Detail
+             * @description Why there is no value, or why it is stale.
+             */
+            detail: string | null;
+            /**
+             * Latest Period
+             * @description The newest period known, if any.
+             */
+            latest_period: string | null;
+            /**
+             * Recent Growth
+             * @description Average growth over 3 months, in percent.
+             */
+            recent_growth: string | null;
+            /**
+             * Recent Periods
+             * @description How many of the terms make the 3-month window.
+             */
+            recent_periods: number;
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /** @description measured; no_series: none is chosen; not_enough_data: the series lacks a value the 12-month window needs; stale: the values are shown, but the newest period is too old to score, as when MOSPI stops a series. */
+            status: components["schemas"]["ActivityStatus"];
+            /** @description A starting point from the funnel plan. Nothing is set until it is chosen. */
+            suggestion: components["schemas"]["SuggestionOut"] | null;
+            /**
+             * Terms
+             * @description Every growth in the 12 months, newest first.
+             */
+            terms: components["schemas"]["GrowthTermOut"][];
+            /**
+             * Trailing Growth
+             * @description Average growth over 12 months, in percent.
+             */
+            trailing_growth: string | null;
+        };
         /**
          * SectorBasis
          * @description Why an instrument sits in its sector.
@@ -2288,6 +2485,15 @@ export interface components {
             sha256: string;
             /** Size Bytes */
             size_bytes: number;
+        };
+        /** SuggestionOut */
+        SuggestionOut: {
+            /** Reason */
+            reason: string;
+            /** @description The suggested series as stored, or null until its job has stored it. */
+            series: components["schemas"]["ActivitySeriesOut"] | null;
+            /** Series Code */
+            series_code: string;
         };
         /** TailwindOut */
         TailwindOut: {
@@ -3707,6 +3913,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NavSeries"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_activity_api_sectors_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityOut"];
+                };
+            };
+        };
+    };
+    list_activity_series_api_sectors_activity_series_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivitySeriesList"];
+                };
+            };
+        };
+    };
+    set_activity_series_api_sectors__sector_code__activity_series_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sector_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChoiceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_activity_series_api_sectors__sector_code__activity_series_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sector_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Validation Error */
