@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0021"
+HEAD = "0022"
 
 CATALOG = text(
     """
@@ -606,4 +606,44 @@ def test_0019_downgrade_refuses_while_a_research_run_is_held(
     with at_head.begin() as connection:
         connection.execute(text("DELETE FROM research_run"))
     command.downgrade(alembic_config, "0018")
+    command.upgrade(alembic_config, "head")
+
+
+def test_0022_downgrade_refuses_while_a_fundamental_snapshot_is_held(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO instrument (isin, name, asset_class) "
+                "VALUES ('INE002A01018', 'Reliance', 'equity')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO raw_artifact (source, name, sha256, content_type, size_bytes, "
+                "fetched_at) VALUES ('upstox', 'held', repeat('a', 64), 'application/json', 2, "
+                "now())"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO fundamental_snapshot (instrument_id, basis, period_kind, "
+                "period_month, line, known_from, value, raw_artifact_id) "
+                "SELECT i.id, 'consolidated', 'quarterly', '2026-09-01', 'revenue', now(), "
+                "336394, a.id FROM instrument i, raw_artifact a"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="1 fundamental snapshots would be lost"):
+        command.downgrade(alembic_config, "0021")
+
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        held = connection.scalar(text("SELECT value FROM fundamental_snapshot"))
+    assert (version, held) == (HEAD, 336394)
+
+    with at_head.begin() as connection:
+        connection.execute(text("DELETE FROM fundamental_snapshot"))
+    command.downgrade(alembic_config, "0021")
     command.upgrade(alembic_config, "head")

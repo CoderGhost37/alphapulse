@@ -278,3 +278,21 @@ class ValueStatus(StrEnum):
 class UpstoxSegment(StrEnum):
     NSE_EQ = "NSE_EQ"
     NSE_INDEX = "NSE_INDEX"
+
+
+class StatementBasis(StrEnum):
+    """Whose accounts a statement covers: the group's, or the listed company's alone."""
+
+    CONSOLIDATED = "consolidated"
+    STANDALONE = "standalone"
+
+
+class PeriodKind(StrEnum):
+    QUARTERLY = "quarterly"
+    YEARLY = "yearly"
+
+
+class IncomeLine(StrEnum):
+    REVENUE = "revenue"
+    OPERATING_PROFIT = "operating_profit"
+    NET_PROFIT = "net_profit"
