@@ -3418,7 +3418,7 @@ export interface components {
         TrendBaseOut: {
             /**
              * Detail
-             * @description Why no sector has a trend against it: no such run, or the runs weigh different factors or weights, so their composites are not like for like.
+             * @description Why no sector has a trend against it: no such run, or the runs differ in scoring rules, reader methods, factors or weights, so their composites are not like for like.
              */
             detail: string | null;
             /** Months */
