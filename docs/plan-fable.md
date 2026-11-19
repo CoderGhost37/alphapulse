@@ -64,7 +64,7 @@ Instruments are joined across the two providers by ISIN.
 
 ## Stack
 
-- **Backend:** Python 3.12, `uv`, FastAPI, SQLAlchemy 2 + Alembic, Pydantic v2, httpx. Official `upstox-python-sdk` and `growwapi`, plus `pyotp` for the Groww TOTP (pinned with hashes).
+- **Backend:** Python 3.12, `uv`, FastAPI, SQLAlchemy 2 + Alembic, Pydantic v2, httpx. Upstox through plain `httpx2` behind one guarded transport (see Upstox API versions), and the official `growwapi`, plus `pyotp` for the Groww TOTP (pinned with hashes).
 - **Jobs:** APScheduler inside `worker`, a `job_run` ledger table and Postgres advisory locks. No Celery.
 - **Maths:** own small indicator module (EMA, SMA, Wilder RSI, MACD, ATR) with golden-value tests. `Decimal` for money. XIRR via a bracketed root finder.
 - **Fund statements:** `casparser` for CAMS/KFintech CAS. Confirm on a real statement in the spike.
@@ -287,7 +287,9 @@ In v1. Official or licensed sources only; no scraping. Every figure shows its so
 
 ## Upstox API versions
 
-Upstox is part-way through moving from v2 to v3. Neither version alone covers everything, so AlphaPulse uses both through the official SDK, preferring v3.
+Upstox is part-way through moving from v2 to v3. Neither version alone covers everything, so AlphaPulse uses both, preferring v3.
+
+AlphaPulse calls Upstox with plain `httpx2`, not the official `upstox-python-sdk` (decided 19 Nov 2026, PR #38). The SDK parses prices into floats, keeps its order classes one attribute away from the read APIs, and has a generic `call_api` that goes around any allowlist. `alphapulse/upstox/client.py` holds the allowlist in one transport every request passes: GET only, listed routes only, no redirects, and the token only on `api.upstox.com`. The market data feed may still use the SDK's protobuf module to decode frames.
 
 | Area | Version to use | Why |
 |---|---|---|
