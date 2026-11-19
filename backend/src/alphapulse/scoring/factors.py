@@ -235,7 +235,7 @@ def _relative_strength(session: Session, as_of: datetime) -> dict[str, Reading]:
     days = [end, *starts]
     basket = sector_index.basket(session, at=as_of)
     weighted = [member.instrument_id for member in basket.members if member.units is not None]
-    closes = {day: sector_index.member_closes(session, weighted, day) for day in days}
+    closes = sector_index.member_closes(session, weighted, days)
     benchmark = {day: sector_index.index_close(session, day) for day in days}
     benchmark_returns = [
         sector_index.index_return(benchmark[start], benchmark[end]) for start in starts
@@ -322,10 +322,9 @@ def _breadth(session: Session, as_of: datetime) -> dict[str, Reading]:
     prior_day = sector_index.months_before(day, BREADTH_CHANGE_MONTHS)
     basket = sector_index.basket(session, at=as_of)
     ids = [member.instrument_id for member in basket.members]
+    closes = sector_index.member_closes(session, ids, (day, prior_day))
     now, then = (
-        sector_index.above_average(
-            session, sector_index.member_closes(session, ids, asked), BREADTH_SESSIONS
-        )
+        sector_index.above_average(session, closes[asked], BREADTH_SESSIONS)
         for asked in (day, prior_day)
     )
 
