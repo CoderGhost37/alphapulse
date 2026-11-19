@@ -14,7 +14,7 @@ change is in `audit_log`.
 
 import decimal
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -23,6 +23,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from alphapulse.clock import IST
 from alphapulse.macro import catalogue
 from alphapulse.models import AuditLog, MacroObservation, MacroSeries, Sector, SectorActivitySeries
 from alphapulse.models.enums import MacroFrequency, Source
@@ -38,6 +39,15 @@ MONTHS_PER_PERIOD: Mapping[MacroFrequency, int] = {
 }
 # Results are rounded here once, after the arithmetic, so nothing downstream rounds twice.
 PLACES = Decimal("0.0001")
+# Enough digits to round any ratio of two `macro_observation` values (Numeric(32, 16)).
+_PRECISION = 60
+# How old the newest period may be, from its first day to the start of the month asked about,
+# before the series counts as stopped. MOSPI publishes IIP about six weeks after a month ends
+# and GVA about two months after a quarter ends; these allow one late release on top.
+STALE_AFTER_MONTHS: Mapping[MacroFrequency, int] = {
+    MacroFrequency.MONTHLY: 4,
+    MacroFrequency.QUARTERLY: 9,
+}
 
 _SECTOR_NAMES = {sector.code: sector.name for sector in SECTORS}
 
@@ -58,6 +68,7 @@ class ActivityStatus(StrEnum):
     MEASURED = "measured"
     NO_SERIES = "no_series"
     NOT_ENOUGH_DATA = "not_enough_data"
+    STALE = "stale"
 
 
 class ChoiceOutcome(StrEnum):
@@ -233,7 +244,8 @@ def _mean(values: Sequence[Decimal]) -> Decimal:
 
 
 def rounded(value: Decimal) -> Decimal:
-    return value.quantize(PLACES, rounding=decimal.ROUND_HALF_EVEN) + 0
+    with decimal.localcontext(prec=_PRECISION):
+        return value.quantize(PLACES, rounding=decimal.ROUND_HALF_EVEN) + 0
 
 
 def _no_value(status: ActivityStatus, detail: str, latest: date | None = None) -> Measure:
@@ -248,7 +260,7 @@ def measure(frequency: MacroFrequency, values: Mapping[date, Decimal]) -> Measur
     latest = max(values)
     periods = [_shift(latest, -step * n) for n in range(TRAILING_MONTHS // step)]
     terms = []
-    with decimal.localcontext(prec=34):
+    with decimal.localcontext(prec=_PRECISION):
         for period in periods:
             year_ago = _shift(period, -YEAR_AGO_MONTHS)
             for needed in (period, year_ago):
@@ -281,6 +293,25 @@ def measure(frequency: MacroFrequency, values: Mapping[date, Decimal]) -> Measur
         rounded(recent),
         rounded(trailing),
         rounded(acceleration),
+    )
+
+
+def _unless_stale(frequency: MacroFrequency, measured: Measure, today: date) -> Measure:
+    """A measured series whose newest period is too old keeps its values for display but is
+    marked stale, so scoring skips it: MOSPI may have stopped it, as at a rebase.
+    """
+    oldest_current = _shift(today.replace(day=1), -STALE_AFTER_MONTHS[frequency])
+    if (
+        measured.status != ActivityStatus.MEASURED
+        or measured.latest_period is None
+        or measured.latest_period >= oldest_current
+    ):
+        return measured
+    return replace(
+        measured,
+        status=ActivityStatus.STALE,
+        detail=f"The newest value is for the period starting {measured.latest_period.isoformat()}"
+        f", older than {oldest_current.isoformat()}, so the series may have stopped.",
     )
 
 
@@ -324,7 +355,11 @@ def activity(session: Session, *, as_of: datetime) -> list[SectorActivity]:
         else:
             row, series = found
             choice = Choice(SeriesRef.of(series), row.reason, row.updated_at)
-            measured = measure(series.frequency, known_values(session, series.id, as_of))
+            measured = _unless_stale(
+                series.frequency,
+                measure(series.frequency, known_values(session, series.id, as_of)),
+                as_of.astimezone(IST).date(),
+            )
         result.append(
             SectorActivity(
                 sector.code,
@@ -389,7 +424,9 @@ def set_series(
     if session.get(Sector, sector_code) is None:
         sync_sectors(session)
     # Two first choices for one sector would both insert; the sector's row lock orders them.
-    session.execute(select(Sector.code).where(Sector.code == sector_code).with_for_update())
+    session.execute(
+        select(Sector.code).where(Sector.code == sector_code).with_for_update(key_share=True)
+    )
     row = session.get(SectorActivitySeries, sector_code, with_for_update=True)
     if row is not None and (row.series_id, row.reason) == (series_id, reason):
         return ChoiceOutcome.UNCHANGED

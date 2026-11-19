@@ -120,6 +120,16 @@ def test_growth_on_a_zero_level_is_undefined() -> None:
     assert measured.detail is not None and "2025-03-01" in measured.detail
 
 
+def test_growth_on_the_smallest_storable_level_still_rounds() -> None:
+    values = dict.fromkeys(months(month(2024, 10), 12), Decimal("0.0000000000000001"))
+    values |= dict.fromkeys(months(month(2025, 10), 12), Decimal("9999999999999999"))
+
+    measured = measure(MacroFrequency.MONTHLY, values)
+
+    assert measured.acceleration == Decimal(0)
+    assert measured.recent_growth == Decimal("9999999999999998999999999999999900")
+
+
 def test_a_series_with_no_values_has_none() -> None:
     measured = measure(MacroFrequency.MONTHLY, {})
     assert (measured.status, measured.latest_period) == (ActivityStatus.NOT_ENOUGH_DATA, None)
@@ -184,7 +194,7 @@ def store_series(
         return series.id
 
 
-def sector(body: dict[str, Any], code: str) -> dict[str, Any]:
+def sector(body: dict[str, Any], code: str) -> Any:
     (found,) = [item for item in body["sectors"] if item["sector_code"] == code]
     return found
 
@@ -388,3 +398,39 @@ def test_the_source_of_a_series_must_be_mospi(client: TestClient, clean_ops: Eng
     series_id = store_series(clean_ops, lookalike, monthly_levels())
 
     assert choose(client, "capital_goods", series_id).status_code == 422
+
+
+def test_a_revised_year_ago_value_changes_the_growth_once_known(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    series_id = store_series(clean_ops, CAPITAL_GOODS, monthly_levels())
+    store_series(
+        clean_ops,
+        CAPITAL_GOODS,
+        {month(2025, 9): Decimal(115)},
+        known_from=NOW - timedelta(days=1),
+    )
+
+    found = sector(choose(client, "capital_goods", series_id).json(), "capital_goods")
+
+    assert found["terms"][0]["year_ago_value"] == "115.0000000000000000"
+    assert found["terms"][0]["growth"] == "0.0000"
+
+
+def test_a_series_whose_newest_month_is_too_old_is_stale_but_still_shown(
+    client: TestClient, clean_ops: Engine, clock: FakeClock
+) -> None:
+    series_id = store_series(clean_ops, CAPITAL_GOODS, monthly_levels())
+    choose(client, "capital_goods", series_id)
+
+    # September is the newest month: still current on 31 Jan 2027 IST, stale from 1 Feb.
+    clock.now = datetime(2027, 1, 31, 18, 0, tzinfo=UTC)
+    assert sector(client.get("/api/sectors/activity").json(), "capital_goods")["status"] == (
+        "measured"
+    )
+    clock.now = datetime(2027, 1, 31, 18, 30, tzinfo=UTC)
+    stale = sector(client.get("/api/sectors/activity").json(), "capital_goods")
+
+    assert stale["status"] == "stale"
+    assert stale["acceleration"] == "3.7500"
+    assert "2026-09-01" in stale["detail"] and "2026-10-01" in stale["detail"]

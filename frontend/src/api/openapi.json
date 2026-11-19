@@ -125,7 +125,8 @@
         "enum": [
           "measured",
           "no_series",
-          "not_enough_data"
+          "not_enough_data",
+          "stale"
         ],
         "title": "ActivityStatus",
         "type": "string"
@@ -3146,7 +3147,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why there is no value, when there is none.",
+            "description": "Why there is no value, or why it is stale.",
             "title": "Detail"
           },
           "latest_period": {
@@ -3189,7 +3190,7 @@
           },
           "status": {
             "$ref": "#/components/schemas/ActivityStatus",
-            "description": "measured; no_series: none is chosen; not_enough_data: the series lacks a value the 12-month window needs."
+            "description": "measured; no_series: none is chosen; not_enough_data: the series lacks a value the 12-month window needs; stale: the values are shown, but the newest period is too old to score, as when MOSPI stops a series."
           },
           "suggestion": {
             "anyOf": [

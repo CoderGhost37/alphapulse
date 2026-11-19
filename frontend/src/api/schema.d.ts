@@ -1003,7 +1003,7 @@ export interface components {
          * ActivityStatus
          * @enum {string}
          */
-        ActivityStatus: "measured" | "no_series" | "not_enough_data";
+        ActivityStatus: "measured" | "no_series" | "not_enough_data" | "stale";
         /**
          * AddOutcome
          * @enum {string}
@@ -2268,7 +2268,7 @@ export interface components {
             choice: components["schemas"]["ChoiceOut"] | null;
             /**
              * Detail
-             * @description Why there is no value, when there is none.
+             * @description Why there is no value, or why it is stale.
              */
             detail: string | null;
             /**
@@ -2290,7 +2290,7 @@ export interface components {
             sector_code: string;
             /** Sector Name */
             sector_name: string;
-            /** @description measured; no_series: none is chosen; not_enough_data: the series lacks a value the 12-month window needs. */
+            /** @description measured; no_series: none is chosen; not_enough_data: the series lacks a value the 12-month window needs; stale: the values are shown, but the newest period is too old to score, as when MOSPI stops a series. */
             status: components["schemas"]["ActivityStatus"];
             /** @description A starting point from the funnel plan. Nothing is set until it is chosen. */
             suggestion: components["schemas"]["SuggestionOut"] | null;

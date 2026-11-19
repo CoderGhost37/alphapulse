@@ -77,9 +77,10 @@ class SectorActivityOut(BaseModel):
     )
     status: ActivityStatus = Field(
         description="measured; no_series: none is chosen; not_enough_data: the series lacks a "
-        "value the 12-month window needs."
+        "value the 12-month window needs; stale: the values are shown, but the newest period "
+        "is too old to score, as when MOSPI stops a series."
     )
-    detail: str | None = Field(description="Why there is no value, when there is none.")
+    detail: str | None = Field(description="Why there is no value, or why it is stale.")
     latest_period: date | None = Field(description="The newest period known, if any.")
     recent_periods: int = Field(description="How many of the terms make the 3-month window.")
     recent_growth: Rate | None = Field(description="Average growth over 3 months, in percent.")
