@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from functools import cached_property
 
 from apscheduler.triggers.cron import CronTrigger
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
@@ -51,6 +52,14 @@ class JobContext:
     started_at: datetime
     scheduled_for: datetime | None
     on_failure: FailureHook
+
+    @property
+    def engine(self) -> Engine:
+        """For a job that commits part way through. The runner pins `session` to the one
+        connection that holds the job's lock, so each step opens its own session on this.
+        """
+        bind = self.session.get_bind()
+        return bind if isinstance(bind, Engine) else bind.engine
 
 
 @dataclass(frozen=True)
