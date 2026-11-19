@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0023"
+HEAD = "0024"
 
 CATALOG = text(
     """
@@ -680,3 +680,35 @@ def test_0023_says_a_run_taken_before_it_has_no_stage(
             text("SELECT stage, stage_detail, stage_week, early FROM sector_score")
         ).one()
     assert tuple(found) == (None, "This run was taken before stages were built.", None, False)
+
+
+def test_0024_downgrade_refuses_while_a_factor_scored_per_sector_is_held(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO research_run (id, taken_at, method, fingerprint) "
+                "VALUES (1, now(), 'sector-z/1', repeat('a', 64))"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO research_run_factor (run_id, factor, weight, status, z_kind, "
+                "scale_rule, values_count) "
+                "VALUES (1, 'valuation', 1, 'scored', 'own_history', 'per_sector', 3)"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="1 research run factors were scored against"):
+        command.downgrade(alembic_config, "0023")
+
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        held = connection.scalar(text("SELECT scale_rule FROM research_run_factor"))
+    assert (version, held) == (HEAD, "per_sector")
+
+    with at_head.begin() as connection:
+        connection.execute(text("DELETE FROM research_run_factor"))
+    command.downgrade(alembic_config, "0023")
+    command.upgrade(alembic_config, "head")

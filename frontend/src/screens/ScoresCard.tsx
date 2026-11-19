@@ -41,7 +41,10 @@ import { STAGES } from './stageLabels'
 const SCALE_RULES: Record<NonNullable<RunFactor['scale_rule']>, string> = {
   mad: '1.4826 × the median absolute deviation',
   mean_ad: '1.253314 × the mean absolute deviation, because more than half the sectors sit on the median',
+  per_sector: "the sector's own, from its history",
 }
+
+const MIN_HISTORY_MONTHS = 24
 
 function stageSteps(sector: SectorScore): CalculationStep[] {
   const stage = sector.stage
@@ -96,11 +99,16 @@ function trendBaseText(base: TrendBase): string {
 }
 
 function noZ(factor: RunFactor): string | null {
+  const own = factor.z_kind === 'own_history'
   switch (factor.status) {
     case 'too_few':
-      return `${factor.name} has no Z in this run: ${factor.values_count} of the sectors had a value, and a Z across sectors needs 5.`
+      return own
+        ? `${factor.name} has no Z in this run: no sector had ${MIN_HISTORY_MONTHS} months of its own history.`
+        : `${factor.name} has no Z in this run: ${factor.values_count} of the sectors had a value, and a Z across sectors needs 5.`
     case 'no_spread':
-      return `${factor.name} has no Z in this run: every sector with a value had the same one.`
+      return own
+        ? `${factor.name} has no Z in this run: every sector with a value had the same value in each month of its history.`
+        : `${factor.name} has no Z in this run: every sector with a value had the same one.`
     case 'scored':
     case 'not_built':
       return null

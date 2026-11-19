@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.models.enums import Factor, MacroFrequency, StatementBasis, ZKind
-from alphapulse.scoring import activity, earnings, sector_index
+from alphapulse.scoring import activity, earnings, sector_index, zscore
 from alphapulse.scoring.activity import ActivityStatus
 from alphapulse.themes import register
 from alphapulse.universe.sectors import SECTORS
@@ -173,6 +173,8 @@ class Reading:
     scorable: bool
     detail: str | None
     inputs: Inputs
+    # The center and scale of the sector's own history, for a factor scored against it.
+    history: zscore.Spread | None = None
 
 
 Reader = Callable[[Session, datetime], Mapping[str, Reading]]

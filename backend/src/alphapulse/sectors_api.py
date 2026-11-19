@@ -285,7 +285,8 @@ class RunFactorOut(BaseModel):
     z_kind: ZKind
     scale_rule: ScaleRule | None = Field(
         description="mad: 1.4826 x the median absolute deviation; mean_ad: 1.253314 x the mean "
-        "absolute deviation, used when the median one is 0."
+        "absolute deviation, used when the median one is 0; per_sector: each sector's own "
+        "history gives its scale, by the rule its inputs name."
     )
     values_count: int = Field(description="Sectors with a usable value.")
 

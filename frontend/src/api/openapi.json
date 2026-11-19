@@ -3964,7 +3964,7 @@
                 "type": "null"
               }
             ],
-            "description": "mad: 1.4826 x the median absolute deviation; mean_ad: 1.253314 x the mean absolute deviation, used when the median one is 0."
+            "description": "mad: 1.4826 x the median absolute deviation; mean_ad: 1.253314 x the mean absolute deviation, used when the median one is 0; per_sector: each sector's own history gives its scale, by the rule its inputs name."
           },
           "status": {
             "$ref": "#/components/schemas/FactorRunStatus"
@@ -4197,7 +4197,8 @@
         "description": "How a scored factor's scale was found.",
         "enum": [
           "mad",
-          "mean_ad"
+          "mean_ad",
+          "per_sector"
         ],
         "title": "ScaleRule",
         "type": "string"

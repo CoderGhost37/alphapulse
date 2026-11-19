@@ -2778,7 +2778,7 @@ export interface components {
             previous_weight: string | null;
             /** @description How the raw values read. */
             raw_unit: components["schemas"]["RawUnit"];
-            /** @description mad: 1.4826 x the median absolute deviation; mean_ad: 1.253314 x the mean absolute deviation, used when the median one is 0. */
+            /** @description mad: 1.4826 x the median absolute deviation; mean_ad: 1.253314 x the mean absolute deviation, used when the median one is 0; per_sector: each sector's own history gives its scale, by the rule its inputs name. */
             scale_rule: components["schemas"]["ScaleRule"] | null;
             status: components["schemas"]["FactorRunStatus"];
             /**
@@ -2868,7 +2868,7 @@ export interface components {
          * @description How a scored factor's scale was found.
          * @enum {string}
          */
-        ScaleRule: "mad" | "mean_ad";
+        ScaleRule: "mad" | "mean_ad" | "per_sector";
         /** SchemeOut */
         SchemeOut: {
             /** Amc */
