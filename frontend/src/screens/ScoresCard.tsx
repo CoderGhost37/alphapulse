@@ -14,6 +14,7 @@ import {
   type ResearchRunTake,
   type RunFactor,
   type SectorScore,
+  type TrendBase,
 } from '../api/sectors'
 import { Button } from '../components/Button'
 import { type Calculation, type CalculationStep, HowCalculated } from '../components/CalculationDrawer'
@@ -54,6 +55,14 @@ function formatRaw(factor: RunFactor, value: string | null): string {
 
 function runLabel(run: ResearchRunSummary): string {
   return `${formatIstDateTime(run.taken_at)}${run.by_schedule ? ', monthly job' : ''}`
+}
+
+function trendBaseText(base: TrendBase): string {
+  const trend = `${base.months}-month trend`
+  if (!base.run) return `No ${trend}. ${base.detail ?? ''}`
+  const at = formatIstDateTime(base.run.taken_at)
+  if (base.detail) return `No ${trend} against the run of ${at}. ${base.detail}`
+  return `The ${trend} is measured from the run of ${at}.`
 }
 
 function noZ(factor: RunFactor): string | null {
@@ -326,6 +335,18 @@ function RunTable({ run }: { run: ResearchRun }) {
       cell: (sector) => (sector.composite_change === null ? '–' : <Change kind="z" value={sector.composite_change} />),
     },
     {
+      id: 'trend_1m',
+      header: '1-month trend',
+      numeric: true,
+      cell: (sector) => (sector.trend_1m.value === null ? '–' : <Change kind="z" value={sector.trend_1m.value} />),
+    },
+    {
+      id: 'trend_3m',
+      header: '3-month trend',
+      numeric: true,
+      cell: (sector) => (sector.trend_3m.value === null ? '–' : <Change kind="z" value={sector.trend_3m.value} />),
+    },
+    {
       id: 'factors',
       header: 'Factors',
       cell: (sector) => (
@@ -358,6 +379,9 @@ function RunTable({ run }: { run: ResearchRun }) {
         rows={run.sectors}
         rowKey={(sector) => sector.sector_code}
       />
+      <p className={styles.hint}>
+        {trendBaseText(run.trend_base_1m)} {trendBaseText(run.trend_base_3m)}
+      </p>
       {unbuilt.length > 0 && (
         <p className={styles.hint}>
           Not built yet: {unbuilt.map((factor) => factor.name).join(', ')}. Each joins the composite once it is built.

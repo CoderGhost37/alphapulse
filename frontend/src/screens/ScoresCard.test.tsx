@@ -253,7 +253,7 @@ describe('Sector scores card', () => {
     expect(banks.getByText('1 of 7 factors')).toBeInTheDocument()
     expect(banks.getByText('Partial')).toBeInTheDocument()
     expect(banks.getAllByText('+0.96')).toHaveLength(2)
-    expect(banks.getAllByText('–', { selector: 'td' })).toHaveLength(2)
+    expect(banks.getAllByText('–', { selector: 'td' })).toHaveLength(4)
 
     expect(
       screen.getByText(
@@ -263,6 +263,42 @@ describe('Sector scores card', () => {
     expect(screen.getByLabelText('Run')).toHaveValue('2')
     expect(screen.getByLabelText('Compare with')).toHaveValue('1')
     expect(reads).toContain('/api/sectors/runs/2?against=1')
+  })
+
+  it('shows each sector’s 1- and 3-month trend and the runs they are measured from', async () => {
+    stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+
+    const table = await scores()
+    expect(table.getByRole('columnheader', { name: '1-month trend' })).toBeInTheDocument()
+    expect(table.getByRole('columnheader', { name: '3-month trend' })).toBeInTheDocument()
+    const capitalGoods = within(table.getByRole('row', { name: /Capital goods/ }))
+    expect(capitalGoods.getByText('Down')).toBeInTheDocument()
+    expect(capitalGoods.getByText('−0.25')).toBeInTheDocument()
+    expect(capitalGoods.getAllByText('–', { selector: 'td' })).toHaveLength(1)
+    expect(
+      screen.getByText(
+        'The 1-month trend is measured from the run of 18 Oct 2026, 09:30 IST. No 3-month trend. No run three months before.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('names the base run when its composites are not like for like', async () => {
+    const unlike = 'The runs weigh different factors.'
+    const sectors = [{ ...CAPITAL_GOODS, trend_1m: { value: null, detail: unlike } }]
+    stubApi([SECOND, FIRST], {}, () => ({
+      ...run(SECOND, FIRST, sectors),
+      trend_base_1m: { ...MONTH_BASE, detail: unlike },
+    }))
+    renderApp('/sectors')
+
+    const capitalGoods = within((await scores()).getByRole('row', { name: /Capital goods/ }))
+    expect(capitalGoods.getAllByText('–', { selector: 'td' })).toHaveLength(2)
+    expect(
+      screen.getByText(
+        'No 1-month trend against the run of 18 Oct 2026, 09:30 IST. The runs weigh different factors. No 3-month trend. No run three months before.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('retraces a composite from raw values, center, scale, weight and the inputs snapshot', async () => {
