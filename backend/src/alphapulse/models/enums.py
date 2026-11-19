@@ -248,16 +248,28 @@ class FactorRunStatus(StrEnum):
 
     NOT_BUILT = "not_built"
     SCORED = "scored"
-    # Fewer usable values than a robust scale needs.
     TOO_FEW = "too_few"
-    # Every usable value was the same, so no value stands out.
     NO_SPREAD = "no_spread"
 
 
 class ScaleRule(StrEnum):
     """How a scored factor's scale was found."""
 
-    # 1.4826 times the median absolute deviation from the median.
     MAD = "mad"
-    # 1.253314 times the mean absolute deviation, used when the MAD is 0.
     MEAN_AD = "mean_ad"
+
+
+class ZKind(StrEnum):
+    """What a factor's Z compares a sector with."""
+
+    ACROSS_SECTORS = "across_sectors"
+    OWN_HISTORY = "own_history"
+
+
+class ValueStatus(StrEnum):
+    """What one sector's value of one built factor gave in a research run."""
+
+    SCORED = "scored"
+    UNSCORED = "unscored"
+    SKIPPED = "skipped"
+    MISSING = "missing"
