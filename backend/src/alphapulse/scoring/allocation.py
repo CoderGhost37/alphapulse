@@ -240,14 +240,18 @@ def _bound(weight: Decimal, low: Decimal, high: Decimal) -> Bound | None:
     return None
 
 
+def by_composite(candidates: Sequence[Candidate]) -> list[Candidate]:
+    """The sectors with a composite, highest first, ties in the funnel's order."""
+    return sorted(
+        (c for c in candidates if c.composite is not None), key=lambda c: -(c.composite or 0)
+    )
+
+
 def concentrated(settings: AllocationSettings, candidates: Sequence[Candidate]) -> Allocation:
     """The top N sectors by composite, ties in the funnel's order, plus every early sector with
     a composite above 0. A sector without a composite is never selected.
     """
-    ranked = sorted(
-        (c for c in candidates if c.composite is not None),
-        key=lambda c: -(c.composite or 0),
-    )
+    ranked = by_composite(candidates)
     top = {c.sector_code for c in ranked[: settings.top_n]}
     chosen = [c for c in ranked if c.sector_code in top or (c.early and (c.composite or 0) > 0)]
     if not chosen:
