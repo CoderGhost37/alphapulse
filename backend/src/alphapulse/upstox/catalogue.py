@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.jobs.job import JobContext
-from alphapulse.models import UpstoxInstrument
+from alphapulse.models import IndexMembership, Instrument, UpstoxInstrument
 from alphapulse.models.enums import Source, UpstoxSegment
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
@@ -265,6 +265,23 @@ def index_key(session: Session, index_code: str) -> IndexKey:
     if wire is None:
         raise NotListedError(f"{index_code} is not in Upstox's latest instruments file")
     return IndexKey(wire.removeprefix(_INDEX_PREFIX))
+
+
+def nifty_500_members(session: Session) -> tuple[list[tuple[int, EquityKey]], list[str]]:
+    """Each current Nifty 500 member on Upstox, by instrument id and in ISIN order, and the
+    ISINs of the members that are not.
+    """
+    members = session.execute(
+        select(Instrument.id, Instrument.isin)
+        .join(IndexMembership, IndexMembership.instrument_id == Instrument.id)
+        .where(IndexMembership.index_code == NIFTY_500, IndexMembership.valid_to.is_(None))
+        .order_by(Instrument.isin)
+    ).all()
+    keys = equity_keys(session, [isin for _, isin in members])
+    return (
+        [(id_, keys[isin]) for id_, isin in members if isin in keys],
+        [isin for _, isin in members if isin not in keys],
+    )
 
 
 def sync_from(context: JobContext, client: UpstoxClient, store: RawStore) -> int:

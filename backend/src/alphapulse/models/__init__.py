@@ -39,6 +39,7 @@ from alphapulse.models.reference import (
     Scheme,
     UpstoxInstrument,
 )
+from alphapulse.models.research import FundamentalSnapshot
 from alphapulse.models.scoring import (
     ResearchRun,
     ResearchRunFactor,
@@ -73,6 +74,7 @@ __all__ = [
     "ExtractionQuote",
     "ExtractionRun",
     "ExtractionSector",
+    "FundamentalSnapshot",
     "HoldingSnapshot",
     "IndexBar",
     "IndexImport",

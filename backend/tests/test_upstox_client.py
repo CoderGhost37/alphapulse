@@ -10,6 +10,7 @@ import httpx2
 import pytest
 from candle_fakes import FakeHistory, candles_body, flat, stamp
 
+from alphapulse.models.enums import IncomeLine, PeriodKind, StatementBasis
 from alphapulse.settings import Settings
 from alphapulse.upstox import (
     ForbiddenRequestError,
@@ -406,3 +407,117 @@ def test_only_the_daily_candles_path_is_allowlisted(harness: Harness, path: str)
     with harness.client() as client, pytest.raises(ForbiddenRequestError):
         client._http.get(CANDLES + path)
     assert harness.upstox.requests == []
+
+
+INCOME = "https://api.upstox.com/v2/fundamentals/INE002A01018/income-statement"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"{INCOME}?type=consolidated&time_period=quarterly",
+        f"{INCOME}?type=consolidated&time_period=yearly",
+        f"{INCOME}?type=standalone&time_period=quarterly",
+        f"{INCOME}?type=standalone&time_period=yearly",
+    ],
+)
+def test_the_income_statement_is_allowlisted_for_each_basis_and_period(
+    harness: Harness, url: str
+) -> None:
+    with harness.client() as client:
+        client._http.get(url)
+    assert [str(r.url) for r in harness.upstox.requests] == [url]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        INCOME,
+        f"{INCOME}?type=consolidated&time_period=quarterly&fs=true",
+        f"{INCOME}?time_period=quarterly&type=consolidated",
+        f"{INCOME}?type=consolidated&time_period=monthly",
+        f"{INCOME}?type=consolidated&time_period=quarterly&type=standalone",
+        f"{INCOME}/extra?type=consolidated&time_period=quarterly",
+        "https://api.upstox.com/v2/fundamentals/INE002A01018/balance-sheet"
+        "?type=consolidated&time_period=quarterly",
+        "https://api.upstox.com/v2/fundamentals/NSE_EQ%7CINE002A01018/income-statement"
+        "?type=consolidated&time_period=quarterly",
+        f"{STATUS_URL}?type=consolidated&time_period=quarterly",
+    ],
+    ids=[
+        "no query",
+        "extra parameter",
+        "reordered",
+        "unknown period",
+        "repeated parameter",
+        "longer path",
+        "other statement",
+        "instrument key",
+        "query on another route",
+    ],
+)
+def test_only_the_income_statement_with_its_exact_parameters_is_allowlisted(
+    harness: Harness, url: str
+) -> None:
+    with harness.client() as client, pytest.raises(ForbiddenRequestError):
+        client._http.get(url)
+    assert harness.upstox.requests == []
+
+
+FIXTURES = Path(__file__).parent / "fixtures" / "upstox"
+RELIANCE_QUARTERS = FIXTURES / "income-statement-reliance-consolidated-quarterly.json"
+
+
+def income_answer(content: bytes) -> Callable[[httpx2.Request], httpx2.Response]:
+    return lambda _: httpx2.Response(200, content=content, headers=JSON)
+
+
+def test_an_income_statement_comes_back_in_crore_as_sent_by_the_month_each_period_ends(
+    harness: Harness,
+) -> None:
+    harness.upstox.answer = income_answer(RELIANCE_QUARTERS.read_bytes())
+    with harness.client() as client:
+        statement = client.income_statement(
+            "INE002A01018", StatementBasis.CONSOLIDATED, PeriodKind.QUARTERLY
+        )
+    (request,) = harness.upstox.requests
+    assert str(request.url) == f"{INCOME}?type=consolidated&time_period=quarterly"
+    assert request.headers["Authorization"] == f"Bearer {harness.jwt}"
+    assert statement.body == RELIANCE_QUARTERS.read_bytes()
+    assert len(statement.values) == 12
+    assert statement.values[(date(2026, 9, 1), IncomeLine.REVENUE)] == Decimal(336394)
+    assert statement.values[(date(2025, 12, 1), IncomeLine.OPERATING_PROFIT)] == Decimal(29697)
+    assert statement.values[(date(2026, 3, 1), IncomeLine.NET_PROFIT)] == Decimal(20616)
+
+
+def test_a_company_without_such_accounts_has_a_statement_with_no_values(
+    harness: Harness,
+) -> None:
+    harness.upstox.answer = income_answer((FIXTURES / "income-statement-empty.json").read_bytes())
+    with harness.client() as client:
+        statement = client.income_statement(
+            "INE01TY01017", StatementBasis.CONSOLIDATED, PeriodKind.QUARTERLY
+        )
+    assert statement.values == {}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        ('"units_in":"crore"', '"units_in":"lakh"'),
+        ('"time_period":"quarterly"', '"time_period":"yearly"'),
+        ('"period":"Sep 2026"', '"period":"Q2 FY27"'),
+        ('"value":336394.0', '"value":"336394"'),
+        ('"value":336394.0', '"value":336394.0000000000000000000000001'),
+        ('"value":316018.0,"period":"Jun 2026"', '"value":316018.0,"period":"Sep 2026"'),
+    ],
+    ids=["units", "other period kind", "period label", "string value", "too many places", "twice"],
+)
+def test_a_statement_in_another_shape_fails_the_read(
+    harness: Harness, change: tuple[str, str]
+) -> None:
+    content = RELIANCE_QUARTERS.read_text()
+    assert change[0] in content
+    harness.upstox.answer = income_answer(content.replace(*change, 1).encode())
+    with harness.client() as client, pytest.raises(UpstoxResponseError, match="bad statement"):
+        client.income_statement("INE002A01018", StatementBasis.CONSOLIDATED, PeriodKind.QUARTERLY)
