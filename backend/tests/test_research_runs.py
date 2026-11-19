@@ -26,6 +26,7 @@ from alphapulse.scoring.runs import (
 TAILWIND = Factor.MACRO_TAILWIND
 ACTIVITY = Factor.ACTIVITY_ACCELERATION
 EQUAL = {factor.value: "1" for factor in Factor}
+DEFAULTS = EQUAL | {"valuation": "0"}
 
 
 def sector(view: RunView, code: str) -> SectorView:
@@ -240,13 +241,15 @@ def test_each_run_records_the_weights_it_was_taken_with(session: Session) -> Non
     add_all_activity(session)
     first = take(session)
     set_factor_weights(
-        session, FactorWeights.parse(EQUAL | {"activity_acceleration": "0"}), now=NOW
+        session, FactorWeights.parse(DEFAULTS | {"activity_acceleration": "0"}), now=NOW
     )
 
     second = take(session, minutes=5)
     compared = run_view(session, second.summary.id, against=first.summary.id)
 
-    assert [f.weight for f in first.factors] == [Decimal(1)] * 7
+    assert [f.weight for f in first.factors] == [
+        Decimal(0) if f.factor == Factor.VALUATION else Decimal(1) for f in first.factors
+    ]
     activity = compared.factors[1]
     assert (activity.weight, activity.previous_weight) == (Decimal(0), Decimal(1))
     assert compared.weights_changed

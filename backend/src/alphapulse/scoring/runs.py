@@ -55,6 +55,10 @@ from alphapulse.universe.sectors import SECTORS
 METHOD = "sector-z/1"
 WEIGHTS_KEY = "factor_weights"
 DEFAULT_WEIGHT = Decimal("1.00")
+# Valuation's interim reader (`ey-own-history/1`) has only about 3.5 years of history, over
+# which most sectors read cheap, and a sector without a value skips it; weighing it by default
+# would lift every sector that has one. It is scored and shown, and weighed once Kushagra says.
+DEFAULT_WEIGHTS: Mapping[Factor, Decimal] = {Factor.VALUATION: Decimal("0.00")}
 MAX_WEIGHT = Decimal(10)
 _WEIGHT_PLACES = Decimal("0.01")
 _WEIGHT_TEXT = re.compile(r"\d{1,2}(\.\d{1,2})?")
@@ -106,11 +110,16 @@ class FactorWeights:
 
 
 def factor_weights(session: Session) -> FactorWeights:
-    """The weights Kushagra set. A factor with none stored, such as one added since, weighs 1."""
+    """The weights Kushagra set. A factor with none stored, such as one added since, takes its
+    default: 1, or 0 for valuation.
+    """
     found = session.get(UserSettings, WEIGHTS_KEY)
     stored = {} if found is None else found.value
     return FactorWeights(
-        {factor: Decimal(stored.get(factor.value, DEFAULT_WEIGHT)) for factor in Factor}
+        {
+            factor: Decimal(stored.get(factor.value, DEFAULT_WEIGHTS.get(factor, DEFAULT_WEIGHT)))
+            for factor in Factor
+        }
     )
 
 
