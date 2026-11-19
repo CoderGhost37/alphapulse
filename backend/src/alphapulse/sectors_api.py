@@ -365,6 +365,11 @@ class FactorValueOut(BaseModel):
     inputs: FactorInputsOut = Field(description="What the raw value was made of, as it stood.")
 
 
+class TrendOut(BaseModel):
+    value: Rate | None = Field(description="This run's composite less the base run's, 4 places.")
+    detail: str | None = Field(description="Why there is no value, when there is none.")
+
+
 class SectorScoreOut(BaseModel):
     sector_code: str
     sector_name: str
@@ -374,7 +379,26 @@ class SectorScoreOut(BaseModel):
     partial: bool = Field(description="Lacks a Z for a factor this run weighed for others.")
     previous_composite: Rate | None
     composite_change: Rate | None
+    trend_1m: TrendOut = Field(description="The change in composite since the 1-month base.")
+    trend_3m: TrendOut = Field(description="The change in composite since the 3-month base.")
     values: list[FactorValueOut] = Field(description="One per built factor, in plan order.")
+
+
+class RunRefOut(BaseModel):
+    id: int
+    taken_at: IstDatetime
+
+
+class TrendBaseOut(BaseModel):
+    months: int
+    run: RunRefOut | None = Field(
+        description="The newest run taken by the end of the IST day this many months before "
+        "the run, the day clamped to a shorter month's end, if any."
+    )
+    detail: str | None = Field(
+        description="Why no sector has a trend against it: no such run, or the runs weigh "
+        "different factors or weights, so their composites are not like for like."
+    )
 
 
 class ResearchRunOut(BaseModel):
@@ -383,6 +407,8 @@ class ResearchRunOut(BaseModel):
     weights_changed: bool = Field(
         description="The compared run used other weights, so composites are not like for like."
     )
+    trend_base_1m: TrendBaseOut
+    trend_base_3m: TrendBaseOut
     factors: list[RunFactorOut] = Field(description="All seven factors, in plan order.")
     sectors: list[SectorScoreOut] = Field(description="Every sector, in the funnel's order.")
 
@@ -514,11 +540,25 @@ def _value_out(found: runs.ValueView) -> FactorValueOut:
     )
 
 
+def _trend_base_out(base: runs.TrendBase) -> TrendBaseOut:
+    return TrendBaseOut(
+        months=base.months,
+        run=None if base.run is None else RunRefOut(id=base.run.id, taken_at=base.run.taken_at),
+        detail=base.detail,
+    )
+
+
+def _trend_out(trend: runs.Trend) -> TrendOut:
+    return TrendOut(value=trend.value, detail=trend.detail)
+
+
 def _run_out(view: runs.RunView) -> ResearchRunOut:
     return ResearchRunOut(
         run=_summary_out(view.summary),
         against=None if view.against is None else _summary_out(view.against),
         weights_changed=view.weights_changed,
+        trend_base_1m=_trend_base_out(view.trend_base_1m),
+        trend_base_3m=_trend_base_out(view.trend_base_3m),
         factors=[
             RunFactorOut(
                 factor=factor.factor,
@@ -544,6 +584,8 @@ def _run_out(view: runs.RunView) -> ResearchRunOut:
                 partial=found.partial,
                 previous_composite=found.previous_composite,
                 composite_change=found.composite_change,
+                trend_1m=_trend_out(found.trend_1m),
+                trend_3m=_trend_out(found.trend_3m),
                 values=[_value_out(value) for value in found.values],
             )
             for found in view.sectors

@@ -38,6 +38,7 @@ from alphapulse.scoring.factors import (
     inputs_json,
     parse_inputs,
 )
+from alphapulse.scoring.sector_index import months_before
 from alphapulse.universe.importer import sync_sectors
 from alphapulse.universe.sectors import SECTORS
 
@@ -402,6 +403,31 @@ class ValueView:
 
 
 @dataclass(frozen=True)
+class RunRef:
+    id: int
+    taken_at: datetime
+
+
+@dataclass(frozen=True)
+class TrendBase:
+    """The run a trend is measured from: the newest taken by the IST end of the day `months`
+    before the run, clamped to a shorter month's end. An unchanged reading writes no run, so
+    that run stands for the day.
+    """
+
+    months: int
+    run: RunRef | None
+    # Why no sector has a trend against it, or None when the two runs are like for like.
+    detail: str | None
+
+
+@dataclass(frozen=True)
+class Trend:
+    value: Decimal | None
+    detail: str | None
+
+
+@dataclass(frozen=True)
 class SectorView:
     sector_code: str
     sector_name: str
@@ -411,6 +437,8 @@ class SectorView:
     partial: bool
     previous_composite: Decimal | None
     composite_change: Decimal | None
+    trend_1m: Trend
+    trend_3m: Trend
     values: tuple[ValueView, ...]
 
 
@@ -433,6 +461,8 @@ class RunView:
     against: RunSummary | None
     # Composites are not like for like when the compared run used other weights.
     weights_changed: bool
+    trend_base_1m: TrendBase
+    trend_base_3m: TrendBase
     factors: tuple[FactorView, ...]
     sectors: tuple[SectorView, ...]
 
@@ -469,6 +499,64 @@ def _score_rows(session: Session, run_id: int) -> list[tuple[SectorScore, str]]:
             .order_by(Sector.sort_order, Sector.code)
         ).all()
     ]
+
+
+_NO_BASE = {1: "No run a month before.", 3: "No run three months before."}
+
+
+def _weighed(rows: Mapping[Factor, ResearchRunFactor]) -> dict[Factor, Decimal]:
+    return {
+        factor: row.weight
+        for factor, row in rows.items()
+        if row.status != FactorRunStatus.NOT_BUILT and row.weight > 0
+    }
+
+
+def _trend_base(
+    session: Session,
+    summary: RunSummary,
+    weighed: Mapping[Factor, Decimal],
+    months: int,
+) -> tuple[TrendBase, dict[str, Decimal | None]]:
+    """The base run and, when it is like for like, its composites by sector."""
+    after = months_before(summary.taken_at.astimezone(IST).date(), months) + timedelta(days=1)
+    base = session.scalars(
+        select(ResearchRun)
+        .where(ResearchRun.taken_at < datetime(after.year, after.month, after.day, tzinfo=IST))
+        .order_by(ResearchRun.taken_at.desc(), ResearchRun.id.desc())
+        .limit(1)
+    ).first()
+    if base is None:
+        return TrendBase(months, None, _NO_BASE[months]), {}
+    found = RunRef(base.id, base.taken_at)
+    base_weighed = _weighed(_factor_rows(session, base.id))
+    if base.method != summary.method:
+        detail = "The runs use different scoring rules."
+    elif base_weighed.keys() != weighed.keys():
+        detail = "The runs weigh different factors."
+    elif base_weighed != weighed:
+        detail = "The runs give the factors different weights."
+    else:
+        composites = session.execute(
+            select(SectorScore.sector_code, SectorScore.composite).where(
+                SectorScore.run_id == base.id
+            )
+        ).all()
+        return TrendBase(months, found, None), {code: value for code, value in composites}
+    return TrendBase(months, found, detail), {}
+
+
+def _trend(
+    code: str, composite: Decimal | None, base: TrendBase, then: Mapping[str, Decimal | None]
+) -> Trend:
+    if base.detail is not None:
+        return Trend(None, base.detail)
+    if composite is None:
+        return Trend(None, "No composite in this run.")
+    before = then.get(code)
+    if before is None:
+        return Trend(None, "No composite in the earlier run.")
+    return Trend(composite - before, None)
 
 
 def _value_view(row: SectorFactorValue, before: SectorFactorValue | None) -> ValueView:
@@ -512,6 +600,9 @@ def run_view(session: Session, run_id: int, *, against: int | None) -> RunView:
         {} if against is None else {s.sector_code: s for s, _ in _score_rows(session, against)}
     )
     built = [factor for factor in Factor if factor_rows[factor].status != FactorRunStatus.NOT_BUILT]
+    weighed = _weighed(factor_rows)
+    base_1m, then_1m = _trend_base(session, summary, weighed, 1)
+    base_3m, then_3m = _trend_base(session, summary, weighed, 3)
     factors = tuple(
         FactorView(
             factor=factor,
@@ -541,6 +632,8 @@ def run_view(session: Session, run_id: int, *, against: int | None) -> RunView:
                 partial=score.factors_used < summary.factors_weighted,
                 previous_composite=previous_composite,
                 composite_change=_difference(score.composite, previous_composite),
+                trend_1m=_trend(code, score.composite, base_1m, then_1m),
+                trend_3m=_trend(code, score.composite, base_3m, then_3m),
                 values=tuple(
                     _value_view(values[code, factor], before_values.get((code, factor)))
                     for factor in built
@@ -552,6 +645,8 @@ def run_view(session: Session, run_id: int, *, against: int | None) -> RunView:
         against=None if against is None else summaries[against],
         weights_changed=against is not None
         and any(view.previous_weight != view.weight for view in factors),
+        trend_base_1m=base_1m,
+        trend_base_3m=base_3m,
         factors=factors,
         sectors=tuple(sectors),
     )

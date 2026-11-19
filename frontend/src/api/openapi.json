@@ -3347,6 +3347,12 @@
             "title": "Sectors",
             "type": "array"
           },
+          "trend_base_1m": {
+            "$ref": "#/components/schemas/TrendBaseOut"
+          },
+          "trend_base_3m": {
+            "$ref": "#/components/schemas/TrendBaseOut"
+          },
           "weights_changed": {
             "description": "The compared run used other weights, so composites are not like for like.",
             "title": "Weights Changed",
@@ -3357,6 +3363,8 @@
           "run",
           "against",
           "weights_changed",
+          "trend_base_1m",
+          "trend_base_3m",
           "factors",
           "sectors"
         ],
@@ -3725,6 +3733,25 @@
           "current"
         ],
         "title": "RunOut",
+        "type": "object"
+      },
+      "RunRefOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "taken_at"
+        ],
+        "title": "RunRefOut",
         "type": "object"
       },
       "ScaleRule": {
@@ -4105,6 +4132,14 @@
             "title": "Sector Name",
             "type": "string"
           },
+          "trend_1m": {
+            "$ref": "#/components/schemas/TrendOut",
+            "description": "The change in composite since the 1-month base."
+          },
+          "trend_3m": {
+            "$ref": "#/components/schemas/TrendOut",
+            "description": "The change in composite since the 3-month base."
+          },
           "values": {
             "description": "One per built factor, in plan order.",
             "items": {
@@ -4127,6 +4162,8 @@
           "partial",
           "previous_composite",
           "composite_change",
+          "trend_1m",
+          "trend_3m",
           "values"
         ],
         "title": "SectorScoreOut",
@@ -4842,6 +4879,78 @@
         ],
         "title": "ThemeStatus",
         "type": "string"
+      },
+      "TrendBaseOut": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why no sector has a trend against it: no such run, or the runs weigh different factors or weights, so their composites are not like for like.",
+            "title": "Detail"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest run taken by the end of the IST day this many months before the run, the day clamped to a shorter month's end, if any."
+          }
+        },
+        "required": [
+          "months",
+          "run",
+          "detail"
+        ],
+        "title": "TrendBaseOut",
+        "type": "object"
+      },
+      "TrendOut": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no value, when there is none.",
+            "title": "Detail"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This run's composite less the base run's, 4 places.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "detail"
+        ],
+        "title": "TrendOut",
+        "type": "object"
       },
       "UniverseMemberOut": {
         "properties": {

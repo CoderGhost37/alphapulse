@@ -171,3 +171,33 @@ def test_an_unknown_run_is_not_found(client: TestClient) -> None:
 
     assert client.get("/api/sectors/runs/999999").status_code == 404
     assert client.get(f"/api/sectors/runs/{run}", params={"against": 999999}).status_code == 404
+
+
+def test_a_run_gives_each_sector_its_trend_since_the_run_a_month_before(
+    client: TestClient, clean_ops: Engine, clock: FakeClock
+) -> None:
+    clock.now = NOW - timedelta(days=31)
+    month = client.post("/api/sectors/runs").json()["result"]["run"]["id"]
+    retire(clean_ops, "Capex cycle")
+    clock.now = NOW
+    now = client.post("/api/sectors/runs").json()["result"]["run"]["id"]
+
+    body = client.get(f"/api/sectors/runs/{now}").json()
+
+    assert body["trend_base_1m"] == {
+        "months": 1,
+        "run": {"id": month, "taken_at": "2026-10-19T10:00:00+05:30"},
+        "detail": None,
+    }
+    assert body["trend_base_3m"] == {
+        "months": 3,
+        "run": None,
+        "detail": "No run three months before.",
+    }
+    # Activity is known only from 20 Oct, so a month before power's composite is its clipped
+    # tailwind Z alone.
+    power = sector(body, "power")
+    before = sector(client.get(f"/api/sectors/runs/{month}").json(), "power")["composite"]
+    assert (before, power["composite"]) == ("3.0000", "-0.1124")
+    assert power["trend_1m"] == {"value": "-3.1124", "detail": None}
+    assert power["trend_3m"] == {"value": None, "detail": "No run three months before."}

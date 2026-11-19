@@ -9,6 +9,7 @@ import type {
   ResearchRunTake,
   RunFactor,
   SectorScore,
+  TrendBase,
 } from '../api/sectors'
 import { renderApp } from '../test/renderApp'
 
@@ -78,6 +79,8 @@ const CAPITAL_GOODS: SectorScore = {
   partial: false,
   previous_composite: '1.7869',
   composite_change: '0.5000',
+  trend_1m: { value: '-0.2500', detail: null },
+  trend_3m: { value: null, detail: 'No run three months before.' },
   values: [
     {
       factor: 'macro_tailwind',
@@ -142,6 +145,8 @@ const BANKS: SectorScore = {
   partial: true,
   previous_composite: null,
   composite_change: null,
+  trend_1m: { value: null, detail: 'No composite in the earlier run.' },
+  trend_3m: { value: null, detail: 'No run three months before.' },
   values: [
     { ...CAPITAL_GOODS.values[0]!, raw: '1.000000000000', z: '0.9575', clipped_from: null, contribution: '0.9575' },
     {
@@ -167,8 +172,19 @@ const BANKS: SectorScore = {
   ],
 }
 
+const MONTH_BASE: TrendBase = { months: 1, run: { id: 9, taken_at: '2026-10-18T09:30:00+05:30' }, detail: null }
+const NO_QUARTER_BASE: TrendBase = { months: 3, run: null, detail: 'No run three months before.' }
+
 function run(of: ResearchRunSummary, against: ResearchRunSummary | null, sectors: SectorScore[] = [BANKS, CAPITAL_GOODS]): ResearchRun {
-  return { run: of, against, weights_changed: false, factors: FACTORS, sectors }
+  return {
+    run: of,
+    against,
+    weights_changed: false,
+    trend_base_1m: MONTH_BASE,
+    trend_base_3m: NO_QUARTER_BASE,
+    factors: FACTORS,
+    sectors,
+  }
 }
 
 const WEIGHTS: FactorWeights = {
