@@ -2,6 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type {
+  Allocation,
+  AllocationSettings,
   FactorValue,
   FactorWeights,
   ResearchRun,
@@ -195,8 +197,48 @@ const BANKS: SectorScore = {
 const MONTH_BASE: TrendBase = { months: 1, run: { id: 9, taken_at: '2026-10-18T09:30:00+05:30' }, detail: null }
 const NO_QUARTER_BASE: TrendBase = { months: 3, run: null, detail: 'No run three months before.' }
 
+const CONCENTRATED: AllocationSettings = {
+  mode: 'concentrated',
+  top_n: 6,
+  lambda: '0.50',
+  sector_cap: 30,
+  tilt_low: '0.5',
+  tilt_high: '2',
+}
+
+const ALLOCATION: Allocation = {
+  settings: CONCENTRATED,
+  rows: [
+    {
+      sector_code: 'capital_goods',
+      sector_name: 'Capital goods',
+      composite: '2.2869',
+      exp_term: '3.1386',
+      benchmark_weight: null,
+      weight: '30.00',
+      bound: 'high',
+      selected_as: 'top_n_and_early',
+      detail: null,
+    },
+    {
+      sector_code: 'banks',
+      sector_name: 'Banks',
+      composite: '0.9575',
+      exp_term: '1.6131',
+      benchmark_weight: null,
+      weight: '30.00',
+      bound: 'high',
+      selected_as: 'top_n',
+      detail: null,
+    },
+  ],
+  unallocated: '40.00',
+  detail: null,
+}
+
 function run(of: ResearchRunSummary, against: ResearchRunSummary | null, sectors: SectorScore[] = [BANKS, CAPITAL_GOODS]): ResearchRun {
   return {
+    allocation: ALLOCATION,
     run: of,
     against,
     weights_changed: false,
@@ -699,3 +741,4 @@ describe('Sector scores card', () => {
     expect(await form.findByRole('alert')).toHaveTextContent('Give at least one built factor a weight above 0.')
   })
 })
+

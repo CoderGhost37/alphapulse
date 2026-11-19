@@ -581,6 +581,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sectors/allocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Allocation */
+        get: operations["get_allocation_api_sectors_allocation_get"];
+        /**
+         * Set Allocation
+         * @description Replace the settings that turn a run's composites into sector weights. Every run shows
+         *     weights under the settings in force when it is read. The same settings again change nothing.
+         */
+        put: operations["set_allocation_api_sectors_allocation_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sectors/factor-weights": {
         parameters: {
             query?: never;
@@ -1107,6 +1129,116 @@ export interface components {
             /** @description added: a new document. already_in_library: these exact bytes were already there, under any name. Nothing was written and the details sent were ignored. */
             outcome: components["schemas"]["AddOutcome"];
         };
+        /**
+         * AllocationMode
+         * @enum {string}
+         */
+        AllocationMode: "concentrated" | "benchmark_tilt";
+        /** AllocationOut */
+        AllocationOut: {
+            /**
+             * Detail
+             * @description Why there are no rows, when there are none.
+             */
+            detail: string | null;
+            /**
+             * Rows
+             * @description Largest weight first.
+             */
+            rows: components["schemas"]["AllocationRowOut"][];
+            /** @description The settings in force when read. */
+            settings: components["schemas"]["AllocationSettingsOut"];
+            /**
+             * Unallocated
+             * @description Percent left as cash when the selected sectors at the cap fall short of 100.
+             */
+            unallocated: string;
+        };
+        /** AllocationRowOut */
+        AllocationRowOut: {
+            /**
+             * Benchmark Weight
+             * @description Benchmark tilt: the sector's percent of the Nifty 500's market cap on the run's date, 4 places. Null in concentrated mode.
+             */
+            benchmark_weight: string | null;
+            /** @description high: held at the sector cap or twice the benchmark; low: held at half the benchmark. */
+            bound: components["schemas"]["Bound"] | null;
+            /**
+             * Composite
+             * @description The run's composite: the z in exp(lambda * z).
+             */
+            composite: string | null;
+            /**
+             * Detail
+             * @description A note on the row, such as no composite.
+             */
+            detail: string | null;
+            /**
+             * Exp Term
+             * @description exp(lambda * z), 4 places. z is 0 without a composite.
+             */
+            exp_term: string;
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /** @description Concentrated: in the top N, early with a composite above 0, or both. */
+            selected_as: components["schemas"]["Selection"] | null;
+            /**
+             * Weight
+             * @description Percent, 2 places, rounded by largest remainder so the rows and unallocated sum to exactly 100.00.
+             */
+            weight: string;
+        };
+        /** AllocationSettingsIn */
+        AllocationSettingsIn: {
+            /**
+             * Lambda
+             * @description From 0 to 2 with at most 2 decimal places, as text.
+             */
+            lambda: string;
+            mode: components["schemas"]["AllocationMode"];
+            /**
+             * Sector Cap
+             * @description A whole percent from 5 to 100.
+             */
+            sector_cap: number;
+            /**
+             * Top N
+             * @description A whole number from 1 to 24.
+             */
+            top_n: number;
+        };
+        /** AllocationSettingsOut */
+        AllocationSettingsOut: {
+            /**
+             * Lambda
+             * @description lambda in exp(lambda * z), 0 to 2 with 2 places.
+             */
+            lambda: string;
+            /** @description concentrated: the top N sectors and early ones, each capped; benchmark_tilt: every sector, its Nifty 500 weight tilted by its composite. */
+            mode: components["schemas"]["AllocationMode"];
+            /**
+             * Sector Cap
+             * @description Concentrated: the most any sector holds, percent.
+             */
+            sector_cap: number;
+            /**
+             * Tilt High
+             * @description Benchmark tilt: the most weight, times the benchmark.
+             */
+            tilt_high: string;
+            /**
+             * Tilt Low
+             * @description Benchmark tilt: the least weight, times the benchmark.
+             */
+            tilt_low: string;
+            /**
+             * Top N
+             * @description Concentrated: how many sectors by composite, 1 to 24.
+             */
+            top_n: number;
+        };
         /** ArtifactRef */
         ArtifactRef: {
             /**
@@ -1121,6 +1253,11 @@ export interface components {
             /** Sha256 */
             sha256: string;
         };
+        /**
+         * Bound
+         * @enum {string}
+         */
+        Bound: "low" | "high";
         /** BreadthInputsOut */
         BreadthInputsOut: {
             /**
@@ -2544,6 +2681,8 @@ export interface components {
         ResearchRunOut: {
             /** @description The run compared with, if any. */
             against: components["schemas"]["ResearchRunSummaryOut"] | null;
+            /** @description Target sector weights from these composites under the allocation settings in force when read. Computed, never stored. */
+            allocation: components["schemas"]["AllocationOut"];
             /**
              * Factors
              * @description All seven factors, in plan order.
@@ -2906,6 +3045,11 @@ export interface components {
              */
             tailwind: string;
         };
+        /**
+         * Selection
+         * @enum {string}
+         */
+        Selection: "top_n" | "early" | "top_n_and_early";
         /** SendingIn */
         SendingIn: {
             /** May Send */
@@ -4651,6 +4795,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivitySeriesList"];
+                };
+            };
+        };
+    };
+    get_allocation_api_sectors_allocation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllocationSettingsOut"];
+                };
+            };
+        };
+    };
+    set_allocation_api_sectors_allocation_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllocationSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllocationSettingsOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

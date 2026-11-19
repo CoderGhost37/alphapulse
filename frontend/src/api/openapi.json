@@ -250,6 +250,223 @@
         "title": "AddedOut",
         "type": "object"
       },
+      "AllocationMode": {
+        "enum": [
+          "concentrated",
+          "benchmark_tilt"
+        ],
+        "title": "AllocationMode",
+        "type": "string"
+      },
+      "AllocationOut": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there are no rows, when there are none.",
+            "title": "Detail"
+          },
+          "rows": {
+            "description": "Largest weight first.",
+            "items": {
+              "$ref": "#/components/schemas/AllocationRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/AllocationSettingsOut",
+            "description": "The settings in force when read."
+          },
+          "unallocated": {
+            "description": "Percent left as cash when the selected sectors at the cap fall short of 100.",
+            "title": "Unallocated",
+            "type": "string"
+          }
+        },
+        "required": [
+          "settings",
+          "rows",
+          "unallocated",
+          "detail"
+        ],
+        "title": "AllocationOut",
+        "type": "object"
+      },
+      "AllocationRowOut": {
+        "properties": {
+          "benchmark_weight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Benchmark tilt: the sector's percent of the Nifty 500's market cap on the run's date, 4 places. Null in concentrated mode.",
+            "title": "Benchmark Weight"
+          },
+          "bound": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Bound"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "high: held at the sector cap or twice the benchmark; low: held at half the benchmark."
+          },
+          "composite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's composite: the z in exp(lambda * z).",
+            "title": "Composite"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A note on the row, such as no composite.",
+            "title": "Detail"
+          },
+          "exp_term": {
+            "description": "exp(lambda * z), 4 places. z is 0 without a composite.",
+            "title": "Exp Term",
+            "type": "string"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "selected_as": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Selection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Concentrated: in the top N, early with a composite above 0, or both."
+          },
+          "weight": {
+            "description": "Percent, 2 places, rounded by largest remainder so the rows and unallocated sum to exactly 100.00.",
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sector_code",
+          "sector_name",
+          "composite",
+          "exp_term",
+          "benchmark_weight",
+          "weight",
+          "bound",
+          "selected_as",
+          "detail"
+        ],
+        "title": "AllocationRowOut",
+        "type": "object"
+      },
+      "AllocationSettingsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "lambda": {
+            "description": "From 0 to 2 with at most 2 decimal places, as text.",
+            "maxLength": 10,
+            "title": "Lambda",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AllocationMode"
+          },
+          "sector_cap": {
+            "description": "A whole percent from 5 to 100.",
+            "title": "Sector Cap",
+            "type": "integer"
+          },
+          "top_n": {
+            "description": "A whole number from 1 to 24.",
+            "title": "Top N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "top_n",
+          "lambda",
+          "sector_cap"
+        ],
+        "title": "AllocationSettingsIn",
+        "type": "object"
+      },
+      "AllocationSettingsOut": {
+        "properties": {
+          "lambda": {
+            "description": "lambda in exp(lambda * z), 0 to 2 with 2 places.",
+            "title": "Lambda",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AllocationMode",
+            "description": "concentrated: the top N sectors and early ones, each capped; benchmark_tilt: every sector, its Nifty 500 weight tilted by its composite."
+          },
+          "sector_cap": {
+            "description": "Concentrated: the most any sector holds, percent.",
+            "title": "Sector Cap",
+            "type": "integer"
+          },
+          "tilt_high": {
+            "description": "Benchmark tilt: the most weight, times the benchmark.",
+            "title": "Tilt High",
+            "type": "string"
+          },
+          "tilt_low": {
+            "description": "Benchmark tilt: the least weight, times the benchmark.",
+            "title": "Tilt Low",
+            "type": "string"
+          },
+          "top_n": {
+            "description": "Concentrated: how many sectors by composite, 1 to 24.",
+            "title": "Top N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "top_n",
+          "lambda",
+          "sector_cap",
+          "tilt_low",
+          "tilt_high"
+        ],
+        "title": "AllocationSettingsOut",
+        "type": "object"
+      },
       "ArtifactRef": {
         "properties": {
           "fetched_at": {
@@ -278,6 +495,14 @@
         ],
         "title": "ArtifactRef",
         "type": "object"
+      },
+      "Bound": {
+        "enum": [
+          "low",
+          "high"
+        ],
+        "title": "Bound",
+        "type": "string"
       },
       "BreadthInputsOut": {
         "properties": {
@@ -3537,6 +3762,10 @@
             ],
             "description": "The run compared with, if any."
           },
+          "allocation": {
+            "$ref": "#/components/schemas/AllocationOut",
+            "description": "Target sector weights from these composites under the allocation settings in force when read. Computed, never stored."
+          },
           "factors": {
             "description": "All seven factors, in plan order.",
             "items": {
@@ -3575,7 +3804,8 @@
           "trend_base_1m",
           "trend_base_3m",
           "factors",
-          "sectors"
+          "sectors",
+          "allocation"
         ],
         "title": "ResearchRunOut",
         "type": "object"
@@ -4433,6 +4663,15 @@
         ],
         "title": "SectorTailwindOut",
         "type": "object"
+      },
+      "Selection": {
+        "enum": [
+          "top_n",
+          "early",
+          "top_n_and_early"
+        ],
+        "title": "Selection",
+        "type": "string"
       },
       "SendingIn": {
         "additionalProperties": false,
@@ -7503,6 +7742,67 @@
           }
         },
         "summary": "List Activity Series",
+        "tags": [
+          "sectors"
+        ]
+      }
+    },
+    "/api/sectors/allocation": {
+      "get": {
+        "operationId": "get_allocation_api_sectors_allocation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocationSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Allocation",
+        "tags": [
+          "sectors"
+        ]
+      },
+      "put": {
+        "description": "Replace the settings that turn a run's composites into sector weights. Every run shows\nweights under the settings in force when it is read. The same settings again change nothing.",
+        "operationId": "set_allocation_api_sectors_allocation_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocationSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocationSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Allocation",
         "tags": [
           "sectors"
         ]

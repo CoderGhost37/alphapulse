@@ -99,6 +99,8 @@ export type SectorStage = components['schemas']['SectorStage']
 export type FactorValue = components['schemas']['FactorValueOut']
 export type FactorWeights = components['schemas']['FactorWeightsOut']
 export type Factor = components['schemas']['Factor']
+export type Allocation = components['schemas']['AllocationOut']
+export type AllocationSettings = components['schemas']['AllocationSettingsOut']
 
 const RUNS = ['sectors', 'runs'] as const
 const WEIGHTS = ['sectors', 'factor-weights'] as const
