@@ -42,6 +42,86 @@
         "title": "AcceptIn",
         "type": "object"
       },
+      "ActivityInputsOut": {
+        "properties": {
+          "activity_status": {
+            "$ref": "#/components/schemas/ActivityStatus"
+          },
+          "kind": {
+            "const": "activity_acceleration",
+            "title": "Kind",
+            "type": "string"
+          },
+          "latest_period": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Period"
+          },
+          "recent_growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recent Growth"
+          },
+          "recent_periods": {
+            "title": "Recent Periods",
+            "type": "integer"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotSeriesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terms": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/GrowthTermOut"
+            },
+            "title": "Terms",
+            "type": "array"
+          },
+          "trailing_growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trailing Growth"
+          }
+        },
+        "required": [
+          "kind",
+          "activity_status",
+          "series",
+          "latest_period",
+          "recent_periods",
+          "recent_growth",
+          "trailing_growth",
+          "terms"
+        ],
+        "title": "ActivityInputsOut",
+        "type": "object"
+      },
       "ActivityOut": {
         "properties": {
           "as_of": {
@@ -943,6 +1023,260 @@
         ],
         "title": "ExtractionStatus",
         "type": "string"
+      },
+      "Factor": {
+        "description": "The funnel's seven sector factors in plan order, built or not. Every scoring table's\nCHECK holds all seven, so building a later factor needs no migration.",
+        "enum": [
+          "macro_tailwind",
+          "activity_acceleration",
+          "earnings_momentum",
+          "relative_strength",
+          "valuation",
+          "breadth",
+          "foreign_flows"
+        ],
+        "title": "Factor",
+        "type": "string"
+      },
+      "FactorRunStatus": {
+        "description": "What one factor gave in one research run.",
+        "enum": [
+          "not_built",
+          "scored",
+          "too_few",
+          "no_spread"
+        ],
+        "title": "FactorRunStatus",
+        "type": "string"
+      },
+      "FactorValueOut": {
+        "properties": {
+          "center": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The median the Z was measured from.",
+            "title": "Center"
+          },
+          "clipped_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Z before the clip, when it was clipped.",
+            "title": "Clipped From"
+          },
+          "contribution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "weight x Z / the sector's weight used, 4 places.",
+            "title": "Contribution"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the value has no Z, when it has none.",
+            "title": "Detail"
+          },
+          "factor": {
+            "$ref": "#/components/schemas/Factor"
+          },
+          "inputs": {
+            "description": "What the raw value was made of, as it stood.",
+            "discriminator": {
+              "mapping": {
+                "activity_acceleration": "#/components/schemas/ActivityInputsOut",
+                "macro_tailwind": "#/components/schemas/TailwindInputsOut"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TailwindInputsOut"
+              },
+              {
+                "$ref": "#/components/schemas/ActivityInputsOut"
+              }
+            ],
+            "title": "Inputs"
+          },
+          "previous_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Raw"
+          },
+          "previous_z": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Z"
+          },
+          "raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw"
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scale"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ValueStatus"
+          },
+          "z": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "(raw - center) / scale, clipped at \u00b13, 4 places.",
+            "title": "Z"
+          },
+          "z_change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Z Change"
+          }
+        },
+        "required": [
+          "factor",
+          "status",
+          "detail",
+          "raw",
+          "center",
+          "scale",
+          "z",
+          "clipped_from",
+          "contribution",
+          "previous_raw",
+          "previous_z",
+          "z_change",
+          "inputs"
+        ],
+        "title": "FactorValueOut",
+        "type": "object"
+      },
+      "FactorWeightOut": {
+        "properties": {
+          "built": {
+            "description": "False until the factor is built; its weight applies then.",
+            "title": "Built",
+            "type": "boolean"
+          },
+          "factor": {
+            "$ref": "#/components/schemas/Factor"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "weight": {
+            "description": "From 0 to 10. A factor weighted 0 is off.",
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "factor",
+          "name",
+          "built",
+          "weight"
+        ],
+        "title": "FactorWeightOut",
+        "type": "object"
+      },
+      "FactorWeightsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "weights": {
+            "additionalProperties": {
+              "maxLength": 10,
+              "type": "string"
+            },
+            "description": "A weight for every factor, from 0 to 10 with at most 2 decimal places, as text. At least one built factor must weigh more than 0.",
+            "propertyNames": {
+              "$ref": "#/components/schemas/Factor"
+            },
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "weights"
+        ],
+        "title": "FactorWeightsIn",
+        "type": "object"
+      },
+      "FactorWeightsOut": {
+        "properties": {
+          "factors": {
+            "description": "All seven factors, in plan order.",
+            "items": {
+              "$ref": "#/components/schemas/FactorWeightOut"
+            },
+            "title": "Factors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "factors"
+        ],
+        "title": "FactorWeightsOut",
+        "type": "object"
       },
       "GrowthTermOut": {
         "properties": {
@@ -2760,6 +3094,16 @@
         "title": "RawArtifactPage",
         "type": "object"
       },
+      "RawUnit": {
+        "description": "How a factor's raw value reads, which the screen formats it by.",
+        "enum": [
+          "strength",
+          "percent",
+          "percentage_points"
+        ],
+        "title": "RawUnit",
+        "type": "string"
+      },
       "Reason": {
         "enum": [
           "empty",
@@ -2795,6 +3139,148 @@
           "run"
         ],
         "title": "RequestedOut",
+        "type": "object"
+      },
+      "ResearchRunList": {
+        "properties": {
+          "runs": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ResearchRunSummaryOut"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "title": "ResearchRunList",
+        "type": "object"
+      },
+      "ResearchRunOut": {
+        "properties": {
+          "against": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchRunSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run compared with, if any."
+          },
+          "factors": {
+            "description": "All seven factors, in plan order.",
+            "items": {
+              "$ref": "#/components/schemas/RunFactorOut"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "run": {
+            "$ref": "#/components/schemas/ResearchRunSummaryOut"
+          },
+          "sectors": {
+            "description": "Every sector, in the funnel's order.",
+            "items": {
+              "$ref": "#/components/schemas/SectorScoreOut"
+            },
+            "title": "Sectors",
+            "type": "array"
+          },
+          "weights_changed": {
+            "description": "The compared run used other weights, so composites are not like for like.",
+            "title": "Weights Changed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "run",
+          "against",
+          "weights_changed",
+          "factors",
+          "sectors"
+        ],
+        "title": "ResearchRunOut",
+        "type": "object"
+      },
+      "ResearchRunSummaryOut": {
+        "properties": {
+          "by_schedule": {
+            "description": "True when the monthly job took it.",
+            "title": "By Schedule",
+            "type": "boolean"
+          },
+          "factors_built": {
+            "title": "Factors Built",
+            "type": "integer"
+          },
+          "factors_scored": {
+            "description": "Built factors that had a Z across sectors.",
+            "title": "Factors Scored",
+            "type": "integer"
+          },
+          "factors_total": {
+            "title": "Factors Total",
+            "type": "integer"
+          },
+          "factors_weighted": {
+            "description": "Scored factors with a weight above 0. A sector with a Z for fewer of them is partial.",
+            "title": "Factors Weighted",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "method": {
+            "description": "The scoring rules the numbers came from.",
+            "title": "Method",
+            "type": "string"
+          },
+          "sectors_partial": {
+            "title": "Sectors Partial",
+            "type": "integer"
+          },
+          "taken_at": {
+            "description": "Every value is as known at this moment.",
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "taken_at",
+          "by_schedule",
+          "method",
+          "factors_total",
+          "factors_built",
+          "factors_scored",
+          "factors_weighted",
+          "sectors_partial"
+        ],
+        "title": "ResearchRunSummaryOut",
+        "type": "object"
+      },
+      "ResearchRunTakeOut": {
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/TakeOutcome",
+            "description": "taken; unchanged: nothing changed since the latest run, which is returned."
+          },
+          "result": {
+            "$ref": "#/components/schemas/ResearchRunOut",
+            "description": "The run, compared with the one before it."
+          }
+        },
+        "required": [
+          "outcome",
+          "result"
+        ],
+        "title": "ResearchRunTakeOut",
         "type": "object"
       },
       "ReviewIn": {
@@ -2835,6 +3321,78 @@
         ],
         "title": "ReviewState",
         "type": "string"
+      },
+      "RunFactorOut": {
+        "properties": {
+          "built": {
+            "title": "Built",
+            "type": "boolean"
+          },
+          "factor": {
+            "$ref": "#/components/schemas/Factor"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "previous_weight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The compared run's weight, if any.",
+            "title": "Previous Weight"
+          },
+          "raw_unit": {
+            "$ref": "#/components/schemas/RawUnit",
+            "description": "How the raw values read."
+          },
+          "scale_rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScaleRule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "mad: 1.4826 x the median absolute deviation; mean_ad: 1.253314 x the mean absolute deviation, used when the median one is 0."
+          },
+          "status": {
+            "$ref": "#/components/schemas/FactorRunStatus"
+          },
+          "values_count": {
+            "description": "Sectors with a usable value.",
+            "title": "Values Count",
+            "type": "integer"
+          },
+          "weight": {
+            "description": "The weight this run used.",
+            "title": "Weight",
+            "type": "string"
+          },
+          "z_kind": {
+            "$ref": "#/components/schemas/ZKind"
+          }
+        },
+        "required": [
+          "factor",
+          "name",
+          "raw_unit",
+          "built",
+          "weight",
+          "previous_weight",
+          "status",
+          "z_kind",
+          "scale_rule",
+          "values_count"
+        ],
+        "title": "RunFactorOut",
+        "type": "object"
       },
       "RunList": {
         "properties": {
@@ -3011,6 +3569,15 @@
         ],
         "title": "RunOut",
         "type": "object"
+      },
+      "ScaleRule": {
+        "description": "How a scored factor's scale was found.",
+        "enum": [
+          "mad",
+          "mean_ad"
+        ],
+        "title": "ScaleRule",
+        "type": "string"
       },
       "SchemeOut": {
         "properties": {
@@ -3328,6 +3895,86 @@
         "title": "SectorOut",
         "type": "object"
       },
+      "SectorScoreOut": {
+        "properties": {
+          "composite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exactly the sum of the contributions.",
+            "title": "Composite"
+          },
+          "composite_change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composite Change"
+          },
+          "factors_used": {
+            "title": "Factors Used",
+            "type": "integer"
+          },
+          "partial": {
+            "description": "Lacks a Z for a factor this run weighed for others.",
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "previous_composite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Composite"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "values": {
+            "description": "One per built factor, in plan order.",
+            "items": {
+              "$ref": "#/components/schemas/FactorValueOut"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "weight_used": {
+            "title": "Weight Used",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sector_code",
+          "sector_name",
+          "composite",
+          "weight_used",
+          "factors_used",
+          "partial",
+          "previous_composite",
+          "composite_change",
+          "values"
+        ],
+        "title": "SectorScoreOut",
+        "type": "object"
+      },
       "SectorTailwindOut": {
         "properties": {
           "contributions": {
@@ -3520,6 +4167,44 @@
         "title": "SessionOut",
         "type": "object"
       },
+      "SnapshotSeriesOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/MacroFrequency"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "year_start_month": {
+            "description": "The month the series' years start in.",
+            "title": "Year Start Month",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "unit",
+          "frequency",
+          "year_start_month"
+        ],
+        "title": "SnapshotSeriesOut",
+        "type": "object"
+      },
       "Source": {
         "description": "Who asserted a ledger or price fact.",
         "enum": [
@@ -3637,6 +4322,29 @@
         "title": "SuggestionOut",
         "type": "object"
       },
+      "TailwindInputsOut": {
+        "properties": {
+          "kind": {
+            "const": "macro_tailwind",
+            "title": "Kind",
+            "type": "string"
+          },
+          "terms": {
+            "description": "Largest effect first.",
+            "items": {
+              "$ref": "#/components/schemas/TailwindTermOut"
+            },
+            "title": "Terms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "terms"
+        ],
+        "title": "TailwindInputsOut",
+        "type": "object"
+      },
       "TailwindOut": {
         "properties": {
           "sectors": {
@@ -3660,6 +4368,48 @@
         ],
         "title": "TailwindOut",
         "type": "object"
+      },
+      "TailwindTermOut": {
+        "properties": {
+          "contribution": {
+            "title": "Contribution",
+            "type": "string"
+          },
+          "counted_strength": {
+            "title": "Counted Strength",
+            "type": "string"
+          },
+          "exposure": {
+            "title": "Exposure",
+            "type": "integer"
+          },
+          "theme_id": {
+            "title": "Theme Id",
+            "type": "integer"
+          },
+          "title": {
+            "description": "The theme's title when the run was taken.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "theme_id",
+          "title",
+          "counted_strength",
+          "exposure",
+          "contribution"
+        ],
+        "title": "TailwindTermOut",
+        "type": "object"
+      },
+      "TakeOutcome": {
+        "enum": [
+          "taken",
+          "unchanged"
+        ],
+        "title": "TakeOutcome",
+        "type": "string"
       },
       "ThemeCreateIn": {
         "additionalProperties": false,
@@ -4107,6 +4857,26 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "ValueStatus": {
+        "description": "What one sector's value of one built factor gave in a research run.",
+        "enum": [
+          "scored",
+          "unscored",
+          "skipped",
+          "missing"
+        ],
+        "title": "ValueStatus",
+        "type": "string"
+      },
+      "ZKind": {
+        "description": "What a factor's Z compares a sector with.",
+        "enum": [
+          "across_sectors",
+          "own_history"
+        ],
+        "title": "ZKind",
+        "type": "string"
       }
     }
   },
@@ -6097,6 +6867,179 @@
           }
         },
         "summary": "List Activity Series",
+        "tags": [
+          "sectors"
+        ]
+      }
+    },
+    "/api/sectors/factor-weights": {
+      "get": {
+        "operationId": "get_factor_weights_api_sectors_factor_weights_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactorWeightsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Factor Weights",
+        "tags": [
+          "sectors"
+        ]
+      },
+      "put": {
+        "description": "Replace the weights the next run uses. Runs already taken keep theirs. The same weights\nagain change nothing.",
+        "operationId": "set_factor_weights_api_sectors_factor_weights_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FactorWeightsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactorWeightsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Factor Weights",
+        "tags": [
+          "sectors"
+        ]
+      }
+    },
+    "/api/sectors/runs": {
+      "get": {
+        "operationId": "list_research_runs_api_sectors_runs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchRunList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Research Runs",
+        "tags": [
+          "sectors"
+        ]
+      },
+      "post": {
+        "description": "Snapshot every built factor for every sector now. When nothing changed since the latest\nrun, that run is returned with 200 and nothing is written.",
+        "operationId": "take_research_run_api_sectors_runs_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchRunTakeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Take Research Run",
+        "tags": [
+          "sectors"
+        ]
+      }
+    },
+    "/api/sectors/runs/{run_id}": {
+      "get": {
+        "description": "A stored run as it was taken, compared with another run when asked.",
+        "operationId": "get_research_run_api_sectors_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "A run to compare with.",
+            "in": "query",
+            "name": "against",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A run to compare with.",
+              "title": "Against"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Research Run",
         "tags": [
           "sectors"
         ]
