@@ -1490,7 +1490,7 @@ export interface components {
              * Inputs
              * @description What the raw value was made of, as it stood.
              */
-            inputs: components["schemas"]["TailwindInputsOut"] | components["schemas"]["ActivityInputsOut"];
+            inputs: components["schemas"]["TailwindInputsOut"] | components["schemas"]["ActivityInputsOut"] | components["schemas"]["RelativeStrengthInputsOut"];
             /** Previous Raw */
             previous_raw: string | null;
             /** Previous Z */
@@ -2329,6 +2329,80 @@ export interface components {
          * @enum {string}
          */
         Reason: "empty" | "too_long" | "not_found" | "partial" | "too_many_partials" | "unsupported_format";
+        /** RelativeStrengthInputsOut */
+        RelativeStrengthInputsOut: {
+            /**
+             * Cap List Period End
+             * @description The last day of the six months whose average caps weighted the members.
+             */
+            cap_list_period_end: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "relative_strength";
+            /** Members */
+            members: number;
+            /**
+             * Members Without Closes
+             * @description With units, but no close within 7 days up to one of the days asked.
+             */
+            members_without_closes: number;
+            /**
+             * Members Without Units
+             * @description Not on the AMFI list in use, or without a bar in its six months.
+             */
+            members_without_units: number;
+            /**
+             * Windows
+             * @description 6 months, then 12.
+             */
+            windows: components["schemas"]["RelativeWindowOut"][];
+        };
+        /** RelativeWindowOut */
+        RelativeWindowOut: {
+            /** Benchmark End */
+            benchmark_end: string | null;
+            /**
+             * Benchmark Return
+             * @description Percent, 4 places.
+             */
+            benchmark_return: string | null;
+            /**
+             * Benchmark Start
+             * @description The Nifty 500 session whose close stood for the start, if any.
+             */
+            benchmark_start: string | null;
+            /**
+             * End
+             * Format: date
+             * @description The day asked for its end, a month before the run.
+             */
+            end: string;
+            /**
+             * Excess
+             * @description Sector minus benchmark, in percentage points, 4 places.
+             */
+            excess: string | null;
+            /**
+             * Members Used
+             * @description Members with units and a close at both ends.
+             */
+            members_used: number;
+            /** Months */
+            months: number;
+            /**
+             * Sector Return
+             * @description Percent, 4 places.
+             */
+            sector_return: string | null;
+            /**
+             * Start
+             * Format: date
+             * @description The day asked for the window's start.
+             */
+            start: string;
+        };
         /**
          * RequestOutcome
          * @enum {string}

@@ -31,6 +31,7 @@ from alphapulse.scoring.factors import (
     ActivityInputs,
     Inputs,
     RawUnit,
+    RelativeStrengthInputs,
     TailwindInputs,
 )
 from alphapulse.scoring.runs import InvalidWeightsError, RunNotFoundError, TakeOutcome
@@ -311,7 +312,39 @@ class ActivityInputsOut(BaseModel):
     terms: list[GrowthTermOut] = Field(description="Newest first.")
 
 
-FactorInputsOut = Annotated[TailwindInputsOut | ActivityInputsOut, Field(discriminator="kind")]
+class RelativeWindowOut(BaseModel):
+    months: int
+    start: date = Field(description="The day asked for the window's start.")
+    end: date = Field(description="The day asked for its end, a month before the run.")
+    benchmark_start: date | None = Field(
+        description="The Nifty 500 session whose close stood for the start, if any."
+    )
+    benchmark_end: date | None
+    sector_return: Rate | None = Field(description="Percent, 4 places.")
+    benchmark_return: Rate | None = Field(description="Percent, 4 places.")
+    excess: Rate | None = Field(
+        description="Sector minus benchmark, in percentage points, 4 places."
+    )
+    members_used: int = Field(description="Members with units and a close at both ends.")
+
+
+class RelativeStrengthInputsOut(BaseModel):
+    kind: Literal["relative_strength"]
+    cap_list_period_end: date | None = Field(
+        description="The last day of the six months whose average caps weighted the members."
+    )
+    windows: list[RelativeWindowOut] = Field(description="6 months, then 12.")
+    members: int
+    members_without_units: int = Field(
+        description="Not on the AMFI list in use, or without a bar in its six months."
+    )
+    members_without_closes: int = Field(
+        description="With units, but no close within 7 days up to one of the days asked."
+    )
+
+
+InputsOut = TailwindInputsOut | ActivityInputsOut | RelativeStrengthInputsOut
+FactorInputsOut = Annotated[InputsOut, Field(discriminator="kind")]
 
 
 class FactorValueOut(BaseModel):
@@ -393,7 +426,7 @@ def _summary_out(summary: runs.RunSummary) -> ResearchRunSummaryOut:
     )
 
 
-def _inputs_out(inputs: Inputs) -> TailwindInputsOut | ActivityInputsOut:
+def _inputs_out(inputs: Inputs) -> InputsOut:
     match inputs:
         case TailwindInputs():
             return TailwindInputsOut(
@@ -438,6 +471,28 @@ def _inputs_out(inputs: Inputs) -> TailwindInputsOut | ActivityInputsOut:
                     )
                     for term in inputs.terms
                 ],
+            )
+        case RelativeStrengthInputs():
+            return RelativeStrengthInputsOut(
+                kind="relative_strength",
+                cap_list_period_end=inputs.cap_list_period_end,
+                windows=[
+                    RelativeWindowOut(
+                        months=window.months,
+                        start=window.start,
+                        end=window.end,
+                        benchmark_start=window.benchmark_start,
+                        benchmark_end=window.benchmark_end,
+                        sector_return=window.sector_return,
+                        benchmark_return=window.benchmark_return,
+                        excess=window.excess,
+                        members_used=window.members_used,
+                    )
+                    for window in inputs.windows
+                ],
+                members=inputs.members,
+                members_without_units=inputs.members_without_units,
+                members_without_closes=inputs.members_without_closes,
             )
 
 
