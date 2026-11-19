@@ -24,6 +24,7 @@ from alphapulse.macro.jobs import (
 from alphapulse.scoring.runs import score_sectors
 from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
+from alphapulse.upstox.fundamentals import fundamentals
 
 JOBS: Mapping[str, Job] = {
     job.name: job
@@ -159,6 +160,18 @@ JOBS: Mapping[str, Job] = {
             trading_days_only=True,
             # Covers a long weekend, such as a Friday holiday.
             catch_up=timedelta(days=4),
+        ),
+        Job(
+            name="fundamentals",
+            description="Keeps every quarterly and yearly revenue, operating profit and net "
+            "profit Upstox sends for the current Nifty 500 members, consolidated or else "
+            "standalone. Upstox sends only the latest 4 periods, so each value is kept as first "
+            "seen and a restated one adds a row.",
+            # Weekly, as the plan says. Results land through the quarter, and a rerun that finds
+            # nothing new writes nothing.
+            schedule="30 6 * * sun",
+            run=fundamentals,
+            catch_up=timedelta(days=6),
         ),
         Job(
             name="score_sectors",

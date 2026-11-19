@@ -27,12 +27,12 @@ from alphapulse.clock import IST
 from alphapulse.jobs.job import JobContext
 from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
-from alphapulse.models import IndexBar, IndexMembership, Instrument, PriceBar
+from alphapulse.models import IndexBar, PriceBar
 from alphapulse.models.enums import Source, Timeframe
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
 from alphapulse.universe.importer import NIFTY_500
-from alphapulse.upstox.catalogue import equity_keys, index_key
+from alphapulse.upstox.catalogue import index_key, nifty_500_members
 from alphapulse.upstox.client import Candle, CandleResponse, UpstoxClient, open_client
 from alphapulse.upstox.errors import UpstoxRefusedError, UpstoxResponseError
 from alphapulse.upstox.keys import EquityKey, IndexKey
@@ -201,16 +201,10 @@ def targets(session: Session) -> tuple[list[Target], list[str]]:
     are not on Upstox. A missing index fails the run: the catalogue has not been synced, or
     Upstox renamed the index.
     """
-    members = session.execute(
-        select(Instrument.id, Instrument.isin)
-        .join(IndexMembership, IndexMembership.instrument_id == Instrument.id)
-        .where(IndexMembership.index_code == NIFTY_500, IndexMembership.valid_to.is_(None))
-        .order_by(Instrument.isin)
-    ).all()
-    keys = equity_keys(session, [isin for _, isin in members])
+    members, not_on_upstox = nifty_500_members(session)
     found: list[Target] = [IndexTarget(NIFTY_500, index_key(session, NIFTY_500))]
-    found += [EquityTarget(id_, keys[isin]) for id_, isin in members if isin in keys]
-    return found, [isin for _, isin in members if isin not in keys]
+    found += [EquityTarget(id_, key) for id_, key in members]
+    return found, not_on_upstox
 
 
 def _store(
