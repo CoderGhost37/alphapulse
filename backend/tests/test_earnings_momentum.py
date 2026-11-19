@@ -336,6 +336,28 @@ def test_a_run_scores_earnings_across_five_sectors_and_keeps_its_inputs(
         assert value.inputs == readings[code].inputs
 
 
+def test_a_new_method_label_is_a_new_run_even_with_the_same_values(
+    session: Session, store: RawStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(session, store, five_sectors())
+    first = take_run(session, now=NOW)
+
+    monkeypatch.setattr(earnings, "METHOD", "ttm/1")
+    second = take_run(session, now=NOW + timedelta(minutes=1))
+
+    assert (first.outcome, second.outcome) == (TakeOutcome.TAKEN, TakeOutcome.TAKEN)
+    view = run_view(session, second.run_id, against=None)
+    value = next(
+        value
+        for item in view.sectors
+        if item.sector_code == "power"
+        for value in item.values
+        if value.factor == EARNINGS
+    )
+    assert isinstance(value.inputs, EarningsInputs)
+    assert value.inputs.method == "ttm/1"
+
+
 @pytest.fixture
 def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
     with Session(clean_ops) as session:
