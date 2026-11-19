@@ -168,6 +168,8 @@ Aggregate earnings yield is used instead of P/E because loss-making companies br
 - **Factor weights are data.** Default: equal. They are editable in Settings and recorded with each run.
 - **Z-score trend.** Change in composite over 1 and 3 months. A rising composite shows momentum building before the level is high.
 
+**Built (19 Nov 2026), for factors 1 and 2.** A research run stores each sector's raw value, the center and scale its Z came from, the Z, the contribution and the inputs behind the raw value, so a past run never changes when a theme or series does. When more than half the sectors share the median, the MAD is 0, so the scale falls back to 1.253314 times the mean absolute deviation; fewer than 5 usable values give a factor no Z. A factor with no Z is left out of every composite and the weights rescale; a sector is partial when it lacks a Z for a factor the run weighed for others. A run whose method, weights and readings match the latest run is not stored again. Weights are edited on the Sectors screen rather than a Settings screen. The Z-score trend is not built yet.
+
 ### Stage: has the move started?
 
 This answers "about to move, just moved, or the big move has only just started". It combines price and fundamentals for each sector. **RS** is the sector index divided by the Nifty 500.
