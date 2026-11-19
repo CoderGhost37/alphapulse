@@ -1,0 +1,211 @@
+{
+  "status": "success",
+  "data": [
+    {
+      "date": "2026-01-15",
+      "description": "Municipal Corporation Election",
+      "holiday_type": "TRADING_HOLIDAY",
+      "closed_exchanges": [
+        "NSE",
+        "NFO",
+        "CDS",
+        "BSE",
+        "BFO",
+        "BCD"
+      ],
+      "open_exchanges": [
+        {
+          "exchange": "MCX",
+          "start_time": 1768476600000,
+          "end_time": 1768501500000
+        },
+        {
+          "exchange": "NSCOM",
+          "start_time": 1768476600000,
+          "end_time": 1768501500000
+        }
+      ]
+    },
+    {
+      "date": "2026-02-01",
+      "description": "Budget Day Session",
+      "holiday_type": "SPECIAL_TIMING",
+      "closed_exchanges": [
+        "CDS",
+        "BCD"
+      ],
+      "open_exchanges": [
+        {
+          "exchange": "NSE",
+          "start_time": 1769917500000,
+          "end_time": 1769940000000
+        },
+        {
+          "exchange": "NFO",
+          "start_time": 1769917500000,
+          "end_time": 1769940000000
+        },
+        {
+          "exchange": "BSE",
+          "start_time": 1769917500000,
+          "end_time": 1769940000000
+        },
+        {
+          "exchange": "BFO",
+          "start_time": 1769917500000,
+          "end_time": 1769940000000
+        },
+        {
+          "exchange": "MCX",
+          "start_time": 1769916600000,
+          "end_time": 1769945400000
+        },
+        {
+          "exchange": "NSCOM",
+          "start_time": 1769916600000,
+          "end_time": 1769945400000
+        }
+      ]
+    },
+    {
+      "date": "2026-03-19",
+      "description": "Gudi Padwa",
+      "holiday_type": "SETTLEMENT_HOLIDAY",
+      "closed_exchanges": [
+        "CDS",
+        "BCD"
+      ],
+      "open_exchanges": [
+        {
+          "exchange": "NSE",
+          "start_time": 1773891900000,
+          "end_time": 1773914400000
+        },
+        {
+          "exchange": "NFO",
+          "start_time": 1773891900000,
+          "end_time": 1773914400000
+        },
+        {
+          "exchange": "BSE",
+          "start_time": 1773891900000,
+          "end_time": 1773914400000
+        },
+        {
+          "exchange": "BFO",
+          "start_time": 1773891900000,
+          "end_time": 1773914400000
+        },
+        {
+          "exchange": "MCX",
+          "start_time": 1773891000000,
+          "end_time": 1773943200000
+        },
+        {
+          "exchange": "NSCOM",
+          "start_time": 1773891000000,
+          "end_time": 1773943200000
+        }
+      ]
+    },
+    {
+      "date": "2026-11-08",
+      "description": "Diwali Laxmi Pujan",
+      "holiday_type": "SPECIAL_TIMING",
+      "closed_exchanges": [],
+      "open_exchanges": [
+        {
+          "exchange": "MCX",
+          "start_time": 1794127800000,
+          "end_time": 1794132000000
+        },
+        {
+          "exchange": "NSCOM",
+          "start_time": 1794127800000,
+          "end_time": 1794132000000
+        },
+        {
+          "exchange": "NSE",
+          "start_time": 1794127800000,
+          "end_time": 1794132000000
+        },
+        {
+          "exchange": "BSE",
+          "start_time": 1794127800000,
+          "end_time": 1794132000000
+        },
+        {
+          "exchange": "NFO",
+          "start_time": 1794127800000,
+          "end_time": 1794132600000
+        },
+        {
+          "exchange": "CDS",
+          "start_time": 1794127800000,
+          "end_time": 1794132000000
+        },
+        {
+          "exchange": "BCD",
+          "start_time": 1794127800000,
+          "end_time": 1794132000000
+        },
+        {
+          "exchange": "BFO",
+          "start_time": 1794127800000,
+          "end_time": 1794132600000
+        },
+        {
+          "exchange": "NSE_EG",
+          "start_time": 1794127800000,
+          "end_time": 1794132000000
+        }
+      ]
+    },
+    {
+      "date": "2026-11-10",
+      "description": "Diwali-Balipratipada",
+      "holiday_type": "TRADING_HOLIDAY",
+      "closed_exchanges": [
+        "NSE",
+        "NFO",
+        "CDS",
+        "BSE",
+        "BFO",
+        "BCD"
+      ],
+      "open_exchanges": [
+        {
+          "exchange": "NSCOM",
+          "start_time": 1794310200000,
+          "end_time": 1794335100000
+        },
+        {
+          "exchange": "MCX",
+          "start_time": 1794310200000,
+          "end_time": 1794335100000
+        },
+        {
+          "exchange": "NSE_EG",
+          "start_time": 1794310200000,
+          "end_time": 1794335100000
+        }
+      ]
+    },
+    {
+      "date": "2026-12-25",
+      "description": "Christmas",
+      "holiday_type": "TRADING_HOLIDAY",
+      "closed_exchanges": [
+        "NSE",
+        "NFO",
+        "CDS",
+        "BSE",
+        "BFO",
+        "BCD",
+        "MCX",
+        "NSCOM"
+      ],
+      "open_exchanges": []
+    }
+  ]
+}

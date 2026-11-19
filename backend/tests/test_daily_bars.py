@@ -216,6 +216,25 @@ def test_no_call_before_the_next_session_closes_even_across_a_holiday(harness: H
     assert harness.upstox.requests == []
 
 
+def test_a_loaded_holiday_is_not_asked_for_and_ends_the_missing_list_warning(
+    harness: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    missing = "no holiday list for 2026, so every weekday counts as a session"
+    with caplog.at_level(logging.WARNING, logger="alphapulse.upstox.bars"):
+        harness.run(AFTER_CLOSE)
+    assert missing in caplog.messages
+    friday = date(2026, 11, 20)
+    with Session(harness.engine) as session, session.begin():
+        import_holiday_list(session, 2026, [Holiday(friday, "Holiday")], Source.UPSTOX, AFTER_CLOSE)
+    caplog.clear()
+
+    with caplog.at_level(logging.WARNING, logger="alphapulse.upstox.bars"):
+        result = harness.run(datetime.combine(friday, time(17, 0), IST))
+    assert (result.status, result.rows_changed) == (JobStatus.SUCCEEDED, 0)
+    assert harness.upstox.requests == []
+    assert missing not in caplog.messages
+
+
 def test_while_upstox_lacks_the_session_on_the_index_only_the_index_asks_for_it(
     harness: Harness,
 ) -> None:

@@ -25,6 +25,7 @@ from alphapulse.scoring.runs import score_sectors
 from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
 from alphapulse.upstox.fundamentals import fundamentals
+from alphapulse.upstox.holidays import upstox_holidays
 
 JOBS: Mapping[str, Job] = {
     job.name: job
@@ -145,6 +146,16 @@ JOBS: Mapping[str, Job] = {
             # Upstox rewrites the file about 05:20 IST (Last-Modified on 19 Nov 2026).
             schedule="0 8 * * *",
             run=upstox_instruments,
+            catch_up=timedelta(hours=12),
+        ),
+        Job(
+            name="upstox_holidays",
+            description="Loads NSE's holidays and special sessions for each year in Upstox's "
+            "holiday list, unless a list Kushagra imported holds that year. Settlement holidays "
+            "on which NSE trades are skipped.",
+            # Before the session. Upstox adds next year's list some time in December.
+            schedule="30 7 * * *",
+            run=upstox_holidays,
             catch_up=timedelta(hours=12),
         ),
         Job(
