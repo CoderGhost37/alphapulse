@@ -219,6 +219,13 @@ export function formatZ(value: string | null | undefined, decimals = 2): string 
   return `${signSymbol(signOf(rounded), true)}${groupFixed(rounded.abs(), decimals)}`
 }
 
+/** Formats a ratio such as a relative-strength trend, unsigned, to fixed places: `1.0653`, `0.9000`. */
+export function formatRatio(value: string | null | undefined, decimals = 4): string {
+  if (value == null) return MISSING
+  const rounded = parse(value).round(decimals, Big.roundHalfUp)
+  return `${rounded.lt(0) ? MINUS : ''}${groupFixed(rounded.abs(), decimals)}`
+}
+
 /**
  * Formats a stored statistic, such as a center, scale or weight, with every significant place
  * and none of the padding: `1.044428333333`, `0.75`, `−3`.

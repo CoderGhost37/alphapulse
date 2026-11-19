@@ -275,6 +275,18 @@ class ValueStatus(StrEnum):
     MISSING = "missing"
 
 
+class SectorStage(StrEnum):
+    """Whether a sector's move against the Nifty 500 has started, from its RS trend, RS momentum
+    and the weeks its RS trend has been above 1. See `alphapulse.scoring.stage`.
+    """
+
+    NOT_STARTED = "not_started"
+    STARTING = "starting"
+    JUST_STARTED = "just_started"
+    UNDERWAY = "underway"
+    FADING = "fading"
+
+
 class UpstoxSegment(StrEnum):
     NSE_EQ = "NSE_EQ"
     NSE_INDEX = "NSE_INDEX"

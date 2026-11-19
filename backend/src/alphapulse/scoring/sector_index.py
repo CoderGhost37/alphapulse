@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Integer, column, func, or_, select, true, values
+from sqlalchemy import Date, DateTime, Integer, and_, column, func, or_, select, true, values
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
@@ -62,6 +62,13 @@ class Close:
     # The session the close is from: the day asked or up to `STALE_DAYS` before it.
     day: date
     close: Decimal
+
+
+@dataclass(frozen=True)
+class SectorGrowth:
+    # The level at the end over the level at the start, unrounded.
+    ratio: Decimal
+    members: int
 
 
 @dataclass(frozen=True)
@@ -140,36 +147,57 @@ def basket(session: Session, *, at: datetime, index_code: str = NIFTY_500) -> Ba
     )
 
 
-def member_closes(session: Session, instrument_ids: Collection[int], day: date) -> dict[int, Close]:
-    """Each member's close for `day`: its latest bar on or before it, within `STALE_DAYS`."""
-    if not instrument_ids:
-        return {}
+def member_closes(
+    session: Session, instrument_ids: Collection[int], days: Collection[date]
+) -> dict[date, dict[int, Close]]:
+    """Each member's close for each day: its latest bar on or before it, within `STALE_DAYS`."""
+    found: dict[date, dict[int, Close]] = {day: {} for day in days}
+    if not instrument_ids or not days:
+        return found
+    asked = values(
+        column("day", Date),
+        column("since", DateTime(timezone=True)),
+        column("through", DateTime(timezone=True)),
+        name="asked",
+    ).data(
+        [
+            (
+                day,
+                _ist_midnight(day - timedelta(days=STALE_DAYS)),
+                _ist_midnight(day + timedelta(1)),
+            )
+            for day in found
+        ]
+    )
     ranked = (
         select(
+            asked.c.day,
             PriceBar.instrument_id,
             PriceBar.starts_at,
             PriceBar.close,
             func.row_number()
-            .over(partition_by=PriceBar.instrument_id, order_by=PriceBar.starts_at.desc())
+            .over(
+                partition_by=(asked.c.day, PriceBar.instrument_id),
+                order_by=PriceBar.starts_at.desc(),
+            )
             .label("newest"),
         )
-        .where(
-            PriceBar.instrument_id.in_(instrument_ids),
-            PriceBar.timeframe == Timeframe.DAY,
-            PriceBar.starts_at >= _ist_midnight(day - timedelta(days=STALE_DAYS)),
-            PriceBar.starts_at < _ist_midnight(day + timedelta(days=1)),
+        .select_from(asked)
+        .join(
+            PriceBar,
+            and_(PriceBar.starts_at >= asked.c.since, PriceBar.starts_at < asked.c.through),
         )
+        .where(PriceBar.instrument_id.in_(instrument_ids), PriceBar.timeframe == Timeframe.DAY)
         .subquery()
     )
     rows = session.execute(
-        select(ranked.c.instrument_id, ranked.c.starts_at, ranked.c.close).where(
+        select(ranked.c.day, ranked.c.instrument_id, ranked.c.starts_at, ranked.c.close).where(
             ranked.c.newest == 1
         )
     ).all()
-    return {
-        instrument_id: Close(starts_at.astimezone(IST).date(), close)
-        for instrument_id, starts_at, close in rows
-    }
+    for day, instrument_id, starts_at, close in rows:
+        found[day][instrument_id] = Close(starts_at.astimezone(IST).date(), close)
+    return found
 
 
 def above_average(session: Session, closes: Mapping[int, Close], sessions: int) -> dict[int, bool]:
@@ -225,11 +253,11 @@ def index_close(session: Session, day: date, index_code: str = NIFTY_500) -> Clo
     return None if found is None else Close(found.day, found.close)
 
 
-def sector_return(
+def sector_growth(
     members: Iterable[Member], start: Mapping[int, Close], end: Mapping[int, Close]
-) -> SectorReturn | None:
-    """The return from `start` to `end` over the members with units and a close at both. None
-    when no member has all three.
+) -> SectorGrowth | None:
+    """The sector's level at `end` over its level at `start`, over the members with units and a
+    close at both. None when no member has all three.
     """
     used = [
         (member.units, start[member.instrument_id].close, end[member.instrument_id].close)
@@ -243,7 +271,18 @@ def sector_return(
     with decimal.localcontext(prec=PRECISION):
         before = sum((units * close for units, close, _ in used), Decimal(0))
         after = sum((units * close for units, _, close in used), Decimal(0))
-        return SectorReturn((after / before - 1) * 100, len(used))
+        return SectorGrowth(after / before, len(used))
+
+
+def sector_return(
+    members: Iterable[Member], start: Mapping[int, Close], end: Mapping[int, Close]
+) -> SectorReturn | None:
+    """The return from `start` to `end` by the rule of `sector_growth`."""
+    found = sector_growth(members, start, end)
+    if found is None:
+        return None
+    with decimal.localcontext(prec=PRECISION):
+        return SectorReturn((found.ratio - 1) * 100, found.members)
 
 
 def index_return(start: Close | None, end: Close | None) -> Decimal | None:

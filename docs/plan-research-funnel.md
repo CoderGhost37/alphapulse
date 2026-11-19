@@ -191,6 +191,8 @@ This answers "about to move, just moved, or the big move has only just started".
 
 A sector is flagged **early** when it is Starting or Just started *and* factors 2 or 3 (real activity or earnings) are positive. In other words, the price is turning and the fundamentals back it. This is our own simple version of a relative-rotation chart, and the Sector screen draws it.
 
+**Built (20 Nov 2026).** A research run stores each sector's stage at the latest Friday on or before its IST date. A sector's weekly return is its own index (today's members with units and a close at both Fridays) and RS chains sector over Nifty 500 back from that Friday until a week either side has no return, at most 77 weeks. RS trend is RS over its mean across the 26 weeks ending that week, rounded to 4 places, momentum is the trend less the trend 4 weeks before, and weeks above counts the weeks ending now with a trend above 1, at most 52. A trend of exactly 1 is not above and a momentum of exactly 0 is not rising. With fewer than 30 weekly RS values a sector has no stage and the run says why. Early reads the Z of activity acceleration and earnings momentum in the same run, so earnings momentum counts once it is built. The Sector scores card shows the stage with an Early badge and the drawer shows the readings behind it. The rotation chart is not built yet.
+
 ### From Z-scores to sector weights
 
 A Z-score can be negative, so it cannot be used as a weight directly. Two modes, chosen in Settings:

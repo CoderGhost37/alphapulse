@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0022"
+HEAD = "0023"
 
 CATALOG = text(
     """
@@ -647,3 +647,36 @@ def test_0022_downgrade_refuses_while_a_fundamental_snapshot_is_held(
         connection.execute(text("DELETE FROM fundamental_snapshot"))
     command.downgrade(alembic_config, "0021")
     command.upgrade(alembic_config, "head")
+
+
+def test_0023_says_a_run_taken_before_it_has_no_stage(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    command.downgrade(alembic_config, "0022")
+    with at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO sector (code, name, nse_industry, sort_order) "
+                "VALUES ('banks', 'Banks', 'Financial Services', 0)"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO research_run (id, taken_at, method, fingerprint) "
+                "VALUES (1, now(), 'sector-z/1', repeat('a', 64))"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO sector_score (run_id, sector_code, composite, weight_used, "
+                "factors_used) VALUES (1, 'banks', NULL, 0, 0)"
+            )
+        )
+
+    command.upgrade(alembic_config, "head")
+
+    with at_head.connect() as connection:
+        found = connection.execute(
+            text("SELECT stage, stage_detail, stage_week, early FROM sector_score")
+        ).one()
+    assert tuple(found) == (None, "This run was taken before stages were built.", None, False)

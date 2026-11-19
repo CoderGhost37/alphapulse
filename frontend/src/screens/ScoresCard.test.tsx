@@ -81,6 +81,16 @@ const CAPITAL_GOODS: SectorScore = {
   composite_change: '0.5000',
   trend_1m: { value: '-0.2500', detail: null },
   trend_3m: { value: null, detail: 'No run three months before.' },
+  stage: {
+    value: 'just_started',
+    detail: null,
+    week: '2026-11-13',
+    rs_trend: '1.0653',
+    rs_trend_before: '1.0360',
+    rs_momentum: '0.0293',
+    weeks_above: 8,
+  },
+  early: true,
   values: [
     {
       factor: 'macro_tailwind',
@@ -147,6 +157,16 @@ const BANKS: SectorScore = {
   composite_change: null,
   trend_1m: { value: null, detail: 'No composite in the earlier run.' },
   trend_3m: { value: null, detail: 'No run three months before.' },
+  stage: {
+    value: null,
+    detail: 'Only 12 weekly RS values end on 13 Nov 2026, and a stage needs 30.',
+    week: '2026-11-13',
+    rs_trend: null,
+    rs_trend_before: null,
+    rs_momentum: null,
+    weeks_above: null,
+  },
+  early: false,
   values: [
     { ...CAPITAL_GOODS.values[0]!, raw: '1.000000000000', z: '0.9575', clipped_from: null, contribution: '0.9575' },
     {
@@ -281,6 +301,53 @@ describe('Sector scores card', () => {
         'The 1-month trend is measured from the run of 18 Oct 2026, 09:30 IST. No 3-month trend. No run three months before.',
       ),
     ).toBeInTheDocument()
+  })
+
+  it('shows each sector’s stage, with a badge when it is early', async () => {
+    stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+
+    const table = await scores()
+    expect(table.getByRole('columnheader', { name: 'Stage' })).toBeInTheDocument()
+    const capitalGoods = within(table.getByRole('row', { name: /Capital goods/ }))
+    expect(capitalGoods.getByText('Just started')).toBeInTheDocument()
+    expect(capitalGoods.getByText('Early')).toBeInTheDocument()
+    const banks = within(table.getByRole('row', { name: /Banks/ }))
+    expect(banks.queryByText('Early')).not.toBeInTheDocument()
+    expect(banks.queryByText(/Started|Starting|Underway|Fading/i)).not.toBeInTheDocument()
+  })
+
+  it('explains the stage from RS trend, momentum and weeks above in the drawer', async () => {
+    stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+
+    const table = await scores()
+    await userEvent.click(within(table.getByRole('row', { name: /Capital goods/ })).getByRole('button', { name: /How was this calculated/ }))
+    const drawer = within(await screen.findByRole('dialog'))
+    expect(
+      drawer.getByText(
+        'Stage: RS trend in the week to 13 Nov 2026, the sector index over the Nifty 500 divided by its mean over 26 weeks',
+      ),
+    ).toBeInTheDocument()
+    expect(drawer.getByText('Stage: RS trend 4 weeks before')).toBeInTheDocument()
+    expect(drawer.getByText('1.0360')).toBeInTheDocument()
+    expect(drawer.getByText('1.0653 − 1.0360')).toBeInTheDocument()
+    expect(drawer.getByText('+0.0293')).toBeInTheDocument()
+    expect(drawer.getByText('Stage: weeks in a row with an RS trend above 1')).toBeInTheDocument()
+    expect(drawer.getByText('8 weeks')).toBeInTheDocument()
+    expect(drawer.getByText('Stage: RS trend above 1 and rising, for 8 weeks or fewer')).toBeInTheDocument()
+    expect(drawer.getByText('Just started')).toBeInTheDocument()
+    expect(drawer.getByText('Yes')).toBeInTheDocument()
+  })
+
+  it('says in the drawer why a sector has no stage', async () => {
+    stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+
+    const table = await scores()
+    await userEvent.click(within(table.getByRole('row', { name: /Banks/ })).getByRole('button', { name: /How was this calculated/ }))
+    const drawer = within(await screen.findByRole('dialog'))
+    expect(drawer.getByText('Only 12 weekly RS values end on 13 Nov 2026, and a stage needs 30.')).toBeInTheDocument()
   })
 
   it('names the base run when its composites are not like for like', async () => {
