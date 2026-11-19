@@ -12,6 +12,7 @@ import {
   formatScore,
   formatUsd,
   formatExact,
+  formatRatio,
   formatZ,
   signOfDecimal,
 } from './format'
@@ -203,6 +204,15 @@ describe('formatZ', () => {
     expect(formatZ('-0.0040')).toBe('0.00')
     expect(formatZ('1.5738', 4)).toBe('+1.5738')
     expect(formatZ(null)).toBe('–')
+  })
+})
+
+describe('formatRatio', () => {
+  it('shows a ratio unsigned to four places', () => {
+    expect(formatRatio('1.0653')).toBe('1.0653')
+    expect(formatRatio('0.9')).toBe('0.9000')
+    expect(formatRatio('13.00005')).toBe('13.0001')
+    expect(formatRatio(null)).toBe('–')
   })
 })
 

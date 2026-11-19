@@ -303,6 +303,53 @@ describe('Sector scores card', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows each sector’s stage, with a badge when it is early', async () => {
+    stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+
+    const table = await scores()
+    expect(table.getByRole('columnheader', { name: 'Stage' })).toBeInTheDocument()
+    const capitalGoods = within(table.getByRole('row', { name: /Capital goods/ }))
+    expect(capitalGoods.getByText('Just started')).toBeInTheDocument()
+    expect(capitalGoods.getByText('Early')).toBeInTheDocument()
+    const banks = within(table.getByRole('row', { name: /Banks/ }))
+    expect(banks.queryByText('Early')).not.toBeInTheDocument()
+    expect(banks.queryByText(/Started|Starting|Underway|Fading/i)).not.toBeInTheDocument()
+  })
+
+  it('explains the stage from RS trend, momentum and weeks above in the drawer', async () => {
+    stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+
+    const table = await scores()
+    await userEvent.click(within(table.getByRole('row', { name: /Capital goods/ })).getByRole('button', { name: /How was this calculated/ }))
+    const drawer = within(await screen.findByRole('dialog'))
+    expect(
+      drawer.getByText(
+        'Stage: RS trend in the week to 13 Nov 2026, the sector index over the Nifty 500 divided by its mean over 26 weeks',
+      ),
+    ).toBeInTheDocument()
+    expect(drawer.getByText('Stage: RS trend 4 weeks before')).toBeInTheDocument()
+    expect(drawer.getByText('1.0360')).toBeInTheDocument()
+    expect(drawer.getByText('1.0653 − 1.0360')).toBeInTheDocument()
+    expect(drawer.getByText('+0.0293')).toBeInTheDocument()
+    expect(drawer.getByText('Stage: weeks in a row with an RS trend above 1')).toBeInTheDocument()
+    expect(drawer.getByText('8 weeks')).toBeInTheDocument()
+    expect(drawer.getByText('Stage: RS trend above 1 and rising, for 8 weeks or fewer')).toBeInTheDocument()
+    expect(drawer.getByText('Just started')).toBeInTheDocument()
+    expect(drawer.getByText('Yes')).toBeInTheDocument()
+  })
+
+  it('says in the drawer why a sector has no stage', async () => {
+    stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+
+    const table = await scores()
+    await userEvent.click(within(table.getByRole('row', { name: /Banks/ })).getByRole('button', { name: /How was this calculated/ }))
+    const drawer = within(await screen.findByRole('dialog'))
+    expect(drawer.getByText('Only 12 weekly RS values end on 13 Nov 2026, and a stage needs 30.')).toBeInTheDocument()
+  })
+
   it('names the base run when its composites are not like for like', async () => {
     const unlike = 'The runs weigh different factors.'
     const sectors = [{ ...CAPITAL_GOODS, trend_1m: { value: null, detail: unlike } }]

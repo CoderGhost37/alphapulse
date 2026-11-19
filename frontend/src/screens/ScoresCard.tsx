@@ -14,6 +14,7 @@ import {
   type ResearchRunTake,
   type RunFactor,
   type SectorScore,
+  type SectorStage,
   type TrendBase,
 } from '../api/sectors'
 import { Button } from '../components/Button'
@@ -28,6 +29,7 @@ import {
   formatIstDateTime,
   formatPercent,
   formatPoints,
+  formatRatio,
   formatScore,
   formatZ,
 } from '../lib/format'
@@ -36,6 +38,39 @@ import styles from './ScoresCard.module.css'
 const SCALE_RULES: Record<NonNullable<RunFactor['scale_rule']>, string> = {
   mad: '1.4826 × the median absolute deviation',
   mean_ad: '1.253314 × the mean absolute deviation, because more than half the sectors sit on the median',
+}
+
+const STAGES: Record<SectorStage, { name: string; rule: string }> = {
+  not_started: { name: 'Not started', rule: 'RS trend 1 or below and not rising' },
+  starting: { name: 'Starting', rule: 'RS trend 1 or below, but rising' },
+  just_started: { name: 'Just started', rule: 'RS trend above 1 and rising, for 8 weeks or fewer' },
+  underway: { name: 'Underway', rule: 'RS trend above 1 and rising, for more than 8 weeks' },
+  fading: { name: 'Fading', rule: 'RS trend above 1, but not rising' },
+}
+
+function stageSteps(sector: SectorScore): CalculationStep[] {
+  const stage = sector.stage
+  if (stage.value === null) return [{ description: 'Stage', result: stage.detail ?? '–' }]
+  const week = formatIstDate(stage.week)
+  const weeks = stage.weeks_above === 1 ? '1 week' : `${stage.weeks_above ?? 0} weeks`
+  return [
+    {
+      description: `Stage: RS trend in the week to ${week}, the sector index over the Nifty 500 divided by its mean over 26 weeks`,
+      result: formatRatio(stage.rs_trend),
+    },
+    { description: 'Stage: RS trend 4 weeks before', result: formatRatio(stage.rs_trend_before) },
+    {
+      description: 'Stage: RS momentum, the change in RS trend over 4 weeks',
+      expression: `${formatRatio(stage.rs_trend)} − ${formatRatio(stage.rs_trend_before)}`,
+      result: formatZ(stage.rs_momentum, 4),
+    },
+    { description: 'Stage: weeks in a row with an RS trend above 1', result: weeks },
+    { description: `Stage: ${STAGES[stage.value].rule}`, result: STAGES[stage.value].name },
+    {
+      description: 'Early: starting or just started, with activity acceleration or earnings momentum above 0',
+      result: sector.early ? 'Yes' : 'No',
+    },
+  ]
 }
 
 function formatRaw(factor: RunFactor, value: string | null): string {
@@ -236,6 +271,7 @@ function calculation(run: ResearchRun, sector: SectorScore): Calculation {
         expression: contributions.map(({ value }) => formatZ(value.contribution, 4)).join(' + ') || undefined,
         result: formatZ(sector.composite, 4),
       },
+      ...stageSteps(sector),
     ],
   }
 }
@@ -278,7 +314,7 @@ export function ScoresCard() {
   return (
     <Card
       title="Sector scores"
-      description="A run snapshots every built factor for every sector: a robust Z-score across sectors, clipped at ±3, and the weighted composite. Stored runs never change, so they can be compared. The monthly job takes one on the first weekend."
+      description="A run snapshots every built factor for every sector: a robust Z-score across sectors, clipped at ±3, and the weighted composite. Stored runs never change, so they can be compared. The monthly job takes one on the first weekend. Stage says whether a sector's move against the Nifty 500 has started, as of the latest Friday; Early marks a sector starting to turn that activity or earnings back."
       actions={
         <Button
           variant="primary"
@@ -383,6 +419,16 @@ function RunTable({ run }: { run: ResearchRun }) {
       header: '3-month trend',
       numeric: true,
       cell: (sector) => (sector.trend_3m.value === null ? '–' : <Change kind="z" value={sector.trend_3m.value} />),
+    },
+    {
+      id: 'stage',
+      header: 'Stage',
+      cell: (sector) => (
+        <span className={styles.factors}>
+          {sector.stage.value === null ? '–' : STAGES[sector.stage.value].name}
+          {sector.early && <StatusBadge status="ok" label="Early" />}
+        </span>
+      ),
     },
     {
       id: 'factors',
