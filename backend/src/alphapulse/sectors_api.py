@@ -16,6 +16,7 @@ from alphapulse.models.enums import (
     FactorRunStatus,
     MacroFrequency,
     ScaleRule,
+    SectorStage,
     ValueStatus,
     ZKind,
 )
@@ -387,6 +388,29 @@ class TrendOut(BaseModel):
     detail: str | None = Field(description="Why there is no value, when there is none.")
 
 
+class StageOut(BaseModel):
+    value: SectorStage | None = Field(
+        description="not_started, starting, just_started, underway or fading, or null when the "
+        "sector has too few weeks or the run was taken before stages were built."
+    )
+    detail: str | None = Field(description="Why there is no stage, when there is none.")
+    week: date | None = Field(
+        description="The Friday the stage is read at: the latest on or before the run's IST "
+        "date. Null for a run taken before stages were built."
+    )
+    rs_trend: Rate | None = Field(
+        description="RS (the sector index over the Nifty 500) over its mean across the 26 weeks "
+        "ending that week, 4 places. Above 1: outperforming."
+    )
+    rs_trend_before: Rate | None = Field(description="The RS trend 4 weeks before, 4 places.")
+    rs_momentum: Rate | None = Field(
+        description="rs_trend minus rs_trend_before. Above 0: improving."
+    )
+    weeks_above: int | None = Field(
+        description="Consecutive weeks ending that week with an RS trend above 1, at most 52."
+    )
+
+
 class SectorScoreOut(BaseModel):
     sector_code: str
     sector_name: str
@@ -398,6 +422,11 @@ class SectorScoreOut(BaseModel):
     composite_change: Rate | None
     trend_1m: TrendOut = Field(description="The change in composite since the 1-month base.")
     trend_3m: TrendOut = Field(description="The change in composite since the 3-month base.")
+    stage: StageOut = Field(description="Whether the sector's move has started, as of the run.")
+    early: bool = Field(
+        description="Starting or just started, and activity acceleration or earnings momentum "
+        "has a Z above 0 in this run."
+    )
     values: list[FactorValueOut] = Field(description="One per built factor, in plan order.")
 
 
@@ -579,6 +608,18 @@ def _trend_base_out(base: runs.TrendBase) -> TrendBaseOut:
     )
 
 
+def _stage_out(found: runs.StageView) -> StageOut:
+    return StageOut(
+        value=found.value,
+        detail=found.detail,
+        week=found.week,
+        rs_trend=found.rs_trend,
+        rs_trend_before=found.rs_trend_before,
+        rs_momentum=found.rs_momentum,
+        weeks_above=found.weeks_above,
+    )
+
+
 def _trend_out(trend: runs.Trend) -> TrendOut:
     return TrendOut(value=trend.value, detail=trend.detail)
 
@@ -617,6 +658,8 @@ def _run_out(view: runs.RunView) -> ResearchRunOut:
                 composite_change=found.composite_change,
                 trend_1m=_trend_out(found.trend_1m),
                 trend_3m=_trend_out(found.trend_3m),
+                stage=_stage_out(found.stage),
+                early=found.early,
                 values=[_value_out(value) for value in found.values],
             )
             for found in view.sectors

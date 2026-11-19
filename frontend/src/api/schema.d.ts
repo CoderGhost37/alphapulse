@@ -2789,6 +2789,11 @@ export interface components {
             composite: string | null;
             /** Composite Change */
             composite_change: string | null;
+            /**
+             * Early
+             * @description Starting or just started, and activity acceleration or earnings momentum has a Z above 0 in this run.
+             */
+            early: boolean;
             /** Factors Used */
             factors_used: number;
             /**
@@ -2802,6 +2807,8 @@ export interface components {
             sector_code: string;
             /** Sector Name */
             sector_name: string;
+            /** @description Whether the sector's move has started, as of the run. */
+            stage: components["schemas"]["StageOut"];
             /** @description The change in composite since the 1-month base. */
             trend_1m: components["schemas"]["TrendOut"];
             /** @description The change in composite since the 3-month base. */
@@ -2814,6 +2821,13 @@ export interface components {
             /** Weight Used */
             weight_used: string;
         };
+        /**
+         * SectorStage
+         * @description Whether a sector's move against the Nifty 500 has started, from its RS trend, RS momentum
+         *     and the weeks its RS trend has been above 1. See `alphapulse.scoring.stage`.
+         * @enum {string}
+         */
+        SectorStage: "not_started" | "starting" | "just_started" | "underway" | "fading";
         /** SectorTailwindOut */
         SectorTailwindOut: {
             /**
@@ -2953,6 +2967,41 @@ export interface components {
              * @description Costs of this month's sent runs, or their reservations where no usage came back.
              */
             spent_usd: string;
+        };
+        /** StageOut */
+        StageOut: {
+            /**
+             * Detail
+             * @description Why there is no stage, when there is none.
+             */
+            detail: string | null;
+            /**
+             * Rs Momentum
+             * @description rs_trend minus rs_trend_before. Above 0: improving.
+             */
+            rs_momentum: string | null;
+            /**
+             * Rs Trend
+             * @description RS (the sector index over the Nifty 500) over its mean across the 26 weeks ending that week, 4 places. Above 1: outperforming.
+             */
+            rs_trend: string | null;
+            /**
+             * Rs Trend Before
+             * @description The RS trend 4 weeks before, 4 places.
+             */
+            rs_trend_before: string | null;
+            /** @description not_started, starting, just_started, underway or fading, or null when the sector has too few weeks or the run was taken before stages were built. */
+            value: components["schemas"]["SectorStage"] | null;
+            /**
+             * Week
+             * @description The Friday the stage is read at: the latest on or before the run's IST date. Null for a run taken before stages were built.
+             */
+            week: string | null;
+            /**
+             * Weeks Above
+             * @description Consecutive weeks ending that week with an RS trend above 1, at most 52.
+             */
+            weeks_above: number | null;
         };
         /** StatusIn */
         StatusIn: {

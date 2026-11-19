@@ -1,14 +1,17 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from conftest import FakeClock
+from fastapi.testclient import TestClient
 from scoring_seed import RECENT_GROWTH, add_activity_series
-from sqlalchemy import delete, select
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
+from alphapulse.api import create_app
 from alphapulse.clock import IST
 from alphapulse.models import (
     CapList,
@@ -24,6 +27,7 @@ from alphapulse.raw_store import RawStore
 from alphapulse.scoring import stage
 from alphapulse.scoring.runs import TakeOutcome, run_view, take_run
 from alphapulse.scoring.stage import Rs, StageReading
+from alphapulse.settings import Settings
 from alphapulse.universe.importer import NIFTY_500, import_constituents
 
 # 10:00 IST on Friday 20 Nov 2026, so the newest week ends that day.
@@ -398,3 +402,44 @@ def test_a_changed_stage_alone_is_a_new_run(session: Session, store: RawStore) -
     after = {s.sector_code: s for s in run_view(session, second.run_id, against=None).sectors}
     assert before["fmcg"].stage.rs_trend == Decimal("1.0000")
     assert after["fmcg"].stage.rs_trend == Decimal("0.9035")
+
+
+@pytest.fixture
+def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
+    with Session(clean_ops) as session:
+        seed(session, RawStore(tmp_path / "raw"))
+        add_activity(session)
+        session.commit()
+    clock = FakeClock(NOW, step=timedelta(0))
+    with TestClient(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
+        yield client
+
+
+def test_a_run_sends_each_sectors_stage_and_early_flag(client: TestClient) -> None:
+    taken = client.post("/api/sectors/runs")
+
+    assert taken.status_code == 201
+    stored = client.get(f"/api/sectors/runs/{taken.json()['result']['run']['id']}").json()
+    by_code = {sector["sector_code"]: sector for sector in stored["sectors"]}
+    assert by_code["capital_goods"]["stage"] == {
+        "value": "just_started",
+        "detail": None,
+        "week": "2026-11-20",
+        "rs_trend": "1.0653",
+        "rs_trend_before": "1.0360",
+        "rs_momentum": "0.0293",
+        "weeks_above": 8,
+    }
+    assert by_code["capital_goods"]["early"] is True
+    assert by_code["textiles"]["stage"] == {
+        "value": None,
+        "detail": "Only 29 weekly RS values end on 20 Nov 2026, and a stage needs 30. No member "
+        "had a weight and a close within 7 days up to both 01 May 2026 and 08 May 2026.",
+        "week": "2026-11-20",
+        "rs_trend": None,
+        "rs_trend_before": None,
+        "rs_momentum": None,
+        "weeks_above": None,
+    }
+    assert by_code["textiles"]["early"] is False
+    assert taken.json()["result"]["sectors"] == stored["sectors"]

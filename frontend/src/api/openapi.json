@@ -4204,6 +4204,11 @@
             ],
             "title": "Composite Change"
           },
+          "early": {
+            "description": "Starting or just started, and activity acceleration or earnings momentum has a Z above 0 in this run.",
+            "title": "Early",
+            "type": "boolean"
+          },
           "factors_used": {
             "title": "Factors Used",
             "type": "integer"
@@ -4231,6 +4236,10 @@
           "sector_name": {
             "title": "Sector Name",
             "type": "string"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/StageOut",
+            "description": "Whether the sector's move has started, as of the run."
           },
           "trend_1m": {
             "$ref": "#/components/schemas/TrendOut",
@@ -4264,10 +4273,24 @@
           "composite_change",
           "trend_1m",
           "trend_3m",
+          "stage",
+          "early",
           "values"
         ],
         "title": "SectorScoreOut",
         "type": "object"
+      },
+      "SectorStage": {
+        "description": "Whether a sector's move against the Nifty 500 has started, from its RS trend, RS momentum\nand the weeks its RS trend has been above 1. See `alphapulse.scoring.stage`.",
+        "enum": [
+          "not_started",
+          "starting",
+          "just_started",
+          "underway",
+          "fading"
+        ],
+        "title": "SectorStage",
+        "type": "string"
       },
       "SectorTailwindOut": {
         "properties": {
@@ -4546,6 +4569,105 @@
           "remaining_usd"
         ],
         "title": "SpendOut",
+        "type": "object"
+      },
+      "StageOut": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no stage, when there is none.",
+            "title": "Detail"
+          },
+          "rs_momentum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "rs_trend minus rs_trend_before. Above 0: improving.",
+            "title": "Rs Momentum"
+          },
+          "rs_trend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RS (the sector index over the Nifty 500) over its mean across the 26 weeks ending that week, 4 places. Above 1: outperforming.",
+            "title": "Rs Trend"
+          },
+          "rs_trend_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The RS trend 4 weeks before, 4 places.",
+            "title": "Rs Trend Before"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectorStage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "not_started, starting, just_started, underway or fading, or null when the sector has too few weeks or the run was taken before stages were built."
+          },
+          "week": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Friday the stage is read at: the latest on or before the run's IST date. Null for a run taken before stages were built.",
+            "title": "Week"
+          },
+          "weeks_above": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Consecutive weeks ending that week with an RS trend above 1, at most 52.",
+            "title": "Weeks Above"
+          }
+        },
+        "required": [
+          "value",
+          "detail",
+          "week",
+          "rs_trend",
+          "rs_trend_before",
+          "rs_momentum",
+          "weeks_above"
+        ],
+        "title": "StageOut",
         "type": "object"
       },
       "StatusIn": {

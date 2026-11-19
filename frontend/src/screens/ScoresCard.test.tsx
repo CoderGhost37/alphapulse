@@ -81,6 +81,16 @@ const CAPITAL_GOODS: SectorScore = {
   composite_change: '0.5000',
   trend_1m: { value: '-0.2500', detail: null },
   trend_3m: { value: null, detail: 'No run three months before.' },
+  stage: {
+    value: 'just_started',
+    detail: null,
+    week: '2026-11-13',
+    rs_trend: '1.0653',
+    rs_trend_before: '1.0360',
+    rs_momentum: '0.0293',
+    weeks_above: 8,
+  },
+  early: true,
   values: [
     {
       factor: 'macro_tailwind',
@@ -147,6 +157,16 @@ const BANKS: SectorScore = {
   composite_change: null,
   trend_1m: { value: null, detail: 'No composite in the earlier run.' },
   trend_3m: { value: null, detail: 'No run three months before.' },
+  stage: {
+    value: null,
+    detail: 'Only 12 weekly RS values end on 13 Nov 2026, and a stage needs 30.',
+    week: '2026-11-13',
+    rs_trend: null,
+    rs_trend_before: null,
+    rs_momentum: null,
+    weeks_above: null,
+  },
+  early: false,
   values: [
     { ...CAPITAL_GOODS.values[0]!, raw: '1.000000000000', z: '0.9575', clipped_from: null, contribution: '0.9575' },
     {
