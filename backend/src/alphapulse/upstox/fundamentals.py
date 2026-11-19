@@ -3,9 +3,10 @@
 Upstox sends only the latest 4 quarters and 4 years, so AlphaPulse keeps every value it sees:
 revenue, operating profit and net profit in crore, exactly as sent. A value seen before writes
 nothing; a changed one (a restatement) adds a row known from this run, and the old row stays.
-Consolidated statements are read first; a member whose consolidated statement has no periods
-is read standalone. Each member commits on its own, so a stopped run keeps what it stored and
-the next run converges. A newest period that is old is stored as sent; readers judge staleness.
+Consolidated statements are read first. Standalone ones are read too when the consolidated
+statement has no periods or its newest period is stale, as for a company whose consolidated
+accounts stopped years ago, and both are stored as sent. Each member commits on its own, so a
+stopped run keeps what it stored and the next run converges.
 """
 
 import logging
@@ -16,6 +17,7 @@ from decimal import Decimal
 from sqlalchemy import Engine, insert, select
 from sqlalchemy.orm import Session
 
+from alphapulse.clock import IST
 from alphapulse.jobs.job import JobContext
 from alphapulse.models import FundamentalSnapshot
 from alphapulse.models.enums import IncomeLine, PeriodKind, Source, StatementBasis
@@ -29,7 +31,10 @@ from alphapulse.upstox.keys import EquityKey
 log = logging.getLogger(__name__)
 
 ARTIFACT_TYPE = "application/json"
-BASES = (StatementBasis.CONSOLIDATED, StatementBasis.STANDALONE)
+# A newest period ending more than this many months before the IST month asked is stale: the
+# next one should long be out. A quarter ending Jun 2026 is current until Dec 2026, and a year
+# ending Mar 2026 until Sep 2027.
+STALE_MONTHS = {PeriodKind.QUARTERLY: 6, PeriodKind.YEARLY: 18}
 
 
 class FundamentalsError(RuntimeError):
@@ -44,21 +49,40 @@ class Member:
 
 @dataclass(frozen=True)
 class Checked:
-    """What one member's statements gave: the basis each period kind came from, and the rows
-    this run added, `restated` of them changing a value already known.
+    """What one member's statements gave: each period kind and basis with periods, how many
+    period kinds had a stale consolidated statement, and the rows this run added, `restated` of
+    them changing a value already known.
     """
 
-    bases: dict[PeriodKind, StatementBasis]
+    read: frozenset[tuple[PeriodKind, StatementBasis]]
+    stale: int = 0
     rows: int = 0
     restated: int = 0
 
 
-def read_statement(client: UpstoxClient, isin: str, kind: PeriodKind) -> IncomeStatement | None:
-    for basis in BASES:
-        statement = client.income_statement(isin, basis, kind)
-        if statement.values:
-            return statement
-    return None
+def is_stale(month: date, kind: PeriodKind, at: datetime) -> bool:
+    asked = at.astimezone(IST).date()
+    return (asked.year - month.year) * 12 + asked.month - month.month > STALE_MONTHS[kind]
+
+
+def is_current(statement: IncomeStatement, at: datetime) -> bool:
+    if not statement.values:
+        return False
+    newest = max(month for month, _ in statement.values)
+    return not is_stale(newest, statement.period_kind, at)
+
+
+def read_statements(
+    client: UpstoxClient, isin: str, kind: PeriodKind, at: datetime
+) -> list[IncomeStatement]:
+    """The consolidated statement, and the standalone one unless consolidated is current. Only
+    statements with periods are returned.
+    """
+    consolidated = client.income_statement(isin, StatementBasis.CONSOLIDATED, kind)
+    if is_current(consolidated, at):
+        return [consolidated]
+    standalone = client.income_statement(isin, StatementBasis.STANDALONE, kind)
+    return [statement for statement in (consolidated, standalone) if statement.values]
 
 
 def known_values(
@@ -125,12 +149,17 @@ def refresh(
     statements = [
         statement
         for kind in PeriodKind
-        if (statement := read_statement(client, member.key.isin, kind)) is not None
+        for statement in read_statements(client, member.key.isin, kind, now)
     ]
     with Session(engine) as session, session.begin():
         written = [write(session, store, member, statement, now) for statement in statements]
     return Checked(
-        {statement.period_kind: statement.basis for statement in statements},
+        frozenset((statement.period_kind, statement.basis) for statement in statements),
+        sum(
+            1
+            for statement in statements
+            if statement.basis == StatementBasis.CONSOLIDATED and not is_current(statement, now)
+        ),
         sum(rows for rows, _ in written),
         sum(restated for _, restated in written),
     )
@@ -156,11 +185,12 @@ def refresh_all(context: JobContext, client: UpstoxClient, store: RawStore) -> i
             "fundamentals stored",
             extra={
                 "members": len(members),
-                "with_data": sum(1 for c in checked if c.bases),
+                "with_data": sum(1 for c in checked if c.read),
                 "standalone": sum(
-                    1 for c in checked if StatementBasis.STANDALONE in c.bases.values()
+                    1 for c in checked if any(b == StatementBasis.STANDALONE for _, b in c.read)
                 ),
-                "empty": sum(1 for c in checked if not c.bases),
+                "stale_consolidated": sum(c.stale for c in checked),
+                "empty": sum(1 for c in checked if not c.read),
                 "failed": len(failed),
                 "not_reached": len(members) - len(checked) - len(failed),
                 "not_on_upstox": len(not_on_upstox),

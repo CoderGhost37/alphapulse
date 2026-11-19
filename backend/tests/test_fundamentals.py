@@ -221,6 +221,51 @@ def test_each_member_keeps_its_consolidated_statements_or_else_its_standalone_on
     assert logged["requests"] == len(asked) == 2 + 3 + 4 + 4
 
 
+def test_a_stale_consolidated_statement_is_kept_and_the_standalone_one_is_read_too(
+    harness: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    held = {
+        (HYUNDAI, CONSOLIDATED, QUARTERLY): statement({"Mar 2026": ("16000", "1900", "1200")}),
+        (HYUNDAI, STANDALONE, QUARTERLY): statement({"Sep 2026": ("17500", "2050", "1350")}),
+        (HYUNDAI, CONSOLIDATED, YEARLY): statement(
+            {"Mar 2010": ("4000", "400", "40"), "Mar 2009": ("3500", "350", "35")}
+        ),
+        (HYUNDAI, STANDALONE, YEARLY): statement(
+            {"Mar 2026": ("69000", "8000", "5600"), "Mar 2025": ("66000", "7700", "5400")}
+        ),
+    }
+    harness.upstox.statements |= held
+    with caplog.at_level(logging.INFO, logger="alphapulse.upstox.fundamentals"):
+        result = harness.run(SUNDAY)
+
+    assert result.status is JobStatus.SUCCEEDED
+    expected: Stored = {}
+    for (_, basis, kind), lines in held.items():
+        expected |= as_stored(basis, kind, lines, SUNDAY)
+    assert harness.stored(HYUNDAI) == expected
+    assert summary(caplog)["stale_consolidated"] == 2
+    assert harness.run(SUNDAY + timedelta(days=7)).rows_changed == 0
+
+
+@pytest.mark.parametrize(
+    ("newest", "kind", "standalone_read"),
+    [
+        ("May 2026", QUARTERLY, False),
+        ("Apr 2026", QUARTERLY, True),
+        ("May 2025", YEARLY, False),
+        ("Apr 2025", YEARLY, True),
+    ],
+)
+def test_consolidated_is_stale_once_its_newest_period_ended_too_long_before_the_run_month(
+    harness: Harness, newest: str, kind: PeriodKind, standalone_read: bool
+) -> None:
+    harness.upstox.statements[(HYUNDAI, CONSOLIDATED, kind)] = statement(
+        {newest: ("100", "10", "1")}
+    )
+    harness.run(SUNDAY)
+    assert ((HYUNDAI, STANDALONE, kind) in harness.upstox.asked()) is standalone_read
+
+
 def test_each_value_points_at_the_stored_response_it_came_from(harness: Harness) -> None:
     harness.run(SUNDAY)
     with Session(harness.engine) as session:

@@ -175,9 +175,10 @@ JOBS: Mapping[str, Job] = {
         Job(
             name="fundamentals",
             description="Keeps every quarterly and yearly revenue, operating profit and net "
-            "profit Upstox sends for the current Nifty 500 members, consolidated or else "
-            "standalone. Upstox sends only the latest 4 periods, so each value is kept as first "
-            "seen and a restated one adds a row.",
+            "profit Upstox sends for the current Nifty 500 members, consolidated, and "
+            "standalone too when consolidated has no periods or has stopped. Upstox sends only "
+            "the latest 4 periods, so each value is kept as first seen and a restated one adds a "
+            "row.",
             # Weekly, as the plan says. Results land through the quarter, and a rerun that finds
             # nothing new writes nothing.
             schedule="30 6 * * sun",
