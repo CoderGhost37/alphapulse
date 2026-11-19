@@ -15,16 +15,14 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from alphapulse.clock import IST
 from alphapulse.models import FundamentalSnapshot
 from alphapulse.models.enums import IncomeLine, PeriodKind, StatementBasis
+from alphapulse.upstox import fundamentals
 
 METHOD = "annual/1"
-# A latest year ending more than this many months before the month asked is stale, so a year
-# ending Mar 2026 counts until Sep 2027, when the next one should long be out.
-STALE_MONTHS = 18
+STALE_MONTHS = fundamentals.STALE_MONTHS[PeriodKind.YEARLY]
 LINES = (IncomeLine.REVENUE, IncomeLine.NET_PROFIT)
-# Consolidated accounts when they cover both years, else standalone; never a mix.
+# The basis with the newer pair; consolidated on a tie. Bases are never mixed in a pair.
 PREFERENCE = (StatementBasis.CONSOLIDATED, StatementBasis.STANDALONE)
 
 
@@ -46,15 +44,28 @@ def year_before(month: date) -> date:
 
 
 def is_stale(year: date, at: datetime) -> bool:
-    asked = at.astimezone(IST).date()
-    return (asked.year - year.year) * 12 + asked.month - year.month > STALE_MONTHS
+    return fundamentals.is_stale(year, PeriodKind.YEARLY, at)
+
+
+Known = dict[tuple[StatementBasis, date, IncomeLine], Decimal]
+
+
+def latest_pair(values: Known, basis: StatementBasis) -> YearPair | None:
+    """The newest year on `basis` with revenue and net profit for it and the year before."""
+    for year in sorted({month for b, month, _ in values if b == basis}, reverse=True):
+        wanted = [(basis, month, line) for month in (year, year_before(year)) for line in LINES]
+        if all(key in values for key in wanted):
+            revenue, net_profit, prior_revenue, prior_net_profit = (values[key] for key in wanted)
+            return YearPair(basis, year, revenue, prior_revenue, net_profit, prior_net_profit)
+    return None
 
 
 def year_pairs(
     session: Session, instrument_ids: Collection[int], at: datetime
 ) -> dict[int, YearPair]:
-    """Each company's pair at its newest year known at `at`, on any basis. A company whose
-    newest year and the year before lack revenue or net profit on both bases has none.
+    """Each company's newest pair known at `at`. Each basis offers its newest year with both
+    lines for it and the year before; the newer year wins, so a company whose consolidated
+    accounts stopped in 2010 is read standalone. A company with no such year has none.
     """
     if not instrument_ids:
         return {}
@@ -75,22 +86,14 @@ def year_pairs(
         .order_by(FundamentalSnapshot.known_from)
     ).all()
     # Ordered by when each value became known, so a restatement replaces what it restated.
-    known: dict[int, dict[tuple[StatementBasis, date, IncomeLine], Decimal]] = {}
+    known: dict[int, Known] = {}
     for instrument_id, basis, month, line, value in rows:
         known.setdefault(instrument_id, {})[basis, month, line] = value
 
     pairs = {}
     for instrument_id, values in known.items():
-        year = max(month for _, month, _ in values)
-        prior = year_before(year)
-        for basis in PREFERENCE:
-            wanted = [(basis, month, line) for month in (year, prior) for line in LINES]
-            if all(key in values for key in wanted):
-                revenue, net_profit, prior_revenue, prior_net_profit = (
-                    values[key] for key in wanted
-                )
-                pairs[instrument_id] = YearPair(
-                    basis, year, revenue, prior_revenue, net_profit, prior_net_profit
-                )
-                break
+        found = [pair for basis in PREFERENCE if (pair := latest_pair(values, basis)) is not None]
+        if found:
+            # max keeps the first of equal years, which is consolidated.
+            pairs[instrument_id] = max(found, key=lambda pair: pair.year)
     return pairs

@@ -292,6 +292,70 @@ def test_a_sector_is_missing_without_a_counted_member_or_a_positive_prior_profit
     assert found["banks"].detail == "No Nifty 500 member is in this sector."
 
 
+# Power: consolidated years stop in 2010 and standalone ones are current, so standalone counts.
+# Autos: both bases end Mar 2026, so consolidated counts. FMCG: consolidated's newest pair ends
+# Dec 2025 and standalone sent Mar 2026 alone, so consolidated's Dec 2025 counts, unmixed.
+BASES: tuple[Company, ...] = (
+    (
+        "power",
+        tuple(
+            years(CONSOLIDATED, date(2010, 3, 1), ("40", "4", "20", "2"))
+            + years(STANDALONE, MAR_26, ("300", "30", "200", "20"))
+        ),
+    ),
+    (
+        "autos",
+        tuple(
+            years(CONSOLIDATED, MAR_26, ("110", "11", "100", "10"))
+            + years(STANDALONE, MAR_26, ("999", "99", "1", "1"))
+        ),
+    ),
+    (
+        "fmcg",
+        (
+            *years(CONSOLIDATED, DEC_25, ("120", "12", "100", "10")),
+            (STANDALONE, MAR_26, "5000", "500", EARLY),
+        ),
+    ),
+)
+
+
+def test_a_company_whose_consolidated_years_stopped_is_read_standalone(
+    session: Session, store: RawStore
+) -> None:
+    seed(session, store, BASES)
+
+    found = read(session)["power"]
+
+    assert found.inputs == inputs(
+        (1, 1, 0, 0), 1, ((MAR_26, 1),), ("300", "200", "30", "20"), ("50.0000", "50.0000")
+    )
+
+
+def test_consolidated_wins_when_both_bases_end_in_the_same_year(
+    session: Session, store: RawStore
+) -> None:
+    seed(session, store, BASES)
+
+    found = read(session)["autos"]
+
+    assert found.inputs == inputs(
+        (1, 1, 0, 0), 0, ((MAR_26, 1),), ("110", "100", "11", "10"), ("10.0000", "10.0000")
+    )
+
+
+def test_a_newer_year_on_another_basis_without_its_year_before_is_not_mixed_in(
+    session: Session, store: RawStore
+) -> None:
+    seed(session, store, BASES)
+
+    found = read(session)["fmcg"]
+
+    assert found.inputs == inputs(
+        (1, 1, 0, 0), 0, ((DEC_25, 1),), ("120", "100", "12", "10"), ("20.0000", "20.0000")
+    )
+
+
 def five_sectors() -> tuple[Company, ...]:
     """Revenue and net profit both grow 40, 20, 10, 0 and -20%."""
     return tuple(
