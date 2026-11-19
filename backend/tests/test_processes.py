@@ -53,13 +53,15 @@ def test_docs_list_the_command_for_each_process() -> None:
     assert [name for name in PROCESSES if f"uv run alphapulse {name}" not in docs] == []
 
 
-def test_only_the_worker_mounts_broker_secrets() -> None:
+def test_only_the_worker_mounts_broker_secrets_and_api_keys() -> None:
+    services = compose_services("compose.vps.yaml")
     mounting = {
         name
-        for name, service in compose_services("compose.vps.yaml").items()
-        if "broker" in service.get("secrets", [])
+        for name, service in services.items()
+        if set(service.get("secrets", [])) - {"db_password"}
     }
     assert mounting == {"worker"}
+    assert {"broker", "upstox_analytics_token"} <= set(services["worker"]["secrets"])
 
 
 def test_feed_stub_exits_cleanly() -> None:
