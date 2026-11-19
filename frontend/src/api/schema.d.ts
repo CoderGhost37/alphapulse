@@ -1407,6 +1407,67 @@ export interface components {
              */
             text: string;
         };
+        /** EarningsInputsOut */
+        EarningsInputsOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "earnings_momentum";
+            /**
+             * Latest Years
+             * @description The counted members' latest years by the month they end, newest first.
+             */
+            latest_years: components["schemas"]["YearEndOut"][];
+            /** Members */
+            members: number;
+            /**
+             * Members Counted
+             * @description With revenue and net profit on one basis, consolidated first, for a latest year ending within 18 months and the year before it.
+             */
+            members_counted: number;
+            /**
+             * Members Stale
+             * @description With both years, but a latest year ending earlier.
+             */
+            members_stale: number;
+            /**
+             * Members Without Statements
+             * @description Without revenue and net profit for both years on either basis.
+             */
+            members_without_statements: number;
+            /**
+             * Method
+             * @description `annual/1`: each member's latest yearly statement against the year before.
+             */
+            method: string;
+            /** Net Profit Now */
+            net_profit_now: string;
+            /** Net Profit Prior */
+            net_profit_prior: string;
+            /**
+             * Profit Growth
+             * @description Percent, 4 places. None when net profit for the year before sums to 0 or less.
+             */
+            profit_growth: string | null;
+            /**
+             * Revenue Growth
+             * @description Percent, 4 places.
+             */
+            revenue_growth: string | null;
+            /**
+             * Revenue Now
+             * @description Crore, summed over the counted members.
+             */
+            revenue_now: string;
+            /** Revenue Prior */
+            revenue_prior: string;
+            /**
+             * Standalone Used
+             * @description Counted members read from standalone accounts.
+             */
+            standalone_used: number;
+        };
         /** EvidenceAddedOut */
         EvidenceAddedOut: {
             detail: components["schemas"]["ThemeDetailOut"];
@@ -1547,7 +1608,7 @@ export interface components {
              * Inputs
              * @description What the raw value was made of, as it stood.
              */
-            inputs: components["schemas"]["TailwindInputsOut"] | components["schemas"]["ActivityInputsOut"] | components["schemas"]["RelativeStrengthInputsOut"] | components["schemas"]["BreadthInputsOut"];
+            inputs: components["schemas"]["TailwindInputsOut"] | components["schemas"]["ActivityInputsOut"] | components["schemas"]["RelativeStrengthInputsOut"] | components["schemas"]["BreadthInputsOut"] | components["schemas"]["EarningsInputsOut"];
             /** Previous Raw */
             previous_raw: string | null;
             /** Previous Z */
@@ -3304,6 +3365,17 @@ export interface components {
          * @enum {string}
          */
         ValueStatus: "scored" | "unscored" | "skipped" | "missing";
+        /** YearEndOut */
+        YearEndOut: {
+            /** Companies */
+            companies: number;
+            /**
+             * Month
+             * Format: date
+             * @description The first day of the month the latest years end in.
+             */
+            month: string;
+        };
         /**
          * ZKind
          * @description What a factor's Z compares a sector with.

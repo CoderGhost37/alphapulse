@@ -39,6 +39,7 @@ from alphapulse.scoring import stage, zscore
 from alphapulse.scoring.factors import (
     BY_FACTOR,
     FACTORS,
+    EarningsInputs,
     Inputs,
     RawUnit,
     Reading,
@@ -177,10 +178,20 @@ def _fingerprint(
     readings: Mapping[Factor, Mapping[str, Reading]],
     stages: Mapping[str, stage.StageReading],
 ) -> str:
-    """Inputs are left out, so renaming a theme is no new run."""
+    """Inputs are left out, so renaming a theme is no new run. A reader's method label is in,
+    so a new reader is a new run even when every value it gives is missing.
+    """
     payload = {
         "stages": {code: _stage_state(reading) for code, reading in stages.items()},
         "method": METHOD,
+        "reader_methods": sorted(
+            {
+                reading.inputs.method
+                for by_sector in readings.values()
+                for reading in by_sector.values()
+                if isinstance(reading.inputs, EarningsInputs)
+            }
+        ),
         "weights": weights.as_json(),
         "readings": {
             factor.value: {

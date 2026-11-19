@@ -17,8 +17,8 @@ from typing import Any, Literal
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
-from alphapulse.models.enums import Factor, MacroFrequency, ZKind
-from alphapulse.scoring import activity, sector_index
+from alphapulse.models.enums import Factor, MacroFrequency, StatementBasis, ZKind
+from alphapulse.scoring import activity, earnings, sector_index
 from alphapulse.scoring.activity import ActivityStatus
 from alphapulse.themes import register
 from alphapulse.universe.sectors import SECTORS
@@ -129,7 +129,38 @@ class BreadthInputs:
     kind: Literal[Factor.BREADTH] = Factor.BREADTH
 
 
-Inputs = TailwindInputs | ActivityInputs | RelativeStrengthInputs | BreadthInputs
+@dataclass(frozen=True)
+class YearEnd:
+    # The first day of the month a latest year ends in.
+    month: date
+    companies: int
+
+
+@dataclass(frozen=True)
+class EarningsInputs:
+    # `annual/1` reads yearly statements; the TTM reader will name its own.
+    method: str
+    members: int
+    # With revenue and net profit on one basis for a latest year that is not stale and the
+    # year before it.
+    members_counted: int
+    members_stale: int
+    members_without_statements: int
+    standalone_used: int
+    # The counted members' latest years by the month they end, newest first.
+    latest_years: tuple[YearEnd, ...]
+    # Crore, summed over the counted members.
+    revenue_now: Decimal
+    revenue_prior: Decimal
+    net_profit_now: Decimal
+    net_profit_prior: Decimal
+    # Percent, 4 places.
+    revenue_growth: Decimal | None
+    profit_growth: Decimal | None
+    kind: Literal[Factor.EARNINGS_MOMENTUM] = Factor.EARNINGS_MOMENTUM
+
+
+Inputs = TailwindInputs | ActivityInputs | RelativeStrengthInputs | BreadthInputs | EarningsInputs
 
 
 @dataclass(frozen=True)
@@ -370,6 +401,71 @@ def _breadth(session: Session, as_of: datetime) -> dict[str, Reading]:
     return readings
 
 
+def _earnings_momentum(session: Session, as_of: datetime) -> dict[str, Reading]:
+    """Each sector's growth in summed revenue and summed net profit over its members' latest
+    two years, as the mean of the two in percent. Summing first weights a company by its size,
+    and a small company's swing from a tiny base cannot dominate.
+    """
+    basket = sector_index.basket(session, at=as_of)
+    pairs = earnings.year_pairs(session, [member.instrument_id for member in basket.members], as_of)
+
+    readings = {}
+    for sector in SECTORS:
+        members = basket.in_sector(sector.code)
+        found = [pairs[member.instrument_id] for member in members if member.instrument_id in pairs]
+        counted = [pair for pair in found if not earnings.is_stale(pair.year, as_of)]
+        years: dict[date, int] = {}
+        for pair in counted:
+            years[pair.year] = years.get(pair.year, 0) + 1
+        with decimal.localcontext(prec=sector_index.PRECISION):
+            revenue_now = sum((pair.revenue for pair in counted), Decimal(0))
+            revenue_prior = sum((pair.prior_revenue for pair in counted), Decimal(0))
+            profit_now = sum((pair.net_profit for pair in counted), Decimal(0))
+            profit_prior = sum((pair.prior_net_profit for pair in counted), Decimal(0))
+            revenue_growth = (revenue_now / revenue_prior - 1) * 100 if revenue_prior > 0 else None
+            profit_growth = (profit_now / profit_prior - 1) * 100 if profit_prior > 0 else None
+            raw = None
+            detail = None
+            if not members:
+                detail = "No Nifty 500 member is in this sector."
+            elif not counted:
+                detail = (
+                    "No member had revenue and net profit on one basis for a year ending within "
+                    f"{earnings.STALE_MONTHS} months and the year before it."
+                )
+            elif revenue_growth is None:
+                detail = (
+                    f"The counted members' revenue for the year before sums to "
+                    f"{revenue_prior.normalize():f} crore, so it has no growth."
+                )
+            elif profit_growth is None:
+                detail = (
+                    f"The counted members' net profit for the year before sums to "
+                    f"{profit_prior.normalize():f} crore, so it has no growth."
+                )
+            else:
+                raw = activity.rounded((revenue_growth + profit_growth) / 2)
+        inputs = EarningsInputs(
+            method=earnings.METHOD,
+            members=len(members),
+            members_counted=len(counted),
+            members_stale=len(found) - len(counted),
+            members_without_statements=len(members) - len(found),
+            standalone_used=sum(1 for pair in counted if pair.basis == StatementBasis.STANDALONE),
+            latest_years=tuple(
+                YearEnd(month, years[month]) for month in sorted(years, reverse=True)
+            ),
+            revenue_now=revenue_now,
+            revenue_prior=revenue_prior,
+            net_profit_now=profit_now,
+            net_profit_prior=profit_prior,
+            revenue_growth=_rounded(revenue_growth),
+            profit_growth=_rounded(profit_growth),
+        )
+        readings[sector.code] = Reading(raw, raw is not None, detail, inputs)
+    return readings
+
+
 def _session_day(close: sector_index.Close | None) -> date | None:
     return None if close is None else close.day
 
@@ -398,7 +494,7 @@ FACTORS: tuple[FactorDef, ...] = (
         "Earnings momentum",
         RawUnit.PERCENT,
         ZKind.ACROSS_SECTORS,
-        None,
+        _earnings_momentum,
     ),
     FactorDef(
         Factor.RELATIVE_STRENGTH,
@@ -518,6 +614,26 @@ def inputs_json(inputs: Inputs) -> dict[str, Any]:
                 "prior": _text(inputs.prior),
                 "change": _text(inputs.change),
             }
+        case EarningsInputs():
+            return {
+                "kind": inputs.kind.value,
+                "method": inputs.method,
+                "members": inputs.members,
+                "members_counted": inputs.members_counted,
+                "members_stale": inputs.members_stale,
+                "members_without_statements": inputs.members_without_statements,
+                "standalone_used": inputs.standalone_used,
+                "latest_years": [
+                    {"month": year.month.isoformat(), "companies": year.companies}
+                    for year in inputs.latest_years
+                ],
+                "revenue_now": _text(inputs.revenue_now),
+                "revenue_prior": _text(inputs.revenue_prior),
+                "net_profit_now": _text(inputs.net_profit_now),
+                "net_profit_prior": _text(inputs.net_profit_prior),
+                "revenue_growth": _text(inputs.revenue_growth),
+                "profit_growth": _text(inputs.profit_growth),
+            }
 
 
 def parse_inputs(stored: Mapping[str, Any]) -> Inputs:
@@ -597,6 +713,25 @@ def parse_inputs(stored: Mapping[str, Any]) -> Inputs:
                 level=_decimal(stored["level"]),
                 prior=_decimal(stored["prior"]),
                 change=_decimal(stored["change"]),
+            )
+        case Factor.EARNINGS_MOMENTUM:
+            return EarningsInputs(
+                method=stored["method"],
+                members=stored["members"],
+                members_counted=stored["members_counted"],
+                members_stale=stored["members_stale"],
+                members_without_statements=stored["members_without_statements"],
+                standalone_used=stored["standalone_used"],
+                latest_years=tuple(
+                    YearEnd(date.fromisoformat(year["month"]), year["companies"])
+                    for year in stored["latest_years"]
+                ),
+                revenue_now=Decimal(stored["revenue_now"]),
+                revenue_prior=Decimal(stored["revenue_prior"]),
+                net_profit_now=Decimal(stored["net_profit_now"]),
+                net_profit_prior=Decimal(stored["net_profit_prior"]),
+                revenue_growth=_decimal(stored["revenue_growth"]),
+                profit_growth=_decimal(stored["profit_growth"]),
             )
         case unbuilt:
             raise ValueError(f"no stored inputs shape for {unbuilt}")

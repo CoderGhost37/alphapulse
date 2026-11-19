@@ -917,6 +917,111 @@
         "title": "DocumentPageOut",
         "type": "object"
       },
+      "EarningsInputsOut": {
+        "properties": {
+          "kind": {
+            "const": "earnings_momentum",
+            "title": "Kind",
+            "type": "string"
+          },
+          "latest_years": {
+            "description": "The counted members' latest years by the month they end, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/YearEndOut"
+            },
+            "title": "Latest Years",
+            "type": "array"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "members_counted": {
+            "description": "With revenue and net profit on one basis, consolidated first, for a latest year ending within 18 months and the year before it.",
+            "title": "Members Counted",
+            "type": "integer"
+          },
+          "members_stale": {
+            "description": "With both years, but a latest year ending earlier.",
+            "title": "Members Stale",
+            "type": "integer"
+          },
+          "members_without_statements": {
+            "description": "Without revenue and net profit for both years on either basis.",
+            "title": "Members Without Statements",
+            "type": "integer"
+          },
+          "method": {
+            "description": "`annual/1`: each member's latest yearly statement against the year before.",
+            "title": "Method",
+            "type": "string"
+          },
+          "net_profit_now": {
+            "title": "Net Profit Now",
+            "type": "string"
+          },
+          "net_profit_prior": {
+            "title": "Net Profit Prior",
+            "type": "string"
+          },
+          "profit_growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent, 4 places. None when net profit for the year before sums to 0 or less.",
+            "title": "Profit Growth"
+          },
+          "revenue_growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent, 4 places.",
+            "title": "Revenue Growth"
+          },
+          "revenue_now": {
+            "description": "Crore, summed over the counted members.",
+            "title": "Revenue Now",
+            "type": "string"
+          },
+          "revenue_prior": {
+            "title": "Revenue Prior",
+            "type": "string"
+          },
+          "standalone_used": {
+            "description": "Counted members read from standalone accounts.",
+            "title": "Standalone Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "method",
+          "members",
+          "members_counted",
+          "members_stale",
+          "members_without_statements",
+          "standalone_used",
+          "latest_years",
+          "revenue_now",
+          "revenue_prior",
+          "net_profit_now",
+          "net_profit_prior",
+          "revenue_growth",
+          "profit_growth"
+        ],
+        "title": "EarningsInputsOut",
+        "type": "object"
+      },
       "EvidenceAddedOut": {
         "properties": {
           "detail": {
@@ -1204,6 +1309,7 @@
               "mapping": {
                 "activity_acceleration": "#/components/schemas/ActivityInputsOut",
                 "breadth": "#/components/schemas/BreadthInputsOut",
+                "earnings_momentum": "#/components/schemas/EarningsInputsOut",
                 "macro_tailwind": "#/components/schemas/TailwindInputsOut",
                 "relative_strength": "#/components/schemas/RelativeStrengthInputsOut"
               },
@@ -1221,6 +1327,9 @@
               },
               {
                 "$ref": "#/components/schemas/BreadthInputsOut"
+              },
+              {
+                "$ref": "#/components/schemas/EarningsInputsOut"
               }
             ],
             "title": "Inputs"
@@ -5375,6 +5484,26 @@
         ],
         "title": "ValueStatus",
         "type": "string"
+      },
+      "YearEndOut": {
+        "properties": {
+          "companies": {
+            "title": "Companies",
+            "type": "integer"
+          },
+          "month": {
+            "description": "The first day of the month the latest years end in.",
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "companies"
+        ],
+        "title": "YearEndOut",
+        "type": "object"
       },
       "ZKind": {
         "description": "What a factor's Z compares a sector with.",

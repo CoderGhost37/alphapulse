@@ -31,6 +31,7 @@ from alphapulse.scoring.factors import (
     FACTORS,
     ActivityInputs,
     BreadthInputs,
+    EarningsInputs,
     Inputs,
     RawUnit,
     RelativeStrengthInputs,
@@ -361,7 +362,48 @@ class BreadthInputsOut(BaseModel):
     change: Rate | None = Field(description="level minus prior, in percentage points, 4 places.")
 
 
-InputsOut = TailwindInputsOut | ActivityInputsOut | RelativeStrengthInputsOut | BreadthInputsOut
+class YearEndOut(BaseModel):
+    month: date = Field(description="The first day of the month the latest years end in.")
+    companies: int
+
+
+class EarningsInputsOut(BaseModel):
+    kind: Literal["earnings_momentum"]
+    method: str = Field(
+        description="`annual/1`: each member's latest yearly statement against the year before."
+    )
+    members: int
+    members_counted: int = Field(
+        description=(
+            "With revenue and net profit on one basis, consolidated first, for a latest year "
+            "ending within 18 months and the year before it."
+        )
+    )
+    members_stale: int = Field(description="With both years, but a latest year ending earlier.")
+    members_without_statements: int = Field(
+        description="Without revenue and net profit for both years on either basis."
+    )
+    standalone_used: int = Field(description="Counted members read from standalone accounts.")
+    latest_years: list[YearEndOut] = Field(
+        description="The counted members' latest years by the month they end, newest first."
+    )
+    revenue_now: Rate = Field(description="Crore, summed over the counted members.")
+    revenue_prior: Rate
+    net_profit_now: Rate
+    net_profit_prior: Rate
+    revenue_growth: Rate | None = Field(description="Percent, 4 places.")
+    profit_growth: Rate | None = Field(
+        description="Percent, 4 places. None when net profit for the year before sums to 0 or less."
+    )
+
+
+InputsOut = (
+    TailwindInputsOut
+    | ActivityInputsOut
+    | RelativeStrengthInputsOut
+    | BreadthInputsOut
+    | EarningsInputsOut
+)
 FactorInputsOut = Annotated[InputsOut, Field(discriminator="kind")]
 
 
@@ -579,6 +621,26 @@ def _inputs_out(inputs: Inputs) -> InputsOut:
                 level=inputs.level,
                 prior=inputs.prior,
                 change=inputs.change,
+            )
+        case EarningsInputs():
+            return EarningsInputsOut(
+                kind="earnings_momentum",
+                method=inputs.method,
+                members=inputs.members,
+                members_counted=inputs.members_counted,
+                members_stale=inputs.members_stale,
+                members_without_statements=inputs.members_without_statements,
+                standalone_used=inputs.standalone_used,
+                latest_years=[
+                    YearEndOut(month=year.month, companies=year.companies)
+                    for year in inputs.latest_years
+                ],
+                revenue_now=inputs.revenue_now,
+                revenue_prior=inputs.revenue_prior,
+                net_profit_now=inputs.net_profit_now,
+                net_profit_prior=inputs.net_profit_prior,
+                revenue_growth=inputs.revenue_growth,
+                profit_growth=inputs.profit_growth,
             )
 
 
