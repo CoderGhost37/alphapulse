@@ -571,6 +571,16 @@ def _weighed(rows: Mapping[Factor, ResearchRunFactor]) -> dict[Factor, Decimal]:
     }
 
 
+def _reader_methods(session: Session, run_id: int) -> set[str]:
+    """The method labels a run's readers stored in their inputs, such as earnings' `annual/1`."""
+    label = SectorFactorValue.inputs["method"].astext
+    return set(
+        session.scalars(
+            select(label).where(SectorFactorValue.run_id == run_id, label.is_not(None)).distinct()
+        )
+    )
+
+
 def _trend_base(
     session: Session,
     summary: RunSummary,
@@ -591,6 +601,8 @@ def _trend_base(
     base_weighed = _weighed(_factor_rows(session, base.id))
     if base.method != summary.method:
         detail = "The runs use different scoring rules."
+    elif _reader_methods(session, base.id) != _reader_methods(session, summary.id):
+        detail = "The runs read a factor by different methods."
     elif base_weighed.keys() != weighed.keys():
         detail = "The runs weigh different factors."
     elif base_weighed != weighed:

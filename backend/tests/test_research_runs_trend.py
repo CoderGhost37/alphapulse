@@ -155,6 +155,25 @@ def test_runs_under_other_scoring_rules_give_no_trend(session: Session) -> None:
     assert sector(found, "power").trend_1m == Trend(None, detail)
 
 
+def test_runs_that_read_a_factor_by_other_methods_give_no_trend(session: Session) -> None:
+    themes = add_themes(session)
+    base = take_at(session, ist(10, 19, 10), -2, themes)
+    now = take_at(session, ist(11, 19, 10), -1, themes)
+    session.execute(
+        text(
+            "UPDATE sector_factor_value SET inputs = jsonb_set(inputs, '{method}', '\"ttm/1\"') "
+            "WHERE run_id = :run AND factor = 'earnings_momentum'"
+        ),
+        {"run": base},
+    )
+
+    found = view(session, now)
+
+    detail = "The runs read a factor by different methods."
+    assert found.trend_base_1m == TrendBase(1, RunRef(base, ist(10, 19, 10)), detail)
+    assert sector(found, "power").trend_1m == Trend(None, detail)
+
+
 @pytest.mark.parametrize(
     ("retired_in", "detail"),
     [("base", "No composite in the earlier run."), ("now", "No composite in this run.")],

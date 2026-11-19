@@ -492,8 +492,9 @@ class TrendBaseOut(BaseModel):
         "the run, the day clamped to a shorter month's end, if any."
     )
     detail: str | None = Field(
-        description="Why no sector has a trend against it: no such run, or the runs weigh "
-        "different factors or weights, so their composites are not like for like."
+        description="Why no sector has a trend against it: no such run, or the runs differ in "
+        "scoring rules, reader methods, factors or weights, so their composites are not like "
+        "for like."
     )
 
 
