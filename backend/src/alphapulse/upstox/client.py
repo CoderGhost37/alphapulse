@@ -205,6 +205,7 @@ class UpstoxClient:
     def __init__(self, http: httpx2.Client, login_expires_at: datetime | None) -> None:
         self._http = http
         self.login_expires_at = login_expires_at
+        self.requests_sent = 0
 
     def instruments_file(self) -> InstrumentsFile:
         try:
@@ -272,6 +273,7 @@ class UpstoxClient:
 
     def _fetch(self, path: str) -> tuple[bytes, Mapping[str, object]]:
         shown = f"GET {path}"
+        self.requests_sent += 1
         try:
             response = self._http.get(
                 f"https://{API_HOST}{path}", headers={"Accept": "application/json"}
