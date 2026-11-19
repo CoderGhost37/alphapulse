@@ -859,3 +859,22 @@ describe('Sector weights card', () => {
     expect(await form.findByRole('alert')).toHaveTextContent('N is 30. Choose a whole number of sectors from 1 to 24.')
   })
 })
+
+describe('Rotation card', () => {
+  it('draws the run selected in Sector scores', async () => {
+    const starting: SectorScore = {
+      ...CAPITAL_GOODS,
+      early: false,
+      stage: { ...CAPITAL_GOODS.stage, value: 'starting', rs_trend: '0.9800', rs_momentum: '0.0100', weeks_above: 0 },
+    }
+    stubApi([SECOND, FIRST], {}, (runId) => (runId === '1' ? run(FIRST, null, [starting]) : run(SECOND, FIRST)))
+    renderApp('/sectors')
+
+    const chart = await screen.findByRole('group', { name: 'Sector rotation, week to 13 Nov 2026' })
+    expect(within(chart).getByRole('radio', { name: 'Capital goods, Just started, early' })).toBeInTheDocument()
+
+    await userEvent.selectOptions(screen.getByLabelText('Run'), '1')
+    expect(await screen.findByRole('radio', { name: 'Capital goods, Starting' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Sector rotation, week to 13 Nov 2026' })).toBeInTheDocument()
+  })
+})

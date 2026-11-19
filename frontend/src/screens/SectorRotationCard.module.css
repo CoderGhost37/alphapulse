@@ -1,0 +1,266 @@
+/* Stage colours from the brand's chart series. Amber and teal share the top-right quadrant, so
+   they are the pair kept furthest apart; the other stages are also told apart by quadrant. */
+.figure {
+  --rotation-starting: var(--ap-chart-2);
+  --rotation-just-started: var(--ap-chart-3);
+  --rotation-underway: var(--ap-chart-4);
+  --rotation-fading: var(--ap-chart-5);
+  --rotation-not-started: var(--ap-chart-6);
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-3);
+  min-width: 0;
+  margin: 0;
+}
+
+.figure [data-stage="starting"] {
+  --stage-color: var(--rotation-starting);
+}
+
+.figure [data-stage="just_started"] {
+  --stage-color: var(--rotation-just-started);
+}
+
+.figure [data-stage="underway"] {
+  --stage-color: var(--rotation-underway);
+}
+
+.figure [data-stage="fading"] {
+  --stage-color: var(--rotation-fading);
+}
+
+.figure [data-stage="not_started"] {
+  --stage-color: var(--rotation-not-started);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-1) var(--ap-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-secondary);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--stage-color);
+  border-radius: var(--ap-radius-full);
+}
+
+.ringSwatch {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--ap-text-secondary);
+  border-radius: var(--ap-radius-full);
+}
+
+.frame {
+  width: 100%;
+  min-width: 0;
+}
+
+.svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.grid {
+  stroke: var(--ap-border);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.plotFrame {
+  fill: none;
+  stroke: var(--ap-border);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.axis {
+  stroke: var(--ap-border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  shape-rendering: crispEdges;
+}
+
+.tick {
+  fill: var(--ap-text-muted);
+  font-family: var(--ap-font-mono);
+  font-size: 11px;
+}
+
+.axisTitle {
+  fill: var(--ap-text-secondary);
+  font-size: 11px;
+}
+
+.quadrant {
+  fill: var(--ap-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.point {
+  cursor: pointer;
+  outline: none;
+}
+
+.hit {
+  fill: transparent;
+}
+
+.dot {
+  fill: var(--stage-color);
+  stroke: var(--ap-surface);
+  stroke-width: 2;
+}
+
+.ring {
+  fill: none;
+  stroke: var(--ap-text-secondary);
+  stroke-width: 1.5;
+}
+
+.labels {
+  pointer-events: none;
+}
+
+.label,
+.activeLabel {
+  font-size: 11px;
+  paint-order: stroke;
+  stroke: var(--ap-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.label {
+  fill: var(--ap-text-secondary);
+}
+
+.activeLabel {
+  fill: var(--ap-text);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.halo {
+  fill: var(--ap-text);
+  fill-opacity: 0.12;
+  stroke: var(--ap-text-secondary);
+  stroke-width: 1;
+}
+
+.point:focus-visible .hit {
+  stroke: var(--ap-focus-ring);
+  stroke-width: 2;
+}
+
+.readout {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--ap-space-2);
+  min-height: 72px;
+  padding: var(--ap-space-2) var(--ap-space-3);
+  background: var(--ap-elevated);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+}
+
+.readoutName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ap-space-2);
+  margin: 0;
+  font-size: 13px;
+  color: var(--ap-text);
+}
+
+.readoutStage {
+  color: var(--ap-text-secondary);
+}
+
+.values {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, max-content));
+  gap: var(--ap-space-1) var(--ap-space-5);
+  margin: 0;
+}
+
+.values div {
+  min-width: 0;
+}
+
+.values dt {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--ap-text-muted);
+}
+
+.values dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ap-text);
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.subheading {
+  margin: 0 0 var(--ap-space-2);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.unstaged {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.names {
+  color: var(--ap-text);
+}
+
+@media (max-width: 599px) {
+  .values {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .readout {
+    min-height: 116px;
+  }
+}
