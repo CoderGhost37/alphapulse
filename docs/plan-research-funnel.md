@@ -202,6 +202,8 @@ A Z-score can be negative, so it cannot be used as a weight directly. Two modes,
 
 The drawer shows the formula, λ, every Z-score and the weight that came out of it.
 
+**Built (20 Nov 2026).** The weights are computed when a run is read, under the settings in force then, and never stored. Settings are edited on the Sectors screen: the mode, N (1 to 24), λ (0 to 2, 2 places) and the sector cap (a whole percent from 5 to 100); the tilt bounds stay at 0.5× and 2×. Concentrated takes the top N by composite, ties in funnel order, plus every early sector with a composite above 0, and says which. A sector without a composite is never selected. When N sectors at the cap fall short of 100%, each sits at the cap and the rest is shown as unallocated cash. Benchmark tilt reads bᵢ as the sector's share of Σ units × close over the Nifty 500 members with units and a close on the run's IST date; a sector without a composite counts its Z as 0. A capped or bounded weight is clip(t·rawᵢ, lowᵢ, highᵢ) with the one t that sums to 100%, which is what setting each sector outside its bound at it and spreading the rest in proportion converges to. Weights are shown to 2 places by largest remainder, so they and the unallocated share sum to exactly 100.00%. The Sector weights card shows the formula, λ, each composite, its exp term, bᵢ in tilt mode, the weight and why the sector is held.
+
 ## L4: sector-specific metrics
 
 Companies are compared **within their own sector**, never across sectors. A bank and a cement maker share almost no useful metrics.
