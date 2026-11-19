@@ -2437,6 +2437,8 @@ export interface components {
              * @description Every sector, in the funnel's order.
              */
             sectors: components["schemas"]["SectorScoreOut"][];
+            trend_base_1m: components["schemas"]["TrendBaseOut"];
+            trend_base_3m: components["schemas"]["TrendBaseOut"];
             /**
              * Weights Changed
              * @description The compared run used other weights, so composites are not like for like.
@@ -2594,6 +2596,16 @@ export interface components {
             sent_at: string | null;
             status: components["schemas"]["ExtractionStatus"];
         };
+        /** RunRefOut */
+        RunRefOut: {
+            /** Id */
+            id: number;
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+        };
         /**
          * ScaleRule
          * @description How a scored factor's scale was found.
@@ -2733,6 +2745,10 @@ export interface components {
             sector_code: string;
             /** Sector Name */
             sector_name: string;
+            /** @description The change in composite since the 1-month base. */
+            trend_1m: components["schemas"]["TrendOut"];
+            /** @description The change in composite since the 3-month base. */
+            trend_3m: components["schemas"]["TrendOut"];
             /**
              * Values
              * @description One per built factor, in plan order.
@@ -3087,6 +3103,31 @@ export interface components {
          * @enum {string}
          */
         ThemeStatus: "active" | "retired";
+        /** TrendBaseOut */
+        TrendBaseOut: {
+            /**
+             * Detail
+             * @description Why no sector has a trend against it: no such run, or the runs weigh different factors or weights, so their composites are not like for like.
+             */
+            detail: string | null;
+            /** Months */
+            months: number;
+            /** @description The newest run taken by the end of the IST day this many months before the run, the day clamped to a shorter month's end, if any. */
+            run: components["schemas"]["RunRefOut"] | null;
+        };
+        /** TrendOut */
+        TrendOut: {
+            /**
+             * Detail
+             * @description Why there is no value, when there is none.
+             */
+            detail: string | null;
+            /**
+             * Value
+             * @description This run's composite less the base run's, 4 places.
+             */
+            value: string | null;
+        };
         /** UniverseMemberOut */
         UniverseMemberOut: {
             basis: components["schemas"]["SectorBasis"];

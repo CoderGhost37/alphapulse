@@ -9,6 +9,7 @@ import type {
   ResearchRunTake,
   RunFactor,
   SectorScore,
+  TrendBase,
 } from '../api/sectors'
 import { renderApp } from '../test/renderApp'
 
@@ -78,6 +79,8 @@ const CAPITAL_GOODS: SectorScore = {
   partial: false,
   previous_composite: '1.7869',
   composite_change: '0.5000',
+  trend_1m: { value: '-0.2500', detail: null },
+  trend_3m: { value: null, detail: 'No run three months before.' },
   values: [
     {
       factor: 'macro_tailwind',
@@ -142,6 +145,8 @@ const BANKS: SectorScore = {
   partial: true,
   previous_composite: null,
   composite_change: null,
+  trend_1m: { value: null, detail: 'No composite in the earlier run.' },
+  trend_3m: { value: null, detail: 'No run three months before.' },
   values: [
     { ...CAPITAL_GOODS.values[0]!, raw: '1.000000000000', z: '0.9575', clipped_from: null, contribution: '0.9575' },
     {
@@ -167,8 +172,19 @@ const BANKS: SectorScore = {
   ],
 }
 
+const MONTH_BASE: TrendBase = { months: 1, run: { id: 9, taken_at: '2026-10-18T09:30:00+05:30' }, detail: null }
+const NO_QUARTER_BASE: TrendBase = { months: 3, run: null, detail: 'No run three months before.' }
+
 function run(of: ResearchRunSummary, against: ResearchRunSummary | null, sectors: SectorScore[] = [BANKS, CAPITAL_GOODS]): ResearchRun {
-  return { run: of, against, weights_changed: false, factors: FACTORS, sectors }
+  return {
+    run: of,
+    against,
+    weights_changed: false,
+    trend_base_1m: MONTH_BASE,
+    trend_base_3m: NO_QUARTER_BASE,
+    factors: FACTORS,
+    sectors,
+  }
 }
 
 const WEIGHTS: FactorWeights = {
@@ -237,7 +253,7 @@ describe('Sector scores card', () => {
     expect(banks.getByText('1 of 7 factors')).toBeInTheDocument()
     expect(banks.getByText('Partial')).toBeInTheDocument()
     expect(banks.getAllByText('+0.96')).toHaveLength(2)
-    expect(banks.getAllByText('–', { selector: 'td' })).toHaveLength(2)
+    expect(banks.getAllByText('–', { selector: 'td' })).toHaveLength(4)
 
     expect(
       screen.getByText(
@@ -247,6 +263,42 @@ describe('Sector scores card', () => {
     expect(screen.getByLabelText('Run')).toHaveValue('2')
     expect(screen.getByLabelText('Compare with')).toHaveValue('1')
     expect(reads).toContain('/api/sectors/runs/2?against=1')
+  })
+
+  it('shows each sector’s 1- and 3-month trend and the runs they are measured from', async () => {
+    stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+
+    const table = await scores()
+    expect(table.getByRole('columnheader', { name: '1-month trend' })).toBeInTheDocument()
+    expect(table.getByRole('columnheader', { name: '3-month trend' })).toBeInTheDocument()
+    const capitalGoods = within(table.getByRole('row', { name: /Capital goods/ }))
+    expect(capitalGoods.getByText('Down')).toBeInTheDocument()
+    expect(capitalGoods.getByText('−0.25')).toBeInTheDocument()
+    expect(capitalGoods.getAllByText('–', { selector: 'td' })).toHaveLength(1)
+    expect(
+      screen.getByText(
+        'The 1-month trend is measured from the run of 18 Oct 2026, 09:30 IST. No 3-month trend. No run three months before.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('names the base run when its composites are not like for like', async () => {
+    const unlike = 'The runs weigh different factors.'
+    const sectors = [{ ...CAPITAL_GOODS, trend_1m: { value: null, detail: unlike } }]
+    stubApi([SECOND, FIRST], {}, () => ({
+      ...run(SECOND, FIRST, sectors),
+      trend_base_1m: { ...MONTH_BASE, detail: unlike },
+    }))
+    renderApp('/sectors')
+
+    const capitalGoods = within((await scores()).getByRole('row', { name: /Capital goods/ }))
+    expect(capitalGoods.getAllByText('–', { selector: 'td' })).toHaveLength(2)
+    expect(
+      screen.getByText(
+        'No 1-month trend against the run of 18 Oct 2026, 09:30 IST. The runs weigh different factors. No 3-month trend. No run three months before.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('retraces a composite from raw values, center, scale, weight and the inputs snapshot', async () => {
