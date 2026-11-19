@@ -30,8 +30,6 @@ _PRECISION = 60
 
 @dataclass(frozen=True)
 class CrossSection:
-    """One factor's usable values across sectors: SCORED with a center and scale, or why not."""
-
     status: FactorRunStatus
     scale_rule: ScaleRule | None
     center: Decimal | None
@@ -41,9 +39,7 @@ class CrossSection:
 
 @dataclass(frozen=True)
 class Weighted:
-    # One per factor with a Z, rounded once. A factor weighted 0 contributes 0.
     contributions: Mapping[Factor, Decimal]
-    # The sum of the contributions, or None when no factor with a Z has a weight above 0.
     composite: Decimal | None
     weight_used: Decimal
     factors_used: int
@@ -62,7 +58,6 @@ def _median(values: Sequence[Decimal]) -> Decimal:
 
 
 def cross_section(values: Sequence[Decimal]) -> CrossSection:
-    """The median and robust scale of one factor's usable values across sectors."""
     count = len(values)
     if count < MIN_VALUES:
         return CrossSection(FactorRunStatus.TOO_FEW, None, None, None, count)
@@ -80,14 +75,17 @@ def cross_section(values: Sequence[Decimal]) -> CrossSection:
     return CrossSection(FactorRunStatus.SCORED, rule, center, scale, count)
 
 
+def stat(value: Decimal) -> Decimal:
+    with decimal.localcontext(prec=_PRECISION):
+        return _round(value, STAT_PLACES)
+
+
 def unclipped_z(raw: Decimal, center: Decimal, scale: Decimal) -> Decimal:
-    """(raw - center) / scale, rounded to 4 places, before the clip."""
     with decimal.localcontext(prec=_PRECISION):
         return _round((raw - center) / scale, Z_PLACES)
 
 
 def z_score(raw: Decimal, center: Decimal, scale: Decimal) -> Decimal:
-    """(raw - center) / scale clipped at ±3, rounded to 4 places. Equal raws get equal Z."""
     with decimal.localcontext(prec=_PRECISION):
         return _round(max(-CLIP, min(CLIP, (raw - center) / scale)), Z_PLACES)
 
