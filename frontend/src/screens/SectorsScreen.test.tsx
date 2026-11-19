@@ -101,6 +101,8 @@ function stubApi(
     if (request.method === 'GET' && url.pathname === '/api/sectors/activity/series') {
       return json({ series: [] })
     }
+    if (request.method === 'GET' && url.pathname === '/api/sectors/runs') return json({ runs: [] })
+    if (request.method === 'GET' && url.pathname === '/api/sectors/factor-weights') return json({ factors: [] })
     const handler = writes[`${request.method} ${url.pathname}`]
     return handler ? handler(request) : new Response('not found', { status: 404 })
   })

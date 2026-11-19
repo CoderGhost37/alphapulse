@@ -1,0 +1,380 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type {
+  FactorWeights,
+  ResearchRun,
+  ResearchRunSummary,
+  ResearchRunTake,
+  RunFactor,
+  SectorScore,
+} from '../api/sectors'
+import { renderApp } from '../test/renderApp'
+
+function summary(id: number, takenAt: string, bySchedule = false): ResearchRunSummary {
+  return {
+    id,
+    taken_at: takenAt,
+    by_schedule: bySchedule,
+    method: 'sector-z/1',
+    factors_total: 7,
+    factors_built: 2,
+    factors_scored: 2,
+    factors_weighted: 2,
+    sectors_partial: 1,
+  }
+}
+
+const FIRST = summary(1, '2026-11-01T09:30:00+05:30', true)
+const SECOND = summary(2, '2026-11-19T10:00:00+05:30')
+
+function factor(overrides: Partial<RunFactor> & Pick<RunFactor, 'factor' | 'name'>): RunFactor {
+  return {
+    raw_unit: 'percent',
+    built: false,
+    weight: '1.00',
+    previous_weight: '1.00',
+    status: 'not_built',
+    z_kind: 'across_sectors',
+    scale_rule: null,
+    values_count: 0,
+    ...overrides,
+  }
+}
+
+const FACTORS: RunFactor[] = [
+  factor({
+    factor: 'macro_tailwind',
+    name: 'Macro tailwind',
+    raw_unit: 'strength',
+    built: true,
+    status: 'scored',
+    scale_rule: 'mean_ad',
+    values_count: 24,
+  }),
+  factor({
+    factor: 'activity_acceleration',
+    name: 'Activity acceleration',
+    raw_unit: 'percentage_points',
+    built: true,
+    status: 'scored',
+    scale_rule: 'mad',
+    values_count: 6,
+  }),
+  factor({ factor: 'earnings_momentum', name: 'Earnings momentum' }),
+  factor({ factor: 'relative_strength', name: 'Relative strength', raw_unit: 'percentage_points' }),
+  factor({ factor: 'valuation', name: 'Valuation', z_kind: 'own_history' }),
+  factor({ factor: 'breadth', name: 'Breadth' }),
+  factor({ factor: 'foreign_flows', name: 'Foreign flows' }),
+]
+
+const CAPITAL_GOODS: SectorScore = {
+  sector_code: 'capital_goods',
+  sector_name: 'Capital goods',
+  composite: '2.2869',
+  weight_used: '2.00',
+  factors_used: 2,
+  partial: false,
+  previous_composite: '1.7869',
+  composite_change: '0.5000',
+  values: [
+    {
+      factor: 'macro_tailwind',
+      status: 'scored',
+      detail: null,
+      raw: '4.000000000000',
+      center: '0.000000000000',
+      scale: '1.044428333333',
+      z: '3.0000',
+      clipped_from: '3.8298',
+      contribution: '1.5000',
+      previous_raw: '4.000000000000',
+      previous_z: '3.0000',
+      z_change: '0.0000',
+      inputs: {
+        kind: 'macro_tailwind',
+        terms: [{ theme_id: 1, title: 'Capex cycle', counted_strength: '2', exposure: 2, contribution: '4' }],
+      },
+    },
+    {
+      factor: 'activity_acceleration',
+      status: 'scored',
+      detail: null,
+      raw: '6.000000000000',
+      center: '0.750000000000',
+      scale: '3.335850000000',
+      z: '1.5738',
+      clipped_from: null,
+      contribution: '0.7869',
+      previous_raw: '3.000000000000',
+      previous_z: '0.5738',
+      z_change: '1.0000',
+      inputs: {
+        kind: 'activity_acceleration',
+        activity_status: 'measured',
+        series: {
+          id: 7,
+          code: 'iip:2022-23:Use-based category:Capital Goods::index',
+          name: 'IIP, Capital Goods',
+          unit: 'index',
+          frequency: 'monthly',
+          year_start_month: 1,
+        },
+        latest_period: '2026-09-01',
+        recent_periods: 3,
+        recent_growth: '18.0000',
+        trailing_growth: '12.0000',
+        terms: [
+          { period: '2026-09-01', value: '118', year_ago: '2025-09-01', year_ago_value: '100', growth: '18.0000' },
+        ],
+      },
+    },
+  ],
+}
+
+const BANKS: SectorScore = {
+  sector_code: 'banks',
+  sector_name: 'Banks',
+  composite: '0.9575',
+  weight_used: '1.00',
+  factors_used: 1,
+  partial: true,
+  previous_composite: null,
+  composite_change: null,
+  values: [
+    { ...CAPITAL_GOODS.values[0]!, raw: '1.000000000000', z: '0.9575', clipped_from: null, contribution: '0.9575' },
+    {
+      ...CAPITAL_GOODS.values[1]!,
+      status: 'missing',
+      detail: 'No series is chosen for this sector.',
+      raw: null,
+      center: null,
+      scale: null,
+      z: null,
+      contribution: null,
+      inputs: {
+        kind: 'activity_acceleration',
+        activity_status: 'no_series',
+        series: null,
+        latest_period: null,
+        recent_periods: 0,
+        recent_growth: null,
+        trailing_growth: null,
+        terms: [],
+      },
+    },
+  ],
+}
+
+function run(of: ResearchRunSummary, against: ResearchRunSummary | null, sectors: SectorScore[] = [BANKS, CAPITAL_GOODS]): ResearchRun {
+  return { run: of, against, weights_changed: false, factors: FACTORS, sectors }
+}
+
+const WEIGHTS: FactorWeights = {
+  factors: FACTORS.map((item) => ({ factor: item.factor, name: item.name, built: item.built, weight: '1.00' })),
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+type Handler = (request: Request) => Response | Promise<Response>
+
+function detail(runId: string, against: string | null): ResearchRun {
+  if (runId === '1') return run(FIRST, null)
+  if (against === '1') return run(SECOND, FIRST)
+  return run(SECOND, null, [{ ...CAPITAL_GOODS, composite_change: null }])
+}
+
+function stubApi(runs: ResearchRunSummary[], writes: Record<string, Handler> = {}, details = detail) {
+  const state = { runs }
+  const reads: string[] = []
+  const fetchMock = vi.fn(async (request: Request) => {
+    const url = new URL(request.url)
+    const key = `${request.method} ${url.pathname}`
+    if (request.method === 'GET') reads.push(`${url.pathname}${url.search}`)
+    if (key === 'GET /api/sectors/runs') return json({ runs: state.runs })
+    if (key === 'GET /api/sectors/factor-weights') return json(WEIGHTS)
+    const runId = /^GET \/api\/sectors\/runs\/(\d+)$/.exec(key)?.[1]
+    if (runId) return json(details(runId, url.searchParams.get('against')))
+    if (key === 'GET /api/sectors/activity') return json({ as_of: SECOND.taken_at, sectors: [] })
+    if (key === 'GET /api/sectors/activity/series') return json({ series: [] })
+    if (key === 'GET /api/universe') {
+      return json({ index_code: 'NIFTY 500', latest_import: null, cap_list: null, sectors: [], members: [] })
+    }
+    const handler = writes[key]
+    return handler ? handler(request) : new Response('not found', { status: 404 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return { state, reads }
+}
+
+async function scores() {
+  return within(await screen.findByRole('table', { name: 'Sector scores' }))
+}
+
+describe('Sector scores card', () => {
+  it('shows each sector’s Z per built factor and the composite, compared with the run before', async () => {
+    const { reads } = stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+
+    const table = await scores()
+    expect(table.getByRole('columnheader', { name: 'Macro tailwind Z' })).toBeInTheDocument()
+    expect(table.getByRole('columnheader', { name: 'Activity acceleration Z' })).toBeInTheDocument()
+    expect(table.queryByRole('columnheader', { name: /Earnings momentum/ })).not.toBeInTheDocument()
+
+    const capitalGoods = within(table.getByRole('row', { name: /Capital goods/ }))
+    expect(capitalGoods.getByText('+3.00')).toBeInTheDocument()
+    expect(capitalGoods.getByText('+1.57')).toBeInTheDocument()
+    expect(capitalGoods.getByText('+2.29')).toBeInTheDocument()
+    expect(capitalGoods.getByText('Up')).toBeInTheDocument()
+    expect(capitalGoods.getByText('+0.50')).toBeInTheDocument()
+    expect(capitalGoods.getByText('2 of 7 factors')).toBeInTheDocument()
+    expect(capitalGoods.queryByText('Partial')).not.toBeInTheDocument()
+
+    const banks = within(table.getByRole('row', { name: /Banks/ }))
+    expect(banks.getByText('1 of 7 factors')).toBeInTheDocument()
+    expect(banks.getByText('Partial')).toBeInTheDocument()
+    expect(banks.getAllByText('+0.96')).toHaveLength(2)
+    expect(banks.getAllByText('–', { selector: 'td' })).toHaveLength(2)
+
+    expect(
+      screen.getByText(
+        'Not built yet: Earnings momentum, Relative strength, Valuation, Breadth, Foreign flows. Each joins the composite once it is built.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Run')).toHaveValue('2')
+    expect(screen.getByLabelText('Compare with')).toHaveValue('1')
+    expect(reads).toContain('/api/sectors/runs/2?against=1')
+  })
+
+  it('retraces a composite from raw values, center, scale, weight and the inputs snapshot', async () => {
+    stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+
+    const table = await scores()
+    const row = within(table.getByRole('row', { name: /Capital goods/ }))
+    await userEvent.click(row.getByRole('button', { name: /How was this calculated/ }))
+
+    const drawer = within(await screen.findByRole('dialog'))
+    expect(drawer.getByText('Capital goods: composite score')).toBeInTheDocument()
+    expect(drawer.getByText('(4 − 0) ÷ 1.044428333333')).toBeInTheDocument()
+    expect(drawer.getByText(/clipped at ±3 from \+3\.8298\. Center is the median across sectors; scale is 1\.253314 × the mean absolute deviation/)).toBeInTheDocument()
+    expect(drawer.getByText('1 × +3.0000 ÷ 2')).toBeInTheDocument()
+    expect(drawer.getByText('(6 − 0.75) ÷ 3.33585')).toBeInTheDocument()
+    expect(drawer.getByText(/Activity acceleration: Z = \(raw − center\) ÷ scale\. Center/)).toBeInTheDocument()
+    expect(drawer.getByText('Macro tailwind: theme “Capex cycle”, strength × exposure')).toBeInTheDocument()
+    expect(drawer.getByText('Activity acceleration: series IIP, Capital Goods')).toBeInTheDocument()
+    expect(drawer.getByText('+18.00% − +12.00%')).toBeInTheDocument()
+    expect(drawer.getByText('+1.5000 + +0.7869')).toBeInTheDocument()
+    expect(drawer.getAllByText('+2.2869').length).toBeGreaterThan(0)
+  })
+
+  it('takes a run and shows it', async () => {
+    const third = summary(3, '2026-11-20T10:00:00+05:30')
+    const taken: ResearchRunTake = { outcome: 'taken', result: run(third, SECOND) }
+    const { state } = stubApi([SECOND, FIRST], {
+      'POST /api/sectors/runs': () => {
+        state.runs = [third, SECOND, FIRST]
+        return json(taken, 201)
+      },
+    })
+    renderApp('/sectors')
+    await scores()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Take a run now' }))
+
+    expect(await screen.findByText('Took a run at 20 Nov 2026, 10:00 IST.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText('Run')).toHaveValue('3'))
+    expect(screen.getByLabelText('Compare with')).toHaveValue('2')
+  })
+
+  it('says when nothing changed since the latest run', async () => {
+    const unchanged: ResearchRunTake = { outcome: 'unchanged', result: run(SECOND, FIRST) }
+    stubApi([SECOND, FIRST], { 'POST /api/sectors/runs': () => json(unchanged) })
+    renderApp('/sectors')
+    await scores()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Take a run now' }))
+
+    expect(
+      await screen.findByText('Nothing changed since the run of 19 Nov 2026, 10:00 IST, so no new run was taken.'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Run')).toHaveValue('2')
+  })
+
+  it('says why a built factor has no Z in a run', async () => {
+    const tooFew = FACTORS.map((item) =>
+      item.factor === 'activity_acceleration' ? { ...item, status: 'too_few' as const, scale_rule: null, values_count: 2 } : item,
+    )
+    stubApi([SECOND, FIRST], {}, () => ({ ...run(SECOND, FIRST), factors: tooFew }))
+    renderApp('/sectors')
+
+    expect(
+      await screen.findByText(
+        'Activity acceleration has no Z in this run: 2 of the sectors had a value, and a Z across sectors needs 5.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('compares with another run or with none', async () => {
+    const { reads } = stubApi([SECOND, FIRST])
+    renderApp('/sectors')
+    await scores()
+
+    await userEvent.selectOptions(screen.getByLabelText('Compare with'), '')
+
+    await waitFor(() => expect(reads).toContain('/api/sectors/runs/2'))
+    const row = within((await scores()).getByRole('row', { name: /Capital goods/ }))
+    await waitFor(() => expect(row.queryByText('Up')).not.toBeInTheDocument())
+
+    await userEvent.selectOptions(screen.getByLabelText('Run'), '1')
+    await waitFor(() => expect(reads).toContain('/api/sectors/runs/1'))
+    expect(screen.getByLabelText('Compare with')).toHaveValue('')
+  })
+
+  it('saves the weights as text and shows a refusal', async () => {
+    const sent: unknown[] = []
+    let refuse = false
+    stubApi([SECOND, FIRST], {
+      'PUT /api/sectors/factor-weights': async (request) => {
+        sent.push(await request.json())
+        if (refuse) return json({ detail: 'Give at least one built factor a weight above 0.' }, 422)
+        return json({ factors: WEIGHTS.factors.map((item) => (item.factor === 'macro_tailwind' ? { ...item, weight: '2.50' } : item)) })
+      },
+    })
+    renderApp('/sectors')
+    const form = within(await screen.findByRole('form', { name: 'Factor weights' }))
+
+    const tailwind = form.getByLabelText('Macro tailwind')
+    await userEvent.clear(tailwind)
+    await userEvent.type(tailwind, '2.5')
+    expect(form.getByLabelText('Earnings momentum (not built yet)')).toHaveValue('1.00')
+    await userEvent.click(form.getByRole('button', { name: 'Save weights' }))
+
+    expect(await form.findByText('Weights saved. The next run uses them.')).toBeInTheDocument()
+    expect(sent).toEqual([
+      {
+        weights: {
+          macro_tailwind: '2.5',
+          activity_acceleration: '1.00',
+          earnings_momentum: '1.00',
+          relative_strength: '1.00',
+          valuation: '1.00',
+          breadth: '1.00',
+          foreign_flows: '1.00',
+        },
+      },
+    ])
+    expect(form.getByLabelText('Macro tailwind')).toHaveValue('2.50')
+
+    refuse = true
+    await userEvent.clear(form.getByLabelText('Macro tailwind'))
+    await userEvent.type(form.getByLabelText('Macro tailwind'), '0')
+    await userEvent.clear(form.getByLabelText('Activity acceleration'))
+    await userEvent.type(form.getByLabelText('Activity acceleration'), '0')
+    await userEvent.click(form.getByRole('button', { name: 'Save weights' }))
+
+    expect(await form.findByRole('alert')).toHaveTextContent('Give at least one built factor a weight above 0.')
+  })
+})
