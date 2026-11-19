@@ -146,6 +146,8 @@ A mapping table links each sector to the official series that measure its real a
 
 AlphaPulse builds its own market-cap-weighted index for each sector from the constituents' Upstox daily bars, so prices and taxonomy always match. Official NSE sector indices from Upstox serve as a cross-check where one exists.
 
+**Built (20 Nov 2026).** AlphaPulse has no share counts, so a member's units are its average market cap on the AMFI list in use (column J) divided by its mean adjusted Upstox close over that list's six months: constant implied shares. A sector's level is the sum of units times close over its current Nifty 500 members, so a return is buy-and-hold on those shares. A close is the latest bar on or before the day asked and at most 7 days older. A member off the list, or with no bar in its six months, has no units and is counted. The NSE sector index cross-check is not built.
+
 ### Factors
 
 | # | Factor | Measure | Z type |
@@ -168,7 +170,7 @@ Aggregate earnings yield is used instead of P/E because loss-making companies br
 - **Factor weights are data.** Default: equal. They are editable in Settings and recorded with each run.
 - **Z-score trend.** Change in composite over 1 and 3 months. A rising composite shows momentum building before the level is high.
 
-**Built (19 Nov 2026), for factors 1 and 2.** A research run stores each sector's raw value, the center and scale its Z came from, the Z, the contribution and the inputs behind the raw value, so a past run never changes when a theme or series does. When more than half the sectors share the median, the MAD is 0, so the scale falls back to 1.253314 times the mean absolute deviation; fewer than 5 usable values give a factor no Z. A factor with no Z is left out of every composite and the weights rescale; a sector is partial when it lacks a Z for a factor the run weighed for others. A run whose method, weights and readings match the latest run is not stored again. Weights are edited on the Sectors screen rather than a Settings screen. The Z-score trend is not built yet.
+**Built (19 Nov 2026), for factors 1 and 2, and factor 4 (20 Nov 2026).** Relative strength is the mean of the 6- and 12-month excess returns of the sector index over the Nifty 500, both windows ending a month before the run, in percentage points. A research run stores each sector's raw value, the center and scale its Z came from, the Z, the contribution and the inputs behind the raw value, so a past run never changes when a theme or series does. When more than half the sectors share the median, the MAD is 0, so the scale falls back to 1.253314 times the mean absolute deviation; fewer than 5 usable values give a factor no Z. A factor with no Z is left out of every composite and the weights rescale; a sector is partial when it lacks a Z for a factor the run weighed for others. A run whose method, weights and readings match the latest run is not stored again. Weights are edited on the Sectors screen rather than a Settings screen. The Z-score trend is not built yet.
 
 ### Stage: has the move started?
 
