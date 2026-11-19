@@ -2,6 +2,7 @@ import {
   Briefcase,
   ClipboardCheck,
   Eye,
+  Funnel,
   FileSearch,
   FileText,
   Globe,
@@ -22,6 +23,7 @@ import { SectorsScreen } from './SectorsScreen'
 import { SourcesScreen } from './SourcesScreen'
 import { SystemScreen } from './SystemScreen'
 import { ThemesScreen } from './ThemesScreen'
+import { UniverseScreen } from './UniverseScreen'
 import type { NavGroup, Screen } from './types'
 
 export const NAV_GROUPS: readonly { id: NavGroup; label: string }[] = [
@@ -217,6 +219,15 @@ export const SCREENS = [
     group: 'research',
     status: 'live',
     component: SectorsScreen,
+  },
+  {
+    id: 'screen',
+    path: '/screen',
+    label: 'Screen',
+    icon: Funnel,
+    group: 'research',
+    status: 'live',
+    component: UniverseScreen,
   },
   {
     id: 'sources',
