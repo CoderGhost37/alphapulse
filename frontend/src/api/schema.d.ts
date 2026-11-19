@@ -1121,6 +1121,63 @@ export interface components {
             /** Sha256 */
             sha256: string;
         };
+        /** BreadthInputsOut */
+        BreadthInputsOut: {
+            /**
+             * Above Now
+             * @description Counted members above their 200-day average on day.
+             */
+            above_now: number;
+            /**
+             * Above Then
+             * @description Counted members above it on prior_day.
+             */
+            above_then: number;
+            /**
+             * Change
+             * @description level minus prior, in percentage points, 4 places.
+             */
+            change: string | null;
+            /**
+             * Day
+             * Format: date
+             * @description The run's IST date.
+             */
+            day: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "breadth";
+            /**
+             * Level
+             * @description Percent of the members counted, 4 places.
+             */
+            level: string | null;
+            /** Members */
+            members: number;
+            /**
+             * Members Counted
+             * @description With a close within 7 days up to both days and 200 daily closes up to each.
+             */
+            members_counted: number;
+            /**
+             * Members Without History
+             * @description Members not counted.
+             */
+            members_without_history: number;
+            /**
+             * Prior
+             * @description Percent, 4 places.
+             */
+            prior: string | null;
+            /**
+             * Prior Day
+             * Format: date
+             * @description A month before it.
+             */
+            prior_day: string;
+        };
         /** CalendarStatus */
         CalendarStatus: {
             /** Holiday Lists */
@@ -1490,7 +1547,7 @@ export interface components {
              * Inputs
              * @description What the raw value was made of, as it stood.
              */
-            inputs: components["schemas"]["TailwindInputsOut"] | components["schemas"]["ActivityInputsOut"] | components["schemas"]["RelativeStrengthInputsOut"];
+            inputs: components["schemas"]["TailwindInputsOut"] | components["schemas"]["ActivityInputsOut"] | components["schemas"]["RelativeStrengthInputsOut"] | components["schemas"]["BreadthInputsOut"];
             /** Previous Raw */
             previous_raw: string | null;
             /** Previous Z */

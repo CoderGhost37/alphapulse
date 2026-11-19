@@ -114,9 +114,47 @@ function relativeStrengthSteps(factor: RunFactor, value: FactorValue, inputs: Re
   ]
 }
 
+type BreadthInputs = Extract<FactorValue['inputs'], { kind: 'breadth' }>
+
+function breadthSteps(factor: RunFactor, value: FactorValue, inputs: BreadthInputs): CalculationStep[] {
+  const percent = (rate: string | null) => formatPercent(rate, { decimals: 4 })
+  const points = (rate: string | null) => formatPoints(rate, 4)
+  const counted = {
+    description: `${factor.name}: Nifty 500 members with a close and 200 daily closes up to it on both ${formatIstDate(inputs.day)} and ${formatIstDate(inputs.prior_day)}`,
+    result: `${inputs.members_counted} of ${inputs.members} members counted`,
+  }
+  if (inputs.members_counted === 0) return [counted]
+  return [
+    counted,
+    ...[
+      { day: inputs.day, above: inputs.above_now, share: inputs.level },
+      { day: inputs.prior_day, above: inputs.above_then, share: inputs.prior },
+    ].map(({ day, above, share }) => ({
+      description: `${factor.name}: share above their 200-day average on ${formatIstDate(day)}`,
+      expression: `${above} of ${inputs.members_counted}`,
+      result: percent(share),
+    })),
+    {
+      description: `${factor.name}: the 1-month change`,
+      expression: `${percent(inputs.level)} − ${percent(inputs.prior)}`,
+      result: points(inputs.change),
+    },
+    ...(value.raw !== null
+      ? [
+          {
+            description: `${factor.name}: the mean of the share now and its change`,
+            expression: `(${percent(inputs.level)} + ${points(inputs.change)}) ÷ 2`,
+            result: points(value.raw),
+          },
+        ]
+      : []),
+  ]
+}
+
 function inputSteps(factor: RunFactor, value: FactorValue): CalculationStep[] {
   const inputs = value.inputs
   if (inputs.kind === 'relative_strength') return relativeStrengthSteps(factor, value, inputs)
+  if (inputs.kind === 'breadth') return breadthSteps(factor, value, inputs)
   if (inputs.kind === 'macro_tailwind') {
     if (inputs.terms.length === 0) {
       return [{ description: `${factor.name}: themes`, result: 'No active theme moves this sector' }]

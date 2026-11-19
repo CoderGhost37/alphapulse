@@ -59,14 +59,16 @@ def test_a_run_scores_both_factors_across_sectors_and_weighs_them_equally(
 
     view = take(session)
 
-    assert (view.summary.factors_total, view.summary.factors_built) == (7, 3)
-    # Relative strength is built but has no list or bars here, so no sector has a value.
+    assert (view.summary.factors_total, view.summary.factors_built) == (7, 4)
+    # Relative strength and breadth are built but have no bars here, so no sector has a value.
     assert [factor.status for factor in view.factors] == [
         FactorRunStatus.SCORED,
         FactorRunStatus.SCORED,
         FactorRunStatus.NOT_BUILT,
         FactorRunStatus.TOO_FEW,
-        *[FactorRunStatus.NOT_BUILT] * 3,
+        FactorRunStatus.NOT_BUILT,
+        FactorRunStatus.TOO_FEW,
+        FactorRunStatus.NOT_BUILT,
     ]
     tailwind, activity = view.factors[:2]
     assert (tailwind.scale_rule, tailwind.values_count) == (ScaleRule.MEAN_AD, 24)
@@ -228,8 +230,8 @@ def test_taking_a_run_when_nothing_changed_returns_the_latest_and_writes_nothing
         0,
     )
     assert (renamed.outcome, renamed.run_id) == (TakeOutcome.UNCHANGED, first.run_id)
-    assert stored_rows(session) == written == (1, 72, 24)
-    assert first.rows_written == 1 + 7 + 72 + 24
+    assert stored_rows(session) == written == (1, 96, 24)
+    assert first.rows_written == 1 + 7 + 96 + 24
 
 
 def test_each_run_records_the_weights_it_was_taken_with(session: Session) -> None:

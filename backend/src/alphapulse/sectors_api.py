@@ -29,6 +29,7 @@ from alphapulse.scoring.activity import (
 from alphapulse.scoring.factors import (
     FACTORS,
     ActivityInputs,
+    BreadthInputs,
     Inputs,
     RawUnit,
     RelativeStrengthInputs,
@@ -343,7 +344,23 @@ class RelativeStrengthInputsOut(BaseModel):
     )
 
 
-InputsOut = TailwindInputsOut | ActivityInputsOut | RelativeStrengthInputsOut
+class BreadthInputsOut(BaseModel):
+    kind: Literal["breadth"]
+    day: date = Field(description="The run's IST date.")
+    prior_day: date = Field(description="A month before it.")
+    members: int
+    members_counted: int = Field(
+        description="With a close within 7 days up to both days and 200 daily closes up to each."
+    )
+    members_without_history: int = Field(description="Members not counted.")
+    above_now: int = Field(description="Counted members above their 200-day average on day.")
+    above_then: int = Field(description="Counted members above it on prior_day.")
+    level: Rate | None = Field(description="Percent of the members counted, 4 places.")
+    prior: Rate | None = Field(description="Percent, 4 places.")
+    change: Rate | None = Field(description="level minus prior, in percentage points, 4 places.")
+
+
+InputsOut = TailwindInputsOut | ActivityInputsOut | RelativeStrengthInputsOut | BreadthInputsOut
 FactorInputsOut = Annotated[InputsOut, Field(discriminator="kind")]
 
 
@@ -519,6 +536,20 @@ def _inputs_out(inputs: Inputs) -> InputsOut:
                 members=inputs.members,
                 members_without_units=inputs.members_without_units,
                 members_without_closes=inputs.members_without_closes,
+            )
+        case BreadthInputs():
+            return BreadthInputsOut(
+                kind="breadth",
+                day=inputs.day,
+                prior_day=inputs.prior_day,
+                members=inputs.members,
+                members_counted=inputs.members_counted,
+                members_without_history=inputs.members_without_history,
+                above_now=inputs.above_now,
+                above_then=inputs.above_then,
+                level=inputs.level,
+                prior=inputs.prior,
+                change=inputs.change,
             )
 
 
