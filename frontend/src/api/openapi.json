@@ -1107,7 +1107,8 @@
             "discriminator": {
               "mapping": {
                 "activity_acceleration": "#/components/schemas/ActivityInputsOut",
-                "macro_tailwind": "#/components/schemas/TailwindInputsOut"
+                "macro_tailwind": "#/components/schemas/TailwindInputsOut",
+                "relative_strength": "#/components/schemas/RelativeStrengthInputsOut"
               },
               "propertyName": "kind"
             },
@@ -1117,6 +1118,9 @@
               },
               {
                 "$ref": "#/components/schemas/ActivityInputsOut"
+              },
+              {
+                "$ref": "#/components/schemas/RelativeStrengthInputsOut"
               }
             ],
             "title": "Inputs"
@@ -3115,6 +3119,159 @@
         ],
         "title": "Reason",
         "type": "string"
+      },
+      "RelativeStrengthInputsOut": {
+        "properties": {
+          "cap_list_period_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day of the six months whose average caps weighted the members.",
+            "title": "Cap List Period End"
+          },
+          "kind": {
+            "const": "relative_strength",
+            "title": "Kind",
+            "type": "string"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "members_without_closes": {
+            "description": "With units, but no close within 7 days up to one of the days asked.",
+            "title": "Members Without Closes",
+            "type": "integer"
+          },
+          "members_without_units": {
+            "description": "Not on the AMFI list in use, or without a bar in its six months.",
+            "title": "Members Without Units",
+            "type": "integer"
+          },
+          "windows": {
+            "description": "6 months, then 12.",
+            "items": {
+              "$ref": "#/components/schemas/RelativeWindowOut"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "cap_list_period_end",
+          "windows",
+          "members",
+          "members_without_units",
+          "members_without_closes"
+        ],
+        "title": "RelativeStrengthInputsOut",
+        "type": "object"
+      },
+      "RelativeWindowOut": {
+        "properties": {
+          "benchmark_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark End"
+          },
+          "benchmark_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent, 4 places.",
+            "title": "Benchmark Return"
+          },
+          "benchmark_start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Nifty 500 session whose close stood for the start, if any.",
+            "title": "Benchmark Start"
+          },
+          "end": {
+            "description": "The day asked for its end, a month before the run.",
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "excess": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sector minus benchmark, in percentage points, 4 places.",
+            "title": "Excess"
+          },
+          "members_used": {
+            "description": "Members with units and a close at both ends.",
+            "title": "Members Used",
+            "type": "integer"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "sector_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent, 4 places.",
+            "title": "Sector Return"
+          },
+          "start": {
+            "description": "The day asked for the window's start.",
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "months",
+          "start",
+          "end",
+          "benchmark_start",
+          "benchmark_end",
+          "sector_return",
+          "benchmark_return",
+          "excess",
+          "members_used"
+        ],
+        "title": "RelativeWindowOut",
+        "type": "object"
       },
       "RequestOutcome": {
         "enum": [

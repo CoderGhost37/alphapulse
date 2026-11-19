@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type {
+  FactorValue,
   FactorWeights,
   ResearchRun,
   ResearchRunSummary,
@@ -268,6 +269,84 @@ describe('Sector scores card', () => {
     expect(drawer.getByText('+18.00% − +12.00%')).toBeInTheDocument()
     expect(drawer.getByText('+1.5000 + +0.7869')).toBeInTheDocument()
     expect(drawer.getAllByText('+2.2869').length).toBeGreaterThan(0)
+  })
+
+  it('shows both relative strength windows against the Nifty 500 in the drawer', async () => {
+    const factors = FACTORS.map((item) =>
+      item.factor === 'relative_strength' ? { ...item, built: true, status: 'too_few' as const, values_count: 2 } : item,
+    )
+    const relativeStrength: FactorValue = {
+      factor: 'relative_strength',
+      status: 'unscored',
+      detail: 'Only 2 sectors had a value to score, and a Z across sectors needs 5.',
+      raw: '42.833300000000',
+      center: null,
+      scale: null,
+      z: null,
+      clipped_from: null,
+      contribution: null,
+      previous_raw: null,
+      previous_z: null,
+      z_change: null,
+      inputs: {
+        kind: 'relative_strength',
+        cap_list_period_end: '2026-06-30',
+        windows: [
+          {
+            months: 6,
+            start: '2026-05-19',
+            end: '2026-10-19',
+            benchmark_start: '2026-05-19',
+            benchmark_end: '2026-10-16',
+            sector_return: '50.0000',
+            benchmark_return: '10.0000',
+            excess: '40.0000',
+            members_used: 2,
+          },
+          {
+            months: 12,
+            start: '2025-11-19',
+            end: '2026-10-19',
+            benchmark_start: '2025-11-19',
+            benchmark_end: '2026-10-16',
+            sector_return: '66.6667',
+            benchmark_return: '21.0000',
+            excess: '45.6667',
+            members_used: 2,
+          },
+        ],
+        members: 5,
+        members_without_units: 2,
+        members_without_closes: 1,
+      },
+    }
+    const sectors = [{ ...CAPITAL_GOODS, values: [...CAPITAL_GOODS.values, relativeStrength] }]
+    stubApi([SECOND, FIRST], {}, () => ({ ...run(SECOND, FIRST, sectors), factors }))
+    renderApp('/sectors')
+
+    const row = within((await scores()).getByRole('row', { name: /Capital goods/ }))
+    await userEvent.click(row.getByRole('button', { name: /How was this calculated/ }))
+
+    const drawer = within(await screen.findByRole('dialog'))
+    expect(
+      drawer.getByText(
+        "Relative strength: Nifty 500 members, weighted by AMFI's average caps for the six months to 30 Jun 2026",
+      ),
+    ).toBeInTheDocument()
+    expect(drawer.getByText('5 members; 2 without a weight, 1 without a close')).toBeInTheDocument()
+    expect(
+      drawer.getByText(
+        "Relative strength: 6-month return from 19 May 2026 to 19 Oct 2026 over 2 members, less the Nifty 500's from its closes of 19 May 2026 and 16 Oct 2026",
+      ),
+    ).toBeInTheDocument()
+    expect(drawer.getByText('+50.0000% − +10.0000%')).toBeInTheDocument()
+    expect(drawer.getByText('+66.6667% − +21.0000%')).toBeInTheDocument()
+    expect(drawer.getByText('+45.6667 pp')).toBeInTheDocument()
+    expect(drawer.getByText('(+40.0000 pp + +45.6667 pp) ÷ 2')).toBeInTheDocument()
+    expect(drawer.getAllByText('+42.8333 pp').length).toBeGreaterThan(0)
+    expect(
+      drawer.getByText('Only 2 sectors had a value to score, and a Z across sectors needs 5.'),
+    ).toBeInTheDocument()
   })
 
   it('takes a run and shows it', async () => {

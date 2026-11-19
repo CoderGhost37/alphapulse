@@ -6,6 +6,7 @@ reading as of a moment, with the inputs that made it. A research run stores thos
 they stood, so a run still explains its numbers after a theme or a series changes.
 """
 
+import decimal
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -17,9 +18,10 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.models.enums import Factor, MacroFrequency, ZKind
-from alphapulse.scoring import activity
+from alphapulse.scoring import activity, sector_index
 from alphapulse.scoring.activity import ActivityStatus
 from alphapulse.themes import register
+from alphapulse.universe.sectors import SECTORS
 
 
 class RawUnit(StrEnum):
@@ -78,7 +80,37 @@ class ActivityInputs:
     kind: Literal[Factor.ACTIVITY_ACCELERATION] = Factor.ACTIVITY_ACCELERATION
 
 
-Inputs = TailwindInputs | ActivityInputs
+@dataclass(frozen=True)
+class RelativeWindow:
+    months: int
+    # The days asked, and the Nifty 500 sessions whose closes stood for them.
+    start: date
+    end: date
+    benchmark_start: date | None
+    benchmark_end: date | None
+    # Percent, 4 places.
+    sector_return: Decimal | None
+    benchmark_return: Decimal | None
+    # Percentage points, 4 places.
+    excess: Decimal | None
+    members_used: int
+
+
+@dataclass(frozen=True)
+class RelativeStrengthInputs:
+    # The last day of the six months whose average caps weighted the members.
+    cap_list_period_end: date | None
+    # 6 months, then 12.
+    windows: tuple[RelativeWindow, ...]
+    members: int
+    # Not on the list in use, or without a bar in its six months.
+    members_without_units: int
+    # With units, but no close for at least one of the days asked.
+    members_without_closes: int
+    kind: Literal[Factor.RELATIVE_STRENGTH] = Factor.RELATIVE_STRENGTH
+
+
+Inputs = TailwindInputs | ActivityInputs | RelativeStrengthInputs
 
 
 @dataclass(frozen=True)
@@ -170,6 +202,102 @@ def _activity(session: Session, as_of: datetime) -> dict[str, Reading]:
     return readings
 
 
+RS_WINDOW_MONTHS = (6, 12)
+RS_SKIP_MONTHS = 1
+
+
+def _relative_strength(session: Session, as_of: datetime) -> dict[str, Reading]:
+    """Each sector's 6- and 12-month return less the Nifty 500's, skipping the latest month, as
+    the mean of the two in percentage points.
+    """
+    today = as_of.astimezone(IST).date()
+    end = sector_index.months_before(today, RS_SKIP_MONTHS)
+    starts = [sector_index.months_before(today, months) for months in RS_WINDOW_MONTHS]
+    days = [end, *starts]
+    basket = sector_index.basket(session, at=as_of)
+    weighted = [member.instrument_id for member in basket.members if member.units is not None]
+    closes = {day: sector_index.member_closes(session, weighted, day) for day in days}
+    benchmark = {day: sector_index.index_close(session, day) for day in days}
+    benchmark_returns = [
+        sector_index.index_return(benchmark[start], benchmark[end]) for start in starts
+    ]
+    without_benchmark = next((day for day in sorted(days) if benchmark[day] is None), None)
+
+    readings = {}
+    for sector in SECTORS:
+        members = basket.in_sector(sector.code)
+        with_units = [member for member in members if member.units is not None]
+        windows = []
+        excesses = []
+        for months, start, benchmark_return in zip(
+            RS_WINDOW_MONTHS, starts, benchmark_returns, strict=True
+        ):
+            found = sector_index.sector_return(with_units, closes[start], closes[end])
+            excess = (
+                None
+                if found is None or benchmark_return is None
+                else found.percent - benchmark_return
+            )
+            excesses.append(excess)
+            windows.append(
+                RelativeWindow(
+                    months=months,
+                    start=start,
+                    end=end,
+                    benchmark_start=_session_day(benchmark[start]),
+                    benchmark_end=_session_day(benchmark[end]),
+                    sector_return=_rounded(None if found is None else found.percent),
+                    benchmark_return=_rounded(benchmark_return),
+                    excess=_rounded(excess),
+                    members_used=0 if found is None else found.members,
+                )
+            )
+        inputs = RelativeStrengthInputs(
+            cap_list_period_end=None if basket.cap_list is None else basket.cap_list.period_end,
+            windows=tuple(windows),
+            members=len(members),
+            members_without_units=len(members) - len(with_units),
+            members_without_closes=sum(
+                1
+                for member in with_units
+                if any(member.instrument_id not in closes[day] for day in days)
+            ),
+        )
+        detail = None
+        if basket.cap_list is None:
+            detail = "No AMFI market-cap list was in use, so no member has a weight."
+        elif without_benchmark is not None:
+            detail = (
+                f"The Nifty 500 has no close in the {sector_index.STALE_DAYS} days up to "
+                f"{without_benchmark:%d %b %Y}."
+            )
+        elif not members:
+            detail = "No Nifty 500 member is in this sector."
+        else:
+            empty = [window.months for window in windows if window.members_used == 0]
+            if empty:
+                detail = (
+                    f"No member had a weight and a close at both ends of the {empty[0]}-month "
+                    "window."
+                )
+        # With no detail, every window has a sector and a benchmark return.
+        known = [excess for excess in excesses if excess is not None]
+        raw = None
+        if detail is None:
+            with decimal.localcontext(prec=sector_index.PRECISION):
+                raw = activity.rounded(sum(known, Decimal(0)) / len(known))
+        readings[sector.code] = Reading(raw, raw is not None, detail, inputs)
+    return readings
+
+
+def _session_day(close: sector_index.Close | None) -> date | None:
+    return None if close is None else close.day
+
+
+def _rounded(value: Decimal | None) -> Decimal | None:
+    return None if value is None else activity.rounded(value)
+
+
 FACTORS: tuple[FactorDef, ...] = (
     FactorDef(
         Factor.MACRO_TAILWIND,
@@ -197,7 +325,7 @@ FACTORS: tuple[FactorDef, ...] = (
         "Relative strength",
         RawUnit.PERCENTAGE_POINTS,
         ZKind.ACROSS_SECTORS,
-        None,
+        _relative_strength,
     ),
     FactorDef(Factor.VALUATION, "Valuation", RawUnit.PERCENT, ZKind.OWN_HISTORY, None),
     FactorDef(Factor.BREADTH, "Breadth", RawUnit.PERCENT, ZKind.ACROSS_SECTORS, None),
@@ -216,6 +344,10 @@ def _decimal(value: str | None) -> Decimal | None:
 
 def _day(value: str | None) -> date | None:
     return None if value is None else date.fromisoformat(value)
+
+
+def _iso(value: date | None) -> str | None:
+    return None if value is None else value.isoformat()
 
 
 def inputs_json(inputs: Inputs) -> dict[str, Any]:
@@ -249,9 +381,7 @@ def inputs_json(inputs: Inputs) -> dict[str, Any]:
                     "frequency": series.frequency.value,
                     "year_start_month": series.year_start_month,
                 },
-                "latest_period": None
-                if inputs.latest_period is None
-                else inputs.latest_period.isoformat(),
+                "latest_period": _iso(inputs.latest_period),
                 "recent_periods": inputs.recent_periods,
                 "recent_growth": _text(inputs.recent_growth),
                 "trailing_growth": _text(inputs.trailing_growth),
@@ -265,6 +395,28 @@ def inputs_json(inputs: Inputs) -> dict[str, Any]:
                     }
                     for term in inputs.terms
                 ],
+            }
+        case RelativeStrengthInputs():
+            return {
+                "kind": inputs.kind.value,
+                "cap_list_period_end": _iso(inputs.cap_list_period_end),
+                "windows": [
+                    {
+                        "months": window.months,
+                        "start": window.start.isoformat(),
+                        "end": window.end.isoformat(),
+                        "benchmark_start": _iso(window.benchmark_start),
+                        "benchmark_end": _iso(window.benchmark_end),
+                        "sector_return": _text(window.sector_return),
+                        "benchmark_return": _text(window.benchmark_return),
+                        "excess": _text(window.excess),
+                        "members_used": window.members_used,
+                    }
+                    for window in inputs.windows
+                ],
+                "members": inputs.members,
+                "members_without_units": inputs.members_without_units,
+                "members_without_closes": inputs.members_without_closes,
             }
 
 
@@ -311,6 +463,27 @@ def parse_inputs(stored: Mapping[str, Any]) -> Inputs:
                     )
                     for term in stored["terms"]
                 ),
+            )
+        case Factor.RELATIVE_STRENGTH:
+            return RelativeStrengthInputs(
+                cap_list_period_end=_day(stored["cap_list_period_end"]),
+                windows=tuple(
+                    RelativeWindow(
+                        months=window["months"],
+                        start=date.fromisoformat(window["start"]),
+                        end=date.fromisoformat(window["end"]),
+                        benchmark_start=_day(window["benchmark_start"]),
+                        benchmark_end=_day(window["benchmark_end"]),
+                        sector_return=_decimal(window["sector_return"]),
+                        benchmark_return=_decimal(window["benchmark_return"]),
+                        excess=_decimal(window["excess"]),
+                        members_used=window["members_used"],
+                    )
+                    for window in stored["windows"]
+                ),
+                members=stored["members"],
+                members_without_units=stored["members_without_units"],
+                members_without_closes=stored["members_without_closes"],
             )
         case unbuilt:
             raise ValueError(f"no stored inputs shape for {unbuilt}")

@@ -23,6 +23,7 @@ import { DataTable, type Column } from '../components/DataTable'
 import { StatusBadge } from '../components/StatusBadge'
 import {
   formatExact,
+  formatIstDate,
   formatIstDateTime,
   formatPercent,
   formatPoints,
@@ -71,8 +72,42 @@ function noZ(factor: RunFactor): string | null {
   }
 }
 
+type RelativeStrengthInputs = Extract<FactorValue['inputs'], { kind: 'relative_strength' }>
+
+function relativeStrengthSteps(factor: RunFactor, value: FactorValue, inputs: RelativeStrengthInputs): CalculationStep[] {
+  const percent = (rate: string | null) => formatPercent(rate, { signed: true, decimals: 4 })
+  const points = (rate: string | null) => formatPoints(rate, 4)
+  const excesses = inputs.windows.map((window) => window.excess)
+  return [
+    {
+      description: inputs.cap_list_period_end
+        ? `${factor.name}: Nifty 500 members, weighted by AMFI's average caps for the six months to ${formatIstDate(inputs.cap_list_period_end)}`
+        : `${factor.name}: Nifty 500 members`,
+      result: `${inputs.members} members; ${inputs.members_without_units} without a weight, ${inputs.members_without_closes} without a close`,
+    },
+    ...inputs.windows.map((window) => ({
+      description: `${factor.name}: ${window.months}-month return from ${formatIstDate(window.start)} to ${formatIstDate(window.end)} over ${window.members_used} members, less the Nifty 500's from its closes of ${formatIstDate(window.benchmark_start)} and ${formatIstDate(window.benchmark_end)}`,
+      expression:
+        window.sector_return && window.benchmark_return
+          ? `${percent(window.sector_return)} − ${percent(window.benchmark_return)}`
+          : undefined,
+      result: points(window.excess),
+    })),
+    ...(value.raw !== null && excesses.every((excess) => excess !== null)
+      ? [
+          {
+            description: `${factor.name}: the mean of the excess returns`,
+            expression: `(${excesses.map(points).join(' + ')}) ÷ ${excesses.length}`,
+            result: points(value.raw),
+          },
+        ]
+      : []),
+  ]
+}
+
 function inputSteps(factor: RunFactor, value: FactorValue): CalculationStep[] {
   const inputs = value.inputs
+  if (inputs.kind === 'relative_strength') return relativeStrengthSteps(factor, value, inputs)
   if (inputs.kind === 'macro_tailwind') {
     if (inputs.terms.length === 0) {
       return [{ description: `${factor.name}: themes`, result: 'No active theme moves this sector' }]

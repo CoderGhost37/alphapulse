@@ -77,7 +77,7 @@ def test_weights_start_equal_and_are_saved_as_text(client: TestClient, clean_ops
     "weights",
     [
         EQUAL | {"macro_tailwind": "11"},
-        EQUAL | {"macro_tailwind": "0", "activity_acceleration": "0"},
+        EQUAL | {"macro_tailwind": "0", "activity_acceleration": "0", "relative_strength": "0"},
         {key: value for key, value in EQUAL.items() if key != "breadth"},
         EQUAL | {"momentum": "1"},
     ],
@@ -104,7 +104,7 @@ def test_taking_a_run_twice_gives_it_once(client: TestClient) -> None:
         False,
         "sector-z/1",
     )
-    assert (run["factors_total"], run["factors_built"], run["factors_weighted"]) == (7, 2, 2)
+    assert (run["factors_total"], run["factors_built"], run["factors_weighted"]) == (7, 3, 2)
     assert body["result"]["against"] is None
     factors = body["result"]["factors"]
     assert [(f["factor"], f["built"], f["status"]) for f in factors[:3]] == [
@@ -116,7 +116,7 @@ def test_taking_a_run_twice_gives_it_once(client: TestClient) -> None:
 
     capital_goods = sector(body["result"], "capital_goods")
     assert (capital_goods["composite"], capital_goods["partial"]) == ("2.2869", False)
-    tailwind, activity = capital_goods["values"]
+    tailwind, activity, _ = capital_goods["values"]
     assert (tailwind["raw"], tailwind["z"], tailwind["clipped_from"]) == (
         "4.000000000000",
         "3.0000",
