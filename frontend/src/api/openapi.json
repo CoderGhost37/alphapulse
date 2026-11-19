@@ -279,6 +279,102 @@
         "title": "ArtifactRef",
         "type": "object"
       },
+      "BreadthInputsOut": {
+        "properties": {
+          "above_now": {
+            "description": "Counted members above their 200-day average on day.",
+            "title": "Above Now",
+            "type": "integer"
+          },
+          "above_then": {
+            "description": "Counted members above it on prior_day.",
+            "title": "Above Then",
+            "type": "integer"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "level minus prior, in percentage points, 4 places.",
+            "title": "Change"
+          },
+          "day": {
+            "description": "The run's IST date.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "kind": {
+            "const": "breadth",
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent of the members counted, 4 places.",
+            "title": "Level"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "members_counted": {
+            "description": "With a close within 7 days up to both days and 200 daily closes up to each.",
+            "title": "Members Counted",
+            "type": "integer"
+          },
+          "members_without_history": {
+            "description": "Members not counted.",
+            "title": "Members Without History",
+            "type": "integer"
+          },
+          "prior": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent, 4 places.",
+            "title": "Prior"
+          },
+          "prior_day": {
+            "description": "A month before it.",
+            "format": "date",
+            "title": "Prior Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "day",
+          "prior_day",
+          "members",
+          "members_counted",
+          "members_without_history",
+          "above_now",
+          "above_then",
+          "level",
+          "prior",
+          "change"
+        ],
+        "title": "BreadthInputsOut",
+        "type": "object"
+      },
       "CalendarStatus": {
         "properties": {
           "holiday_lists": {
@@ -1107,6 +1203,7 @@
             "discriminator": {
               "mapping": {
                 "activity_acceleration": "#/components/schemas/ActivityInputsOut",
+                "breadth": "#/components/schemas/BreadthInputsOut",
                 "macro_tailwind": "#/components/schemas/TailwindInputsOut",
                 "relative_strength": "#/components/schemas/RelativeStrengthInputsOut"
               },
@@ -1121,6 +1218,9 @@
               },
               {
                 "$ref": "#/components/schemas/RelativeStrengthInputsOut"
+              },
+              {
+                "$ref": "#/components/schemas/BreadthInputsOut"
               }
             ],
             "title": "Inputs"

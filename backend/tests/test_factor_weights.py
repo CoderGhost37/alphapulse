@@ -29,6 +29,7 @@ def test_the_registry_lists_every_factor_once_in_plan_order() -> None:
         Factor.MACRO_TAILWIND,
         Factor.ACTIVITY_ACCELERATION,
         Factor.RELATIVE_STRENGTH,
+        Factor.BREADTH,
     ]
 
 
@@ -73,7 +74,12 @@ def test_a_factor_missing_from_the_stored_weights_weighs_one(session: Session) -
         ({"macro_tailwind": "one"}, "not a weight"),
         ({"macro_tailwind": ""}, "not a weight"),
         (
-            {"macro_tailwind": "0", "activity_acceleration": "0", "relative_strength": "0"},
+            {
+                "macro_tailwind": "0",
+                "activity_acceleration": "0",
+                "relative_strength": "0",
+                "breadth": "0",
+            },
             "at least one built factor",
         ),
         ({"surprise": "1"}, "Unknown factors: surprise"),

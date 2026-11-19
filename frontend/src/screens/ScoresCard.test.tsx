@@ -401,6 +401,63 @@ describe('Sector scores card', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows the breadth now, a month ago and its change in the drawer', async () => {
+    const factors = FACTORS.map((item) =>
+      item.factor === 'breadth'
+        ? { ...item, raw_unit: 'percentage_points' as const, built: true, status: 'too_few' as const, values_count: 2 }
+        : item,
+    )
+    const breadth: FactorValue = {
+      factor: 'breadth',
+      status: 'unscored',
+      detail: 'Only 2 sectors had a value to score, and a Z across sectors needs 5.',
+      raw: '62.500000000000',
+      center: null,
+      scale: null,
+      z: null,
+      clipped_from: null,
+      contribution: null,
+      previous_raw: null,
+      previous_z: null,
+      z_change: null,
+      inputs: {
+        kind: 'breadth',
+        day: '2026-11-20',
+        prior_day: '2026-10-20',
+        members: 6,
+        members_counted: 4,
+        members_without_history: 2,
+        above_now: 3,
+        above_then: 1,
+        level: '75.0000',
+        prior: '25.0000',
+        change: '50.0000',
+      },
+    }
+    const sectors = [{ ...CAPITAL_GOODS, values: [...CAPITAL_GOODS.values, breadth] }]
+    stubApi([SECOND, FIRST], {}, () => ({ ...run(SECOND, FIRST, sectors), factors }))
+    renderApp('/sectors')
+
+    const row = within((await scores()).getByRole('row', { name: /Capital goods/ }))
+    await userEvent.click(row.getByRole('button', { name: /How was this calculated/ }))
+
+    const drawer = within(await screen.findByRole('dialog'))
+    expect(
+      drawer.getByText(
+        'Breadth: Nifty 500 members with a close and 200 daily closes up to it on both 20 Nov 2026 and 20 Oct 2026',
+      ),
+    ).toBeInTheDocument()
+    expect(drawer.getByText('4 of 6 members counted')).toBeInTheDocument()
+    expect(drawer.getByText('Breadth: share above their 200-day average on 20 Nov 2026')).toBeInTheDocument()
+    expect(drawer.getByText('3 of 4')).toBeInTheDocument()
+    expect(drawer.getByText('Breadth: share above their 200-day average on 20 Oct 2026')).toBeInTheDocument()
+    expect(drawer.getByText('1 of 4')).toBeInTheDocument()
+    expect(drawer.getByText('25.0000%')).toBeInTheDocument()
+    expect(drawer.getByText('75.0000% − 25.0000%')).toBeInTheDocument()
+    expect(drawer.getByText('(75.0000% + +50.0000 pp) ÷ 2')).toBeInTheDocument()
+    expect(drawer.getAllByText('+62.5000 pp').length).toBeGreaterThan(0)
+  })
+
   it('takes a run and shows it', async () => {
     const third = summary(3, '2026-11-20T10:00:00+05:30')
     const taken: ResearchRunTake = { outcome: 'taken', result: run(third, SECOND) }

@@ -110,7 +110,26 @@ class RelativeStrengthInputs:
     kind: Literal[Factor.RELATIVE_STRENGTH] = Factor.RELATIVE_STRENGTH
 
 
-Inputs = TailwindInputs | ActivityInputs | RelativeStrengthInputs
+@dataclass(frozen=True)
+class BreadthInputs:
+    # The run's IST date, then a month before.
+    day: date
+    prior_day: date
+    members: int
+    # With a close and 200 daily closes up to it on both days.
+    members_counted: int
+    members_without_history: int
+    above_now: int
+    above_then: int
+    # Percent of the members counted, 4 places.
+    level: Decimal | None
+    prior: Decimal | None
+    # Percentage points, 4 places.
+    change: Decimal | None
+    kind: Literal[Factor.BREADTH] = Factor.BREADTH
+
+
+Inputs = TailwindInputs | ActivityInputs | RelativeStrengthInputs | BreadthInputs
 
 
 @dataclass(frozen=True)
@@ -290,6 +309,68 @@ def _relative_strength(session: Session, as_of: datetime) -> dict[str, Reading]:
     return readings
 
 
+BREADTH_SESSIONS = 200
+BREADTH_CHANGE_MONTHS = 1
+
+
+def _breadth(session: Session, as_of: datetime) -> dict[str, Reading]:
+    """Each sector's percent of members above their 200-day average and its change over a
+    month, as the mean of the two in percentage points. Only members measurable on both days
+    count, so a member gaining enough history does not move the change.
+    """
+    day = as_of.astimezone(IST).date()
+    prior_day = sector_index.months_before(day, BREADTH_CHANGE_MONTHS)
+    basket = sector_index.basket(session, at=as_of)
+    ids = [member.instrument_id for member in basket.members]
+    now, then = (
+        sector_index.above_average(
+            session, sector_index.member_closes(session, ids, asked), BREADTH_SESSIONS
+        )
+        for asked in (day, prior_day)
+    )
+
+    readings = {}
+    for sector in SECTORS:
+        members = basket.in_sector(sector.code)
+        counted = [
+            member.instrument_id
+            for member in members
+            if member.instrument_id in now and member.instrument_id in then
+        ]
+        above_now = sum(now[instrument_id] for instrument_id in counted)
+        above_then = sum(then[instrument_id] for instrument_id in counted)
+        level = prior = change = raw = None
+        detail = None
+        if not members:
+            detail = "No Nifty 500 member is in this sector."
+        elif not counted:
+            detail = (
+                f"No member had a close within {sector_index.STALE_DAYS} days up to both "
+                f"{day:%d %b %Y} and {prior_day:%d %b %Y} with {BREADTH_SESSIONS} daily closes "
+                "up to it."
+            )
+        else:
+            with decimal.localcontext(prec=sector_index.PRECISION):
+                level = Decimal(100 * above_now) / len(counted)
+                prior = Decimal(100 * above_then) / len(counted)
+                change = level - prior
+                raw = activity.rounded((level + change) / 2)
+        inputs = BreadthInputs(
+            day=day,
+            prior_day=prior_day,
+            members=len(members),
+            members_counted=len(counted),
+            members_without_history=len(members) - len(counted),
+            above_now=above_now,
+            above_then=above_then,
+            level=_rounded(level),
+            prior=_rounded(prior),
+            change=_rounded(change),
+        )
+        readings[sector.code] = Reading(raw, raw is not None, detail, inputs)
+    return readings
+
+
 def _session_day(close: sector_index.Close | None) -> date | None:
     return None if close is None else close.day
 
@@ -328,7 +409,13 @@ FACTORS: tuple[FactorDef, ...] = (
         _relative_strength,
     ),
     FactorDef(Factor.VALUATION, "Valuation", RawUnit.PERCENT, ZKind.OWN_HISTORY, None),
-    FactorDef(Factor.BREADTH, "Breadth", RawUnit.PERCENT, ZKind.ACROSS_SECTORS, None),
+    FactorDef(
+        Factor.BREADTH,
+        "Breadth",
+        RawUnit.PERCENTAGE_POINTS,
+        ZKind.ACROSS_SECTORS,
+        _breadth,
+    ),
     FactorDef(Factor.FOREIGN_FLOWS, "Foreign flows", RawUnit.PERCENT, ZKind.ACROSS_SECTORS, None),
 )
 BY_FACTOR: Mapping[Factor, FactorDef] = {definition.factor: definition for definition in FACTORS}
@@ -418,6 +505,20 @@ def inputs_json(inputs: Inputs) -> dict[str, Any]:
                 "members_without_units": inputs.members_without_units,
                 "members_without_closes": inputs.members_without_closes,
             }
+        case BreadthInputs():
+            return {
+                "kind": inputs.kind.value,
+                "day": inputs.day.isoformat(),
+                "prior_day": inputs.prior_day.isoformat(),
+                "members": inputs.members,
+                "members_counted": inputs.members_counted,
+                "members_without_history": inputs.members_without_history,
+                "above_now": inputs.above_now,
+                "above_then": inputs.above_then,
+                "level": _text(inputs.level),
+                "prior": _text(inputs.prior),
+                "change": _text(inputs.change),
+            }
 
 
 def parse_inputs(stored: Mapping[str, Any]) -> Inputs:
@@ -484,6 +585,19 @@ def parse_inputs(stored: Mapping[str, Any]) -> Inputs:
                 members=stored["members"],
                 members_without_units=stored["members_without_units"],
                 members_without_closes=stored["members_without_closes"],
+            )
+        case Factor.BREADTH:
+            return BreadthInputs(
+                day=date.fromisoformat(stored["day"]),
+                prior_day=date.fromisoformat(stored["prior_day"]),
+                members=stored["members"],
+                members_counted=stored["members_counted"],
+                members_without_history=stored["members_without_history"],
+                above_now=stored["above_now"],
+                above_then=stored["above_then"],
+                level=_decimal(stored["level"]),
+                prior=_decimal(stored["prior"]),
+                change=_decimal(stored["change"]),
             )
         case unbuilt:
             raise ValueError(f"no stored inputs shape for {unbuilt}")

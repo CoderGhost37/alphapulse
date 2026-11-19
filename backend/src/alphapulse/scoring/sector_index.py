@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import DateTime, Integer, column, func, or_, select, true, values
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
@@ -170,6 +170,44 @@ def member_closes(session: Session, instrument_ids: Collection[int], day: date) 
         instrument_id: Close(starts_at.astimezone(IST).date(), close)
         for instrument_id, starts_at, close in rows
     }
+
+
+def above_average(session: Session, closes: Mapping[int, Close], sessions: int) -> dict[int, bool]:
+    """Whether each member's close is strictly above the mean of the `sessions` daily closes
+    ending with it. A member with fewer bars up to its close is left out.
+    """
+    if not closes:
+        return {}
+    asked = values(
+        column("instrument_id", Integer), column("through", DateTime(timezone=True)), name="asked"
+    ).data(
+        [
+            (instrument_id, _ist_midnight(close.day + timedelta(days=1)))
+            for instrument_id, close in closes.items()
+        ]
+    )
+    window = (
+        select(PriceBar.close)
+        .where(
+            PriceBar.instrument_id == asked.c.instrument_id,
+            PriceBar.timeframe == Timeframe.DAY,
+            PriceBar.starts_at < asked.c.through,
+        )
+        .order_by(PriceBar.starts_at.desc())
+        .limit(sessions)
+        .lateral()
+    )
+    rows = session.execute(
+        select(asked.c.instrument_id, func.sum(window.c.close), func.count())
+        .select_from(asked.join(window, true()))
+        .group_by(asked.c.instrument_id)
+    ).all()
+    with decimal.localcontext(prec=PRECISION):
+        return {
+            instrument_id: closes[instrument_id].close * sessions > total
+            for instrument_id, total, count in rows
+            if count == sessions
+        }
 
 
 def index_close(session: Session, day: date, index_code: str = NIFTY_500) -> Close | None:
