@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
@@ -43,6 +43,7 @@ STATIC_IP_CODE = "UDAPI1221"
 class Route(StrEnum):
     INSTRUMENTS_FILE = "instruments_file"
     MARKET_STATUS = "market_status"
+    MARKET_HOLIDAYS = "market_holidays"
     DAILY_CANDLES = "daily_candles"
     INCOME_STATEMENT = "income_statement"
 
@@ -64,6 +65,7 @@ ROUTES: Mapping[Route, RouteSpec] = {
         ASSETS_HOST, re.compile(r"/market-quote/instruments/exchange/NSE\.json\.gz")
     ),
     Route.MARKET_STATUS: RouteSpec(API_HOST, re.compile(r"/v2/market/status/(NSE|BSE)")),
+    Route.MARKET_HOLIDAYS: RouteSpec(API_HOST, re.compile(r"/v2/market/holidays")),
     # Matched as sent: httpx keeps `|` and writes a space as `%20`.
     Route.DAILY_CANDLES: RouteSpec(
         API_HOST,
@@ -285,6 +287,64 @@ def _income_values(
     return values
 
 
+@dataclass(frozen=True)
+class MarketHoliday:
+    """One day of Upstox's holiday list as sent: the exchanges closed all day, and the hours
+    of each exchange that opens.
+    """
+
+    day: date
+    description: str
+    holiday_type: str
+    closed: frozenset[str]
+    hours: Mapping[str, tuple[datetime, datetime]]
+
+
+@dataclass(frozen=True, eq=False)
+class HolidayList:
+    path: str
+    body: bytes
+    holidays: tuple[MarketHoliday, ...]
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _text(entry: Mapping[str, object], name: str) -> str:
+    value = entry.get(name)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} {value!r} is not text")
+    return value.strip()
+
+
+def _instant(value: object) -> datetime:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"time {value!r} is not epoch milliseconds")
+    return _EPOCH + timedelta(milliseconds=value)
+
+
+def _holiday(entry: object) -> MarketHoliday:
+    if not isinstance(entry, dict):
+        raise ValueError(f"{entry!r} is not a holiday")
+    day = date.fromisoformat(_text(entry, "date"))
+    closed, opened = entry.get("closed_exchanges"), entry.get("open_exchanges")
+    if not isinstance(closed, list) or not all(isinstance(name, str) for name in closed):
+        raise ValueError(f"{day} has closed_exchanges {closed!r}")
+    if not isinstance(opened, list):
+        raise ValueError(f"{day} has open_exchanges {opened!r}")
+    hours: dict[str, tuple[datetime, datetime]] = {}
+    for session in opened:
+        if not isinstance(session, dict):
+            raise ValueError(f"{day} has an open exchange {session!r}")
+        exchange = _text(session, "exchange")
+        if exchange in hours:
+            raise ValueError(f"{day} opens {exchange} twice")
+        hours[exchange] = _instant(session.get("start_time")), _instant(session.get("end_time"))
+    return MarketHoliday(
+        day, _text(entry, "description"), _text(entry, "holiday_type"), frozenset(closed), hours
+    )
+
+
 def _error(body: object) -> tuple[str, str]:
     if isinstance(body, dict) and isinstance(errors := body.get("errors"), list) and errors:
         first = errors[0]
@@ -376,10 +436,30 @@ class UpstoxClient:
             raise UpstoxResponseError(f"GET {path} sent a bad statement: {error}") from error
         return IncomeStatement(basis, period_kind, path, content, values)
 
+    def market_holidays(self) -> HolidayList:
+        """Every exchange's holidays and special sessions Upstox has loaded, today the current
+        year's. Next year's appears only once Upstox loads it.
+        """
+        path = "/v2/market/holidays"
+        content, data = self._send(path)
+        try:
+            if not isinstance(data, list):
+                raise ValueError("data is not a list")
+            holidays = tuple(_holiday(entry) for entry in data)
+        except ValueError as error:
+            raise UpstoxResponseError(f"GET {path} sent a bad holiday list: {error}") from error
+        return HolidayList(path, content, holidays)
+
     def _data(self, path: str) -> Mapping[str, object]:
         return self._fetch(path)[1]
 
     def _fetch(self, path: str) -> tuple[bytes, Mapping[str, object]]:
+        content, data = self._send(path)
+        if not isinstance(data, dict):
+            raise UpstoxResponseError(f"GET {path} answered HTTP 200 without Upstox's data")
+        return content, data
+
+    def _send(self, path: str) -> tuple[bytes, object]:
         shown = f"GET {path}"
         self.requests_sent += 1
         try:
@@ -393,10 +473,13 @@ class UpstoxClient:
             body: object = json.loads(response.content, parse_float=Decimal)
         except ValueError:
             body = None
-        if status == 200 and isinstance(body, dict) and body.get("status") == "success":
-            data = body.get("data")
-            if isinstance(data, dict):
-                return response.content, data
+        if (
+            status == 200
+            and isinstance(body, dict)
+            and body.get("status") == "success"
+            and "data" in body
+        ):
+            return response.content, body["data"]
         code, message = _error(body)
         if status == 401 and code == STATIC_IP_CODE:
             raise StaticIpRequiredError(f"{shown} works only from the account's static IP")
