@@ -32,6 +32,29 @@ class PriceBar(Base):
     raw_artifact_id: Mapped[int | None] = mapped_column(ForeignKey("raw_artifact.id"))
 
 
+class IndexBar(Base):
+    """A daily OHLC bar of an index on its session date. Indices have no ISIN and are not
+    instruments, so a bar is keyed by the index code, such as `NIFTY 500`. Upstox sends an
+    index's volume as 0 or null, kept as 0.
+    """
+
+    __tablename__ = "index_bar"
+    __table_args__ = (
+        CheckConstraint("low > 0", name="low_positive"),
+        CheckConstraint("low <= least(open, close) AND high >= greatest(open, close)", name="ohlc"),
+        CheckConstraint("volume >= 0", name="volume_not_negative"),
+    )
+
+    index_code: Mapped[str] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    open: Mapped[Price]
+    high: Mapped[Price]
+    low: Mapped[Price]
+    close: Mapped[Price]
+    volume: Mapped[int] = mapped_column(BigInteger)
+    raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
+
+
 class NavSnapshot(Base):
     """A scheme's NAV for one date. The key leads with the scheme, so the latest NAV per
     scheme is a backward scan of the primary key.

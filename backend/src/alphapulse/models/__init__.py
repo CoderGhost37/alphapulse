@@ -30,7 +30,7 @@ from alphapulse.models.ops import (
     RawArtifact,
     UserSettings,
 )
-from alphapulse.models.prices import NavSnapshot, PriceBar
+from alphapulse.models.prices import IndexBar, NavSnapshot, PriceBar
 from alphapulse.models.reference import (
     Account,
     Instrument,
@@ -74,6 +74,7 @@ __all__ = [
     "ExtractionRun",
     "ExtractionSector",
     "HoldingSnapshot",
+    "IndexBar",
     "IndexImport",
     "IndexMembership",
     "Instrument",

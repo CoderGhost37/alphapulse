@@ -1,5 +1,7 @@
 from alphapulse.upstox.client import (
     ROUTES,
+    Candle,
+    CandleResponse,
     InstrumentsFile,
     Route,
     RouteSpec,
@@ -23,6 +25,8 @@ from alphapulse.upstox.login import AnalyticsLogin
 __all__ = [
     "ROUTES",
     "AnalyticsLogin",
+    "Candle",
+    "CandleResponse",
     "ForbiddenRequestError",
     "InstrumentsFile",
     "Route",

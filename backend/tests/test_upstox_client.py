@@ -2,11 +2,13 @@ import base64
 import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import httpx2
 import pytest
+from candle_fakes import FakeHistory, candles_body, flat, stamp
 
 from alphapulse.settings import Settings
 from alphapulse.upstox import (
@@ -19,10 +21,12 @@ from alphapulse.upstox import (
     UpstoxLoginRejectedError,
     UpstoxRateLimitedError,
     UpstoxRefusedError,
+    UpstoxResponseError,
     UpstoxUnavailableError,
     open_client,
 )
 from alphapulse.upstox.client import INSTRUMENTS_URL
+from alphapulse.upstox.keys import EquityKey, IndexKey
 from alphapulse.upstox.limiter import UPSTOX_WINDOWS, RateLimiter
 from alphapulse.upstox.login import read_login
 
@@ -235,3 +239,170 @@ def test_an_unreachable_upstox_is_unavailable(harness: Harness) -> None:
             client.market_status()
         with pytest.raises(UpstoxUnavailableError):
             client.instruments_file()
+
+
+RELIANCE = EquityKey("INE002A01018")
+CANDLES = "https://api.upstox.com/v3/historical-candle"
+
+
+def test_daily_candles_walk_back_in_windows_inside_ten_years_and_come_back_oldest_first(
+    harness: Harness,
+) -> None:
+    closes = {
+        date(2000, 1, 3): 10.5,
+        date(2006, 11, 20): 20.25,
+        date(2016, 11, 18): 30.0,
+        date(2016, 11, 21): 40.0,
+        date(2026, 11, 18): 1363.05,
+    }
+    history = FakeHistory({RELIANCE.wire(): {day: flat(c) for day, c in closes.items()}})
+    harness.upstox.answer = history
+    with harness.client() as client:
+        candles = client.daily_candles(RELIANCE, date(2000, 1, 1), date(2026, 11, 19))
+    windows = history.windows()
+    # 2016-11-20 to 2026-11-19 is the longest range the spike saw Upstox accept.
+    assert windows == [
+        (RELIANCE.wire(), date(2016, 11, 20), date(2026, 11, 19)),
+        (RELIANCE.wire(), date(2006, 11, 20), date(2016, 11, 19)),
+        (RELIANCE.wire(), date(2000, 1, 1), date(2006, 11, 19)),
+    ]
+    assert all(start > to.replace(year=to.year - 10) for _, start, to in windows)
+    assert [(c.day, c.close) for c in candles] == [
+        (day, Decimal(str(close))) for day, close in closes.items()
+    ]
+    assert candles[-1].close == Decimal("1363.05")
+    assert {r.headers["Authorization"] for r in history.requests} == {f"Bearer {harness.jwt}"}
+
+
+def test_a_window_ending_on_29_february_still_stays_inside_ten_years(harness: Harness) -> None:
+    history = FakeHistory({RELIANCE.wire(): {date(2024, 2, 29): flat(10)}})
+    harness.upstox.answer = history
+    with harness.client() as client:
+        client.daily_candles(RELIANCE, date(2014, 3, 1), date(2024, 2, 29))
+    assert history.windows() == [(RELIANCE.wire(), date(2014, 3, 1), date(2024, 2, 29))]
+
+
+def test_daily_candles_stop_at_the_first_empty_window_which_is_the_listing(
+    harness: Harness,
+) -> None:
+    listed = {date(2024, 10, 22): flat(1960), date(2026, 11, 18): flat(2100)}
+    history = FakeHistory({RELIANCE.wire(): listed})
+    harness.upstox.answer = history
+    with harness.client() as client:
+        candles = client.daily_candles(RELIANCE, date(2000, 1, 1), date(2026, 11, 19))
+    assert [c.day for c in candles] == [date(2024, 10, 22), date(2026, 11, 18)]
+    assert [start for _, start, _ in history.windows()] == [date(2016, 11, 20), date(2006, 11, 20)]
+
+
+def test_an_index_key_is_sent_with_its_space_escaped_and_its_old_09_15_stamps_read_as_the_day(
+    harness: Harness,
+) -> None:
+    vix = IndexKey("India VIX")
+    days = {date(2018, 11, 29): flat(19.5, None), date(2018, 11, 30): flat(19.75, 0)}
+    history = FakeHistory({vix.wire(): days})
+    history.stamp = lambda day: stamp(day, time(9, 15) if day < date(2018, 11, 30) else time(0))
+    harness.upstox.answer = history
+    with harness.client() as client:
+        candles = client.daily_candles(vix, date(2018, 11, 1), date(2018, 11, 30))
+    assert [(c.day, c.volume) for c in candles] == [
+        (date(2018, 11, 29), 0),
+        (date(2018, 11, 30), 0),
+    ]
+    assert history.requests[0].url.raw_path == (
+        b"/v3/historical-candle/NSE_INDEX|India%20VIX/days/1/2018-11-30/2018-11-01"
+    )
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        [stamp(date(2026, 11, 18)), 10, 11, 9],
+        [stamp(date(2026, 11, 18)), "10", 11, 9, 10, 0, 0],
+        [stamp(date(2026, 11, 18)), 10, 11, 9, 10, 1.5, 0],
+        ["2026-11-18T00:00:00", 10, 11, 9, 10, 0, 0],
+        [stamp(date(2016, 11, 1)), 10, 11, 9, 10, 0, 0],
+    ],
+    ids=["missing field", "text price", "fractional volume", "no offset", "outside window"],
+)
+def test_a_candle_in_another_shape_fails_the_read_instead_of_being_dropped(
+    harness: Harness, row: list[object]
+) -> None:
+    body = candles_body([row])
+    harness.upstox.answer = lambda _: httpx2.Response(200, content=body, headers=JSON)
+    with harness.client() as client, pytest.raises(UpstoxResponseError):
+        client.daily_candles(RELIANCE, date(2026, 11, 1), date(2026, 11, 19))
+
+
+def test_values_come_back_as_sent_for_the_caller_to_judge(harness: Harness) -> None:
+    rows = [[stamp(date(2004, 12, 13)), 0, 0, 0, 0, 17601600, 0]]
+    rows += [[stamp(date(2009, 5, 18)), 3197.95, 3291.5, 3197.95, 3293.35, -81259413, 0]]
+    harness.upstox.answer = lambda _: httpx2.Response(200, content=candles_body(rows), headers=JSON)
+    with harness.client() as client:
+        candles = client.daily_candles(RELIANCE, date(2000, 1, 1), date(2009, 11, 19))
+    assert [(c.low, c.close, c.volume) for c in candles] == [
+        (Decimal(0), Decimal(0), 17601600),
+        (Decimal("3197.95"), Decimal("3293.35"), -81259413),
+    ]
+
+
+def test_a_day_sent_twice_keeps_its_midnight_row(harness: Harness) -> None:
+    day = date(2015, 12, 31)
+    rows = [
+        [stamp(date(2016, 1, 1), time(9, 15)), 15.0, 15.95, 14.8, 15.0, 456242, 0],
+        [stamp(day, time(9, 21)), 15.8, 16.4, 14.8, 15.05, 410374, 0],
+        [stamp(day), 15.8, 16.39, 14.8, 15.05, 410374, 0],
+    ]
+    harness.upstox.answer = lambda _: httpx2.Response(200, content=candles_body(rows), headers=JSON)
+    with harness.client() as client:
+        candles = client.daily_candles(RELIANCE, date(2015, 12, 1), date(2016, 1, 1))
+    assert [(c.day, c.high) for c in candles] == [
+        (day, Decimal("16.39")),
+        (date(2016, 1, 1), Decimal("15.95")),
+    ]
+
+
+def test_two_different_candles_for_one_day_fail_the_read(harness: Harness) -> None:
+    day = stamp(date(2026, 11, 18))
+    rows = [[day, 10, 11, 9, 10, 0, 0], [day, 10, 11, 9, 10.5, 0, 0]]
+    harness.upstox.answer = lambda _: httpx2.Response(200, content=candles_body(rows), headers=JSON)
+    with harness.client() as client, pytest.raises(UpstoxResponseError):
+        client.daily_candles(RELIANCE, date(2026, 11, 1), date(2026, 11, 19))
+
+
+def test_a_range_upstox_calls_too_long_is_a_refusal_with_its_code(harness: Harness) -> None:
+    body = error_body("UDAPI1148", "Invalid date range")
+    harness.upstox.answer = lambda _: httpx2.Response(400, content=body, headers=JSON)
+    with harness.client() as client, pytest.raises(UpstoxRefusedError) as raised:
+        client.daily_candles(RELIANCE, date(2026, 11, 1), date(2026, 11, 19))
+    assert raised.value.code == "UDAPI1148"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/NSE_EQ|INE002A01018/minutes/1/2026-11-19/2026-11-01",
+        "/NSE_EQ|INE002A01018/days/2/2026-11-19/2016-11-20",
+        "/NSE_EQ|INE002A01018/weeks/1/2026-11-19/2016-11-20",
+        "/intraday/NSE_EQ|INE002A01018/days/1",
+        "/NSE_EQ|INE002A01018/days/1/2026-11-19/2016-11-20/extra",
+        "/NSE_EQ%7CINE002A01018/days/1/2026-11-19/2016-11-20",
+        "/NSE_EQ|INE002A01018%2F..%2F..%2Fv2%2Fuser/days/1/2026-11-19/2016-11-20",
+        "/NSE_FO|51498/days/1/2026-11-19/2016-11-20",
+        "/NSE_INDEX|Nifty/500/days/1/2026-11-19/2016-11-20",
+    ],
+    ids=[
+        "minutes",
+        "two days",
+        "weeks",
+        "intraday",
+        "longer",
+        "escaped pipe",
+        "escaped slash",
+        "future",
+        "slash in name",
+    ],
+)
+def test_only_the_daily_candles_path_is_allowlisted(harness: Harness, path: str) -> None:
+    with harness.client() as client, pytest.raises(ForbiddenRequestError):
+        client._http.get(CANDLES + path)
+    assert harness.upstox.requests == []

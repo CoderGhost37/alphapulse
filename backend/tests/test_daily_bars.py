@@ -1,0 +1,340 @@
+import json
+import logging
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import cast
+
+import httpx2
+import pytest
+from candle_fakes import FakeHistory, Row, flat, weekdays
+from conftest import FakeClock
+from sqlalchemy import Engine, insert, select
+from sqlalchemy.orm import Session
+from test_upstox_client import fake_jwt
+
+from alphapulse.clock import IST
+from alphapulse.jobs.job import Job, JobContext
+from alphapulse.jobs.registry import JOBS
+from alphapulse.jobs.runner import Runner, RunResult
+from alphapulse.market_calendar import Holiday
+from alphapulse.market_calendar_store import import_holiday_list
+from alphapulse.models import IndexBar, Instrument, PriceBar, RawArtifact, UpstoxInstrument
+from alphapulse.models.enums import JobStatus, Source, UpstoxSegment
+from alphapulse.raw_store import RawStore
+from alphapulse.settings import Settings
+from alphapulse.universe.importer import NIFTY_500, import_constituents
+from alphapulse.upstox import open_client
+from alphapulse.upstox.bars import refresh_all
+from alphapulse.upstox.limiter import UPSTOX_WINDOWS, RateLimiter
+
+RELIANCE = "INE002A01018"
+HYUNDAI = "INE0V6F01027"
+NOT_ON_UPSTOX = "INE118H01025"
+INDEX = "NSE_INDEX|Nifty 500"
+CONSTITUENTS = (
+    b"Company Name,Industry,Symbol,Series,ISIN Code\n"
+    + f"Reliance Industries Ltd.,Oil Gas & Consumable Fuels,RELIANCE,EQ,{RELIANCE}\n".encode()
+    + f"Hyundai Motor India Ltd.,Automobile and Auto Components,HYUNDAI,EQ,{HYUNDAI}\n".encode()
+    + f"BSE Ltd.,Financial Services,BSE,EQ,{NOT_ON_UPSTOX}\n".encode()
+)
+THURSDAY = date(2026, 11, 19)
+AFTER_CLOSE = datetime.combine(THURSDAY, time(16, 0), IST)
+
+
+def eq(isin: str) -> str:
+    return f"NSE_EQ|{isin}"
+
+
+def history(first: date, last: date, close: float = 100.0) -> dict[date, Row]:
+    return {day: flat(close + n % 7) for n, day in enumerate(weekdays(first, last))}
+
+
+def histories() -> dict[str, dict[date, Row]]:
+    reliance = history(date(2000, 1, 3), date(2000, 1, 14), 50.0)
+    reliance |= history(date(2016, 11, 14), date(2016, 11, 25), 500.0)
+    reliance |= history(date(2026, 11, 2), THURSDAY, 1300.0)
+    return {
+        eq(RELIANCE): reliance,
+        eq(HYUNDAI): history(date(2024, 10, 22), date(2024, 10, 25))
+        | history(date(2026, 11, 16), THURSDAY, 2000.0),
+        INDEX: {day: (*row[:4], None) for day, row in history(date(2000, 1, 3), THURSDAY).items()},
+    }
+
+
+class Harness:
+    def __init__(self, engine: Engine, tmp_path: Path) -> None:
+        self.engine = engine
+        self.store = RawStore(tmp_path / "raw")
+        self.upstox = FakeHistory(histories())
+        self.login = tmp_path / "upstox_analytics_token"
+        self.login.write_text(fake_jwt(AFTER_CLOSE + timedelta(days=300)))
+        with Session(engine) as session, session.begin():
+            import_constituents(
+                session,
+                self.store,
+                index_code=NIFTY_500,
+                as_of=date(2026, 9, 30),
+                file_name="ind_nifty500list.csv",
+                content=CONSTITUENTS,
+                now=AFTER_CLOSE,
+            )
+            artifact = self.store.put(
+                session,
+                source=Source.UPSTOX,
+                name="catalogue",
+                content=b"{}",
+                content_type="application/x-ndjson",
+                fetched_at=AFTER_CLOSE,
+            )
+            session.execute(
+                insert(UpstoxInstrument),
+                [
+                    listing(eq(isin), UpstoxSegment.NSE_EQ, isin, isin, artifact.id)
+                    for isin in (RELIANCE, HYUNDAI)
+                ]
+                + [listing(INDEX, UpstoxSegment.NSE_INDEX, None, NIFTY_500, artifact.id)],
+            )
+
+    def run(self, at: datetime) -> RunResult:
+        def body(context: JobContext) -> int:
+            settings = Settings(upstox_analytics_token_file=self.login)
+            limiter = RateLimiter(UPSTOX_WINDOWS, clock=lambda: at, sleep=lambda _: None)
+            with open_client(
+                settings,
+                transport=httpx2.MockTransport(self.upstox),
+                limiter=limiter,
+                clock=lambda: at,
+            ) as client:
+                return refresh_all(context, client, self.store)
+
+        self.upstox.requests.clear()
+        job = JOBS["daily_bars"]
+        clock = FakeClock(at, step=timedelta(0))
+        return Runner(self.engine, clock=clock).run_now(Job(job.name, "test", job.schedule, body))
+
+    def equity_bars(self, isin: str) -> dict[datetime, tuple[Decimal, int | None]]:
+        with Session(self.engine) as session:
+            rows = session.execute(
+                select(PriceBar.starts_at, PriceBar.close, PriceBar.raw_artifact_id)
+                .join(Instrument, Instrument.id == PriceBar.instrument_id)
+                .where(Instrument.isin == isin)
+            ).all()
+        return {starts_at: (close, artifact) for starts_at, close, artifact in rows}
+
+    def index_days(self) -> dict[date, Decimal]:
+        with Session(self.engine) as session:
+            rows = session.execute(select(IndexBar.day, IndexBar.close, IndexBar.volume)).all()
+        assert {volume for _, _, volume in rows} <= {0}
+        return {day: close for day, close, _ in rows}
+
+    def closes(self, isin: str) -> dict[date, Decimal]:
+        return {
+            starts_at.astimezone(IST).date(): close
+            for starts_at, (close, _) in self.equity_bars(isin).items()
+        }
+
+
+def listing(
+    key: str, segment: UpstoxSegment, isin: str | None, symbol: str, artifact_id: int
+) -> dict[str, object]:
+    return {
+        "instrument_key": key,
+        "segment": segment,
+        "isin": isin,
+        "trading_symbol": symbol,
+        "name": symbol,
+        "series": "EQ" if isin else "INDEX",
+        "security_type": None,
+        "first_seen_on": date(2026, 11, 19),
+        "raw_artifact_id": artifact_id,
+    }
+
+
+def expected(key: str, through: date = THURSDAY) -> dict[date, Decimal]:
+    return {day: Decimal(str(row[3])) for day, row in histories()[key].items() if day <= through}
+
+
+def summary(caplog: pytest.LogCaptureFixture) -> dict[str, object]:
+    (record,) = [r for r in caplog.records if r.getMessage() == "daily bars stored"]
+    return vars(record)
+
+
+@pytest.fixture
+def harness(clean_ops: Engine, tmp_path: Path) -> Harness:
+    return Harness(clean_ops, tmp_path)
+
+
+def test_the_first_run_backfills_each_member_on_upstox_and_the_index_from_2000(
+    harness: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO, logger="alphapulse.upstox.bars"):
+        result = harness.run(AFTER_CLOSE)
+    assert result.status is JobStatus.SUCCEEDED
+    assert harness.closes(RELIANCE) == expected(eq(RELIANCE))
+    assert harness.closes(HYUNDAI) == expected(eq(HYUNDAI))
+    assert harness.closes(NOT_ON_UPSTOX) == {}
+    assert harness.index_days() == expected(INDEX)
+    assert {s.astimezone(IST).time() for s in harness.equity_bars(RELIANCE)} == {time(0)}
+    assert result.rows_changed == sum(len(expected(key)) for key in histories())
+    # 2000 to 2026 is three windows; a 2024 listing stops at the first empty one.
+    assert len(harness.upstox.windows(eq(RELIANCE))) == 3
+    assert len(harness.upstox.windows(eq(HYUNDAI))) == 2
+    assert {start for _, start, _ in harness.upstox.windows()} >= {date(2000, 1, 1)}
+    logged = summary(caplog)
+    assert (logged["targets"], logged["backfilled"], logged["not_on_upstox"]) == (3, 3, 1)
+    assert logged["requests"] == len(harness.upstox.requests)
+
+
+def test_each_bar_points_at_the_stored_response_it_came_from(harness: Harness) -> None:
+    harness.run(AFTER_CLOSE)
+    with Session(harness.engine) as session:
+        artifacts = {a.id: a for a in session.scalars(select(RawArtifact))}
+    for starts_at, (close, artifact_id) in harness.equity_bars(RELIANCE).items():
+        assert artifact_id is not None
+        artifact = artifacts[artifact_id]
+        assert artifact.name.startswith(f"GET /v3/historical-candle/{eq(RELIANCE)}/days/1/")
+        candles = json.loads(harness.store.read(artifact.sha256))["data"]["candles"]
+        sent = [[row[0], row[4]] for row in candles]
+        assert [starts_at.astimezone(IST).isoformat(), float(close)] in sent
+
+
+def test_a_second_run_after_the_same_close_makes_no_call(harness: Harness) -> None:
+    harness.run(AFTER_CLOSE)
+    result = harness.run(AFTER_CLOSE + timedelta(hours=1))
+    assert (result.status, result.rows_changed) == (JobStatus.SUCCEEDED, 0)
+    assert harness.upstox.requests == []
+
+
+def test_no_call_before_the_next_session_closes_even_across_a_holiday(harness: Harness) -> None:
+    harness.run(AFTER_CLOSE)
+    with Session(harness.engine) as session, session.begin():
+        friday = Holiday(date(2026, 11, 20), "Holiday")
+        import_holiday_list(session, 2026, [friday], Source.MANUAL, AFTER_CLOSE)
+    monday_morning = datetime(2026, 11, 23, 10, 0, tzinfo=IST)
+    assert harness.run(monday_morning).rows_changed == 0
+    assert harness.upstox.requests == []
+
+
+def test_while_upstox_lacks_the_session_on_the_index_only_the_index_asks_for_it(
+    harness: Harness,
+) -> None:
+    harness.run(AFTER_CLOSE)
+    friday = date(2026, 11, 20)
+    harness.upstox.histories[eq(RELIANCE)][friday] = flat(3000)
+    result = harness.run(datetime.combine(friday, time(17, 0), IST))
+    assert (result.status, result.rows_changed) == (JobStatus.SUCCEEDED, 0)
+    assert harness.upstox.windows() == [(INDEX, THURSDAY, friday)]
+
+
+def test_the_next_session_tops_up_from_the_overlap_day(harness: Harness) -> None:
+    harness.run(AFTER_CLOSE)
+    friday = date(2026, 11, 20)
+    for key in histories():
+        harness.upstox.histories[key][friday] = flat(3000, 0)
+    result = harness.run(datetime.combine(friday, time(16, 0), IST))
+    assert result.rows_changed == 3
+    assert sorted(harness.upstox.windows()) == sorted(
+        (key, THURSDAY, friday) for key in histories()
+    )
+    assert harness.closes(RELIANCE) == expected(eq(RELIANCE)) | {friday: Decimal(3000)}
+    assert harness.index_days()[friday] == Decimal(3000)
+
+
+def test_a_changed_close_on_the_overlap_day_replaces_the_whole_history(
+    harness: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    harness.run(AFTER_CLOSE)
+    friday = date(2026, 11, 20)
+    # A 1:1 bonus halves every earlier price in Upstox's adjusted series.
+    adjusted = {
+        day: (o / 2, h / 2, low / 2, c / 2, v)
+        for day, (o, h, low, c, v) in histories()[eq(RELIANCE)].items()
+    }
+    harness.upstox.histories[eq(RELIANCE)] = adjusted | {friday: flat(700)}
+    harness.upstox.histories[eq(HYUNDAI)][friday] = flat(2100)
+    harness.upstox.histories[INDEX][friday] = flat(3000, 0)
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="alphapulse.upstox.bars"):
+        result = harness.run(datetime.combine(friday, time(16, 0), IST))
+    assert result.status is JobStatus.SUCCEEDED
+    assert harness.closes(RELIANCE) == {
+        day: Decimal(str(row[3])) for day, row in adjusted.items()
+    } | {friday: Decimal(700)}
+    assert harness.closes(HYUNDAI) == expected(eq(HYUNDAI)) | {friday: Decimal(2100)}
+    assert [start for _, start, _ in harness.upstox.windows(eq(RELIANCE))] == [
+        THURSDAY,
+        date(2016, 11, 21),
+        date(2006, 11, 21),
+        date(2000, 1, 1),
+    ]
+    logged = summary(caplog)
+    assert (logged["readjusted"], logged["topped_up"], result.rows_changed) == (
+        1,
+        2,
+        len(adjusted) + 3,
+    )
+
+
+def test_a_run_stopped_part_way_keeps_what_it_stored_and_the_next_run_resumes(
+    harness: Harness,
+) -> None:
+    harness.upstox.fail_on = eq(HYUNDAI)
+    failed = harness.run(AFTER_CLOSE)
+    assert failed.status is JobStatus.FAILED
+    assert harness.index_days() == expected(INDEX)
+    assert harness.closes(RELIANCE) == expected(eq(RELIANCE))
+    assert harness.closes(HYUNDAI) == {}
+
+    harness.upstox.fail_on = None
+    resumed = harness.run(AFTER_CLOSE + timedelta(minutes=5))
+    assert resumed.status is JobStatus.SUCCEEDED
+    assert {key for key, _, _ in harness.upstox.windows()} == {eq(HYUNDAI)}
+    assert harness.closes(HYUNDAI) == expected(eq(HYUNDAI))
+
+
+def test_candles_that_cannot_be_bars_are_dropped_and_counted(
+    harness: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    broken = {
+        date(2016, 11, 15): (0.0, 0.5, 0.0, 0.1, 62397800),
+        date(2026, 11, 16): (3197.95, 3291.5, 3197.95, 3293.35, 0),
+        date(2026, 11, 17): (16.44, 16.44, 15.39, 15.64, -81259413),
+    }
+    harness.upstox.histories[eq(RELIANCE)] |= broken
+    with caplog.at_level(logging.INFO, logger="alphapulse.upstox.bars"):
+        result = harness.run(AFTER_CLOSE)
+    assert result.status is JobStatus.SUCCEEDED
+    kept = {day: c for day, c in expected(eq(RELIANCE)).items() if day not in broken}
+    assert harness.closes(RELIANCE) == kept
+    assert summary(caplog)["dropped_candles"] == 3
+    (warning,) = [r for r in caplog.records if r.getMessage() == "daily bars dropped candles"]
+    assert (vars(warning)["target"], vars(warning)["dropped"]) == (RELIANCE, 3)
+
+
+def test_a_candle_upstox_sends_in_another_shape_fails_its_target_only(harness: Harness) -> None:
+    harness.upstox.histories[eq(RELIANCE)][date(2026, 11, 18)] = cast(Row, ("10", 11, 9, 10, 0))
+    result = harness.run(AFTER_CLOSE)
+    assert result.status is JobStatus.FAILED
+    assert result.error is not None and RELIANCE in result.error
+    assert harness.closes(RELIANCE) == {}
+    assert harness.closes(HYUNDAI) == expected(eq(HYUNDAI))
+    assert harness.index_days() == expected(INDEX)
+
+
+def test_daily_bars_runs_after_the_close_on_trading_days_and_catches_up_a_long_weekend() -> None:
+    job = JOBS["daily_bars"]
+    tuesday = datetime(2026, 11, 17, 16, 30, tzinfo=IST)
+    slots: list[datetime] = []
+    slot = job.trigger.get_next_fire_time(None, tuesday)
+    while slot is not None and len(slots) < 4:
+        slots.append(slot.astimezone(IST))
+        slot = job.trigger.get_next_fire_time(None, slot + timedelta(seconds=1))
+    assert [s.strftime("%a %H:%M") for s in slots] == [
+        "Tue 17:00",
+        "Wed 16:00",
+        "Wed 17:00",
+        "Thu 16:00",
+    ]
+    assert job.trading_days_only
+    assert job.catch_up is not None and job.catch_up >= timedelta(days=3, hours=18)

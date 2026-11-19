@@ -3,8 +3,8 @@ import json
 import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
@@ -12,7 +12,7 @@ from typing import Literal
 
 import httpx2
 
-from alphapulse.clock import Clock, utc_now
+from alphapulse.clock import IST, Clock, utc_now
 from alphapulse.settings import Settings
 from alphapulse.upstox.errors import (
     ForbiddenRequestError,
@@ -25,6 +25,7 @@ from alphapulse.upstox.errors import (
     UpstoxResponseError,
     UpstoxUnavailableError,
 )
+from alphapulse.upstox.keys import UpstoxKey
 from alphapulse.upstox.limiter import PROCESS_LIMITER, RateLimiter
 from alphapulse.upstox.login import AnalyticsLogin, read_login
 
@@ -40,6 +41,7 @@ STATIC_IP_CODE = "UDAPI1221"
 class Route(StrEnum):
     INSTRUMENTS_FILE = "instruments_file"
     MARKET_STATUS = "market_status"
+    DAILY_CANDLES = "daily_candles"
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,14 @@ ROUTES: Mapping[Route, RouteSpec] = {
         ASSETS_HOST, re.compile(r"/market-quote/instruments/exchange/NSE\.json\.gz")
     ),
     Route.MARKET_STATUS: RouteSpec(API_HOST, re.compile(r"/v2/market/status/(NSE|BSE)")),
+    # Matched as sent: httpx keeps `|` and writes a space as `%20`.
+    Route.DAILY_CANDLES: RouteSpec(
+        API_HOST,
+        re.compile(
+            r"/v3/historical-candle/(NSE_EQ\|IN[A-Z0-9]{10}|NSE_INDEX\|[A-Za-z0-9]+(%20[A-Za-z0-9]+)*)"
+            r"/days/1/\d{4}-\d{2}-\d{2}/\d{4}-\d{2}-\d{2}"
+        ),
+    ),
 }
 
 
@@ -64,10 +74,12 @@ def _route(request: httpx2.Request) -> Route:
     url = request.url
     if request.method != "GET":
         raise ForbiddenRequestError(f"{request.method} {url.path} is refused: Upstox is read-only")
+    # The path as it goes on the wire, so an escape such as %2F cannot hide from the pattern.
+    sent = url.raw_path.split(b"?", 1)[0].decode("ascii")
     for route, spec in ROUTES.items():
-        if url.scheme == "https" and url.host == spec.host and spec.path.fullmatch(url.path):
+        if url.scheme == "https" and url.host == spec.host and spec.path.fullmatch(sent):
             return route
-    raise ForbiddenRequestError(f"GET {url.host}{url.path} is not an allowlisted Upstox route")
+    raise ForbiddenRequestError(f"GET {url.host}{sent} is not an allowlisted Upstox route")
 
 
 class _GuardedTransport(httpx2.BaseTransport):
@@ -114,6 +126,74 @@ class InstrumentsFile:
     last_modified: datetime | None
 
 
+@dataclass(frozen=True, eq=False)
+class CandleResponse:
+    path: str
+    body: bytes
+
+
+@dataclass(frozen=True)
+class Candle:
+    day: date
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: int
+    response: CandleResponse = field(compare=False, repr=False)
+
+
+# Upstox refuses a daily range longer than 10 years with UDAPI1148.
+CANDLE_WINDOW_YEARS = 10
+
+
+def _years_before(day: date, years: int) -> date:
+    try:
+        return day.replace(year=day.year - years)
+    except ValueError:
+        return day.replace(year=day.year - years, day=28)
+
+
+def _windows(first: date, last: date) -> Iterator[tuple[date, date]]:
+    to = last
+    while to >= first:
+        start = max(first, _years_before(to, CANDLE_WINDOW_YEARS) + timedelta(days=1))
+        yield start, to
+        to = start - timedelta(days=1)
+
+
+def _price(value: object) -> Decimal:
+    if isinstance(value, bool) or not isinstance(value, Decimal | int):
+        raise ValueError(f"price {value!r} is not a number")
+    return Decimal(value)
+
+
+def _volume(value: object) -> int:
+    if value is None:
+        return 0
+    if isinstance(value, Decimal) and value == value.to_integral_value():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"volume {value!r} is not a whole number")
+    return value
+
+
+def _candle(row: object, response: CandleResponse) -> tuple[Candle, bool]:
+    """The candle in a row as sent, and whether it is stamped at IST midnight. Its values are
+    not judged here: Upstox's history holds zero prices and closes outside the day's range.
+    """
+    if not isinstance(row, list) or len(row) < 6 or not isinstance(row[0], str):
+        raise ValueError(f"{row!r} is not [timestamp, open, high, low, close, volume, oi]")
+    stamped = datetime.fromisoformat(row[0])
+    if stamped.tzinfo is None:
+        raise ValueError(f"timestamp {row[0]!r} has no offset")
+    open_, high, low, close = (_price(value) for value in row[1:5])
+    # India VIX stamps 09:15 before 30 Nov 2018 and midnight after; the IST day is the session.
+    local = stamped.astimezone(IST)
+    candle = Candle(local.date(), open_, high, low, close, _volume(row[5]), response)
+    return candle, local.time() == time(0)
+
+
 def _error(body: object) -> tuple[str, str]:
     if isinstance(body, dict) and isinstance(errors := body.get("errors"), list) and errors:
         first = errors[0]
@@ -127,6 +207,7 @@ class UpstoxClient:
     def __init__(self, http: httpx2.Client, login_expires_at: datetime | None) -> None:
         self._http = http
         self.login_expires_at = login_expires_at
+        self.requests_sent = 0
 
     def instruments_file(self) -> InstrumentsFile:
         try:
@@ -161,8 +242,44 @@ class UpstoxClient:
             raise UpstoxResponseError(f"market status for {exchange} has no status")
         return status
 
+    def daily_candles(self, key: UpstoxKey, first: date, last: date) -> list[Candle]:
+        """Daily candles from `first` to `last`, oldest first, one per day.
+
+        Walks back from `last` in windows under 10 years and stops at the first empty window,
+        which is the listing day or the start of Upstox's history.
+        """
+        days: dict[date, tuple[Candle, bool]] = {}
+        for start, to in _windows(first, last):
+            path = f"/v3/historical-candle/{key.wire()}/days/1/{to:%Y-%m-%d}/{start:%Y-%m-%d}"
+            content, data = self._fetch(path)
+            response = CandleResponse(path, content)
+            rows = data.get("candles")
+            if not isinstance(rows, list):
+                raise UpstoxResponseError(f"GET {path} has no candles")
+            for row in rows:
+                try:
+                    candle, midnight = _candle(row, response)
+                except ValueError as error:
+                    raise UpstoxResponseError(f"GET {path} sent a bad candle: {error}") from error
+                if not start <= candle.day <= to:
+                    raise UpstoxResponseError(f"GET {path} sent a candle for {candle.day}")
+                # Some days come twice, such as 31 Dec 2015 stamped both 09:21 and midnight with
+                # a tick between them. The midnight row is the day's bar.
+                held = days.get(candle.day)
+                if held and held[0] != candle and held[1] == midnight:
+                    raise UpstoxResponseError(f"GET {path} sent two candles for {candle.day}")
+                if held is None or (midnight and not held[1]):
+                    days[candle.day] = candle, midnight
+            if not rows:
+                break
+        return [days[day][0] for day in sorted(days)]
+
     def _data(self, path: str) -> Mapping[str, object]:
+        return self._fetch(path)[1]
+
+    def _fetch(self, path: str) -> tuple[bytes, Mapping[str, object]]:
         shown = f"GET {path}"
+        self.requests_sent += 1
         try:
             response = self._http.get(
                 f"https://{API_HOST}{path}", headers={"Accept": "application/json"}
@@ -177,7 +294,7 @@ class UpstoxClient:
         if status == 200 and isinstance(body, dict) and body.get("status") == "success":
             data = body.get("data")
             if isinstance(data, dict):
-                return data
+                return response.content, data
         code, message = _error(body)
         if status == 401 and code == STATIC_IP_CODE:
             raise StaticIpRequiredError(f"{shown} works only from the account's static IP")

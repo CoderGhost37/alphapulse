@@ -22,6 +22,7 @@ from alphapulse.macro.jobs import (
     macro_world_bank,
 )
 from alphapulse.scoring.runs import score_sectors
+from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
 
 JOBS: Mapping[str, Job] = {
@@ -144,6 +145,20 @@ JOBS: Mapping[str, Job] = {
             schedule="0 8 * * *",
             run=upstox_instruments,
             catch_up=timedelta(hours=12),
+        ),
+        Job(
+            name="daily_bars",
+            description="Keeps daily bars from 2000 for the current Nifty 500 members and the "
+            "Nifty 500 index. A target with no bars is backfilled; one with bars reads from its "
+            "latest stored day, and reads its whole history again if Upstox's close for that day "
+            "has changed.",
+            # After the 15:30 IST close. Whether Upstox has the day's bar by 16:00 is unknown;
+            # the 17:00 run, or the next day's, picks up whatever is missing.
+            schedule="0 16,17 * * mon-fri",
+            run=daily_bars,
+            trading_days_only=True,
+            # Covers a long weekend, such as a Friday holiday.
+            catch_up=timedelta(days=4),
         ),
         Job(
             name="score_sectors",
