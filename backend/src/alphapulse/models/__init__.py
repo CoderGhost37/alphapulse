@@ -38,6 +38,12 @@ from alphapulse.models.reference import (
     MarketDay,
     Scheme,
 )
+from alphapulse.models.scoring import (
+    ResearchRun,
+    ResearchRunFactor,
+    SectorFactorValue,
+    SectorScore,
+)
 from alphapulse.models.themes import Theme, ThemeEvidence, ThemeSectorExposure
 from alphapulse.models.universe import (
     CapList,
@@ -84,9 +90,13 @@ __all__ = [
     "PriceBar",
     "ProviderSession",
     "RawArtifact",
+    "ResearchRun",
+    "ResearchRunFactor",
     "Scheme",
     "Sector",
     "SectorActivitySeries",
+    "SectorFactorValue",
+    "SectorScore",
     "SourceDocument",
     "Theme",
     "ThemeEvidence",

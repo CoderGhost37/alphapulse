@@ -20,4 +20,9 @@ describe('Change', () => {
     expect(container).not.toHaveTextContent('▲')
     expect(container).not.toHaveTextContent('▼')
   })
+
+  it('shows a change in a Z-score signed to two places', () => {
+    const { container } = render(<Change kind="z" value="-1.5000" />)
+    expect(container).toHaveTextContent('Down ▼−1.50')
+  })
 })

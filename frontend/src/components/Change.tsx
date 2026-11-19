@@ -1,14 +1,19 @@
-import { formatInr, formatPercent, signOfDecimal } from '../lib/format'
+import { formatInr, formatPercent, formatZ, signOfDecimal } from '../lib/format'
 import styles from './Change.module.css'
 
 interface ChangeProps {
-  kind: 'inr' | 'percent'
+  kind: 'inr' | 'percent' | 'z'
   /** A decimal string from the API. Percent values are in percent units. */
   value: string
 }
 
 const ARROW = { up: '▲', down: '▼', flat: '' } as const
 const WORD = { up: 'Up', down: 'Down', flat: 'Unchanged' } as const
+const TEXT: Record<ChangeProps['kind'], (value: string) => string> = {
+  inr: (value) => formatInr(value, { signed: true }),
+  percent: (value) => formatPercent(value, { signed: true }),
+  z: (value) => formatZ(value),
+}
 
 /**
  * The only way a gain or loss reaches the screen. It always carries a sign and an arrow, and
@@ -16,8 +21,7 @@ const WORD = { up: 'Up', down: 'Down', flat: 'Unchanged' } as const
  */
 export function Change({ kind, value }: ChangeProps) {
   const sign = signOfDecimal(value)
-  const text =
-    kind === 'inr' ? formatInr(value, { signed: true }) : formatPercent(value, { signed: true })
+  const text = TEXT[kind](value)
   return (
     <span className={`${styles.change} ${styles[sign]} tabular`}>
       <span className="sr-only">{WORD[sign]} </span>

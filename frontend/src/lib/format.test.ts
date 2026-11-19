@@ -11,6 +11,8 @@ import {
   formatQuantity,
   formatScore,
   formatUsd,
+  formatExact,
+  formatZ,
   signOfDecimal,
 } from './format'
 
@@ -191,5 +193,24 @@ describe('formatPoints', () => {
     expect(formatPoints('-0.0040')).toBe('0.00 pp')
     expect(formatPoints('0.0050')).toBe('+0.01 pp')
     expect(formatPoints(null)).toBe('–')
+  })
+})
+
+describe('formatZ', () => {
+  it('always signs a Z-score and rounds it', () => {
+    expect(formatZ('3.0000')).toBe('+3.00')
+    expect(formatZ('-1.1242')).toBe('−1.12')
+    expect(formatZ('-0.0040')).toBe('0.00')
+    expect(formatZ('1.5738', 4)).toBe('+1.5738')
+    expect(formatZ(null)).toBe('–')
+  })
+})
+
+describe('formatExact', () => {
+  it('keeps every significant place and drops padding', () => {
+    expect(formatExact('1.044428333333')).toBe('1.044428333333')
+    expect(formatExact('0.750000000000')).toBe('0.75')
+    expect(formatExact('-3.0000')).toBe('−3')
+    expect(formatExact('2.50')).toBe('2.5')
   })
 })

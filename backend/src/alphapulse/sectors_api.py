@@ -1,23 +1,39 @@
 """What Research → Sectors reads and changes for scoring: the official series that measures each
-sector's real activity, and the activity acceleration it gives (funnel factor 2).
+sector's real activity, the activity acceleration it gives (funnel factor 2), the factor
+weights, and the research runs that snapshot every built factor with Z-scores and a composite.
 """
 
 from datetime import date
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, StringConstraints
 
 from alphapulse.http_body import problems
-from alphapulse.models.enums import MacroFrequency
-from alphapulse.scoring import activity
+from alphapulse.models.enums import (
+    Factor,
+    FactorRunStatus,
+    MacroFrequency,
+    ScaleRule,
+    ValueStatus,
+    ZKind,
+)
+from alphapulse.scoring import activity, runs
 from alphapulse.scoring.activity import (
     ActivityError,
     ActivityStatus,
     InvalidChangeError,
     NotFoundError,
 )
+from alphapulse.scoring.factors import (
+    FACTORS,
+    ActivityInputs,
+    Inputs,
+    RawUnit,
+    TailwindInputs,
+)
+from alphapulse.scoring.runs import InvalidWeightsError, RunNotFoundError, TakeOutcome
 from alphapulse.system_api import Db, IstDatetime, Now
 
 router = APIRouter(prefix="/api/sectors", tags=["sectors"])
@@ -209,3 +225,324 @@ def remove_activity_series(sector_code: str, db: Db, now: Now) -> ActivityOut:
         raise _refused(error) from None
     db.commit()
     return _activity(db, now)
+
+
+class FactorWeightOut(BaseModel):
+    factor: Factor
+    name: str
+    built: bool = Field(description="False until the factor is built; its weight applies then.")
+    weight: Rate = Field(description="From 0 to 10. A factor weighted 0 is off.")
+
+
+class FactorWeightsOut(BaseModel):
+    factors: list[FactorWeightOut] = Field(description="All seven factors, in plan order.")
+
+
+class FactorWeightsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    weights: dict[Factor, Annotated[str, StringConstraints(max_length=10)]] = Field(
+        description="A weight for every factor, from 0 to 10 with at most 2 decimal places, "
+        "as text. At least one built factor must weigh more than 0."
+    )
+
+
+class ResearchRunSummaryOut(BaseModel):
+    id: int
+    taken_at: IstDatetime = Field(description="Every value is as known at this moment.")
+    by_schedule: bool = Field(description="True when the monthly job took it.")
+    method: str = Field(description="The scoring rules the numbers came from.")
+    factors_total: int
+    factors_built: int
+    factors_scored: int = Field(description="Built factors that had a Z across sectors.")
+    factors_weighted: int = Field(
+        description="Scored factors with a weight above 0. A sector with a Z for fewer of "
+        "them is partial."
+    )
+    sectors_partial: int
+
+
+class RunFactorOut(BaseModel):
+    factor: Factor
+    name: str
+    raw_unit: RawUnit = Field(description="How the raw values read.")
+    built: bool
+    weight: Rate = Field(description="The weight this run used.")
+    previous_weight: Rate | None = Field(description="The compared run's weight, if any.")
+    status: FactorRunStatus
+    z_kind: ZKind
+    scale_rule: ScaleRule | None = Field(
+        description="mad: 1.4826 x the median absolute deviation; mean_ad: 1.253314 x the mean "
+        "absolute deviation, used when the median one is 0."
+    )
+    values_count: int = Field(description="Sectors with a usable value.")
+
+
+class TailwindTermOut(BaseModel):
+    theme_id: int
+    title: str = Field(description="The theme's title when the run was taken.")
+    counted_strength: Rate
+    exposure: int
+    contribution: Rate
+
+
+class TailwindInputsOut(BaseModel):
+    kind: Literal["macro_tailwind"]
+    terms: list[TailwindTermOut] = Field(description="Largest effect first.")
+
+
+class SnapshotSeriesOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    unit: str
+    frequency: MacroFrequency
+    year_start_month: int = Field(description="The month the series' years start in.")
+
+
+class ActivityInputsOut(BaseModel):
+    kind: Literal["activity_acceleration"]
+    activity_status: ActivityStatus
+    series: SnapshotSeriesOut | None
+    latest_period: date | None
+    recent_periods: int
+    recent_growth: Rate | None
+    trailing_growth: Rate | None
+    terms: list[GrowthTermOut] = Field(description="Newest first.")
+
+
+FactorInputsOut = Annotated[TailwindInputsOut | ActivityInputsOut, Field(discriminator="kind")]
+
+
+class FactorValueOut(BaseModel):
+    factor: Factor
+    status: ValueStatus
+    detail: str | None = Field(description="Why the value has no Z, when it has none.")
+    raw: Rate | None
+    center: Rate | None = Field(description="The median the Z was measured from.")
+    scale: Rate | None
+    z: Rate | None = Field(description="(raw - center) / scale, clipped at ±3, 4 places.")
+    clipped_from: Rate | None = Field(description="The Z before the clip, when it was clipped.")
+    contribution: Rate | None = Field(
+        description="weight x Z / the sector's weight used, 4 places."
+    )
+    previous_raw: Rate | None
+    previous_z: Rate | None
+    z_change: Rate | None
+    inputs: FactorInputsOut = Field(description="What the raw value was made of, as it stood.")
+
+
+class SectorScoreOut(BaseModel):
+    sector_code: str
+    sector_name: str
+    composite: Rate | None = Field(description="Exactly the sum of the contributions.")
+    weight_used: Rate
+    factors_used: int
+    partial: bool = Field(description="Lacks a Z for a factor this run weighed for others.")
+    previous_composite: Rate | None
+    composite_change: Rate | None
+    values: list[FactorValueOut] = Field(description="One per built factor, in plan order.")
+
+
+class ResearchRunOut(BaseModel):
+    run: ResearchRunSummaryOut
+    against: ResearchRunSummaryOut | None = Field(description="The run compared with, if any.")
+    weights_changed: bool = Field(
+        description="The compared run used other weights, so composites are not like for like."
+    )
+    factors: list[RunFactorOut] = Field(description="All seven factors, in plan order.")
+    sectors: list[SectorScoreOut] = Field(description="Every sector, in the funnel's order.")
+
+
+class ResearchRunTakeOut(BaseModel):
+    outcome: TakeOutcome = Field(
+        description="taken; unchanged: nothing changed since the latest run, which is returned."
+    )
+    result: ResearchRunOut = Field(description="The run, compared with the one before it.")
+
+
+class ResearchRunList(BaseModel):
+    runs: list[ResearchRunSummaryOut] = Field(description="Newest first.")
+
+
+def _weights_out(weights: runs.FactorWeights) -> FactorWeightsOut:
+    return FactorWeightsOut(
+        factors=[
+            FactorWeightOut(
+                factor=definition.factor,
+                name=definition.name,
+                built=definition.read is not None,
+                weight=weights.by_factor[definition.factor],
+            )
+            for definition in FACTORS
+        ]
+    )
+
+
+def _summary_out(summary: runs.RunSummary) -> ResearchRunSummaryOut:
+    return ResearchRunSummaryOut(
+        id=summary.id,
+        taken_at=summary.taken_at,
+        by_schedule=summary.by_schedule,
+        method=summary.method,
+        factors_total=summary.factors_total,
+        factors_built=summary.factors_built,
+        factors_scored=summary.factors_scored,
+        factors_weighted=summary.factors_weighted,
+        sectors_partial=summary.sectors_partial,
+    )
+
+
+def _inputs_out(inputs: Inputs) -> TailwindInputsOut | ActivityInputsOut:
+    match inputs:
+        case TailwindInputs():
+            return TailwindInputsOut(
+                kind="macro_tailwind",
+                terms=[
+                    TailwindTermOut(
+                        theme_id=term.theme_id,
+                        title=term.title,
+                        counted_strength=term.counted_strength,
+                        exposure=term.exposure,
+                        contribution=term.contribution,
+                    )
+                    for term in inputs.terms
+                ],
+            )
+        case ActivityInputs():
+            series = inputs.series
+            return ActivityInputsOut(
+                kind="activity_acceleration",
+                activity_status=inputs.activity_status,
+                series=None
+                if series is None
+                else SnapshotSeriesOut(
+                    id=series.id,
+                    code=series.code,
+                    name=series.name,
+                    unit=series.unit,
+                    frequency=series.frequency,
+                    year_start_month=series.year_start_month,
+                ),
+                latest_period=inputs.latest_period,
+                recent_periods=inputs.recent_periods,
+                recent_growth=inputs.recent_growth,
+                trailing_growth=inputs.trailing_growth,
+                terms=[
+                    GrowthTermOut(
+                        period=term.period,
+                        value=term.value,
+                        year_ago=term.year_ago,
+                        year_ago_value=term.year_ago_value,
+                        growth=term.growth,
+                    )
+                    for term in inputs.terms
+                ],
+            )
+
+
+def _value_out(found: runs.ValueView) -> FactorValueOut:
+    return FactorValueOut(
+        factor=found.factor,
+        status=found.status,
+        detail=found.detail,
+        raw=found.raw,
+        center=found.center,
+        scale=found.scale,
+        z=found.z,
+        clipped_from=found.clipped_from,
+        contribution=found.contribution,
+        previous_raw=found.previous_raw,
+        previous_z=found.previous_z,
+        z_change=found.z_change,
+        inputs=_inputs_out(found.inputs),
+    )
+
+
+def _run_out(view: runs.RunView) -> ResearchRunOut:
+    return ResearchRunOut(
+        run=_summary_out(view.summary),
+        against=None if view.against is None else _summary_out(view.against),
+        weights_changed=view.weights_changed,
+        factors=[
+            RunFactorOut(
+                factor=factor.factor,
+                name=factor.name,
+                raw_unit=factor.raw_unit,
+                built=factor.status != FactorRunStatus.NOT_BUILT,
+                weight=factor.weight,
+                previous_weight=factor.previous_weight,
+                status=factor.status,
+                z_kind=factor.z_kind,
+                scale_rule=factor.scale_rule,
+                values_count=factor.values_count,
+            )
+            for factor in view.factors
+        ],
+        sectors=[
+            SectorScoreOut(
+                sector_code=found.sector_code,
+                sector_name=found.sector_name,
+                composite=found.composite,
+                weight_used=found.weight_used,
+                factors_used=found.factors_used,
+                partial=found.partial,
+                previous_composite=found.previous_composite,
+                composite_change=found.composite_change,
+                values=[_value_out(value) for value in found.values],
+            )
+            for found in view.sectors
+        ],
+    )
+
+
+@router.get("/factor-weights")
+def get_factor_weights(db: Db) -> FactorWeightsOut:
+    return _weights_out(runs.factor_weights(db))
+
+
+@router.put("/factor-weights", responses=problems(422))
+def set_factor_weights(body: FactorWeightsIn, db: Db, now: Now) -> FactorWeightsOut:
+    """Replace the weights the next run uses. Runs already taken keep theirs. The same weights
+    again change nothing.
+    """
+    try:
+        weights = runs.FactorWeights.parse({key.value: text for key, text in body.weights.items()})
+    except InvalidWeightsError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    runs.set_factor_weights(db, weights, now=now)
+    db.commit()
+    return _weights_out(weights)
+
+
+@router.post("/runs", status_code=status.HTTP_201_CREATED)
+def take_research_run(db: Db, now: Now, response: Response) -> ResearchRunTakeOut:
+    """Snapshot every built factor for every sector now. When nothing changed since the latest
+    run, that run is returned with 200 and nothing is written.
+    """
+    taken = runs.take_run(db, now=now)
+    db.commit()
+    if taken.outcome == TakeOutcome.UNCHANGED:
+        response.status_code = status.HTTP_200_OK
+    against = runs.previous_run_id(db, taken.run_id)
+    return ResearchRunTakeOut(
+        outcome=taken.outcome, result=_run_out(runs.run_view(db, taken.run_id, against=against))
+    )
+
+
+@router.get("/runs")
+def list_research_runs(db: Db) -> ResearchRunList:
+    return ResearchRunList(runs=[_summary_out(summary) for summary in runs.runs(db)])
+
+
+@router.get("/runs/{run_id}", responses=problems(404))
+def get_research_run(
+    run_id: int,
+    db: Db,
+    against: Annotated[int | None, Query(description="A run to compare with.")] = None,
+) -> ResearchRunOut:
+    """A stored run as it was taken, compared with another run when asked."""
+    try:
+        return _run_out(runs.run_view(db, run_id, against=against))
+    except RunNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None

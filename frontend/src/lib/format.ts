@@ -211,3 +211,20 @@ export function formatPoints(value: string | null | undefined, decimals = 2): st
   const rounded = parse(value).round(decimals, Big.roundHalfUp)
   return `${signSymbol(signOf(rounded), true)}${groupFixed(rounded.abs(), decimals)} pp`
 }
+
+/** Formats a Z-score, a contribution or a composite, always signed: `+1.57`, `−0.40`, `0.00`. */
+export function formatZ(value: string | null | undefined, decimals = 2): string {
+  if (value == null) return MISSING
+  const rounded = parse(value).round(decimals, Big.roundHalfUp)
+  return `${signSymbol(signOf(rounded), true)}${groupFixed(rounded.abs(), decimals)}`
+}
+
+/**
+ * Formats a stored statistic, such as a center, scale or weight, with every significant place
+ * and none of the padding: `1.044428333333`, `0.75`, `−3`.
+ */
+export function formatExact(value: string | null | undefined): string {
+  if (value == null) return MISSING
+  const amount = parse(value)
+  return `${amount.lt(0) ? MINUS : ''}${amount.abs().toFixed()}`
+}

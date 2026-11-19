@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0018"
+HEAD = "0019"
 
 CATALOG = text(
     """
@@ -581,4 +581,29 @@ def test_0018_downgrade_refuses_while_a_sector_has_an_activity_series(
     with at_head.begin() as connection:
         connection.execute(text("DELETE FROM sector_activity_series"))
     command.downgrade(alembic_config, "0017")
+    command.upgrade(alembic_config, "head")
+
+
+def test_0019_downgrade_refuses_while_a_research_run_is_held(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO research_run (taken_at, method, fingerprint) "
+                "VALUES (now(), 'sector-z/1', repeat('a', 64))"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="1 research runs would be lost"):
+        command.downgrade(alembic_config, "0018")
+
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        held = connection.scalar(text("SELECT count(*) FROM research_run"))
+    assert (version, held) == (HEAD, 1)
+
+    with at_head.begin() as connection:
+        connection.execute(text("DELETE FROM research_run"))
+    command.downgrade(alembic_config, "0018")
     command.upgrade(alembic_config, "head")

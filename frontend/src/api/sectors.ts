@@ -88,3 +88,87 @@ export function useRemoveActivitySeries() {
     ...saved,
   })
 }
+
+export type ResearchRunSummary = components['schemas']['ResearchRunSummaryOut']
+export type ResearchRun = components['schemas']['ResearchRunOut']
+export type ResearchRunTake = components['schemas']['ResearchRunTakeOut']
+export type RunFactor = components['schemas']['RunFactorOut']
+export type SectorScore = components['schemas']['SectorScoreOut']
+export type FactorValue = components['schemas']['FactorValueOut']
+export type FactorWeights = components['schemas']['FactorWeightsOut']
+export type Factor = components['schemas']['Factor']
+
+const RUNS = ['sectors', 'runs'] as const
+const WEIGHTS = ['sectors', 'factor-weights'] as const
+
+function runKey(runId: number, against: number | null) {
+  return [...RUNS, runId, against] as const
+}
+
+export function useResearchRuns() {
+  return useQuery({
+    queryKey: RUNS,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/sectors/runs')
+      if (error || !response.ok) throw new Error('The research runs could not be loaded.')
+      return data.runs
+    },
+  })
+}
+
+export function useResearchRun(runId: number | null, against: number | null) {
+  return useQuery({
+    queryKey: runKey(runId ?? 0, against),
+    enabled: runId !== null,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/sectors/runs/{run_id}', {
+        params: { path: { run_id: runId ?? 0 }, query: against === null ? {} : { against } },
+      })
+      if (error || !response.ok) throw new Error('The research run could not be loaded.')
+      return data
+    },
+  })
+}
+
+export function useTakeResearchRun() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (): Promise<ResearchRunTake> => {
+      const { data, error, response } = await api.POST('/api/sectors/runs')
+      if (error || !response.ok) throw refusal(error, 'The run could not be taken.')
+      return data
+    },
+    onSuccess: async (taken) => {
+      const { run, against } = taken.result
+      queryClient.setQueryData(runKey(run.id, against?.id ?? null), taken.result)
+      await queryClient.invalidateQueries({ queryKey: RUNS, exact: true })
+    },
+  })
+}
+
+export function useFactorWeights() {
+  return useQuery({
+    queryKey: WEIGHTS,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/sectors/factor-weights')
+      if (error || !response.ok) throw new Error('The factor weights could not be loaded.')
+      return data
+    },
+  })
+}
+
+export function useSetFactorWeights() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (weights: Partial<Record<Factor, string>>): Promise<FactorWeights> => {
+      const { data, error, response } = await api.PUT('/api/sectors/factor-weights', { body: { weights } })
+      if (error || !response.ok) throw refusal(error, 'The weights could not be saved.')
+      return data
+    },
+    onSuccess: async (weights) => {
+      await queryClient.cancelQueries({ queryKey: WEIGHTS, exact: true })
+      queryClient.setQueryData(WEIGHTS, weights)
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: WEIGHTS, exact: true }),
+  })
+}

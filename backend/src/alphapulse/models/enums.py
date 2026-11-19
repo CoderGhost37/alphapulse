@@ -227,3 +227,49 @@ class ProposalStatus(StrEnum):
     # Kushagra added its quotes to a theme that already existed.
     ADDED_TO_THEME = "added_to_theme"
     REJECTED = "rejected"
+
+
+class Factor(StrEnum):
+    """The funnel's seven sector factors in plan order, built or not. Every scoring table's
+    CHECK holds all seven, so building a later factor needs no migration.
+    """
+
+    MACRO_TAILWIND = "macro_tailwind"
+    ACTIVITY_ACCELERATION = "activity_acceleration"
+    EARNINGS_MOMENTUM = "earnings_momentum"
+    RELATIVE_STRENGTH = "relative_strength"
+    VALUATION = "valuation"
+    BREADTH = "breadth"
+    FOREIGN_FLOWS = "foreign_flows"
+
+
+class FactorRunStatus(StrEnum):
+    """What one factor gave in one research run."""
+
+    NOT_BUILT = "not_built"
+    SCORED = "scored"
+    TOO_FEW = "too_few"
+    NO_SPREAD = "no_spread"
+
+
+class ScaleRule(StrEnum):
+    """How a scored factor's scale was found."""
+
+    MAD = "mad"
+    MEAN_AD = "mean_ad"
+
+
+class ZKind(StrEnum):
+    """What a factor's Z compares a sector with."""
+
+    ACROSS_SECTORS = "across_sectors"
+    OWN_HISTORY = "own_history"
+
+
+class ValueStatus(StrEnum):
+    """What one sector's value of one built factor gave in a research run."""
+
+    SCORED = "scored"
+    UNSCORED = "unscored"
+    SKIPPED = "skipped"
+    MISSING = "missing"

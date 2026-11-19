@@ -581,6 +581,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sectors/factor-weights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Factor Weights */
+        get: operations["get_factor_weights_api_sectors_factor_weights_get"];
+        /**
+         * Set Factor Weights
+         * @description Replace the weights the next run uses. Runs already taken keep theirs. The same weights
+         *     again change nothing.
+         */
+        put: operations["set_factor_weights_api_sectors_factor_weights_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sectors/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Research Runs */
+        get: operations["list_research_runs_api_sectors_runs_get"];
+        put?: never;
+        /**
+         * Take Research Run
+         * @description Snapshot every built factor for every sector now. When nothing changed since the latest
+         *     run, that run is returned with 200 and nothing is written.
+         */
+        post: operations["take_research_run_api_sectors_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sectors/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Research Run
+         * @description A stored run as it was taken, compared with another run when asked.
+         */
+        get: operations["get_research_run_api_sectors_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sectors/{sector_code}/activity-series": {
         parameters: {
             query?: never;
@@ -959,6 +1023,29 @@ export interface components {
              * @description How strongly the theme holds now, from -2 to +2. Negative means the evidence now points the other way.
              */
             strength: number;
+        };
+        /** ActivityInputsOut */
+        ActivityInputsOut: {
+            activity_status: components["schemas"]["ActivityStatus"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "activity_acceleration";
+            /** Latest Period */
+            latest_period: string | null;
+            /** Recent Growth */
+            recent_growth: string | null;
+            /** Recent Periods */
+            recent_periods: number;
+            series: components["schemas"]["SnapshotSeriesOut"] | null;
+            /**
+             * Terms
+             * @description Newest first.
+             */
+            terms: components["schemas"]["GrowthTermOut"][];
+            /** Trailing Growth */
+            trailing_growth: string | null;
         };
         /** ActivityOut */
         ActivityOut: {
@@ -1363,6 +1450,98 @@ export interface components {
          * @enum {string}
          */
         ExtractionStatus: "queued" | "sending" | "done" | "failed";
+        /**
+         * Factor
+         * @description The funnel's seven sector factors in plan order, built or not. Every scoring table's
+         *     CHECK holds all seven, so building a later factor needs no migration.
+         * @enum {string}
+         */
+        Factor: "macro_tailwind" | "activity_acceleration" | "earnings_momentum" | "relative_strength" | "valuation" | "breadth" | "foreign_flows";
+        /**
+         * FactorRunStatus
+         * @description What one factor gave in one research run.
+         * @enum {string}
+         */
+        FactorRunStatus: "not_built" | "scored" | "too_few" | "no_spread";
+        /** FactorValueOut */
+        FactorValueOut: {
+            /**
+             * Center
+             * @description The median the Z was measured from.
+             */
+            center: string | null;
+            /**
+             * Clipped From
+             * @description The Z before the clip, when it was clipped.
+             */
+            clipped_from: string | null;
+            /**
+             * Contribution
+             * @description weight x Z / the sector's weight used, 4 places.
+             */
+            contribution: string | null;
+            /**
+             * Detail
+             * @description Why the value has no Z, when it has none.
+             */
+            detail: string | null;
+            factor: components["schemas"]["Factor"];
+            /**
+             * Inputs
+             * @description What the raw value was made of, as it stood.
+             */
+            inputs: components["schemas"]["TailwindInputsOut"] | components["schemas"]["ActivityInputsOut"];
+            /** Previous Raw */
+            previous_raw: string | null;
+            /** Previous Z */
+            previous_z: string | null;
+            /** Raw */
+            raw: string | null;
+            /** Scale */
+            scale: string | null;
+            status: components["schemas"]["ValueStatus"];
+            /**
+             * Z
+             * @description (raw - center) / scale, clipped at ±3, 4 places.
+             */
+            z: string | null;
+            /** Z Change */
+            z_change: string | null;
+        };
+        /** FactorWeightOut */
+        FactorWeightOut: {
+            /**
+             * Built
+             * @description False until the factor is built; its weight applies then.
+             */
+            built: boolean;
+            factor: components["schemas"]["Factor"];
+            /** Name */
+            name: string;
+            /**
+             * Weight
+             * @description From 0 to 10. A factor weighted 0 is off.
+             */
+            weight: string;
+        };
+        /** FactorWeightsIn */
+        FactorWeightsIn: {
+            /**
+             * Weights
+             * @description A weight for every factor, from 0 to 10 with at most 2 decimal places, as text. At least one built factor must weigh more than 0.
+             */
+            weights: {
+                [key: string]: string;
+            };
+        };
+        /** FactorWeightsOut */
+        FactorWeightsOut: {
+            /**
+             * Factors
+             * @description All seven factors, in plan order.
+             */
+            factors: components["schemas"]["FactorWeightOut"][];
+        };
         /** GrowthTermOut */
         GrowthTermOut: {
             /**
@@ -2140,6 +2319,12 @@ export interface components {
             next_before: number | null;
         };
         /**
+         * RawUnit
+         * @description How a factor's raw value reads, which the screen formats it by.
+         * @enum {string}
+         */
+        RawUnit: "strength" | "percent" | "percentage_points";
+        /**
          * Reason
          * @enum {string}
          */
@@ -2154,6 +2339,79 @@ export interface components {
             /** @description already: a run for this document, prompt and model is queued, sending or done, so nothing new was queued. */
             outcome: components["schemas"]["RequestOutcome"];
             run: components["schemas"]["RunOut"];
+        };
+        /** ResearchRunList */
+        ResearchRunList: {
+            /**
+             * Runs
+             * @description Newest first.
+             */
+            runs: components["schemas"]["ResearchRunSummaryOut"][];
+        };
+        /** ResearchRunOut */
+        ResearchRunOut: {
+            /** @description The run compared with, if any. */
+            against: components["schemas"]["ResearchRunSummaryOut"] | null;
+            /**
+             * Factors
+             * @description All seven factors, in plan order.
+             */
+            factors: components["schemas"]["RunFactorOut"][];
+            run: components["schemas"]["ResearchRunSummaryOut"];
+            /**
+             * Sectors
+             * @description Every sector, in the funnel's order.
+             */
+            sectors: components["schemas"]["SectorScoreOut"][];
+            /**
+             * Weights Changed
+             * @description The compared run used other weights, so composites are not like for like.
+             */
+            weights_changed: boolean;
+        };
+        /** ResearchRunSummaryOut */
+        ResearchRunSummaryOut: {
+            /**
+             * By Schedule
+             * @description True when the monthly job took it.
+             */
+            by_schedule: boolean;
+            /** Factors Built */
+            factors_built: number;
+            /**
+             * Factors Scored
+             * @description Built factors that had a Z across sectors.
+             */
+            factors_scored: number;
+            /** Factors Total */
+            factors_total: number;
+            /**
+             * Factors Weighted
+             * @description Scored factors with a weight above 0. A sector with a Z for fewer of them is partial.
+             */
+            factors_weighted: number;
+            /** Id */
+            id: number;
+            /**
+             * Method
+             * @description The scoring rules the numbers came from.
+             */
+            method: string;
+            /** Sectors Partial */
+            sectors_partial: number;
+            /**
+             * Taken At
+             * Format: date-time
+             * @description Every value is as known at this moment.
+             */
+            taken_at: string;
+        };
+        /** ResearchRunTakeOut */
+        ResearchRunTakeOut: {
+            /** @description taken; unchanged: nothing changed since the latest run, which is returned. */
+            outcome: components["schemas"]["TakeOutcome"];
+            /** @description The run, compared with the one before it. */
+            result: components["schemas"]["ResearchRunOut"];
         };
         /** ReviewIn */
         ReviewIn: {
@@ -2173,6 +2431,35 @@ export interface components {
          * @enum {string}
          */
         ReviewState: "current" | "overdue" | "retired";
+        /** RunFactorOut */
+        RunFactorOut: {
+            /** Built */
+            built: boolean;
+            factor: components["schemas"]["Factor"];
+            /** Name */
+            name: string;
+            /**
+             * Previous Weight
+             * @description The compared run's weight, if any.
+             */
+            previous_weight: string | null;
+            /** @description How the raw values read. */
+            raw_unit: components["schemas"]["RawUnit"];
+            /** @description mad: 1.4826 x the median absolute deviation; mean_ad: 1.253314 x the mean absolute deviation, used when the median one is 0. */
+            scale_rule: components["schemas"]["ScaleRule"] | null;
+            status: components["schemas"]["FactorRunStatus"];
+            /**
+             * Values Count
+             * @description Sectors with a usable value.
+             */
+            values_count: number;
+            /**
+             * Weight
+             * @description The weight this run used.
+             */
+            weight: string;
+            z_kind: components["schemas"]["ZKind"];
+        };
         /** RunList */
         RunList: {
             /**
@@ -2233,6 +2520,12 @@ export interface components {
             sent_at: string | null;
             status: components["schemas"]["ExtractionStatus"];
         };
+        /**
+         * ScaleRule
+         * @description How a scored factor's scale was found.
+         * @enum {string}
+         */
+        ScaleRule: "mad" | "mean_ad";
         /** SchemeOut */
         SchemeOut: {
             /** Amc */
@@ -2344,6 +2637,36 @@ export interface components {
              */
             to_review: number;
         };
+        /** SectorScoreOut */
+        SectorScoreOut: {
+            /**
+             * Composite
+             * @description Exactly the sum of the contributions.
+             */
+            composite: string | null;
+            /** Composite Change */
+            composite_change: string | null;
+            /** Factors Used */
+            factors_used: number;
+            /**
+             * Partial
+             * @description Lacks a Z for a factor this run weighed for others.
+             */
+            partial: boolean;
+            /** Previous Composite */
+            previous_composite: string | null;
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /**
+             * Values
+             * @description One per built factor, in plan order.
+             */
+            values: components["schemas"]["FactorValueOut"][];
+            /** Weight Used */
+            weight_used: string;
+        };
         /** SectorTailwindOut */
         SectorTailwindOut: {
             /**
@@ -2443,6 +2766,23 @@ export interface components {
             /** Special */
             special: string | null;
         };
+        /** SnapshotSeriesOut */
+        SnapshotSeriesOut: {
+            /** Code */
+            code: string;
+            frequency: components["schemas"]["MacroFrequency"];
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
+            /**
+             * Year Start Month
+             * @description The month the series' years start in.
+             */
+            year_start_month: number;
+        };
         /**
          * Source
          * @description Who asserted a ledger or price fact.
@@ -2495,6 +2835,19 @@ export interface components {
             /** Series Code */
             series_code: string;
         };
+        /** TailwindInputsOut */
+        TailwindInputsOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "macro_tailwind";
+            /**
+             * Terms
+             * @description Largest effect first.
+             */
+            terms: components["schemas"]["TailwindTermOut"][];
+        };
         /** TailwindOut */
         TailwindOut: {
             /**
@@ -2509,6 +2862,27 @@ export interface components {
              */
             today: string;
         };
+        /** TailwindTermOut */
+        TailwindTermOut: {
+            /** Contribution */
+            contribution: string;
+            /** Counted Strength */
+            counted_strength: string;
+            /** Exposure */
+            exposure: number;
+            /** Theme Id */
+            theme_id: number;
+            /**
+             * Title
+             * @description The theme's title when the run was taken.
+             */
+            title: string;
+        };
+        /**
+         * TakeOutcome
+         * @enum {string}
+         */
+        TakeOutcome: "taken" | "unchanged";
         /** ThemeCreateIn */
         ThemeCreateIn: {
             details: components["schemas"]["ThemeDetailsIn"];
@@ -2693,6 +3067,18 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /**
+         * ValueStatus
+         * @description What one sector's value of one built factor gave in a research run.
+         * @enum {string}
+         */
+        ValueStatus: "scored" | "unscored" | "skipped" | "missing";
+        /**
+         * ZKind
+         * @description What a factor's Z compares a sector with.
+         * @enum {string}
+         */
+        ZKind: "across_sectors" | "own_history";
     };
     responses: never;
     parameters: never;
@@ -3962,6 +4348,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivitySeriesList"];
+                };
+            };
+        };
+    };
+    get_factor_weights_api_sectors_factor_weights_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactorWeightsOut"];
+                };
+            };
+        };
+    };
+    set_factor_weights_api_sectors_factor_weights_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FactorWeightsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactorWeightsOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_research_runs_api_sectors_runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchRunList"];
+                };
+            };
+        };
+    };
+    take_research_run_api_sectors_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchRunTakeOut"];
+                };
+            };
+        };
+    };
+    get_research_run_api_sectors_runs__run_id__get: {
+        parameters: {
+            query?: {
+                /** @description A run to compare with. */
+                against?: number | null;
+            };
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchRunOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

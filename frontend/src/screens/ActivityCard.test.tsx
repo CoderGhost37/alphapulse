@@ -86,6 +86,8 @@ function stubApi(sectors: SectorActivity[], write?: (request: Request) => Respon
     if (request.method === 'GET' && url.pathname === '/api/sectors/activity/series') {
       return json({ series: [CAPITAL_GOODS_SERIES, AUTOS.suggestion!.series, CONSTRUCTION_SERIES] })
     }
+    if (request.method === 'GET' && url.pathname === '/api/sectors/runs') return json({ runs: [] })
+    if (request.method === 'GET' && url.pathname === '/api/sectors/factor-weights') return json({ factors: [] })
     if (request.method === 'GET' && url.pathname === '/api/universe') {
       return json({ index_code: 'NIFTY 500', latest_import: null, cap_list: null, sectors: [], members: [] })
     }
