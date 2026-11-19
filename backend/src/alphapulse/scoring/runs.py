@@ -8,7 +8,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 
@@ -27,8 +27,15 @@ from alphapulse.models import (
     SectorScore,
     UserSettings,
 )
-from alphapulse.models.enums import Factor, FactorRunStatus, ScaleRule, ValueStatus, ZKind
-from alphapulse.scoring import zscore
+from alphapulse.models.enums import (
+    Factor,
+    FactorRunStatus,
+    ScaleRule,
+    SectorStage,
+    ValueStatus,
+    ZKind,
+)
+from alphapulse.scoring import stage, zscore
 from alphapulse.scoring.factors import (
     BY_FACTOR,
     FACTORS,
@@ -155,9 +162,24 @@ def _reading_state(reading: Reading) -> str:
     return "usable" if reading.scorable else "skipped"
 
 
-def _fingerprint(weights: FactorWeights, readings: Mapping[Factor, Mapping[str, Reading]]) -> str:
+def _stage_state(reading: stage.StageReading) -> list[str | int]:
+    """The week and the reason are left out, so a later week that reads the same is no new
+    run, as a month with no new data is none.
+    """
+    rs = reading.rs
+    if isinstance(rs, str):
+        return []
+    return [f"{rs.trend:f}", f"{rs.trend_before:f}", rs.weeks_above]
+
+
+def _fingerprint(
+    weights: FactorWeights,
+    readings: Mapping[Factor, Mapping[str, Reading]],
+    stages: Mapping[str, stage.StageReading],
+) -> str:
     """Inputs are left out, so renaming a theme is no new run."""
     payload = {
+        "stages": {code: _stage_state(reading) for code, reading in stages.items()},
         "method": METHOD,
         "weights": weights.as_json(),
         "readings": {
@@ -231,7 +253,8 @@ def take_run(session: Session, *, now: datetime, job_run_id: int | None = None) 
         if definition.read is not None:
             found = definition.read(session, now)
             readings[definition.factor] = {code: found[code] for code in codes}
-    fingerprint = _fingerprint(weights, readings)
+    stages = stage.read(session, now)
+    fingerprint = _fingerprint(weights, readings, {code: stages[code] for code in codes})
     latest = session.scalars(
         select(ResearchRun).order_by(ResearchRun.taken_at.desc(), ResearchRun.id.desc()).limit(1)
     ).first()
@@ -290,6 +313,8 @@ def take_run(session: Session, *, now: datetime, job_run_id: int | None = None) 
                     weighted.contributions.get(factor),
                 )
             )
+        staged = stages[code]
+        rs = staged.rs if isinstance(staged.rs, stage.Rs) else None
         session.add(
             SectorScore(
                 run_id=run.id,
@@ -297,6 +322,14 @@ def take_run(session: Session, *, now: datetime, job_run_id: int | None = None) 
                 composite=weighted.composite,
                 weight_used=weighted.weight_used,
                 factors_used=weighted.factors_used,
+                stage=staged.stage,
+                stage_detail=staged.detail,
+                stage_week=staged.week,
+                rs_trend=None if rs is None else rs.trend,
+                rs_trend_before=None if rs is None else rs.trend_before,
+                rs_momentum=None if rs is None else rs.momentum,
+                weeks_above=None if rs is None else rs.weeks_above,
+                early=stage.is_early(staged.stage, zs),
             )
         )
         rows += len(sections) + 1
@@ -428,6 +461,19 @@ class Trend:
 
 
 @dataclass(frozen=True)
+class StageView:
+    """A sector's stage as its run stored it. Runs taken before stages were built have no week."""
+
+    value: SectorStage | None
+    detail: str | None
+    week: date | None
+    rs_trend: Decimal | None
+    rs_trend_before: Decimal | None
+    rs_momentum: Decimal | None
+    weeks_above: int | None
+
+
+@dataclass(frozen=True)
 class SectorView:
     sector_code: str
     sector_name: str
@@ -439,6 +485,8 @@ class SectorView:
     composite_change: Decimal | None
     trend_1m: Trend
     trend_3m: Trend
+    stage: StageView
+    early: bool
     values: tuple[ValueView, ...]
 
 
@@ -634,6 +682,16 @@ def run_view(session: Session, run_id: int, *, against: int | None) -> RunView:
                 composite_change=_difference(score.composite, previous_composite),
                 trend_1m=_trend(code, score.composite, base_1m, then_1m),
                 trend_3m=_trend(code, score.composite, base_3m, then_3m),
+                stage=StageView(
+                    value=score.stage,
+                    detail=score.stage_detail,
+                    week=score.stage_week,
+                    rs_trend=score.rs_trend,
+                    rs_trend_before=score.rs_trend_before,
+                    rs_momentum=score.rs_momentum,
+                    weeks_above=score.weeks_above,
+                ),
+                early=score.early,
                 values=tuple(
                     _value_view(values[code, factor], before_values.get((code, factor)))
                     for factor in built

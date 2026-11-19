@@ -1,16 +1,32 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, Index, Numeric, String
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Numeric,
+    String,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base
-from alphapulse.models.enums import Factor, FactorRunStatus, ScaleRule, ValueStatus, ZKind
+from alphapulse.models.enums import (
+    Factor,
+    FactorRunStatus,
+    ScaleRule,
+    SectorStage,
+    ValueStatus,
+    ZKind,
+)
 
 Stat = Annotated[Decimal, mapped_column(Numeric(30, 12))]
 ZValue = Annotated[Decimal, mapped_column(Numeric(6, 4))]
 Weight = Annotated[Decimal, mapped_column(Numeric(4, 2))]
+RsValue = Annotated[Decimal, mapped_column(Numeric(10, 4))]
 
 
 class ResearchRun(Base):
@@ -88,13 +104,30 @@ class SectorFactorValue(Base):
 
 
 class SectorScore(Base):
-    """One sector's composite in a run: exactly the sum of its stored contributions."""
+    """One sector's composite in a run, exactly the sum of its stored contributions, and its
+    stage as of the week ending on `stage_week`, the latest Friday on or before the run's IST
+    date. A stage explains itself from its row: momentum is the RS trend less the RS trend 4
+    weeks before, and the stage follows from those and `weeks_above` by
+    `alphapulse.scoring.stage.classify`. Runs taken before the stage was built have no week.
+    """
 
     __tablename__ = "sector_score"
     __table_args__ = (
         CheckConstraint("(composite IS NULL) = (weight_used = 0)", name="composite_when_weighted"),
         CheckConstraint("weight_used >= 0", name="weight_used_not_negative"),
         CheckConstraint("factors_used >= 0", name="factors_used_not_negative"),
+        CheckConstraint("(stage IS NULL) = (stage_detail IS NOT NULL)", name="stage_or_why_not"),
+        CheckConstraint("stage IS NULL OR stage_week IS NOT NULL", name="week_when_staged"),
+        CheckConstraint(
+            "num_nulls(rs_trend, rs_trend_before, rs_momentum, weeks_above) "
+            "= CASE WHEN stage IS NULL THEN 4 ELSE 0 END",
+            name="rs_when_staged",
+        ),
+        CheckConstraint("rs_momentum = rs_trend - rs_trend_before", name="momentum_is_change"),
+        CheckConstraint("weeks_above BETWEEN 0 AND 52", name="weeks_above_in_range"),
+        CheckConstraint(
+            "NOT early OR stage IN ('starting', 'just_started')", name="early_only_when_starting"
+        ),
     )
 
     run_id: Mapped[int] = mapped_column(ForeignKey("research_run.id"), primary_key=True)
@@ -102,3 +135,13 @@ class SectorScore(Base):
     composite: Mapped[ZValue | None]
     weight_used: Mapped[Decimal] = mapped_column(Numeric(5, 2))
     factors_used: Mapped[int]
+    stage: Mapped[SectorStage | None]
+    # Why there is no stage: too few weeks, or a run taken before the stage was built.
+    stage_detail: Mapped[str | None]
+    stage_week: Mapped[date | None]
+    rs_trend: Mapped[RsValue | None]
+    rs_trend_before: Mapped[RsValue | None]
+    rs_momentum: Mapped[RsValue | None]
+    weeks_above: Mapped[int | None]
+    # Starting or just started, and a fundamental factor's Z above 0 in the same run.
+    early: Mapped[bool] = mapped_column(server_default=false())
