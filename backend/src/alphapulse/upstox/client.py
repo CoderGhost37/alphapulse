@@ -13,6 +13,8 @@ from typing import Literal
 import httpx2
 
 from alphapulse.clock import IST, Clock, utc_now
+from alphapulse.db import CRORE_SCALE
+from alphapulse.models.enums import IncomeLine, PeriodKind, StatementBasis
 from alphapulse.settings import Settings
 from alphapulse.upstox.errors import (
     ForbiddenRequestError,
@@ -42,12 +44,15 @@ class Route(StrEnum):
     INSTRUMENTS_FILE = "instruments_file"
     MARKET_STATUS = "market_status"
     DAILY_CANDLES = "daily_candles"
+    INCOME_STATEMENT = "income_statement"
 
 
 @dataclass(frozen=True)
 class RouteSpec:
     host: str
     path: re.Pattern[str]
+    # Each query string allowed exactly as sent, parameters in order. "" is no query.
+    queries: frozenset[str] = frozenset({""})
 
     @property
     def signed(self) -> bool:
@@ -67,6 +72,12 @@ ROUTES: Mapping[Route, RouteSpec] = {
             r"/days/1/\d{4}-\d{2}-\d{2}/\d{4}-\d{2}-\d{2}"
         ),
     ),
+    # One route for both bases and periods, so they share one rate bucket as one Upstox API.
+    Route.INCOME_STATEMENT: RouteSpec(
+        API_HOST,
+        re.compile(r"/v2/fundamentals/IN[A-Z0-9]{10}/income-statement"),
+        frozenset(f"type={b}&time_period={p}" for b in StatementBasis for p in PeriodKind),
+    ),
 }
 
 
@@ -75,11 +86,17 @@ def _route(request: httpx2.Request) -> Route:
     if request.method != "GET":
         raise ForbiddenRequestError(f"{request.method} {url.path} is refused: Upstox is read-only")
     # The path as it goes on the wire, so an escape such as %2F cannot hide from the pattern.
-    sent = url.raw_path.split(b"?", 1)[0].decode("ascii")
+    sent, _, query = url.raw_path.decode("ascii").partition("?")
     for route, spec in ROUTES.items():
-        if url.scheme == "https" and url.host == spec.host and spec.path.fullmatch(sent):
+        if (
+            url.scheme == "https"
+            and url.host == spec.host
+            and spec.path.fullmatch(sent)
+            and query in spec.queries
+        ):
             return route
-    raise ForbiddenRequestError(f"GET {url.host}{sent} is not an allowlisted Upstox route")
+    shown = f"{sent}?{query}" if query else sent
+    raise ForbiddenRequestError(f"GET {url.host}{shown} is not an allowlisted Upstox route")
 
 
 class _GuardedTransport(httpx2.BaseTransport):
@@ -194,6 +211,80 @@ def _candle(row: object, response: CandleResponse) -> tuple[Candle, bool]:
     return candle, local.time() == time(0)
 
 
+@dataclass(frozen=True, eq=False)
+class IncomeStatement:
+    """Revenue, operating profit and net profit in crore as sent, by the first day of the month
+    each period ends in and line. Empty when Upstox has no statement on this basis: it then
+    sends each category with an empty history.
+    """
+
+    basis: StatementBasis
+    period_kind: PeriodKind
+    path: str
+    body: bytes
+    values: Mapping[tuple[date, IncomeLine], Decimal]
+
+
+_MONTHS = {
+    name: number
+    for number, name in enumerate(
+        ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1
+    )
+}
+_PERIOD = re.compile(r"([A-Z][a-z]{2}) (\d{4})")
+
+
+def _period_month(label: object) -> date:
+    match = _PERIOD.fullmatch(label) if isinstance(label, str) else None
+    if match is None or match[1] not in _MONTHS:
+        raise ValueError(f"period {label!r} is not a month such as 'Sep 2026'")
+    return date(int(match[2]), _MONTHS[match[1]], 1)
+
+
+def _crore(value: object) -> Decimal:
+    if isinstance(value, bool) or not isinstance(value, Decimal | int):
+        raise ValueError(f"value {value!r} is not a number")
+    amount = Decimal(value)
+    exponent = amount.as_tuple().exponent
+    # Postgres would round extra places silently, and the value would look restated every run.
+    if not isinstance(exponent, int) or exponent < -CRORE_SCALE:
+        raise ValueError(f"value {value!r} has more places than AlphaPulse keeps")
+    return amount
+
+
+def _income_values(
+    data: Mapping[str, object], basis: StatementBasis, period_kind: PeriodKind
+) -> dict[tuple[date, IncomeLine], Decimal]:
+    """The kept lines of `data.income_statement`, a list of `{category, history}` where each
+    history entry is `{value, period, change}`, newest first. Other categories are not kept.
+    """
+    sent = (data.get("type"), data.get("time_period"), data.get("units_in"))
+    if sent != (basis.value, period_kind.value, "crore"):
+        raise ValueError(f"type, time_period and units_in are {sent}")
+    lines = data.get("income_statement")
+    if not isinstance(lines, list):
+        raise ValueError("there is no income_statement list")
+    kept = {line.value: line for line in IncomeLine}
+    values: dict[tuple[date, IncomeLine], Decimal] = {}
+    for block in lines:
+        history = block.get("history") if isinstance(block, dict) else None
+        if not isinstance(block, dict) or not isinstance(history, list):
+            raise ValueError(f"{block!r} is not a category with a history")
+        line = kept.get(str(block.get("category")))
+        if line is None:
+            continue
+        for entry in history:
+            if not isinstance(entry, dict):
+                raise ValueError(f"{line} has {entry!r}, not a period and value")
+            if entry.get("value") is None:
+                continue
+            key = _period_month(entry.get("period")), line
+            value = _crore(entry["value"])
+            if values.setdefault(key, value) != value:
+                raise ValueError(f"{line} for {entry.get('period')} is sent twice")
+    return values
+
+
 def _error(body: object) -> tuple[str, str]:
     if isinstance(body, dict) and isinstance(errors := body.get("errors"), list) and errors:
         first = errors[0]
@@ -273,6 +364,17 @@ class UpstoxClient:
             if not rows:
                 break
         return [days[day][0] for day in sorted(days)]
+
+    def income_statement(
+        self, isin: str, basis: StatementBasis, period_kind: PeriodKind
+    ) -> IncomeStatement:
+        path = f"/v2/fundamentals/{isin}/income-statement?type={basis}&time_period={period_kind}"
+        content, data = self._fetch(path)
+        try:
+            values = _income_values(data, basis, period_kind)
+        except ValueError as error:
+            raise UpstoxResponseError(f"GET {path} sent a bad statement: {error}") from error
+        return IncomeStatement(basis, period_kind, path, content, values)
 
     def _data(self, path: str) -> Mapping[str, object]:
         return self._fetch(path)[1]
