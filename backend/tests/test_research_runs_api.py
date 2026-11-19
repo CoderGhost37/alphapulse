@@ -55,7 +55,7 @@ def test_weights_start_equal_and_are_saved_as_text(client: TestClient, clean_ops
     assert [(item["factor"], item["built"], item["weight"]) for item in before[:3]] == [
         ("macro_tailwind", True, "1.00"),
         ("activity_acceleration", True, "1.00"),
-        ("earnings_momentum", False, "1.00"),
+        ("earnings_momentum", True, "1.00"),
     ]
 
     response = client.put(
@@ -81,6 +81,7 @@ def test_weights_start_equal_and_are_saved_as_text(client: TestClient, clean_ops
         | {
             "macro_tailwind": "0",
             "activity_acceleration": "0",
+            "earnings_momentum": "0",
             "relative_strength": "0",
             "breadth": "0",
         },
@@ -110,13 +111,13 @@ def test_taking_a_run_twice_gives_it_once(client: TestClient) -> None:
         False,
         "sector-z/1",
     )
-    assert (run["factors_total"], run["factors_built"], run["factors_weighted"]) == (7, 4, 2)
+    assert (run["factors_total"], run["factors_built"], run["factors_weighted"]) == (7, 5, 2)
     assert body["result"]["against"] is None
     factors = body["result"]["factors"]
     assert [(f["factor"], f["built"], f["status"]) for f in factors[:3]] == [
         ("macro_tailwind", True, "scored"),
         ("activity_acceleration", True, "scored"),
-        ("earnings_momentum", False, "not_built"),
+        ("earnings_momentum", True, "too_few"),
     ]
     assert (factors[0]["raw_unit"], factors[1]["raw_unit"]) == ("strength", "percentage_points")
 

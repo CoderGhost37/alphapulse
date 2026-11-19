@@ -24,6 +24,7 @@ import { Change } from '../components/Change'
 import { DataTable, type Column } from '../components/DataTable'
 import { StatusBadge } from '../components/StatusBadge'
 import {
+  formatCrore,
   formatExact,
   formatIstDate,
   formatIstDateTime,
@@ -186,8 +187,47 @@ function breadthSteps(factor: RunFactor, value: FactorValue, inputs: BreadthInpu
   ]
 }
 
+type EarningsInputs = Extract<FactorValue['inputs'], { kind: 'earnings_momentum' }>
+
+function earningsSteps(factor: RunFactor, value: FactorValue, inputs: EarningsInputs): CalculationStep[] {
+  const percent = (rate: string | null) => formatPercent(rate, { signed: true, decimals: 4 })
+  const month = (start: string) => formatPeriod(start, { frequency: 'monthly', year_start_month: 1 })
+  const counted = {
+    description: `${factor.name}: Annual statements (interim), not trailing twelve months. Each Nifty 500 member's latest year against the year before, consolidated where it has both years`,
+    result: `${inputs.members_counted} of ${inputs.members} members counted; ${inputs.members_stale} with a latest year over 18 months old, ${inputs.members_without_statements} without both years, ${inputs.standalone_used} standalone`,
+  }
+  if (inputs.members_counted === 0) return [counted]
+  return [
+    counted,
+    {
+      description: `${factor.name}: latest years ending`,
+      result: inputs.latest_years.map((year) => `${month(year.month)} (${year.companies})`).join(', '),
+    },
+    {
+      description: `${factor.name}: growth of the counted members' summed revenue`,
+      expression: `${formatCrore(inputs.revenue_now)} ÷ ${formatCrore(inputs.revenue_prior)} − 1`,
+      result: percent(inputs.revenue_growth),
+    },
+    {
+      description: `${factor.name}: growth of their summed net profit`,
+      expression: `${formatCrore(inputs.net_profit_now)} ÷ ${formatCrore(inputs.net_profit_prior)} − 1`,
+      result: percent(inputs.profit_growth),
+    },
+    ...(value.raw !== null
+      ? [
+          {
+            description: `${factor.name}: the mean of the two`,
+            expression: `(${percent(inputs.revenue_growth)} + ${percent(inputs.profit_growth)}) ÷ 2`,
+            result: percent(value.raw),
+          },
+        ]
+      : []),
+  ]
+}
+
 function inputSteps(factor: RunFactor, value: FactorValue): CalculationStep[] {
   const inputs = value.inputs
+  if (inputs.kind === 'earnings_momentum') return earningsSteps(factor, value, inputs)
   if (inputs.kind === 'relative_strength') return relativeStrengthSteps(factor, value, inputs)
   if (inputs.kind === 'breadth') return breadthSteps(factor, value, inputs)
   if (inputs.kind === 'macro_tailwind') {

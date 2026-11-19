@@ -525,6 +525,72 @@ describe('Sector scores card', () => {
     expect(drawer.getAllByText('+62.5000 pp').length).toBeGreaterThan(0)
   })
 
+  it('shows the summed annual statements behind earnings momentum and that they are interim', async () => {
+    const factors = FACTORS.map((item) =>
+      item.factor === 'earnings_momentum'
+        ? { ...item, raw_unit: 'percent' as const, built: true, status: 'too_few' as const, values_count: 4 }
+        : item,
+    )
+    const earnings: FactorValue = {
+      factor: 'earnings_momentum',
+      status: 'unscored',
+      detail: 'Only 4 sectors had a value to score, and a Z across sectors needs 5.',
+      raw: '12.803300000000',
+      center: null,
+      scale: null,
+      z: null,
+      clipped_from: null,
+      contribution: null,
+      previous_raw: null,
+      previous_z: null,
+      z_change: null,
+      inputs: {
+        kind: 'earnings_momentum',
+        method: 'annual/1',
+        members: 3,
+        members_counted: 2,
+        members_stale: 1,
+        members_without_statements: 0,
+        standalone_used: 1,
+        latest_years: [
+          { month: '2026-03-01', companies: 1 },
+          { month: '2025-12-01', companies: 1 },
+        ],
+        revenue_now: '1130.000000000000000000000000',
+        revenue_prior: '1010.000000000000000000000000',
+        net_profit_now: '116.000000000000000000000000',
+        net_profit_prior: '102.000000000000000000000000',
+        revenue_growth: '11.8812',
+        profit_growth: '13.7255',
+      },
+    }
+    const sectors = [{ ...CAPITAL_GOODS, values: [...CAPITAL_GOODS.values, earnings] }]
+    stubApi([SECOND, FIRST], {}, () => ({ ...run(SECOND, FIRST, sectors), factors }))
+    renderApp('/sectors')
+
+    const row = within((await scores()).getByRole('row', { name: /Capital goods/ }))
+    await userEvent.click(row.getByRole('button', { name: /How was this calculated/ }))
+
+    const drawer = within(await screen.findByRole('dialog'))
+    expect(
+      drawer.getByText(
+        "Earnings momentum: Annual statements (interim), not trailing twelve months. Each Nifty 500 member's latest year against the year before, consolidated where it has both years",
+      ),
+    ).toBeInTheDocument()
+    expect(
+      drawer.getByText(
+        '2 of 3 members counted; 1 with a latest year over 18 months old, 0 without both years, 1 standalone',
+      ),
+    ).toBeInTheDocument()
+    expect(drawer.getByText('Mar 2026 (1), Dec 2025 (1)')).toBeInTheDocument()
+    expect(drawer.getByText('₹1,130.00 Cr ÷ ₹1,010.00 Cr − 1')).toBeInTheDocument()
+    expect(drawer.getByText('+11.8812%')).toBeInTheDocument()
+    expect(drawer.getByText('₹116.00 Cr ÷ ₹102.00 Cr − 1')).toBeInTheDocument()
+    expect(drawer.getByText('+13.7255%')).toBeInTheDocument()
+    expect(drawer.getByText('(+11.8812% + +13.7255%) ÷ 2')).toBeInTheDocument()
+    expect(drawer.getAllByText('+12.8033%').length).toBeGreaterThan(0)
+  })
+
   it('takes a run and shows it', async () => {
     const third = summary(3, '2026-11-20T10:00:00+05:30')
     const taken: ResearchRunTake = { outcome: 'taken', result: run(third, SECOND) }
