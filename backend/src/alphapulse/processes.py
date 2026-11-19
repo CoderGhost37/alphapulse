@@ -92,6 +92,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     universe_caps.add_argument("file", type=Path)
 
+    upstox = subcommands.add_parser("upstox", help="Work with the read-only Upstox connection.")
+    upstox.add_subparsers(dest="action", required=True).add_parser(
+        "check",
+        help="Prove the Upstox login with one market status read, then show the instruments "
+        "catalogue and how many Nifty 500 members it lists. Exits 1 unless both are in place.",
+    )
+
     args = parser.parse_args(argv)
     settings = Settings()
     setup_logging(settings.log_level)
@@ -105,6 +112,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             parser.error(f"--to {end} is before --from {args.start}")
         scope = Scope(args.amc_id, args.start, end, tuple(args.schemes))
         sys.exit(commands.backfill_history(settings, scope))
+    elif args.command == "upstox":
+        sys.exit(commands.upstox_check(settings))
     elif args.command == "universe":
         try:
             if args.action == "caps":

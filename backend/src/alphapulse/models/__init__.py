@@ -37,6 +37,7 @@ from alphapulse.models.reference import (
     MarketCalendarYear,
     MarketDay,
     Scheme,
+    UpstoxInstrument,
 )
 from alphapulse.models.scoring import (
     ResearchRun,
@@ -102,5 +103,6 @@ __all__ = [
     "ThemeEvidence",
     "ThemeSectorExposure",
     "Transaction",
+    "UpstoxInstrument",
     "UserSettings",
 ]

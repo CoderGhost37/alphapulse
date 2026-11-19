@@ -88,6 +88,11 @@
   min-width: 180px;
 }
 
+.flag {
+  align-self: flex-start;
+  margin-top: var(--ap-space-1);
+}
+
 .codes {
   font-family: var(--ap-font-mono);
   font-size: 12px;

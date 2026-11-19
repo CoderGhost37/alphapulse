@@ -1,0 +1,237 @@
+import base64
+import json
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx2
+import pytest
+
+from alphapulse.settings import Settings
+from alphapulse.upstox import (
+    ForbiddenRequestError,
+    StaticIpRequiredError,
+    UpstoxClient,
+    UpstoxError,
+    UpstoxLoginExpiredError,
+    UpstoxLoginMissingError,
+    UpstoxLoginRejectedError,
+    UpstoxRateLimitedError,
+    UpstoxRefusedError,
+    UpstoxUnavailableError,
+    open_client,
+)
+from alphapulse.upstox.client import INSTRUMENTS_URL
+from alphapulse.upstox.limiter import UPSTOX_WINDOWS, RateLimiter
+from alphapulse.upstox.login import read_login
+
+NOW = datetime(2026, 11, 19, 9, 0, tzinfo=UTC)
+STATUS_URL = "https://api.upstox.com/v2/market/status/NSE"
+GZIP = {"Content-Type": "application/gzip", "Last-Modified": "Wed, 18 Nov 2026 23:51:25 GMT"}
+JSON = {"Content-Type": "application/json"}
+
+
+def fake_jwt(expires: datetime) -> str:
+    def part(claims: dict[str, object]) -> str:
+        return base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+
+    return f"{part({'alg': 'none'})}.{part({'exp': int(expires.timestamp())})}.not-a-signature"
+
+
+def status_body(status: str = "NORMAL_OPEN") -> bytes:
+    data = {"exchange": "NSE", "status": status, "last_updated": 1763535600000}
+    return json.dumps({"status": "success", "data": data}).encode()
+
+
+def error_body(code: str, message: str) -> bytes:
+    errors = [{"errorCode": code, "message": message, "propertyPath": None}]
+    return json.dumps({"status": "error", "errors": errors}).encode()
+
+
+class FakeUpstox:
+    def __init__(self) -> None:
+        self.requests: list[httpx2.Request] = []
+        self.answer: Callable[[httpx2.Request], httpx2.Response] = self.default
+
+    def default(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "assets.upstox.com":
+            return httpx2.Response(200, content=b"\x1f\x8bgz", headers=GZIP)
+        return httpx2.Response(200, content=status_body(), headers=JSON)
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        return self.answer(request)
+
+
+class Harness:
+    def __init__(self, tmp_path: Path) -> None:
+        self.upstox = FakeUpstox()
+        self.sleeps: list[float] = []
+        self.now = NOW
+        self.limiter = RateLimiter(UPSTOX_WINDOWS, clock=lambda: self.now, sleep=self.sleeps.append)
+        self.login_file = tmp_path / "upstox_analytics_token"
+        self.jwt = fake_jwt(NOW + timedelta(days=288))
+        self.login_file.write_text(f"{self.jwt}\n")
+
+    @contextmanager
+    def client(self, login_file: Path | None = None) -> Iterator[UpstoxClient]:
+        settings = Settings(upstox_analytics_token_file=login_file or self.login_file)
+        with open_client(
+            settings,
+            transport=httpx2.MockTransport(self.upstox),
+            limiter=self.limiter,
+            clock=lambda: self.now,
+        ) as client:
+            yield client
+
+
+@pytest.fixture
+def harness(tmp_path: Path) -> Harness:
+    return Harness(tmp_path)
+
+
+def test_the_instruments_file_comes_back_as_sent_with_its_date(harness: Harness) -> None:
+    with harness.client() as client:
+        file = client.instruments_file()
+    assert file.content == b"\x1f\x8bgz"
+    assert file.last_modified == datetime(2026, 11, 18, 23, 51, 25, tzinfo=UTC)
+    assert [str(r.url) for r in harness.upstox.requests] == [INSTRUMENTS_URL]
+
+
+def test_the_public_file_carries_no_login_and_the_api_carries_the_bearer(
+    harness: Harness,
+) -> None:
+    with harness.client() as client:
+        client.instruments_file()
+        assert client.market_status() == "NORMAL_OPEN"
+    public, signed = harness.upstox.requests
+    assert "Authorization" not in public.headers
+    assert signed.headers["Authorization"] == f"Bearer {harness.jwt}"
+
+
+def test_the_client_shows_when_the_login_expires_but_never_the_login(harness: Harness) -> None:
+    with harness.client() as client:
+        assert client.login_expires_at == NOW + timedelta(days=288)
+    login = read_login(harness.login_file)
+    assert harness.jwt not in repr(login)
+    assert harness.jwt not in str(login)
+
+
+@pytest.mark.parametrize(
+    "send",
+    [
+        lambda http: http.post(STATUS_URL, json={}),
+        lambda http: http.delete(STATUS_URL),
+        lambda http: http.get("https://api.upstox.com/v2/user/profile"),
+        lambda http: http.get("https://api.upstox.com/v2/market/status/NSE/extra"),
+        lambda http: http.get("http://api.upstox.com/v2/market/status/NSE"),
+        lambda http: http.get("https://example.com/market-quote/instruments/exchange/NSE.json.gz"),
+        lambda http: http.get(INSTRUMENTS_URL, headers={"Authorization": "Bearer stolen"}),
+    ],
+    ids=["post", "delete", "unlisted path", "longer path", "plain http", "other host", "login"],
+)
+def test_anything_but_an_allowlisted_get_is_refused_before_the_network(
+    harness: Harness, send: Callable[[httpx2.Client], object]
+) -> None:
+    with harness.client() as client, pytest.raises(ForbiddenRequestError):
+        send(client._http)
+    assert harness.upstox.requests == []
+
+
+def test_a_redirect_is_refused_not_followed(harness: Harness) -> None:
+    harness.upstox.answer = lambda _: httpx2.Response(
+        302, headers={"Location": "https://example.com/elsewhere"}
+    )
+    with harness.client() as client, pytest.raises(ForbiddenRequestError):
+        client.market_status()
+    assert [r.url.host for r in harness.upstox.requests] == ["api.upstox.com"]
+
+
+def test_an_expired_login_fails_before_the_network(harness: Harness) -> None:
+    harness.login_file.write_text(fake_jwt(NOW - timedelta(seconds=1)))
+    with harness.client() as client, pytest.raises(UpstoxLoginExpiredError):
+        client.market_status()
+    assert harness.upstox.requests == []
+
+
+@pytest.mark.parametrize("content", ["", "not a jwt", "a.b.c", "missing"])
+def test_a_missing_login_fails_signed_routes_before_the_network_and_spares_the_file(
+    harness: Harness, content: str
+) -> None:
+    login_file = harness.login_file.with_name("other")
+    if content != "missing":
+        login_file.write_text(content)
+    with harness.client(login_file) as client:
+        assert client.login_expires_at is None
+        with pytest.raises(UpstoxLoginMissingError):
+            client.market_status()
+        client.instruments_file()
+    assert [r.url.host for r in harness.upstox.requests] == ["assets.upstox.com"]
+
+
+def test_no_login_file_setting_fails_signed_routes(harness: Harness) -> None:
+    settings = Settings(upstox_analytics_token_file=None)
+    with (
+        open_client(settings, transport=httpx2.MockTransport(harness.upstox)) as client,
+        pytest.raises(UpstoxLoginMissingError, match="UPSTOX_ANALYTICS_TOKEN_FILE"),
+    ):
+        client.market_status()
+    assert harness.upstox.requests == []
+
+
+def test_the_limiter_sleeps_once_the_per_second_bucket_is_spent(harness: Harness) -> None:
+    with harness.client() as client:
+        for _ in range(25):
+            client.market_status()
+        assert harness.sleeps == []
+        client.market_status()
+        assert harness.sleeps == [pytest.approx(1 / 25)]
+        for _ in range(30):
+            client.instruments_file()
+    assert len(harness.sleeps) == 1
+
+
+def test_the_bucket_refills_with_time(harness: Harness) -> None:
+    with harness.client() as client:
+        for _ in range(25):
+            client.market_status()
+        harness.now += timedelta(seconds=1)
+        for _ in range(25):
+            client.market_status()
+    assert harness.sleeps == []
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "error"),
+    [
+        (401, error_body("UDAPI1221", "permitted only from the static IP"), StaticIpRequiredError),
+        (401, error_body("UDAPI100050", "Invalid credentials"), UpstoxLoginRejectedError),
+        (429, b"Too Many Requests", UpstoxRateLimitedError),
+        (400, error_body("UDAPI1148", "Invalid date range"), UpstoxRefusedError),
+        (503, b"<html>down</html>", UpstoxUnavailableError),
+        (200, json.dumps({"status": "success", "data": None}).encode(), UpstoxError),
+    ],
+    ids=["static ip", "rejected", "rate limited", "refused", "unavailable", "no data"],
+)
+def test_upstox_errors_map_to_types_callers_branch_on(
+    harness: Harness, status: int, body: bytes, error: type[UpstoxError]
+) -> None:
+    harness.upstox.answer = lambda _: httpx2.Response(status, content=body, headers=JSON)
+    with harness.client() as client, pytest.raises(error) as raised:
+        client.market_status()
+    assert harness.jwt not in str(raised.value)
+    if isinstance(raised.value, UpstoxRefusedError):
+        assert raised.value.code == "UDAPI1148"
+
+
+def test_an_unreachable_upstox_is_unavailable(harness: Harness) -> None:
+    def unreachable(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("no route", request=request)
+
+    harness.upstox.answer = unreachable
+    with harness.client() as client:
+        with pytest.raises(UpstoxUnavailableError):
+            client.market_status()
+        with pytest.raises(UpstoxUnavailableError):
+            client.instruments_file()

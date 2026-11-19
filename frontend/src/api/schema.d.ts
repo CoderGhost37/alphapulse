@@ -3029,6 +3029,11 @@ export interface components {
             name: string;
             /** Nse Industry */
             nse_industry: string;
+            /**
+             * On Upstox
+             * @description Whether Upstox's latest instruments file lists this ISIN on NSE. False for every member until the first sync, when the universe's `on_upstox` is null.
+             */
+            on_upstox: boolean;
             /** Reason */
             reason: string;
             /** Sector Code */
@@ -3048,6 +3053,11 @@ export interface components {
              * @description Current members, by sector then name.
              */
             members: components["schemas"]["UniverseMemberOut"][];
+            /**
+             * On Upstox
+             * @description Current members Upstox's latest instruments file lists on NSE, joined by ISIN. Null until the Upstox instruments job first succeeds.
+             */
+            on_upstox: number | null;
             /**
              * Sectors
              * @description Every sector, in the funnel's order.

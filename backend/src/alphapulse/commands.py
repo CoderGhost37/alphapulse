@@ -4,20 +4,25 @@ import time
 from datetime import date
 from pathlib import Path
 
+import httpx2
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.amfi.backfill import BackfillBusyError, Scope, WindowOutcome, backfill
 from alphapulse.amfi.http import amfi_client
-from alphapulse.clock import utc_now
+from alphapulse.clock import IST, Clock, utc_now
 from alphapulse.db import create_db_engine
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
 from alphapulse.market_calendar_store import import_holiday_list, parse_holiday_csv
-from alphapulse.models.enums import HistoryWindowStatus, JobStatus, Source
+from alphapulse.models import IndexMembership, Instrument
+from alphapulse.models.enums import HistoryWindowStatus, JobStatus, Source, UpstoxSegment
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
 from alphapulse.universe.caps import CapImport, CaptureOutcome, import_cap_file
 from alphapulse.universe.importer import NIFTY_500, import_constituents
+from alphapulse.upstox import UpstoxError, UpstoxLoginMissingError, open_client
+from alphapulse.upstox.catalogue import equity_keys, listed_counts
 
 
 def run_job(settings: Settings, name: str) -> int:
@@ -160,3 +165,59 @@ def import_cap_list(settings: Settings, path: Path) -> int:
     for line in _cap_sentences(result):
         print(line)
     return 0
+
+
+def _login_sentence(
+    settings: Settings, transport: httpx2.BaseTransport | None, clock: Clock
+) -> str:
+    with open_client(settings, transport=transport, clock=clock) as client:
+        status = client.market_status()
+        expires = client.login_expires_at
+    if expires is None:
+        raise UpstoxLoginMissingError("a signed read succeeded without a login")
+    days = (expires - clock()).days
+    until = f"{expires.astimezone(IST):%d %b %Y} ({days} days)"
+    return f"Upstox login valid until {until}. NSE is {status}."
+
+
+def _catalogue_sentence(session: Session) -> str | None:
+    counts = listed_counts(session)
+    listings, indices = counts[UpstoxSegment.NSE_EQ], counts[UpstoxSegment.NSE_INDEX]
+    if not listings:
+        return None
+    members = list(
+        session.scalars(
+            select(Instrument.isin)
+            .join(IndexMembership, IndexMembership.instrument_id == Instrument.id)
+            .where(IndexMembership.index_code == NIFTY_500, IndexMembership.valid_to.is_(None))
+        )
+    )
+    sentence = f"Catalogue: {listings:,} NSE listings and {indices:,} indices."
+    if not members:
+        return f"{sentence} No {NIFTY_500} members are loaded yet."
+    listed = len(equity_keys(session, members))
+    return f"{sentence} {listed} of {len(members)} {NIFTY_500} members listed."
+
+
+def upstox_check(
+    settings: Settings,
+    *,
+    transport: httpx2.BaseTransport | None = None,
+    clock: Clock = utc_now,
+) -> int:
+    try:
+        login = _login_sentence(settings, transport, clock)
+    except UpstoxError as error:
+        login = f"Upstox login not usable: {error}"
+        usable = False
+    else:
+        usable = True
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            catalogue = _catalogue_sentence(session)
+    finally:
+        engine.dispose()
+    print(login)
+    print(catalogue or "Catalogue: empty. Run `alphapulse job run upstox_instruments`.")
+    return 0 if usable and catalogue else 1

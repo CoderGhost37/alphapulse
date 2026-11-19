@@ -4730,6 +4730,11 @@
             "title": "Nse Industry",
             "type": "string"
           },
+          "on_upstox": {
+            "description": "Whether Upstox's latest instruments file lists this ISIN on NSE. False for every member until the first sync, when the universe's `on_upstox` is null.",
+            "title": "On Upstox",
+            "type": "boolean"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
@@ -4759,7 +4764,8 @@
           "reason",
           "nse_industry",
           "member_since",
-          "cap"
+          "cap",
+          "on_upstox"
         ],
         "title": "UniverseMemberOut",
         "type": "object"
@@ -4799,6 +4805,18 @@
             "title": "Members",
             "type": "array"
           },
+          "on_upstox": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current members Upstox's latest instruments file lists on NSE, joined by ISIN. Null until the Upstox instruments job first succeeds.",
+            "title": "On Upstox"
+          },
           "sectors": {
             "description": "Every sector, in the funnel's order.",
             "items": {
@@ -4813,7 +4831,8 @@
           "latest_import",
           "cap_list",
           "sectors",
-          "members"
+          "members",
+          "on_upstox"
         ],
         "title": "UniverseOut",
         "type": "object"
