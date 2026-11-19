@@ -142,6 +142,11 @@ function Members({ universe }: { universe: Universe }) {
           <span className={styles.codes}>
             {member.symbol ?? '—'} · {member.isin}
           </span>
+          {universe.on_upstox !== null && !member.on_upstox && (
+            <span className={styles.flag}>
+              <StatusBadge status="warning" label="Not on Upstox" />
+            </span>
+          )}
         </span>
       ),
     },
@@ -202,6 +207,14 @@ function Members({ universe }: { universe: Universe }) {
         <div>
           <dt>Follow the NSE industry</dt>
           <dd className="tabular">{counts.industry}</dd>
+        </div>
+        <div>
+          <dt>On Upstox</dt>
+          <dd className="tabular">
+            {universe.on_upstox === null
+              ? 'Not synced yet'
+              : `${universe.on_upstox} of ${universe.members.length}`}
+          </dd>
         </div>
       </dl>
       <div className={styles.filters}>

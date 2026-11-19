@@ -76,7 +76,15 @@ function universe(members: Member[], latest: ImportRecord | null = IMPORT, capLi
     members: members.filter((m) => m.sector_code === code).length,
     to_review: members.filter((m) => m.sector_code === code && m.basis === 'name_rule').length,
   }))
-  return { index_code: 'NIFTY 500', latest_import: latest, cap_list: capList, sectors, members, on_upstox: null }
+  const onUpstox = members.filter((m) => m.on_upstox).length
+  return {
+    index_code: 'NIFTY 500',
+    latest_import: latest,
+    cap_list: capList,
+    sectors,
+    members,
+    on_upstox: onUpstox > 0 ? onUpstox : null,
+  }
 }
 
 function json(body: unknown, status = 200) {
@@ -149,6 +157,25 @@ describe('Sectors screen', () => {
     expect(count('Set by hand')).toBe('1')
     expect(screen.getByRole('option', { name: 'NBFCs (2, 1 to review)' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Information technology (1)' })).toBeInTheDocument()
+  })
+
+  it('counts the members on Upstox and flags a member Upstox does not list', async () => {
+    stubApi([{ ...HDFC, on_upstox: true }, BSE, { ...TCS, on_upstox: true }])
+    renderApp('/sectors')
+    await screen.findByRole('region', { name: 'Nifty 500 members and their sectors' })
+
+    expect(count('On Upstox')).toBe('2 of 3')
+    expect(memberRow(/^BSE Ltd\./).getByText('Not on Upstox')).toBeInTheDocument()
+    expect(memberRow(/^HDFC Bank Ltd\./).queryByText('Not on Upstox')).not.toBeInTheDocument()
+  })
+
+  it('flags no member before the first Upstox sync', async () => {
+    stubApi([HDFC, BSE])
+    renderApp('/sectors')
+    await screen.findByRole('region', { name: 'Nifty 500 members and their sectors' })
+
+    expect(count('On Upstox')).toBe('Not synced yet')
+    expect(screen.queryByText('Not on Upstox')).not.toBeInTheDocument()
   })
 
   it('filters by sector, by what needs review, and by name, symbol or ISIN', async () => {
