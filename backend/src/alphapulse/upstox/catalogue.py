@@ -1,7 +1,3 @@
-"""Upstox's NSE instruments file kept as a catalogue of listings and indices, and the ISIN join
-read from it. `sync_instruments` is the only writer of `upstox_instrument`.
-"""
-
 import json
 import logging
 import re
@@ -38,15 +34,15 @@ _INDEX_PREFIX = "NSE_INDEX|"
 
 
 class InstrumentsFileError(ValueError):
-    """The file is not the gzipped JSON array of records Upstox publishes."""
+    pass
 
 
 class CatalogueGateError(RuntimeError):
-    """The file parsed but looks incomplete, so the sync wrote nothing."""
+    pass
 
 
 class NotListedError(LookupError):
-    """The latest instruments file does not list what was asked for."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -58,7 +54,6 @@ class Listing:
     security_type: str | None
 
     def columns(self) -> dict[str, object]:
-        """Every column the file sets, in the order the kept-records artifact writes them."""
         isin = self.key.isin if isinstance(self.key, EquityKey) else None
         return {
             "instrument_key": self.key.wire(),
@@ -74,7 +69,6 @@ class Listing:
 @dataclass(frozen=True)
 class ParsedFile:
     listings: tuple[Listing, ...]
-    # Records dropped, by kind, such as {"not_indian_isin": 2}.
     problems: Mapping[str, int]
 
 
@@ -115,9 +109,6 @@ def _text(record: Mapping[str, object], field: str) -> str:
 
 
 def parse_instruments_file(content: bytes) -> ParsedFile:
-    """Keeps NSE_EQ and NSE_INDEX records. An NSE_EQ record is dropped and counted when its ISIN
-    is not Indian or its key is not `NSE_EQ|<isin>`; a repeated key is dropped and counted.
-    """
     try:
         records = json.loads(_inflate(content), parse_float=Decimal)
     except ValueError as error:
@@ -163,7 +154,6 @@ def parse_instruments_file(content: bytes) -> ParsedFile:
 
 
 def kept_records_artifact(parsed: ParsedFile) -> bytes:
-    """JSON Lines of every kept column, sorted by key, so identical days store one file."""
     return b"".join(
         json.dumps(listing.columns(), sort_keys=True, ensure_ascii=False).encode() + b"\n"
         for listing in parsed.listings
@@ -193,10 +183,6 @@ def _gate(session: Session, parsed: ParsedFile) -> None:
 def sync_instruments(
     session: Session, store: RawStore, file: InstrumentsFile, now: datetime
 ) -> SyncResult:
-    """Makes `upstox_instrument` match the file. A rerun on the same file changes nothing. A key
-    the file drops gets the file's IST date in `removed_on`, and a key that comes back is
-    listed again from its first sighting.
-    """
     parsed = parse_instruments_file(file.content)
     file_date = (file.last_modified or now).astimezone(IST).date()
     _gate(session, parsed)
@@ -250,8 +236,16 @@ def sync_instruments(
     )
 
 
+def listed_counts(session: Session) -> dict[UpstoxSegment, int]:
+    rows = session.execute(
+        select(UpstoxInstrument.segment, func.count())
+        .where(UpstoxInstrument.removed_on.is_(None))
+        .group_by(UpstoxInstrument.segment)
+    )
+    return {segment: 0 for segment in UpstoxSegment} | {segment: n for segment, n in rows}
+
+
 def equity_keys(session: Session, isins: Collection[str]) -> dict[str, EquityKey]:
-    """The ISINs the latest file lists on NSE's cash market. A missing ISIN is not listed."""
     listed = session.scalars(
         select(UpstoxInstrument.isin).where(
             UpstoxInstrument.isin.in_(isins), UpstoxInstrument.removed_on.is_(None)
@@ -261,7 +255,6 @@ def equity_keys(session: Session, isins: Collection[str]) -> dict[str, EquityKey
 
 
 def index_key(session: Session, index_code: str) -> IndexKey:
-    """The index whose trading symbol is `index_code`, such as `NIFTY 500`."""
     wire = session.scalars(
         select(UpstoxInstrument.instrument_key).where(
             UpstoxInstrument.segment == UpstoxSegment.NSE_INDEX,

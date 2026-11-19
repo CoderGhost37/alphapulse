@@ -1,7 +1,3 @@
-"""The Upstox instruments sync end to end against Postgres and a raw store, with Upstox's public
-file played by a mock transport serving synthetic gzipped files.
-"""
-
 import gzip
 import json
 from collections.abc import Collection
@@ -89,6 +85,11 @@ def records(count: int = LISTINGS, *, without: Collection[int] = ()) -> list[dic
 def nse_file(entries: list[dict[str, object]], *, index: bool = True) -> bytes:
     extra = [NIFTY_500, INDIA_VIX] if index else [INDIA_VIX]
     return gzip.compress(json.dumps([FUTURE, *extra, *entries]).encode())
+
+
+def catalogue_file(isins: Collection[str]) -> bytes:
+    named = [listing(0, isin=code, instrument_key=f"NSE_EQ|{code}") for code in isins]
+    return nse_file(named + records(LISTINGS - len(named)))
 
 
 def modified(day: date) -> str:

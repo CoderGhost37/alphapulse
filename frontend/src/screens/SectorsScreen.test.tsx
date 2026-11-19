@@ -26,6 +26,7 @@ const HDFC: Member = {
   nse_industry: 'Financial Services',
   member_since: '2026-11-17',
   cap: { status: 'not_loaded' },
+  on_upstox: false,
 }
 const BSE: Member = {
   isin: 'INE118H01025',
@@ -37,6 +38,7 @@ const BSE: Member = {
   nse_industry: 'Financial Services',
   member_since: '2026-11-17',
   cap: { status: 'not_loaded' },
+  on_upstox: false,
 }
 const BAJAJ: Member = {
   ...BSE,
@@ -56,6 +58,7 @@ const TCS: Member = {
   nse_industry: 'Information Technology',
   member_since: '2026-09-30',
   cap: { status: 'not_loaded' },
+  on_upstox: false,
 }
 
 const SECTORS: [code: string, name: string, industry: string][] = [
@@ -73,7 +76,7 @@ function universe(members: Member[], latest: ImportRecord | null = IMPORT, capLi
     members: members.filter((m) => m.sector_code === code).length,
     to_review: members.filter((m) => m.sector_code === code && m.basis === 'name_rule').length,
   }))
-  return { index_code: 'NIFTY 500', latest_import: latest, cap_list: capList, sectors, members }
+  return { index_code: 'NIFTY 500', latest_import: latest, cap_list: capList, sectors, members, on_upstox: null }
 }
 
 function json(body: unknown, status = 200) {

@@ -25,7 +25,7 @@ from alphapulse.models import (
     RawArtifact,
     Sector,
 )
-from alphapulse.models.enums import CapCategory, SectorBasis
+from alphapulse.models.enums import CapCategory, SectorBasis, UpstoxSegment
 from alphapulse.raw_store import XLSX_MEDIA_TYPE, RawStore
 from alphapulse.system_api import Db, IstDatetime, Now
 from alphapulse.universe import amfi_caps, caps
@@ -37,6 +37,7 @@ from alphapulse.universe.importer import (
     import_constituents,
 )
 from alphapulse.universe.sectors import UnknownIndustryError
+from alphapulse.upstox.catalogue import equity_keys, listed_counts
 
 IndexCode = Annotated[str, Query(description="The index, as its file is loaded.")]
 
@@ -102,6 +103,10 @@ MemberCap = Annotated[ListedCap | NotInListCap | NotLoadedCap, Field(discriminat
 
 class UniverseMemberOut(MemberOut):
     cap: MemberCap
+    on_upstox: bool = Field(
+        description="Whether Upstox's latest instruments file lists this ISIN on NSE. False "
+        "for every member until the first sync, when the universe's `on_upstox` is null."
+    )
 
 
 class CapListOut(BaseModel):
@@ -171,6 +176,10 @@ class UniverseOut(BaseModel):
     cap_list: CapListOut | None = Field(description="The AMFI list in use now, if any.")
     sectors: list[SectorOut] = Field(description="Every sector, in the funnel's order.")
     members: list[UniverseMemberOut] = Field(description="Current members, by sector then name.")
+    on_upstox: int | None = Field(
+        description="Current members Upstox's latest instruments file lists on NSE, joined by "
+        "ISIN. Null until the Upstox instruments job first succeeds."
+    )
 
 
 class SectorChoice(BaseModel):
@@ -257,12 +266,15 @@ def get_universe(db: Db, now: Now, index: IndexCode = NIFTY_500) -> UniverseOut:
         .join(InstrumentSector, InstrumentSector.instrument_id == Instrument.id)
         .where(IndexMembership.index_code == index, IndexMembership.valid_to.is_(None))
     ).all()
-    classes = caps.cap_classes(db, at=now, isins=[instrument.isin for instrument, _, _ in rows])
+    isins = [instrument.isin for instrument, _, _ in rows]
+    classes = caps.cap_classes(db, at=now, isins=isins)
+    on_upstox = equity_keys(db, isins) if listed_counts(db)[UpstoxSegment.NSE_EQ] else None
     members = sorted(
         (
             UniverseMemberOut(
                 **_member_out(instrument, placement, since).model_dump(),
                 cap=_cap(classes.state(instrument.isin)),
+                on_upstox=on_upstox is not None and instrument.isin in on_upstox,
             )
             for instrument, placement, since in rows
         ),
@@ -289,6 +301,7 @@ def get_universe(db: Db, now: Now, index: IndexCode = NIFTY_500) -> UniverseOut:
             for sector in sectors
         ],
         members=members,
+        on_upstox=None if on_upstox is None else len(on_upstox),
     )
 
 

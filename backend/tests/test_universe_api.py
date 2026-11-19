@@ -9,12 +9,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from test_universe_import import BSE, FILE, HDFC_BANK, HEADER, run, without
+from test_upstox_catalogue import catalogue_file
 
 from alphapulse.api import create_app
 from alphapulse.models import AuditLog, IndexImport, RawArtifact
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
 from alphapulse.universe_api import MAX_FILE_BYTES
+from alphapulse.upstox import InstrumentsFile
+from alphapulse.upstox.catalogue import sync_instruments
 
 # Three days after the fixture's file, so an upload can carry a later date.
 NOW = datetime(2026, 11, 20, 5, 0, tzinfo=UTC)
@@ -81,6 +84,7 @@ def test_the_universe_lists_members_with_sector_basis_and_reason(client: TestCli
         "nse_industry": "Financial Services",
         "member_since": "2026-11-17",
         "cap": {"status": "not_loaded"},
+        "on_upstox": False,
     }
     assert body["cap_list"] is None
     latest = body["latest_import"]
@@ -91,6 +95,25 @@ def test_the_universe_lists_members_with_sector_basis_and_reason(client: TestCli
         1,
     )
     assert latest["artifact"]["name"] == "ind_nifty500list.csv"
+
+
+def test_members_show_whether_upstox_lists_them_once_synced(
+    client: TestClient, clean_ops: Engine, tmp_path: Path
+) -> None:
+    body = client.get("/api/universe").json()
+    assert body["on_upstox"] is None
+    assert not any(m["on_upstox"] for m in body["members"])
+
+    listed = [m["isin"] for m in body["members"] if m["isin"] != BSE]
+    with Session(clean_ops) as session:
+        file = InstrumentsFile(catalogue_file(listed), last_modified=None)
+        sync_instruments(session, RawStore(tmp_path / "upstox"), file, NOW)
+        session.commit()
+
+    body = client.get("/api/universe").json()
+    assert body["on_upstox"] == 499
+    assert member(body, BSE)["on_upstox"] is False
+    assert member(body, HDFC_BANK)["on_upstox"] is True
 
 
 def test_sectors_come_in_order_with_member_and_review_counts(client: TestClient) -> None:
@@ -156,9 +179,9 @@ def test_confirming_keeps_the_sector_and_records_where_it_came_from(
         "manual",
         "Confirmed by Kushagra (Financial Services; the name contains 'Bank')",
     )
-    # The universe adds each member's market-cap category to what a confirmation returns.
     assert member(client.get("/api/universe").json(), HDFC_BANK) == confirmed | {
-        "cap": {"status": "not_loaded"}
+        "cap": {"status": "not_loaded"},
+        "on_upstox": False,
     }
     assert audit(clean_ops, HDFC_BANK) == [
         (
