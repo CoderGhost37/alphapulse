@@ -118,7 +118,7 @@ def test_the_three_month_base_is_found_the_same_way(session: Session) -> None:
     [
         ({"activity_acceleration": "0"}, "The runs weigh different factors."),
         ({"macro_tailwind": "2"}, "The runs give the factors different weights."),
-        ({"valuation": "3"}, None),
+        ({"foreign_flows": "3"}, None),
     ],
 )
 def test_runs_that_weigh_other_built_factors_or_weights_give_no_trend(

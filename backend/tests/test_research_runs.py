@@ -59,15 +59,15 @@ def test_a_run_scores_both_factors_across_sectors_and_weighs_them_equally(
 
     view = take(session)
 
-    assert (view.summary.factors_total, view.summary.factors_built) == (7, 5)
-    # Earnings, relative strength and breadth are built but have no statements or bars here, so
-    # no sector has a value.
+    assert (view.summary.factors_total, view.summary.factors_built) == (7, 6)
+    # Earnings, relative strength, valuation and breadth are built but have no statements or bars
+    # here, so no sector has a value.
     assert [factor.status for factor in view.factors] == [
         FactorRunStatus.SCORED,
         FactorRunStatus.SCORED,
         FactorRunStatus.TOO_FEW,
         FactorRunStatus.TOO_FEW,
-        FactorRunStatus.NOT_BUILT,
+        FactorRunStatus.TOO_FEW,
         FactorRunStatus.TOO_FEW,
         FactorRunStatus.NOT_BUILT,
     ]
@@ -231,8 +231,8 @@ def test_taking_a_run_when_nothing_changed_returns_the_latest_and_writes_nothing
         0,
     )
     assert (renamed.outcome, renamed.run_id) == (TakeOutcome.UNCHANGED, first.run_id)
-    assert stored_rows(session) == written == (1, 120, 24)
-    assert first.rows_written == 1 + 7 + 120 + 24
+    assert stored_rows(session) == written == (1, 144, 24)
+    assert first.rows_written == 1 + 7 + 144 + 24
 
 
 def test_each_run_records_the_weights_it_was_taken_with(session: Session) -> None:

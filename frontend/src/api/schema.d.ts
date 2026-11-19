@@ -1745,7 +1745,7 @@ export interface components {
              * Inputs
              * @description What the raw value was made of, as it stood.
              */
-            inputs: components["schemas"]["TailwindInputsOut"] | components["schemas"]["ActivityInputsOut"] | components["schemas"]["RelativeStrengthInputsOut"] | components["schemas"]["BreadthInputsOut"] | components["schemas"]["EarningsInputsOut"];
+            inputs: components["schemas"]["TailwindInputsOut"] | components["schemas"]["ActivityInputsOut"] | components["schemas"]["RelativeStrengthInputsOut"] | components["schemas"]["BreadthInputsOut"] | components["schemas"]["EarningsInputsOut"] | components["schemas"]["ValuationInputsOut"];
             /** Previous Raw */
             previous_raw: string | null;
             /** Previous Z */
@@ -2180,6 +2180,20 @@ export interface components {
             sector_code: string;
             /** Symbol */
             symbol: string | null;
+        };
+        /** MonthlyYieldOut */
+        MonthlyYieldOut: {
+            /**
+             * Earnings Yield
+             * @description Percent, 4 places.
+             */
+            earnings_yield: string;
+            /**
+             * Month End
+             * Format: date
+             * @description The month end asked; a close is the latest bar up to 7 days before it.
+             */
+            month_end: string;
         };
         /** NavFetchOut */
         NavFetchOut: {
@@ -3502,6 +3516,74 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** ValuationInputsOut */
+        ValuationInputsOut: {
+            /**
+             * Center
+             * @description The median earnings yield of the months before the last.
+             */
+            center: string | null;
+            /**
+             * Earnings Yield Now
+             * @description Percent, 4 places.
+             */
+            earnings_yield_now: string | null;
+            /** First Month */
+            first_month: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "valuation";
+            /** Last Month */
+            last_month: string | null;
+            /**
+             * Market Cap Now
+             * @description Crore, 2 places: units x close at the last month end, summed.
+             */
+            market_cap_now: string | null;
+            /** Members */
+            members: number;
+            /**
+             * Members Excluded
+             * @description With units, but without a close or a known net profit at some month end of the window.
+             */
+            members_excluded: number;
+            /**
+             * Members With Units
+             * @description On the AMFI list in use with a bar in its six months.
+             */
+            members_with_units: number;
+            /**
+             * Method
+             * @description `ey-own-history/1`: monthly earnings yield against the history the stored yearly statements reach, not yet 10 years.
+             */
+            method: string;
+            /**
+             * Months
+             * @description Month ends in the window, the last included.
+             */
+            months: number;
+            /**
+             * Net Profit Now
+             * @description Crore, the set's yearly net profit known at the last month end, summed.
+             */
+            net_profit_now: string | null;
+            /** Scale */
+            scale: string | null;
+            /** @description How this sector's own scale was found. */
+            scale_rule: components["schemas"]["ScaleRule"] | null;
+            /**
+             * Series
+             * @description Newest first.
+             */
+            series: components["schemas"]["MonthlyYieldOut"][];
+            /**
+             * Set Size
+             * @description Members with a close and a known net profit at every month end of the window, the same at each.
+             */
+            set_size: number;
         };
         /**
          * ValueStatus

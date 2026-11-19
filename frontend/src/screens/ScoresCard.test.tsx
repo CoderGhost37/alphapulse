@@ -664,6 +664,87 @@ describe('Sector scores card', () => {
     expect(drawer.getAllByText('+12.8033%').length).toBeGreaterThan(0)
   })
 
+  it("shows valuation's earnings yield against the sector's own history and that it is interim", async () => {
+    const factors = FACTORS.map((item) =>
+      item.factor === 'valuation'
+        ? { ...item, built: true, status: 'scored' as const, scale_rule: 'per_sector' as const, values_count: 1 }
+        : item,
+    )
+    const valuation: FactorValue = {
+      factor: 'valuation',
+      status: 'scored',
+      detail: null,
+      raw: '8.000000000000',
+      center: '5.000000000000',
+      scale: '1.482600000000',
+      z: '2.0235',
+      clipped_from: null,
+      contribution: '0.6745',
+      previous_raw: null,
+      previous_z: null,
+      z_change: null,
+      inputs: {
+        kind: 'valuation',
+        method: 'ey-own-history/1',
+        members: 6,
+        members_with_units: 5,
+        members_excluded: 1,
+        set_size: 4,
+        months: 3,
+        first_month: '2026-08-31',
+        last_month: '2026-10-31',
+        net_profit_now: '32.000000000000000000000000',
+        market_cap_now: '400.00',
+        earnings_yield_now: '8.0000',
+        center: '5.000000000000',
+        scale: '1.482600000000',
+        scale_rule: 'mad',
+        series: [
+          { month_end: '2026-10-31', earnings_yield: '8.0000' },
+          { month_end: '2026-09-30', earnings_yield: '6.0000' },
+          { month_end: '2026-08-31', earnings_yield: '4.0000' },
+        ],
+      },
+    }
+    const sectors = [{ ...CAPITAL_GOODS, values: [...CAPITAL_GOODS.values, valuation] }]
+    stubApi([SECOND, FIRST], {}, () => ({ ...run(SECOND, FIRST, sectors), factors }))
+    renderApp('/sectors')
+
+    const row = within((await scores()).getByRole('row', { name: /Capital goods/ }))
+    await userEvent.click(row.getByRole('button', { name: /How was this calculated/ }))
+
+    const drawer = within(await screen.findByRole('dialog'))
+    expect(
+      drawer.getByText(
+        'Valuation: Own history, 3 months (interim). The same Nifty 500 members at every month end: those with a weight, a close and a known net profit at each',
+      ),
+    ).toBeInTheDocument()
+    expect(drawer.getByText('4 members in the set; 1 with a weight left out, 1 without a weight')).toBeInTheDocument()
+    expect(drawer.getByText('₹32.00 Cr ÷ ₹400.00 Cr')).toBeInTheDocument()
+    expect(drawer.getByText('Oct 2026 8.00%, Sep 2026 6.00%, Aug 2026 4.00%')).toBeInTheDocument()
+    expect(drawer.getByText('Valuation: center, the median of the 2 months before Oct 2026')).toBeInTheDocument()
+    expect(drawer.getByText('5.0000%')).toBeInTheDocument()
+    expect(drawer.getByText('Valuation: scale, 1.4826 × the median absolute deviation of those months')).toBeInTheDocument()
+    expect(
+      drawer.getByText(
+        /Valuation: Z = \(raw − center\) ÷ scale\. Center is the median of the sector's own months before; scale is 1\.4826 × the median absolute deviation of those months/,
+      ),
+    ).toBeInTheDocument()
+    expect(drawer.getByText('(8 − 5) ÷ 1.4826')).toBeInTheDocument()
+  })
+
+  it("says why valuation has no Z against any sector's own history", async () => {
+    const tooFew = FACTORS.map((item) =>
+      item.factor === 'valuation' ? { ...item, built: true, status: 'too_few' as const, values_count: 0 } : item,
+    )
+    stubApi([SECOND, FIRST], {}, () => ({ ...run(SECOND, FIRST), factors: tooFew }))
+    renderApp('/sectors')
+
+    expect(
+      await screen.findByText('Valuation has no Z in this run: no sector had 24 months of its own history.'),
+    ).toBeInTheDocument()
+  })
+
   it('takes a run and shows it', async () => {
     const third = summary(3, '2026-11-20T10:00:00+05:30')
     const taken: ResearchRunTake = { outcome: 'taken', result: run(third, SECOND) }

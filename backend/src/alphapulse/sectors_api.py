@@ -44,6 +44,7 @@ from alphapulse.scoring.factors import (
     RawUnit,
     RelativeStrengthInputs,
     TailwindInputs,
+    ValuationInputs,
 )
 from alphapulse.scoring.runs import InvalidWeightsError, RunNotFoundError, TakeOutcome
 from alphapulse.system_api import Db, IstDatetime, Now
@@ -406,12 +407,56 @@ class EarningsInputsOut(BaseModel):
     )
 
 
+class MonthlyYieldOut(BaseModel):
+    month_end: date = Field(
+        description="The month end asked; a close is the latest bar up to 7 days before it."
+    )
+    earnings_yield: Rate = Field(description="Percent, 4 places.")
+
+
+class ValuationInputsOut(BaseModel):
+    kind: Literal["valuation"]
+    method: str = Field(
+        description="`ey-own-history/1`: monthly earnings yield against the history the stored "
+        "yearly statements reach, not yet 10 years."
+    )
+    members: int
+    members_with_units: int = Field(
+        description="On the AMFI list in use with a bar in its six months."
+    )
+    members_excluded: int = Field(
+        description="With units, but without a close or a known net profit at some month end "
+        "of the window."
+    )
+    set_size: int = Field(
+        description="Members with a close and a known net profit at every month end of the "
+        "window, the same at each."
+    )
+    months: int = Field(description="Month ends in the window, the last included.")
+    first_month: date | None
+    last_month: date | None
+    net_profit_now: Rate | None = Field(
+        description="Crore, the set's yearly net profit known at the last month end, summed."
+    )
+    market_cap_now: Rate | None = Field(
+        description="Crore, 2 places: units x close at the last month end, summed."
+    )
+    earnings_yield_now: Rate | None = Field(description="Percent, 4 places.")
+    center: Rate | None = Field(
+        description="The median earnings yield of the months before the last."
+    )
+    scale: Rate | None
+    scale_rule: ScaleRule | None = Field(description="How this sector's own scale was found.")
+    series: list[MonthlyYieldOut] = Field(description="Newest first.")
+
+
 InputsOut = (
     TailwindInputsOut
     | ActivityInputsOut
     | RelativeStrengthInputsOut
     | BreadthInputsOut
     | EarningsInputsOut
+    | ValuationInputsOut
 )
 FactorInputsOut = Annotated[InputsOut, Field(discriminator="kind")]
 
@@ -714,6 +759,28 @@ def _inputs_out(inputs: Inputs) -> InputsOut:
                 net_profit_prior=inputs.net_profit_prior,
                 revenue_growth=inputs.revenue_growth,
                 profit_growth=inputs.profit_growth,
+            )
+        case ValuationInputs():
+            return ValuationInputsOut(
+                kind="valuation",
+                method=inputs.method,
+                members=inputs.members,
+                members_with_units=inputs.members_with_units,
+                members_excluded=inputs.members_excluded,
+                set_size=inputs.set_size,
+                months=inputs.months,
+                first_month=inputs.first_month,
+                last_month=inputs.last_month,
+                net_profit_now=inputs.net_profit_now,
+                market_cap_now=inputs.market_cap_now,
+                earnings_yield_now=inputs.earnings_yield_now,
+                center=inputs.center,
+                scale=inputs.scale,
+                scale_rule=inputs.scale_rule,
+                series=[
+                    MonthlyYieldOut(month_end=month.month_end, earnings_yield=month.earnings_yield)
+                    for month in inputs.series
+                ],
             )
 
 

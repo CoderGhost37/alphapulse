@@ -30,6 +30,7 @@ def test_the_registry_lists_every_factor_once_in_plan_order() -> None:
         Factor.ACTIVITY_ACCELERATION,
         Factor.EARNINGS_MOMENTUM,
         Factor.RELATIVE_STRENGTH,
+        Factor.VALUATION,
         Factor.BREADTH,
     ]
 
@@ -80,6 +81,7 @@ def test_a_factor_missing_from_the_stored_weights_weighs_one(session: Session) -
                 "activity_acceleration": "0",
                 "earnings_momentum": "0",
                 "relative_strength": "0",
+                "valuation": "0",
                 "breadth": "0",
             },
             "at least one built factor",

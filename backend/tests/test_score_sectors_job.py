@@ -53,11 +53,11 @@ def test_it_fires_on_saturday_and_sunday_mornings_ist() -> None:
 def test_it_takes_one_run_a_month(clean_ops: Engine) -> None:
     seed(clean_ops)
 
-    assert run_at(clean_ops, NOW) == 1 + 7 + 120 + 24
+    assert run_at(clean_ops, NOW) == 1 + 7 + 144 + 24
     change_a_theme(clean_ops, -2)
     assert run_at(clean_ops, NOW + timedelta(days=1)) == 0
     next_month = datetime(2026, 12, 5, 9, 30, tzinfo=IST)
-    assert run_at(clean_ops, next_month) == 152
+    assert run_at(clean_ops, next_month) == 176
 
     with Session(clean_ops) as session:
         listed = runs(session)
@@ -86,12 +86,12 @@ def test_the_month_is_the_ist_month(clean_ops: Engine) -> None:
         session.commit()
     change_a_theme(clean_ops, -2)
 
-    assert run_at(clean_ops, late_november_utc) == 152
+    assert run_at(clean_ops, late_november_utc) == 176
 
 
 def test_nothing_changed_since_last_month_writes_nothing(clean_ops: Engine) -> None:
     seed(clean_ops)
-    assert run_at(clean_ops, NOW) == 152
+    assert run_at(clean_ops, NOW) == 176
 
     assert run_at(clean_ops, datetime(2026, 12, 5, 9, 30, tzinfo=IST)) == 0
     with Session(clean_ops) as session:
