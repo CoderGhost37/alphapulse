@@ -4,7 +4,7 @@ Date: 19 Nov 2026 IST. Run from 14:27 to 15:20 IST on the VPS, whose address is 
 
 Labels: **observed** means seen in a response today. **inferred** means worked out from what was seen. **docs** means read in Upstox's developer documentation today (`upstox.com/developer/api-documentation/<page>.md`) and not tested.
 
-Scripts and raw responses stay in the gitignored `.data/upstox-spike/`. Nothing in the repo carries the token.
+The throwaway scripts and raw responses were kept in the branch worktree's gitignored `.data/` and were deleted with it at merge, so the counts below are the record. Rerunning the spike rebuilds them. Nothing in the repo carries the token.
 
 ## Answer
 
