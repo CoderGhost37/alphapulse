@@ -47,6 +47,7 @@ from alphapulse.models.universe import (
     IndexMembership,
     InstrumentSector,
     Sector,
+    SectorActivitySeries,
 )
 
 __all__ = [
@@ -85,6 +86,7 @@ __all__ = [
     "RawArtifact",
     "Scheme",
     "Sector",
+    "SectorActivitySeries",
     "SourceDocument",
     "Theme",
     "ThemeEvidence",

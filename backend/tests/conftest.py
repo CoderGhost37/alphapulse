@@ -55,7 +55,7 @@ def clean_ops(engine: Engine) -> Iterator[Engine]:
             connection.execute(
                 text(
                     "TRUNCATE extraction_sector, extraction_quote, extraction_proposal, "
-                    "extraction_run, "
+                    "extraction_run, sector_activity_series, "
                     "theme_sector_exposure, theme_evidence, theme, job_run, market_day, "
                     "market_calendar_year, "
                     "user_settings, amfi_nav_fetch, amfi_history_window, nav_snapshot, scheme, "

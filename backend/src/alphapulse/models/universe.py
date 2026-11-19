@@ -19,6 +19,22 @@ class Sector(Base):
     sort_order: Mapped[int]
 
 
+class SectorActivitySeries(Base):
+    """The official series Kushagra chose to measure a sector's real activity, and why. One per
+    sector; no row means the sector skips the activity factor. Changes are in `audit_log`.
+    """
+
+    __tablename__ = "sector_activity_series"
+    __table_args__ = (
+        CheckConstraint("reason <> '' AND reason = btrim(reason)", name="reason_trimmed"),
+    )
+
+    sector_code: Mapped[str] = mapped_column(ForeignKey("sector.code"), primary_key=True)
+    series_id: Mapped[int] = mapped_column(ForeignKey("macro_series.id"))
+    reason: Mapped[str] = mapped_column(String(300))
+    updated_at: Mapped[datetime]
+
+
 class IndexImport(Base):
     """One constituent file loaded for an index, with what it changed."""
 

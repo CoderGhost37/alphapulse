@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0017"
+HEAD = "0018"
 
 CATALOG = text(
     """
@@ -545,3 +545,40 @@ def test_0017_downgrade_refuses_while_a_run_or_a_mark_is_held(
     with at_head.connect() as connection:
         version = connection.scalar(text("SELECT version_num FROM alembic_version"))
     assert version == HEAD
+
+
+def test_0018_downgrade_refuses_while_a_sector_has_an_activity_series(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO sector (code, name, nse_industry, sort_order) "
+                "VALUES ('power', 'Power', 'Power', 0)"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO macro_series (source, code, name, unit, frequency, geography) "
+                "VALUES ('mospi', 'iip:x:index', 'IIP', 'index', 'monthly', 'IND')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO sector_activity_series (sector_code, series_id, reason, updated_at) "
+                "SELECT 'power', id, 'Held reason', now() FROM macro_series"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="1 sector activity series choices would be lost"):
+        command.downgrade(alembic_config, "0017")
+
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        held = connection.scalar(text("SELECT reason FROM sector_activity_series"))
+    assert (version, held) == (HEAD, "Held reason")
+
+    with at_head.begin() as connection:
+        connection.execute(text("DELETE FROM sector_activity_series"))
+    command.downgrade(alembic_config, "0017")
+    command.upgrade(alembic_config, "head")

@@ -42,6 +42,94 @@
         "title": "AcceptIn",
         "type": "object"
       },
+      "ActivityOut": {
+        "properties": {
+          "as_of": {
+            "description": "Values are those known at this moment.",
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "sectors": {
+            "description": "Every sector, in the funnel's order.",
+            "items": {
+              "$ref": "#/components/schemas/SectorActivityOut"
+            },
+            "title": "Sectors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "sectors"
+        ],
+        "title": "ActivityOut",
+        "type": "object"
+      },
+      "ActivitySeriesList": {
+        "properties": {
+          "series": {
+            "description": "Every stored series a sector can measure its activity with, by name.",
+            "items": {
+              "$ref": "#/components/schemas/ActivitySeriesOut"
+            },
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "series"
+        ],
+        "title": "ActivitySeriesList",
+        "type": "object"
+      },
+      "ActivitySeriesOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/MacroFrequency"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "year_start_month": {
+            "description": "The month the series' years start in.",
+            "title": "Year Start Month",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "unit",
+          "frequency",
+          "year_start_month"
+        ],
+        "title": "ActivitySeriesOut",
+        "type": "object"
+      },
+      "ActivityStatus": {
+        "enum": [
+          "measured",
+          "no_series",
+          "not_enough_data"
+        ],
+        "title": "ActivityStatus",
+        "type": "string"
+      },
       "AddOutcome": {
         "enum": [
           "added",
@@ -345,6 +433,51 @@
           "summary"
         ],
         "title": "CheckResult",
+        "type": "object"
+      },
+      "ChoiceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "series_id": {
+            "title": "Series Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "series_id",
+          "reason"
+        ],
+        "title": "ChoiceIn",
+        "type": "object"
+      },
+      "ChoiceOut": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "series": {
+            "$ref": "#/components/schemas/ActivitySeriesOut"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "series",
+          "reason",
+          "updated_at"
+        ],
+        "title": "ChoiceOut",
         "type": "object"
       },
       "CitedDocumentOut": {
@@ -809,6 +942,44 @@
         ],
         "title": "ExtractionStatus",
         "type": "string"
+      },
+      "GrowthTermOut": {
+        "properties": {
+          "growth": {
+            "description": "Percent on a year earlier, rounded to 4 places here.",
+            "title": "Growth",
+            "type": "string"
+          },
+          "period": {
+            "description": "The first day of the period.",
+            "format": "date",
+            "title": "Period",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          },
+          "year_ago": {
+            "description": "The first day of the same period a year earlier.",
+            "format": "date",
+            "title": "Year Ago",
+            "type": "string"
+          },
+          "year_ago_value": {
+            "title": "Year Ago Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "value",
+          "year_ago",
+          "year_ago_value",
+          "growth"
+        ],
+        "title": "GrowthTermOut",
+        "type": "object"
       },
       "HTTPValidationError": {
         "properties": {
@@ -2941,6 +3112,134 @@
         "title": "SchemePlan",
         "type": "string"
       },
+      "SectorActivityOut": {
+        "properties": {
+          "acceleration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recent minus trailing growth, in percentage points.",
+            "title": "Acceleration"
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChoiceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The series Kushagra chose, or null for none."
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no value, when there is none.",
+            "title": "Detail"
+          },
+          "latest_period": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest period known, if any.",
+            "title": "Latest Period"
+          },
+          "recent_growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average growth over 3 months, in percent.",
+            "title": "Recent Growth"
+          },
+          "recent_periods": {
+            "description": "How many of the terms make the 3-month window.",
+            "title": "Recent Periods",
+            "type": "integer"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ActivityStatus",
+            "description": "measured; no_series: none is chosen; not_enough_data: the series lacks a value the 12-month window needs."
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A starting point from the funnel plan. Nothing is set until it is chosen."
+          },
+          "terms": {
+            "description": "Every growth in the 12 months, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/GrowthTermOut"
+            },
+            "title": "Terms",
+            "type": "array"
+          },
+          "trailing_growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average growth over 12 months, in percent.",
+            "title": "Trailing Growth"
+          }
+        },
+        "required": [
+          "sector_code",
+          "sector_name",
+          "choice",
+          "suggestion",
+          "status",
+          "detail",
+          "latest_period",
+          "recent_periods",
+          "recent_growth",
+          "trailing_growth",
+          "acceleration",
+          "terms"
+        ],
+        "title": "SectorActivityOut",
+        "type": "object"
+      },
       "SectorBasis": {
         "description": "Why an instrument sits in its sector.",
         "enum": [
@@ -3305,6 +3604,36 @@
           "sha256"
         ],
         "title": "StoredFileOut",
+        "type": "object"
+      },
+      "SuggestionOut": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivitySeriesOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The suggested series as stored, or null until its job has stored it."
+          },
+          "series_code": {
+            "title": "Series Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "series_code",
+          "reason",
+          "series"
+        ],
+        "title": "SuggestionOut",
         "type": "object"
       },
       "TailwindOut": {
@@ -5726,6 +6055,163 @@
         "summary": "Nav Series",
         "tags": [
           "funds"
+        ]
+      }
+    },
+    "/api/sectors/activity": {
+      "get": {
+        "description": "Activity acceleration per sector: average growth on a year earlier over the latest 3\nmonths minus that over the latest 12, from the series chosen for the sector.",
+        "operationId": "get_activity_api_sectors_activity_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Activity",
+        "tags": [
+          "sectors"
+        ]
+      }
+    },
+    "/api/sectors/activity/series": {
+      "get": {
+        "operationId": "list_activity_series_api_sectors_activity_series_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySeriesList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Activity Series",
+        "tags": [
+          "sectors"
+        ]
+      }
+    },
+    "/api/sectors/{sector_code}/activity-series": {
+      "delete": {
+        "description": "The sector no longer measures its activity, so it skips this factor.",
+        "operationId": "remove_activity_series_api_sectors__sector_code__activity_series_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sector_code",
+            "required": true,
+            "schema": {
+              "title": "Sector Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Activity Series",
+        "tags": [
+          "sectors"
+        ]
+      },
+      "put": {
+        "description": "Choose the series that measures this sector's activity, with the reason. The same\nvalues again change nothing.",
+        "operationId": "set_activity_series_api_sectors__sector_code__activity_series_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sector_code",
+            "required": true,
+            "schema": {
+              "title": "Sector Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Activity Series",
+        "tags": [
+          "sectors"
         ]
       }
     },
