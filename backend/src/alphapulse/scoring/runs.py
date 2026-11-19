@@ -8,7 +8,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 
@@ -16,6 +16,8 @@ from sqlalchemy import ColumnElement, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from alphapulse.clock import IST
+from alphapulse.jobs.job import JobContext
 from alphapulse.models import (
     AuditLog,
     ResearchRun,
@@ -53,7 +55,7 @@ _RUN_LOCK = int.from_bytes(
 
 
 class InvalidWeightsError(ValueError):
-    """Weights refused, with a message for Kushagra."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -136,7 +138,6 @@ class RunNotFoundError(LookupError):
 
 class TakeOutcome(StrEnum):
     TAKEN = "taken"
-    # Nothing changed since the latest run, which is returned instead of a twin.
     UNCHANGED = "unchanged"
 
 
@@ -154,7 +155,7 @@ def _reading_state(reading: Reading) -> str:
 
 
 def _fingerprint(weights: FactorWeights, readings: Mapping[Factor, Mapping[str, Reading]]) -> str:
-    """What a run's numbers depend on. Inputs are left out, so renaming a theme is no new run."""
+    """Inputs are left out, so renaming a theme is no new run."""
     payload = {
         "method": METHOD,
         "weights": weights.as_json(),
@@ -311,13 +312,11 @@ class RunSummary:
     factors_total: int
     factors_built: int
     factors_scored: int
-    # Scored factors with a weight above 0: a sector with a Z for fewer of them is partial.
     factors_weighted: int
     sectors_partial: int
 
 
 def _summaries(session: Session, *where: ColumnElement[bool]) -> list[RunSummary]:
-    """Newest first."""
     scored = ResearchRunFactor.status == FactorRunStatus.SCORED
     factors = (
         select(
@@ -374,7 +373,6 @@ def runs(session: Session) -> list[RunSummary]:
 
 
 def previous_run_id(session: Session, run_id: int) -> int | None:
-    """The run taken just before this one, if any."""
     run = session.get(ResearchRun, run_id)
     if run is None:
         raise RunNotFoundError(f"no research run {run_id}")
@@ -388,8 +386,6 @@ def previous_run_id(session: Session, run_id: int) -> int | None:
 
 @dataclass(frozen=True)
 class ValueView:
-    """One sector's stored value of one factor, and the compared run's."""
-
     factor: Factor
     status: ValueStatus
     detail: str | None
@@ -398,7 +394,6 @@ class ValueView:
     center: Decimal | None
     scale: Decimal | None
     z: Decimal | None
-    # The Z before the clip at ±3, when the clip changed it.
     clipped_from: Decimal | None
     contribution: Decimal | None
     previous_raw: Decimal | None
@@ -416,7 +411,6 @@ class SectorView:
     partial: bool
     previous_composite: Decimal | None
     composite_change: Decimal | None
-    # One per built factor, in plan order.
     values: tuple[ValueView, ...]
 
 
@@ -439,9 +433,7 @@ class RunView:
     against: RunSummary | None
     # Composites are not like for like when the compared run used other weights.
     weights_changed: bool
-    # All seven, in plan order.
     factors: tuple[FactorView, ...]
-    # In the funnel's sector order.
     sectors: tuple[SectorView, ...]
 
 
@@ -563,3 +555,22 @@ def run_view(session: Session, run_id: int, *, against: int | None) -> RunView:
         factors=factors,
         sectors=tuple(sectors),
     )
+
+
+def score_sectors(context: JobContext) -> int:
+    """The monthly run. Writes nothing once any run, scheduled or taken by hand, exists in this
+    IST month, so the first weekend takes it and a missed weekend is caught by the next.
+    """
+    first = context.started_at.astimezone(IST).date().replace(day=1)
+    following = (first + timedelta(days=32)).replace(day=1)
+    taken = context.session.scalar(
+        select(ResearchRun.id)
+        .where(
+            ResearchRun.taken_at >= datetime(first.year, first.month, 1, tzinfo=IST),
+            ResearchRun.taken_at < datetime(following.year, following.month, 1, tzinfo=IST),
+        )
+        .limit(1)
+    )
+    if taken is not None:
+        return 0
+    return take_run(context.session, now=context.started_at, job_run_id=context.run_id).rows_written

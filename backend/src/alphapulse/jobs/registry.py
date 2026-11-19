@@ -21,6 +21,7 @@ from alphapulse.macro.jobs import (
     macro_pink_sheet,
     macro_world_bank,
 )
+from alphapulse.scoring.runs import score_sectors
 
 JOBS: Mapping[str, Job] = {
     job.name: job
@@ -133,6 +134,15 @@ JOBS: Mapping[str, Job] = {
             schedule="0 7 * * *",
             run=macro_fred,
             catch_up=timedelta(hours=12),
+        ),
+        Job(
+            name="score_sectors",
+            description="Takes the month's research run: every built sector factor with robust "
+            "Z-scores across sectors and the weighted composite. Writes nothing once a run "
+            "exists in the IST month.",
+            # Weekday names, because APScheduler numbers weekdays from Monday.
+            schedule="30 9 * * sat,sun",
+            run=score_sectors,
         ),
     )
 }
