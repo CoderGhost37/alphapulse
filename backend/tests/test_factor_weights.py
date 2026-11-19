@@ -17,6 +17,7 @@ from alphapulse.scoring.runs import (
 
 NOW = datetime(2026, 11, 19, 4, 30, tzinfo=UTC)
 EQUAL = {factor.value: "1" for factor in Factor}
+DEFAULTS = EQUAL | {"valuation": "0"}
 
 
 def audits(session: Session) -> list[AuditLog]:
@@ -30,12 +31,15 @@ def test_the_registry_lists_every_factor_once_in_plan_order() -> None:
         Factor.ACTIVITY_ACCELERATION,
         Factor.EARNINGS_MOMENTUM,
         Factor.RELATIVE_STRENGTH,
+        Factor.VALUATION,
         Factor.BREADTH,
     ]
 
 
-def test_every_factor_weighs_one_until_set(session: Session) -> None:
-    assert factor_weights(session).by_factor == dict.fromkeys(Factor, Decimal(1))
+def test_every_factor_but_valuation_weighs_one_until_set(session: Session) -> None:
+    assert factor_weights(session).by_factor == dict.fromkeys(Factor, Decimal(1)) | {
+        Factor.VALUATION: Decimal(0)
+    }
 
 
 def test_set_weights_are_read_back_and_audited_once(session: Session) -> None:
@@ -51,7 +55,7 @@ def test_set_weights_are_read_back_and_audited_once(session: Session) -> None:
     assert stored[Factor.BREADTH] == Decimal(0)
     assert stored[Factor.VALUATION] == Decimal(1)
     (audit,) = audits(session)
-    assert audit.before == dict.fromkeys(EQUAL, "1.00")
+    assert audit.before == dict.fromkeys(EQUAL, "1.00") | {"valuation": "0.00"}
     assert audit.after is not None and audit.after["macro_tailwind"] == "2.50"
 
 
@@ -80,6 +84,7 @@ def test_a_factor_missing_from_the_stored_weights_weighs_one(session: Session) -
                 "activity_acceleration": "0",
                 "earnings_momentum": "0",
                 "relative_strength": "0",
+                "valuation": "0",
                 "breadth": "0",
             },
             "at least one built factor",

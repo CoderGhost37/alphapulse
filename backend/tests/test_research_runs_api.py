@@ -83,6 +83,7 @@ def test_weights_start_equal_and_are_saved_as_text(client: TestClient, clean_ops
             "activity_acceleration": "0",
             "earnings_momentum": "0",
             "relative_strength": "0",
+            "valuation": "0",
             "breadth": "0",
         },
         {key: value for key, value in EQUAL.items() if key != "breadth"},
@@ -111,7 +112,7 @@ def test_taking_a_run_twice_gives_it_once(client: TestClient) -> None:
         False,
         "sector-z/1",
     )
-    assert (run["factors_total"], run["factors_built"], run["factors_weighted"]) == (7, 5, 2)
+    assert (run["factors_total"], run["factors_built"], run["factors_weighted"]) == (7, 6, 2)
     assert body["result"]["against"] is None
     factors = body["result"]["factors"]
     assert [(f["factor"], f["built"], f["status"]) for f in factors[:3]] == [

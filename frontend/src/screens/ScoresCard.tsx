@@ -41,7 +41,15 @@ import { STAGES } from './stageLabels'
 const SCALE_RULES: Record<NonNullable<RunFactor['scale_rule']>, string> = {
   mad: '1.4826 × the median absolute deviation',
   mean_ad: '1.253314 × the mean absolute deviation, because more than half the sectors sit on the median',
+  per_sector: "the sector's own, from its history",
 }
+
+const OWN_SCALE_RULES: Record<'mad' | 'mean_ad', string> = {
+  mad: '1.4826 × the median absolute deviation of those months',
+  mean_ad: '1.253314 × their mean absolute deviation, because more than half of them sit on the median',
+}
+
+const MIN_HISTORY_MONTHS = 24
 
 function stageSteps(sector: SectorScore): CalculationStep[] {
   const stage = sector.stage
@@ -96,11 +104,16 @@ function trendBaseText(base: TrendBase): string {
 }
 
 function noZ(factor: RunFactor): string | null {
+  const own = factor.z_kind === 'own_history'
   switch (factor.status) {
     case 'too_few':
-      return `${factor.name} has no Z in this run: ${factor.values_count} of the sectors had a value, and a Z across sectors needs 5.`
+      return own
+        ? `${factor.name} has no Z in this run: no sector had ${MIN_HISTORY_MONTHS} months of its own history.`
+        : `${factor.name} has no Z in this run: ${factor.values_count} of the sectors had a value, and a Z across sectors needs 5.`
     case 'no_spread':
-      return `${factor.name} has no Z in this run: every sector with a value had the same one.`
+      return own
+        ? `${factor.name} has no Z in this run: every sector with a value had the same value in each month of its history.`
+        : `${factor.name} has no Z in this run: every sector with a value had the same one.`
     case 'scored':
     case 'not_built':
       return null
@@ -219,8 +232,57 @@ function earningsSteps(factor: RunFactor, value: FactorValue, inputs: EarningsIn
   ]
 }
 
+type ValuationInputs = Extract<FactorValue['inputs'], { kind: 'valuation' }>
+
+function ownScaleRule(inputs: ValuationInputs): string {
+  const rule = inputs.scale_rule
+  return rule === 'mad' || rule === 'mean_ad' ? OWN_SCALE_RULES[rule] : '–'
+}
+
+function valuationSteps(factor: RunFactor, inputs: ValuationInputs): CalculationStep[] {
+  const percent = (rate: string | null, decimals = 4) => formatPercent(rate, { decimals })
+  const month = (day: string) => formatPeriod(day, { frequency: 'monthly', year_start_month: 1 })
+  const set = {
+    description: `${factor.name}: Own history, ${inputs.months} months (interim). The same Nifty 500 members at every month end: those with a weight, a close and a known net profit at each`,
+    result: `${inputs.set_size} members in the set; ${inputs.members_excluded} with a weight left out, ${inputs.members - inputs.members_with_units} without a weight`,
+  }
+  if (!inputs.last_month || !inputs.first_month) return [set]
+  const before = inputs.months - 1
+  return [
+    set,
+    {
+      description: `${factor.name}: earnings yield at ${formatIstDate(inputs.last_month)}, the set's net profit for its latest year known by then over its market cap`,
+      expression: `${formatCrore(inputs.net_profit_now)} ÷ ${formatCrore(inputs.market_cap_now)}`,
+      result: percent(inputs.earnings_yield_now),
+    },
+    {
+      description: `${factor.name}: earnings yield at each month end, ${month(inputs.last_month)} back to ${month(inputs.first_month)}`,
+      result: inputs.series
+        .map((point) => `${month(point.month_end)} ${percent(point.earnings_yield, 2)}`)
+        .join(', '),
+    },
+    {
+      description: `${factor.name}: center, the median of the ${before} months before ${month(inputs.last_month)}`,
+      result: percent(inputs.center),
+    },
+    {
+      description: `${factor.name}: scale, ${ownScaleRule(inputs)}`,
+      result: inputs.scale === null ? '–' : formatExact(inputs.scale),
+    },
+  ]
+}
+
+function zBasis(factor: RunFactor, value: FactorValue): string {
+  const inputs = value.inputs
+  if (inputs.kind === 'valuation') {
+    return `Center is the median of the sector's own months before; scale is ${ownScaleRule(inputs)}`
+  }
+  return `Center is the median across sectors; scale is ${factor.scale_rule ? SCALE_RULES[factor.scale_rule] : '–'}`
+}
+
 function inputSteps(factor: RunFactor, value: FactorValue): CalculationStep[] {
   const inputs = value.inputs
+  if (inputs.kind === 'valuation') return valuationSteps(factor, inputs)
   if (inputs.kind === 'earnings_momentum') return earningsSteps(factor, value, inputs)
   if (inputs.kind === 'relative_strength') return relativeStrengthSteps(factor, value, inputs)
   if (inputs.kind === 'breadth') return breadthSteps(factor, value, inputs)
@@ -267,7 +329,7 @@ function valueSteps(factor: RunFactor, value: FactorValue, weightUsed: string): 
   return [
     ...steps,
     {
-      description: `${factor.name}: Z = (raw − center) ÷ scale${clipped}. Center is the median across sectors; scale is ${factor.scale_rule ? SCALE_RULES[factor.scale_rule] : '–'}`,
+      description: `${factor.name}: Z = (raw − center) ÷ scale${clipped}. ${zBasis(factor, value)}`,
       expression: `(${formatExact(value.raw)} − ${formatExact(value.center)}) ÷ ${formatExact(value.scale)}`,
       result: formatZ(value.z, 4),
     },
@@ -349,7 +411,7 @@ export function ScoresCard() {
     <>
       <Card
         title="Sector scores"
-        description="A run snapshots every built factor for every sector: a robust Z-score across sectors, clipped at ±3, and the weighted composite. Stored runs never change, so they can be compared. The monthly job takes one on the first weekend. Stage says whether a sector's move against the Nifty 500 has started, as of the latest Friday; Early marks a sector starting to turn that activity or earnings back."
+        description="A run snapshots every built factor for every sector: a robust Z-score across sectors (valuation against the sector's own history), clipped at ±3, and the weighted composite. Stored runs never change, so they can be compared. The monthly job takes one on the first weekend. Stage says whether a sector's move against the Nifty 500 has started, as of the latest Friday; Early marks a sector starting to turn that activity or earnings back."
         actions={
           <Button
             variant="primary"

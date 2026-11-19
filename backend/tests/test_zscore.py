@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from alphapulse.models.enums import Factor, FactorRunStatus, ScaleRule
-from alphapulse.scoring.zscore import cross_section, unclipped_z, weigh, z_score
+from alphapulse.scoring.zscore import cross_section, own_history, unclipped_z, weigh, z_score
 
 TAILWIND = Factor.MACRO_TAILWIND
 ACTIVITY = Factor.ACTIVITY_ACCELERATION
@@ -66,6 +66,22 @@ def test_identical_values_have_no_spread() -> None:
         None,
         None,
         5,
+    )
+
+
+def test_a_sectors_own_history_needs_24_months_and_scales_the_same_way() -> None:
+    months = decimals(*([4] * 12 + [5] * 12))
+
+    short = own_history(months[1:])
+    found = own_history(months)
+
+    assert (short.status, short.count) == (FactorRunStatus.TOO_FEW, 23)
+    # Median 4.5, and every deviation is 0.5.
+    assert (found.status, found.scale_rule, found.center, found.scale) == (
+        FactorRunStatus.SCORED,
+        ScaleRule.MAD,
+        Decimal("4.5"),
+        Decimal("0.7413"),
     )
 
 

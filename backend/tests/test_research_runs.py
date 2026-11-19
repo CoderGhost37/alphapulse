@@ -26,6 +26,7 @@ from alphapulse.scoring.runs import (
 TAILWIND = Factor.MACRO_TAILWIND
 ACTIVITY = Factor.ACTIVITY_ACCELERATION
 EQUAL = {factor.value: "1" for factor in Factor}
+DEFAULTS = EQUAL | {"valuation": "0"}
 
 
 def sector(view: RunView, code: str) -> SectorView:
@@ -59,15 +60,15 @@ def test_a_run_scores_both_factors_across_sectors_and_weighs_them_equally(
 
     view = take(session)
 
-    assert (view.summary.factors_total, view.summary.factors_built) == (7, 5)
-    # Earnings, relative strength and breadth are built but have no statements or bars here, so
-    # no sector has a value.
+    assert (view.summary.factors_total, view.summary.factors_built) == (7, 6)
+    # Earnings, relative strength, valuation and breadth are built but have no statements or bars
+    # here, so no sector has a value.
     assert [factor.status for factor in view.factors] == [
         FactorRunStatus.SCORED,
         FactorRunStatus.SCORED,
         FactorRunStatus.TOO_FEW,
         FactorRunStatus.TOO_FEW,
-        FactorRunStatus.NOT_BUILT,
+        FactorRunStatus.TOO_FEW,
         FactorRunStatus.TOO_FEW,
         FactorRunStatus.NOT_BUILT,
     ]
@@ -231,8 +232,8 @@ def test_taking_a_run_when_nothing_changed_returns_the_latest_and_writes_nothing
         0,
     )
     assert (renamed.outcome, renamed.run_id) == (TakeOutcome.UNCHANGED, first.run_id)
-    assert stored_rows(session) == written == (1, 120, 24)
-    assert first.rows_written == 1 + 7 + 120 + 24
+    assert stored_rows(session) == written == (1, 144, 24)
+    assert first.rows_written == 1 + 7 + 144 + 24
 
 
 def test_each_run_records_the_weights_it_was_taken_with(session: Session) -> None:
@@ -240,13 +241,15 @@ def test_each_run_records_the_weights_it_was_taken_with(session: Session) -> Non
     add_all_activity(session)
     first = take(session)
     set_factor_weights(
-        session, FactorWeights.parse(EQUAL | {"activity_acceleration": "0"}), now=NOW
+        session, FactorWeights.parse(DEFAULTS | {"activity_acceleration": "0"}), now=NOW
     )
 
     second = take(session, minutes=5)
     compared = run_view(session, second.summary.id, against=first.summary.id)
 
-    assert [f.weight for f in first.factors] == [Decimal(1)] * 7
+    assert [f.weight for f in first.factors] == [
+        Decimal(0) if f.factor == Factor.VALUATION else Decimal(1) for f in first.factors
+    ]
     activity = compared.factors[1]
     assert (activity.weight, activity.previous_weight) == (Decimal(0), Decimal(1))
     assert compared.weights_changed

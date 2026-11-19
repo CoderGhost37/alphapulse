@@ -1536,7 +1536,8 @@
                 "breadth": "#/components/schemas/BreadthInputsOut",
                 "earnings_momentum": "#/components/schemas/EarningsInputsOut",
                 "macro_tailwind": "#/components/schemas/TailwindInputsOut",
-                "relative_strength": "#/components/schemas/RelativeStrengthInputsOut"
+                "relative_strength": "#/components/schemas/RelativeStrengthInputsOut",
+                "valuation": "#/components/schemas/ValuationInputsOut"
               },
               "propertyName": "kind"
             },
@@ -1555,6 +1556,9 @@
               },
               {
                 "$ref": "#/components/schemas/EarningsInputsOut"
+              },
+              {
+                "$ref": "#/components/schemas/ValuationInputsOut"
               }
             ],
             "title": "Inputs"
@@ -2676,6 +2680,27 @@
           "member_since"
         ],
         "title": "MemberOut",
+        "type": "object"
+      },
+      "MonthlyYieldOut": {
+        "properties": {
+          "earnings_yield": {
+            "description": "Percent, 4 places.",
+            "title": "Earnings Yield",
+            "type": "string"
+          },
+          "month_end": {
+            "description": "The month end asked; a close is the latest bar up to 7 days before it.",
+            "format": "date",
+            "title": "Month End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month_end",
+          "earnings_yield"
+        ],
+        "title": "MonthlyYieldOut",
         "type": "object"
       },
       "NavFetchOut": {
@@ -3964,7 +3989,7 @@
                 "type": "null"
               }
             ],
-            "description": "mad: 1.4826 x the median absolute deviation; mean_ad: 1.253314 x the mean absolute deviation, used when the median one is 0."
+            "description": "mad: 1.4826 x the median absolute deviation; mean_ad: 1.253314 x the mean absolute deviation, used when the median one is 0; per_sector: each sector's own history gives its scale, by the rule its inputs name."
           },
           "status": {
             "$ref": "#/components/schemas/FactorRunStatus"
@@ -4197,7 +4222,8 @@
         "description": "How a scored factor's scale was found.",
         "enum": [
           "mad",
-          "mean_ad"
+          "mean_ad",
+          "per_sector"
         ],
         "title": "ScaleRule",
         "type": "string"
@@ -5711,6 +5737,166 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ValuationInputsOut": {
+        "properties": {
+          "center": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The median earnings yield of the months before the last.",
+            "title": "Center"
+          },
+          "earnings_yield_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent, 4 places.",
+            "title": "Earnings Yield Now"
+          },
+          "first_month": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Month"
+          },
+          "kind": {
+            "const": "valuation",
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_month": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Month"
+          },
+          "market_cap_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Crore, 2 places: units x close at the last month end, summed.",
+            "title": "Market Cap Now"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "members_excluded": {
+            "description": "With units, but without a close or a known net profit at some month end of the window.",
+            "title": "Members Excluded",
+            "type": "integer"
+          },
+          "members_with_units": {
+            "description": "On the AMFI list in use with a bar in its six months.",
+            "title": "Members With Units",
+            "type": "integer"
+          },
+          "method": {
+            "description": "`ey-own-history/1`: monthly earnings yield against the history the stored yearly statements reach, not yet 10 years.",
+            "title": "Method",
+            "type": "string"
+          },
+          "months": {
+            "description": "Month ends in the window, the last included.",
+            "title": "Months",
+            "type": "integer"
+          },
+          "net_profit_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Crore, the set's yearly net profit known at the last month end, summed.",
+            "title": "Net Profit Now"
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scale"
+          },
+          "scale_rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScaleRule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How this sector's own scale was found."
+          },
+          "series": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/MonthlyYieldOut"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "set_size": {
+            "description": "Members with a close and a known net profit at every month end of the window, the same at each.",
+            "title": "Set Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "method",
+          "members",
+          "members_with_units",
+          "members_excluded",
+          "set_size",
+          "months",
+          "first_month",
+          "last_month",
+          "net_profit_now",
+          "market_cap_now",
+          "earnings_yield_now",
+          "center",
+          "scale",
+          "scale_rule",
+          "series"
+        ],
+        "title": "ValuationInputsOut",
         "type": "object"
       },
       "ValueStatus": {

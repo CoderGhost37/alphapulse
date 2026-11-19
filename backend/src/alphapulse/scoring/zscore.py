@@ -1,9 +1,11 @@
-"""Robust Z-scores across sectors and the weighted composite, in exact decimals.
+"""Robust Z-scores, across sectors or against a sector's own history, and the weighted
+composite, in exact decimals.
 
-A factor's usable values give a center, their median, and a scale, 1.4826 times the median
-absolute deviation. When more than half the values sit on the median that deviation is 0, which
-is the normal state of a sparse factor such as the macro tailwind, so the scale falls back to
-1.253314 times the mean absolute deviation. Each Z is clipped at ±3.
+A factor's usable values, or one sector's own past values, give a center, their median, and a
+scale, 1.4826 times the median absolute deviation. When more than half the values sit on the
+median that deviation is 0, which is the normal state of a sparse factor such as the macro
+tailwind, so the scale falls back to 1.253314 times the mean absolute deviation. Each Z is
+clipped at ±3.
 
 Center and scale are rounded to 12 places before any Z uses them, and each Z and contribution
 is rounded half-even to 4 places once, so a stored run can be recomputed from its own rows. The
@@ -20,6 +22,8 @@ from alphapulse.models.enums import Factor, FactorRunStatus, ScaleRule
 
 # With four values the MAD is the gap between two of them, which is no robust scale.
 MIN_VALUES = 5
+# Two years of months, so a sector's own history spans more than one results season.
+MIN_HISTORY = 24
 MAD_SCALE = Decimal("1.4826")
 MEAN_AD_SCALE = Decimal("1.253314")
 CLIP = Decimal(3)
@@ -29,7 +33,9 @@ _PRECISION = 60
 
 
 @dataclass(frozen=True)
-class CrossSection:
+class Spread:
+    """The center and scale a Z is measured from, or why there are none."""
+
     status: FactorRunStatus
     scale_rule: ScaleRule | None
     center: Decimal | None
@@ -57,10 +63,10 @@ def _median(values: Sequence[Decimal]) -> Decimal:
     return (ordered[middle - 1] + ordered[middle]) / 2
 
 
-def cross_section(values: Sequence[Decimal]) -> CrossSection:
+def _spread(values: Sequence[Decimal], minimum: int) -> Spread:
     count = len(values)
-    if count < MIN_VALUES:
-        return CrossSection(FactorRunStatus.TOO_FEW, None, None, None, count)
+    if count < minimum:
+        return Spread(FactorRunStatus.TOO_FEW, None, None, None, count)
     with decimal.localcontext(prec=_PRECISION):
         center = _round(_median(values), STAT_PLACES)
         deviations = [abs(value - center) for value in values]
@@ -71,8 +77,18 @@ def cross_section(values: Sequence[Decimal]) -> CrossSection:
             rule, scale = ScaleRule.MEAN_AD, MEAN_AD_SCALE * sum(deviations) / count
         scale = _round(scale, STAT_PLACES)
     if scale == 0:
-        return CrossSection(FactorRunStatus.NO_SPREAD, None, None, None, count)
-    return CrossSection(FactorRunStatus.SCORED, rule, center, scale, count)
+        return Spread(FactorRunStatus.NO_SPREAD, None, None, None, count)
+    return Spread(FactorRunStatus.SCORED, rule, center, scale, count)
+
+
+def cross_section(values: Sequence[Decimal]) -> Spread:
+    """One factor's usable values across sectors on one date."""
+    return _spread(values, MIN_VALUES)
+
+
+def own_history(history: Sequence[Decimal]) -> Spread:
+    """One sector's past values of a factor, not including the one being scored."""
+    return _spread(history, MIN_HISTORY)
 
 
 def stat(value: Decimal) -> Decimal:

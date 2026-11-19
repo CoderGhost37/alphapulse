@@ -257,6 +257,9 @@ class ScaleRule(StrEnum):
 
     MAD = "mad"
     MEAN_AD = "mean_ad"
+    # Scored against each sector's own history: every sector has its own scale and its own
+    # rule, MAD or mean AD, which its value's inputs name.
+    PER_SECTOR = "per_sector"
 
 
 class ZKind(StrEnum):

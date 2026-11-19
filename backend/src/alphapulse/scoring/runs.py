@@ -39,7 +39,7 @@ from alphapulse.scoring import stage, zscore
 from alphapulse.scoring.factors import (
     BY_FACTOR,
     FACTORS,
-    EarningsInputs,
+    FactorDef,
     Inputs,
     RawUnit,
     Reading,
@@ -55,6 +55,10 @@ from alphapulse.universe.sectors import SECTORS
 METHOD = "sector-z/1"
 WEIGHTS_KEY = "factor_weights"
 DEFAULT_WEIGHT = Decimal("1.00")
+# Valuation's interim reader (`ey-own-history/1`) has only about 3.5 years of history, over
+# which most sectors read cheap, and a sector without a value skips it; weighing it by default
+# would lift every sector that has one. It is scored and shown, and weighed once Kushagra says.
+DEFAULT_WEIGHTS: Mapping[Factor, Decimal] = {Factor.VALUATION: Decimal("0.00")}
 MAX_WEIGHT = Decimal(10)
 _WEIGHT_PLACES = Decimal("0.01")
 _WEIGHT_TEXT = re.compile(r"\d{1,2}(\.\d{1,2})?")
@@ -106,11 +110,16 @@ class FactorWeights:
 
 
 def factor_weights(session: Session) -> FactorWeights:
-    """The weights Kushagra set. A factor with none stored, such as one added since, weighs 1."""
+    """The weights Kushagra set. A factor with none stored, such as one added since, takes its
+    default: 1, or 0 for valuation.
+    """
     found = session.get(UserSettings, WEIGHTS_KEY)
     stored = {} if found is None else found.value
     return FactorWeights(
-        {factor: Decimal(stored.get(factor.value, DEFAULT_WEIGHT)) for factor in Factor}
+        {
+            factor: Decimal(stored.get(factor.value, DEFAULT_WEIGHTS.get(factor, DEFAULT_WEIGHT)))
+            for factor in Factor
+        }
     )
 
 
@@ -157,10 +166,20 @@ class TakeResult:
     rows_written: int
 
 
-def _reading_state(reading: Reading) -> str:
-    if reading.raw is None:
-        return "missing"
-    return "usable" if reading.scorable else "skipped"
+def _reading_state(reading: Reading) -> list[str | None]:
+    """A reading's state and raw value, and the center and scale of its own history, which
+    move its Z when the raw value does not.
+    """
+    state = "missing" if reading.raw is None else "usable" if reading.scorable else "skipped"
+    found = [state, None if reading.raw is None else f"{zscore.stat(reading.raw):f}"]
+    history = reading.history
+    if history is not None:
+        found += [_text(history.center), _text(history.scale)]
+    return found
+
+
+def _text(value: Decimal | None) -> str | None:
+    return None if value is None else f"{value:f}"
 
 
 def _stage_state(reading: stage.StageReading) -> list[str | int]:
@@ -186,21 +205,15 @@ def _fingerprint(
         "method": METHOD,
         "reader_methods": sorted(
             {
-                reading.inputs.method
+                method
                 for by_sector in readings.values()
                 for reading in by_sector.values()
-                if isinstance(reading.inputs, EarningsInputs)
+                if (method := inputs_json(reading.inputs).get("method")) is not None
             }
         ),
         "weights": weights.as_json(),
         "readings": {
-            factor.value: {
-                code: [
-                    _reading_state(reading),
-                    None if reading.raw is None else f"{zscore.stat(reading.raw):f}",
-                ]
-                for code, reading in by_sector.items()
-            }
+            factor.value: {code: _reading_state(reading) for code, reading in by_sector.items()}
             for factor, by_sector in readings.items()
         },
     }
@@ -208,13 +221,68 @@ def _fingerprint(
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _no_z(section: zscore.CrossSection) -> str:
-    if section.status == FactorRunStatus.TOO_FEW:
-        return (
-            f"Only {section.count} sectors had a value to score, and a Z across sectors needs "
-            f"{zscore.MIN_VALUES}."
-        )
-    return "Every sector with a value had the same one, so none stands out."
+@dataclass(frozen=True)
+class _Scoring:
+    """What a built factor gave in a run, and the spread each sector's Z is measured from."""
+
+    status: FactorRunStatus
+    scale_rule: ScaleRule | None
+    values_count: int
+    z_kind: ZKind
+    spreads: Mapping[str, zscore.Spread]
+
+
+def _scoring(definition: FactorDef, readings: Mapping[str, Reading]) -> _Scoring:
+    usable = {
+        code: reading.raw
+        for code, reading in readings.items()
+        if reading.scorable and reading.raw is not None
+    }
+    match definition.z_kind:
+        case ZKind.ACROSS_SECTORS:
+            section = zscore.cross_section([zscore.stat(raw) for raw in usable.values()])
+            return _Scoring(
+                section.status,
+                section.scale_rule,
+                section.count,
+                definition.z_kind,
+                dict.fromkeys(readings, section),
+            )
+        case ZKind.OWN_HISTORY:
+            spreads = {}
+            for code, reading in readings.items():
+                if reading.history is None:
+                    raise ValueError(f"{definition.name} gave {code} no history to score against")
+                spreads[code] = reading.history
+            statuses = {spreads[code].status for code in usable}
+            status = next(
+                (
+                    found
+                    for found in (FactorRunStatus.SCORED, FactorRunStatus.NO_SPREAD)
+                    if found in statuses
+                ),
+                FactorRunStatus.TOO_FEW,
+            )
+            rule = ScaleRule.PER_SECTOR if status == FactorRunStatus.SCORED else None
+            return _Scoring(status, rule, len(usable), definition.z_kind, spreads)
+
+
+def _no_z(spread: zscore.Spread, z_kind: ZKind) -> str:
+    match z_kind, spread.status:
+        case ZKind.ACROSS_SECTORS, FactorRunStatus.TOO_FEW:
+            return (
+                f"Only {spread.count} sectors had a value to score, and a Z across sectors needs "
+                f"{zscore.MIN_VALUES}."
+            )
+        case ZKind.ACROSS_SECTORS, _:
+            return "Every sector with a value had the same one, so none stands out."
+        case ZKind.OWN_HISTORY, FactorRunStatus.TOO_FEW:
+            return (
+                f"Only {spread.count} months of the sector's own history, and a Z against it "
+                f"needs {zscore.MIN_HISTORY}."
+            )
+        case _:
+            return "Every month of the sector's own history had the same value, so it has no scale."
 
 
 def _value_row(
@@ -222,7 +290,8 @@ def _value_row(
     code: str,
     factor: Factor,
     reading: Reading,
-    section: zscore.CrossSection,
+    spread: zscore.Spread,
+    z_kind: ZKind,
     z: Decimal | None,
     contribution: Decimal | None,
 ) -> SectorFactorValue:
@@ -238,12 +307,12 @@ def _value_row(
     elif not reading.scorable:
         row.status, row.detail = ValueStatus.SKIPPED, reading.detail
     elif z is None:
-        row.status, row.detail = ValueStatus.UNSCORED, _no_z(section)
+        row.status, row.detail = ValueStatus.UNSCORED, _no_z(spread, z_kind)
     else:
         row.status = ValueStatus.SCORED
         row.center, row.scale, row.z, row.contribution = (
-            section.center,
-            section.scale,
+            spread.center,
+            spread.scale,
             z,
             contribution,
         )
@@ -275,51 +344,47 @@ def take_run(session: Session, *, now: datetime, job_run_id: int | None = None) 
     run = ResearchRun(taken_at=now, job_run_id=job_run_id, method=METHOD, fingerprint=fingerprint)
     session.add(run)
     session.flush()
-    sections: dict[Factor, zscore.CrossSection] = {}
+    scorings: dict[Factor, _Scoring] = {}
     for definition in FACTORS:
         factor = definition.factor
         if factor in readings:
-            sections[factor] = zscore.cross_section(
-                [
-                    zscore.stat(reading.raw)
-                    for reading in readings[factor].values()
-                    if reading.scorable and reading.raw is not None
-                ]
-            )
-        section = sections.get(factor)
+            scorings[factor] = _scoring(definition, readings[factor])
+        scoring = scorings.get(factor)
         session.add(
             ResearchRunFactor(
                 run_id=run.id,
                 factor=factor,
                 weight=weights.by_factor[factor],
-                status=FactorRunStatus.NOT_BUILT if section is None else section.status,
+                status=FactorRunStatus.NOT_BUILT if scoring is None else scoring.status,
                 z_kind=definition.z_kind,
-                scale_rule=None if section is None else section.scale_rule,
-                values_count=0 if section is None else section.count,
+                scale_rule=None if scoring is None else scoring.scale_rule,
+                values_count=0 if scoring is None else scoring.values_count,
             )
         )
     session.flush()
     rows = 1 + len(FACTORS)
     for code in codes:
         zs = {}
-        for factor, section in sections.items():
+        for factor, scoring in scorings.items():
             reading = readings[factor][code]
+            spread = scoring.spreads[code]
             if (
-                section.center is not None
-                and section.scale is not None
+                spread.center is not None
+                and spread.scale is not None
                 and reading.scorable
                 and reading.raw is not None
             ):
-                zs[factor] = zscore.z_score(zscore.stat(reading.raw), section.center, section.scale)
+                zs[factor] = zscore.z_score(zscore.stat(reading.raw), spread.center, spread.scale)
         weighted = zscore.weigh(zs, weights.by_factor)
-        for factor, section in sections.items():
+        for factor, scoring in scorings.items():
             session.add(
                 _value_row(
                     run.id,
                     code,
                     factor,
                     readings[factor][code],
-                    section,
+                    scoring.spreads[code],
+                    scoring.z_kind,
                     zs.get(factor),
                     weighted.contributions.get(factor),
                 )
@@ -343,7 +408,7 @@ def take_run(session: Session, *, now: datetime, job_run_id: int | None = None) 
                 early=stage.is_early(staged.stage, zs),
             )
         )
-        rows += len(sections) + 1
+        rows += len(scorings) + 1
     session.flush()
     return TakeResult(TakeOutcome.TAKEN, run.id, rows)
 

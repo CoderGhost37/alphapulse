@@ -17,8 +17,8 @@ from typing import Any, Literal
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
-from alphapulse.models.enums import Factor, MacroFrequency, StatementBasis, ZKind
-from alphapulse.scoring import activity, earnings, sector_index
+from alphapulse.models.enums import Factor, MacroFrequency, ScaleRule, StatementBasis, ZKind
+from alphapulse.scoring import activity, earnings, sector_index, valuation, zscore
 from alphapulse.scoring.activity import ActivityStatus
 from alphapulse.themes import register
 from alphapulse.universe.sectors import SECTORS
@@ -160,7 +160,50 @@ class EarningsInputs:
     kind: Literal[Factor.EARNINGS_MOMENTUM] = Factor.EARNINGS_MOMENTUM
 
 
-Inputs = TailwindInputs | ActivityInputs | RelativeStrengthInputs | BreadthInputs | EarningsInputs
+@dataclass(frozen=True)
+class MonthlyYield:
+    # The month end asked; each member's close is its latest bar up to 7 days before it.
+    month_end: date
+    # Percent, 4 places.
+    earnings_yield: Decimal
+
+
+@dataclass(frozen=True)
+class ValuationInputs:
+    # `ey-own-history/1` reads the history the stored statements reach; a 10-year reader will
+    # name its own.
+    method: str
+    members: int
+    members_with_units: int
+    # With units, but not in the set.
+    members_excluded: int
+    # Members with a close and a known net profit at every month end of the window.
+    set_size: int
+    months: int
+    first_month: date | None
+    last_month: date | None
+    # Crore, over the set at the last month end; the cap to 2 places.
+    net_profit_now: Decimal | None
+    market_cap_now: Decimal | None
+    # Percent, 4 places.
+    earnings_yield_now: Decimal | None
+    # From the months before the last, to 12 places.
+    center: Decimal | None
+    scale: Decimal | None
+    scale_rule: ScaleRule | None
+    # Newest first.
+    series: tuple[MonthlyYield, ...]
+    kind: Literal[Factor.VALUATION] = Factor.VALUATION
+
+
+Inputs = (
+    TailwindInputs
+    | ActivityInputs
+    | RelativeStrengthInputs
+    | BreadthInputs
+    | EarningsInputs
+    | ValuationInputs
+)
 
 
 @dataclass(frozen=True)
@@ -173,6 +216,8 @@ class Reading:
     scorable: bool
     detail: str | None
     inputs: Inputs
+    # The center and scale of the sector's own history, for a factor scored against it.
+    history: zscore.Spread | None = None
 
 
 Reader = Callable[[Session, datetime], Mapping[str, Reading]]
@@ -466,6 +511,74 @@ def _earnings_momentum(session: Session, as_of: datetime) -> dict[str, Reading]:
     return readings
 
 
+VALUATION_MIN_MONTHS = zscore.MIN_HISTORY + 1
+
+
+def _valuation(session: Session, as_of: datetime) -> dict[str, Reading]:
+    """Each sector's earnings yield, summed net profit over summed market cap, at the last
+    month end, against its own monthly yields before it. The same members count at every month
+    end, so a listing or a missing statement cannot move the yield; the window is as long as
+    80% of the members with units allow.
+    """
+    ends = valuation.month_ends(as_of.astimezone(IST).date())
+    basket = sector_index.basket(session, at=as_of)
+    tracked = {
+        track.instrument_id: track
+        for track in valuation.tracks(session, basket.members, ends, as_of)
+    }
+
+    readings = {}
+    for sector in SECTORS:
+        members = basket.in_sector(sector.code)
+        weighted = [tracked[m.instrument_id] for m in members if m.instrument_id in tracked]
+        months = valuation.window_months([len(track.profits) for track in weighted])
+        in_set = []
+        if months >= VALUATION_MIN_MONTHS:
+            in_set = [track for track in weighted if len(track.profits) >= months]
+        found = valuation.yields(in_set, ends[:months]) if in_set else []
+        series = tuple(MonthlyYield(y.month_end, activity.rounded(y.percent)) for y in found)
+        spread = zscore.own_history([month.earnings_yield for month in series[1:]])
+        detail = None
+        if not members:
+            detail = "No Nifty 500 member is in this sector."
+        elif basket.cap_list is None:
+            detail = "No AMFI market-cap list was in use, so no member has a weight."
+        elif not weighted:
+            detail = "No member has a weight on the AMFI list in use."
+        elif not in_set:
+            reaching = sum(1 for track in weighted if len(track.profits) >= VALUATION_MIN_MONTHS)
+            detail = (
+                f"Not enough history: {reaching} of the {len(weighted)} members with a weight "
+                "had a close and a known net profit at each of the last "
+                f"{VALUATION_MIN_MONTHS} month ends, and {valuation.SET_PERCENT}% must."
+            )
+        now = found[0] if found else None
+        inputs = ValuationInputs(
+            method=valuation.METHOD,
+            members=len(members),
+            members_with_units=len(weighted),
+            members_excluded=len(weighted) - len(in_set),
+            set_size=len(in_set),
+            months=len(series),
+            first_month=series[-1].month_end if series else None,
+            last_month=series[0].month_end if series else None,
+            net_profit_now=None if now is None else now.net_profit,
+            market_cap_now=None if now is None else _crore(now.market_cap),
+            earnings_yield_now=series[0].earnings_yield if series else None,
+            center=spread.center,
+            scale=spread.scale,
+            scale_rule=spread.scale_rule,
+            series=series,
+        )
+        raw = series[0].earnings_yield if series else None
+        readings[sector.code] = Reading(raw, raw is not None, detail, inputs, spread)
+    return readings
+
+
+def _crore(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.01"), rounding=decimal.ROUND_HALF_EVEN)
+
+
 def _session_day(close: sector_index.Close | None) -> date | None:
     return None if close is None else close.day
 
@@ -503,7 +616,13 @@ FACTORS: tuple[FactorDef, ...] = (
         ZKind.ACROSS_SECTORS,
         _relative_strength,
     ),
-    FactorDef(Factor.VALUATION, "Valuation", RawUnit.PERCENT, ZKind.OWN_HISTORY, None),
+    FactorDef(
+        Factor.VALUATION,
+        "Valuation",
+        RawUnit.PERCENT,
+        ZKind.OWN_HISTORY,
+        _valuation,
+    ),
     FactorDef(
         Factor.BREADTH,
         "Breadth",
@@ -634,6 +753,28 @@ def inputs_json(inputs: Inputs) -> dict[str, Any]:
                 "revenue_growth": _text(inputs.revenue_growth),
                 "profit_growth": _text(inputs.profit_growth),
             }
+        case ValuationInputs():
+            return {
+                "kind": inputs.kind.value,
+                "method": inputs.method,
+                "members": inputs.members,
+                "members_with_units": inputs.members_with_units,
+                "members_excluded": inputs.members_excluded,
+                "set_size": inputs.set_size,
+                "months": inputs.months,
+                "first_month": _iso(inputs.first_month),
+                "last_month": _iso(inputs.last_month),
+                "net_profit_now": _text(inputs.net_profit_now),
+                "market_cap_now": _text(inputs.market_cap_now),
+                "earnings_yield_now": _text(inputs.earnings_yield_now),
+                "center": _text(inputs.center),
+                "scale": _text(inputs.scale),
+                "scale_rule": None if inputs.scale_rule is None else inputs.scale_rule.value,
+                "series": [
+                    [month.month_end.isoformat(), _text(month.earnings_yield)]
+                    for month in inputs.series
+                ],
+            }
 
 
 def parse_inputs(stored: Mapping[str, Any]) -> Inputs:
@@ -732,6 +873,28 @@ def parse_inputs(stored: Mapping[str, Any]) -> Inputs:
                 net_profit_prior=Decimal(stored["net_profit_prior"]),
                 revenue_growth=_decimal(stored["revenue_growth"]),
                 profit_growth=_decimal(stored["profit_growth"]),
+            )
+        case Factor.VALUATION:
+            rule = stored["scale_rule"]
+            return ValuationInputs(
+                method=stored["method"],
+                members=stored["members"],
+                members_with_units=stored["members_with_units"],
+                members_excluded=stored["members_excluded"],
+                set_size=stored["set_size"],
+                months=stored["months"],
+                first_month=_day(stored["first_month"]),
+                last_month=_day(stored["last_month"]),
+                net_profit_now=_decimal(stored["net_profit_now"]),
+                market_cap_now=_decimal(stored["market_cap_now"]),
+                earnings_yield_now=_decimal(stored["earnings_yield_now"]),
+                center=_decimal(stored["center"]),
+                scale=_decimal(stored["scale"]),
+                scale_rule=None if rule is None else ScaleRule(rule),
+                series=tuple(
+                    MonthlyYield(date.fromisoformat(month), Decimal(value))
+                    for month, value in stored["series"]
+                ),
             )
         case unbuilt:
             raise ValueError(f"no stored inputs shape for {unbuilt}")

@@ -23,6 +23,7 @@ from alphapulse.scoring.runs import (
 )
 
 EQUAL = {factor.value: "1" for factor in Factor}
+DEFAULTS = EQUAL | {"valuation": "0"}
 NO_MONTH = "No run a month before."
 NO_QUARTER = "No run three months before."
 
@@ -118,7 +119,7 @@ def test_the_three_month_base_is_found_the_same_way(session: Session) -> None:
     [
         ({"activity_acceleration": "0"}, "The runs weigh different factors."),
         ({"macro_tailwind": "2"}, "The runs give the factors different weights."),
-        ({"valuation": "3"}, None),
+        ({"foreign_flows": "3"}, None),
     ],
 )
 def test_runs_that_weigh_other_built_factors_or_weights_give_no_trend(
@@ -126,7 +127,7 @@ def test_runs_that_weigh_other_built_factors_or_weights_give_no_trend(
 ) -> None:
     themes = add_themes(session)
     base = take_at(session, ist(10, 19, 10), -1, themes)
-    set_factor_weights(session, FactorWeights.parse(EQUAL | weights), now=ist(11, 1))
+    set_factor_weights(session, FactorWeights.parse(DEFAULTS | weights), now=ist(11, 1))
     now = take_at(session, ist(11, 19, 10), -1, themes)
 
     found = view(session, now)
