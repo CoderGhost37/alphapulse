@@ -35,6 +35,7 @@ import {
   formatZ,
 } from '../lib/format'
 import styles from './ScoresCard.module.css'
+import { SectorWeightsCard } from './SectorWeightsCard'
 
 const SCALE_RULES: Record<NonNullable<RunFactor['scale_rule']>, string> = {
   mad: '1.4826 × the median absolute deviation',
@@ -352,80 +353,83 @@ export function ScoresCard() {
   }
 
   return (
-    <Card
-      title="Sector scores"
-      description="A run snapshots every built factor for every sector: a robust Z-score across sectors, clipped at ±3, and the weighted composite. Stored runs never change, so they can be compared. The monthly job takes one on the first weekend. Stage says whether a sector's move against the Nifty 500 has started, as of the latest Friday; Early marks a sector starting to turn that activity or earnings back."
-      actions={
-        <Button
-          variant="primary"
-          disabled={take.isPending}
-          onClick={() =>
-            take.mutate(undefined, {
-              onSuccess: (taken) =>
-                setChosen({ run: taken.result.run.id, against: taken.result.against?.id ?? null }),
-            })
-          }
-        >
-          {take.isPending ? 'Taking…' : 'Take a run now'}
-        </Button>
-      }
-    >
-      <p role="status" className={styles.hint}>
-        {take.data && takenText(take.data)}
-      </p>
-      {take.isError && (
-        <p role="alert" className={styles.error}>
-          {take.error.message}
+    <>
+      <Card
+        title="Sector scores"
+        description="A run snapshots every built factor for every sector: a robust Z-score across sectors, clipped at ±3, and the weighted composite. Stored runs never change, so they can be compared. The monthly job takes one on the first weekend. Stage says whether a sector's move against the Nifty 500 has started, as of the latest Friday; Early marks a sector starting to turn that activity or earnings back."
+        actions={
+          <Button
+            variant="primary"
+            disabled={take.isPending}
+            onClick={() =>
+              take.mutate(undefined, {
+                onSuccess: (taken) =>
+                  setChosen({ run: taken.result.run.id, against: taken.result.against?.id ?? null }),
+              })
+            }
+          >
+            {take.isPending ? 'Taking…' : 'Take a run now'}
+          </Button>
+        }
+      >
+        <p role="status" className={styles.hint}>
+          {take.data && takenText(take.data)}
         </p>
-      )}
-      {runs.isPending && <p className={styles.hint}>Loading the research runs.</p>}
-      {runs.isError && (
-        <p role="alert" className={styles.error}>
-          {runs.error.message}
-        </p>
-      )}
-      {runs.data && list.length === 0 && <p className={styles.hint}>No run yet. Take one to start the record.</p>}
-      {selection && list.length > 0 && (
-        <div className={styles.form}>
-          <div className={styles.field}>
-            <label htmlFor={runId}>Run</label>
-            <select id={runId} value={selection.run} onChange={(event) => chooseRun(Number(event.target.value))}>
-              {list.map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {runLabel(candidate)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className={styles.field}>
-            <label htmlFor={againstId}>Compare with</label>
-            <select
-              id={againstId}
-              value={selection.against ?? ''}
-              onChange={(event) =>
-                setChosen({ run: selection.run, against: event.target.value === '' ? null : Number(event.target.value) })
-              }
-            >
-              <option value="">No comparison</option>
-              {list
-                .filter((candidate) => candidate.id !== selection.run)
-                .map((candidate) => (
+        {take.isError && (
+          <p role="alert" className={styles.error}>
+            {take.error.message}
+          </p>
+        )}
+        {runs.isPending && <p className={styles.hint}>Loading the research runs.</p>}
+        {runs.isError && (
+          <p role="alert" className={styles.error}>
+            {runs.error.message}
+          </p>
+        )}
+        {runs.data && list.length === 0 && <p className={styles.hint}>No run yet. Take one to start the record.</p>}
+        {selection && list.length > 0 && (
+          <div className={styles.form}>
+            <div className={styles.field}>
+              <label htmlFor={runId}>Run</label>
+              <select id={runId} value={selection.run} onChange={(event) => chooseRun(Number(event.target.value))}>
+                {list.map((candidate) => (
                   <option key={candidate.id} value={candidate.id}>
                     {runLabel(candidate)}
                   </option>
                 ))}
-            </select>
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor={againstId}>Compare with</label>
+              <select
+                id={againstId}
+                value={selection.against ?? ''}
+                onChange={(event) =>
+                  setChosen({ run: selection.run, against: event.target.value === '' ? null : Number(event.target.value) })
+                }
+              >
+                <option value="">No comparison</option>
+                {list
+                  .filter((candidate) => candidate.id !== selection.run)
+                  .map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {runLabel(candidate)}
+                    </option>
+                  ))}
+              </select>
+            </div>
           </div>
-        </div>
-      )}
-      {run.isError && (
-        <p role="alert" className={styles.error}>
-          {run.error.message}
-        </p>
-      )}
-      {run.data && <RunTable run={run.data} />}
-      <WeightsForm />
-    </Card>
+        )}
+        {run.isError && (
+          <p role="alert" className={styles.error}>
+            {run.error.message}
+          </p>
+        )}
+        {run.data && <RunTable run={run.data} />}
+        <WeightsForm />
+      </Card>
+      <SectorWeightsCard run={run.data} />
+    </>
   )
 }
 

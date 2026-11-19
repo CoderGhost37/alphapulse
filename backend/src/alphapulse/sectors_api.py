@@ -1,6 +1,7 @@
 """What Research → Sectors reads and changes for scoring: the official series that measures each
 sector's real activity, the activity acceleration it gives (funnel factor 2), the factor
-weights, and the research runs that snapshot every built factor with Z-scores and a composite.
+weights, the research runs that snapshot every built factor with Z-scores and a composite, and
+the settings that turn a run's composites into target sector weights.
 """
 
 from datetime import date
@@ -8,7 +9,8 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, StrictInt, StringConstraints
+from sqlalchemy.orm import Session
 
 from alphapulse.http_body import problems
 from alphapulse.models.enums import (
@@ -20,12 +22,18 @@ from alphapulse.models.enums import (
     ValueStatus,
     ZKind,
 )
-from alphapulse.scoring import activity, runs
+from alphapulse.scoring import activity, allocation, runs
 from alphapulse.scoring.activity import (
     ActivityError,
     ActivityStatus,
     InvalidChangeError,
     NotFoundError,
+)
+from alphapulse.scoring.allocation import (
+    AllocationMode,
+    Bound,
+    InvalidAllocationError,
+    Selection,
 )
 from alphapulse.scoring.factors import (
     FACTORS,
@@ -489,6 +497,65 @@ class TrendBaseOut(BaseModel):
     )
 
 
+class AllocationSettingsOut(BaseModel):
+    model_config = ConfigDict(validate_by_name=True)
+
+    mode: AllocationMode = Field(
+        description="concentrated: the top N sectors and early ones, each capped; "
+        "benchmark_tilt: every sector, its Nifty 500 weight tilted by its composite."
+    )
+    top_n: int = Field(description="Concentrated: how many sectors by composite, 1 to 24.")
+    lam: Rate = Field(
+        alias="lambda", description="lambda in exp(lambda * z), 0 to 2 with 2 places."
+    )
+    sector_cap: int = Field(description="Concentrated: the most any sector holds, percent.")
+    tilt_low: Rate = Field(description="Benchmark tilt: the least weight, times the benchmark.")
+    tilt_high: Rate = Field(description="Benchmark tilt: the most weight, times the benchmark.")
+
+
+class AllocationSettingsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: AllocationMode
+    top_n: StrictInt = Field(description="A whole number from 1 to 24.")
+    lam: Annotated[str, StringConstraints(max_length=10)] = Field(
+        alias="lambda", description="From 0 to 2 with at most 2 decimal places, as text."
+    )
+    sector_cap: StrictInt = Field(description="A whole percent from 5 to 100.")
+
+
+class AllocationRowOut(BaseModel):
+    sector_code: str
+    sector_name: str
+    composite: Rate | None = Field(description="The run's composite: the z in exp(lambda * z).")
+    exp_term: Rate = Field(description="exp(lambda * z), 4 places. z is 0 without a composite.")
+    benchmark_weight: Rate | None = Field(
+        description="Benchmark tilt: the sector's percent of the Nifty 500's market cap on the "
+        "run's date, 4 places. Null in concentrated mode."
+    )
+    weight: Rate = Field(
+        description="Percent, 2 places, rounded by largest remainder so the rows and "
+        "unallocated sum to exactly 100.00."
+    )
+    bound: Bound | None = Field(
+        description="high: held at the sector cap or twice the benchmark; low: held at half "
+        "the benchmark."
+    )
+    selected_as: Selection | None = Field(
+        description="Concentrated: in the top N, early with a composite above 0, or both."
+    )
+    detail: str | None = Field(description="A note on the row, such as no composite.")
+
+
+class AllocationOut(BaseModel):
+    settings: AllocationSettingsOut = Field(description="The settings in force when read.")
+    rows: list[AllocationRowOut] = Field(description="Largest weight first.")
+    unallocated: Rate = Field(
+        description="Percent left as cash when the selected sectors at the cap fall short of 100."
+    )
+    detail: str | None = Field(description="Why there are no rows, when there are none.")
+
+
 class ResearchRunOut(BaseModel):
     run: ResearchRunSummaryOut
     against: ResearchRunSummaryOut | None = Field(description="The run compared with, if any.")
@@ -499,6 +566,10 @@ class ResearchRunOut(BaseModel):
     trend_base_3m: TrendBaseOut
     factors: list[RunFactorOut] = Field(description="All seven factors, in plan order.")
     sectors: list[SectorScoreOut] = Field(description="Every sector, in the funnel's order.")
+    allocation: AllocationOut = Field(
+        description="Target sector weights from these composites under the allocation "
+        "settings in force when read. Computed, never stored."
+    )
 
 
 class ResearchRunTakeOut(BaseModel):
@@ -686,7 +757,45 @@ def _trend_out(trend: runs.Trend) -> TrendOut:
     return TrendOut(value=trend.value, detail=trend.detail)
 
 
-def _run_out(view: runs.RunView) -> ResearchRunOut:
+def _settings_out(settings: allocation.AllocationSettings) -> AllocationSettingsOut:
+    return AllocationSettingsOut(
+        mode=settings.mode,
+        top_n=settings.top_n,
+        lam=settings.lam,
+        sector_cap=settings.sector_cap,
+        tilt_low=allocation.TILT_LOW,
+        tilt_high=allocation.TILT_HIGH,
+    )
+
+
+def _allocation_out(found: allocation.Allocation) -> AllocationOut:
+    return AllocationOut(
+        settings=_settings_out(found.settings),
+        rows=[
+            AllocationRowOut(
+                sector_code=row.sector_code,
+                sector_name=row.sector_name,
+                composite=row.composite,
+                exp_term=row.exp_term,
+                benchmark_weight=row.benchmark_weight,
+                weight=row.weight,
+                bound=row.bound,
+                selected_as=row.selected_as,
+                detail=row.detail,
+            )
+            for row in found.rows
+        ],
+        unallocated=found.unallocated,
+        detail=found.detail,
+    )
+
+
+def _run_out(db: Session, view: runs.RunView) -> ResearchRunOut:
+    candidates = [
+        allocation.Candidate(found.sector_code, found.sector_name, found.composite, found.early)
+        for found in view.sectors
+    ]
+    weights = allocation.allocate(db, taken_at=view.summary.taken_at, candidates=candidates)
     return ResearchRunOut(
         run=_summary_out(view.summary),
         against=None if view.against is None else _summary_out(view.against),
@@ -726,6 +835,7 @@ def _run_out(view: runs.RunView) -> ResearchRunOut:
             )
             for found in view.sectors
         ],
+        allocation=_allocation_out(weights),
     )
 
 
@@ -759,7 +869,8 @@ def take_research_run(db: Db, now: Now, response: Response) -> ResearchRunTakeOu
         response.status_code = status.HTTP_200_OK
     against = runs.previous_run_id(db, taken.run_id)
     return ResearchRunTakeOut(
-        outcome=taken.outcome, result=_run_out(runs.run_view(db, taken.run_id, against=against))
+        outcome=taken.outcome,
+        result=_run_out(db, runs.run_view(db, taken.run_id, against=against)),
     )
 
 
@@ -776,6 +887,28 @@ def get_research_run(
 ) -> ResearchRunOut:
     """A stored run as it was taken, compared with another run when asked."""
     try:
-        return _run_out(runs.run_view(db, run_id, against=against))
+        view = runs.run_view(db, run_id, against=against)
     except RunNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None
+    return _run_out(db, view)
+
+
+@router.get("/allocation")
+def get_allocation(db: Db) -> AllocationSettingsOut:
+    return _settings_out(allocation.allocation_settings(db))
+
+
+@router.put("/allocation", responses=problems(422))
+def set_allocation(body: AllocationSettingsIn, db: Db, now: Now) -> AllocationSettingsOut:
+    """Replace the settings that turn a run's composites into sector weights. Every run shows
+    weights under the settings in force when it is read. The same settings again change nothing.
+    """
+    try:
+        settings = allocation.AllocationSettings.parse(
+            mode=body.mode, top_n=body.top_n, lam=body.lam, sector_cap=body.sector_cap
+        )
+    except InvalidAllocationError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    allocation.set_allocation_settings(db, settings, now=now)
+    db.commit()
+    return _settings_out(settings)
