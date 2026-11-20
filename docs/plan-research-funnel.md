@@ -276,6 +276,8 @@ The schema has: rating, target price and horizon, estimates for the next two yea
 - **Thesis template:** why this company, why now (link to the sector stage and themes), what must go right, what would prove the thesis wrong, and the exit triggers.
 - **Decision:** reject (with reason), keep researching, or **candidate**.
 
+**Built (20 Nov 2026): the candidate board and thesis, on Research → Candidates rather than a Dossier tab for now.** A shortlisted company not started is screened, worked out when read from the shortlist of the newest run (or a run given) under the settings in force. Starting research stores a candidate, from the shortlist or for any company in the Nifty 500 list, with the run it started from. It moves from researching to candidate or rejected, from candidate to watchlist, researching or rejected, from watchlist to candidate or rejected, and from rejected back to researching. A candidate needs why this company, why now and what would prove the thesis wrong, and keeps them; a rejection needs a reason. The thesis is one current version per candidate with its history in the audit log, like every state change. Beside it, read live: the sector's composite, stage and early flag in the newest run and in the run research started from, the company score and rank in its sector now (L4), and where the company stands in the newest screen (L5). Why now shows the sector stage; themes, the consensus table, peer view, valuation and red flags wait for research report extraction and the Dossier tab.
+
 ### What a candidate triggers
 
 - It joins the watchlist, tagged with the sector, the themes and the thesis.
