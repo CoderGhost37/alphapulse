@@ -670,6 +670,168 @@
         "title": "AuditorConcernOut",
         "type": "object"
       },
+      "BoardGroupOut": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/BoardRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BoardState"
+          }
+        },
+        "required": [
+          "state",
+          "rows"
+        ],
+        "title": "BoardGroupOut",
+        "type": "object"
+      },
+      "BoardOut": {
+        "properties": {
+          "groups": {
+            "description": "Every state, in the board's order.",
+            "items": {
+              "$ref": "#/components/schemas/BoardGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run whose shortlist gives the screened names. Null with no run."
+          }
+        },
+        "required": [
+          "run",
+          "groups"
+        ],
+        "title": "BoardOut",
+        "type": "object"
+      },
+      "BoardRowOut": {
+        "properties": {
+          "changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last change of its state, reject reason or thesis. Null when screened.",
+            "title": "Changed At"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "on_shortlist": {
+            "description": "On the shortlist of the board's run.",
+            "title": "On Shortlist",
+            "type": "boolean"
+          },
+          "reject_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reject Reason"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run research started from. Null when screened.",
+            "title": "Run Id"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BoardState"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "sector_code",
+          "sector_name",
+          "state",
+          "on_shortlist",
+          "run_id",
+          "started_at",
+          "changed_at",
+          "reject_reason"
+        ],
+        "title": "BoardRowOut",
+        "type": "object"
+      },
+      "BoardState": {
+        "enum": [
+          "screened",
+          "researching",
+          "candidate",
+          "watchlist",
+          "rejected"
+        ],
+        "title": "BoardState",
+        "type": "string"
+      },
       "Bound": {
         "enum": [
           "low",
@@ -855,6 +1017,224 @@
           "warnings"
         ],
         "title": "CalendarStatus",
+        "type": "object"
+      },
+      "CandidateDetailOut": {
+        "properties": {
+          "candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "score": {
+            "$ref": "#/components/schemas/CompanyScoreOut",
+            "description": "Its company score in its sector now."
+          },
+          "screen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreenNowOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it stands in the newest run's screen. Null with no run."
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "sector_newest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectorReadingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its sector in the newest run. Null with no run."
+          },
+          "sector_started": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectorReadingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its sector in the run research started from."
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoardState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when it is neither being researched nor on the newest shortlist."
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "thesis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThesisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thesis_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thesis Updated At"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "sector_code",
+          "sector_name",
+          "state",
+          "candidate",
+          "thesis",
+          "thesis_updated_at",
+          "sector_newest",
+          "sector_started",
+          "score",
+          "screen"
+        ],
+        "title": "CandidateDetailOut",
+        "type": "object"
+      },
+      "CandidateOut": {
+        "properties": {
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "reject_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reject Reason"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CandidateState"
+          }
+        },
+        "required": [
+          "isin",
+          "state",
+          "run_id",
+          "started_at",
+          "changed_at",
+          "reject_reason"
+        ],
+        "title": "CandidateOut",
+        "type": "object"
+      },
+      "CandidateState": {
+        "description": "Where a company Kushagra started researching stands. A shortlisted company he has not\nstarted is screened, which is worked out when read and never stored.",
+        "enum": [
+          "researching",
+          "candidate",
+          "watchlist",
+          "rejected"
+        ],
+        "title": "CandidateState",
+        "type": "string"
+      },
+      "CandidateStateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Needed to reject: trimmed, 1 to 500 characters.",
+            "title": "Reason"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CandidateState"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "CandidateStateIn",
         "type": "object"
       },
       "CapCategory": {
@@ -1157,6 +1537,62 @@
           "reason"
         ],
         "title": "CompanyMetricOut",
+        "type": "object"
+      },
+      "CompanyScoreOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "composite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composite"
+          },
+          "member": {
+            "description": "A Nifty 500 member in its sector now.",
+            "title": "Member",
+            "type": "boolean"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 the highest composite in the sector.",
+            "title": "Rank"
+          },
+          "ranked": {
+            "description": "Members of the sector with a composite.",
+            "title": "Ranked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "member",
+          "composite",
+          "partial",
+          "rank",
+          "ranked"
+        ],
+        "title": "CompanyScoreOut",
         "type": "object"
       },
       "ContributionOut": {
@@ -4787,6 +5223,17 @@
             "$ref": "#/components/schemas/Bucket",
             "description": "From the AMFI list in use at the run's moment."
           },
+          "candidate_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where research on it stands. Null when research has not started."
+          },
           "composite": {
             "anyOf": [
               {
@@ -4939,9 +5386,63 @@
           "composite",
           "partial",
           "sector_rank",
-          "sector_ranked"
+          "sector_ranked",
+          "candidate_state"
         ],
         "title": "ScreenNameOut",
+        "type": "object"
+      },
+      "ScreenNowOut": {
+        "properties": {
+          "dropped_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreenStep"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passes": {
+            "description": "On the run's shortlist under the settings in force.",
+            "title": "Passes",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunRefOut"
+          },
+          "step_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Name"
+          }
+        },
+        "required": [
+          "run",
+          "passes",
+          "dropped_at",
+          "step_name",
+          "reason"
+        ],
+        "title": "ScreenNowOut",
         "type": "object"
       },
       "ScreenOut": {
@@ -5615,6 +6116,59 @@
         "title": "SectorOut",
         "type": "object"
       },
+      "SectorReadingOut": {
+        "properties": {
+          "composite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composite"
+          },
+          "early": {
+            "title": "Early",
+            "type": "boolean"
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunRefOut"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectorStage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stage_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no stage.",
+            "title": "Stage Detail"
+          }
+        },
+        "required": [
+          "run",
+          "composite",
+          "stage",
+          "stage_detail",
+          "early"
+        ],
+        "title": "SectorReadingOut",
+        "type": "object"
+      },
       "SectorScoreOut": {
         "properties": {
           "composite": {
@@ -6259,6 +6813,33 @@
         "title": "StageOut",
         "type": "object"
       },
+      "StartResearchIn": {
+        "additionalProperties": false,
+        "properties": {
+          "isin": {
+            "maxLength": 12,
+            "title": "Isin",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest run when not given.",
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "isin"
+        ],
+        "title": "StartResearchIn",
+        "type": "object"
+      },
       "StatusIn": {
         "additionalProperties": false,
         "properties": {
@@ -6690,6 +7271,111 @@
         ],
         "title": "ThemeStatus",
         "type": "string"
+      },
+      "ThesisIn": {
+        "additionalProperties": false,
+        "properties": {
+          "exit_triggers": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Exit Triggers",
+            "type": "string"
+          },
+          "must_go_right": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Must Go Right",
+            "type": "string"
+          },
+          "proves_wrong": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Proves Wrong",
+            "type": "string"
+          },
+          "why_company": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Why Company",
+            "type": "string"
+          },
+          "why_now": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Why Now",
+            "type": "string"
+          }
+        },
+        "title": "ThesisIn",
+        "type": "object"
+      },
+      "ThesisOut": {
+        "properties": {
+          "exit_triggers": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Triggers"
+          },
+          "must_go_right": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Must Go Right"
+          },
+          "proves_wrong": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proves Wrong"
+          },
+          "why_company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Company"
+          },
+          "why_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Now"
+          }
+        },
+        "required": [
+          "why_company",
+          "why_now",
+          "must_go_right",
+          "proves_wrong",
+          "exit_triggers"
+        ],
+        "title": "ThesisOut",
+        "type": "object"
       },
       "TrendBaseOut": {
         "properties": {
@@ -7436,6 +8122,325 @@
         "summary": "Enter Market Day",
         "tags": [
           "calendar"
+        ]
+      }
+    },
+    "/api/candidates": {
+      "get": {
+        "description": "Every company being researched, and the names on a run's shortlist not started yet\n(the newest run unless `run_id` is given), grouped by state.",
+        "operationId": "get_board_api_candidates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Board",
+        "tags": [
+          "candidates"
+        ]
+      },
+      "post": {
+        "description": "Start research on a company in the Nifty 500 list. Starting one already being\nresearched changes nothing.",
+        "operationId": "start_research_api_candidates_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartResearchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Start Research",
+        "tags": [
+          "candidates"
+        ]
+      }
+    },
+    "/api/candidates/{isin}": {
+      "get": {
+        "description": "One company's state, thesis and the context beside it, read now.",
+        "operationId": "get_candidate_api_candidates__isin__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Candidate",
+        "tags": [
+          "candidates"
+        ]
+      }
+    },
+    "/api/candidates/{isin}/state": {
+      "put": {
+        "description": "Move a company being researched to another state. Rejecting needs a reason; making it a\ncandidate needs why this company, why now and what would prove the thesis wrong. The same\nstate and reason again change nothing.",
+        "operationId": "set_state_api_candidates__isin__state_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateStateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set State",
+        "tags": [
+          "candidates"
+        ]
+      }
+    },
+    "/api/candidates/{isin}/thesis": {
+      "put": {
+        "description": "Replace the thesis of a company being researched, each field trimmed, up to 2,000\ncharacters, and empty when blank. The same thesis again changes nothing.",
+        "operationId": "set_thesis_api_candidates__isin__thesis_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThesisIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThesisOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Thesis",
+        "tags": [
+          "candidates"
         ]
       }
     },

@@ -11,7 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, StrictBool, 
 from sqlalchemy import select
 
 from alphapulse.http_body import problems
-from alphapulse.models import Instrument
+from alphapulse.models import Candidate, Instrument
+from alphapulse.models.enums import CandidateState
 from alphapulse.scoring.allocation import AllocationMode
 from alphapulse.scoring.runs import RunNotFoundError
 from alphapulse.screen import funnel, gates
@@ -169,6 +170,9 @@ class ScreenNameOut(BaseModel):
     partial: bool = Field(description="The company lacks a Z that others in its sector have.")
     sector_rank: int | None = Field(description="1 the highest composite in the sector.")
     sector_ranked: int | None = Field(description="Members of the sector with a composite.")
+    candidate_state: CandidateState | None = Field(
+        description="Where research on it stands. Null when research has not started."
+    )
 
 
 class ScreenOut(BaseModel):
@@ -217,7 +221,7 @@ def _concern_out(concern: gates.Concern) -> AuditorConcernOut:
     )
 
 
-def _name_out(name: funnel.NameRow) -> ScreenNameOut:
+def _name_out(name: funnel.NameRow, state: CandidateState | None) -> ScreenNameOut:
     company = name.company
     return ScreenNameOut(
         instrument_id=name.instrument_id,
@@ -241,6 +245,7 @@ def _name_out(name: funnel.NameRow) -> ScreenNameOut:
         partial=company is not None and company.partial,
         sector_rank=None if company is None else company.rank,
         sector_ranked=None if company is None else company.ranked,
+        candidate_state=state,
     )
 
 
@@ -253,6 +258,7 @@ def get_screen(run_id: int, db: Db) -> ScreenOut:
         found = funnel.screen_run(db, run_id)
     except RunNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None
+    states = dict(db.execute(select(Candidate.instrument_id, Candidate.state)).all())
     return ScreenOut(
         run_id=found.run_id,
         taken_at=found.taken_at,
@@ -293,7 +299,7 @@ def get_screen(run_id: int, db: Db) -> ScreenOut:
             for rule in found.gates
         ],
         auditor_concerns=[_concern_out(concern) for concern in found.concerns],
-        names=[_name_out(name) for name in found.names],
+        names=[_name_out(name, states.get(name.instrument_id)) for name in found.names],
     )
 
 

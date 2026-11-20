@@ -56,6 +56,7 @@ function name(overrides: Partial<ScreenName> & Pick<ScreenName, 'instrument_id' 
     partial: false,
     sector_rank: null,
     sector_ranked: null,
+    candidate_state: null,
     ...overrides,
   }
 }

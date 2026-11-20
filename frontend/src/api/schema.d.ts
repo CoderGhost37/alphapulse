@@ -96,6 +96,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Board
+         * @description Every company being researched, and the names on a run's shortlist not started yet
+         *     (the newest run unless `run_id` is given), grouped by state.
+         */
+        get: operations["get_board_api_candidates_get"];
+        put?: never;
+        /**
+         * Start Research
+         * @description Start research on a company in the Nifty 500 list. Starting one already being
+         *     researched changes nothing.
+         */
+        post: operations["start_research_api_candidates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidates/{isin}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Candidate
+         * @description One company's state, thesis and the context beside it, read now.
+         */
+        get: operations["get_candidate_api_candidates__isin__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidates/{isin}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set State
+         * @description Move a company being researched to another state. Rejecting needs a reason; making it a
+         *     candidate needs why this company, why now and what would prove the thesis wrong. The same
+         *     state and reason again change nothing.
+         */
+        put: operations["set_state_api_candidates__isin__state_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidates/{isin}/thesis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Thesis
+         * @description Replace the thesis of a company being researched, each field trimmed, up to 2,000
+         *     characters, and empty when blank. The same thesis again changes nothing.
+         */
+        put: operations["set_thesis_api_candidates__isin__thesis_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/document-parses/{parse_id}/pages/{number}": {
         parameters: {
             query?: never;
@@ -1432,6 +1521,60 @@ export interface components {
             /** Symbol */
             symbol: string | null;
         };
+        /** BoardGroupOut */
+        BoardGroupOut: {
+            /** Rows */
+            rows: components["schemas"]["BoardRowOut"][];
+            state: components["schemas"]["BoardState"];
+        };
+        /** BoardOut */
+        BoardOut: {
+            /**
+             * Groups
+             * @description Every state, in the board's order.
+             */
+            groups: components["schemas"]["BoardGroupOut"][];
+            /** @description The run whose shortlist gives the screened names. Null with no run. */
+            run: components["schemas"]["RunRefOut"] | null;
+        };
+        /** BoardRowOut */
+        BoardRowOut: {
+            /**
+             * Changed At
+             * @description The last change of its state, reject reason or thesis. Null when screened.
+             */
+            changed_at: string | null;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * On Shortlist
+             * @description On the shortlist of the board's run.
+             */
+            on_shortlist: boolean;
+            /** Reject Reason */
+            reject_reason: string | null;
+            /**
+             * Run Id
+             * @description The run research started from. Null when screened.
+             */
+            run_id: number | null;
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /** Started At */
+            started_at: string | null;
+            state: components["schemas"]["BoardState"];
+            /** Symbol */
+            symbol: string | null;
+        };
+        /**
+         * BoardState
+         * @enum {string}
+         */
+        BoardState: "screened" | "researching" | "candidate" | "watchlist" | "rejected";
         /**
          * Bound
          * @enum {string}
@@ -1528,6 +1671,69 @@ export interface components {
             today_session: components["schemas"]["SessionOut"] | null;
             /** Warnings */
             warnings: string[];
+        };
+        /** CandidateDetailOut */
+        CandidateDetailOut: {
+            candidate: components["schemas"]["CandidateOut"] | null;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** @description Its company score in its sector now. */
+            score: components["schemas"]["CompanyScoreOut"];
+            /** @description Where it stands in the newest run's screen. Null with no run. */
+            screen: components["schemas"]["ScreenNowOut"] | null;
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /** @description Its sector in the newest run. Null with no run. */
+            sector_newest: components["schemas"]["SectorReadingOut"] | null;
+            /** @description Its sector in the run research started from. */
+            sector_started: components["schemas"]["SectorReadingOut"] | null;
+            /** @description Null when it is neither being researched nor on the newest shortlist. */
+            state: components["schemas"]["BoardState"] | null;
+            /** Symbol */
+            symbol: string | null;
+            thesis: components["schemas"]["ThesisOut"] | null;
+            /** Thesis Updated At */
+            thesis_updated_at: string | null;
+        };
+        /** CandidateOut */
+        CandidateOut: {
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Isin */
+            isin: string;
+            /** Reject Reason */
+            reject_reason: string | null;
+            /** Run Id */
+            run_id: number | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            state: components["schemas"]["CandidateState"];
+        };
+        /**
+         * CandidateState
+         * @description Where a company Kushagra started researching stands. A shortlisted company he has not
+         *     started is screened, which is worked out when read and never stored.
+         * @enum {string}
+         */
+        CandidateState: "researching" | "candidate" | "watchlist" | "rejected";
+        /** CandidateStateIn */
+        CandidateStateIn: {
+            /**
+             * Reason
+             * @description Needed to reject: trimmed, 1 to 500 characters.
+             */
+            reason?: string | null;
+            state: components["schemas"]["CandidateState"];
         };
         /**
          * CapCategory
@@ -1657,6 +1863,33 @@ export interface components {
              * @description Within the sector, signed so that higher is better.
              */
             z: string | null;
+        };
+        /** CompanyScoreOut */
+        CompanyScoreOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Composite */
+            composite: string | null;
+            /**
+             * Member
+             * @description A Nifty 500 member in its sector now.
+             */
+            member: boolean;
+            /** Partial */
+            partial: boolean;
+            /**
+             * Rank
+             * @description 1 the highest composite in the sector.
+             */
+            rank: number | null;
+            /**
+             * Ranked
+             * @description Members of the sector with a composite.
+             */
+            ranked: number;
         };
         /** ContributionOut */
         ContributionOut: {
@@ -3226,6 +3459,8 @@ export interface components {
             amfi_rank: number | null;
             /** @description From the AMFI list in use at the run's moment. */
             bucket: components["schemas"]["Bucket"];
+            /** @description Where research on it stands. Null when research has not started. */
+            candidate_state: components["schemas"]["CandidateState"] | null;
             /**
              * Composite
              * @description Company score against its whole sector at the run's moment, once it reached step 6.
@@ -3285,6 +3520,20 @@ export interface components {
              * @description Median daily close times volume over the last 20 sessions, crore, exact. Null with fewer than 20 sessions in the 40 days to the run's date.
              */
             traded_value: string | null;
+        };
+        /** ScreenNowOut */
+        ScreenNowOut: {
+            dropped_at: components["schemas"]["ScreenStep"] | null;
+            /**
+             * Passes
+             * @description On the run's shortlist under the settings in force.
+             */
+            passes: boolean;
+            /** Reason */
+            reason: string | null;
+            run: components["schemas"]["RunRefOut"];
+            /** Step Name */
+            step_name: string | null;
         };
         /** ScreenOut */
         ScreenOut: {
@@ -3592,6 +3841,20 @@ export interface components {
              */
             to_review: number;
         };
+        /** SectorReadingOut */
+        SectorReadingOut: {
+            /** Composite */
+            composite: string | null;
+            /** Early */
+            early: boolean;
+            run: components["schemas"]["RunRefOut"];
+            stage: components["schemas"]["SectorStage"] | null;
+            /**
+             * Stage Detail
+             * @description Why there is no stage.
+             */
+            stage_detail: string | null;
+        };
         /** SectorScoreOut */
         SectorScoreOut: {
             /**
@@ -3868,6 +4131,16 @@ export interface components {
              */
             weeks_above: number | null;
         };
+        /** StartResearchIn */
+        StartResearchIn: {
+            /** Isin */
+            isin: string;
+            /**
+             * Run Id
+             * @description The newest run when not given.
+             */
+            run_id?: number | null;
+        };
         /** StatusIn */
         StatusIn: {
             status: components["schemas"]["ThemeStatus"];
@@ -4074,6 +4347,47 @@ export interface components {
          * @enum {string}
          */
         ThemeStatus: "active" | "retired";
+        /** ThesisIn */
+        ThesisIn: {
+            /**
+             * Exit Triggers
+             * @default
+             */
+            exit_triggers: string;
+            /**
+             * Must Go Right
+             * @default
+             */
+            must_go_right: string;
+            /**
+             * Proves Wrong
+             * @default
+             */
+            proves_wrong: string;
+            /**
+             * Why Company
+             * @default
+             */
+            why_company: string;
+            /**
+             * Why Now
+             * @default
+             */
+            why_now: string;
+        };
+        /** ThesisOut */
+        ThesisOut: {
+            /** Exit Triggers */
+            exit_triggers: string | null;
+            /** Must Go Right */
+            must_go_right: string | null;
+            /** Proves Wrong */
+            proves_wrong: string | null;
+            /** Why Company */
+            why_company: string | null;
+            /** Why Now */
+            why_now: string | null;
+        };
         /** TrendBaseOut */
         TrendBaseOut: {
             /**
@@ -4430,6 +4744,243 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_board_api_candidates_get: {
+        parameters: {
+            query?: {
+                run_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_research_api_candidates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartResearchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_candidate_api_candidates__isin__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_state_api_candidates__isin__state_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CandidateStateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_thesis_api_candidates__isin__thesis_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThesisIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThesisOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };
