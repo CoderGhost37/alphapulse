@@ -1,0 +1,15 @@
+# Construction materials, scored as cement: margins and leverage weigh more in a capital-heavy,
+# cyclical business. Tier B from the plan's cement KPIs.
+metrics:
+  - {id: revenue_cagr_3y, weight: 2, min_years: 4, source: "Plan L4 Tier A, revenue growth"}
+  - {id: eps_cagr_3y, weight: 1, min_years: 4, source: "Plan L4 Tier A, EPS growth"}
+  - {id: roe, weight: 2, min_years: 2, source: "Plan L4 Tier A, ROE"}
+  - {id: operating_margin, weight: 2, min_years: 1, source: "Plan L4 Tier A, EBITDA margin"}
+  - {id: operating_margin_trend, weight: 1, min_years: 4, source: "Plan L4 Tier A, EBITDA margin trend"}
+  - {id: liabilities_to_equity, weight: 2, min_years: 1, source: "Plan L4 Tier A, debt to equity"}
+  - {id: cash_conversion_3y, weight: 1, min_years: 3, source: "Plan L4 Tier A, cash conversion"}
+  - {id: share_dilution_3y, weight: 1, min_years: 4, source: "Plan L4 Tier A, share dilution"}
+  - {id: promoter_change_4q, weight: 1, min_years: 0, source: "Plan L4 Tier A, promoter holding"}
+  - {id: ebitda_per_tonne, tier: B, label: "EBITDA per tonne", weight: 3, min_years: 1, source: "Plan L4 Tier B, results presentations"}
+  - {id: capacity_utilisation, tier: B, label: "Capacity utilisation", weight: 2, min_years: 1, source: "Plan L4 Tier B, results presentations"}
+  - {id: volume_growth, tier: B, label: "Volume growth", weight: 2, min_years: 1, source: "Plan L4 Tier B, results presentations"}

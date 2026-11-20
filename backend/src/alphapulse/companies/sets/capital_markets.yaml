@@ -1,0 +1,8 @@
+# Capital markets: exchanges, depositories, AMCs, brokers and wealth firms. The plan's Tier A
+# set for financials; it names no Tier B KPI for them.
+metrics:
+  - {id: roe, weight: 3, min_years: 2, source: "Plan L4 Tier A for financials"}
+  - {id: roa, weight: 1, min_years: 2, source: "Plan L4 Tier A for financials"}
+  - {id: book_value_cagr_3y, weight: 1, min_years: 4, source: "Plan L4 Tier A for financials"}
+  - {id: eps_cagr_3y, weight: 3, min_years: 4, source: "Plan L4 Tier A, EPS growth"}
+  - {id: promoter_change_4q, weight: 1, min_years: 0, source: "Plan L4 Tier A, promoter holding"}

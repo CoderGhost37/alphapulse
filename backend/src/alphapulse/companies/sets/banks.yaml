@@ -1,0 +1,14 @@
+# Banks: the plan's Tier A set for financials and its bank KPIs as Tier B.
+metrics:
+  - {id: roe, weight: 3, min_years: 2, source: "Plan L4 Tier A for financials"}
+  - {id: roa, weight: 3, min_years: 2, source: "Plan L4 Tier A for financials"}
+  - {id: book_value_cagr_3y, weight: 2, min_years: 4, source: "Plan L4 Tier A for financials"}
+  - {id: eps_cagr_3y, weight: 2, min_years: 4, source: "Plan L4 Tier A, EPS growth"}
+  - {id: promoter_change_4q, weight: 1, min_years: 0, source: "Plan L4 Tier A, promoter holding"}
+  - {id: nim, tier: B, label: "Net interest margin", weight: 3, min_years: 1, source: "Plan L4 Tier B, results presentations"}
+  - {id: gross_npa, tier: B, label: "Gross NPA", weight: 2, min_years: 1, source: "Plan L4 Tier B, results presentations"}
+  - {id: net_npa, tier: B, label: "Net NPA", weight: 2, min_years: 1, source: "Plan L4 Tier B, results presentations"}
+  - {id: casa_ratio, tier: B, label: "CASA ratio", weight: 2, min_years: 1, source: "Plan L4 Tier B, results presentations"}
+  - {id: credit_cost, tier: B, label: "Credit cost", weight: 2, min_years: 1, source: "Plan L4 Tier B, results presentations"}
+  - {id: capital_adequacy, tier: B, label: "Capital adequacy", weight: 1, min_years: 1, source: "Plan L4 Tier B, results presentations"}
+  - {id: loan_growth, tier: B, label: "Loan growth", weight: 2, min_years: 1, source: "Plan L4 Tier B, results presentations"}
