@@ -543,6 +543,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/screen/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Screen
+         * @description The universe screen for a research run, under the settings in force when read.
+         */
+        get: operations["get_screen_api_screen_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/screen/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Screen Settings */
+        get: operations["get_screen_settings_api_screen_settings_get"];
+        /**
+         * Set Screen Settings
+         * @description Replace the liquidity floors. Every run's screen uses the floors in force when read. The
+         *     same floors again change nothing.
+         */
+        put: operations["set_screen_settings_api_screen_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sectors/activity": {
         parameters: {
             query?: never;
@@ -1315,6 +1357,11 @@ export interface components {
              */
             prior_day: string;
         };
+        /**
+         * Bucket
+         * @enum {string}
+         */
+        Bucket: "large" | "mid" | "small" | "not_in_list" | "not_loaded";
         /** CalendarStatus */
         CalendarStatus: {
             /** Holiday Lists */
@@ -1839,6 +1886,12 @@ export interface components {
              */
             status: "ok" | "degraded";
         };
+        /**
+         * Held
+         * @description Why the allocation holds a sector.
+         * @enum {string}
+         */
+        Held: "top_n" | "early" | "top_n_and_early" | "benchmark_tilt";
         /** HistoryWindowOut */
         HistoryWindowOut: {
             /** Amc Id */
@@ -2907,6 +2960,197 @@ export interface components {
          * @enum {string}
          */
         SchemePlan: "direct" | "regular";
+        /** ScreenAllocationOut */
+        ScreenAllocationOut: {
+            /** @description Decides which sectors step 2 keeps. */
+            mode: components["schemas"]["AllocationMode"];
+            /**
+             * Top N
+             * @description Sectors in the top N by composite let small caps through step 3, in either mode.
+             */
+            top_n: number;
+        };
+        /** ScreenCapListOut */
+        ScreenCapListOut: {
+            /**
+             * Captured At
+             * Format: date-time
+             */
+            captured_at: string;
+            /**
+             * Period End
+             * Format: date
+             * @description The last day of the six months the list covers.
+             */
+            period_end: string;
+        };
+        /** ScreenNameOut */
+        ScreenNameOut: {
+            /** Amfi Rank */
+            amfi_rank: number | null;
+            /** @description From the AMFI list in use at the run's moment. */
+            bucket: components["schemas"]["Bucket"];
+            /** @description Null when it passed every built step. */
+            dropped_at: components["schemas"]["ScreenStep"] | null;
+            /** Instrument Id */
+            instrument_id: number;
+            /** Isin */
+            isin: string;
+            /**
+             * Last Session
+             * @description The newest of those bars.
+             */
+            last_session: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Reason
+             * @description Why it dropped, with the numbers.
+             */
+            reason: string | null;
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /**
+             * Sessions
+             * @description Daily bars in that window, counting at most 20.
+             */
+            sessions: number;
+            /** Symbol */
+            symbol: string | null;
+            /**
+             * Traded Value
+             * @description Median daily close times volume over the last 20 sessions, crore, exact. Null with fewer than 20 sessions in the 40 days to the run's date.
+             */
+            traded_value: string | null;
+        };
+        /** ScreenOut */
+        ScreenOut: {
+            /** @description The allocation settings in force when read. */
+            allocation: components["schemas"]["ScreenAllocationOut"];
+            /** @description The AMFI list in use at the run's moment, or null when none was loaded. */
+            cap_list: components["schemas"]["ScreenCapListOut"] | null;
+            /**
+             * Day
+             * Format: date
+             * @description The run's IST date: membership and liquidity end on it.
+             */
+            day: string;
+            /**
+             * Names
+             * @description Every member on the run's date, by sector in the funnel's order, then name.
+             */
+            names: components["schemas"]["ScreenNameOut"][];
+            /** Run Id */
+            run_id: number;
+            /**
+             * Sectors
+             * @description Every sector, in the funnel's order.
+             */
+            sectors: components["schemas"]["ScreenSectorOut"][];
+            /** @description The screen settings in force when read. */
+            settings: components["schemas"]["ScreenSettingsOut"];
+            /**
+             * Steps
+             * @description All six steps, in order.
+             */
+            steps: components["schemas"]["ScreenStepOut"][];
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+        };
+        /** ScreenSectorOut */
+        ScreenSectorOut: {
+            /** Composite */
+            composite: string | null;
+            /**
+             * Detail
+             * @description Why the sector is not held.
+             */
+            detail: string | null;
+            /** Early */
+            early: boolean;
+            /** @description Why the allocation holds it, or null when it gives the sector no weight. */
+            held_as: components["schemas"]["Held"] | null;
+            /**
+             * Rank
+             * @description By composite, 1 the highest. Null without one.
+             */
+            rank: number | null;
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /**
+             * Small Caps
+             * @description In the top N by composite or early, so its small caps can pass step 3.
+             */
+            small_caps: boolean;
+            /**
+             * Weight
+             * @description The allocation's weight, percent, 2 places.
+             */
+            weight: string | null;
+        };
+        /** ScreenSettingsIn */
+        ScreenSettingsIn: {
+            /**
+             * Large Mid Floor
+             * @description A whole number of crore from 1 to 1000.
+             */
+            large_mid_floor: string;
+            /**
+             * Small Floor
+             * @description A whole number of crore from 1 to 1000.
+             */
+            small_floor: string;
+        };
+        /** ScreenSettingsOut */
+        ScreenSettingsOut: {
+            /**
+             * Large Mid Floor
+             * @description Least median daily traded value for large and mid caps, whole crore as text.
+             */
+            large_mid_floor: string;
+            /**
+             * Small Floor
+             * @description Least median daily traded value for small caps, whole crore as text.
+             */
+            small_floor: string;
+        };
+        /**
+         * ScreenStep
+         * @enum {string}
+         */
+        ScreenStep: "nifty_500" | "sectors" | "market_cap" | "liquidity" | "quality" | "within_sector";
+        /** ScreenStepOut */
+        ScreenStepOut: {
+            /** Built */
+            built: boolean;
+            /**
+             * Dropped
+             * @description Null for a step not built yet.
+             */
+            dropped: number | null;
+            /** Entered */
+            entered: number;
+            /** Name */
+            name: string;
+            /**
+             * Needs
+             * @description What a step not built yet needs.
+             */
+            needs: string | null;
+            /**
+             * Passed
+             * @description Null for a step not built yet.
+             */
+            passed: number | null;
+            step: components["schemas"]["ScreenStep"];
+        };
         /** SectorActivityOut */
         SectorActivityOut: {
             /**
@@ -4837,6 +5081,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_screen_api_screen_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreenOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_screen_settings_api_screen_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreenSettingsOut"];
+                };
+            };
+        };
+    };
+    set_screen_settings_api_screen_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScreenSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreenSettingsOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

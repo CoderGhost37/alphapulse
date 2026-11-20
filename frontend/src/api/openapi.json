@@ -600,6 +600,17 @@
         "title": "BreadthInputsOut",
         "type": "object"
       },
+      "Bucket": {
+        "enum": [
+          "large",
+          "mid",
+          "small",
+          "not_in_list",
+          "not_loaded"
+        ],
+        "title": "Bucket",
+        "type": "string"
+      },
       "CalendarStatus": {
         "properties": {
           "holiday_lists": {
@@ -1796,6 +1807,17 @@
         ],
         "title": "Health",
         "type": "object"
+      },
+      "Held": {
+        "description": "Why the allocation holds a sector.",
+        "enum": [
+          "top_n",
+          "early",
+          "top_n_and_early",
+          "benchmark_tilt"
+        ],
+        "title": "Held",
+        "type": "string"
       },
       "HistoryWindowOut": {
         "properties": {
@@ -4328,6 +4350,454 @@
         ],
         "title": "SchemePlan",
         "type": "string"
+      },
+      "ScreenAllocationOut": {
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/AllocationMode",
+            "description": "Decides which sectors step 2 keeps."
+          },
+          "top_n": {
+            "description": "Sectors in the top N by composite let small caps through step 3, in either mode.",
+            "title": "Top N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "top_n"
+        ],
+        "title": "ScreenAllocationOut",
+        "type": "object"
+      },
+      "ScreenCapListOut": {
+        "properties": {
+          "captured_at": {
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "period_end": {
+            "description": "The last day of the six months the list covers.",
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period_end",
+          "captured_at"
+        ],
+        "title": "ScreenCapListOut",
+        "type": "object"
+      },
+      "ScreenNameOut": {
+        "properties": {
+          "amfi_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amfi Rank"
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/Bucket",
+            "description": "From the AMFI list in use at the run's moment."
+          },
+          "dropped_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreenStep"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when it passed every built step."
+          },
+          "instrument_id": {
+            "title": "Instrument Id",
+            "type": "integer"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "last_session": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest of those bars.",
+            "title": "Last Session"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it dropped, with the numbers.",
+            "title": "Reason"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "sessions": {
+            "description": "Daily bars in that window, counting at most 20.",
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "traded_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Median daily close times volume over the last 20 sessions, crore, exact. Null with fewer than 20 sessions in the 40 days to the run's date.",
+            "title": "Traded Value"
+          }
+        },
+        "required": [
+          "instrument_id",
+          "isin",
+          "symbol",
+          "name",
+          "sector_code",
+          "sector_name",
+          "bucket",
+          "amfi_rank",
+          "traded_value",
+          "sessions",
+          "last_session",
+          "dropped_at",
+          "reason"
+        ],
+        "title": "ScreenNameOut",
+        "type": "object"
+      },
+      "ScreenOut": {
+        "properties": {
+          "allocation": {
+            "$ref": "#/components/schemas/ScreenAllocationOut",
+            "description": "The allocation settings in force when read."
+          },
+          "cap_list": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreenCapListOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AMFI list in use at the run's moment, or null when none was loaded."
+          },
+          "day": {
+            "description": "The run's IST date: membership and liquidity end on it.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "names": {
+            "description": "Every member on the run's date, by sector in the funnel's order, then name.",
+            "items": {
+              "$ref": "#/components/schemas/ScreenNameOut"
+            },
+            "title": "Names",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          },
+          "sectors": {
+            "description": "Every sector, in the funnel's order.",
+            "items": {
+              "$ref": "#/components/schemas/ScreenSectorOut"
+            },
+            "title": "Sectors",
+            "type": "array"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ScreenSettingsOut",
+            "description": "The screen settings in force when read."
+          },
+          "steps": {
+            "description": "All six steps, in order.",
+            "items": {
+              "$ref": "#/components/schemas/ScreenStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "taken_at",
+          "day",
+          "allocation",
+          "settings",
+          "cap_list",
+          "sectors",
+          "steps",
+          "names"
+        ],
+        "title": "ScreenOut",
+        "type": "object"
+      },
+      "ScreenSectorOut": {
+        "properties": {
+          "composite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composite"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the sector is not held.",
+            "title": "Detail"
+          },
+          "early": {
+            "title": "Early",
+            "type": "boolean"
+          },
+          "held_as": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Held"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the allocation holds it, or null when it gives the sector no weight."
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "By composite, 1 the highest. Null without one.",
+            "title": "Rank"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "small_caps": {
+            "description": "In the top N by composite or early, so its small caps can pass step 3.",
+            "title": "Small Caps",
+            "type": "boolean"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation's weight, percent, 2 places.",
+            "title": "Weight"
+          }
+        },
+        "required": [
+          "sector_code",
+          "sector_name",
+          "composite",
+          "rank",
+          "early",
+          "held_as",
+          "weight",
+          "small_caps",
+          "detail"
+        ],
+        "title": "ScreenSectorOut",
+        "type": "object"
+      },
+      "ScreenSettingsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "large_mid_floor": {
+            "description": "A whole number of crore from 1 to 1000.",
+            "maxLength": 10,
+            "title": "Large Mid Floor",
+            "type": "string"
+          },
+          "small_floor": {
+            "description": "A whole number of crore from 1 to 1000.",
+            "maxLength": 10,
+            "title": "Small Floor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "large_mid_floor",
+          "small_floor"
+        ],
+        "title": "ScreenSettingsIn",
+        "type": "object"
+      },
+      "ScreenSettingsOut": {
+        "properties": {
+          "large_mid_floor": {
+            "description": "Least median daily traded value for large and mid caps, whole crore as text.",
+            "title": "Large Mid Floor",
+            "type": "string"
+          },
+          "small_floor": {
+            "description": "Least median daily traded value for small caps, whole crore as text.",
+            "title": "Small Floor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "large_mid_floor",
+          "small_floor"
+        ],
+        "title": "ScreenSettingsOut",
+        "type": "object"
+      },
+      "ScreenStep": {
+        "enum": [
+          "nifty_500",
+          "sectors",
+          "market_cap",
+          "liquidity",
+          "quality",
+          "within_sector"
+        ],
+        "title": "ScreenStep",
+        "type": "string"
+      },
+      "ScreenStepOut": {
+        "properties": {
+          "built": {
+            "title": "Built",
+            "type": "boolean"
+          },
+          "dropped": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a step not built yet.",
+            "title": "Dropped"
+          },
+          "entered": {
+            "title": "Entered",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a step not built yet needs.",
+            "title": "Needs"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a step not built yet.",
+            "title": "Passed"
+          },
+          "step": {
+            "$ref": "#/components/schemas/ScreenStep"
+          }
+        },
+        "required": [
+          "step",
+          "name",
+          "built",
+          "entered",
+          "dropped",
+          "passed",
+          "needs"
+        ],
+        "title": "ScreenStepOut",
+        "type": "object"
       },
       "SectorActivityOut": {
         "properties": {
@@ -7887,6 +8357,120 @@
         "summary": "Nav Series",
         "tags": [
           "funds"
+        ]
+      }
+    },
+    "/api/screen/runs/{run_id}": {
+      "get": {
+        "description": "The universe screen for a research run, under the settings in force when read.",
+        "operationId": "get_screen_api_screen_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Screen",
+        "tags": [
+          "screen"
+        ]
+      }
+    },
+    "/api/screen/settings": {
+      "get": {
+        "operationId": "get_screen_settings_api_screen_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Screen Settings",
+        "tags": [
+          "screen"
+        ]
+      },
+      "put": {
+        "description": "Replace the liquidity floors. Every run's screen uses the floors in force when read. The\nsame floors again change nothing.",
+        "operationId": "set_screen_settings_api_screen_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Screen Settings",
+        "tags": [
+          "screen"
         ]
       }
     },

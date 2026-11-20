@@ -248,6 +248,8 @@ Each step records how many companies went in and came out, and why each one drop
 5. **Quality gates** (hard filters, all editable): negative operating cash flow in 3 of the last 5 years; promoter pledge above 25%; debt to equity above a per-sector limit (not for financials); a stated auditor concern (set by hand).
 6. **Within-sector score** from L4, then the **top K per sector** (default 5). That gives a shortlist of about 25–35 names.
 
+**Built (20 Nov 2026), steps 1 to 4.** The screen is worked out for one research run when it is read, never stored, under the allocation settings and liquidity floors in force then, so a change of either changes what a past run shows. Step 1 takes the Nifty 500 members on the run's IST date, in their current sectors. Step 2 keeps the sectors the run's sector weights hold: in concentrated mode the top N and the early sectors with a composite above 0, in benchmark tilt every sector with a Nifty 500 weight. Step 3 reads AMFI's published category from the list in use at the run's moment; a small cap passes only in a sector in the top N by composite or flagged early, whatever the mode, and a name the list lacks drops. Step 4 is the median of the newest 20 daily close × volume values, in crore, on or before the run's IST date and all within the 40 calendar days ending on it; with fewer than 20 the name drops as not enough recent trading. The floors are ₹10 crore for large and mid caps and ₹25 crore for small caps, whole crore from 1 to 1000, edited on the Screen screen. Each name stops at its first failed step with the reason in words and numbers. Steps 5 and 6 are shown as not built, with what they need.
+
 ## L6: equity research and deep dive
 
 ### Inputs
