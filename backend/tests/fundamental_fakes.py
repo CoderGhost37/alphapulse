@@ -17,6 +17,8 @@ from alphapulse.upstox.statements import LINE_ITEMS, PATHS, PER_SHARE_ITEMS, SUM
 JSON = {"Content-Type": "application/json"}
 PREFIX = "/v2/fundamentals/"
 HOLDINGS = "share-holdings"
+ACTIONS = "corporate-actions"
+NO_ACTIONS = b'{"status":"success","data":[]}'
 
 # A statement as Upstox sends it: each line's history of periods, newest first.
 Lines = Mapping[FundamentalLine | PerShareLine, Mapping[str, str]]
@@ -79,17 +81,20 @@ def statement(periods: Mapping[str, tuple[str, str, str]]) -> Lines:
 
 
 class FakeFundamentals:
-    """Serves each ISIN's statements and shareholding, and records requests. A statement or
-    shareholding it does not hold comes back with no periods, as for a company without one.
+    """Serves each ISIN's statements, shareholding and corporate actions, and records requests.
+    A statement or shareholding it does not hold comes back with no periods, as for a company
+    without one, and corporate actions it does not hold come back as an empty list.
     """
 
     def __init__(
         self,
         statements: Mapping[StatementKey, Lines | bytes],
         holdings: Mapping[str, Holdings | bytes] | None = None,
+        actions: Mapping[str, bytes] | None = None,
     ) -> None:
         self.statements: dict[StatementKey, Lines | bytes] = dict(statements)
         self.holdings: dict[str, Holdings | bytes] = dict(holdings or {})
+        self.actions: dict[str, bytes] = dict(actions or {})
         self.requests: list[httpx2.Request] = []
         self.fail_on: str | None = None
 
@@ -99,8 +104,8 @@ class FakeFundamentals:
     @staticmethod
     def key(request: httpx2.Request) -> Asked:
         isin, path = request.url.path.removeprefix(PREFIX).split("/")
-        if path == HOLDINGS:
-            return isin, HOLDINGS
+        if path in (HOLDINGS, ACTIONS):
+            return isin, path
         (statement,) = (s for s, p in PATHS.items() if p == path)
         query = dict(parse_qsl(request.url.query.decode()))
         return isin, statement, StatementBasis(query["type"]), PeriodKind(query["time_period"])
@@ -110,7 +115,9 @@ class FakeFundamentals:
         key = self.key(request)
         if key[0] == self.fail_on:
             return httpx2.Response(503, content=b"<html>down</html>")
-        if len(key) == 2:
+        if key[1] == ACTIONS:
+            body = self.actions.get(key[0], NO_ACTIONS)
+        elif len(key) == 2:
             held_holdings = self.holdings.get(key[0], {})
             body = (
                 held_holdings if isinstance(held_holdings, bytes) else holdings_body(held_holdings)

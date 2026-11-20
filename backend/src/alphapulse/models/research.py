@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String
+from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base, Crore, Price
@@ -10,6 +10,7 @@ from alphapulse.models.enums import (
     CandidateState,
     FundamentalLine,
     Holder,
+    ListedAction,
     PeriodKind,
     PerShareLine,
     Statement,
@@ -82,6 +83,44 @@ class ShareholdingSnapshot(Base):
     holder: Mapped[Holder] = mapped_column(primary_key=True)
     known_from: Mapped[datetime] = mapped_column(primary_key=True)
     percent: Mapped[Percent]
+    raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
+
+
+class ListedActionSnapshot(Base):
+    """A corporate action of a listed company as Upstox's feed states it, as known from
+    `known_from`, kept by the same rule as `FundamentalSnapshot`.
+
+    The feed lists only actions with an ex-date in the last 12 months, so every one is kept as
+    first seen and none is removed when it leaves the feed. An action is its kind, ex-date,
+    announcement date and dividend type (empty for any other kind); a changed amount, ratio,
+    record date or text, such as a revised dividend, adds a row. For every `ratio_from` shares
+    held, a bonus adds `ratio_to` new shares, a split leaves `ratio_to` shares in their place
+    and a rights issue offers `ratio_to` new shares, as in the ledger's `CorporateAction`.
+    """
+
+    __tablename__ = "listed_action_snapshot"
+    __table_args__ = (
+        CheckConstraint("ratio_from > 0 AND ratio_to > 0", name="ratio_positive"),
+        CheckConstraint(
+            "(kind = 'dividend') = (rupees IS NOT NULL)"
+            " AND (kind = 'dividend') = (ratio_from IS NULL AND ratio_to IS NULL)"
+            " AND (kind = 'dividend' OR dividend_type = '')",
+            name="fields_match_kind",
+        ),
+    )
+
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"), primary_key=True)
+    kind: Mapped[ListedAction] = mapped_column(primary_key=True)
+    ex_date: Mapped[date] = mapped_column(primary_key=True)
+    announced_on: Mapped[date] = mapped_column(primary_key=True)
+    dividend_type: Mapped[str] = mapped_column(String(40), primary_key=True)
+    known_from: Mapped[datetime] = mapped_column(primary_key=True)
+    record_date: Mapped[date]
+    ratio_from: Mapped[int | None]
+    ratio_to: Mapped[int | None]
+    # A dividend's rupees per share.
+    rupees: Mapped[Price | None]
+    details: Mapped[str] = mapped_column(Text)
     raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
 
 
