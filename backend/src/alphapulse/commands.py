@@ -1,5 +1,7 @@
 """One-shot commands. Each returns the process exit code."""
 
+import getpass
+import sys
 import time
 from datetime import date
 from pathlib import Path
@@ -8,6 +10,7 @@ import httpx2
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from alphapulse import auth
 from alphapulse.amfi.backfill import BackfillBusyError, Scope, WindowOutcome, backfill
 from alphapulse.amfi.http import amfi_client
 from alphapulse.clock import IST, Clock, utc_now
@@ -249,3 +252,62 @@ def upstox_check(
     print(login)
     print(catalogue or "Catalogue: empty. Run `alphapulse job run upstox_instruments`.")
     return 0 if usable and catalogue else 1
+
+
+def _read_new_password(from_stdin: bool) -> str:
+    """The password from a hidden prompt typed twice, or one piped line. Never an argument or
+    an environment variable, so it stays out of shell history and process listings.
+    """
+    if from_stdin:
+        if sys.stdin.isatty():
+            raise auth.PasswordRuleError(
+                "--from-stdin reads piped input only. At a terminal, leave it off to be prompted."
+            )
+        return sys.stdin.readline().removesuffix("\n").removesuffix("\r")
+    if not sys.stdin.isatty():
+        raise auth.PasswordRuleError(
+            "Run this at a terminal, or pipe the password with --from-stdin."
+        )
+    first = getpass.getpass("New password: ")
+    auth.check_password_rules(first)
+    if getpass.getpass("Again: ") != first:
+        raise auth.PasswordRuleError("The two passwords differ.")
+    return first
+
+
+def set_password(settings: Settings, *, from_stdin: bool) -> int:
+    """Sets the login password and ends every session."""
+    try:
+        password = _read_new_password(from_stdin)
+        auth.check_password_rules(password)
+    except auth.PasswordRuleError as refused:
+        print(f"Password not set. {refused}", file=sys.stderr)
+        return 1
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            result = auth.set_password(
+                session, password, utc_now(), via="stdin" if from_stdin else "terminal"
+            )
+    finally:
+        engine.dispose()
+    print(f"Password set. Ended {result.sessions_ended} session(s); log in again in the browser.")
+    return 0
+
+
+def auth_status(settings: Settings) -> int:
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            now = utc_now()
+            found = auth.status(session, now)
+    finally:
+        engine.dispose()
+    if found.password_set_at is None:
+        print(f"No password is set, so every protected route answers 503. {auth.NO_PASSWORD}")
+        return 0
+    print(f"Password set {found.password_set_at.astimezone(IST):%d %b %Y %H:%M} IST.")
+    print(f"Live sessions: {found.live_sessions}.")
+    if found.locked_until is not None:
+        print(f"Logins refused until {found.locked_until.astimezone(IST):%H:%M} IST.")
+    return 0

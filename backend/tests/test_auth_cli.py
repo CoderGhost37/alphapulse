@@ -1,0 +1,208 @@
+import io
+import json
+import subprocess
+import sys
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from alphapulse import auth, commands
+from alphapulse.models import AuditLog, AuthCredential, AuthSession
+from alphapulse.settings import Settings
+
+PASSWORD = "test-password-not-real"
+CLI = str(Path(sys.executable).parent / "alphapulse")
+EARLIER = datetime(2026, 11, 1, tzinfo=UTC)
+
+
+class Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+class Pipe(io.StringIO):
+    def isatty(self) -> bool:
+        return False
+
+
+@pytest.fixture
+def typed(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """What the user types at each hidden prompt, in order, at a terminal."""
+    answers: list[str] = []
+    prompts: list[str] = []
+
+    def getpass(prompt: str = "") -> str:
+        prompts.append(prompt)
+        return answers.pop(0)
+
+    monkeypatch.setattr("getpass.getpass", getpass)
+    monkeypatch.setattr(sys, "stdin", Terminal())
+    yield answers
+    assert answers == [], "a typed answer was never asked for"
+
+
+def credential(engine: Engine) -> AuthCredential | None:
+    with Session(engine) as db:
+        return db.get(AuthCredential, 1)
+
+
+def audit(engine: Engine) -> list[AuditLog]:
+    with Session(engine) as db:
+        return list(db.scalars(select(AuditLog).order_by(AuditLog.id)))
+
+
+def a_session(engine: Engine, password: str) -> str:
+    with Session(engine) as db:
+        return auth.log_in(db, password, auth.Client("127.0.0.1"), datetime.now(UTC))
+
+
+def live_sessions(engine: Engine) -> int:
+    with Session(engine) as db:
+        return len(list(db.scalars(select(AuthSession))))
+
+
+def test_set_password_hashes_what_was_typed_twice(
+    clean_ops: Engine, typed: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    typed += [PASSWORD, PASSWORD]
+
+    assert commands.set_password(Settings(), from_stdin=False) == 0
+
+    stored = credential(clean_ops)
+    assert stored is not None
+    assert auth.verify_password(PASSWORD, stored.password_hash)
+    output = capsys.readouterr()
+    assert "Password set. Ended 0 session(s)" in output.out
+    assert PASSWORD not in output.out + output.err
+
+
+def test_set_password_ends_every_session_and_audits_without_the_secret(
+    clean_ops: Engine, typed: list[str]
+) -> None:
+    with Session(clean_ops) as db:
+        auth.set_password(db, "old-test-password", EARLIER, via="terminal")
+    a_session(clean_ops, "old-test-password")
+    a_session(clean_ops, "old-test-password")
+    typed += [PASSWORD, PASSWORD]
+
+    assert commands.set_password(Settings(), from_stdin=False) == 0
+
+    assert live_sessions(clean_ops) == 0
+    entry = audit(clean_ops)[-1]
+    assert (entry.actor, entry.action, entry.entity_type) == ("cli", "auth.password_set", "auth")
+    assert entry.after == {"replaced": True, "sessions_ended": 2, "via": "terminal"}
+    stored = credential(clean_ops)
+    assert stored is not None
+    everything = json.dumps([e.after for e in audit(clean_ops)])
+    assert PASSWORD not in everything
+    assert stored.password_hash not in everything
+    assert "scrypt" not in everything
+
+
+def test_a_short_password_is_refused_before_the_second_prompt(
+    clean_ops: Engine, typed: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    typed += ["eleven-char"]
+
+    assert commands.set_password(Settings(), from_stdin=False) == 1
+
+    assert credential(clean_ops) is None
+    assert "at least 12 characters" in capsys.readouterr().err
+
+
+def test_two_different_passwords_are_refused(
+    clean_ops: Engine, typed: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    typed += [PASSWORD, PASSWORD + "!"]
+
+    assert commands.set_password(Settings(), from_stdin=False) == 1
+
+    assert credential(clean_ops) is None
+    assert "The two passwords differ." in capsys.readouterr().err
+
+
+def test_a_refused_password_keeps_the_old_one_and_its_sessions(
+    clean_ops: Engine, typed: list[str]
+) -> None:
+    with Session(clean_ops) as db:
+        auth.set_password(db, "old-test-password", EARLIER, via="terminal")
+    a_session(clean_ops, "old-test-password")
+    typed += ["too-short"]
+
+    assert commands.set_password(Settings(), from_stdin=False) == 1
+
+    stored = credential(clean_ops)
+    assert stored is not None
+    assert auth.verify_password("old-test-password", stored.password_hash)
+    assert live_sessions(clean_ops) == 1
+
+
+def test_the_prompt_needs_a_terminal(
+    clean_ops: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "stdin", Pipe(PASSWORD + "\n"))
+
+    assert commands.set_password(Settings(), from_stdin=False) == 1
+
+    assert credential(clean_ops) is None
+    assert "pipe the password with --from-stdin" in capsys.readouterr().err
+
+
+def test_from_stdin_is_refused_at_a_terminal(
+    clean_ops: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "stdin", Terminal(PASSWORD + "\n"))
+
+    assert commands.set_password(Settings(), from_stdin=True) == 1
+
+    assert credential(clean_ops) is None
+    assert "--from-stdin reads piped input only" in capsys.readouterr().err
+
+
+def test_from_stdin_reads_one_piped_line_exactly(
+    clean_ops: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "stdin", Pipe(f" {PASSWORD} \r\nignored\n"))
+
+    assert commands.set_password(Settings(), from_stdin=True) == 0
+
+    stored = credential(clean_ops)
+    assert stored is not None
+    assert auth.verify_password(f" {PASSWORD} ", stored.password_hash)
+    assert audit(clean_ops)[-1].after == {"replaced": False, "sessions_ended": 0, "via": "stdin"}
+
+
+def test_from_stdin_still_needs_twelve_characters(
+    clean_ops: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "stdin", Pipe("short\n"))
+
+    assert commands.set_password(Settings(), from_stdin=True) == 1
+    assert credential(clean_ops) is None
+
+
+def test_the_cli_sets_a_piped_password_and_reports_status(clean_ops: Engine) -> None:
+    def run(*args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [CLI, "auth", *args], input=stdin, capture_output=True, text=True, check=False
+        )
+
+    before = run("status")
+    assert before.returncode == 0
+    assert "No password is set" in before.stdout
+    assert "alphapulse auth set-password" in before.stdout
+
+    assert run("set-password", "--password", PASSWORD).returncode == 2
+    assert credential(clean_ops) is None
+
+    piped = run("set-password", "--from-stdin", stdin=PASSWORD + "\n")
+    assert piped.returncode == 0, piped.stderr
+    assert PASSWORD not in piped.stdout + piped.stderr
+
+    after = run("status")
+    assert "Password set" in after.stdout
+    assert "Live sessions: 0." in after.stdout

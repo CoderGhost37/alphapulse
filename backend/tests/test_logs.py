@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 import pytest
 
+from alphapulse.auth import COOKIE_NAME
 from alphapulse.logs import setup_logging
 
 SECRET = "s3cr3t-Val_9"
@@ -92,6 +93,24 @@ CASES: list[tuple[str, str, str, Callable[[], None]]] = [
         lambda: log.info("connecting", extra={"db_password": SECRET}),
     ),
     ("exception traceback", SECRET, "groww login failed", _raise_and_log),
+    (
+        "session cookie in a cookie dict",
+        SECRET,
+        "cookies",
+        lambda: log.info("cookies %s", {COOKIE_NAME: SECRET, "theme": "dark"}),
+    ),
+    (
+        "session cookie in a header line",
+        SECRET,
+        "Path=/",
+        lambda: log.info("sent %s=%s; Path=/; HttpOnly", COOKIE_NAME, SECRET),
+    ),
+    (
+        "session cookie extra",
+        SECRET,
+        "login",
+        lambda: log.info("login", extra={COOKIE_NAME: SECRET}),
+    ),
 ]
 
 
