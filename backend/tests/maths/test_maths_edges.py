@@ -210,3 +210,16 @@ def test_volume_spike_compares_with_the_previous_bars_only() -> None:
 
 def test_volume_spike_is_undefined_after_a_run_of_zero_volume() -> None:
     assert [r.value for r in volume_spike(decimals(0, 0, 5), 2)] == [None, None, None]
+
+
+def test_a_period_of_one_follows_each_bar() -> None:
+    closes = decimals(10, 11, 10, 10)
+    assert [r.value for r in sma(closes, 1)] == closes
+    # EMA(1): k = 2 / (1 + 1) = 1, so each value replaces the last.
+    assert [r.value for r in ema(closes, 1)] == closes
+    # RSI(1) sees one change: up is 100, down is 0, none is undefined.
+    assert [r.value for r in rsi(closes, 1)] == [None, D(100), D(0), None]
+    # ATR(1) is each bar's true range: max(12 - 10, |12 - 10|, |10 - 10|) = 2,
+    # then max(13 - 8, |13 - 11|, |8 - 11|) = 5.
+    bars = [Bar(D(11), D(9), D(10)), Bar(D(12), D(10), D(11)), Bar(D(13), D(8), D(9))]
+    assert [r.value for r in atr(bars, 1)] == [None, D(2), D(5)]
