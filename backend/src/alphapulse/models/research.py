@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Numeric,
     SmallInteger,
     String,
@@ -21,6 +22,7 @@ from alphapulse.models.enums import (
     FundamentalLine,
     Holder,
     ListedAction,
+    NewsSource,
     PeriodKind,
     PerShareLine,
     ReportFigureKind,
@@ -293,3 +295,52 @@ class ReportFigure(Base):
     policy: Mapped[str] = mapped_column(String(40))
     match_start: Mapped[int]
     match_end: Mapped[int]
+
+
+NEWS_HEADING_LENGTH = 500
+NEWS_SUMMARY_LENGTH = 1000
+NEWS_LINK_LENGTH = 2000
+
+
+class NewsItem(Base):
+    """One news item as its source sent it: the heading, a summary and the link, never the
+    article behind the link. Kept for 90 days.
+    """
+
+    __tablename__ = "news_item"
+    __table_args__ = (
+        UniqueConstraint("source", "external_id", name="uq_news_item_source_external_id"),
+        CheckConstraint("external_id <> ''", name="external_id_not_empty"),
+        CheckConstraint("heading <> '' AND heading = btrim(heading)", name="heading_trimmed"),
+        CheckConstraint("summary <> '' AND summary = btrim(summary)", name="summary_trimmed"),
+        CheckConstraint("link ~ '^https?://'", name="link_is_web"),
+        Index("ix_news_item_published_at", "published_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[NewsSource]
+    # The source's id for the item: an RSS guid, or the link when there is none.
+    external_id: Mapped[str] = mapped_column(String(NEWS_LINK_LENGTH))
+    heading: Mapped[str] = mapped_column(String(NEWS_HEADING_LENGTH))
+    summary: Mapped[str | None] = mapped_column(String(NEWS_SUMMARY_LENGTH))
+    link: Mapped[str] = mapped_column(String(NEWS_LINK_LENGTH))
+    published_at: Mapped[datetime]
+    # False when the source sends no time, as PIB's feed does: published_at is then when
+    # AlphaPulse first fetched the item.
+    published_sent: Mapped[bool]
+    # When AlphaPulse first fetched it.
+    fetched_at: Mapped[datetime]
+    # The response the stored heading, summary and link were read from.
+    raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
+
+
+class NewsItemInstrument(Base):
+    """An instrument Upstox returned a news item for. One item can name several."""
+
+    __tablename__ = "news_item_instrument"
+    __table_args__ = (Index("ix_news_item_instrument_instrument_id", "instrument_id"),)
+
+    news_item_id: Mapped[int] = mapped_column(
+        ForeignKey("news_item.id", ondelete="CASCADE"), primary_key=True
+    )
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"), primary_key=True)

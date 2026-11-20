@@ -10247,7 +10247,10 @@
           "imf",
           "mospi",
           "nse_indices",
-          "fred"
+          "fred",
+          "sebi",
+          "rbi",
+          "pib"
         ],
         "title": "Source",
         "type": "string"

@@ -6009,7 +6009,7 @@ export interface components {
          * @description Who asserted a ledger or price fact.
          * @enum {string}
          */
-        Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices" | "fred";
+        Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices" | "fred" | "sebi" | "rbi" | "pib";
         /** SourceOut */
         SourceOut: {
             /**
