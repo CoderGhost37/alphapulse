@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useQuoteCheck, type SourceDocument } from '../api/documents'
 import {
@@ -39,19 +39,16 @@ function fiscalLabel(year: number): string {
   return `FY${String(year % 100).padStart(2, '0')}`
 }
 
-/** Research reports on one company and the consensus of the current ones, in the candidate sheet. */
+/** Research reports on one company and the consensus of the current ones, in the candidate sheet, where they are added, edited and deleted. */
 export function ResearchReports({ isin }: { isin: string }) {
   const reports = useReports(isin)
   const [form, setForm] = useState<{ editing: Report | null } | null>(null)
   const remove = useDeleteReport(isin)
+  const busy = remove.isPending || form !== null
 
   return (
     <section className={styles.section} aria-label="Research reports">
       <h4 className={styles.subhead}>Research reports</h4>
-      <p className={styles.hint}>
-        A consensus of the reports you uploaded only, not of every broker covering the company. Each figure keeps the
-        quote that was checked on its PDF page.
-      </p>
       {reports.isPending && <p className={styles.hint}>Loading the reports.</p>}
       {reports.isError && (
         <p role="alert" className={styles.error}>
@@ -60,26 +57,27 @@ export function ResearchReports({ isin }: { isin: string }) {
       )}
       {reports.data && (
         <>
-          <Summary consensus={reports.data} />
-          {reports.data.reports.length === 0 ? (
-            <p className={styles.hint}>No report on this company yet.</p>
-          ) : (
-            <ol className={styles.reports} aria-label="Reports, newest first">
-              {reports.data.reports.map((report) => (
-                <ReportItem
-                  key={report.id}
-                  report={report}
-                  busy={remove.isPending || form !== null}
-                  onEdit={() => setForm({ editing: report })}
-                  onDelete={() => {
+          <ReportsConsensus
+            consensus={reports.data}
+            actions={(report) => (
+              <>
+                <Button variant="ghost" disabled={busy} onClick={() => setForm({ editing: report })}>
+                  Edit
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => {
                     if (window.confirm(`Delete the ${report.broker} report of ${formatIstDate(report.report_date)}?`)) {
                       remove.mutate(report.document.id)
                     }
                   }}
-                />
-              ))}
-            </ol>
-          )}
+                >
+                  Delete
+                </Button>
+              </>
+            )}
+          />
           {remove.isError && (
             <p role="alert" className={styles.error}>
               {remove.error.message}
@@ -101,6 +99,37 @@ export function ResearchReports({ isin }: { isin: string }) {
         </>
       )}
     </section>
+  )
+}
+
+/**
+ * The consensus of the current reports and every report newest first, stale ones greyed. Read only unless
+ * `actions` gives each report its buttons. Shared by the candidate sheet and the Dossier.
+ */
+export function ReportsConsensus({
+  consensus,
+  actions,
+}: {
+  consensus: Consensus
+  actions?: (report: Report) => ReactNode
+}) {
+  return (
+    <>
+      <p className={styles.hint}>
+        A consensus of the reports you uploaded only, not of every broker covering the company. Each figure keeps the
+        quote that was checked on its PDF page.
+      </p>
+      <Summary consensus={consensus} />
+      {consensus.reports.length === 0 ? (
+        <p className={styles.hint}>No report on this company yet.</p>
+      ) : (
+        <ol className={styles.reports} aria-label="Reports, newest first">
+          {consensus.reports.map((report) => (
+            <ReportItem key={report.id} report={report} actions={actions?.(report)} />
+          ))}
+        </ol>
+      )}
+    </>
   )
 }
 
@@ -150,17 +179,7 @@ function Summary({ consensus }: { consensus: Consensus }) {
   )
 }
 
-function ReportItem({
-  report,
-  busy,
-  onEdit,
-  onDelete,
-}: {
-  report: Report
-  busy: boolean
-  onEdit: () => void
-  onDelete: () => void
-}) {
+function ReportItem({ report, actions }: { report: Report; actions?: ReactNode }) {
   return (
     <li className={report.stale ? `${styles.report} ${styles.stale}` : styles.report}>
       <p className={styles.reportHead}>
@@ -196,14 +215,7 @@ function ReportItem({
       <p className={styles.source}>
         From “{report.document.title}”, {report.document.publisher}.
       </p>
-      <div className={styles.actions}>
-        <Button variant="ghost" disabled={busy} onClick={onEdit}>
-          Edit
-        </Button>
-        <Button variant="ghost" disabled={busy} onClick={onDelete}>
-          Delete
-        </Button>
-      </div>
+      {actions && <div className={styles.actions}>{actions}</div>}
     </li>
   )
 }
