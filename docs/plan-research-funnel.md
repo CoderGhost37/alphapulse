@@ -287,6 +287,8 @@ The schema has: rating, target price and horizon, estimates for the next two yea
 ### What a candidate triggers
 
 - It joins the watchlist, tagged with the sector, the themes and the thesis.
+
+**Built (20 Nov 2026): the end-of-day watchlist (main plan item 25 without the live feed).** Moving a candidate to watchlist puts it on the Watchlist screen in the long-term book in the same step, and moving it out of watchlist on the board takes it off; the screen shows its sector and candidate state and links its thesis on the board and its Dossier. Names can also be added by hand from any instrument with stored daily bars, in either book with a note, up to the plan's 50. Each row is read from the whole stored history at the end of the day: the latest close, change over 1 day, 1 month and 3 months, distance from the 52-week high and low, RSI(14), ATR(14) as a percent of the close and the close against EMA(50) and EMA(200), each opening its working. Themes beside a watched name and its rule proposals are not built yet.
 - It gets **rule proposals** through the existing flow: thesis re-check each quarter, alerts on its "proves me wrong" metrics, and a price or valuation entry zone.
 - When Kushagra buys it, the thesis carries over to the holding.
 
