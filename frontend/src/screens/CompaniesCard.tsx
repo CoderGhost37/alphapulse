@@ -49,16 +49,29 @@ function MetricCell({ metric, company }: { metric: SetMetric; company: SectorCom
     )
   }
   return (
-    <span className={styles.value}>
+    <span className={styles.value} title={score.note ?? undefined}>
       {formatValue(metric, score.raw)}
       <span className={styles.z}>{score.z === null ? 'No Z' : `Z ${formatZ(score.z)}`}</span>
+      {score.note && (
+        <span className={styles.z}>
+          Adjusted<span className="sr-only">, {score.note}</span>
+        </span>
+      )}
     </span>
   )
+}
+
+function adjustments(found: SectorCompanies): string[] {
+  return found.companies.flatMap((company) => {
+    const notes = new Set(Object.values(company.metrics).flatMap((score) => (score.note ? [score.note] : [])))
+    return [...notes].map((note) => `${company.symbol ?? company.name}: ${note}.`)
+  })
 }
 
 function CompaniesTable({ found }: { found: SectorCompanies }) {
   const tierA = found.metrics.filter((metric) => metric.tier === 'A')
   const tierB = found.metrics.filter((metric) => metric.tier === 'B')
+  const adjusted = adjustments(found)
   const columns: readonly Column<SectorCompany>[] = [
     { id: 'rank', header: 'Rank', numeric: true, cell: (company) => company.rank ?? '–' },
     {
@@ -101,6 +114,16 @@ function CompaniesTable({ found }: { found: SectorCompanies }) {
         rowKey={(company) => company.symbol ?? company.name}
         empty={<p className={styles.hint}>No Nifty 500 member is in this sector.</p>}
       />
+      {adjusted.length > 0 && (
+        <div className={styles.hint}>
+          EPS put on the share basis of the newest year, so EPS growth and share dilution compare like with like:
+          <ul className={styles.adjusted} aria-label="EPS adjusted for bonuses and splits">
+            {adjusted.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <ul className={styles.metrics} aria-label="Metrics in this set">
         {tierA.map((metric) => (
           <li key={metric.id}>
