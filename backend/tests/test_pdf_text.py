@@ -391,7 +391,9 @@ def test_a_child_left_to_itself_ends_within_its_time_bound(
 def process_ended(pid: int) -> bool:
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
-    except FileNotFoundError:
+    # A process reaped between the open and the read gives ESRCH, not ENOENT. The killed
+    # reader's reaper races this read, so that also means the process has ended.
+    except (FileNotFoundError, ProcessLookupError):
         return True
     return stat.rsplit(")", 1)[1].split()[0] in {"Z", "X"}
 
