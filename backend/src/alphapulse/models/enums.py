@@ -377,3 +377,14 @@ class Holder(StrEnum):
     OTHER_DII = "other_dii"
     MUTUAL_FUNDS = "mutual_funds"
     RETAIL_AND_OTHER = "retail_and_other"
+
+
+class CandidateState(StrEnum):
+    """Where a company Kushagra started researching stands. A shortlisted company he has not
+    started is screened, which is worked out when read and never stored.
+    """
+
+    RESEARCHING = "researching"
+    CANDIDATE = "candidate"
+    WATCHLIST = "watchlist"
+    REJECTED = "rejected"

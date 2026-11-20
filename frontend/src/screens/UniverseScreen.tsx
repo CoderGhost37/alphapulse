@@ -1,4 +1,6 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
+import { useStartResearch } from '../api/candidates'
 import {
   useClearAuditorConcern,
   useScreenSettings,
@@ -23,6 +25,7 @@ import { DataTable, type Column } from '../components/DataTable'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { formatCrore, formatIstDate, formatIstDateTime, formatPercent, formatZ } from '../lib/format'
+import { STATE_NAMES } from './candidateLabels'
 import styles from './UniverseScreen.module.css'
 
 const BUCKETS: Record<Bucket, string> = {
@@ -177,7 +180,12 @@ function Results({ screened }: { screened: Screened }) {
       </Card>
       <SectorsCard sectors={screened.sectors} />
       <GatesCard gates={screened.gates} concerns={screened.auditor_concerns} />
-      <ShortlistCard names={screened.names} concerns={concerns} topK={screened.settings.top_k} />
+      <ShortlistCard
+        names={screened.names}
+        concerns={concerns}
+        topK={screened.settings.top_k}
+        runId={screened.run_id}
+      />
       <DroppedCard names={screened.names} steps={screened.steps} concerns={concerns} />
     </>
   )
@@ -393,7 +401,42 @@ function ConcernForm({ name, onDone }: { name: ScreenName; onDone: () => void })
   )
 }
 
-function ShortlistCard({ names, concerns, topK }: { names: readonly ScreenName[]; concerns: Concerns; topK: string }) {
+/** Starts research on a shortlisted name from this run, or links to it on the candidate board. */
+function ResearchCell({ name, runId }: { name: ScreenName; runId: number }) {
+  const start = useStartResearch()
+  if (name.candidate_state !== null) {
+    return <Link to={`/candidates?isin=${name.isin}`}>{STATE_NAMES[name.candidate_state]}</Link>
+  }
+  return (
+    <span className={styles.stack}>
+      <Button
+        variant="ghost"
+        disabled={start.isPending}
+        aria-label={`Start research on ${name.name}`}
+        onClick={() => start.mutate({ isin: name.isin, runId })}
+      >
+        Start research
+      </Button>
+      {start.isError && (
+        <span role="alert" className={styles.error}>
+          {start.error.message}
+        </span>
+      )}
+    </span>
+  )
+}
+
+function ShortlistCard({
+  names,
+  concerns,
+  topK,
+  runId,
+}: {
+  names: readonly ScreenName[]
+  concerns: Concerns
+  topK: string
+  runId: number
+}) {
   const [sector, setSector] = useState('all')
   const [editing, setEditing] = useState<ScreenName | null>(null)
   const shortlisted = useMemo(() => names.filter((name) => name.dropped_at === null), [names])
@@ -411,6 +454,7 @@ function ShortlistCard({ names, concerns, topK }: { names: readonly ScreenName[]
       cell: (name) => <ConcernAction name={name} concerns={concerns} onEdit={setEditing} />,
     },
     { id: 'notes', header: 'Gate notes', cell: (name) => <NotesCell name={name} /> },
+    { id: 'research', header: 'Research', cell: (name) => <ResearchCell name={name} runId={runId} /> },
   ]
   return (
     <Card

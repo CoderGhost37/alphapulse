@@ -56,6 +56,7 @@ function name(overrides: Partial<ScreenName> & Pick<ScreenName, 'instrument_id' 
     partial: false,
     sector_rank: null,
     sector_ranked: null,
+    candidate_state: null,
     ...overrides,
   }
 }
@@ -211,7 +212,11 @@ function json(body: unknown, status = 200): Response {
 }
 
 function stubApi() {
-  const state: { settings: ScreenSettings; concerns: AuditorConcern[] } = { settings: SETTINGS, concerns: [] }
+  const state: { settings: ScreenSettings; concerns: AuditorConcern[]; started: string[] } = {
+    settings: SETTINGS,
+    concerns: [],
+    started: [],
+  }
   const reads: string[] = []
   const writes: { key: string; body: unknown }[] = []
   vi.stubGlobal(
@@ -248,8 +253,20 @@ function stubApi() {
         state.concerns = []
         return new Response(null, { status: 204 })
       }
+      if (key === 'POST /api/candidates') {
+        const body = (await request.json()) as { isin: string }
+        writes.push({ key, body })
+        state.started.push(body.isin)
+        return json({})
+      }
       const runId = /^GET \/api\/screen\/runs\/(\d+)$/.exec(key)?.[1]
-      if (runId) return json(screened(Number(runId), state.settings, state.concerns))
+      if (runId) {
+        const found = screened(Number(runId), state.settings, state.concerns)
+        const names = found.names.map((name) =>
+          state.started.includes(name.isin) ? { ...name, candidate_state: 'researching' as const } : name,
+        )
+        return json({ ...found, names })
+      }
       return new Response('not found', { status: 404 })
     }),
   )
@@ -340,6 +357,21 @@ describe('Screen', () => {
 
     await waitFor(() => expect(writes.at(-1)).toEqual({ key: 'DELETE /api/screen/auditor-concerns/INE000000010', body: null }))
     await waitFor(() => expect(screen.queryByRole('list', { name: 'Auditor concerns' })).not.toBeInTheDocument())
+  })
+
+  it('starts research on a shortlisted name from the run shown and then links to it', async () => {
+    const { writes } = stubApi()
+    const user = userEvent.setup()
+    renderApp('/screen')
+    const shortlist = within(await screen.findByRole('table', { name: 'Shortlist' }))
+
+    await user.click(shortlist.getByRole('button', { name: 'Start research on Big Cap Ltd' }))
+
+    await waitFor(() =>
+      expect(writes).toEqual([{ key: 'POST /api/candidates', body: { isin: 'INE000000010', run_id: 2 } }]),
+    )
+    const link = await shortlist.findByRole('link', { name: 'Researching' })
+    expect(link).toHaveAttribute('href', '/candidates?isin=INE000000010')
   })
 
   it('filters the dropped names by step and by sector', async () => {

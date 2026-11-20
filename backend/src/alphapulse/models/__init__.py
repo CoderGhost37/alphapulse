@@ -41,9 +41,11 @@ from alphapulse.models.reference import (
 )
 from alphapulse.models.research import (
     AuditorConcern,
+    Candidate,
     FundamentalSnapshot,
     PerShareSnapshot,
     ShareholdingSnapshot,
+    Thesis,
 )
 from alphapulse.models.scoring import (
     ResearchRun,
@@ -69,6 +71,7 @@ __all__ = [
     "AmfiNavFetch",
     "AuditLog",
     "AuditorConcern",
+    "Candidate",
     "CapList",
     "CapListCapture",
     "CapListEntry",
@@ -113,6 +116,7 @@ __all__ = [
     "Theme",
     "ThemeEvidence",
     "ThemeSectorExposure",
+    "Thesis",
     "Transaction",
     "UpstoxInstrument",
     "UserSettings",

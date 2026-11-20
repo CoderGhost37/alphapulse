@@ -11,12 +11,14 @@ import {
   Layers,
   LayoutDashboard,
   Lightbulb,
+  ListChecks,
   Newspaper,
   Receipt,
   Settings,
   SlidersHorizontal,
   Upload,
 } from 'lucide-react'
+import { CandidatesScreen } from './CandidatesScreen'
 import { MarketScreen } from './MarketScreen'
 import { ReviewScreen } from './ReviewScreen'
 import { SectorsScreen } from './SectorsScreen'
@@ -228,6 +230,15 @@ export const SCREENS = [
     group: 'research',
     status: 'live',
     component: UniverseScreen,
+  },
+  {
+    id: 'candidates',
+    path: '/candidates',
+    label: 'Candidates',
+    icon: ListChecks,
+    group: 'research',
+    status: 'live',
+    component: CandidatesScreen,
   },
   {
     id: 'sources',
