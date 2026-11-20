@@ -216,6 +216,7 @@ Each sector has a metric set stored as a YAML file in the repo (`research/sector
 
 - Revenue and EPS growth (3- and 5-year), ROCE, ROE, EBITDA margin and its trend, debt to equity, cash conversion (operating cash flow ÷ EBITDA), share dilution, promoter holding and pledge.
 - Financials get their own set: ROA, ROE, book value growth, and leverage where it can be computed.
+- **Built, storage only (20 Nov 2026).** The `fundamentals` job keeps every yearly income statement, balance sheet and cash flow line Upstox sends (`fundamental_snapshot`, keyed by statement), EPS basic and diluted in rupees (`per_share_snapshot`) and the quarterly shareholding by holder category in percent (`shareholding_snapshot`), each revision by when it was first seen. No metric reads them yet. What Upstox sends limits the list above: there is no borrowing, interest, depreciation, capex, cash balance or share count line, so debt to equity, ROCE, EBITDA (and so cash conversion) and dilution need another source or a proxy (implied shares are profit after tax over EPS), and there is no pledge figure, so the pledge gate has no data. Total equity ("Equity Capital"), total assets, total liabilities, profit before tax, tax, profit after tax, EPS, operating cash flow and the promoter holding are there; banks send only total assets, equity and their sum on the balance sheet, and insurers only current assets and liabilities.
 
 **Tier B: sector KPIs taken from documents** (results presentations, annual reports, broker reports)
 
