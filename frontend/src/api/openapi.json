@@ -1235,6 +1235,69 @@
         "title": "Bucket",
         "type": "string"
       },
+      "BucketOut": {
+        "properties": {
+          "exemption": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExemptionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "net_gain": {
+            "description": "Gains less losses under the rule.",
+            "title": "Net Gain",
+            "type": "string"
+          },
+          "parts": {
+            "description": "Sold parts of lots taxed under the rule.",
+            "title": "Parts",
+            "type": "integer"
+          },
+          "rate_from": {
+            "description": "`rule` when the rule states the percent, `slab` for the profile's slab.",
+            "enum": [
+              "rule",
+              "slab"
+            ],
+            "title": "Rate From",
+            "type": "string"
+          },
+          "rate_percent": {
+            "title": "Rate Percent",
+            "type": "string"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/TaxRuleOut",
+            "description": "The stored rule, with its sources and verified date."
+          },
+          "tax": {
+            "description": "Taxable times the rate, half to even to 4 places.",
+            "title": "Tax",
+            "type": "string"
+          },
+          "taxable": {
+            "description": "The net gain, never below 0, less the exemption used.",
+            "title": "Taxable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "parts",
+          "net_gain",
+          "exemption",
+          "taxable",
+          "rate_percent",
+          "rate_from",
+          "tax"
+        ],
+        "title": "BucketOut",
+        "type": "object"
+      },
       "CalendarStatus": {
         "properties": {
           "days": {
@@ -3446,6 +3509,98 @@
         ],
         "title": "EvidenceOutcome",
         "type": "string"
+      },
+      "ExemptionOut": {
+        "properties": {
+          "amount": {
+            "description": "The rule's yearly exemption.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "available": {
+            "title": "Available",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "string"
+          },
+          "used_before": {
+            "description": "Used earlier in the year, and by earlier rules here.",
+            "title": "Used Before",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "used_before",
+          "available",
+          "used"
+        ],
+        "title": "ExemptionOut",
+        "type": "object"
+      },
+      "ExemptionUsedOut": {
+        "properties": {
+          "financial_year": {
+            "description": "2026 is FY 2026-27.",
+            "title": "Financial Year",
+            "type": "integer"
+          },
+          "from_profile": {
+            "description": "The profile's realised 112A gains, if for this year.",
+            "title": "From Profile",
+            "type": "string"
+          },
+          "from_sells": {
+            "description": "Net 112A gains of stored sells this year.",
+            "title": "From Sells",
+            "type": "string"
+          },
+          "profile_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Note"
+          },
+          "sells": {
+            "title": "Sells",
+            "type": "integer"
+          },
+          "unknown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why what was used is not known.",
+            "title": "Unknown"
+          },
+          "used": {
+            "description": "From the profile plus from sells, never below 0.",
+            "title": "Used",
+            "type": "string"
+          }
+        },
+        "required": [
+          "financial_year",
+          "from_profile",
+          "profile_note",
+          "from_sells",
+          "sells",
+          "used",
+          "unknown"
+        ],
+        "title": "ExemptionUsedOut",
+        "type": "object"
       },
       "ExposureIn": {
         "additionalProperties": false,
@@ -8425,6 +8580,395 @@
         "title": "PortfolioStockOut",
         "type": "object"
       },
+      "PreviewIn": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "integer"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Price per unit as text. The latest stored close or NAV when null.",
+            "title": "Price"
+          },
+          "quantity": {
+            "description": "Units to sell, as text: whole units for shares and ETFs.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "sale_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Today in IST when left out; a later date is a what-if.",
+            "title": "Sale Date"
+          },
+          "target": {
+            "description": "An ISIN or an AMFI code.",
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "target",
+          "quantity"
+        ],
+        "title": "PreviewIn",
+        "type": "object"
+      },
+      "PreviewLotOut": {
+        "properties": {
+          "acquired_on": {
+            "format": "date",
+            "title": "Acquired On",
+            "type": "string"
+          },
+          "acquisition_fees": {
+            "title": "Acquisition Fees",
+            "type": "string"
+          },
+          "cannot_estimate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why its tax cannot be estimated.",
+            "title": "Cannot Estimate"
+          },
+          "cost": {
+            "description": "This lot's share of its cost, cumulative rounding.",
+            "title": "Cost",
+            "type": "string"
+          },
+          "days_held": {
+            "title": "Days Held",
+            "type": "integer"
+          },
+          "days_to_long_term": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the sale date; 0 once long-term.",
+            "title": "Days To Long Term"
+          },
+          "gain": {
+            "description": "Proceeds less sale fees, cost and buying fees.",
+            "title": "Gain",
+            "type": "string"
+          },
+          "locked": {
+            "description": "Locked on the sale date, so it cannot be sold.",
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "locked_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An ELSS lot cannot be redeemed before this.",
+            "title": "Locked Until"
+          },
+          "months_held": {
+            "description": "Whole calendar months held on the sale date.",
+            "title": "Months Held",
+            "type": "integer"
+          },
+          "origin": {
+            "description": "The lot, in words: its buy, or the action that made it.",
+            "title": "Origin",
+            "type": "string"
+          },
+          "proceeds": {
+            "description": "This lot's share of the proceeds, cumulative rounding.",
+            "title": "Proceeds",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "sale_fees": {
+            "title": "Sale Fees",
+            "type": "string"
+          },
+          "sold_on": {
+            "format": "date",
+            "title": "Sold On",
+            "type": "string"
+          },
+          "stt_paid": {
+            "description": "STT was paid on the lot's purchase.",
+            "title": "Stt Paid",
+            "type": "boolean"
+          },
+          "tax": {
+            "description": "Whether this part's tax is in the estimate.",
+            "enum": [
+              "estimated",
+              "cannot_estimate",
+              "locked"
+            ],
+            "title": "Tax",
+            "type": "string"
+          },
+          "term": {
+            "$ref": "#/components/schemas/LotTermOut"
+          }
+        },
+        "required": [
+          "origin",
+          "acquired_on",
+          "sold_on",
+          "quantity",
+          "proceeds",
+          "sale_fees",
+          "cost",
+          "acquisition_fees",
+          "gain",
+          "stt_paid",
+          "term",
+          "tax",
+          "cannot_estimate",
+          "months_held",
+          "days_held",
+          "days_to_long_term",
+          "locked_until",
+          "locked"
+        ],
+        "title": "PreviewLotOut",
+        "type": "object"
+      },
+      "PreviewOut": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/HoldingAccountOut"
+          },
+          "amfi_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amfi Code"
+          },
+          "as_of": {
+            "description": "Today in IST.",
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "disclaimer": {
+            "title": "Disclaimer",
+            "type": "string"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/TaxEstimateOut"
+          },
+          "exemption": {
+            "$ref": "#/components/schemas/ExemptionUsedOut"
+          },
+          "exit_load": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a scheme: exit loads are not entered yet.",
+            "title": "Exit Load"
+          },
+          "financial_year": {
+            "title": "Financial Year",
+            "type": "integer"
+          },
+          "held": {
+            "description": "Units in the account's open lots on the sale date.",
+            "title": "Held",
+            "type": "string"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "locked_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked Note"
+          },
+          "locked_quantity": {
+            "title": "Locked Quantity",
+            "type": "string"
+          },
+          "lots": {
+            "description": "FIFO, oldest lot first.",
+            "items": {
+              "$ref": "#/components/schemas/PreviewLotOut"
+            },
+            "title": "Lots",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "$ref": "#/components/schemas/PriceUsedOut"
+          },
+          "price_note": {
+            "title": "Price Note",
+            "type": "string"
+          },
+          "proceeds": {
+            "description": "Quantity times price, half to even to 4 places.",
+            "title": "Proceeds",
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileUsedOut"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "sale_date": {
+            "format": "date",
+            "title": "Sale Date",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "tax_asset_class": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxAssetClass"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax_class_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why no rule can be chosen for the class.",
+            "title": "Tax Class Reason"
+          },
+          "totals": {
+            "description": "Sellable parts by term: short, long, none.",
+            "items": {
+              "$ref": "#/components/schemas/TermTotalOut"
+            },
+            "title": "Totals",
+            "type": "array"
+          },
+          "waiting": {
+            "description": "Short-term lots turning long-term within 60 days.",
+            "items": {
+              "$ref": "#/components/schemas/WaitOut"
+            },
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "sale_date",
+          "financial_year",
+          "account",
+          "key",
+          "isin",
+          "amfi_code",
+          "symbol",
+          "name",
+          "tax_asset_class",
+          "tax_class_reason",
+          "quantity",
+          "held",
+          "price",
+          "proceeds",
+          "lots",
+          "totals",
+          "locked_quantity",
+          "locked_note",
+          "estimate",
+          "exemption",
+          "waiting",
+          "price_note",
+          "exit_load",
+          "profile",
+          "disclaimer"
+        ],
+        "title": "PreviewOut",
+        "type": "object"
+      },
       "PriceKind": {
         "enum": [
           "close",
@@ -8432,6 +8976,55 @@
         ],
         "title": "PriceKind",
         "type": "string"
+      },
+      "PriceUsedOut": {
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The close's session or the NAV date; null if entered.",
+            "title": "Day"
+          },
+          "source": {
+            "enum": [
+              "close",
+              "nav",
+              "entered"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "source",
+          "day",
+          "stale"
+        ],
+        "title": "PriceUsedOut",
+        "type": "object"
       },
       "PricesOut": {
         "properties": {
@@ -8520,6 +9113,45 @@
           "detail"
         ],
         "title": "Problem",
+        "type": "object"
+      },
+      "ProfileUsedOut": {
+        "properties": {
+          "cess_percent": {
+            "title": "Cess Percent",
+            "type": "string"
+          },
+          "financial_year": {
+            "title": "Financial Year",
+            "type": "integer"
+          },
+          "realised_ltcg_equity": {
+            "title": "Realised Ltcg Equity",
+            "type": "string"
+          },
+          "slab_percent": {
+            "title": "Slab Percent",
+            "type": "string"
+          },
+          "surcharge_percent": {
+            "title": "Surcharge Percent",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "financial_year",
+          "slab_percent",
+          "surcharge_percent",
+          "cess_percent",
+          "realised_ltcg_equity",
+          "updated_at"
+        ],
+        "title": "ProfileUsedOut",
         "type": "object"
       },
       "ProposalList": {
@@ -9188,6 +9820,47 @@
         "title": "RawUnit",
         "type": "string"
       },
+      "RealisedGroupOut": {
+        "properties": {
+          "gain": {
+            "title": "Gain",
+            "type": "string"
+          },
+          "parts": {
+            "title": "Parts",
+            "type": "integer"
+          },
+          "tax_asset_class": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxAssetClass"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the class is not settled."
+          },
+          "term": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxTerm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "tax_asset_class",
+          "term",
+          "gain",
+          "parts"
+        ],
+        "title": "RealisedGroupOut",
+        "type": "object"
+      },
       "RealisedMatchOut": {
         "properties": {
           "acquired_on": {
@@ -9252,6 +9925,204 @@
           "term"
         ],
         "title": "RealisedMatchOut",
+        "type": "object"
+      },
+      "RealisedOut": {
+        "properties": {
+          "before": {
+            "description": "The first day after the year.",
+            "format": "date",
+            "title": "Before",
+            "type": "string"
+          },
+          "disclaimer": {
+            "title": "Disclaimer",
+            "type": "string"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/TaxEstimateOut"
+          },
+          "exemption": {
+            "$ref": "#/components/schemas/ExemptionUsedOut",
+            "description": "What the profile and these sells used of the 112A exemption."
+          },
+          "financial_year": {
+            "description": "2026 is FY 2026-27.",
+            "title": "Financial Year",
+            "type": "integer"
+          },
+          "groups": {
+            "description": "By asset class, then term.",
+            "items": {
+              "$ref": "#/components/schemas/RealisedGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "parts": {
+            "description": "Every sold part of a lot, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/RealisedPartOut"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileUsedOut"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "financial_year",
+          "start",
+          "before",
+          "parts",
+          "groups",
+          "estimate",
+          "exemption",
+          "profile",
+          "disclaimer"
+        ],
+        "title": "RealisedOut",
+        "type": "object"
+      },
+      "RealisedPartOut": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/HoldingAccountOut"
+          },
+          "acquired_on": {
+            "format": "date",
+            "title": "Acquired On",
+            "type": "string"
+          },
+          "acquisition_fees": {
+            "title": "Acquisition Fees",
+            "type": "string"
+          },
+          "cannot_estimate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why its tax cannot be estimated.",
+            "title": "Cannot Estimate"
+          },
+          "cost": {
+            "description": "This lot's share of its cost, cumulative rounding.",
+            "title": "Cost",
+            "type": "string"
+          },
+          "gain": {
+            "description": "Proceeds less sale fees, cost and buying fees.",
+            "title": "Gain",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "description": "The lot, in words: its buy, or the action that made it.",
+            "title": "Origin",
+            "type": "string"
+          },
+          "proceeds": {
+            "description": "This lot's share of the proceeds, cumulative rounding.",
+            "title": "Proceeds",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "sale_fees": {
+            "title": "Sale Fees",
+            "type": "string"
+          },
+          "sale_transaction_id": {
+            "title": "Sale Transaction Id",
+            "type": "integer"
+          },
+          "sold_on": {
+            "format": "date",
+            "title": "Sold On",
+            "type": "string"
+          },
+          "stt_paid": {
+            "description": "STT was paid on the lot's purchase.",
+            "title": "Stt Paid",
+            "type": "boolean"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "tax": {
+            "description": "Whether this part's tax is in the estimate.",
+            "enum": [
+              "estimated",
+              "cannot_estimate",
+              "locked"
+            ],
+            "title": "Tax",
+            "type": "string"
+          },
+          "tax_asset_class": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxAssetClass"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "term": {
+            "$ref": "#/components/schemas/LotTermOut"
+          }
+        },
+        "required": [
+          "origin",
+          "acquired_on",
+          "sold_on",
+          "quantity",
+          "proceeds",
+          "sale_fees",
+          "cost",
+          "acquisition_fees",
+          "gain",
+          "stt_paid",
+          "term",
+          "tax",
+          "cannot_estimate",
+          "sale_transaction_id",
+          "account",
+          "key",
+          "name",
+          "symbol",
+          "tax_asset_class"
+        ],
+        "title": "RealisedPartOut",
         "type": "object"
       },
       "Reason": {
@@ -13623,6 +14494,81 @@
         "title": "TaxClassOut",
         "type": "object"
       },
+      "TaxEstimateOut": {
+        "properties": {
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/BucketOut"
+            },
+            "title": "Buckets",
+            "type": "array"
+          },
+          "cannot_estimate": {
+            "description": "Why some gains cannot be estimated.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Cannot Estimate",
+            "type": "array"
+          },
+          "cess": {
+            "title": "Cess",
+            "type": "string"
+          },
+          "cess_percent": {
+            "title": "Cess Percent",
+            "type": "string"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "covered_total": {
+            "description": "Tax, surcharge and cess of the estimated parts.",
+            "title": "Covered Total",
+            "type": "string"
+          },
+          "surcharge": {
+            "title": "Surcharge",
+            "type": "string"
+          },
+          "surcharge_percent": {
+            "title": "Surcharge Percent",
+            "type": "string"
+          },
+          "tax": {
+            "description": "Before surcharge and cess, over the estimated parts.",
+            "title": "Tax",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while any part cannot be estimated.",
+            "title": "Total"
+          }
+        },
+        "required": [
+          "buckets",
+          "cannot_estimate",
+          "complete",
+          "tax",
+          "surcharge_percent",
+          "surcharge",
+          "cess_percent",
+          "cess",
+          "covered_total",
+          "total"
+        ],
+        "title": "TaxEstimateOut",
+        "type": "object"
+      },
       "TaxProfileIn": {
         "properties": {
           "cess_percent": {
@@ -14203,6 +15149,52 @@
           "months"
         ],
         "title": "TerOut",
+        "type": "object"
+      },
+      "TermTotalOut": {
+        "properties": {
+          "cost": {
+            "description": "Cost plus buying fees.",
+            "title": "Cost",
+            "type": "string"
+          },
+          "gain": {
+            "title": "Gain",
+            "type": "string"
+          },
+          "parts": {
+            "title": "Parts",
+            "type": "integer"
+          },
+          "proceeds": {
+            "title": "Proceeds",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "term": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxTerm"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for parts with no term."
+          }
+        },
+        "required": [
+          "term",
+          "quantity",
+          "proceeds",
+          "cost",
+          "gain",
+          "parts"
+        ],
+        "title": "TermTotalOut",
         "type": "object"
       },
       "ThemeCreateIn": {
@@ -15171,6 +16163,84 @@
         ],
         "title": "ValueStatus",
         "type": "string"
+      },
+      "WaitOut": {
+        "properties": {
+          "change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Total then less total now; negative saves tax.",
+            "title": "Change"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "lots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lots",
+            "type": "array"
+          },
+          "on": {
+            "description": "The first long-term date of the lots named.",
+            "format": "date",
+            "title": "On",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the change cannot be worked out.",
+            "title": "Reason"
+          },
+          "total_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Now"
+          },
+          "total_then": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Then"
+          }
+        },
+        "required": [
+          "on",
+          "days",
+          "lots",
+          "total_now",
+          "total_then",
+          "change",
+          "reason"
+        ],
+        "title": "WaitOut",
+        "type": "object"
       },
       "Waiting": {
         "description": "The parts of the plan's proposal that need holdings, which are not built yet.",
@@ -20851,6 +21921,58 @@
         ]
       }
     },
+    "/api/tax/preview": {
+      "post": {
+        "description": "What selling `quantity` of one holding in one account would cost in tax: the FIFO lots\nused, each lot's gain and term under the stored rules, the tax at the profile's rates, the\n112A exemption left this year, and what waiting for a short-term lot to turn long-term\nwould change. Nothing is stored and nothing is sold.",
+        "operationId": "sell_preview_api_tax_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Sell Preview",
+        "tags": [
+          "tax"
+        ]
+      }
+    },
     "/api/tax/profile": {
       "get": {
         "operationId": "get_tax_profile_api_tax_profile_get",
@@ -20907,6 +22029,60 @@
           }
         },
         "summary": "Set Tax Profile",
+        "tags": [
+          "tax"
+        ]
+      }
+    },
+    "/api/tax/realised": {
+      "get": {
+        "description": "Gains from the sells already entered in a financial year, by asset class and term, with\ntheir tax estimated as a preview's is, after the profile's realised 112A gains.",
+        "operationId": "realised_gains_api_tax_realised_get",
+        "parameters": [
+          {
+            "description": "The first year of the financial year; now if null.",
+            "in": "query",
+            "name": "fy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 2023,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first year of the financial year; now if null.",
+              "title": "Fy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealisedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Realised Gains",
         "tags": [
           "tax"
         ]
