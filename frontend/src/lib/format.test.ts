@@ -17,6 +17,7 @@ import {
   formatScore,
   formatUsd,
   formatExact,
+  formatRate,
   formatRatio,
   formatZ,
   signOfDecimal,
@@ -227,6 +228,14 @@ describe('formatExact', () => {
     expect(formatExact('0.750000000000')).toBe('0.75')
     expect(formatExact('-3.0000')).toBe('−3')
     expect(formatExact('2.50')).toBe('2.5')
+  })
+})
+
+describe('formatRate', () => {
+  it('shows a rate as stated, with a percent sign', () => {
+    expect(formatRate('12.5')).toBe('12.5%')
+    expect(formatRate('20.000')).toBe('20%')
+    expect(formatRate(null)).toBe('–')
   })
 })
 

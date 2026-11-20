@@ -1,0 +1,284 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { SchemeClass, SchemeClassPage, TaxProfile, TaxRule } from '../api/tax'
+import { renderApp } from '../test/renderApp'
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+const PROFILE: TaxProfile = {
+  residency: 'resident',
+  regime: 'new',
+  financial_year: 2026,
+  slab_percent: '25',
+  surcharge_percent: '0',
+  cess_percent: '4',
+  realised_stcg_equity: '0.00',
+  realised_ltcg_equity: '0.00',
+  realised_stcg_slab: '0.00',
+  realised_ltcg_other: '0.00',
+  short_term_loss_carried: '0.00',
+  long_term_loss_carried: '0.00',
+  updated_at: '2026-11-20T21:55:48+05:30',
+}
+
+function rule(overrides: Partial<TaxRule>): TaxRule {
+  return {
+    code: 'listed_equity_share.stcg.2024-07-23',
+    asset_class: 'listed_equity_share',
+    term: 'short',
+    long_term_after_months: 12,
+    rate_kind: 'percent',
+    rate_percent: '20',
+    indexation: false,
+    exemption: null,
+    transfer_from: '2024-07-23',
+    transfer_before: null,
+    acquired_from: null,
+    acquired_before: null,
+    section: '111A of the Income-tax Act, 1961; 196 of the Income-tax Act, 2025 from 1 Apr 2026',
+    note: null,
+    sources: [
+      {
+        url: 'https://www.pib.gov.in/PressReleasePage.aspx?PRID=2036604',
+        passage: '[Q6] Rate for short-term STT paid listed equity ... has increased from 15 to 20%.',
+      },
+    ],
+    status: 'verified',
+    verified_on: '2026-11-20',
+    review_reason: null,
+    recheck_due_since: null,
+    ...overrides,
+  }
+}
+
+const RULES: TaxRule[] = [
+  rule({}),
+  rule({
+    code: 'listed_equity_share.ltcg.2024-04-01',
+    term: 'long',
+    rate_percent: '10',
+    exemption: '125000.00',
+    transfer_from: '2024-04-01',
+    transfer_before: '2024-07-23',
+    section: '112A of the Income-tax Act, 1961',
+    recheck_due_since: '2027-04-01',
+  }),
+  rule({
+    code: 'gold_silver_etf.2023-04-01',
+    asset_class: 'gold_silver_etf',
+    term: null,
+    long_term_after_months: null,
+    rate_kind: null,
+    rate_percent: null,
+    transfer_from: '2023-04-01',
+    transfer_before: '2025-04-01',
+    section: '50AA, or 112',
+    status: 'needs_review',
+    verified_on: null,
+    review_reason: 'AMFI lists Gold ETFs among specified funds for FY 2024-25.',
+  }),
+]
+
+function scheme(overrides: Partial<SchemeClass>): SchemeClass {
+  return {
+    amfi_code: 120503,
+    name: 'Axis ELSS Tax Saver Fund - Direct Plan - Growth',
+    amc: 'Axis Mutual Fund',
+    plan: 'direct',
+    option: 'Growth',
+    basis: 'Equity Scheme - ELSS',
+    derived_class: 'equity_oriented_fund',
+    derived_reason: 'An equity scheme.',
+    lock_in_months: 36,
+    override_class: null,
+    override_reason: null,
+    overridden_at: null,
+    tax_class: 'equity_oriented_fund',
+    ...overrides,
+  }
+}
+
+const SCHEMES: SchemeClassPage = {
+  counts: [
+    { tax_class: 'equity_oriented_fund', count: 4213 },
+    { tax_class: 'specified_debt_fund', count: 4018 },
+    { tax_class: 'other_fund_listed', count: 0 },
+    { tax_class: 'other_fund_unlisted', count: 0 },
+    { tax_class: 'gold_silver_etf', count: 0 },
+    { tax_class: 'needs_review', count: 6202 },
+  ],
+  unclassified: 0,
+  schemes: [
+    scheme({}),
+    scheme({
+      amfi_code: 140088,
+      name: 'Some Gold ETF',
+      basis: 'Exchange Traded Funds (ETFs) - Gold ETF',
+      derived_class: 'needs_review',
+      derived_reason: 'Gold: the plan leaves gold to review.',
+      lock_in_months: null,
+      tax_class: 'needs_review',
+    }),
+  ],
+  next_after: 140088,
+}
+
+type Handler = (request: Request) => Response | Promise<Response>
+
+function fakeApi(overrides: Record<string, Handler> = {}) {
+  const routes: Record<string, Handler> = {
+    'GET /api/tax/profile': () => json(PROFILE),
+    'GET /api/tax/rules': () => json({ rules: RULES, seeded: 32 }),
+    'GET /api/tax/schemes': () => json(SCHEMES),
+    ...overrides,
+  }
+  const fetchMock = vi.fn(async (request: Request) => {
+    const path = new URL(request.url).pathname
+    const handler = routes[`${request.method} ${path}`]
+    if (!handler) throw new Error(`unexpected ${request.method} ${request.url}`)
+    return handler(request)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+async function card(name: string) {
+  return within(await screen.findByRole('region', { name }))
+}
+
+describe('Settings tax profile', () => {
+  it('shows the saved profile and saves a change', async () => {
+    let body: unknown
+    fakeApi({
+      'PUT /api/tax/profile': async (request) => {
+        body = await request.json()
+        return json({ ...PROFILE, slab_percent: '30', realised_ltcg_equity: '40000.00' })
+      },
+    })
+    renderApp('/settings')
+    const profile = await card('Tax profile')
+
+    expect(
+      await profile.findByText('Resident individual, new regime, slab 25%, surcharge 0%, cess 4%.'),
+    ).toBeInTheDocument()
+    expect(profile.getByText('No gains realised in FY 2026-27; no losses carried forward.')).toBeInTheDocument()
+
+    const form = within(profile.getByRole('form', { name: 'Tax profile' }))
+    await userEvent.clear(form.getByLabelText('Slab rate, %'))
+    await userEvent.type(form.getByLabelText('Slab rate, %'), '30')
+    await userEvent.clear(form.getByLabelText('Long-term, equity (112A), ₹'))
+    await userEvent.type(form.getByLabelText('Long-term, equity (112A), ₹'), '40000')
+    await userEvent.click(form.getByRole('button', { name: 'Save profile' }))
+
+    expect(await profile.findByText('Tax profile saved.')).toBeInTheDocument()
+    expect(body).toEqual({
+      ...Object.fromEntries(Object.entries(PROFILE).filter(([key]) => key !== 'updated_at')),
+      slab_percent: '30',
+      realised_ltcg_equity: '40000',
+    })
+    expect(await profile.findByText(/slab 30%/)).toBeInTheDocument()
+    expect(profile.getByText(/Long-term, equity \(112A\) ₹40,000\.00/)).toBeInTheDocument()
+  })
+
+  it('shows why a profile was refused', async () => {
+    fakeApi({
+      'PUT /api/tax/profile': () =>
+        json({ detail: 'slab_percent must be a percent from 0 to 100 with at most 2 decimal places' }, 422),
+    })
+    renderApp('/settings')
+    const profile = await card('Tax profile')
+    const form = within(await profile.findByRole('form', { name: 'Tax profile' }))
+
+    await userEvent.clear(form.getByLabelText('Slab rate, %'))
+    await userEvent.type(form.getByLabelText('Slab rate, %'), '101')
+    await userEvent.click(form.getByRole('button', { name: 'Save profile' }))
+
+    expect(await form.findByRole('alert')).toHaveTextContent('slab_percent must be a percent from 0 to 100')
+  })
+})
+
+describe('Settings tax rules', () => {
+  it('lists every rule with its rate, period, dates, section, source and state', async () => {
+    fakeApi()
+    renderApp('/settings')
+    const rules = await card('Tax rules')
+
+    expect(await rules.findByText('3 rules, 2 verified and 1 needing review.')).toBeInTheDocument()
+    const shares = within(rules.getByRole('region', { name: 'Listed equity shares' }))
+    const items = Array.from(shares.getByRole('list', { name: 'Listed equity shares rules' }).children) as HTMLElement[]
+    expect(items).toHaveLength(2)
+    const stcg = within(items[0]!)
+    expect(stcg.getByText('Short-term at 20%')).toBeInTheDocument()
+    expect(stcg.getByText('Long-term when held more than 12 months. Transfers from 23 Jul 2024.')).toBeInTheDocument()
+    expect(stcg.getByText(/^Section 111A of the Income-tax Act, 1961; 196/)).toBeInTheDocument()
+    expect(stcg.getByText('Verified 20 Nov 2026')).toBeInTheDocument()
+    expect(stcg.getByRole('link', { name: 'pib.gov.in' })).toHaveAttribute(
+      'href',
+      'https://www.pib.gov.in/PressReleasePage.aspx?PRID=2036604',
+    )
+    const ltcg = within(items[1]!)
+    expect(ltcg.getByText('Long-term at 10%, on gains above ₹1,25,000.00 a year')).toBeInTheDocument()
+    expect(ltcg.getByText(/Transfers from 1 Apr 2024 to 22 Jul 2024\./)).toBeInTheDocument()
+    expect(ltcg.getByText('Re-check due since 1 Apr 2027')).toBeInTheDocument()
+
+    const gold = within(rules.getByRole('region', { name: 'Gold and silver ETFs' }))
+    expect(gold.getByText('Treatment not settled')).toBeInTheDocument()
+    expect(gold.getByText('Needs review')).toBeInTheDocument()
+    expect(gold.getByText('AMFI lists Gold ETFs among specified funds for FY 2024-25.')).toBeInTheDocument()
+  })
+
+  it('says how to seed the rules when none are stored', async () => {
+    fakeApi({ 'GET /api/tax/rules': () => json({ rules: [], seeded: 32 }) })
+    renderApp('/settings')
+    const rules = await card('Tax rules')
+
+    expect(await rules.findByText(/No tax rules are stored yet\. Run/)).toHaveTextContent(
+      'Run alphapulse tax seed-rules to write the 32 rules.',
+    )
+  })
+})
+
+describe('Settings scheme tax classes', () => {
+  it('counts schemes per class, filters by class and pages', async () => {
+    const fetchMock = fakeApi()
+    renderApp('/settings')
+    const schemes = await card('Scheme tax classes')
+
+    const counts = within(await schemes.findByRole('list', { name: 'Schemes per class' }))
+    expect(counts.getByText('Needs review').nextSibling).toHaveTextContent('6,202')
+    const table = within(schemes.getByRole('region', { name: 'Schemes and their tax class' }))
+    expect(table.getByText(/Equity-oriented fund\. Locked in for 36 months after allotment\./)).toBeInTheDocument()
+
+    await userEvent.selectOptions(schemes.getByLabelText('Show'), 'needs_review')
+    await userEvent.click(schemes.getByRole('button', { name: 'Next' }))
+
+    await waitFor(() => {
+      const queries = fetchMock.mock.calls.map(([request]) => new URL(request.url).search)
+      expect(queries).toContain('?class=needs_review&limit=50')
+      expect(queries).toContain('?class=needs_review&after=140088&limit=50')
+    })
+  })
+
+  it('sets a class by hand with a reason', async () => {
+    let body: unknown
+    fakeApi({
+      'PUT /api/tax/schemes/140088/class': async (request) => {
+        body = await request.json()
+        return json(scheme({ amfi_code: 140088, tax_class: 'gold_silver_etf' }))
+      },
+    })
+    renderApp('/settings')
+    const schemes = await card('Scheme tax classes')
+
+    await userEvent.click(await schemes.findByRole('button', { name: 'Set the class of Some Gold ETF' }))
+    const sheet = within(await screen.findByRole('form', { name: 'Tax class of Some Gold ETF' }))
+    await userEvent.selectOptions(sheet.getByLabelText('Tax class'), 'gold_silver_etf')
+    await userEvent.type(sheet.getByLabelText('Reason'), 'Held in demat as a gold ETF.')
+    await userEvent.click(sheet.getByRole('button', { name: 'Save class' }))
+
+    await waitFor(() => expect(body).toEqual({ tax_class: 'gold_silver_etf', reason: 'Held in demat as a gold ETF.' }))
+  })
+})
