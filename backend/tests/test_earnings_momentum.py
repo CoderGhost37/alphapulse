@@ -14,9 +14,10 @@ from alphapulse.models import FundamentalSnapshot, Instrument
 from alphapulse.models.enums import (
     Factor,
     FactorRunStatus,
-    IncomeLine,
+    FundamentalLine,
     PeriodKind,
     Source,
+    Statement,
     StatementBasis,
     ValueStatus,
 )
@@ -47,11 +48,11 @@ INDUSTRIES = {
 }
 
 # Basis, period month, revenue and net profit in crore (None when not sent), known from.
-Statement = tuple[StatementBasis, date, str | None, str | None, datetime]
-Company = tuple[str, tuple[Statement, ...]]
+YearSent = tuple[StatementBasis, date, str | None, str | None, datetime]
+Company = tuple[str, tuple[YearSent, ...]]
 
 
-def years(basis: StatementBasis, now: date, values: tuple[str, str, str, str]) -> list[Statement]:
+def years(basis: StatementBasis, now: date, values: tuple[str, str, str, str]) -> list[YearSent]:
     """Revenue and net profit for `now`, then for the year before, known early."""
     revenue, net_profit, prior_revenue, prior_net_profit = values
     return [
@@ -150,6 +151,7 @@ def seed(session: Session, store: RawStore, companies: tuple[Company, ...]) -> N
     ids = dict(session.execute(select(Instrument.isin, Instrument.id)).all())
     session.add_all(
         FundamentalSnapshot(
+            statement=Statement.INCOME,
             instrument_id=ids[isin(n)],
             basis=basis,
             period_kind=PeriodKind.YEARLY,
@@ -161,7 +163,10 @@ def seed(session: Session, store: RawStore, companies: tuple[Company, ...]) -> N
         )
         for n, (_, statements) in enumerate(companies, start=1)
         for basis, month, revenue, net_profit, known_from in statements
-        for line, value in ((IncomeLine.REVENUE, revenue), (IncomeLine.NET_PROFIT, net_profit))
+        for line, value in (
+            (FundamentalLine.REVENUE, revenue),
+            (FundamentalLine.NET_PROFIT, net_profit),
+        )
         if value is not None
     )
     session.flush()

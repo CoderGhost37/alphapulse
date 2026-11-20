@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0024"
+HEAD = "0025"
 
 CATALOG = text(
     """
@@ -628,10 +628,10 @@ def test_0022_downgrade_refuses_while_a_fundamental_snapshot_is_held(
         )
         connection.execute(
             text(
-                "INSERT INTO fundamental_snapshot (instrument_id, basis, period_kind, "
-                "period_month, line, known_from, value, raw_artifact_id) "
-                "SELECT i.id, 'consolidated', 'quarterly', '2026-09-01', 'revenue', now(), "
-                "336394, a.id FROM instrument i, raw_artifact a"
+                "INSERT INTO fundamental_snapshot (instrument_id, statement, basis, "
+                "period_kind, period_month, line, known_from, value, raw_artifact_id) "
+                "SELECT i.id, 'income', 'consolidated', 'quarterly', '2026-09-01', 'revenue', "
+                "now(), 336394, a.id FROM instrument i, raw_artifact a"
             )
         )
 
@@ -711,4 +711,80 @@ def test_0024_downgrade_refuses_while_a_factor_scored_per_sector_is_held(
     with at_head.begin() as connection:
         connection.execute(text("DELETE FROM research_run_factor"))
     command.downgrade(alembic_config, "0023")
+    command.upgrade(alembic_config, "head")
+
+
+HELD_INSTRUMENT_AND_ARTIFACT = (
+    "INSERT INTO instrument (isin, name, asset_class) VALUES ('INE002A01018', 'Reliance', "
+    "'equity')",
+    "INSERT INTO raw_artifact (source, name, sha256, content_type, size_bytes, fetched_at) "
+    "VALUES ('upstox', 'held', repeat('a', 64), 'application/json', 2, now())",
+)
+HELD_BY_0025 = {
+    "fundamental snapshots of a balance sheet": (
+        "fundamental_snapshot",
+        "INSERT INTO fundamental_snapshot (instrument_id, statement, basis, period_kind, "
+        "period_month, line, known_from, value, raw_artifact_id) SELECT i.id, 'balance_sheet', "
+        "'consolidated', 'yearly', '2026-03-01', 'total_assets', now(), 2178140, a.id "
+        "FROM instrument i, raw_artifact a",
+    ),
+    "per-share snapshots": (
+        "per_share_snapshot",
+        "INSERT INTO per_share_snapshot (instrument_id, basis, period_month, line, known_from, "
+        "rupees, raw_artifact_id) SELECT i.id, 'consolidated', '2026-03-01', 'eps_basic', now(), "
+        "59.69, a.id FROM instrument i, raw_artifact a",
+    ),
+    "shareholding snapshots": (
+        "shareholding_snapshot",
+        "INSERT INTO shareholding_snapshot (instrument_id, period_month, holder, known_from, "
+        "percent, raw_artifact_id) SELECT i.id, '2026-09-01', 'promoters', now(), 50.44, a.id "
+        "FROM instrument i, raw_artifact a",
+    ),
+}
+
+
+def test_0025_keeps_each_stored_income_line_as_an_income_statement_line(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    command.downgrade(alembic_config, "0024")
+    with at_head.begin() as connection:
+        for statement in HELD_INSTRUMENT_AND_ARTIFACT:
+            connection.execute(text(statement))
+        connection.execute(
+            text(
+                "INSERT INTO fundamental_snapshot (instrument_id, basis, period_kind, "
+                "period_month, line, known_from, value, raw_artifact_id) "
+                "SELECT i.id, 'consolidated', 'yearly', '2026-03-01', 'net_profit', now(), "
+                "95610, a.id FROM instrument i, raw_artifact a"
+            )
+        )
+    command.upgrade(alembic_config, "head")
+
+    with at_head.connect() as connection:
+        held = connection.execute(
+            text("SELECT statement, line, value FROM fundamental_snapshot")
+        ).one()
+    assert tuple(held) == ("income", "net_profit", 95610)
+
+
+@pytest.mark.parametrize("what", HELD_BY_0025)
+def test_0025_downgrade_refuses_while_a_row_it_can_hold_is_held(
+    alembic_config: Config, at_head: Engine, what: str
+) -> None:
+    table, insert_row = HELD_BY_0025[what]
+    with at_head.begin() as connection:
+        for statement in (*HELD_INSTRUMENT_AND_ARTIFACT, insert_row):
+            connection.execute(text(statement))
+
+    with pytest.raises(RuntimeError, match=f"1 {what}.* would be lost"):
+        command.downgrade(alembic_config, "0024")
+
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        held = connection.scalar(text(f"SELECT count(*) FROM {table}"))  # noqa: S608
+    assert (version, held) == (HEAD, 1)
+
+    with at_head.begin() as connection:
+        connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608
+    command.downgrade(alembic_config, "0024")
     command.upgrade(alembic_config, "head")

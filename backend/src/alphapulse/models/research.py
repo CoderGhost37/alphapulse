@@ -1,14 +1,26 @@
 from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated
 
-from sqlalchemy import CheckConstraint, ForeignKey
+from sqlalchemy import CheckConstraint, ForeignKey, Numeric
 from sqlalchemy.orm import Mapped, mapped_column
 
-from alphapulse.db import Base, Crore
-from alphapulse.models.enums import IncomeLine, PeriodKind, StatementBasis
+from alphapulse.db import Base, Crore, Price
+from alphapulse.models.enums import (
+    FundamentalLine,
+    Holder,
+    PeriodKind,
+    PerShareLine,
+    Statement,
+    StatementBasis,
+)
+
+# A share of a company's equity, 0 to 100. Upstox states it with 2 places.
+Percent = Annotated[Decimal, mapped_column(Numeric(7, 4))]
 
 
 class FundamentalSnapshot(Base):
-    """One income statement line of a company for one period, as known from `known_from`.
+    """One statement line of a company for one period, in crore, as known from `known_from`.
 
     Upstox sends only the latest 4 quarters and 4 years, so every value is kept as first seen.
     A restated value adds a row rather than changing one, so a reader can ask what was known at
@@ -22,10 +34,51 @@ class FundamentalSnapshot(Base):
     )
 
     instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"), primary_key=True)
+    statement: Mapped[Statement] = mapped_column(primary_key=True)
     basis: Mapped[StatementBasis] = mapped_column(primary_key=True)
     period_kind: Mapped[PeriodKind] = mapped_column(primary_key=True)
     period_month: Mapped[date] = mapped_column(primary_key=True)
-    line: Mapped[IncomeLine] = mapped_column(primary_key=True)
+    line: Mapped[FundamentalLine] = mapped_column(primary_key=True)
     known_from: Mapped[datetime] = mapped_column(primary_key=True)
     value: Mapped[Crore]
+    raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
+
+
+class PerShareSnapshot(Base):
+    """One per-share line of a company's yearly income statement, in rupees, as known from
+    `known_from`, kept by the same rule as `FundamentalSnapshot`.
+    """
+
+    __tablename__ = "per_share_snapshot"
+    __table_args__ = (
+        CheckConstraint("extract(day FROM period_month) = 1", name="period_month_on_first"),
+    )
+
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"), primary_key=True)
+    basis: Mapped[StatementBasis] = mapped_column(primary_key=True)
+    period_month: Mapped[date] = mapped_column(primary_key=True)
+    line: Mapped[PerShareLine] = mapped_column(primary_key=True)
+    known_from: Mapped[datetime] = mapped_column(primary_key=True)
+    rupees: Mapped[Price]
+    raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
+
+
+class ShareholdingSnapshot(Base):
+    """The percentage of a company's shares one holder category held in a filed shareholding
+    pattern, as known from `known_from`, kept by the same rule as `FundamentalSnapshot`. Upstox
+    sends the latest 4 patterns and no pledge figure. Most are quarter ends; a pattern filed
+    after an event, such as an allotment, has its own month (51 members on 20 Nov 2026).
+    """
+
+    __tablename__ = "shareholding_snapshot"
+    __table_args__ = (
+        CheckConstraint("extract(day FROM period_month) = 1", name="period_month_on_first"),
+        CheckConstraint("percent BETWEEN 0 AND 100", name="percent_in_range"),
+    )
+
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"), primary_key=True)
+    period_month: Mapped[date] = mapped_column(primary_key=True)
+    holder: Mapped[Holder] = mapped_column(primary_key=True)
+    known_from: Mapped[datetime] = mapped_column(primary_key=True)
+    percent: Mapped[Percent]
     raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))

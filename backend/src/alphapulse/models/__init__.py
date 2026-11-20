@@ -39,7 +39,11 @@ from alphapulse.models.reference import (
     Scheme,
     UpstoxInstrument,
 )
-from alphapulse.models.research import FundamentalSnapshot
+from alphapulse.models.research import (
+    FundamentalSnapshot,
+    PerShareSnapshot,
+    ShareholdingSnapshot,
+)
 from alphapulse.models.scoring import (
     ResearchRun,
     ResearchRunFactor,
@@ -91,6 +95,7 @@ __all__ = [
     "MarketCalendarYear",
     "MarketDay",
     "NavSnapshot",
+    "PerShareSnapshot",
     "PriceBar",
     "ProviderSession",
     "RawArtifact",
@@ -101,6 +106,7 @@ __all__ = [
     "SectorActivitySeries",
     "SectorFactorValue",
     "SectorScore",
+    "ShareholdingSnapshot",
     "SourceDocument",
     "Theme",
     "ThemeEvidence",

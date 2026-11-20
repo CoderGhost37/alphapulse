@@ -22,10 +22,11 @@ from alphapulse.models.enums import (
     CapCategory,
     Factor,
     FactorRunStatus,
-    IncomeLine,
+    FundamentalLine,
     PeriodKind,
     ScaleRule,
     Source,
+    Statement,
     StatementBasis,
     Timeframe,
     ValueStatus,
@@ -165,11 +166,12 @@ def seed(session: Session, store: RawStore, stocks: tuple[Stock, ...]) -> None:
     )
     session.add_all(
         FundamentalSnapshot(
+            statement=Statement.INCOME,
             instrument_id=ids[isin(n)],
             basis=stock.basis,
             period_kind=PeriodKind.YEARLY,
             period_month=month,
-            line=IncomeLine.NET_PROFIT,
+            line=FundamentalLine.NET_PROFIT,
             known_from=EARLY,
             value=Decimal(value),
             raw_artifact_id=artifact.id,
@@ -356,11 +358,12 @@ def test_a_changed_history_is_a_new_run_though_the_yield_now_is_the_same(
     restated = NOW + timedelta(seconds=30)
     session.add(
         FundamentalSnapshot(
+            statement=Statement.INCOME,
             instrument_id=instrument_id.one(),
             basis=CONSOLIDATED,
             period_kind=PeriodKind.YEARLY,
             period_month=march(2024),
-            line=IncomeLine.NET_PROFIT,
+            line=FundamentalLine.NET_PROFIT,
             known_from=restated,
             value=Decimal(40),
             raw_artifact_id=session.scalars(

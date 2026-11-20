@@ -10,7 +10,14 @@ import httpx2
 import pytest
 from candle_fakes import FakeHistory, candles_body, flat, stamp
 
-from alphapulse.models.enums import IncomeLine, PeriodKind, StatementBasis
+from alphapulse.models.enums import (
+    FundamentalLine,
+    Holder,
+    PeriodKind,
+    PerShareLine,
+    Statement,
+    StatementBasis,
+)
 from alphapulse.settings import Settings
 from alphapulse.upstox import (
     ForbiddenRequestError,
@@ -30,6 +37,7 @@ from alphapulse.upstox.client import INSTRUMENTS_URL
 from alphapulse.upstox.keys import EquityKey, IndexKey
 from alphapulse.upstox.limiter import UPSTOX_WINDOWS, RateLimiter
 from alphapulse.upstox.login import read_login
+from alphapulse.upstox.statements import StatementResponse
 
 NOW = datetime(2026, 11, 19, 9, 0, tzinfo=UTC)
 STATUS_URL = "https://api.upstox.com/v2/market/status/NSE"
@@ -195,6 +203,26 @@ def test_the_limiter_sleeps_once_the_per_second_bucket_is_spent(harness: Harness
         for _ in range(30):
             client.instruments_file()
     assert len(harness.sleeps) == 1
+
+
+def test_a_run_past_the_30_minute_limit_waits_inside_it_rather_than_failing() -> None:
+    clock = [NOW]
+    limiter = RateLimiter(
+        UPSTOX_WINDOWS,
+        clock=lambda: clock[0],
+        sleep=lambda seconds: clock.__setitem__(0, clock[0] + timedelta(seconds=seconds)),
+    )
+    sent = []
+    for _ in range(3000):
+        limiter.acquire("fundamentals")
+        sent.append(clock[0])
+
+    oldest = 0
+    for newest, at in enumerate(sent):
+        while sent[oldest] <= at - timedelta(minutes=30):
+            oldest += 1
+        assert newest - oldest + 1 <= 2000
+    assert sent[-1] - NOW < timedelta(minutes=62)
 
 
 def test_the_bucket_refills_with_time(harness: Harness) -> None:
@@ -409,19 +437,28 @@ def test_only_the_daily_candles_path_is_allowlisted(harness: Harness, path: str)
     assert harness.upstox.requests == []
 
 
-INCOME = "https://api.upstox.com/v2/fundamentals/INE002A01018/income-statement"
+FUNDAMENTALS = "https://api.upstox.com/v2/fundamentals/INE002A01018"
+INCOME = f"{FUNDAMENTALS}/income-statement"
+BALANCE_SHEET = f"{FUNDAMENTALS}/balance-sheet"
+CASH_FLOW = f"{FUNDAMENTALS}/cash-flow"
+SHARE_HOLDINGS = f"{FUNDAMENTALS}/share-holdings"
 
 
 @pytest.mark.parametrize(
     "url",
     [
         f"{INCOME}?type=consolidated&time_period=quarterly",
-        f"{INCOME}?type=consolidated&time_period=yearly",
         f"{INCOME}?type=standalone&time_period=quarterly",
-        f"{INCOME}?type=standalone&time_period=yearly",
+        f"{INCOME}?type=consolidated&time_period=yearly&fs=true",
+        f"{INCOME}?type=standalone&time_period=yearly&fs=true",
+        f"{BALANCE_SHEET}?type=consolidated&time_period=yearly&fs=true",
+        f"{BALANCE_SHEET}?type=standalone&time_period=yearly&fs=true",
+        f"{CASH_FLOW}?type=consolidated&time_period=yearly&fs=true",
+        f"{CASH_FLOW}?type=standalone&time_period=yearly&fs=true",
+        SHARE_HOLDINGS,
     ],
 )
-def test_the_income_statement_is_allowlisted_for_each_basis_and_period(
+def test_each_statement_and_the_shareholding_are_allowlisted_with_their_exact_query(
     harness: Harness, url: str
 ) -> None:
     with harness.client() as client:
@@ -434,29 +471,40 @@ def test_the_income_statement_is_allowlisted_for_each_basis_and_period(
     [
         INCOME,
         f"{INCOME}?type=consolidated&time_period=quarterly&fs=true",
+        f"{INCOME}?type=consolidated&time_period=yearly",
+        f"{INCOME}?type=consolidated&time_period=yearly&fs=false",
         f"{INCOME}?time_period=quarterly&type=consolidated",
         f"{INCOME}?type=consolidated&time_period=monthly",
         f"{INCOME}?type=consolidated&time_period=quarterly&type=standalone",
         f"{INCOME}/extra?type=consolidated&time_period=quarterly",
-        "https://api.upstox.com/v2/fundamentals/INE002A01018/balance-sheet"
-        "?type=consolidated&time_period=quarterly",
+        f"{BALANCE_SHEET}?type=consolidated&time_period=quarterly&fs=true",
+        f"{BALANCE_SHEET}?type=consolidated&time_period=yearly",
+        f"{CASH_FLOW}?type=consolidated&time_period=quarterly",
+        f"{SHARE_HOLDINGS}?type=consolidated",
+        f"{FUNDAMENTALS}/key-ratios",
         "https://api.upstox.com/v2/fundamentals/NSE_EQ%7CINE002A01018/income-statement"
         "?type=consolidated&time_period=quarterly",
         f"{STATUS_URL}?type=consolidated&time_period=quarterly",
     ],
     ids=[
         "no query",
-        "extra parameter",
+        "full statement of a quarter",
+        "year without its full statement",
+        "fs false",
         "reordered",
         "unknown period",
         "repeated parameter",
         "longer path",
-        "other statement",
+        "quarterly balance sheet",
+        "balance sheet without its full statement",
+        "quarterly cash flow",
+        "query on the shareholding",
+        "unlisted fundamentals route",
         "instrument key",
         "query on another route",
     ],
 )
-def test_only_the_income_statement_with_its_exact_parameters_is_allowlisted(
+def test_only_the_statements_with_their_exact_parameters_are_allowlisted(
     harness: Harness, url: str
 ) -> None:
     with harness.client() as client, pytest.raises(ForbiddenRequestError):
@@ -464,41 +512,171 @@ def test_only_the_income_statement_with_its_exact_parameters_is_allowlisted(
     assert harness.upstox.requests == []
 
 
+def test_the_fundamentals_routes_share_one_limiter_bucket(harness: Harness) -> None:
+    harness.upstox.answer = answer(EMPTY.read_bytes())
+    with harness.client() as client:
+        for _ in range(13):
+            client._http.get(f"{INCOME}?type=consolidated&time_period=quarterly")
+        for _ in range(12):
+            client._http.get(f"{BALANCE_SHEET}?type=consolidated&time_period=yearly&fs=true")
+        assert harness.sleeps == []
+        client._http.get(SHARE_HOLDINGS)
+        assert harness.sleeps == [pytest.approx(1 / 25)]
+        client._http.get(STATUS_URL)
+    assert len(harness.sleeps) == 1
+
+
 FIXTURES = Path(__file__).parent / "fixtures" / "upstox"
 RELIANCE_QUARTERS = FIXTURES / "income-statement-reliance-consolidated-quarterly.json"
+EMPTY = FIXTURES / "income-statement-empty.json"
+CONSOLIDATED = StatementBasis.CONSOLIDATED
+QUARTERLY, YEARLY = PeriodKind.QUARTERLY, PeriodKind.YEARLY
+MAR_2026, MAR_2023 = date(2026, 3, 1), date(2023, 3, 1)
+Line = FundamentalLine
 
 
-def income_answer(content: bytes) -> Callable[[httpx2.Request], httpx2.Response]:
+def answer(content: bytes) -> Callable[[httpx2.Request], httpx2.Response]:
     return lambda _: httpx2.Response(200, content=content, headers=JSON)
 
 
-def test_an_income_statement_comes_back_in_crore_as_sent_by_the_month_each_period_ends(
+def read_statement(
+    harness: Harness, fixture: str, statement: Statement, kind: PeriodKind = YEARLY
+) -> StatementResponse:
+    harness.upstox.answer = answer((FIXTURES / fixture).read_bytes())
+    with harness.client() as client:
+        return client.statement(RELIANCE.isin, statement, CONSOLIDATED, kind)
+
+
+def test_a_quarterly_income_statement_comes_back_in_crore_as_sent_by_the_month_each_period_ends(
     harness: Harness,
 ) -> None:
-    harness.upstox.answer = income_answer(RELIANCE_QUARTERS.read_bytes())
-    with harness.client() as client:
-        statement = client.income_statement(
-            "INE002A01018", StatementBasis.CONSOLIDATED, PeriodKind.QUARTERLY
-        )
+    statement = read_statement(harness, RELIANCE_QUARTERS.name, Statement.INCOME, QUARTERLY)
     (request,) = harness.upstox.requests
     assert str(request.url) == f"{INCOME}?type=consolidated&time_period=quarterly"
     assert request.headers["Authorization"] == f"Bearer {harness.jwt}"
     assert statement.body == RELIANCE_QUARTERS.read_bytes()
     assert len(statement.values) == 12
-    assert statement.values[(date(2026, 9, 1), IncomeLine.REVENUE)] == Decimal(336394)
-    assert statement.values[(date(2025, 12, 1), IncomeLine.OPERATING_PROFIT)] == Decimal(29697)
-    assert statement.values[(date(2026, 3, 1), IncomeLine.NET_PROFIT)] == Decimal(20616)
+    assert statement.values[(date(2026, 9, 1), Line.REVENUE)] == Decimal(336394)
+    assert statement.values[(date(2025, 12, 1), Line.OPERATING_PROFIT)] == Decimal(29697)
+    assert statement.values[(MAR_2026, Line.NET_PROFIT)] == Decimal(20616)
+    assert statement.per_share == {}
+
+
+def test_a_yearly_income_statement_keeps_its_summary_line_items_and_eps_in_rupees(
+    harness: Harness,
+) -> None:
+    statement = read_statement(
+        harness, "income-statement-reliance-consolidated-yearly.json", Statement.INCOME
+    )
+    (request,) = harness.upstox.requests
+    assert str(request.url) == f"{INCOME}?type=consolidated&time_period=yearly&fs=true"
+    assert {line for _, line in statement.values} == {
+        Line.REVENUE,
+        Line.OPERATING_PROFIT,
+        Line.NET_PROFIT,
+        Line.REVENUE_FROM_OPERATIONS,
+        Line.OTHER_INCOME,
+        Line.TOTAL_REVENUE,
+        Line.TOTAL_EXPENSES,
+        Line.PROFIT_BEFORE_TAX,
+        Line.TAX,
+        Line.PROFIT_AFTER_TAX,
+    }
+    assert len(statement.values) == 10 * 4
+    assert statement.values[(MAR_2026, Line.REVENUE)] == Decimal(1086181)
+    assert statement.values[(MAR_2026, Line.REVENUE_FROM_OPERATIONS)] == Decimal(1057219)
+    assert statement.values[(MAR_2023, Line.PROFIT_BEFORE_TAX)] == Decimal(94046)
+    assert statement.per_share == {
+        (date(year, 3, 1), line): Decimal(eps)
+        for year, eps in ((2026, "59.69"), (2025, "51.47"), (2024, "51.45"), (2023, "98.59"))
+        for line in PerShareLine
+    }
+    assert statement.skipped == frozenset()
+
+
+def test_a_balance_sheet_keeps_its_summary_and_line_items(harness: Harness) -> None:
+    statement = read_statement(
+        harness, "balance-sheet-reliance-consolidated-yearly.json", Statement.BALANCE_SHEET
+    )
+    (request,) = harness.upstox.requests
+    assert str(request.url) == f"{BALANCE_SHEET}?type=consolidated&time_period=yearly&fs=true"
+    assert len(statement.values) == 10 * 4
+    newest = {line: value for (month, line), value in statement.values.items() if month == MAR_2026}
+    assert newest == {
+        Line.TOTAL_ASSET: Decimal(2178140),
+        Line.TOTAL_LIABILITY: Decimal(1092274),
+        Line.NON_CURRENT_ASSETS: Decimal(1583891),
+        Line.CURRENT_ASSETS: Decimal(594249),
+        Line.TOTAL_ASSETS: Decimal(2178140),
+        Line.CURRENT_LIABILITIES: Decimal(541254),
+        Line.NET_CURRENT_ASSET: Decimal(52995),
+        Line.NON_CURRENT_LIABILITIES: Decimal(551020),
+        Line.EQUITY_CAPITAL: Decimal(1085866),
+        Line.TOTAL_EQUITY_AND_LIABILITIES: Decimal(2178140),
+    }
+
+
+def test_a_banks_balance_sheet_has_fewer_line_items(harness: Harness) -> None:
+    statement = read_statement(
+        harness, "balance-sheet-hdfcbank-consolidated-yearly.json", Statement.BALANCE_SHEET
+    )
+    newest = {line: value for (month, line), value in statement.values.items() if month == MAR_2026}
+    assert newest == {
+        Line.TOTAL_ASSET: Decimal("4908040.84"),
+        Line.TOTAL_LIABILITY: Decimal("4299596.41"),
+        Line.TOTAL_ASSETS: Decimal("4908040.84"),
+        Line.EQUITY_CAPITAL: Decimal("608444.43"),
+        Line.TOTAL_EQUITY_AND_LIABILITIES: Decimal("4908040.84"),
+    }
+
+
+def test_a_banks_income_statement_has_no_revenue_from_operations(harness: Harness) -> None:
+    statement = read_statement(
+        harness, "income-statement-hdfcbank-consolidated-yearly.json", Statement.INCOME
+    )
+    lines = {line for _, line in statement.values}
+    assert Line.REVENUE_FROM_OPERATIONS not in lines
+    assert statement.values[(MAR_2026, Line.PROFIT_AFTER_TAX)] == Decimal("79219.46")
+    assert statement.per_share[(MAR_2026, PerShareLine.EPS_DILUTED)] == Decimal("49.28")
+
+
+def test_a_cash_flow_keeps_its_rounded_summary_apart_from_its_line_items(
+    harness: Harness,
+) -> None:
+    statement = read_statement(
+        harness, "cash-flow-reliance-consolidated-yearly.json", Statement.CASH_FLOW
+    )
+    (request,) = harness.upstox.requests
+    assert str(request.url) == f"{CASH_FLOW}?type=consolidated&time_period=yearly&fs=true"
+    assert len(statement.values) == 14 * 4
+    assert statement.values[(MAR_2026, Line.OPERATING)] == Decimal(192113)
+    assert statement.values[(MAR_2026, Line.CASH_FLOW_FROM_OPERATIONS)] == Decimal(192113)
+    assert statement.values[(MAR_2023, Line.PROFIT_BEFORE_TAX)] == Decimal(94801)
+    assert statement.values[(MAR_2026, Line.CASH_END_OF_YEAR)] == Decimal(145977)
+
+
+def test_a_line_item_without_a_value_is_left_out_and_an_unknown_one_is_reported(
+    harness: Harness,
+) -> None:
+    content = (FIXTURES / "income-statement-reliance-consolidated-yearly.json").read_text()
+    sent = '{"particular":"Revenue","history":[{"value":1057219.0,"period":"Mar 2026"}'
+    assert sent in content
+    content = content.replace(sent, '{"particular":"Revenue","history":[{"period":"Mar 2026"}')
+    content = content.replace('"particular":"Tax"', '"particular":"Exceptional Items"')
+    harness.upstox.answer = answer(content.encode())
+    with harness.client() as client:
+        statement = client.statement(RELIANCE.isin, Statement.INCOME, CONSOLIDATED, YEARLY)
+    assert (MAR_2026, Line.REVENUE_FROM_OPERATIONS) not in statement.values
+    assert (date(2025, 3, 1), Line.REVENUE_FROM_OPERATIONS) in statement.values
+    assert not any(line == Line.TAX for _, line in statement.values)
+    assert statement.skipped == {"Exceptional Items"}
 
 
 def test_a_company_without_such_accounts_has_a_statement_with_no_values(
     harness: Harness,
 ) -> None:
-    harness.upstox.answer = income_answer((FIXTURES / "income-statement-empty.json").read_bytes())
-    with harness.client() as client:
-        statement = client.income_statement(
-            "INE01TY01017", StatementBasis.CONSOLIDATED, PeriodKind.QUARTERLY
-        )
-    assert statement.values == {}
+    statement = read_statement(harness, EMPTY.name, Statement.INCOME, QUARTERLY)
+    assert (statement.values, statement.per_share, statement.newest) == ({}, {}, None)
 
 
 @pytest.mark.parametrize(
@@ -518,9 +696,60 @@ def test_a_statement_in_another_shape_fails_the_read(
 ) -> None:
     content = RELIANCE_QUARTERS.read_text()
     assert change[0] in content
-    harness.upstox.answer = income_answer(content.replace(*change, 1).encode())
+    harness.upstox.answer = answer(content.replace(*change, 1).encode())
     with harness.client() as client, pytest.raises(UpstoxResponseError, match="bad statement"):
-        client.income_statement("INE002A01018", StatementBasis.CONSOLIDATED, PeriodKind.QUARTERLY)
+        client.statement(RELIANCE.isin, Statement.INCOME, CONSOLIDATED, QUARTERLY)
+
+
+def test_eps_with_more_places_than_a_price_keeps_fails_the_read(harness: Harness) -> None:
+    content = (FIXTURES / "income-statement-reliance-consolidated-yearly.json").read_text()
+    assert content.count('"value":59.69,') == 2
+    harness.upstox.answer = answer(
+        content.replace('"value":59.69,', '"value":59.690000001,').encode()
+    )
+    with harness.client() as client, pytest.raises(UpstoxResponseError, match="more places"):
+        client.statement(RELIANCE.isin, Statement.INCOME, CONSOLIDATED, YEARLY)
+
+
+SEP_2026 = date(2026, 9, 1)
+
+
+def test_the_shareholding_comes_back_as_percent_by_quarter_and_holder(harness: Harness) -> None:
+    fixture = FIXTURES / "share-holdings-reliance.json"
+    harness.upstox.answer = answer(fixture.read_bytes())
+    with harness.client() as client:
+        holding = client.share_holdings(RELIANCE.isin)
+    (request,) = harness.upstox.requests
+    assert str(request.url) == SHARE_HOLDINGS
+    assert holding.body == fixture.read_bytes()
+    assert len(holding.percents) == 5 * 4
+    assert {holder: holding.percents[(SEP_2026, holder)] for holder in Holder} == {
+        Holder.PROMOTERS: Decimal("50.44"),
+        Holder.FII: Decimal("16.67"),
+        Holder.OTHER_DII: Decimal("11.4"),
+        Holder.MUTUAL_FUNDS: Decimal("10.31"),
+        Holder.RETAIL_AND_OTHER: Decimal("11.17"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        (('"value":50.44', '"value":100.01'), "is 100.01%"),
+        (('"value":50.44', '"value":-0.01'), "is -0.01%"),
+        (('"value":50.44', '"value":50.44001'), "more places"),
+        (('"period":"Sep 2026"', '"period":"Q2 FY27"'), "not a month"),
+    ],
+    ids=["over 100", "negative", "too many places", "period label"],
+)
+def test_a_shareholding_in_another_shape_fails_the_read(
+    harness: Harness, change: tuple[str, str], error: str
+) -> None:
+    content = (FIXTURES / "share-holdings-reliance.json").read_text()
+    assert change[0] in content
+    harness.upstox.answer = answer(content.replace(*change, 1).encode())
+    with harness.client() as client, pytest.raises(UpstoxResponseError, match=error):
+        client.share_holdings(RELIANCE.isin)
 
 
 HOLIDAYS = "https://api.upstox.com/v2/market/holidays"

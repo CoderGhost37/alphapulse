@@ -13,8 +13,7 @@ from typing import Literal
 import httpx2
 
 from alphapulse.clock import IST, Clock, utc_now
-from alphapulse.db import CRORE_SCALE
-from alphapulse.models.enums import IncomeLine, PeriodKind, StatementBasis
+from alphapulse.models.enums import PeriodKind, Statement, StatementBasis
 from alphapulse.settings import Settings
 from alphapulse.upstox.errors import (
     ForbiddenRequestError,
@@ -30,6 +29,13 @@ from alphapulse.upstox.errors import (
 from alphapulse.upstox.keys import UpstoxKey
 from alphapulse.upstox.limiter import PROCESS_LIMITER, RateLimiter
 from alphapulse.upstox.login import AnalyticsLogin, read_login
+from alphapulse.upstox.statements import (
+    PATHS,
+    Shareholding,
+    StatementResponse,
+    parse_shareholding,
+    parse_statement,
+)
 
 API_HOST = "api.upstox.com"
 ASSETS_HOST = "assets.upstox.com"
@@ -46,6 +52,9 @@ class Route(StrEnum):
     MARKET_HOLIDAYS = "market_holidays"
     DAILY_CANDLES = "daily_candles"
     INCOME_STATEMENT = "income_statement"
+    BALANCE_SHEET = "balance_sheet"
+    CASH_FLOW = "cash_flow"
+    SHARE_HOLDINGS = "share_holdings"
 
 
 @dataclass(frozen=True)
@@ -54,12 +63,15 @@ class RouteSpec:
     path: re.Pattern[str]
     # Each query string allowed exactly as sent, parameters in order. "" is no query.
     queries: frozenset[str] = frozenset({""})
+    # Routes that may count as one Upstox API share a limiter bucket; by default, the route's.
+    bucket: str | None = None
 
     @property
     def signed(self) -> bool:
         return self.host == API_HOST
 
 
+FUNDAMENTALS_BUCKET = "fundamentals"
 ROUTES: Mapping[Route, RouteSpec] = {
     Route.INSTRUMENTS_FILE: RouteSpec(
         ASSETS_HOST, re.compile(r"/market-quote/instruments/exchange/NSE\.json\.gz")
@@ -74,11 +86,32 @@ ROUTES: Mapping[Route, RouteSpec] = {
             r"/days/1/\d{4}-\d{2}-\d{2}/\d{4}-\d{2}-\d{2}"
         ),
     ),
-    # One route for both bases and periods, so they share one rate bucket as one Upstox API.
+    # Upstox counts its limits per API, and its fundamentals routes may count as one, so they
+    # share a bucket. A yearly statement asks for its full statement of line items. A quarterly
+    # one does not: there Upstox repeats the yearly items.
     Route.INCOME_STATEMENT: RouteSpec(
         API_HOST,
         re.compile(r"/v2/fundamentals/IN[A-Z0-9]{10}/income-statement"),
-        frozenset(f"type={b}&time_period={p}" for b in StatementBasis for p in PeriodKind),
+        frozenset(f"type={b}&time_period=quarterly" for b in StatementBasis)
+        | frozenset(f"type={b}&time_period=yearly&fs=true" for b in StatementBasis),
+        bucket=FUNDAMENTALS_BUCKET,
+    ),
+    Route.BALANCE_SHEET: RouteSpec(
+        API_HOST,
+        re.compile(r"/v2/fundamentals/IN[A-Z0-9]{10}/balance-sheet"),
+        frozenset(f"type={b}&time_period=yearly&fs=true" for b in StatementBasis),
+        bucket=FUNDAMENTALS_BUCKET,
+    ),
+    Route.CASH_FLOW: RouteSpec(
+        API_HOST,
+        re.compile(r"/v2/fundamentals/IN[A-Z0-9]{10}/cash-flow"),
+        frozenset(f"type={b}&time_period=yearly&fs=true" for b in StatementBasis),
+        bucket=FUNDAMENTALS_BUCKET,
+    ),
+    Route.SHARE_HOLDINGS: RouteSpec(
+        API_HOST,
+        re.compile(r"/v2/fundamentals/IN[A-Z0-9]{10}/share-holdings"),
+        bucket=FUNDAMENTALS_BUCKET,
     ),
 }
 
@@ -124,7 +157,7 @@ class _GuardedTransport(httpx2.BaseTransport):
                     f"the Upstox login expired at {self._login.expires_at:%Y-%m-%d %H:%M} UTC"
                 )
             request.headers["Authorization"] = self._login.bearer()
-            self._limiter.acquire(route)
+            self._limiter.acquire(ROUTES[route].bucket or route)
         elif "Authorization" in request.headers:
             raise ForbiddenRequestError(f"{route} is public and must not carry a login")
         response = self._inner.handle_request(request)
@@ -211,80 +244,6 @@ def _candle(row: object, response: CandleResponse) -> tuple[Candle, bool]:
     local = stamped.astimezone(IST)
     candle = Candle(local.date(), open_, high, low, close, _volume(row[5]), response)
     return candle, local.time() == time(0)
-
-
-@dataclass(frozen=True, eq=False)
-class IncomeStatement:
-    """Revenue, operating profit and net profit in crore as sent, by the first day of the month
-    each period ends in and line. Empty when Upstox has no statement on this basis: it then
-    sends each category with an empty history.
-    """
-
-    basis: StatementBasis
-    period_kind: PeriodKind
-    path: str
-    body: bytes
-    values: Mapping[tuple[date, IncomeLine], Decimal]
-
-
-_MONTHS = {
-    name: number
-    for number, name in enumerate(
-        ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1
-    )
-}
-_PERIOD = re.compile(r"([A-Z][a-z]{2}) (\d{4})")
-
-
-def _period_month(label: object) -> date:
-    match = _PERIOD.fullmatch(label) if isinstance(label, str) else None
-    if match is None or match[1] not in _MONTHS:
-        raise ValueError(f"period {label!r} is not a month such as 'Sep 2026'")
-    return date(int(match[2]), _MONTHS[match[1]], 1)
-
-
-def _crore(value: object) -> Decimal:
-    if isinstance(value, bool) or not isinstance(value, Decimal | int):
-        raise ValueError(f"value {value!r} is not a number")
-    amount = Decimal(value)
-    exponent = amount.as_tuple().exponent
-    # Postgres would round extra places silently, and the value would look restated every run.
-    if not isinstance(exponent, int) or exponent < -CRORE_SCALE:
-        raise ValueError(f"value {value!r} has more places than AlphaPulse keeps")
-    return amount
-
-
-def _income_values(
-    data: Mapping[str, object], basis: StatementBasis, period_kind: PeriodKind
-) -> dict[tuple[date, IncomeLine], Decimal]:
-    """The kept lines of `data.income_statement`, a list of `{category, history}` where each
-    history entry is `{value, period, change}`, newest first. Other categories are not kept.
-    """
-    sent = (data.get("type"), data.get("time_period"), data.get("units_in"))
-    if sent != (basis.value, period_kind.value, "crore"):
-        raise ValueError(f"type, time_period and units_in are {sent}")
-    lines = data.get("income_statement")
-    if not isinstance(lines, list):
-        raise ValueError("there is no income_statement list")
-    kept = {line.value: line for line in IncomeLine}
-    values: dict[tuple[date, IncomeLine], Decimal] = {}
-    for block in lines:
-        history = block.get("history") if isinstance(block, dict) else None
-        if not isinstance(block, dict) or not isinstance(history, list):
-            raise ValueError(f"{block!r} is not a category with a history")
-        line = kept.get(str(block.get("category")))
-        if line is None:
-            continue
-        for entry in history:
-            if not isinstance(entry, dict):
-                raise ValueError(f"{line} has {entry!r}, not a period and value")
-            if entry.get("value") is None:
-                continue
-            key = _period_month(entry.get("period")), line
-            value = _crore(entry["value"])
-            if values.setdefault(key, value) != value:
-                raise ValueError(f"{line} for {entry.get('period')} is sent twice")
-    return values
 
 
 @dataclass(frozen=True)
@@ -425,16 +384,27 @@ class UpstoxClient:
                 break
         return [days[day][0] for day in sorted(days)]
 
-    def income_statement(
-        self, isin: str, basis: StatementBasis, period_kind: PeriodKind
-    ) -> IncomeStatement:
-        path = f"/v2/fundamentals/{isin}/income-statement?type={basis}&time_period={period_kind}"
+    def statement(
+        self, isin: str, statement: Statement, basis: StatementBasis, period_kind: PeriodKind
+    ) -> StatementResponse:
+        query = f"type={basis}&time_period={period_kind}"
+        if period_kind is PeriodKind.YEARLY:
+            query += "&fs=true"
+        path = f"/v2/fundamentals/{isin}/{PATHS[statement]}?{query}"
         content, data = self._fetch(path)
         try:
-            values = _income_values(data, basis, period_kind)
+            return parse_statement(data, statement, basis, period_kind, path, content)
         except ValueError as error:
             raise UpstoxResponseError(f"GET {path} sent a bad statement: {error}") from error
-        return IncomeStatement(basis, period_kind, path, content, values)
+
+    def share_holdings(self, isin: str) -> Shareholding:
+        """The latest 4 quarters' shareholding pattern, whose `data` is a list of holders."""
+        path = f"/v2/fundamentals/{isin}/share-holdings"
+        content, data = self._send(path)
+        try:
+            return parse_shareholding(data, path, content)
+        except ValueError as error:
+            raise UpstoxResponseError(f"GET {path} sent a bad shareholding: {error}") from error
 
     def market_holidays(self) -> HolidayList:
         """Every exchange's holidays and special sessions Upstox has loaded, today the current
