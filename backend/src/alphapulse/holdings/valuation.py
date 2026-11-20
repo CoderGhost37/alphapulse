@@ -1,0 +1,525 @@
+"""Each holding's end-of-day value, gain, weight and XIRR, per account and in total.
+
+Holding. One account's position in one instrument or scheme, replayed from its ledger by the
+lot engine, so the quantity and cost are the open lots' to the paisa.
+
+Cost. The invested cost is what the open lots still carry of their cost and their acquisition
+fees, shared over sells by the engine's cumulative rounding. A bonus lot costs nothing.
+
+Price. A share or ETF is valued at its latest stored daily close up to today, a scheme at its
+latest AMFI NAV up to today. A price more than 7 days old is marked stale with why. With no
+price at all the value, gain, weight and XIRR are missing with the reason, never 0.
+
+Value is the quantity times the price, rounded half to even to 4 places. The unrealised gain
+is the value less the invested cost, and its percent is of the invested cost. A weight is the
+holding's value as a percent of the total value of every priced holding.
+
+XIRR. Money put in is negative: a buy or switch in costs its amount plus fees. Money out is
+positive: a sell or switch out brings its amount less fees, and an IDCW payout its amount. A
+dividend reinvestment moves no money, so it is not a flow. The value today closes the flows on
+today's date. Totals take every flow of every holding in the group.
+"""
+
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
+from datetime import date, datetime, time, timedelta
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
+from enum import StrEnum
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.orm import Session
+
+from alphapulse.clock import IST
+from alphapulse.ledger.rebuild import book_of, day_text, describe
+from alphapulse.lots.engine import LotBook
+from alphapulse.lots.store import Holding, InstrumentHolding, SchemeHolding
+from alphapulse.maths.xirr import (
+    DEFAULT_LOWER,
+    DEFAULT_UPPER,
+    CashFlow,
+    XirrConverged,
+    XirrMultipleRoots,
+    XirrNoRoot,
+    XirrNoSignChange,
+    xirr,
+)
+from alphapulse.models import (
+    Account,
+    CorporateAction,
+    Instrument,
+    ListedActionSnapshot,
+    NavSnapshot,
+    PriceBar,
+    Scheme,
+    SchemeTaxClassification,
+    Transaction,
+)
+from alphapulse.models import CashFlow as CashFlowRow
+from alphapulse.models.enums import CashFlowKind, ListedAction, Timeframe, TransactionType
+from alphapulse.scoring.sector_index import STALE_DAYS
+
+MONEY = Decimal("0.0001")
+PERCENT = Decimal("0.0001")
+HUNDRED = Decimal(100)
+INVESTED = frozenset({TransactionType.BUY, TransactionType.SWITCH_IN})
+RETURNED = frozenset({TransactionType.SELL, TransactionType.SWITCH_OUT})
+
+
+class PriceKind(StrEnum):
+    CLOSE = "close"
+    NAV = "nav"
+
+
+@dataclass(frozen=True)
+class Price:
+    kind: PriceKind
+    value: Decimal
+    day: date
+    stale: str | None
+
+
+@dataclass(frozen=True)
+class Flow:
+    on: date
+    amount: Decimal
+    what: str
+
+
+@dataclass(frozen=True)
+class Xirr:
+    """`percent` is the annual rate in percent, or None with `reason`."""
+
+    percent: Decimal | None
+    reason: str | None
+    flows: tuple[Flow, ...]
+    npv_residual: Decimal | None
+
+
+@dataclass(frozen=True)
+class HoldingValue:
+    holding: Holding
+    account: Account
+    target: Instrument | Scheme
+    # `equity`, `gold` or `silver` for a listed instrument; a scheme's tax class, or
+    # `unclassified` before AMFI's file classified it.
+    asset_class: str
+    book: LotBook
+    quantity: Decimal
+    cost: Decimal
+    fees: Decimal
+    price: Price | None
+    missing_price: str | None
+    value: Decimal | None
+    realised_gain: Decimal
+    # The ledger's flows, without the value today.
+    flows: tuple[Flow, ...]
+    xirr: Xirr
+    issues: tuple[str, ...]
+    pending_actions: tuple[str, ...]
+    weight: Decimal | None = None
+
+    @property
+    def invested(self) -> Decimal:
+        return self.cost + self.fees
+
+    @property
+    def gain(self) -> Decimal | None:
+        return None if self.value is None else self.value - self.invested
+
+    @property
+    def gain_percent(self) -> Decimal | None:
+        return _percent(self.gain, self.invested)
+
+    @property
+    def key(self) -> str:
+        """How a route names the holding's target: the ISIN, or the AMFI code."""
+        target = self.target
+        return target.isin if isinstance(target, Instrument) else str(target.amfi_code)
+
+    @property
+    def label(self) -> str:
+        target = self.target
+        if isinstance(target, Instrument):
+            return target.symbol or target.name
+        return target.name
+
+
+@dataclass(frozen=True)
+class Totals:
+    invested: Decimal
+    value: Decimal | None
+    # Invested cost of the priced holdings only, which the gain is measured against.
+    priced_invested: Decimal
+    unpriced: int
+    xirr: Xirr
+
+    @property
+    def gain(self) -> Decimal | None:
+        return None if self.value is None else self.value - self.priced_invested
+
+    @property
+    def gain_percent(self) -> Decimal | None:
+        return _percent(self.gain, self.priced_invested)
+
+
+@dataclass(frozen=True)
+class AccountHoldings:
+    account: Account
+    holdings: list[HoldingValue]
+    totals: Totals
+
+
+@dataclass(frozen=True)
+class Portfolio:
+    as_of: date
+    accounts: list[AccountHoldings]
+    totals: Totals
+
+
+def _percent(part: Decimal | None, whole: Decimal) -> Decimal | None:
+    if part is None or whole == 0:
+        return None
+    with localcontext() as context:
+        context.prec = 60
+        return (part / whole * HUNDRED).quantize(PERCENT, ROUND_HALF_EVEN)
+
+
+def money(value: Decimal) -> Decimal:
+    with localcontext() as context:
+        context.prec = 60
+        return value.quantize(MONEY, ROUND_HALF_EVEN)
+
+
+def _units(quantity: Decimal) -> str:
+    return f"{quantity.normalize():f}"
+
+
+def holdings(session: Session) -> list[Holding]:
+    """Every account's holding with at least one transaction, in a stable order."""
+    rows = session.execute(
+        select(Transaction.account_id, Transaction.instrument_id, Transaction.scheme_id)
+        .distinct()
+        .order_by(Transaction.account_id, Transaction.instrument_id, Transaction.scheme_id)
+    ).all()
+    found: list[Holding] = []
+    for account_id, instrument_id, scheme_id in rows:
+        if instrument_id is not None:
+            found.append(InstrumentHolding(account_id, instrument_id))
+        elif scheme_id is not None:
+            found.append(SchemeHolding(account_id, scheme_id))
+    return found
+
+
+def latest_closes(session: Session, instrument_ids: Iterable[int], today: date) -> dict[int, Price]:
+    ids = list(instrument_ids)
+    if not ids:
+        return {}
+    end = datetime.combine(today + timedelta(days=1), time(), IST)
+    rows = session.execute(
+        select(PriceBar.instrument_id, PriceBar.starts_at, PriceBar.close)
+        .where(
+            PriceBar.instrument_id.in_(ids),
+            PriceBar.timeframe == Timeframe.DAY,
+            PriceBar.starts_at < end,
+        )
+        .ext(distinct_on(PriceBar.instrument_id))
+        .order_by(PriceBar.instrument_id, PriceBar.starts_at.desc())
+    )
+    found = {}
+    for instrument_id, starts_at, close in rows:
+        day = starts_at.astimezone(IST).date()
+        found[instrument_id] = Price(
+            PriceKind.CLOSE, close, day, _stale(PriceKind.CLOSE, day, today)
+        )
+    return found
+
+
+def latest_navs(session: Session, scheme_ids: Iterable[int], today: date) -> dict[int, Price]:
+    ids = list(scheme_ids)
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(NavSnapshot.scheme_id, NavSnapshot.nav_date, NavSnapshot.nav)
+        .where(NavSnapshot.scheme_id.in_(ids), NavSnapshot.nav_date <= today)
+        .ext(distinct_on(NavSnapshot.scheme_id))
+        .order_by(NavSnapshot.scheme_id, NavSnapshot.nav_date.desc())
+    )
+    return {
+        scheme_id: Price(PriceKind.NAV, nav, day, _stale(PriceKind.NAV, day, today))
+        for scheme_id, day, nav in rows
+    }
+
+
+def _stale(kind: PriceKind, day: date, today: date) -> str | None:
+    if day >= today - timedelta(days=STALE_DAYS):
+        return None
+    if kind is PriceKind.CLOSE:
+        return (
+            f"The latest stored close is from {day_text(day)}, more than {STALE_DAYS} days "
+            "ago. Upstox has sent no newer bar, or the daily bars job has not run since."
+        )
+    return (
+        f"The latest stored NAV is from {day_text(day)}, more than {STALE_DAYS} days ago. AMFI "
+        "has published no newer NAV for the scheme, or the NAV job has not run since."
+    )
+
+
+def _missing_price(instrument: Instrument | None) -> str:
+    if instrument is not None:
+        return (
+            f"No daily bar is stored for {instrument.symbol or instrument.name}. The daily bars "
+            "job fetches every held share and ETF Upstox lists, so it arrives with its next run."
+        )
+    return "No NAV is stored for this scheme. AMFI's NAV job stores it with its next run."
+
+
+def _scheme_classes(session: Session, scheme_ids: Iterable[int]) -> dict[int, str]:
+    ids = list(scheme_ids)
+    rows = session.execute(
+        select(
+            SchemeTaxClassification.scheme_id,
+            SchemeTaxClassification.override_class,
+            SchemeTaxClassification.derived_class,
+        ).where(SchemeTaxClassification.scheme_id.in_(ids))
+    )
+    return {scheme_id: (override or derived).value for scheme_id, override, derived in rows}
+
+
+def _flows(session: Session, holding: Holding) -> list[Flow]:
+    instrument_id = holding.instrument_id if isinstance(holding, InstrumentHolding) else None
+    scheme_id = holding.scheme_id if isinstance(holding, SchemeHolding) else None
+    flows = []
+    rows = session.scalars(
+        select(Transaction)
+        .where(
+            Transaction.account_id == holding.account_id,
+            Transaction.instrument_id.is_not_distinct_from(instrument_id),
+            Transaction.scheme_id.is_not_distinct_from(scheme_id),
+        )
+        .order_by(Transaction.trade_date, Transaction.id)
+    )
+    for row in rows:
+        what = f"{row.type.value.replace('_', ' ')} {_units(row.quantity)} (transaction {row.id})"
+        if row.type in INVESTED:
+            flows.append(Flow(row.trade_date, -(row.amount + row.fees), what.capitalize()))
+        elif row.type in RETURNED:
+            flows.append(Flow(row.trade_date, row.amount - row.fees, what.capitalize()))
+    payouts = session.scalars(
+        select(CashFlowRow)
+        .where(
+            CashFlowRow.account_id == holding.account_id,
+            CashFlowRow.instrument_id.is_not_distinct_from(instrument_id),
+            CashFlowRow.scheme_id.is_not_distinct_from(scheme_id),
+        )
+        .order_by(CashFlowRow.paid_on, CashFlowRow.id)
+    )
+    for payout in payouts:
+        sign = 1 if payout.kind is CashFlowKind.DIVIDEND else -1
+        flows.append(Flow(payout.paid_on, sign * payout.amount, payout.kind.value.capitalize()))
+    return flows
+
+
+def solve(flows: Sequence[Flow], value: Decimal | None, today: date, missing: str | None) -> Xirr:
+    """XIRR of the flows closed by the value today. `missing` says why there is no value when
+    something is still held.
+    """
+    every = list(flows)
+    if value is not None and value != 0:
+        every.append(Flow(today, value, "Value today"))
+    if missing is not None:
+        return Xirr(None, missing, tuple(every), None)
+    result = xirr(CashFlow(flow.on, flow.amount) for flow in every)
+    match result:
+        case XirrConverged(rate, residual):
+            with localcontext() as context:
+                context.prec = 60
+                percent = (rate * HUNDRED).quantize(PERCENT, ROUND_HALF_EVEN)
+            return Xirr(percent, None, tuple(every), residual)
+        case XirrNoSignChange():
+            reason = (
+                "Every flow, netted by date, is money in or every one is money out, so no rate "
+                "exists."
+            )
+        case XirrNoRoot():
+            reason = (
+                f"No rate from {DEFAULT_LOWER * HUNDRED:f}% to {DEFAULT_UPPER * HUNDRED:,f}% a "
+                "year brings the flows to zero."
+            )
+        case XirrMultipleRoots(rates):
+            shown = ", ".join(f"{rate * HUNDRED:.2f}%" for rate in rates)
+            reason = f"The flows change sign more than once and {len(rates)} rates fit: {shown}."
+    return Xirr(None, reason, tuple(every), None)
+
+
+def _pending_actions(
+    session: Session, holding: InstrumentHolding, first_trade: date, today: date
+) -> list[str]:
+    """Splits and bonuses Upstox lists after the holding's first trade that are not entered.
+    Stored closes are adjusted for them, so the quantity and the close are on different bases.
+    """
+    listed = session.execute(
+        select(
+            ListedActionSnapshot.kind,
+            ListedActionSnapshot.ex_date,
+            ListedActionSnapshot.ratio_from,
+            ListedActionSnapshot.ratio_to,
+        )
+        .where(
+            ListedActionSnapshot.instrument_id == holding.instrument_id,
+            ListedActionSnapshot.kind.in_([ListedAction.SPLIT, ListedAction.BONUS]),
+            ListedActionSnapshot.ex_date > first_trade,
+            ListedActionSnapshot.ex_date <= today,
+        )
+        .distinct()
+        .order_by(ListedActionSnapshot.ex_date)
+    ).all()
+    entered = {
+        (row.type.value, row.ex_date)
+        for row in session.scalars(
+            select(CorporateAction).where(CorporateAction.instrument_id == holding.instrument_id)
+        )
+    }
+    return [
+        f"Upstox lists a {ratio_from}:{ratio_to} {kind.value} with ex-date {day_text(ex_date)} "
+        "that is not entered. Stored closes are adjusted for it, so until it is confirmed on "
+        "the Import screen the quantity and the close are on different bases and the value is "
+        "wrong."
+        for kind, ex_date, ratio_from, ratio_to in listed
+        if (kind.value, ex_date) not in entered
+    ]
+
+
+def _value(
+    session: Session,
+    holding: Holding,
+    account: Account,
+    target: Instrument | Scheme,
+    asset_class: str,
+    price: Price | None,
+    today: date,
+) -> HoldingValue:
+    book = book_of(session, holding)
+    open_lots = [
+        lot for lot in book.lots if lot.remaining_quantity > 0 and lot.acquired_on <= today
+    ]
+    quantity = sum((lot.remaining_quantity for lot in open_lots), Decimal(0))
+    cost = sum((lot.remaining_cost for lot in open_lots), Decimal(0))
+    fees = sum((lot.remaining_fees for lot in open_lots), Decimal(0))
+    instrument = target if isinstance(target, Instrument) else None
+    missing = None
+    value = None
+    if quantity > 0:
+        if price is None:
+            missing = _missing_price(instrument)
+        else:
+            value = money(quantity * price.value)
+    realised = sum(
+        (m.proceeds - m.sale_fees - m.cost - m.acquisition_fees for m in book.matches),
+        Decimal(0),
+    )
+    flows = _flows(session, holding)
+    pending: list[str] = []
+    if isinstance(holding, InstrumentHolding) and flows:
+        pending = _pending_actions(session, holding, min(flow.on for flow in flows), today)
+    return HoldingValue(
+        holding=holding,
+        account=account,
+        target=target,
+        asset_class=asset_class,
+        book=book,
+        quantity=quantity,
+        cost=cost,
+        fees=fees,
+        price=price,
+        missing_price=missing,
+        value=value,
+        realised_gain=realised,
+        flows=tuple(flows),
+        xirr=solve(flows, value, today, missing),
+        issues=tuple(describe(issue, book) for issue in book.issues),
+        pending_actions=tuple(pending),
+    )
+
+
+def _totals(rows: Sequence[HoldingValue], flows: Sequence[Flow], today: date) -> Totals:
+    held = [row for row in rows if row.quantity > 0]
+    priced = [row for row in held if row.value is not None]
+    unpriced = len(held) - len(priced)
+    value = sum((row.value for row in priced if row.value is not None), Decimal(0))
+    missing = None
+    if unpriced:
+        missing = (
+            f"{unpriced} {'holding has' if unpriced == 1 else 'holdings have'} no price, so the "
+            "total has no value today to close the flows."
+        )
+    return Totals(
+        invested=sum((row.invested for row in held), Decimal(0)),
+        value=value if priced or not held else None,
+        priced_invested=sum((row.invested for row in priced), Decimal(0)),
+        unpriced=unpriced,
+        xirr=solve(flows, value, today, missing),
+    )
+
+
+def portfolio(session: Session, now: datetime) -> Portfolio:
+    """Every holding by account, with totals per account and for the whole book."""
+    today = now.astimezone(IST).date()
+    found = holdings(session)
+    accounts = {row.id: row for row in session.scalars(select(Account))}
+    instrument_ids = [h.instrument_id for h in found if isinstance(h, InstrumentHolding)]
+    scheme_ids = [h.scheme_id for h in found if isinstance(h, SchemeHolding)]
+    instruments = {
+        row.id: row
+        for row in session.scalars(select(Instrument).where(Instrument.id.in_(instrument_ids)))
+    }
+    schemes = {
+        row.id: row for row in session.scalars(select(Scheme).where(Scheme.id.in_(scheme_ids)))
+    }
+    closes = latest_closes(session, instrument_ids, today)
+    navs = latest_navs(session, scheme_ids, today)
+    classes = _scheme_classes(session, scheme_ids)
+
+    rows: list[HoldingValue] = []
+    for holding in found:
+        account = accounts[holding.account_id]
+        if isinstance(holding, InstrumentHolding):
+            instrument = instruments[holding.instrument_id]
+            rows.append(
+                _value(
+                    session,
+                    holding,
+                    account,
+                    instrument,
+                    instrument.asset_class.value,
+                    closes.get(instrument.id),
+                    today,
+                )
+            )
+        else:
+            scheme = schemes[holding.scheme_id]
+            asset_class = classes.get(scheme.id, "unclassified")
+            rows.append(
+                _value(session, holding, account, scheme, asset_class, navs.get(scheme.id), today)
+            )
+
+    whole = _totals(rows, [flow for row in rows for flow in row.flows], today)
+    if whole.value:
+        rows = [_weighted(row, whole.value) for row in rows]
+    by_account: dict[int, list[HoldingValue]] = defaultdict(list)
+    for row in rows:
+        by_account[row.account.id].append(row)
+    groups = [
+        AccountHoldings(
+            account=accounts[account_id],
+            holdings=sorted(members, key=lambda row: (row.quantity == 0, row.label.lower())),
+            totals=_totals(members, [flow for row in members for flow in row.flows], today),
+        )
+        for account_id, members in sorted(by_account.items())
+    ]
+    return Portfolio(as_of=today, accounts=groups, totals=whole)
+
+
+def _weighted(row: HoldingValue, total: Decimal) -> HoldingValue:
+    return replace(row, weight=_percent(row.value, total))
