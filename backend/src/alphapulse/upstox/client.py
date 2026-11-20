@@ -325,6 +325,8 @@ class UpstoxClient:
         self._http = http
         self.login_expires_at = login_expires_at
         self.requests_sent = 0
+        # The HTTP status of the latest signed request, None until one is answered.
+        self.last_status: int | None = None
 
     def instruments_file(self) -> InstrumentsFile:
         try:
@@ -454,7 +456,7 @@ class UpstoxClient:
             )
         except httpx2.TransportError as error:
             raise UpstoxUnavailableError(f"{shown} could not reach Upstox: {error}") from error
-        status = response.status_code
+        status = self.last_status = response.status_code
         try:
             body: object = json.loads(response.content, parse_float=Decimal)
         except ValueError:
