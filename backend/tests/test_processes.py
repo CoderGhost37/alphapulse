@@ -64,6 +64,14 @@ def test_only_the_worker_mounts_broker_secrets_and_api_keys() -> None:
     assert {"broker", "upstox_analytics_token"} <= set(services["worker"]["secrets"])
 
 
+def test_the_login_cookie_needs_https_on_the_vps_only() -> None:
+    dev = compose_services("compose.yaml")["api"]["environment"]
+    vps = compose_services("compose.vps.yaml")["api"]["environment"]
+
+    assert (dev["AUTH_COOKIE_SECURE"], vps["AUTH_COOKIE_SECURE"]) == ("false", "true")
+    assert vps["DATABASE_PASSWORD_FILE"] == "/run/secrets/db_password"
+
+
 def test_feed_stub_exits_cleanly() -> None:
     result = subprocess.run([CLI, "feed"], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0

@@ -26,7 +26,12 @@ services:
     <<: *db-client
     restart: "no"
 
-  api: *db-client
+  api:
+    <<: *db-client
+    environment:
+      DATABASE_PASSWORD_FILE: /run/secrets/db_password
+      # `tailscale serve` gives the tailnet HTTPS, so the login cookie never travels in clear.
+      AUTH_COOKIE_SECURE: "true"
 
   worker:
     <<: *db-client

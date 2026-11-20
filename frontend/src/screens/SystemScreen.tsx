@@ -7,6 +7,7 @@ import { AuditCard } from './AuditCard'
 import { CalendarCard } from './CalendarCard'
 import { JobsCard } from './JobsCard'
 import { RawDataCard } from './RawDataCard'
+import { SessionsCard } from './SessionsCard'
 import { SpendCard } from './SpendCard'
 import { SystemHealth } from './SystemHealth'
 import styles from './SystemScreen.module.css'
@@ -25,6 +26,7 @@ export function SystemScreen() {
       <CalendarCard />
       <RawDataCard />
       <AuditCard />
+      <SessionsCard />
       <div className={styles.grid}>
         {SYSTEM_SECTIONS.map((section) => (
           <Card key={section.id} title={section.title}>

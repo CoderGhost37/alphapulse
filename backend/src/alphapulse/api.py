@@ -4,10 +4,12 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 import uvicorn
-from fastapi import FastAPI, Response, status
+from fastapi import Depends, FastAPI, Response, status
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from alphapulse.auth_api import require_csrf_header, require_session
+from alphapulse.auth_api import router as auth_router
 from alphapulse.backtest_api import router as backtest_router
 from alphapulse.candidates_api import router as candidates_router
 from alphapulse.clock import Clock, utc_now
@@ -43,7 +45,9 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         yield
         engine.dispose()
 
-    app = FastAPI(title="AlphaPulse", lifespan=lifespan)
+    app = FastAPI(
+        title="AlphaPulse", lifespan=lifespan, dependencies=[Depends(require_csrf_header)]
+    )
 
     @app.get("/healthz")
     def healthz(response: Response) -> Health:
@@ -57,24 +61,30 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
 
     app.state.engine = engine
     app.state.clock = clock
+    app.state.auth_cookie_secure = settings.auth_cookie_secure
     app.state.raw_store = RawStore(settings.raw_data_dir)
     # Where a PDF and its page text pass between the API and its PDFium child, as anonymous
     # files. On the raw data volume because the API can always write there.
     app.state.pdf_scratch = settings.raw_data_dir / "scratch"
-    app.include_router(system_router)
-    app.include_router(fund_router)
-    app.include_router(macro_router)
-    app.include_router(universe_router)
-    app.include_router(documents_router)
-    app.include_router(themes_router)
-    app.include_router(extraction_router)
-    app.include_router(sectors_router)
-    app.include_router(backtest_router)
-    app.include_router(screen_router)
-    app.include_router(candidates_router)
-    app.include_router(proposal_router)
-    app.include_router(reports_router)
-    app.include_router(dossier_router)
+    app.include_router(auth_router)
+    # Every other route needs a session. tests/test_auth_api.py walks the routes to keep it so.
+    for router in (
+        system_router,
+        fund_router,
+        macro_router,
+        universe_router,
+        documents_router,
+        themes_router,
+        extraction_router,
+        sectors_router,
+        backtest_router,
+        screen_router,
+        candidates_router,
+        proposal_router,
+        reports_router,
+        dossier_router,
+    ):
+        app.include_router(router, dependencies=[Depends(require_session)])
     return app
 
 

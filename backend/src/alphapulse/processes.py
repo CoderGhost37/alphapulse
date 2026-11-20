@@ -107,6 +107,21 @@ def main(argv: Sequence[str] | None = None) -> None:
         "catalogue and how many Nifty 500 members it lists. Exits 1 unless both are in place.",
     )
 
+    auth = subcommands.add_parser("auth", help="Work with the single-user login.")
+    auth_actions = auth.add_subparsers(dest="action", required=True)
+    set_password = auth_actions.add_parser(
+        "set-password",
+        help="Set the login password, typed twice at a hidden prompt. Ends every session.",
+    )
+    set_password.add_argument(
+        "--from-stdin",
+        action="store_true",
+        help="For CI and scripts: read one line from piped standard input. Refused at a terminal.",
+    )
+    auth_actions.add_parser(
+        "status", help="Say whether a password is set and how many sessions are live."
+    )
+
     args = parser.parse_args(argv)
     settings = Settings()
     setup_logging(settings.log_level)
@@ -122,6 +137,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(commands.backfill_history(settings, scope))
     elif args.command == "backtest":
         sys.exit(commands.backtest_sectors(settings))
+    elif args.command == "auth":
+        if args.action == "status":
+            sys.exit(commands.auth_status(settings))
+        sys.exit(commands.set_password(settings, from_stdin=args.from_stdin))
     elif args.command == "upstox":
         sys.exit(commands.upstox_check(settings))
     elif args.command == "universe":

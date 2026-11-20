@@ -1,4 +1,5 @@
 import { createBrowserRouter, createMemoryRouter, type RouteObject } from 'react-router'
+import { LoginScreen } from './screens/LoginScreen'
 import { NotFoundScreen } from './screens/NotFoundScreen'
 import { PlannedScreen } from './screens/PlannedScreen'
 import { SCREENS } from './screens/registry'
@@ -10,6 +11,8 @@ function screenElement(screen: Screen) {
 }
 
 export const routes: RouteObject[] = [
+  // Outside the shell and the registry: it is not a screen of the app, but the door to it.
+  { path: '/login', element: <LoginScreen /> },
   {
     path: '/',
     element: <AppShell />,

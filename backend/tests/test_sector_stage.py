@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from api_client import api_client
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from scoring_seed import RECENT_GROWTH, add_activity_series
@@ -411,7 +412,7 @@ def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
         add_activity(session)
         session.commit()
     clock = FakeClock(NOW, step=timedelta(0))
-    with TestClient(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
+    with api_client(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
         yield client
 
 

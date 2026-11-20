@@ -11,6 +11,8 @@ from alphapulse.clock import IST
 REDACTED = "[REDACTED]"
 
 _SENSITIVE_WORDS = r"token|secret|passw(?:or)?d|api[_-]?key|totp|authorization|cookie|credential"
+# The login cookie's name (`auth.COOKIE_NAME`), whose value is a live session token.
+_SESSION_COOKIE = "alphapulse_session"
 _SENSITIVE_KEY = rf"[\w.-]*(?:{_SENSITIVE_WORDS})[\w.-]*"
 _NOT_REDACTED = r"(?!\[REDACTED\])"
 
@@ -33,6 +35,13 @@ REDACTION_RULES: tuple[RedactionRule, ...] = (
     RedactionRule(
         "bearer_token", re.compile(r"(?i)\b(bearer\s+)[\w.~+/-]+=*"), rf"\g<1>{REDACTED}"
     ),
+    RedactionRule(
+        "session_cookie",
+        re.compile(
+            rf"(?i)(\b{_SESSION_COOKIE}[\"']?\s*[:=]\s*[\"']?){_NOT_REDACTED}[^\s\"',;&}}\]]+"
+        ),
+        rf"\g<1>{REDACTED}",
+    ),
     RedactionRule("jwt", re.compile(r"\beyJ[\w-]+\.[\w-]+\.[\w-]+"), REDACTED),
     RedactionRule("openai_key", re.compile(r"\bsk-[\w-]{20,}"), REDACTED),
     RedactionRule("otpauth_uri", re.compile(r"(?i)\botpauth://\S+"), REDACTED),
@@ -48,7 +57,7 @@ REDACTION_RULES: tuple[RedactionRule, ...] = (
     ),
 )
 
-_SENSITIVE_KEY_NAME = re.compile(rf"(?i){_SENSITIVE_KEY}")
+_SENSITIVE_KEY_NAME = re.compile(rf"(?i){_SENSITIVE_KEY}|{_SESSION_COOKIE}")
 # color_message is uvicorn's ANSI copy of the message; printing it would duplicate every line.
 _RECORD_ATTRS = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime", "color_message"}
 

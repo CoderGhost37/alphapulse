@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from api_client import api_client
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
@@ -89,7 +90,7 @@ def seed(clean_ops: Engine, tmp_path: Path) -> dict[str, int]:
 
 @pytest.fixture
 def client(clean_ops: Engine, tmp_path: Path, clock: FakeClock) -> Iterator[TestClient]:
-    with TestClient(create_app(Settings(raw_data_dir=tmp_path / "raw"), clock=clock)) as client:
+    with api_client(create_app(Settings(raw_data_dir=tmp_path / "raw"), clock=clock)) as client:
         yield client
 
 

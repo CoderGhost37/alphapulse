@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from api_client import api_client
 from fastapi.testclient import TestClient
 from pink_workbook import Book, Text, workbook
 from sqlalchemy import Engine
@@ -56,7 +57,7 @@ def harness(clean_ops: Engine, tmp_path: Path) -> Harness:
 @pytest.fixture
 def client(harness: Harness, tmp_path: Path) -> Iterator[TestClient]:
     app = create_app(Settings(raw_data_dir=tmp_path), clock=lambda: MONDAY + timedelta(days=1))
-    with TestClient(app) as client:
+    with api_client(app) as client:
         yield client
 
 
@@ -132,7 +133,7 @@ def test_a_revised_cpi_month_reads_as_known_before_and_after_the_revision(
     harness.run("macro_mospi_cpi", ingest_mospi_cpi)
     app = create_app(Settings(raw_data_dir=tmp_path), clock=lambda: MONDAY + timedelta(days=1))
 
-    with TestClient(app) as client:
+    with api_client(app) as client:
         url = f"/api/macro/series/{series_id(client, CPI_INDEX)}/observations"
         october = {"from": "2026-10-01"}
         before = client.get(url, params={**october, "as_of": MONDAY.isoformat()}).json()
@@ -156,7 +157,7 @@ def test_wpi_is_listed_with_its_base_and_a_revision_reads_as_known_at_each_momen
     harness.run("macro_mospi_wpi", ingest_mospi_wpi)
     app = create_app(Settings(raw_data_dir=tmp_path), clock=lambda: MONDAY + timedelta(days=1))
 
-    with TestClient(app) as client:
+    with api_client(app) as client:
         (listed,) = client.get("/api/macro/series", params={"source": "mospi"}).json()
         url = f"/api/macro/series/{series_id(client, WPI_INDEX)}/observations"
         august = {"from": "2026-08-01", "to": "2026-08-01"}
@@ -187,7 +188,7 @@ def test_gva_is_listed_by_financial_quarter_and_a_revised_quarter_reads_as_known
     harness.run("macro_mospi_gva", ingest_mospi_gva)
     app = create_app(Settings(raw_data_dir=tmp_path), clock=lambda: MONDAY + timedelta(days=1))
 
-    with TestClient(app) as client:
+    with api_client(app) as client:
         listed = client.get("/api/macro/series", params={"source": "mospi"}).json()
         total_id = series_id(client, "nas:2022-23:gva:quarterly:15:constant")
         url = f"/api/macro/series/{total_id}/observations"
@@ -277,7 +278,7 @@ def test_a_pink_sheet_series_reads_the_file_captured_by_each_moment(
         starts.append(started_at)
     app = create_app(Settings(raw_data_dir=tmp_path), clock=lambda: MONDAY + timedelta(days=1))
 
-    with TestClient(app) as client:
+    with api_client(app) as client:
         url = f"/api/macro/series/{series_id(client, 'pink:crude_oil_dubai')}/observations"
 
         def known(moment: datetime | None) -> dict[str, Any]:

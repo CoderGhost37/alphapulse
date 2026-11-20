@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from amfi_workbook import CANARY, DEC_2025, JUN_2026, REAL_ROWS, Raw, book, parts, workbook
+from api_client import api_client
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
@@ -46,7 +47,7 @@ def client(clean_ops: Engine, tmp_path: Path, clock: FakeClock) -> Iterator[Test
     with Session(clean_ops) as session:
         run(session, RawStore(tmp_path), FILE, date(2026, 11, 17))
         session.commit()
-    with TestClient(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
+    with api_client(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
         yield client
 
 

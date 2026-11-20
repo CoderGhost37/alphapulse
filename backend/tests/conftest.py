@@ -67,7 +67,7 @@ def clean_ops(engine: Engine) -> Iterator[Engine]:
                     "index_membership, index_import, sector, price_bar, index_bar, "
                     "fundamental_snapshot, per_share_snapshot, shareholding_snapshot, "
                     "auditor_concern, thesis, candidate, report_figure, research_report, "
-                    "instrument, upstox_instrument "
+                    "instrument, upstox_instrument, auth_session, auth_failure, auth_credential "
                     "RESTART IDENTITY CASCADE"
                 )
             )

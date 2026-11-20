@@ -4,6 +4,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from api_client import api_client
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
@@ -224,7 +225,7 @@ def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
         seed(session, RawStore(tmp_path / "raw"), BASE)
         session.commit()
     clock = FakeClock(NOW, step=timedelta(0))
-    with TestClient(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
+    with api_client(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
         yield client
 
 

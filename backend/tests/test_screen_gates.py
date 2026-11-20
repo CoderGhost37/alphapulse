@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from api_client import api_client
 from company_seed import EARLY, LATER, NET_PROFIT, NOW, Y0, Y1, Y2, Lines, add_lines, add_members
 from company_seed import artifact as add_artifact
 from conftest import FakeClock
@@ -397,7 +398,7 @@ def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
         seed(session, RawStore(tmp_path / "raw"))
         session.commit()
     clock = FakeClock(NOW, step=timedelta(0))
-    with TestClient(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
+    with api_client(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
         yield client
 
 
