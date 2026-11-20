@@ -1933,6 +1933,16 @@
         "title": "ContributionOut",
         "type": "object"
       },
+      "Decision": {
+        "enum": [
+          "started",
+          "candidate",
+          "watchlist",
+          "rejected"
+        ],
+        "title": "Decision",
+        "type": "string"
+      },
       "DecisionOut": {
         "properties": {
           "proposal": {
@@ -2556,6 +2566,168 @@
           "profit_growth"
         ],
         "title": "EarningsInputsOut",
+        "type": "object"
+      },
+      "EntryOut": {
+        "properties": {
+          "bucket": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JournalBucket"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its summary group. Null for a Start research the name has moved on from."
+          },
+          "day": {
+            "description": "The IST day of the decision. Returns start at its close.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          },
+          "horizons": {
+            "items": {
+              "$ref": "#/components/schemas/JournalHorizonOut"
+            },
+            "title": "Horizons",
+            "type": "array"
+          },
+          "id": {
+            "description": "The audit row the entry is read from.",
+            "title": "Id",
+            "type": "integer"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reject_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reject Reason"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JournalRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run research started from."
+          },
+          "sector_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the sector index cannot use the members of the entry day.",
+            "title": "Sector Basis"
+          },
+          "sector_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Code"
+          },
+          "sector_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Name"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JournalCloseOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name's close on the entry day."
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "thesis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThesisAtOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when none was written by then."
+          },
+          "thesis_source": {
+            "$ref": "#/components/schemas/ThesisSource"
+          }
+        },
+        "required": [
+          "id",
+          "isin",
+          "symbol",
+          "name",
+          "sector_code",
+          "sector_name",
+          "decided_at",
+          "day",
+          "decision",
+          "bucket",
+          "thesis",
+          "thesis_source",
+          "reject_reason",
+          "run",
+          "start",
+          "sector_basis",
+          "horizons"
+        ],
+        "title": "EntryOut",
         "type": "object"
       },
       "EpsOut": {
@@ -3905,6 +4077,282 @@
         ],
         "title": "JobTrigger",
         "type": "string"
+      },
+      "JournalBucket": {
+        "enum": [
+          "picked",
+          "rejected",
+          "undecided"
+        ],
+        "title": "JournalBucket",
+        "type": "string"
+      },
+      "JournalCloseOut": {
+        "properties": {
+          "close": {
+            "description": "Rupees, adjusted for splits and bonuses.",
+            "title": "Close",
+            "type": "string"
+          },
+          "day": {
+            "description": "The session the close is from.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "close"
+        ],
+        "title": "JournalCloseOut",
+        "type": "object"
+      },
+      "JournalHorizonOut": {
+        "properties": {
+          "day": {
+            "description": "The day the horizon ends. Due until it has passed.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JournalCloseOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name's close at the horizon."
+          },
+          "matured": {
+            "title": "Matured",
+            "type": "boolean"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "name_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent, 4 places.",
+            "title": "Name Return"
+          },
+          "nifty_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nifty Return"
+          },
+          "notes": {
+            "description": "Why a value is missing.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "over_nifty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name less Nifty 500, percentage points.",
+            "title": "Over Nifty"
+          },
+          "over_sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name less its sector, percentage points.",
+            "title": "Over Sector"
+          },
+          "sector_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name's sector's own index, percent.",
+            "title": "Sector Return"
+          }
+        },
+        "required": [
+          "months",
+          "day",
+          "matured",
+          "end",
+          "name_return",
+          "nifty_return",
+          "sector_return",
+          "over_nifty",
+          "over_sector",
+          "notes"
+        ],
+        "title": "JournalHorizonOut",
+        "type": "object"
+      },
+      "JournalOut": {
+        "properties": {
+          "entries": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/EntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "horizons": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Horizons",
+            "type": "array"
+          },
+          "min_matured": {
+            "title": "Min Matured",
+            "type": "integer"
+          },
+          "summary": {
+            "items": {
+              "$ref": "#/components/schemas/JournalSummaryOut"
+            },
+            "title": "Summary",
+            "type": "array"
+          }
+        },
+        "required": [
+          "horizons",
+          "min_matured",
+          "summary",
+          "entries"
+        ],
+        "title": "JournalOut",
+        "type": "object"
+      },
+      "JournalRunOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "taken_at"
+        ],
+        "title": "JournalRunOut",
+        "type": "object"
+      },
+      "JournalSummaryOut": {
+        "properties": {
+          "beat": {
+            "description": "Measured entries that beat the Nifty 500.",
+            "title": "Beat",
+            "type": "integer"
+          },
+          "beat_share": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent of measured, 2 places.",
+            "title": "Beat Share"
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/JournalBucket"
+          },
+          "matured": {
+            "description": "Entries whose horizon has passed.",
+            "title": "Matured",
+            "type": "integer"
+          },
+          "mean_over_nifty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percentage points, 4 places.",
+            "title": "Mean Over Nifty"
+          },
+          "measured": {
+            "description": "Matured with a close at both ends for it and the index.",
+            "title": "Measured",
+            "type": "integer"
+          },
+          "median_over_nifty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Over Nifty"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "warning": {
+            "description": "Fewer matured entries than `min_matured`.",
+            "title": "Warning",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bucket",
+          "months",
+          "matured",
+          "measured",
+          "beat",
+          "beat_share",
+          "mean_over_nifty",
+          "median_over_nifty",
+          "warning"
+        ],
+        "title": "JournalSummaryOut",
+        "type": "object"
       },
       "LatestNav": {
         "properties": {
@@ -6939,6 +7387,53 @@
         "title": "RunOut",
         "type": "object"
       },
+      "RunOutcomeOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "factors": {
+            "description": "Built factors weighted above 0.",
+            "items": {
+              "$ref": "#/components/schemas/WeighedFactorOut"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "sectors_with_composite": {
+            "title": "Sectors With Composite",
+            "type": "integer"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/RunWindowOut"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "taken_at",
+          "day",
+          "factors",
+          "sectors_with_composite",
+          "windows"
+        ],
+        "title": "RunOutcomeOut",
+        "type": "object"
+      },
       "RunRefOut": {
         "properties": {
           "id": {
@@ -6956,6 +7451,281 @@
           "taken_at"
         ],
         "title": "RunRefOut",
+        "type": "object"
+      },
+      "RunStatsOut": {
+        "properties": {
+          "hit_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hit Rate"
+          },
+          "hits": {
+            "title": "Hits",
+            "type": "integer"
+          },
+          "mean_spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Spread"
+          },
+          "mean_top_less_nifty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Top Less Nifty"
+          },
+          "median_spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Spread"
+          },
+          "runs": {
+            "description": "Matured runs tested: a composite and a return for 5 sectors.",
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "hits",
+          "hit_rate",
+          "mean_spread",
+          "median_spread",
+          "mean_top_less_nifty"
+        ],
+        "title": "RunStatsOut",
+        "type": "object"
+      },
+      "RunSummaryOut": {
+        "properties": {
+          "matured": {
+            "description": "Runs whose window has passed.",
+            "title": "Matured",
+            "type": "integer"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunStatsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null with fewer than `min_runs` matured."
+          }
+        },
+        "required": [
+          "months",
+          "matured",
+          "stats"
+        ],
+        "title": "RunSummaryOut",
+        "type": "object"
+      },
+      "RunWindowOut": {
+        "properties": {
+          "bottom": {
+            "items": {
+              "$ref": "#/components/schemas/SectorReturnOut"
+            },
+            "title": "Bottom",
+            "type": "array"
+          },
+          "bottom_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bottom Return"
+          },
+          "day": {
+            "description": "The day the window ends. Due until it has passed.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "matured": {
+            "title": "Matured",
+            "type": "boolean"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "nifty_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nifty Return"
+          },
+          "sectors": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sectors with a composite and a return.",
+            "title": "Sectors"
+          },
+          "spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Top less bottom, percentage points.",
+            "title": "Spread"
+          },
+          "third": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sectors in each third; 0 when not tested.",
+            "title": "Third"
+          },
+          "top": {
+            "items": {
+              "$ref": "#/components/schemas/SectorReturnOut"
+            },
+            "title": "Top",
+            "type": "array"
+          },
+          "top_less_nifty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Less Nifty"
+          },
+          "top_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Return"
+          }
+        },
+        "required": [
+          "months",
+          "day",
+          "matured",
+          "sectors",
+          "third",
+          "top",
+          "bottom",
+          "top_return",
+          "bottom_return",
+          "spread",
+          "nifty_return",
+          "top_less_nifty"
+        ],
+        "title": "RunWindowOut",
+        "type": "object"
+      },
+      "RunsForwardOut": {
+        "properties": {
+          "first_due": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When no run has matured: the day the first 3-month window ends.",
+            "title": "First Due"
+          },
+          "min_runs": {
+            "title": "Min Runs",
+            "type": "integer"
+          },
+          "runs": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/RunOutcomeOut"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "summary": {
+            "items": {
+              "$ref": "#/components/schemas/RunSummaryOut"
+            },
+            "title": "Summary",
+            "type": "array"
+          },
+          "thirds": {
+            "title": "Thirds",
+            "type": "string"
+          }
+        },
+        "required": [
+          "min_runs",
+          "thirds",
+          "first_due",
+          "summary",
+          "runs"
+        ],
+        "title": "RunsForwardOut",
         "type": "object"
       },
       "ScaleRule": {
@@ -8122,6 +8892,42 @@
           "name"
         ],
         "title": "SectorRef",
+        "type": "object"
+      },
+      "SectorReturnOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "composite": {
+            "title": "Composite",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sector_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent over the window.",
+            "title": "Sector Return"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "composite",
+          "sector_return"
+        ],
+        "title": "SectorReturnOut",
         "type": "object"
       },
       "SectorScoreOut": {
@@ -9489,6 +10295,74 @@
         "title": "ThemeStatus",
         "type": "string"
       },
+      "ThesisAtOut": {
+        "properties": {
+          "exit_triggers": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Triggers"
+          },
+          "must_go_right": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Must Go Right"
+          },
+          "proves_wrong": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proves Wrong"
+          },
+          "why_company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Company"
+          },
+          "why_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Now"
+          }
+        },
+        "required": [
+          "why_company",
+          "why_now",
+          "must_go_right",
+          "proves_wrong",
+          "exit_triggers"
+        ],
+        "title": "ThesisAtOut",
+        "type": "object"
+      },
       "ThesisIn": {
         "additionalProperties": false,
         "properties": {
@@ -9593,6 +10467,14 @@
         ],
         "title": "ThesisOut",
         "type": "object"
+      },
+      "ThesisSource": {
+        "enum": [
+          "history",
+          "current"
+        ],
+        "title": "ThesisSource",
+        "type": "string"
       },
       "TrendBaseOut": {
         "properties": {
@@ -10100,6 +10982,34 @@
           "detail"
         ],
         "title": "WaitingOut",
+        "type": "object"
+      },
+      "WeighedFactorOut": {
+        "properties": {
+          "factor": {
+            "$ref": "#/components/schemas/Factor"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scored": {
+            "description": "False when the factor had no Z in the run.",
+            "title": "Scored",
+            "type": "boolean"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "factor",
+          "name",
+          "weight",
+          "scored"
+        ],
+        "title": "WeighedFactorOut",
         "type": "object"
       },
       "WindowOut": {
@@ -12735,6 +13645,50 @@
         "summary": "Request Job Run",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/api/journal": {
+      "get": {
+        "description": "Every Start research and every move into candidate, watchlist or rejected, newest\nfirst, with the thesis as it stood and the returns that have matured, and for each group\nand horizon how the matured entries did against the Nifty 500.",
+        "operationId": "get_journal_api_journal_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Journal",
+        "tags": [
+          "journal"
+        ]
+      }
+    },
+    "/api/journal/runs": {
+      "get": {
+        "description": "Every stored research run, newest first, judged over the 3 and 6 months after it: its\ntop third of sectors by composite against its bottom third, by the backtest's rule. The\nsummary needs 12 matured runs.",
+        "operationId": "get_runs_forward_api_journal_runs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsForwardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Runs Forward",
+        "tags": [
+          "journal"
         ]
       }
     },

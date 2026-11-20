@@ -149,7 +149,7 @@ def _mean(values: Sequence[Decimal]) -> Decimal:
         return activity.rounded(sum(values, Decimal(0)) / len(values))
 
 
-def _ranks(composites: Mapping[str, Decimal | None]) -> list[str]:
+def rank_by_composite(composites: Mapping[str, Decimal | None]) -> list[str]:
     """Sector codes with a composite, highest first, ties in funnel order."""
     found = [(code, value) for code, value in composites.items() if value is not None]
     found.sort(key=lambda item: (-item[1], _FUNNEL_ORDER[item[0]]))
@@ -266,7 +266,7 @@ def compute(session: Session, *, now: datetime) -> Backtest:
                     reader_methods.add(method)
 
         composites = {code: scored.weighted[code].composite for code in members}
-        ranked = _ranks(composites)
+        ranked = rank_by_composite(composites)
         returns: dict[int, dict[str, Decimal | None]] = {}
         windows: dict[int, Window] = {}
         for horizon in HORIZONS:

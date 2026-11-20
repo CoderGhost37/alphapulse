@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   Lightbulb,
   ListChecks,
+  NotebookPen,
   Newspaper,
   Receipt,
   Settings,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react'
 import { CandidatesScreen } from './CandidatesScreen'
 import { DossierScreen } from './DossierScreen'
+import { JournalScreen } from './JournalScreen'
 import { MarketScreen } from './MarketScreen'
 import { ReviewScreen } from './ReviewScreen'
 import { SectorsScreen } from './SectorsScreen'
@@ -232,6 +234,15 @@ export const SCREENS = [
     group: 'research',
     status: 'live',
     component: CandidatesScreen,
+  },
+  {
+    id: 'journal',
+    path: '/journal',
+    label: 'Journal',
+    icon: NotebookPen,
+    group: 'research',
+    status: 'live',
+    component: JournalScreen,
   },
   {
     id: 'sources',

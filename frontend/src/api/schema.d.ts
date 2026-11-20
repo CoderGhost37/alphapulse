@@ -681,6 +681,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/journal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Journal
+         * @description Every Start research and every move into candidate, watchlist or rejected, newest
+         *     first, with the thesis as it stood and the returns that have matured, and for each group
+         *     and horizon how the matured entries did against the Nifty 500.
+         */
+        get: operations["get_journal_api_journal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/journal/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Runs Forward
+         * @description Every stored research run, newest first, judged over the 3 and 6 months after it: its
+         *     top third of sectors by composite against its bottom third, by the backtest's rule. The
+         *     summary needs 12 matured runs.
+         */
+        get: operations["get_runs_forward_api_journal_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/macro/series": {
         parameters: {
             query?: never;
@@ -2275,6 +2319,11 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * Decision
+         * @enum {string}
+         */
+        Decision: "started" | "candidate" | "watchlist" | "rejected";
         /** DecisionOut */
         DecisionOut: {
             proposal: components["schemas"]["ProposalOut"];
@@ -2513,6 +2562,54 @@ export interface components {
              * @description Counted members read from standalone accounts.
              */
             standalone_used: number;
+        };
+        /** EntryOut */
+        EntryOut: {
+            /** @description Its summary group. Null for a Start research the name has moved on from. */
+            bucket: components["schemas"]["JournalBucket"] | null;
+            /**
+             * Day
+             * Format: date
+             * @description The IST day of the decision. Returns start at its close.
+             */
+            day: string;
+            /**
+             * Decided At
+             * Format: date-time
+             */
+            decided_at: string;
+            decision: components["schemas"]["Decision"];
+            /** Horizons */
+            horizons: components["schemas"]["JournalHorizonOut"][];
+            /**
+             * Id
+             * @description The audit row the entry is read from.
+             */
+            id: number;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Reject Reason */
+            reject_reason: string | null;
+            /** @description The run research started from. */
+            run: components["schemas"]["JournalRunOut"] | null;
+            /**
+             * Sector Basis
+             * @description Set when the sector index cannot use the members of the entry day.
+             */
+            sector_basis: string | null;
+            /** Sector Code */
+            sector_code: string | null;
+            /** Sector Name */
+            sector_name: string | null;
+            /** @description The name's close on the entry day. */
+            start: components["schemas"]["JournalCloseOut"] | null;
+            /** Symbol */
+            symbol: string | null;
+            /** @description Null when none was written by then. */
+            thesis: components["schemas"]["ThesisAtOut"] | null;
+            thesis_source: components["schemas"]["ThesisSource"];
         };
         /** EpsOut */
         EpsOut: {
@@ -3054,6 +3151,129 @@ export interface components {
          * @enum {string}
          */
         JobTrigger: "scheduled" | "retry" | "manual";
+        /**
+         * JournalBucket
+         * @enum {string}
+         */
+        JournalBucket: "picked" | "rejected" | "undecided";
+        /** JournalCloseOut */
+        JournalCloseOut: {
+            /**
+             * Close
+             * @description Rupees, adjusted for splits and bonuses.
+             */
+            close: string;
+            /**
+             * Day
+             * Format: date
+             * @description The session the close is from.
+             */
+            day: string;
+        };
+        /** JournalHorizonOut */
+        JournalHorizonOut: {
+            /**
+             * Day
+             * Format: date
+             * @description The day the horizon ends. Due until it has passed.
+             */
+            day: string;
+            /** @description The name's close at the horizon. */
+            end: components["schemas"]["JournalCloseOut"] | null;
+            /** Matured */
+            matured: boolean;
+            /** Months */
+            months: number;
+            /**
+             * Name Return
+             * @description Percent, 4 places.
+             */
+            name_return: string | null;
+            /** Nifty Return */
+            nifty_return: string | null;
+            /**
+             * Notes
+             * @description Why a value is missing.
+             */
+            notes: string[];
+            /**
+             * Over Nifty
+             * @description Name less Nifty 500, percentage points.
+             */
+            over_nifty: string | null;
+            /**
+             * Over Sector
+             * @description Name less its sector, percentage points.
+             */
+            over_sector: string | null;
+            /**
+             * Sector Return
+             * @description The name's sector's own index, percent.
+             */
+            sector_return: string | null;
+        };
+        /** JournalOut */
+        JournalOut: {
+            /**
+             * Entries
+             * @description Newest first.
+             */
+            entries: components["schemas"]["EntryOut"][];
+            /** Horizons */
+            horizons: number[];
+            /** Min Matured */
+            min_matured: number;
+            /** Summary */
+            summary: components["schemas"]["JournalSummaryOut"][];
+        };
+        /** JournalRunOut */
+        JournalRunOut: {
+            /** Id */
+            id: number;
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+        };
+        /** JournalSummaryOut */
+        JournalSummaryOut: {
+            /**
+             * Beat
+             * @description Measured entries that beat the Nifty 500.
+             */
+            beat: number;
+            /**
+             * Beat Share
+             * @description Percent of measured, 2 places.
+             */
+            beat_share: string | null;
+            bucket: components["schemas"]["JournalBucket"];
+            /**
+             * Matured
+             * @description Entries whose horizon has passed.
+             */
+            matured: number;
+            /**
+             * Mean Over Nifty
+             * @description Percentage points, 4 places.
+             */
+            mean_over_nifty: string | null;
+            /**
+             * Measured
+             * @description Matured with a close at both ends for it and the index.
+             */
+            measured: number;
+            /** Median Over Nifty */
+            median_over_nifty: string | null;
+            /** Months */
+            months: number;
+            /**
+             * Warning
+             * @description Fewer matured entries than `min_matured`.
+             */
+            warning: boolean;
+        };
         /** LatestNav */
         LatestNav: {
             /** @description The raw file this NAV was read from. */
@@ -4403,6 +4623,30 @@ export interface components {
             sent_at: string | null;
             status: components["schemas"]["ExtractionStatus"];
         };
+        /** RunOutcomeOut */
+        RunOutcomeOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Factors
+             * @description Built factors weighted above 0.
+             */
+            factors: components["schemas"]["WeighedFactorOut"][];
+            /** Id */
+            id: number;
+            /** Sectors With Composite */
+            sectors_with_composite: number;
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+            /** Windows */
+            windows: components["schemas"]["RunWindowOut"][];
+        };
         /** RunRefOut */
         RunRefOut: {
             /** Id */
@@ -4412,6 +4656,95 @@ export interface components {
              * Format: date-time
              */
             taken_at: string;
+        };
+        /** RunStatsOut */
+        RunStatsOut: {
+            /** Hit Rate */
+            hit_rate: string | null;
+            /** Hits */
+            hits: number;
+            /** Mean Spread */
+            mean_spread: string | null;
+            /** Mean Top Less Nifty */
+            mean_top_less_nifty: string | null;
+            /** Median Spread */
+            median_spread: string | null;
+            /**
+             * Runs
+             * @description Matured runs tested: a composite and a return for 5 sectors.
+             */
+            runs: number;
+        };
+        /** RunSummaryOut */
+        RunSummaryOut: {
+            /**
+             * Matured
+             * @description Runs whose window has passed.
+             */
+            matured: number;
+            /** Months */
+            months: number;
+            /** @description Null with fewer than `min_runs` matured. */
+            stats: components["schemas"]["RunStatsOut"] | null;
+        };
+        /** RunWindowOut */
+        RunWindowOut: {
+            /** Bottom */
+            bottom: components["schemas"]["SectorReturnOut"][];
+            /** Bottom Return */
+            bottom_return: string | null;
+            /**
+             * Day
+             * Format: date
+             * @description The day the window ends. Due until it has passed.
+             */
+            day: string;
+            /** Matured */
+            matured: boolean;
+            /** Months */
+            months: number;
+            /** Nifty Return */
+            nifty_return: string | null;
+            /**
+             * Sectors
+             * @description Sectors with a composite and a return.
+             */
+            sectors: number | null;
+            /**
+             * Spread
+             * @description Top less bottom, percentage points.
+             */
+            spread: string | null;
+            /**
+             * Third
+             * @description Sectors in each third; 0 when not tested.
+             */
+            third: number | null;
+            /** Top */
+            top: components["schemas"]["SectorReturnOut"][];
+            /** Top Less Nifty */
+            top_less_nifty: string | null;
+            /** Top Return */
+            top_return: string | null;
+        };
+        /** RunsForwardOut */
+        RunsForwardOut: {
+            /**
+             * First Due
+             * @description When no run has matured: the day the first 3-month window ends.
+             */
+            first_due: string | null;
+            /** Min Runs */
+            min_runs: number;
+            /**
+             * Runs
+             * @description Newest first.
+             */
+            runs: components["schemas"]["RunOutcomeOut"][];
+            /** Summary */
+            summary: components["schemas"]["RunSummaryOut"][];
+            /** Thirds */
+            thirds: string;
         };
         /**
          * ScaleRule
@@ -4893,6 +5226,20 @@ export interface components {
             code: string;
             /** Name */
             name: string;
+        };
+        /** SectorReturnOut */
+        SectorReturnOut: {
+            /** Code */
+            code: string;
+            /** Composite */
+            composite: string;
+            /** Name */
+            name: string;
+            /**
+             * Sector Return
+             * @description Percent over the window.
+             */
+            sector_return: string | null;
         };
         /** SectorScoreOut */
         SectorScoreOut: {
@@ -5499,6 +5846,19 @@ export interface components {
          * @enum {string}
          */
         ThemeStatus: "active" | "retired";
+        /** ThesisAtOut */
+        ThesisAtOut: {
+            /** Exit Triggers */
+            exit_triggers: string | null;
+            /** Must Go Right */
+            must_go_right: string | null;
+            /** Proves Wrong */
+            proves_wrong: string | null;
+            /** Why Company */
+            why_company: string | null;
+            /** Why Now */
+            why_now: string | null;
+        };
         /** ThesisIn */
         ThesisIn: {
             /**
@@ -5540,6 +5900,11 @@ export interface components {
             /** Why Now */
             why_now: string | null;
         };
+        /**
+         * ThesisSource
+         * @enum {string}
+         */
+        ThesisSource: "history" | "current";
         /** TrendBaseOut */
         TrendBaseOut: {
             /**
@@ -5740,6 +6105,19 @@ export interface components {
             /** Detail */
             detail: string;
             item: components["schemas"]["Waiting"];
+        };
+        /** WeighedFactorOut */
+        WeighedFactorOut: {
+            factor: components["schemas"]["Factor"];
+            /** Name */
+            name: string;
+            /**
+             * Scored
+             * @description False when the factor had no Z in the run.
+             */
+            scored: boolean;
+            /** Weight */
+            weight: string;
         };
         /** WindowOut */
         WindowOut: {
@@ -7525,6 +7903,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_journal_api_journal_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalOut"];
+                };
+            };
+        };
+    };
+    get_runs_forward_api_journal_runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunsForwardOut"];
                 };
             };
         };
