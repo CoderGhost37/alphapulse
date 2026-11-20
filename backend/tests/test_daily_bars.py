@@ -18,14 +18,25 @@ from alphapulse.instruments import tracking
 from alphapulse.jobs.job import Job, JobContext
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner, RunResult
+from alphapulse.ledger import accounts
+from alphapulse.ledger import transactions as ledger
 from alphapulse.market_calendar import Holiday
 from alphapulse.market_calendar_store import import_holiday_list
-from alphapulse.models import IndexBar, Instrument, PriceBar, RawArtifact, UpstoxInstrument
+from alphapulse.models import (
+    Account,
+    IndexBar,
+    Instrument,
+    PriceBar,
+    RawArtifact,
+    UpstoxInstrument,
+)
 from alphapulse.models.enums import (
+    AccountKind,
     AssetClass,
     JobStatus,
     Source,
     Timeframe,
+    TransactionType,
     UpstoxSegment,
     WatchlistBook,
 )
@@ -141,6 +152,22 @@ class Harness:
     def untrack(self, isin: str) -> None:
         with Session(self.engine) as session, session.begin():
             tracking.untrack(session, isin, now=AFTER_CLOSE)
+
+    def hold(self, isin: str, quantity: str, *, sell: bool = False) -> None:
+        with Session(self.engine) as session, session.begin():
+            account = session.scalar(select(Account)) or accounts.create_account(
+                session, AccountKind.DEMAT, "Groww", "Main", now=AFTER_CLOSE
+            )
+            for type in [TransactionType.BUY] + ([TransactionType.SELL] if sell else []):
+                ledger.add_transaction(
+                    session,
+                    account.id,
+                    ledger.InstrumentRef(isin),
+                    ledger.Entry(
+                        type, THURSDAY, Decimal(quantity), Decimal(100), Decimal(0), True, None
+                    ),
+                    now=AFTER_CLOSE,
+                )
 
     def run(self, at: datetime) -> RunResult:
         def body(context: JobContext) -> int:
@@ -446,6 +473,7 @@ def test_targets_come_from_each_source_once(
         "from_nifty_500": 2,
         "from_watchlist": 2,
         "from_tracked": 1,
+        "from_held": 0,
     }
     assert (logged["targets"], logged["backfilled"], logged["not_on_upstox"]) == (12, 12, 1)
     # Each target's backfill asks for the newest window once.
@@ -455,6 +483,24 @@ def test_targets_come_from_each_source_once(
     )
     assert outside.closes(GOLD) == outside_closes(eq(GOLD))
     assert outside.closes(SILVER) == outside_closes(eq(SILVER))
+
+
+def test_a_name_held_in_an_open_lot_is_a_target_and_a_sold_out_one_is_not(
+    outside: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    outside.hold(WATCHED, "10")
+    outside.hold(RELIANCE, "5")
+    outside.track(GOLD, AssetClass.GOLD)
+    outside.hold(GOLD, "3", sell=True)
+
+    with caplog.at_level(logging.INFO, logger="alphapulse.upstox.bars"):
+        result = outside.run(AFTER_CLOSE)
+
+    assert result.status is JobStatus.SUCCEEDED
+    logged = summary(caplog)
+    assert (logged["from_nifty_500"], logged["from_tracked"], logged["from_held"]) == (2, 1, 1)
+    assert outside.closes(WATCHED) == outside_closes(eq(WATCHED))
+    assert outside.closes(SILVER) == {}
 
 
 def test_a_watched_name_outside_the_index_is_backfilled_and_kept_fresh(outside: Harness) -> None:

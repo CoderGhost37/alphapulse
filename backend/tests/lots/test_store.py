@@ -189,7 +189,6 @@ def test_a_rerun_leaves_the_same_rows_and_keeps_columns_it_does_not_own(
     rebuild_lots(session, holding)
     lots, matches = stored(session, account)
     lots[0].fair_value_2018_01_31 = D("95.5")
-    lots[0].stt_paid = True
     session.flush()
     before = [(lot.id, lot_state(lot), lot.acquired_on, lot.locked_until) for lot in lots]
 
@@ -199,7 +198,36 @@ def test_a_rerun_leaves_the_same_rows_and_keeps_columns_it_does_not_own(
     assert [(lot.id, lot_state(lot), lot.acquired_on, lot.locked_until) for lot in lots] == before
     assert rerun_matches == matches
     assert lots[0].fair_value_2018_01_31 == D("95.5")
-    assert lots[0].stt_paid
+
+
+def test_a_lot_takes_stt_paid_from_its_trade_a_split_from_its_parent_and_a_bonus_none(
+    session: Session,
+    account: Account,
+    instrument: Instrument,
+    stock_ledger: tuple[list[Transaction], CorporateAction],
+) -> None:
+    (buy1, buy2, _, _), split = stock_ledger
+    buy1.stt_paid = True
+    bonus = session.scalars(
+        select(CorporateAction).where(CorporateAction.type == CorporateActionType.BONUS)
+    ).one()
+    bonus.confirmed_at = CONFIRMED
+    session.flush()
+
+    rebuild_lots(session, InstrumentHolding(account.id, instrument.id))
+
+    lots, _ = stored(session, account)
+    paid = {
+        (lot.transaction_id, lot.corporate_action_id, lot.parent_lot_id): lot.stt_paid
+        for lot in lots
+    }
+    first, second = lots[0].id, lots[1].id
+    assert paid[(buy1.id, None, None)] and not paid[(buy2.id, None, None)]
+    assert paid[(None, split.id, first)] and not paid[(None, split.id, second)]
+    successor = next(
+        lot for lot in lots if lot.corporate_action_id == split.id and lot.parent_lot_id == first
+    )
+    assert not paid[(None, bonus.id, successor.id)]
 
 
 def test_unconfirming_a_split_removes_its_lots_and_rematches(

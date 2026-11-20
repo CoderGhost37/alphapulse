@@ -23,6 +23,8 @@ import {
 import { CandidatesScreen } from './CandidatesScreen'
 import { DossierScreen } from './DossierScreen'
 import { FundsScreen } from './FundsScreen'
+import { HoldingsScreen } from './HoldingsScreen'
+import { ImportScreen } from './ImportScreen'
 import { JournalScreen } from './JournalScreen'
 import { MarketScreen } from './MarketScreen'
 import { NewsScreen } from './NewsScreen'
@@ -78,21 +80,8 @@ export const SCREENS = [
     label: 'Holdings',
     icon: Briefcase,
     group: 'portfolio',
-    status: 'planned',
-    plan: {
-      summary: 'Every position in one table, from stocks to funds to gold and silver ETFs.',
-      will: [
-        { label: 'Positions', detail: 'Quantity, average cost, last price or NAV, value, day and total P&L.' },
-        { label: 'Lots and XIRR', detail: 'Open lots per holding and money-weighted return.' },
-        { label: 'Weights', detail: 'Allocation across asset types.' },
-        { label: 'Reconciliation', detail: 'Lots against broker quantity, and an Estimated badge on SIP units not yet confirmed by a statement.' },
-      ],
-      arrives: [
-        { item: 11, what: 'fund holdings, cash flows and XIRR' },
-        { item: 14, what: 'equity lots and reconciliation' },
-        { item: 15, what: 'unified holdings with weights' },
-      ],
-    },
+    status: 'live',
+    component: HoldingsScreen,
   },
   {
     id: 'watchlist',
@@ -129,20 +118,8 @@ export const SCREENS = [
     label: 'Import',
     icon: Upload,
     group: 'portfolio',
-    status: 'planned',
-    plan: {
-      summary: 'Bring in the data that no API gives you.',
-      will: [
-        { label: 'CAS upload', detail: 'CAMS or KFintech statements, reconciled against units per folio.' },
-        { label: 'Trade history upload', detail: 'Groww trade exports.' },
-        { label: 'Manual entry', detail: 'Lots and corporate actions you add by hand, each recorded in the audit log.' },
-      ],
-      arrives: [
-        { item: 10, what: 'CAS import to FIFO lots' },
-        { item: 14, what: 'trade history import' },
-        { item: 18, what: 'manual corporate-action entry' },
-      ],
-    },
+    status: 'live',
+    component: ImportScreen,
   },
   {
     id: 'suggestions',

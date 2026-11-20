@@ -1,5 +1,6 @@
 """Daily bars from Upstox for the Nifty 500 index, the market indices of the Market screen's
-strip, the Nifty 500's current members, every watched name and every tracked gold or silver ETF.
+strip, the Nifty 500's current members, every watched name, every tracked gold or silver ETF
+and every instrument held in an open lot.
 
 One job is both the backfill and the daily top-up. A target with no bars is read from
 2000-01-01. A target with bars is read from its latest stored day, so that day is read twice. If
@@ -21,14 +22,14 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import Engine, delete, insert, select
+from sqlalchemy import Engine, delete, exists, insert, select
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.jobs.job import JobContext
 from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
-from alphapulse.models import IndexBar, Instrument, PriceBar, WatchlistEntry
+from alphapulse.models import IndexBar, Instrument, Lot, PriceBar, WatchlistEntry
 from alphapulse.models.enums import Source, Timeframe
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
@@ -211,6 +212,7 @@ class TargetSource(StrEnum):
     NIFTY_500 = "nifty_500"
     WATCHLIST = "watchlist"
     TRACKED = "tracked"
+    HELD = "held"
 
 
 @dataclass(frozen=True)
@@ -228,14 +230,19 @@ def _instruments(session: Session, source: TargetSource) -> list[tuple[int, str]
         query = query.join(WatchlistEntry, WatchlistEntry.instrument_id == Instrument.id).where(
             WatchlistEntry.removed_at.is_(None)
         )
-    else:
+    elif source is TargetSource.TRACKED:
         query = query.where(Instrument.tracked_at.is_not(None))
+    else:
+        query = query.where(
+            exists().where(Lot.instrument_id == Instrument.id, Lot.remaining_quantity > 0)
+        )
     return [(id_, isin) for id_, isin in session.execute(query)]
 
 
 def targets(session: Session) -> Targets:
     """The Nifty 500 index, then each market index Upstox lists, then each current member on
-    Upstox by ISIN, then each watched name and each tracked ETF not already a target, and the
+    Upstox by ISIN, then each watched name, each tracked ETF and each instrument with an open lot
+    not already a target, and the
     ISINs and market indices that are not on Upstox. A missing Nifty 500 fails the run: the
     catalogue has not been synced, or Upstox renamed the index.
     """
@@ -260,7 +267,7 @@ def targets(session: Session) -> Targets:
                 sources[source] += 1
 
     add(TargetSource.NIFTY_500, members)
-    for source in (TargetSource.WATCHLIST, TargetSource.TRACKED):
+    for source in (TargetSource.WATCHLIST, TargetSource.TRACKED, TargetSource.HELD):
         rows = [(id_, isin) for id_, isin in _instruments(session, source) if isin not in seen]
         keys = equity_keys(session, [isin for _, isin in rows])
         add(source, [(id_, keys[isin]) for id_, isin in rows if isin in keys])
