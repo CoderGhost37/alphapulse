@@ -7507,6 +7507,11 @@
               }
             ]
           },
+          "held": {
+            "description": "Units left in an open lot now.",
+            "title": "Held",
+            "type": "boolean"
+          },
           "isin": {
             "title": "Isin",
             "type": "string"
@@ -7536,6 +7541,7 @@
           "isin",
           "symbol",
           "name",
+          "held",
           "watched",
           "candidate_state"
         ],
@@ -7642,7 +7648,7 @@
       "NewsPageOut": {
         "properties": {
           "followed": {
-            "description": "Names on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.",
+            "description": "Names held, on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.",
             "items": {
               "$ref": "#/components/schemas/NewsFollowedOut"
             },

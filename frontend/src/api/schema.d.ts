@@ -5183,6 +5183,11 @@ export interface components {
         /** NewsFollowedOut */
         NewsFollowedOut: {
             candidate_state: components["schemas"]["CandidateState"] | null;
+            /**
+             * Held
+             * @description Units left in an open lot now.
+             */
+            held: boolean;
             /** Isin */
             isin: string;
             /** Name */
@@ -5243,7 +5248,7 @@ export interface components {
         NewsPageOut: {
             /**
              * Followed
-             * @description Names on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.
+             * @description Names held, on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.
              */
             followed: components["schemas"]["NewsFollowedOut"][];
             /**

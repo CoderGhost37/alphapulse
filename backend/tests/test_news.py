@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx2
 import pytest
 from conftest import FakeClock
+from ledger_seed import BUY, SELL, demat, entry, trade
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from test_upstox_client import fake_jwt
@@ -223,6 +224,20 @@ def test_upstox_is_asked_about_the_watchlist_and_names_in_research_candidate_or_
 
     assert rows(harness.run_upstox()) == 0
     assert harness.upstox.asked == [sorted(watched + researching + candidate + board)]
+
+
+def test_a_share_with_units_left_is_followed_and_a_sold_out_one_is_not(
+    harness: Harness,
+) -> None:
+    held, sold = follow(harness.engine, 2, watched=False)
+    with Session(harness.engine) as session, session.begin():
+        account = demat(session)
+        trade(session, account, held, entry(BUY, NOW.date() - timedelta(days=30), "5", "100"))
+        trade(session, account, sold, entry(BUY, NOW.date() - timedelta(days=30), "5", "100"))
+        trade(session, account, sold, entry(SELL, NOW.date() - timedelta(days=2), "5", "110"))
+
+    assert rows(harness.run_upstox()) == 0
+    assert harness.upstox.asked == [[held]]
 
 
 def test_names_go_thirty_to_a_call_and_every_page_is_read(harness: Harness) -> None:

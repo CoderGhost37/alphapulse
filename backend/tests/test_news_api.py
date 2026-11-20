@@ -60,10 +60,13 @@ def test_the_last_7_days_come_newest_first_with_their_names_in_ist(client: TestC
     assert body["items"][3]["published_at"] == "2026-11-20T10:00:00+05:30"
     assert [s["source"] for s in body["sources"]] == ["upstox"] + [f.source for f in FEEDS]
     assert body["sources"][0]["url"] is None
-    assert [(f["symbol"], f["watched"], f["candidate_state"]) for f in body["followed"]] == [
-        ("CO0", True, None),
-        ("CO1", True, None),
-        ("CO2", False, "candidate"),
+    followed = [
+        (f["symbol"], f["held"], f["watched"], f["candidate_state"]) for f in body["followed"]
+    ]
+    assert followed == [
+        ("CO0", False, True, None),
+        ("CO1", False, True, None),
+        ("CO2", False, False, "candidate"),
     ]
 
 

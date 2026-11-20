@@ -4,17 +4,24 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import Select, delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from alphapulse.models import Candidate, Instrument, NewsItem, NewsItemInstrument, WatchlistEntry
+from alphapulse.models import (
+    Candidate,
+    Instrument,
+    Lot,
+    NewsItem,
+    NewsItemInstrument,
+    WatchlistEntry,
+)
 from alphapulse.models.enums import CandidateState, NewsSource
 from alphapulse.models.research import NEWS_HEADING_LENGTH, NEWS_LINK_LENGTH, NEWS_SUMMARY_LENGTH
 
 # The plan's feed shows 7 days; 90 bound the table and leave room to look back.
 RETENTION = timedelta(days=90)
-# Names in these states are followed, as are names on the watchlist.
+# Names in these states are followed, as are names held and names on the watchlist.
 FOLLOWED_STATES = (CandidateState.RESEARCHING, CandidateState.CANDIDATE, CandidateState.WATCHLIST)
 _ELLIPSIS = "…"
 
@@ -39,15 +46,28 @@ def clip(text: str, limit: int) -> str:
     return collapsed[: limit - 1].rstrip() + _ELLIPSIS
 
 
+def held_instruments() -> Select[int | None]:
+    """Instruments with units left in an open lot, in any account."""
+    return select(Lot.instrument_id).where(
+        Lot.instrument_id.is_not(None), Lot.remaining_quantity > 0
+    )
+
+
 def followed_instruments(session: Session) -> list[tuple[int, str]]:
-    """`(instrument id, ISIN)` of every name on the watchlist or in research, candidate or
-    watchlist state on the candidate board, by ISIN.
+    """`(instrument id, ISIN)` of every share or ETF held, on the watchlist or in research,
+    candidate or watchlist state on the candidate board, by ISIN.
     """
     watched = select(WatchlistEntry.instrument_id).where(WatchlistEntry.removed_at.is_(None))
     researched = select(Candidate.instrument_id).where(Candidate.state.in_(FOLLOWED_STATES))
     found = session.execute(
         select(Instrument.id, Instrument.isin)
-        .where(or_(Instrument.id.in_(watched), Instrument.id.in_(researched)))
+        .where(
+            or_(
+                Instrument.id.in_(held_instruments()),
+                Instrument.id.in_(watched),
+                Instrument.id.in_(researched),
+            )
+        )
         .order_by(Instrument.isin)
     )
     return [(instrument_id, isin) for instrument_id, isin in found]

@@ -14,7 +14,11 @@ import styles from './NewsScreen.module.css'
 const ALL = ''
 
 function followedText(name: NewsFollowed): string {
-  const why = [name.watched ? 'watchlist' : null, name.candidate_state ? STATE_NAMES[name.candidate_state].toLowerCase() : null]
+  const why = [
+    name.held ? 'held' : null,
+    name.watched ? 'watchlist' : null,
+    name.candidate_state ? STATE_NAMES[name.candidate_state].toLowerCase() : null,
+  ]
   const reasons = [...new Set(why.filter((reason) => reason !== null))].join(', ')
   return `${name.symbol ?? name.name} (${reasons})`
 }
@@ -108,8 +112,8 @@ export function NewsScreen() {
           </div>
           {first.followed.length === 0 && (
             <p className={styles.hint}>
-              No name is on the watchlist or in research, so Upstox is asked for nothing. Add one on the Watchlist or
-              Candidates screen.
+              No name is held, on the watchlist or in research, so Upstox is asked for nothing. Enter a holding on
+              Import, or add a name on the Watchlist or Candidates screen.
             </p>
           )}
           {items.length === 0 ? (

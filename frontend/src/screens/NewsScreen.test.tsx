@@ -17,9 +17,9 @@ const SOURCES: NewsPage['sources'] = [
 ]
 
 const FOLLOWED: NewsPage['followed'] = [
-  { isin: 'INE002A01018', symbol: 'RELIANCE', name: 'Reliance Industries Ltd', watched: true, candidate_state: null },
-  { isin: 'INE463V01026', symbol: 'ANANDRATHI', name: 'Anand Rathi Wealth Ltd', watched: true, candidate_state: 'watchlist' },
-  { isin: 'INE596I01020', symbol: 'CAMS', name: 'Computer Age Management Services Ltd', watched: false, candidate_state: 'candidate' },
+  { isin: 'INE002A01018', symbol: 'RELIANCE', name: 'Reliance Industries Ltd', held: true, watched: true, candidate_state: null },
+  { isin: 'INE463V01026', symbol: 'ANANDRATHI', name: 'Anand Rathi Wealth Ltd', held: false, watched: true, candidate_state: 'watchlist' },
+  { isin: 'INE596I01020', symbol: 'CAMS', name: 'Computer Age Management Services Ltd', held: false, watched: false, candidate_state: 'candidate' },
 ]
 
 const RBI: NewsItem = {
@@ -133,7 +133,7 @@ describe('News', () => {
     const name = screen.getByRole('combobox', { name: 'Name' })
     expect(within(name).getAllByRole('option').map((option) => option.textContent)).toEqual([
       'All names and feeds',
-      'RELIANCE (watchlist)',
+      'RELIANCE (held, watchlist)',
       'ANANDRATHI (watchlist)',
       'CAMS (candidate)',
     ])
@@ -150,7 +150,7 @@ describe('News', () => {
 
     expect(await screen.findByText('No news in the last 7 days')).toBeInTheDocument()
     expect(screen.getByText(/The news jobs have stored nothing yet/)).toBeInTheDocument()
-    expect(screen.getByText(/No name is on the watchlist or in research/)).toBeInTheDocument()
+    expect(screen.getByText(/No name is held, on the watchlist or in research/)).toBeInTheDocument()
   })
 
   it('loads older items a page at a time', async () => {

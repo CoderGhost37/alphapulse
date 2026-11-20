@@ -269,7 +269,7 @@ describe('Dossier', () => {
       'noopener noreferrer',
     )
     expect(within(item).queryByRole('list', { name: 'Names' })).not.toBeInTheDocument()
-    expect(panel.getByText(/Upstox is asked only about names on the watchlist/)).toBeInTheDocument()
+    expect(panel.getByText(/Upstox is asked only about names held, on the watchlist/)).toBeInTheDocument()
     expect(panel.getByRole('link', { name: 'All news' })).toHaveAttribute('href', `/news?isin=${ISIN}`)
   })
 
