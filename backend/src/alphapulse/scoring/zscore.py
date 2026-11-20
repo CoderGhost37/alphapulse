@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
-from alphapulse.models.enums import Factor, FactorRunStatus, ScaleRule
+from alphapulse.models.enums import FactorRunStatus, ScaleRule
 
 # With four values the MAD is the gap between two of them, which is no robust scale.
 MIN_VALUES = 5
@@ -44,8 +44,8 @@ class Spread:
 
 
 @dataclass(frozen=True)
-class Weighted:
-    contributions: Mapping[Factor, Decimal]
+class Weighted[K]:
+    contributions: Mapping[K, Decimal]
     composite: Decimal | None
     weight_used: Decimal
     factors_used: int
@@ -106,7 +106,7 @@ def z_score(raw: Decimal, center: Decimal, scale: Decimal) -> Decimal:
         return _round(max(-CLIP, min(CLIP, (raw - center) / scale)), Z_PLACES)
 
 
-def weigh(zs: Mapping[Factor, Decimal], weights: Mapping[Factor, Decimal]) -> Weighted:
+def weigh[K](zs: Mapping[K, Decimal], weights: Mapping[K, Decimal]) -> Weighted[K]:
     """Sum of weight * Z over sum of weight, for the factors with a Z and a weight above 0. A
     factor with no Z is left out and the other weights rescale; a factor weighted 0 is off.
     """
