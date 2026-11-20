@@ -35,6 +35,7 @@ from alphapulse.sectors_api import router as sectors_router
 from alphapulse.settings import Settings
 from alphapulse.system_api import router as system_router
 from alphapulse.tax_api import router as tax_router
+from alphapulse.tax_desk_api import router as tax_desk_router
 from alphapulse.themes_api import router as themes_router
 from alphapulse.universe_api import router as universe_router
 from alphapulse.watchlist_api import router as watchlist_router
@@ -96,6 +97,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         dossier_router,
         journal_router,
         tax_router,
+        tax_desk_router,
         watchlist_router,
         connections_router,
         instruments_router,

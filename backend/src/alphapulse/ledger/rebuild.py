@@ -19,6 +19,7 @@ from alphapulse.lots.engine import (
     Acquisition,
     Bonus,
     Disposal,
+    Event,
     Issue,
     IssueKind,
     LotBook,
@@ -61,8 +62,8 @@ def holding_of(row: Transaction) -> Holding:
     raise ValueError(f"transaction {row.id} names no instrument or scheme")
 
 
-def book_of(session: Session, holding: Holding) -> LotBook:
-    return read_book(session, holding, lock_months=lock_months(session, holding))
+def book_of(session: Session, holding: Holding, extra: Iterable[Event] = ()) -> LotBook:
+    return read_book(session, holding, lock_months=lock_months(session, holding), extra=extra)
 
 
 def instrument_holdings(session: Session, instrument_id: int) -> list[Holding]:

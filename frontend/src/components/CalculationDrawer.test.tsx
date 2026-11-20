@@ -41,6 +41,16 @@ describe('CalculationDrawer', () => {
     expect(within(dialog).getAllByRole('listitem').length).toBeGreaterThanOrEqual(4)
   })
 
+  it('links the sources a figure rests on, and has no sources section without them', () => {
+    const { unmount } = render(<CalculationDrawer calculation={calculation} open onClose={() => {}} />)
+    expect(screen.queryByText('Sources')).not.toBeInTheDocument()
+    unmount()
+    const sourced = { ...calculation, references: [{ label: 'Example rule page', href: 'https://example.org/rule', detail: 'Verified 20 Nov 2026' }] }
+    render(<CalculationDrawer calculation={sourced} open onClose={() => {}} />)
+    expect(screen.getByRole('link', { name: 'Example rule page' })).toHaveAttribute('href', 'https://example.org/rule')
+    expect(screen.getByText('Verified 20 Nov 2026')).toBeInTheDocument()
+  })
+
   it('marks a stale input', () => {
     render(<CalculationDrawer calculation={calculation} open onClose={() => {}} />)
     expect(screen.getByText('Stale')).toBeInTheDocument()

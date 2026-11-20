@@ -1530,6 +1530,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tax/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sell Preview
+         * @description What selling `quantity` of one holding in one account would cost in tax: the FIFO lots
+         *     used, each lot's gain and term under the stored rules, the tax at the profile's rates, the
+         *     112A exemption left this year, and what waiting for a short-term lot to turn long-term
+         *     would change. Nothing is stored and nothing is sold.
+         */
+        post: operations["sell_preview_api_tax_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tax/profile": {
         parameters: {
             query?: never;
@@ -1544,6 +1567,27 @@ export interface paths {
          * @description Replace the tax profile, audited. The same values again change nothing.
          */
         put: operations["set_tax_profile_api_tax_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tax/realised": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Realised Gains
+         * @description Gains from the sells already entered in a financial year, by asset class and term, with
+         *     their tax estimated as a preview's is, after the profile's realised 112A gains.
+         */
+        get: operations["realised_gains_api_tax_realised_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2616,6 +2660,40 @@ export interface components {
          * @enum {string}
          */
         Bucket: "large" | "mid" | "small" | "not_in_list" | "not_loaded";
+        /** BucketOut */
+        BucketOut: {
+            exemption: components["schemas"]["ExemptionOut"] | null;
+            /**
+             * Net Gain
+             * @description Gains less losses under the rule.
+             */
+            net_gain: string;
+            /**
+             * Parts
+             * @description Sold parts of lots taxed under the rule.
+             */
+            parts: number;
+            /**
+             * Rate From
+             * @description `rule` when the rule states the percent, `slab` for the profile's slab.
+             * @enum {string}
+             */
+            rate_from: "rule" | "slab";
+            /** Rate Percent */
+            rate_percent: string;
+            /** @description The stored rule, with its sources and verified date. */
+            rule: components["schemas"]["TaxRuleOut"];
+            /**
+             * Tax
+             * @description Taxable times the rate, half to even to 4 places.
+             */
+            tax: string;
+            /**
+             * Taxable
+             * @description The net gain, never below 0, less the exemption used.
+             */
+            taxable: string;
+        };
         /** CalendarStatus */
         CalendarStatus: {
             /**
@@ -3496,6 +3574,55 @@ export interface components {
          * @enum {string}
          */
         EvidenceOutcome: "added" | "already_recorded";
+        /** ExemptionOut */
+        ExemptionOut: {
+            /**
+             * Amount
+             * @description The rule's yearly exemption.
+             */
+            amount: string;
+            /** Available */
+            available: string;
+            /** Used */
+            used: string;
+            /**
+             * Used Before
+             * @description Used earlier in the year, and by earlier rules here.
+             */
+            used_before: string;
+        };
+        /** ExemptionUsedOut */
+        ExemptionUsedOut: {
+            /**
+             * Financial Year
+             * @description 2026 is FY 2026-27.
+             */
+            financial_year: number;
+            /**
+             * From Profile
+             * @description The profile's realised 112A gains, if for this year.
+             */
+            from_profile: string;
+            /**
+             * From Sells
+             * @description Net 112A gains of stored sells this year.
+             */
+            from_sells: string;
+            /** Profile Note */
+            profile_note: string | null;
+            /** Sells */
+            sells: number;
+            /**
+             * Unknown
+             * @description Why what was used is not known.
+             */
+            unknown: string | null;
+            /**
+             * Used
+             * @description From the profile plus from sells, never below 0.
+             */
+            used: string;
+        };
         /** ExposureIn */
         ExposureIn: {
             /**
@@ -5544,11 +5671,208 @@ export interface components {
              */
             weight: string;
         };
+        /** PreviewIn */
+        PreviewIn: {
+            /** Account Id */
+            account_id: number;
+            /**
+             * Price
+             * @description Price per unit as text. The latest stored close or NAV when null.
+             */
+            price?: string | null;
+            /**
+             * Quantity
+             * @description Units to sell, as text: whole units for shares and ETFs.
+             */
+            quantity: string;
+            /**
+             * Sale Date
+             * @description Today in IST when left out; a later date is a what-if.
+             */
+            sale_date?: string | null;
+            /**
+             * Target
+             * @description An ISIN or an AMFI code.
+             */
+            target: string;
+        };
+        /** PreviewLotOut */
+        PreviewLotOut: {
+            /**
+             * Acquired On
+             * Format: date
+             */
+            acquired_on: string;
+            /** Acquisition Fees */
+            acquisition_fees: string;
+            /**
+             * Cannot Estimate
+             * @description Why its tax cannot be estimated.
+             */
+            cannot_estimate: string | null;
+            /**
+             * Cost
+             * @description This lot's share of its cost, cumulative rounding.
+             */
+            cost: string;
+            /** Days Held */
+            days_held: number;
+            /**
+             * Days To Long Term
+             * @description From the sale date; 0 once long-term.
+             */
+            days_to_long_term: number | null;
+            /**
+             * Gain
+             * @description Proceeds less sale fees, cost and buying fees.
+             */
+            gain: string;
+            /**
+             * Locked
+             * @description Locked on the sale date, so it cannot be sold.
+             */
+            locked: boolean;
+            /**
+             * Locked Until
+             * @description An ELSS lot cannot be redeemed before this.
+             */
+            locked_until: string | null;
+            /**
+             * Months Held
+             * @description Whole calendar months held on the sale date.
+             */
+            months_held: number;
+            /**
+             * Origin
+             * @description The lot, in words: its buy, or the action that made it.
+             */
+            origin: string;
+            /**
+             * Proceeds
+             * @description This lot's share of the proceeds, cumulative rounding.
+             */
+            proceeds: string;
+            /** Quantity */
+            quantity: string;
+            /** Sale Fees */
+            sale_fees: string;
+            /**
+             * Sold On
+             * Format: date
+             */
+            sold_on: string;
+            /**
+             * Stt Paid
+             * @description STT was paid on the lot's purchase.
+             */
+            stt_paid: boolean;
+            /**
+             * Tax
+             * @description Whether this part's tax is in the estimate.
+             * @enum {string}
+             */
+            tax: "estimated" | "cannot_estimate" | "locked";
+            term: components["schemas"]["LotTermOut"];
+        };
+        /** PreviewOut */
+        PreviewOut: {
+            account: components["schemas"]["HoldingAccountOut"];
+            /** Amfi Code */
+            amfi_code: number | null;
+            /**
+             * As Of
+             * Format: date
+             * @description Today in IST.
+             */
+            as_of: string;
+            /** Disclaimer */
+            disclaimer: string;
+            estimate: components["schemas"]["TaxEstimateOut"];
+            exemption: components["schemas"]["ExemptionUsedOut"];
+            /**
+             * Exit Load
+             * @description For a scheme: exit loads are not entered yet.
+             */
+            exit_load: string | null;
+            /** Financial Year */
+            financial_year: number;
+            /**
+             * Held
+             * @description Units in the account's open lots on the sale date.
+             */
+            held: string;
+            /** Isin */
+            isin: string | null;
+            /** Key */
+            key: string;
+            /** Locked Note */
+            locked_note: string | null;
+            /** Locked Quantity */
+            locked_quantity: string;
+            /**
+             * Lots
+             * @description FIFO, oldest lot first.
+             */
+            lots: components["schemas"]["PreviewLotOut"][];
+            /** Name */
+            name: string;
+            price: components["schemas"]["PriceUsedOut"];
+            /** Price Note */
+            price_note: string;
+            /**
+             * Proceeds
+             * @description Quantity times price, half to even to 4 places.
+             */
+            proceeds: string;
+            profile: components["schemas"]["ProfileUsedOut"];
+            /** Quantity */
+            quantity: string;
+            /**
+             * Sale Date
+             * Format: date
+             */
+            sale_date: string;
+            /** Symbol */
+            symbol: string | null;
+            tax_asset_class: components["schemas"]["TaxAssetClass"] | null;
+            /**
+             * Tax Class Reason
+             * @description Why no rule can be chosen for the class.
+             */
+            tax_class_reason: string | null;
+            /**
+             * Totals
+             * @description Sellable parts by term: short, long, none.
+             */
+            totals: components["schemas"]["TermTotalOut"][];
+            /**
+             * Waiting
+             * @description Short-term lots turning long-term within 60 days.
+             */
+            waiting: components["schemas"]["WaitOut"][];
+        };
         /**
          * PriceKind
          * @enum {string}
          */
         PriceKind: "close" | "nav";
+        /** PriceUsedOut */
+        PriceUsedOut: {
+            /**
+             * Day
+             * @description The close's session or the NAV date; null if entered.
+             */
+            day: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "close" | "nav" | "entered";
+            /** Stale */
+            stale: string | null;
+            /** Value */
+            value: string;
+        };
         /** PricesOut */
         PricesOut: {
             atr_14: components["schemas"]["IndicatorOut"];
@@ -5584,6 +5908,24 @@ export interface components {
         Problem: {
             /** Detail */
             detail: string;
+        };
+        /** ProfileUsedOut */
+        ProfileUsedOut: {
+            /** Cess Percent */
+            cess_percent: string;
+            /** Financial Year */
+            financial_year: number;
+            /** Realised Ltcg Equity */
+            realised_ltcg_equity: string;
+            /** Slab Percent */
+            slab_percent: string;
+            /** Surcharge Percent */
+            surcharge_percent: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** ProposalList */
         ProposalList: {
@@ -5896,6 +6238,16 @@ export interface components {
          * @enum {string}
          */
         RawUnit: "strength" | "percent" | "percentage_points";
+        /** RealisedGroupOut */
+        RealisedGroupOut: {
+            /** Gain */
+            gain: string;
+            /** Parts */
+            parts: number;
+            /** @description Null when the class is not settled. */
+            tax_asset_class: components["schemas"]["TaxAssetClass"] | null;
+            term: components["schemas"]["TaxTerm"] | null;
+        };
         /** RealisedMatchOut */
         RealisedMatchOut: {
             /**
@@ -5928,6 +6280,107 @@ export interface components {
              */
             sold_on: string;
             /** @description The term on the sale date. */
+            term: components["schemas"]["LotTermOut"];
+        };
+        /** RealisedOut */
+        RealisedOut: {
+            /**
+             * Before
+             * Format: date
+             * @description The first day after the year.
+             */
+            before: string;
+            /** Disclaimer */
+            disclaimer: string;
+            estimate: components["schemas"]["TaxEstimateOut"];
+            /** @description What the profile and these sells used of the 112A exemption. */
+            exemption: components["schemas"]["ExemptionUsedOut"];
+            /**
+             * Financial Year
+             * @description 2026 is FY 2026-27.
+             */
+            financial_year: number;
+            /**
+             * Groups
+             * @description By asset class, then term.
+             */
+            groups: components["schemas"]["RealisedGroupOut"][];
+            /**
+             * Parts
+             * @description Every sold part of a lot, oldest first.
+             */
+            parts: components["schemas"]["RealisedPartOut"][];
+            profile: components["schemas"]["ProfileUsedOut"];
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
+        /** RealisedPartOut */
+        RealisedPartOut: {
+            account: components["schemas"]["HoldingAccountOut"];
+            /**
+             * Acquired On
+             * Format: date
+             */
+            acquired_on: string;
+            /** Acquisition Fees */
+            acquisition_fees: string;
+            /**
+             * Cannot Estimate
+             * @description Why its tax cannot be estimated.
+             */
+            cannot_estimate: string | null;
+            /**
+             * Cost
+             * @description This lot's share of its cost, cumulative rounding.
+             */
+            cost: string;
+            /**
+             * Gain
+             * @description Proceeds less sale fees, cost and buying fees.
+             */
+            gain: string;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /**
+             * Origin
+             * @description The lot, in words: its buy, or the action that made it.
+             */
+            origin: string;
+            /**
+             * Proceeds
+             * @description This lot's share of the proceeds, cumulative rounding.
+             */
+            proceeds: string;
+            /** Quantity */
+            quantity: string;
+            /** Sale Fees */
+            sale_fees: string;
+            /** Sale Transaction Id */
+            sale_transaction_id: number;
+            /**
+             * Sold On
+             * Format: date
+             */
+            sold_on: string;
+            /**
+             * Stt Paid
+             * @description STT was paid on the lot's purchase.
+             */
+            stt_paid: boolean;
+            /** Symbol */
+            symbol: string | null;
+            /**
+             * Tax
+             * @description Whether this part's tax is in the estimate.
+             * @enum {string}
+             */
+            tax: "estimated" | "cannot_estimate" | "locked";
+            tax_asset_class: components["schemas"]["TaxAssetClass"] | null;
             term: components["schemas"]["LotTermOut"];
         };
         /**
@@ -7746,6 +8199,41 @@ export interface components {
             overridden: boolean;
             tax_class: components["schemas"]["SchemeTaxClass"];
         };
+        /** TaxEstimateOut */
+        TaxEstimateOut: {
+            /** Buckets */
+            buckets: components["schemas"]["BucketOut"][];
+            /**
+             * Cannot Estimate
+             * @description Why some gains cannot be estimated.
+             */
+            cannot_estimate: string[];
+            /** Cess */
+            cess: string;
+            /** Cess Percent */
+            cess_percent: string;
+            /** Complete */
+            complete: boolean;
+            /**
+             * Covered Total
+             * @description Tax, surcharge and cess of the estimated parts.
+             */
+            covered_total: string;
+            /** Surcharge */
+            surcharge: string;
+            /** Surcharge Percent */
+            surcharge_percent: string;
+            /**
+             * Tax
+             * @description Before surcharge and cess, over the estimated parts.
+             */
+            tax: string;
+            /**
+             * Total
+             * @description Null while any part cannot be estimated.
+             */
+            total: string | null;
+        };
         /** TaxProfileIn */
         TaxProfileIn: {
             /** Cess Percent */
@@ -7994,6 +8482,24 @@ export interface components {
              * @description Newest first.
              */
             months: components["schemas"]["TerMonthOut"][];
+        };
+        /** TermTotalOut */
+        TermTotalOut: {
+            /**
+             * Cost
+             * @description Cost plus buying fees.
+             */
+            cost: string;
+            /** Gain */
+            gain: string;
+            /** Parts */
+            parts: number;
+            /** Proceeds */
+            proceeds: string;
+            /** Quantity */
+            quantity: string;
+            /** @description Null for parts with no term. */
+            term: components["schemas"]["TaxTerm"] | null;
         };
         /** ThemeCreateIn */
         ThemeCreateIn: {
@@ -8386,6 +8892,33 @@ export interface components {
          * @enum {string}
          */
         ValueStatus: "scored" | "unscored" | "skipped" | "missing";
+        /** WaitOut */
+        WaitOut: {
+            /**
+             * Change
+             * @description Total then less total now; negative saves tax.
+             */
+            change: string | null;
+            /** Days */
+            days: number;
+            /** Lots */
+            lots: string[];
+            /**
+             * On
+             * Format: date
+             * @description The first long-term date of the lots named.
+             */
+            on: string;
+            /**
+             * Reason
+             * @description Why the change cannot be worked out.
+             */
+            reason: string | null;
+            /** Total Now */
+            total_now: string | null;
+            /** Total Then */
+            total_then: string | null;
+        };
         /**
          * Waiting
          * @description The parts of the plan's proposal that need holdings, which are not built yet.
@@ -12034,6 +12567,48 @@ export interface operations {
             };
         };
     };
+    sell_preview_api_tax_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     get_tax_profile_api_tax_profile_get: {
         parameters: {
             query?: never;
@@ -12074,6 +12649,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaxProfileOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    realised_gains_api_tax_realised_get: {
+        parameters: {
+            query?: {
+                /** @description The first year of the financial year; now if null. */
+                fy?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealisedOut"];
                 };
             };
             /** @description Unprocessable Entity */
