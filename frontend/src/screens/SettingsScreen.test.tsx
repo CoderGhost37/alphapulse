@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import type { Etf } from '../api/instruments'
 import type { SchemeClass, SchemeClassPage, TaxProfile, TaxRule } from '../api/tax'
 import { renderApp } from '../test/renderApp'
 
@@ -126,6 +127,29 @@ const SCHEMES: SchemeClassPage = {
   next_after: 140088,
 }
 
+function etf(overrides: Partial<Etf>): Etf {
+  return {
+    isin: 'INF204KB17I5',
+    symbol: 'GOLDBEES',
+    name: 'NIP IND ETF GOLD BEES',
+    listed: true,
+    asset_class: null,
+    tracked_at: null,
+    bars: null,
+    ...overrides,
+  }
+}
+
+const ETFS: Etf[] = [
+  etf({
+    asset_class: 'gold',
+    tracked_at: '2026-11-21T01:10:00+05:30',
+    bars: { sessions: 4615, first_day: '2007-03-08', last_day: '2026-11-20' },
+  }),
+  etf({ isin: 'INF204KC1402', symbol: 'SILVERBEES', name: 'NIPPONAMC - NETFSILVER' }),
+  etf({ isin: 'INF204KB14I2', symbol: 'NIFTYBEES', name: 'NIP IND ETF NIFTY BEES' }),
+]
+
 type Handler = (request: Request) => Response | Promise<Response>
 
 function fakeApi(overrides: Record<string, Handler> = {}) {
@@ -133,6 +157,7 @@ function fakeApi(overrides: Record<string, Handler> = {}) {
     'GET /api/tax/profile': () => json(PROFILE),
     'GET /api/tax/rules': () => json({ rules: RULES, seeded: 32 }),
     'GET /api/tax/schemes': () => json(SCHEMES),
+    'GET /api/instruments/etfs': () => json(ETFS),
     ...overrides,
   }
   const fetchMock = vi.fn(async (request: Request) => {
@@ -298,5 +323,63 @@ describe('Settings scheme tax classes', () => {
     await userEvent.click(sheet.getByRole('button', { name: 'Save class' }))
 
     await waitFor(() => expect(body).toEqual({ tax_class: 'gold_silver_etf', reason: 'Held in demat as a gold ETF.' }))
+  })
+})
+
+describe('Settings gold and silver ETFs', () => {
+  it('lists the tracked ETFs with their class and bars', async () => {
+    fakeApi()
+    renderApp('/settings')
+    const etfs = await card('Gold and silver ETFs')
+
+    const table = within(await etfs.findByRole('table', { name: 'Tracked ETFs' }))
+    const row = within(table.getByRole('row', { name: /GOLDBEES/ }))
+    expect(row.getByText('Gold')).toBeInTheDocument()
+    expect(row.getByText('4,615 sessions, 8 Mar 2007 to 20 Nov 2026')).toBeInTheDocument()
+    expect(table.queryByText('SILVERBEES')).not.toBeInTheDocument()
+  })
+
+  it('tracks a fund unit only once a class is chosen', async () => {
+    let body: unknown
+    fakeApi({
+      'PUT /api/instruments/INF204KC1402/tracking': async (request) => {
+        body = await request.json()
+        return json(etf({ isin: 'INF204KC1402', symbol: 'SILVERBEES', asset_class: 'silver', tracked_at: '2026-11-21T01:20:00+05:30' }))
+      },
+    })
+    const user = userEvent.setup()
+    renderApp('/settings')
+    const etfs = await card('Gold and silver ETFs')
+    const form = within(await etfs.findByRole('form', { name: 'Track an ETF' }))
+
+    await user.type(form.getByRole('searchbox', { name: 'Symbol or name of a listed fund unit' }), 'bees')
+    const matches = within(form.getByRole('list', { name: 'Matching fund units' }))
+    expect(matches.queryByRole('button', { name: /GOLD BEES/ })).not.toBeInTheDocument()
+    await user.click(matches.getByRole('button', { name: /NETFSILVER/ }))
+    expect(form.getByRole('button', { name: 'Track ETF' })).toBeDisabled()
+    await user.selectOptions(form.getByRole('combobox', { name: 'What it holds' }), 'silver')
+    await user.click(form.getByRole('button', { name: 'Track ETF' }))
+
+    await waitFor(() => expect(body).toEqual({ asset_class: 'silver' }))
+    expect(
+      await form.findByText('SILVERBEES is tracked as a silver ETF. Bars arrive with the next daily bars run.'),
+    ).toBeInTheDocument()
+  })
+
+  it('untracks an ETF', async () => {
+    const fetchMock = fakeApi({
+      'DELETE /api/instruments/INF204KB17I5/tracking': () => json(etf({ asset_class: 'gold' })),
+    })
+    const user = userEvent.setup()
+    renderApp('/settings')
+    const etfs = await card('Gold and silver ETFs')
+
+    await user.click(await etfs.findByRole('button', { name: 'Untrack GOLDBEES' }))
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.map(([request]) => `${request.method} ${new URL(request.url).pathname}`)).toContain(
+        'DELETE /api/instruments/INF204KB17I5/tracking',
+      ),
+    )
   })
 })
