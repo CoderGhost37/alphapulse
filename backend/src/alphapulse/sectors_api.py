@@ -19,12 +19,14 @@ from pydantic import (
     StrictInt,
     StringConstraints,
 )
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.companies import scores
 from alphapulse.companies.metrics import MetricDirection, MetricUnit
 from alphapulse.companies.sets import NOT_AVAILABLE, MetricTier
 from alphapulse.http_body import problems
+from alphapulse.models import Instrument
 from alphapulse.models.enums import (
     Factor,
     FactorRunStatus,
@@ -1025,6 +1027,7 @@ class SetMetricOut(BaseModel):
 
 
 class SectorCompanyOut(BaseModel):
+    isin: str
     symbol: str | None
     name: str
     composite: Rate | None
@@ -1084,6 +1087,14 @@ def get_sector_companies(
         found = scores.sector_companies(db, sector_code, as_of or now)
     except scores.UnknownSectorError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None
+    isins = {
+        instrument_id: isin
+        for instrument_id, isin in db.execute(
+            select(Instrument.id, Instrument.isin).where(
+                Instrument.id.in_([company.instrument_id for company in found.companies])
+            )
+        )
+    }
     return SectorCompaniesOut(
         sector_code=found.sector_code,
         sector_name=found.sector_name,
@@ -1092,6 +1103,7 @@ def get_sector_companies(
         metrics=[_set_metric_out(spread) for spread in found.metrics],
         companies=[
             SectorCompanyOut(
+                isin=isins[company.instrument_id],
                 symbol=company.symbol,
                 name=company.name,
                 composite=company.composite,

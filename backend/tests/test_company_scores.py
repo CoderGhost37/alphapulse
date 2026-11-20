@@ -207,7 +207,9 @@ def test_the_api_sends_the_set_and_each_company(client: TestClient) -> None:
         "not available yet: needs document extraction",
     )
     first = body["companies"][0]
-    assert {key: first[key] for key in ("symbol", "name", "composite", "partial", "rank")} == {
+    keys = ("isin", "symbol", "name", "composite", "partial", "rank")
+    assert {key: first[key] for key in keys} == {
+        "isin": "INE000000050",
         "symbol": "S5",
         "name": "Company 5",
         "composite": "0.4496",

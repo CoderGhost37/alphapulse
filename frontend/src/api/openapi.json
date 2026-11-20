@@ -1560,25 +1560,6 @@
         "title": "CitedDocumentOut",
         "type": "object"
       },
-      "CloseOut": {
-        "properties": {
-          "day": {
-            "format": "date",
-            "title": "Day",
-            "type": "string"
-          },
-          "price": {
-            "title": "Price",
-            "type": "string"
-          }
-        },
-        "required": [
-          "day",
-          "price"
-        ],
-        "title": "CloseOut",
-        "type": "object"
-      },
       "CompanyMetricOut": {
         "properties": {
           "note": {
@@ -1700,7 +1681,7 @@
           "close": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CloseOut"
+                "$ref": "#/components/schemas/alphapulse__reports_api__CloseOut"
               },
               {
                 "type": "null"
@@ -2006,6 +1987,300 @@
         "title": "DocumentRefOut",
         "type": "object"
       },
+      "DossierOut": {
+        "properties": {
+          "amfi_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amfi Rank"
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/Bucket",
+            "description": "From the AMFI list in use now."
+          },
+          "close": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/alphapulse__dossier_api__CloseOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest stored close."
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "peers": {
+            "$ref": "#/components/schemas/PeerViewOut"
+          },
+          "red_flags": {
+            "items": {
+              "$ref": "#/components/schemas/RedFlagOut"
+            },
+            "title": "Red Flags",
+            "type": "array"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when research has not started."
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "thesis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThesisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thesis_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thesis Updated At"
+          },
+          "valuation": {
+            "$ref": "#/components/schemas/DossierValuationOut"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "sector_code",
+          "sector_name",
+          "bucket",
+          "amfi_rank",
+          "close",
+          "state",
+          "peers",
+          "valuation",
+          "red_flags",
+          "thesis",
+          "thesis_updated_at"
+        ],
+        "title": "DossierOut",
+        "type": "object"
+      },
+      "DossierSettingsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "discount_rate": {
+            "description": "A percent from 1 to 30, at most 2 places.",
+            "maxLength": 10,
+            "title": "Discount Rate",
+            "type": "string"
+          },
+          "terminal_growth": {
+            "description": "A percent from 0 to 10, at most 2 places, below the discount rate.",
+            "maxLength": 10,
+            "title": "Terminal Growth",
+            "type": "string"
+          }
+        },
+        "required": [
+          "discount_rate",
+          "terminal_growth"
+        ],
+        "title": "DossierSettingsIn",
+        "type": "object"
+      },
+      "DossierSettingsOut": {
+        "properties": {
+          "discount_rate": {
+            "description": "Percent a year, 2 places.",
+            "title": "Discount Rate",
+            "type": "string"
+          },
+          "terminal_growth": {
+            "description": "Percent a year, 2 places.",
+            "title": "Terminal Growth",
+            "type": "string"
+          }
+        },
+        "required": [
+          "discount_rate",
+          "terminal_growth"
+        ],
+        "title": "DossierSettingsOut",
+        "type": "object"
+      },
+      "DossierValuationOut": {
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatementBasis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "earnings_yield": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent, 4 places.",
+            "title": "Earnings Yield"
+          },
+          "earnings_yield_standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StandingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "eps": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EpsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest yearly basic EPS known today."
+          },
+          "history": {
+            "description": "Month ends, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ValuationMonthOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "history_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no history.",
+            "title": "History Missing"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no current value.",
+            "title": "Missing"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bonuses and splits the history's EPS reflects.",
+            "title": "Note"
+          },
+          "pe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pe"
+          },
+          "pe_standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StandingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reverse_dcf": {
+            "$ref": "#/components/schemas/ReverseDcfOut"
+          }
+        },
+        "required": [
+          "basis",
+          "eps",
+          "pe",
+          "earnings_yield",
+          "missing",
+          "history",
+          "history_missing",
+          "note",
+          "pe_standing",
+          "earnings_yield_standing",
+          "reverse_dcf"
+        ],
+        "title": "DossierValuationOut",
+        "type": "object"
+      },
       "EarningsInputsOut": {
         "properties": {
           "kind": {
@@ -2109,6 +2384,27 @@
           "profit_growth"
         ],
         "title": "EarningsInputsOut",
+        "type": "object"
+      },
+      "EpsOut": {
+        "properties": {
+          "rupees": {
+            "description": "Basic EPS on the share basis of the newest year.",
+            "title": "Rupees",
+            "type": "string"
+          },
+          "year": {
+            "description": "The first day of the month the year ends in.",
+            "format": "date",
+            "title": "Year",
+            "type": "string"
+          }
+        },
+        "required": [
+          "year",
+          "rupees"
+        ],
+        "title": "EpsOut",
         "type": "object"
       },
       "EstimateIn": {
@@ -2665,6 +2961,17 @@
         ],
         "title": "FactorWeightsOut",
         "type": "object"
+      },
+      "FlagStatus": {
+        "enum": [
+          "raised",
+          "clear",
+          "no_data",
+          "not_applicable",
+          "not_built"
+        ],
+        "title": "FlagStatus",
+        "type": "string"
       },
       "Gate": {
         "enum": [
@@ -4369,6 +4676,267 @@
         "title": "ParseOut",
         "type": "object"
       },
+      "PeerMetricOut": {
+        "properties": {
+          "direction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricDirection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a Tier B KPI."
+          },
+          "formula": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formula"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sector's median over members with a value.",
+            "title": "Median"
+          },
+          "not_available": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a Tier B KPI has no values yet.",
+            "title": "Not Available"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the value was adjusted.",
+            "title": "Note"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 the best in the metric's direction, ties shared.",
+            "title": "Rank"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the value or its Z is missing.",
+            "title": "Reason"
+          },
+          "stand_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The usual measure this one stands in for.",
+            "title": "Stand In"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/MetricTier"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricUnit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a Tier B KPI."
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The company's value, 4 places.",
+            "title": "Value"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "string"
+          },
+          "with_value": {
+            "description": "Members of the sector with a value.",
+            "title": "With Value",
+            "type": "integer"
+          },
+          "z": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Within the sector, signed so that higher is better.",
+            "title": "Z"
+          },
+          "z_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactorRunStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a Tier B KPI."
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "tier",
+          "weight",
+          "unit",
+          "direction",
+          "formula",
+          "stand_in",
+          "not_available",
+          "value",
+          "z",
+          "reason",
+          "note",
+          "median",
+          "rank",
+          "with_value",
+          "z_status"
+        ],
+        "title": "PeerMetricOut",
+        "type": "object"
+      },
+      "PeerViewOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "composite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composite"
+          },
+          "member": {
+            "description": "A Nifty 500 member in its sector now.",
+            "title": "Member",
+            "type": "boolean"
+          },
+          "members": {
+            "description": "Nifty 500 members of the sector now.",
+            "title": "Members",
+            "type": "integer"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/PeerMetricOut"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "By composite, 1 the highest.",
+            "title": "Rank"
+          },
+          "ranked": {
+            "description": "Members of the sector with a composite.",
+            "title": "Ranked",
+            "type": "integer"
+          },
+          "set_file": {
+            "description": "The metric set file the sector uses.",
+            "title": "Set File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "as_of",
+          "set_file",
+          "member",
+          "members",
+          "composite",
+          "partial",
+          "rank",
+          "ranked",
+          "metrics"
+        ],
+        "title": "PeerViewOut",
+        "type": "object"
+      },
       "PortfolioProposalOut": {
         "properties": {
           "allocation_mode": {
@@ -5225,6 +5793,53 @@
         "title": "Reason",
         "type": "string"
       },
+      "RedFlagOut": {
+        "properties": {
+          "detail": {
+            "description": "The numbers that decided it, or why it cannot be judged.",
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "rule": {
+            "description": "The rule in words, with its threshold.",
+            "title": "Rule",
+            "type": "string"
+          },
+          "stand_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The usual measure this rule stands in for.",
+            "title": "Stand In"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FlagStatus"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "rule",
+          "stand_in",
+          "status",
+          "detail"
+        ],
+        "title": "RedFlagOut",
+        "type": "object"
+      },
       "RelativeStrengthInputsOut": {
         "properties": {
           "cap_list_period_end": {
@@ -5731,6 +6346,57 @@
           "result"
         ],
         "title": "ResearchRunTakeOut",
+        "type": "object"
+      },
+      "ReverseDcfOut": {
+        "properties": {
+          "discount_rate": {
+            "description": "Percent a year.",
+            "title": "Discount Rate",
+            "type": "string"
+          },
+          "growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The EPS growth a year the price assumes, percent to 2 places.",
+            "title": "Growth"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no reverse DCF.",
+            "title": "Missing"
+          },
+          "terminal_growth": {
+            "description": "Percent a year.",
+            "title": "Terminal Growth",
+            "type": "string"
+          },
+          "years": {
+            "title": "Years",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "discount_rate",
+          "terminal_growth",
+          "years",
+          "growth",
+          "missing"
+        ],
+        "title": "ReverseDcfOut",
         "type": "object"
       },
       "ReviewIn": {
@@ -7008,6 +7674,10 @@
             ],
             "title": "Composite"
           },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
           "metrics": {
             "additionalProperties": {
               "$ref": "#/components/schemas/CompanyMetricOut"
@@ -7054,6 +7724,7 @@
           }
         },
         "required": [
+          "isin",
           "symbol",
           "name",
           "composite",
@@ -7884,6 +8555,31 @@
         "title": "StageOut",
         "type": "object"
       },
+      "StandingOut": {
+        "properties": {
+          "median": {
+            "description": "Of the month ends, 4 places.",
+            "title": "Median",
+            "type": "string"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "percentile": {
+            "description": "Percent of the month ends at or below now.",
+            "title": "Percentile",
+            "type": "string"
+          }
+        },
+        "required": [
+          "median",
+          "percentile",
+          "months"
+        ],
+        "title": "StandingOut",
+        "type": "object"
+      },
       "StartResearchIn": {
         "additionalProperties": false,
         "properties": {
@@ -7910,6 +8606,15 @@
         ],
         "title": "StartResearchIn",
         "type": "object"
+      },
+      "StatementBasis": {
+        "description": "Whose accounts a statement covers: the group's, or the listed company's alone.",
+        "enum": [
+          "consolidated",
+          "standalone"
+        ],
+        "title": "StatementBasis",
+        "type": "string"
       },
       "StatusIn": {
         "additionalProperties": false,
@@ -8970,6 +9675,54 @@
         "title": "ValuationInputsOut",
         "type": "object"
       },
+      "ValuationMonthOut": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "string"
+          },
+          "close_day": {
+            "format": "date",
+            "title": "Close Day",
+            "type": "string"
+          },
+          "earnings_yield": {
+            "description": "Percent, 4 places.",
+            "title": "Earnings Yield",
+            "type": "string"
+          },
+          "eps": {
+            "$ref": "#/components/schemas/EpsOut"
+          },
+          "month_end": {
+            "format": "date",
+            "title": "Month End",
+            "type": "string"
+          },
+          "pe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when EPS is not positive.",
+            "title": "Pe"
+          }
+        },
+        "required": [
+          "month_end",
+          "close",
+          "close_day",
+          "eps",
+          "pe",
+          "earnings_yield"
+        ],
+        "title": "ValuationMonthOut",
+        "type": "object"
+      },
       "ValueStatus": {
         "description": "What one sector's value of one built factor gave in a research run.",
         "enum": [
@@ -9035,6 +9788,46 @@
         ],
         "title": "ZKind",
         "type": "string"
+      },
+      "alphapulse__dossier_api__CloseOut": {
+        "properties": {
+          "close": {
+            "description": "Rupees, adjusted by Upstox for bonuses and splits.",
+            "title": "Close",
+            "type": "string"
+          },
+          "day": {
+            "description": "The IST session the close is from.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "close"
+        ],
+        "title": "CloseOut",
+        "type": "object"
+      },
+      "alphapulse__reports_api__CloseOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "price"
+        ],
+        "title": "CloseOut",
+        "type": "object"
       }
     }
   },
@@ -10637,6 +11430,120 @@
         "summary": "Set Sending",
         "tags": [
           "documents"
+        ]
+      }
+    },
+    "/api/dossier/settings": {
+      "get": {
+        "operationId": "get_settings_api_dossier_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DossierSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Settings",
+        "tags": [
+          "dossier"
+        ]
+      },
+      "put": {
+        "description": "Replace the reverse DCF's discount rate and terminal growth. The same settings again\nchange nothing.",
+        "operationId": "set_settings_api_dossier_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DossierSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DossierSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Settings",
+        "tags": [
+          "dossier"
+        ]
+      }
+    },
+    "/api/dossier/{isin}": {
+      "get": {
+        "description": "One company's Research tab, read now: its peer view within its sector, its P/E and\nearnings yield against its own history with a reverse DCF, its red flags and its thesis.",
+        "operationId": "get_dossier_api_dossier__isin__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DossierOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Dossier",
+        "tags": [
+          "dossier"
         ]
       }
     },

@@ -72,6 +72,7 @@ const IT: SectorCompanies = {
   ],
   companies: [
     {
+      isin: 'INE467B01029',
       symbol: 'TCS',
       name: 'Tata Consultancy Services Ltd.',
       composite: '1.2500',
@@ -86,6 +87,7 @@ const IT: SectorCompanies = {
       },
     },
     {
+      isin: 'INE000N01010',
       symbol: 'NEWCO',
       name: 'New Co Ltd.',
       composite: '-0.4000',
