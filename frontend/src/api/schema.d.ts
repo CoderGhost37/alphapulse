@@ -660,6 +660,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/instruments/etfs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Etfs
+         * @description Every fund unit (ISIN starting INF) in Upstox's latest instruments file, and every
+         *     tracked ETF it no longer lists. Upstox marks none as gold or silver, so each class is
+         *     Kushagra's.
+         */
+        get: operations["get_etfs_api_instruments_etfs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/instruments/{isin}/tracking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Track Etf
+         * @description Track a listed fund unit as a gold or silver ETF, so the daily bars job fetches it from
+         *     its next run, backfilling from 2000. Audited. The same class again changes nothing.
+         */
+        put: operations["track_etf_api_instruments__isin__tracking_put"];
+        post?: never;
+        /**
+         * Untrack Etf
+         * @description Stop tracking an ETF. Its class and stored bars stay, and a watched one is still
+         *     fetched. Audited.
+         */
+        delete: operations["untrack_etf_api_instruments__isin__tracking_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs": {
         parameters: {
             query?: never;
@@ -2049,6 +2097,21 @@ export interface components {
              */
             unweighed: components["schemas"]["FactorRef"][];
         };
+        /** BarsOut */
+        BarsOut: {
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Sessions */
+            sessions: number;
+        };
         /** BoardGroupOut */
         BoardGroupOut: {
             /** Rows */
@@ -2914,6 +2977,29 @@ export interface components {
             unit: "crore" | "rupees";
             /** Value */
             value: string;
+        };
+        /** EtfOut */
+        EtfOut: {
+            /** @description The class Kushagra gave it, null when he never tracked it. */
+            asset_class: components["schemas"]["AssetClass"] | null;
+            /** @description The daily bars stored, null when none. */
+            bars: components["schemas"]["BarsOut"] | null;
+            /** Isin */
+            isin: string;
+            /**
+             * Listed
+             * @description In Upstox's latest instruments file.
+             */
+            listed: boolean;
+            /** Name */
+            name: string;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Tracked At
+             * @description Null when not tracked.
+             */
+            tracked_at: string | null;
         };
         /** EvidenceAddedOut */
         EvidenceAddedOut: {
@@ -6552,6 +6638,14 @@ export interface components {
          * @enum {string}
          */
         ThesisSource: "history" | "current";
+        /** TrackIn */
+        TrackIn: {
+            /**
+             * Asset Class
+             * @enum {string}
+             */
+            asset_class: "gold" | "silver";
+        };
         /** TrendBaseOut */
         TrendBaseOut: {
             /**
@@ -8635,6 +8729,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpendOut"];
+                };
+            };
+        };
+    };
+    get_etfs_api_instruments_etfs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtfOut"][];
+                };
+            };
+        };
+    };
+    track_etf_api_instruments__isin__tracking_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtfOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    untrack_etf_api_instruments__isin__tracking_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtfOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

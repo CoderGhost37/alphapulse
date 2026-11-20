@@ -852,6 +852,31 @@
         "title": "BacktestOut",
         "type": "object"
       },
+      "BarsOut": {
+        "properties": {
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessions",
+          "first_day",
+          "last_day"
+        ],
+        "title": "BarsOut",
+        "type": "object"
+      },
       "BoardGroupOut": {
         "properties": {
           "rows": {
@@ -3063,6 +3088,73 @@
           "citation"
         ],
         "title": "EstimateOut",
+        "type": "object"
+      },
+      "EtfOut": {
+        "properties": {
+          "asset_class": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetClass"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The class Kushagra gave it, null when he never tracked it."
+          },
+          "bars": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BarsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The daily bars stored, null when none."
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "listed": {
+            "description": "In Upstox's latest instruments file.",
+            "title": "Listed",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "tracked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when not tracked.",
+            "title": "Tracked At"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "listed",
+          "asset_class",
+          "tracked_at",
+          "bars"
+        ],
+        "title": "EtfOut",
         "type": "object"
       },
       "EvidenceAddedOut": {
@@ -11620,6 +11712,24 @@
         "title": "ThesisSource",
         "type": "string"
       },
+      "TrackIn": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_class": {
+            "enum": [
+              "gold",
+              "silver"
+            ],
+            "title": "Asset Class",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_class"
+        ],
+        "title": "TrackIn",
+        "type": "object"
+      },
       "TrendBaseOut": {
         "properties": {
           "detail": {
@@ -15095,6 +15205,146 @@
         "summary": "Get Spend",
         "tags": [
           "extraction"
+        ]
+      }
+    },
+    "/api/instruments/etfs": {
+      "get": {
+        "description": "Every fund unit (ISIN starting INF) in Upstox's latest instruments file, and every\ntracked ETF it no longer lists. Upstox marks none as gold or silver, so each class is\nKushagra's.",
+        "operationId": "get_etfs_api_instruments_etfs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EtfOut"
+                  },
+                  "title": "Response Get Etfs Api Instruments Etfs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Etfs",
+        "tags": [
+          "instruments"
+        ]
+      }
+    },
+    "/api/instruments/{isin}/tracking": {
+      "delete": {
+        "description": "Stop tracking an ETF. Its class and stored bars stay, and a watched one is still\nfetched. Audited.",
+        "operationId": "untrack_etf_api_instruments__isin__tracking_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtfOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Untrack Etf",
+        "tags": [
+          "instruments"
+        ]
+      },
+      "put": {
+        "description": "Track a listed fund unit as a gold or silver ETF, so the daily bars job fetches it from\nits next run, backfilling from 2000. Audited. The same class again changes nothing.",
+        "operationId": "track_etf_api_instruments__isin__tracking_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtfOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Track Etf",
+        "tags": [
+          "instruments"
         ]
       }
     },
