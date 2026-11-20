@@ -1,7 +1,8 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { ResearchRun, SectorScore, SectorStage } from '../api/sectors'
 import { Card } from '../components/Card'
 import { formatIstDate, formatIstDateTime, formatRatio, formatZ } from '../lib/format'
+import { useWidth } from '../lib/useWidth'
 import styles from './SectorRotationCard.module.css'
 import { STAGES } from './stageLabels'
 
@@ -233,21 +234,6 @@ function placeLabels(
   return placed
 }
 
-function useWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(DEFAULT_WIDTH)
-  useLayoutEffect(() => {
-    const element = ref.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(([entry]) => {
-      const measured = Math.floor(entry?.contentRect.width ?? 0)
-      if (measured > 0) setWidth(measured)
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [ref])
-  return width
-}
-
 function weeksText(weeks: number): string {
   return weeks === 1 ? '1 week' : `${weeks} weeks`
 }
@@ -320,7 +306,7 @@ function RotationChart({ points, week }: { points: readonly Point[]; week: strin
   const descId = useId()
   const frameRef = useRef<HTMLDivElement>(null)
   const pointRefs = useRef(new Map<string, SVGGElement>())
-  const width = useWidth(frameRef)
+  const width = useWidth(frameRef, DEFAULT_WIDTH)
   const [selected, setSelected] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
   const geometry = useMemo(() => layout(points, width), [points, width])

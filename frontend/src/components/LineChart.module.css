@@ -5,9 +5,14 @@
 
 .svg {
   display: block;
-  width: 100%;
+  max-width: 100%;
   height: auto;
   overflow: visible;
+  cursor: crosshair;
+}
+
+.svg:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .svg:focus-visible {
@@ -56,9 +61,19 @@
   shape-rendering: crispEdges;
 }
 
-.hit {
-  fill: transparent;
-  cursor: crosshair;
+.readout {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.placeholder {
+  display: none;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ap-text-secondary);
 }
 
 .tooltip {
@@ -100,11 +115,31 @@
   white-space: nowrap;
 }
 
+/* The readout keeps its height whether or not a point is chosen, so a tap never moves what follows. */
 @media (max-width: 899px) {
+  .readout {
+    position: static;
+    display: flex;
+    align-items: center;
+    min-height: 80px;
+    margin-top: var(--ap-space-2);
+    padding: var(--ap-space-2) var(--ap-space-3);
+    background: var(--ap-elevated);
+    border: 1px solid var(--ap-border);
+    border-radius: var(--ap-radius-md);
+  }
+
+  .placeholder {
+    display: block;
+  }
+
   .tooltip {
     position: static;
     transform: none !important;
-    margin-top: var(--ap-space-2);
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
     white-space: normal;
   }
 }
