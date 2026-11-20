@@ -22,6 +22,7 @@ import { PageHeader } from '../components/PageHeader'
 import { Sheet } from '../components/Sheet'
 import { formatIstDateTime, formatZ } from '../lib/format'
 import styles from './CandidatesScreen.module.css'
+import { ProposalCard } from './ProposalCard'
 import { STATE_NAMES } from './candidateLabels'
 import { STAGES } from './stageLabels'
 
@@ -154,6 +155,7 @@ export function CandidatesScreen() {
           </>
         )}
       </Card>
+      <ProposalCard />
       <Sheet open={open !== null} onClose={() => openRow(null)} title="Candidate">
         {open !== null && <CandidateSheet key={open} isin={open} />}
       </Sheet>

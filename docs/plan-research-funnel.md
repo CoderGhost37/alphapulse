@@ -294,6 +294,8 @@ The schema has: rating, target price and horizon, estimates for the next two yea
 - **Compared with current holdings:** the drift between target and actual feeds the existing "allocation drift from target" portfolio rule, which creates suggestions.
 - **Existing holdings in low-scoring sectors** get a "review the thesis" proposal. They never get an automatic sell suggestion.
 
+**Built (20 Nov 2026), except the holdings parts.** The proposal is computed when read, on Research → Candidates, for a research run (the newest unless chosen) under the allocation and proposal settings in force. Its names are the candidate and watchlist names in their current sectors, or the run's shortlist as a preview. Within a sector each weighs equally or in proportion to exp(company composite at the run's moment); a name without a composite takes the sector's equal share before caps. A name over the stock cap is held at it and the excess spread over the rest of its sector; the sector cap applies to the run's sector weight. What a sector cannot place is unallocated with its reason and never moves to another sector, since the sector weights are the run's decision. Weights are shown to 2 places by largest remainder within each sector, so the rows and Unallocated sum to exactly 100.00. The large, mid and small cap mix is shown beside an optional target mix with the gap, never enforced. The drift comparison and "review the thesis" wait for holdings (main plan items 10 and 11).
+
 ## Cadence
 
 | Step | When |

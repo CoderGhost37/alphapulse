@@ -15,6 +15,7 @@ from alphapulse.documents_api import router as documents_router
 from alphapulse.extraction_api import router as extraction_router
 from alphapulse.fund_api import router as fund_router
 from alphapulse.macro_api import router as macro_router
+from alphapulse.proposal_api import router as proposal_router
 from alphapulse.raw_store import RawStore
 from alphapulse.screen_api import router as screen_router
 from alphapulse.sectors_api import router as sectors_router
@@ -67,6 +68,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
     app.include_router(sectors_router)
     app.include_router(screen_router)
     app.include_router(candidates_router)
+    app.include_router(proposal_router)
     return app
 
 

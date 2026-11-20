@@ -3497,6 +3497,113 @@
         "title": "MetricUnit",
         "type": "string"
       },
+      "MixRowOut": {
+        "properties": {
+          "bucket": {
+            "$ref": "#/components/schemas/Bucket"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Share less target, in percentage points.",
+            "title": "Gap"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent of the invested part, 2 places; the rows sum to 100.00. Null when nothing is invested.",
+            "title": "Share"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The target mix's percent, when one is set.",
+            "title": "Target"
+          },
+          "weight": {
+            "description": "Percent of the book, 2 places.",
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "weight",
+          "share",
+          "target",
+          "gap"
+        ],
+        "title": "MixRowOut",
+        "type": "object"
+      },
+      "MixTargetIn": {
+        "additionalProperties": false,
+        "properties": {
+          "large": {
+            "maxLength": 10,
+            "title": "Large",
+            "type": "string"
+          },
+          "mid": {
+            "maxLength": 10,
+            "title": "Mid",
+            "type": "string"
+          },
+          "small": {
+            "maxLength": 10,
+            "title": "Small",
+            "type": "string"
+          }
+        },
+        "required": [
+          "large",
+          "mid",
+          "small"
+        ],
+        "title": "MixTargetIn",
+        "type": "object"
+      },
+      "MixTargetOut": {
+        "properties": {
+          "large": {
+            "title": "Large",
+            "type": "integer"
+          },
+          "mid": {
+            "title": "Mid",
+            "type": "integer"
+          },
+          "small": {
+            "title": "Small",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "large",
+          "mid",
+          "small"
+        ],
+        "title": "MixTargetOut",
+        "type": "object"
+      },
       "MonthlyYieldOut": {
         "properties": {
           "earnings_yield": {
@@ -3873,6 +3980,51 @@
         "title": "Outcome",
         "type": "string"
       },
+      "OutsideOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "sector_code",
+          "sector_name",
+          "detail"
+        ],
+        "title": "OutsideOut",
+        "type": "object"
+      },
       "ParseOut": {
         "properties": {
           "id": {
@@ -3908,6 +4060,240 @@
           "pages_without_text"
         ],
         "title": "ParseOut",
+        "type": "object"
+      },
+      "PortfolioProposalOut": {
+        "properties": {
+          "allocation_mode": {
+            "$ref": "#/components/schemas/AllocationMode",
+            "description": "The allocation mode in force when read, which set the sector weights."
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there are no sectors, when there are none.",
+            "title": "Detail"
+          },
+          "invested": {
+            "description": "The stock weights' sum, percent, 2 places.",
+            "title": "Invested",
+            "type": "string"
+          },
+          "mix": {
+            "description": "Large, mid and small caps, then any name unlisted.",
+            "items": {
+              "$ref": "#/components/schemas/MixRowOut"
+            },
+            "title": "Mix",
+            "type": "array"
+          },
+          "outside": {
+            "description": "Chosen names in sectors the run gives no weight, so they get none.",
+            "items": {
+              "$ref": "#/components/schemas/OutsideOut"
+            },
+            "title": "Outside",
+            "type": "array"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run whose sector weights are split. Null with no run."
+          },
+          "sectors": {
+            "description": "The held sectors with a chosen name.",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioSectorOut"
+            },
+            "title": "Sectors",
+            "type": "array"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ProposalSettingsOut",
+            "description": "The proposal settings in force when read."
+          },
+          "shortfalls": {
+            "description": "The parts of unallocated, each with its reason; they sum to it exactly.",
+            "items": {
+              "$ref": "#/components/schemas/ShortfallOut"
+            },
+            "title": "Shortfalls",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ProposalSource"
+          },
+          "unallocated": {
+            "description": "Percent, 2 places. With the stock weights it sums to exactly 100.00.",
+            "title": "Unallocated",
+            "type": "string"
+          },
+          "waiting": {
+            "description": "What waits for holdings, with no rows yet.",
+            "items": {
+              "$ref": "#/components/schemas/WaitingOut"
+            },
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run",
+          "source",
+          "settings",
+          "allocation_mode",
+          "sectors",
+          "invested",
+          "unallocated",
+          "shortfalls",
+          "outside",
+          "mix",
+          "waiting",
+          "detail"
+        ],
+        "title": "PortfolioProposalOut",
+        "type": "object"
+      },
+      "PortfolioSectorOut": {
+        "properties": {
+          "capped": {
+            "description": "Held at the sector cap.",
+            "title": "Capped",
+            "type": "boolean"
+          },
+          "run_weight": {
+            "description": "The run's sector weight, percent, 2 places.",
+            "title": "Run Weight",
+            "type": "string"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "stocks": {
+            "description": "Largest weight first.",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioStockOut"
+            },
+            "title": "Stocks",
+            "type": "array"
+          },
+          "weight": {
+            "description": "What the sector places over its names: its rows' sum.",
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sector_code",
+          "sector_name",
+          "run_weight",
+          "weight",
+          "capped",
+          "stocks"
+        ],
+        "title": "PortfolioSectorOut",
+        "type": "object"
+      },
+      "PortfolioStockOut": {
+        "properties": {
+          "bucket": {
+            "$ref": "#/components/schemas/Bucket",
+            "description": "AMFI's market-cap bucket at the run's moment."
+          },
+          "capped": {
+            "description": "Held at the stock cap.",
+            "title": "Capped",
+            "type": "boolean"
+          },
+          "composite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The company score against its sector at the run's moment.",
+            "title": "Composite"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "term": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Score weighting: exp(composite) to 4 places, or the mean of the sector's terms without a composite. Null under equal weighting.",
+            "title": "Term"
+          },
+          "weight": {
+            "description": "Percent of the book, 2 places.",
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "composite",
+          "term",
+          "bucket",
+          "weight",
+          "capped",
+          "detail"
+        ],
+        "title": "PortfolioStockOut",
         "type": "object"
       },
       "Problem": {
@@ -4112,6 +4498,90 @@
         ],
         "title": "ProposalSectorOut",
         "type": "object"
+      },
+      "ProposalSettingsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "mix_target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixTargetIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whole percents from 0 to 100 that sum to 100, as text. Null turns it off."
+          },
+          "sector_cap": {
+            "description": "A whole percent from 5 to 100, as text.",
+            "maxLength": 10,
+            "title": "Sector Cap",
+            "type": "string"
+          },
+          "stock_cap": {
+            "description": "A whole percent from 1 to 100, as text.",
+            "maxLength": 10,
+            "title": "Stock Cap",
+            "type": "string"
+          },
+          "stock_weighting": {
+            "$ref": "#/components/schemas/StockWeighting"
+          }
+        },
+        "required": [
+          "stock_weighting",
+          "stock_cap",
+          "sector_cap",
+          "mix_target"
+        ],
+        "title": "ProposalSettingsIn",
+        "type": "object"
+      },
+      "ProposalSettingsOut": {
+        "properties": {
+          "mix_target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixTargetOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Large, mid and small cap percents of the invested part, summing to 100. Null when off. Shown beside the mix, never enforced."
+          },
+          "sector_cap": {
+            "description": "The most one sector holds, a whole percent, applied to the run's weight.",
+            "title": "Sector Cap",
+            "type": "integer"
+          },
+          "stock_cap": {
+            "description": "The most one stock holds, a whole percent.",
+            "title": "Stock Cap",
+            "type": "integer"
+          },
+          "stock_weighting": {
+            "$ref": "#/components/schemas/StockWeighting",
+            "description": "equal: each name in a sector the same; score: in proportion to exp(company composite)."
+          }
+        },
+        "required": [
+          "stock_weighting",
+          "stock_cap",
+          "sector_cap",
+          "mix_target"
+        ],
+        "title": "ProposalSettingsOut",
+        "type": "object"
+      },
+      "ProposalSource": {
+        "enum": [
+          "candidates",
+          "shortlist"
+        ],
+        "title": "ProposalSource",
+        "type": "string"
       },
       "ProposalStatus": {
         "enum": [
@@ -6640,6 +7110,64 @@
         "title": "SetMetricOut",
         "type": "object"
       },
+      "Shortfall": {
+        "description": "Why part of the book is unallocated.",
+        "enum": [
+          "run",
+          "sector_cap",
+          "stock_cap",
+          "no_name"
+        ],
+        "title": "Shortfall",
+        "type": "string"
+      },
+      "ShortfallOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "sector_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Code"
+          },
+          "sector_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Name"
+          },
+          "shortfall": {
+            "$ref": "#/components/schemas/Shortfall"
+          },
+          "weight": {
+            "description": "Percent of the book, 2 places.",
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shortfall",
+          "sector_code",
+          "sector_name",
+          "weight",
+          "detail"
+        ],
+        "title": "ShortfallOut",
+        "type": "object"
+      },
       "SnapshotSeriesOut": {
         "properties": {
           "code": {
@@ -6865,6 +7393,14 @@
         ],
         "title": "StatusIn",
         "type": "object"
+      },
+      "StockWeighting": {
+        "enum": [
+          "equal",
+          "score"
+        ],
+        "title": "StockWeighting",
+        "type": "string"
       },
       "StoredFileOut": {
         "properties": {
@@ -7823,6 +8359,32 @@
         ],
         "title": "ValueStatus",
         "type": "string"
+      },
+      "Waiting": {
+        "description": "The parts of the plan's proposal that need holdings, which are not built yet.",
+        "enum": [
+          "drift",
+          "review_thesis"
+        ],
+        "title": "Waiting",
+        "type": "string"
+      },
+      "WaitingOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "item": {
+            "$ref": "#/components/schemas/Waiting"
+          }
+        },
+        "required": [
+          "item",
+          "detail"
+        ],
+        "title": "WaitingOut",
+        "type": "object"
       },
       "YearEndOut": {
         "properties": {
@@ -9850,6 +10412,140 @@
         "summary": "Series Observations",
         "tags": [
           "macro"
+        ]
+      }
+    },
+    "/api/proposal": {
+      "get": {
+        "description": "Target weights per stock from a run's sector weights, computed when read under the\nallocation and proposal settings in force. A proposal, never an order.",
+        "operationId": "get_proposal_api_proposal_get",
+        "parameters": [
+          {
+            "description": "A run. The newest when not given.",
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A run. The newest when not given.",
+              "title": "Run Id"
+            }
+          },
+          {
+            "description": "candidates: candidate and watchlist names; shortlist: the run's.",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProposalSource",
+              "default": "candidates",
+              "description": "candidates: candidate and watchlist names; shortlist: the run's."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioProposalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Proposal",
+        "tags": [
+          "proposal"
+        ]
+      }
+    },
+    "/api/proposal/settings": {
+      "get": {
+        "operationId": "get_proposal_settings_api_proposal_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Proposal Settings",
+        "tags": [
+          "proposal"
+        ]
+      },
+      "put": {
+        "description": "Replace the settings every proposal is read under. The same settings again change\nnothing.",
+        "operationId": "set_proposal_settings_api_proposal_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Proposal Settings",
+        "tags": [
+          "proposal"
         ]
       }
     },

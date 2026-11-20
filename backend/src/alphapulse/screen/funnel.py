@@ -31,7 +31,6 @@ from alphapulse.models import (
     PriceBar,
     ResearchRun,
     Sector,
-    SectorScore,
     UserSettings,
 )
 from alphapulse.models.enums import CapCategory, Timeframe
@@ -436,6 +435,15 @@ _BUCKETS: Mapping[CapCategory, Bucket] = {
     CapCategory.MID: Bucket.MID,
     CapCategory.SMALL: Bucket.SMALL,
 }
+
+
+def bucket_of(state: Listed | Unlisted) -> Bucket:
+    """A name's market-cap bucket from its place on the AMFI list in use."""
+    if isinstance(state, Listed):
+        return _BUCKETS[state.category]
+    return Bucket.NOT_LOADED if state == Unlisted.NOT_LOADED else Bucket.NOT_IN_LIST
+
+
 _BUCKET_WORDS: Mapping[Bucket, str] = {
     Bucket.LARGE: "large caps",
     Bucket.MID: "mid caps",
@@ -592,15 +600,7 @@ def screen_run(session: Session, run_id: int) -> Screen:
     if run is None:
         raise RunNotFoundError(f"no research run {run_id}")
     day = run.taken_at.astimezone(IST).date()
-    candidates = [
-        Candidate(code, name, composite, early)
-        for code, name, composite, early in session.execute(
-            select(Sector.code, Sector.name, SectorScore.composite, SectorScore.early)
-            .join(SectorScore, SectorScore.sector_code == Sector.code)
-            .where(SectorScore.run_id == run_id)
-            .order_by(Sector.sort_order, Sector.code)
-        )
-    ]
+    candidates = allocation.run_candidates(session, run_id)
     weights = allocation.allocate(session, taken_at=run.taken_at, candidates=candidates)
     sectors = _sectors(weights, candidates)
     settings = screen_settings(session)
@@ -629,10 +629,7 @@ def screen_run(session: Session, run_id: int) -> Screen:
     for instrument_id, isin, symbol, name, sector_code, sector_name in members:
         state = classes.state(isin)
         listed = state if isinstance(state, Listed) else None
-        if listed is not None:
-            bucket = _BUCKETS[listed.category]
-        else:
-            bucket = Bucket.NOT_LOADED if state == Unlisted.NOT_LOADED else Bucket.NOT_IN_LIST
+        bucket = bucket_of(state)
         found = traded.get(instrument_id, Liquidity(0, None, None))
         dropped = _drop(
             sector_name,
