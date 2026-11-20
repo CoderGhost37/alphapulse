@@ -1,0 +1,108 @@
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ap-space-3);
+  margin-bottom: var(--ap-space-2);
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-2);
+}
+
+.source {
+  min-height: 36px;
+  padding: 0 var(--ap-space-3);
+  font: inherit;
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+  background: var(--ap-surface);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-full);
+  cursor: pointer;
+}
+
+.source[aria-pressed='true'] {
+  color: var(--ap-brand-text);
+  background: var(--ap-brand-subtle);
+  border-color: var(--ap-brand);
+}
+
+.source:focus-visible {
+  outline: 2px solid var(--ap-focus-ring);
+  outline-offset: 2px;
+}
+
+.hint {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ap-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin: var(--ap-space-3) 0;
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.error {
+  font-size: 13px;
+  color: var(--ap-loss);
+  overflow-wrap: anywhere;
+}
+
+.sector {
+  margin-top: var(--ap-space-4);
+}
+
+.sectorName,
+.heading {
+  margin: var(--ap-space-4) 0 var(--ap-space-1);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ap-text);
+}
+
+.sectorName {
+  margin-top: 0;
+}
+
+.company {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Phone tables do not wrap, so a long name would push the weight out of view. */
+@media (max-width: 899px) {
+  .company {
+    max-width: 14ch;
+    white-space: normal;
+  }
+}
+
+.codes {
+  font-family: var(--ap-font-mono);
+  font-size: 12px;
+  color: var(--ap-text-muted);
+}
+
+.list {
+  margin: 0;
+  padding-left: var(--ap-space-4);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ap-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--ap-space-2);
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
