@@ -3,7 +3,7 @@ metrics:
   - {id: roe, weight: 2, min_years: 2, source: "Plan L4 Tier A for financials"}
   - {id: roa, weight: 1, min_years: 2, source: "Plan L4 Tier A for financials"}
   - {id: book_value_cagr_3y, weight: 2, min_years: 4, source: "Plan L4 Tier A for financials"}
-  - {id: eps_cagr_3y, weight: 2, min_years: 4, source: "Plan L4 Tier A, EPS growth"}
+  - {id: eps_cagr_3y, weight: 0, min_years: 4, source: "Weight 0 until older EPS is adjusted for bonuses and splits (Upstox sends it unadjusted)"}
   - {id: promoter_change_4q, weight: 1, min_years: 0, source: "Plan L4 Tier A, promoter holding"}
   - {id: vnb_margin, tier: B, label: "VNB margin", weight: 3, min_years: 1, source: "Plan L4 Tier B, results presentations"}
   - {id: persistency, tier: B, label: "Persistency", weight: 2, min_years: 1, source: "Plan L4 Tier B, public disclosures"}
