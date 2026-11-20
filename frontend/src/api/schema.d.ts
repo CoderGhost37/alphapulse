@@ -751,6 +751,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sectors/{sector_code}/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Sector Companies
+         * @description The sector's Nifty 500 members compared within the sector on its metric set, computed
+         *     when read from the statements known at `as_of`.
+         */
+        get: operations["get_sector_companies_api_sectors__sector_code__companies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/themes": {
         parameters: {
             query?: never;
@@ -1567,6 +1588,24 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** CompanyMetricOut */
+        CompanyMetricOut: {
+            /**
+             * Raw
+             * @description In the metric's unit, 4 places; null when missing.
+             */
+            raw: string | null;
+            /**
+             * Reason
+             * @description Why the value or its Z is missing.
+             */
+            reason: string | null;
+            /**
+             * Z
+             * @description Within the sector, signed so that higher is better.
+             */
+            z: string | null;
+        };
         /** ContributionOut */
         ContributionOut: {
             /**
@@ -2303,6 +2342,21 @@ export interface components {
             /** Symbol */
             symbol: string | null;
         };
+        /**
+         * MetricDirection
+         * @enum {string}
+         */
+        MetricDirection: "higher" | "lower";
+        /**
+         * MetricTier
+         * @enum {string}
+         */
+        MetricTier: "A" | "B";
+        /**
+         * MetricUnit
+         * @enum {string}
+         */
+        MetricUnit: "percent" | "percentage_points" | "ratio";
         /** MonthlyYieldOut */
         MonthlyYieldOut: {
             /**
@@ -3284,6 +3338,58 @@ export interface components {
             /** Sector Code */
             sector_code: string;
         };
+        /** SectorCompaniesOut */
+        SectorCompaniesOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Companies
+             * @description Ranked first, then those without a composite by symbol.
+             */
+            companies: components["schemas"]["SectorCompanyOut"][];
+            /** Metrics */
+            metrics: components["schemas"]["SetMetricOut"][];
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /**
+             * Set File
+             * @description The metric set file the sector uses.
+             */
+            set_file: string;
+        };
+        /** SectorCompanyOut */
+        SectorCompanyOut: {
+            /** Composite */
+            composite: string | null;
+            /**
+             * Metrics
+             * @description By metric id, Tier A only.
+             */
+            metrics: {
+                [key: string]: components["schemas"]["CompanyMetricOut"];
+            };
+            /** Metrics Used */
+            metrics_used: number;
+            /** Name */
+            name: string;
+            /**
+             * Partial
+             * @description Lacks a Z for a weighed metric that other companies have one for.
+             */
+            partial: boolean;
+            /**
+             * Rank
+             * @description By composite, 1 the highest. Null without one.
+             */
+            rank: number | null;
+            /** Symbol */
+            symbol: string | null;
+        };
         /** SectorExposureIn */
         SectorExposureIn: {
             /**
@@ -3463,6 +3569,54 @@ export interface components {
             opens_at: string;
             /** Special */
             special: string | null;
+        };
+        /** SetMetricOut */
+        SetMetricOut: {
+            /** Center */
+            center: string | null;
+            /** @description Null for a Tier B KPI. */
+            direction: components["schemas"]["MetricDirection"] | null;
+            /** Formula */
+            formula: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Min Years
+             * @description Years of yearly statements a company needs.
+             */
+            min_years: number;
+            /**
+             * Not Available
+             * @description Why a Tier B KPI has no values yet.
+             */
+            not_available: string | null;
+            /** Scale */
+            scale: string | null;
+            /**
+             * Source
+             * @description Where the set's choice of this metric comes from.
+             */
+            source: string;
+            /**
+             * Stand In
+             * @description The usual measure this one stands in for, and why, or null.
+             */
+            stand_in: string | null;
+            /** @description A: computed from statements. B: needs documents. */
+            tier: components["schemas"]["MetricTier"];
+            /** @description Null for a Tier B KPI. */
+            unit: components["schemas"]["MetricUnit"] | null;
+            /** Weight */
+            weight: string;
+            /**
+             * With Value
+             * @description Companies in the sector with a value.
+             */
+            with_value: number;
+            /** @description Null for a Tier B KPI. */
+            z_status: components["schemas"]["FactorRunStatus"] | null;
         };
         /** SnapshotSeriesOut */
         SnapshotSeriesOut: {
@@ -5577,6 +5731,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_sector_companies_api_sectors__sector_code__companies_get: {
+        parameters: {
+            query?: {
+                /** @description The moment to read at; now when left out. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                sector_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectorCompaniesOut"];
                 };
             };
             /** @description Not Found */
