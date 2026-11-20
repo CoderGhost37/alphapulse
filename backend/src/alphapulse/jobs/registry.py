@@ -23,6 +23,7 @@ from alphapulse.macro.jobs import (
 )
 from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
+from alphapulse.tax.rules import tax_rules_recheck
 from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
 from alphapulse.upstox.fundamentals import fundamentals
@@ -206,6 +207,16 @@ JOBS: Mapping[str, Job] = {
             # An hour after score_sectors, so the month's research run comes first.
             schedule="30 10 * * sat,sun",
             run=backtest_sectors,
+        ),
+        Job(
+            name="tax_rules_recheck",
+            description="Marks every tax rule as due for its yearly re-check against the Income "
+            "Tax Department's pages, and logs it. A rule stays in use while due; reseeding it "
+            "with a newer verified-on date clears it.",
+            # A new financial year, and any Finance Act, starts on 1 April.
+            schedule="0 9 1 4 *",
+            run=tax_rules_recheck,
+            catch_up=timedelta(days=31),
         ),
     )
 }

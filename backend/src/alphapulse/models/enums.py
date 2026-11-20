@@ -432,3 +432,62 @@ class EstimateMetric(StrEnum):
     EBITDA = "ebitda"
     PAT = "pat"
     EPS = "eps"
+
+
+class TaxAssetClass(StrEnum):
+    """What a tax rule applies to. Gains on these are taxed by different sections and holding
+    periods, so the sell preview reads the class of the instrument or scheme sold.
+    """
+
+    # Listed equity shares sold with STT paid.
+    LISTED_EQUITY_SHARE = "listed_equity_share"
+    EQUITY_ORIENTED_FUND = "equity_oriented_fund"
+    # A debt-oriented fund, the "specified mutual fund" of section 50AA.
+    SPECIFIED_DEBT_FUND = "specified_debt_fund"
+    # A fund that is neither equity-oriented nor specified, by whether its units are listed.
+    OTHER_FUND_LISTED = "other_fund_listed"
+    OTHER_FUND_UNLISTED = "other_fund_unlisted"
+    GOLD_SILVER_ETF = "gold_silver_etf"
+
+
+class TaxTerm(StrEnum):
+    SHORT = "short"
+    LONG = "long"
+
+
+class TaxRateKind(StrEnum):
+    PERCENT = "percent"
+    # The investor's own income-tax slab rate.
+    SLAB = "slab"
+
+
+class TaxRuleStatus(StrEnum):
+    """Whether a rule was confirmed from a cited official page. A rule that needs review is
+    shown but never used to estimate tax.
+    """
+
+    VERIFIED = "verified"
+    NEEDS_REVIEW = "needs_review"
+
+
+class SchemeTaxClass(StrEnum):
+    """The tax class of a mutual fund scheme: a fund `TaxAssetClass`, or needs review when its
+    SEBI category alone does not settle it.
+    """
+
+    EQUITY_ORIENTED_FUND = "equity_oriented_fund"
+    SPECIFIED_DEBT_FUND = "specified_debt_fund"
+    OTHER_FUND_LISTED = "other_fund_listed"
+    OTHER_FUND_UNLISTED = "other_fund_unlisted"
+    GOLD_SILVER_ETF = "gold_silver_etf"
+    NEEDS_REVIEW = "needs_review"
+
+
+class TaxResidency(StrEnum):
+    RESIDENT = "resident"
+    NON_RESIDENT = "non_resident"
+
+
+class TaxRegime(StrEnum):
+    NEW = "new"
+    OLD = "old"

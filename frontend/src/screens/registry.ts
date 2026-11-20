@@ -25,6 +25,7 @@ import { JournalScreen } from './JournalScreen'
 import { MarketScreen } from './MarketScreen'
 import { ReviewScreen } from './ReviewScreen'
 import { SectorsScreen } from './SectorsScreen'
+import { SettingsScreen } from './SettingsScreen'
 import { SourcesScreen } from './SourcesScreen'
 import { SystemScreen } from './SystemScreen'
 import { ThemesScreen } from './ThemesScreen'
@@ -302,21 +303,8 @@ export const SCREENS = [
     label: 'Settings',
     icon: Settings,
     group: 'system',
-    status: 'planned',
-    plan: {
-      summary: 'Your tax profile, indicator defaults, channels and tokens.',
-      will: [
-        { label: 'Tax profile', detail: 'Residency and slab.' },
-        { label: 'Indicator defaults', detail: 'The parameters rules start from.' },
-        { label: 'Channels', detail: 'Where suggestions are sent.' },
-        { label: 'Tokens', detail: 'Broker token status, and a revoke-and-stop button that wipes stored tokens and pauses broker jobs.' },
-      ],
-      arrives: [
-        { item: 12, what: 'token handling and revoke-and-stop' },
-        { item: 16, what: 'tax profile' },
-        { item: 21, what: 'notification channels' },
-      ],
-    },
+    status: 'live',
+    component: SettingsScreen,
   },
 ] as const satisfies readonly Screen[]
 

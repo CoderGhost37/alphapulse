@@ -244,6 +244,12 @@ export function formatExact(value: string | null | undefined): string {
   return `${amount.lt(0) ? MINUS : ''}${amount.abs().toFixed()}`
 }
 
+/** A rate as stated, with every significant place and a percent sign: `12.5%`, `20%`. */
+export function formatRate(value: string | null | undefined): string {
+  if (value == null) return MISSING
+  return `${formatExact(value)}%`
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 /** A market date with its weekday, `Sun 1 Feb 2026`. The date is already IST and is not shifted. */

@@ -54,7 +54,8 @@ services:
 
   migrate:
     <<: *backend
-    command: [alembic, upgrade, head]
+    # The tax rules are data in alphapulse.tax.rules; seeding again writes nothing unless one changed.
+    command: [sh, -c, "alembic upgrade head && alphapulse tax seed-rules"]
     depends_on:
       postgres:
         condition: service_healthy

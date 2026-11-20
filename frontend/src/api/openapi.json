@@ -1732,6 +1732,23 @@
         "title": "CitedDocumentOut",
         "type": "object"
       },
+      "ClassCountOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "tax_class": {
+            "$ref": "#/components/schemas/SchemeTaxClass"
+          }
+        },
+        "required": [
+          "tax_class",
+          "count"
+        ],
+        "title": "ClassCountOut",
+        "type": "object"
+      },
       "CompanyMetricOut": {
         "properties": {
           "note": {
@@ -7738,6 +7755,166 @@
         "title": "ScaleRule",
         "type": "string"
       },
+      "SchemeClassOut": {
+        "properties": {
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "amfi_code": {
+            "title": "Amfi Code",
+            "type": "integer"
+          },
+          "basis": {
+            "description": "The SEBI category text the class was worked out from.",
+            "title": "Basis",
+            "type": "string"
+          },
+          "derived_class": {
+            "$ref": "#/components/schemas/SchemeTaxClass"
+          },
+          "derived_reason": {
+            "title": "Derived Reason",
+            "type": "string"
+          },
+          "lock_in_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ELSS: months after allotment before redemption.",
+            "title": "Lock In Months"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option"
+          },
+          "overridden_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overridden At"
+          },
+          "override_class": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchemeTaxClass"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Reason"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
+          },
+          "tax_class": {
+            "$ref": "#/components/schemas/SchemeTaxClass",
+            "description": "The override when set, else the derived class."
+          }
+        },
+        "required": [
+          "amfi_code",
+          "name",
+          "amc",
+          "plan",
+          "option",
+          "basis",
+          "derived_class",
+          "derived_reason",
+          "lock_in_months",
+          "override_class",
+          "override_reason",
+          "overridden_at",
+          "tax_class"
+        ],
+        "title": "SchemeClassOut",
+        "type": "object"
+      },
+      "SchemeClassPage": {
+        "properties": {
+          "counts": {
+            "description": "Every class, in order, by effective class.",
+            "items": {
+              "$ref": "#/components/schemas/ClassCountOut"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page.",
+            "title": "Next After"
+          },
+          "schemes": {
+            "items": {
+              "$ref": "#/components/schemas/SchemeClassOut"
+            },
+            "title": "Schemes",
+            "type": "array"
+          },
+          "unclassified": {
+            "description": "Schemes the next amfi_nav run will classify.",
+            "title": "Unclassified",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "counts",
+          "unclassified",
+          "schemes",
+          "next_after"
+        ],
+        "title": "SchemeClassPage",
+        "type": "object"
+      },
       "SchemeOut": {
         "properties": {
           "amc": {
@@ -7831,12 +8008,51 @@
         "title": "SchemeOut",
         "type": "object"
       },
+      "SchemeOverrideIn": {
+        "properties": {
+          "reason": {
+            "description": "Why, in at most 500 characters.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "tax_class": {
+            "enum": [
+              "equity_oriented_fund",
+              "specified_debt_fund",
+              "other_fund_listed",
+              "other_fund_unlisted",
+              "gold_silver_etf"
+            ],
+            "title": "Tax Class",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tax_class",
+          "reason"
+        ],
+        "title": "SchemeOverrideIn",
+        "type": "object"
+      },
       "SchemePlan": {
         "enum": [
           "direct",
           "regular"
         ],
         "title": "SchemePlan",
+        "type": "string"
+      },
+      "SchemeTaxClass": {
+        "description": "The tax class of a mutual fund scheme: a fund `TaxAssetClass`, or needs review when its\nSEBI category alone does not settle it.",
+        "enum": [
+          "equity_oriented_fund",
+          "specified_debt_fund",
+          "other_fund_listed",
+          "other_fund_unlisted",
+          "gold_silver_etf",
+          "needs_review"
+        ],
+        "title": "SchemeTaxClass",
         "type": "string"
       },
       "ScreenAllocationOut": {
@@ -9502,6 +9718,25 @@
         "title": "Source",
         "type": "string"
       },
+      "SourceOut": {
+        "properties": {
+          "passage": {
+            "description": "Verbatim from the page; text in square brackets is ours.",
+            "title": "Passage",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "passage"
+        ],
+        "title": "SourceOut",
+        "type": "object"
+      },
       "SpendOut": {
         "properties": {
           "cap_usd": {
@@ -10019,6 +10254,435 @@
         ],
         "title": "TargetIn",
         "type": "object"
+      },
+      "TaxAssetClass": {
+        "description": "What a tax rule applies to. Gains on these are taxed by different sections and holding\nperiods, so the sell preview reads the class of the instrument or scheme sold.",
+        "enum": [
+          "listed_equity_share",
+          "equity_oriented_fund",
+          "specified_debt_fund",
+          "other_fund_listed",
+          "other_fund_unlisted",
+          "gold_silver_etf"
+        ],
+        "title": "TaxAssetClass",
+        "type": "string"
+      },
+      "TaxProfileIn": {
+        "properties": {
+          "cess_percent": {
+            "title": "Cess Percent",
+            "type": "string"
+          },
+          "financial_year": {
+            "description": "The first year of the financial year: 2026 is FY 2026-27.",
+            "title": "Financial Year",
+            "type": "integer"
+          },
+          "long_term_loss_carried": {
+            "title": "Long Term Loss Carried",
+            "type": "string"
+          },
+          "realised_ltcg_equity": {
+            "title": "Realised Ltcg Equity",
+            "type": "string"
+          },
+          "realised_ltcg_other": {
+            "title": "Realised Ltcg Other",
+            "type": "string"
+          },
+          "realised_stcg_equity": {
+            "description": "Rupees, at most 2 decimal places. A net loss is negative.",
+            "title": "Realised Stcg Equity",
+            "type": "string"
+          },
+          "realised_stcg_slab": {
+            "title": "Realised Stcg Slab",
+            "type": "string"
+          },
+          "regime": {
+            "$ref": "#/components/schemas/TaxRegime"
+          },
+          "residency": {
+            "$ref": "#/components/schemas/TaxResidency"
+          },
+          "short_term_loss_carried": {
+            "description": "Rupees, not negative.",
+            "title": "Short Term Loss Carried",
+            "type": "string"
+          },
+          "slab_percent": {
+            "description": "Percent, 0 to 100, at most 2 decimal places.",
+            "title": "Slab Percent",
+            "type": "string"
+          },
+          "surcharge_percent": {
+            "title": "Surcharge Percent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "residency",
+          "regime",
+          "financial_year",
+          "slab_percent",
+          "surcharge_percent",
+          "cess_percent",
+          "realised_stcg_equity",
+          "realised_ltcg_equity",
+          "realised_stcg_slab",
+          "realised_ltcg_other",
+          "short_term_loss_carried",
+          "long_term_loss_carried"
+        ],
+        "title": "TaxProfileIn",
+        "type": "object"
+      },
+      "TaxProfileOut": {
+        "properties": {
+          "cess_percent": {
+            "title": "Cess Percent",
+            "type": "string"
+          },
+          "financial_year": {
+            "description": "The first year of the financial year: 2026 is FY 2026-27.",
+            "title": "Financial Year",
+            "type": "integer"
+          },
+          "long_term_loss_carried": {
+            "title": "Long Term Loss Carried",
+            "type": "string"
+          },
+          "realised_ltcg_equity": {
+            "description": "Long-term gains under 112A.",
+            "title": "Realised Ltcg Equity",
+            "type": "string"
+          },
+          "realised_ltcg_other": {
+            "description": "Long-term gains under 112.",
+            "title": "Realised Ltcg Other",
+            "type": "string"
+          },
+          "realised_stcg_equity": {
+            "description": "Short-term gains taxed at the 111A rate.",
+            "title": "Realised Stcg Equity",
+            "type": "string"
+          },
+          "realised_stcg_slab": {
+            "description": "Short-term gains taxed at slab rates.",
+            "title": "Realised Stcg Slab",
+            "type": "string"
+          },
+          "regime": {
+            "$ref": "#/components/schemas/TaxRegime"
+          },
+          "residency": {
+            "$ref": "#/components/schemas/TaxResidency"
+          },
+          "short_term_loss_carried": {
+            "title": "Short Term Loss Carried",
+            "type": "string"
+          },
+          "slab_percent": {
+            "title": "Slab Percent",
+            "type": "string"
+          },
+          "surcharge_percent": {
+            "title": "Surcharge Percent",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "residency",
+          "regime",
+          "financial_year",
+          "slab_percent",
+          "surcharge_percent",
+          "cess_percent",
+          "realised_stcg_equity",
+          "realised_ltcg_equity",
+          "realised_stcg_slab",
+          "realised_ltcg_other",
+          "short_term_loss_carried",
+          "long_term_loss_carried",
+          "updated_at"
+        ],
+        "title": "TaxProfileOut",
+        "type": "object"
+      },
+      "TaxRateKind": {
+        "enum": [
+          "percent",
+          "slab"
+        ],
+        "title": "TaxRateKind",
+        "type": "string"
+      },
+      "TaxRegime": {
+        "enum": [
+          "new",
+          "old"
+        ],
+        "title": "TaxRegime",
+        "type": "string"
+      },
+      "TaxResidency": {
+        "enum": [
+          "resident",
+          "non_resident"
+        ],
+        "title": "TaxResidency",
+        "type": "string"
+      },
+      "TaxRuleOut": {
+        "properties": {
+          "acquired_before": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquired Before"
+          },
+          "acquired_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquired From"
+          },
+          "asset_class": {
+            "$ref": "#/components/schemas/TaxAssetClass"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "exemption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rupees a financial year, across the section.",
+            "title": "Exemption"
+          },
+          "indexation": {
+            "title": "Indexation",
+            "type": "boolean"
+          },
+          "long_term_after_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Held for more than this many calendar months is long-term; null is never.",
+            "title": "Long Term After Months"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "rate_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxRateKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rate_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Percent"
+          },
+          "recheck_due_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The yearly re-check fell due on this date and has not been done.",
+            "title": "Recheck Due Since"
+          },
+          "review_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reason"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaxRuleStatus"
+          },
+          "term": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxTerm"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on a rule under review that is not settled."
+          },
+          "transfer_before": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Transfers before this date.",
+            "title": "Transfer Before"
+          },
+          "transfer_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Transfers on or after this date.",
+            "title": "Transfer From"
+          },
+          "verified_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified On"
+          }
+        },
+        "required": [
+          "code",
+          "asset_class",
+          "term",
+          "long_term_after_months",
+          "rate_kind",
+          "rate_percent",
+          "indexation",
+          "exemption",
+          "transfer_from",
+          "transfer_before",
+          "acquired_from",
+          "acquired_before",
+          "section",
+          "note",
+          "sources",
+          "status",
+          "verified_on",
+          "review_reason",
+          "recheck_due_since"
+        ],
+        "title": "TaxRuleOut",
+        "type": "object"
+      },
+      "TaxRuleStatus": {
+        "description": "Whether a rule was confirmed from a cited official page. A rule that needs review is\nshown but never used to estimate tax.",
+        "enum": [
+          "verified",
+          "needs_review"
+        ],
+        "title": "TaxRuleStatus",
+        "type": "string"
+      },
+      "TaxRulesOut": {
+        "properties": {
+          "rules": {
+            "description": "By asset class, then code.",
+            "items": {
+              "$ref": "#/components/schemas/TaxRuleOut"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "seeded": {
+            "description": "How many rules the code seeds; rules is empty until seeded.",
+            "title": "Seeded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rules",
+          "seeded"
+        ],
+        "title": "TaxRulesOut",
+        "type": "object"
+      },
+      "TaxTerm": {
+        "enum": [
+          "short",
+          "long"
+        ],
+        "title": "TaxTerm",
+        "type": "string"
       },
       "ThemeCreateIn": {
         "additionalProperties": false,
@@ -15063,6 +15727,323 @@
         "summary": "Get Sector Companies",
         "tags": [
           "sectors"
+        ]
+      }
+    },
+    "/api/tax/profile": {
+      "get": {
+        "operationId": "get_tax_profile_api_tax_profile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Tax Profile",
+        "tags": [
+          "tax"
+        ]
+      },
+      "put": {
+        "description": "Replace the tax profile, audited. The same values again change nothing.",
+        "operationId": "set_tax_profile_api_tax_profile_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaxProfileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Tax Profile",
+        "tags": [
+          "tax"
+        ]
+      }
+    },
+    "/api/tax/rules": {
+      "get": {
+        "description": "Every capital-gains rule with its section, rate, holding period, dates and source.",
+        "operationId": "list_tax_rules_api_tax_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxRulesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Tax Rules",
+        "tags": [
+          "tax"
+        ]
+      }
+    },
+    "/api/tax/schemes": {
+      "get": {
+        "description": "Schemes with their tax class by AMFI code, and the count in each class.",
+        "operationId": "list_scheme_classes_api_tax_schemes_get",
+        "parameters": [
+          {
+            "description": "Only this effective class.",
+            "in": "query",
+            "name": "class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SchemeTaxClass"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this effective class.",
+              "title": "Class"
+            }
+          },
+          {
+            "description": "Only overridden, or only not.",
+            "in": "query",
+            "name": "overridden",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only overridden, or only not.",
+              "title": "Overridden"
+            }
+          },
+          {
+            "description": "Only AMFI codes above this.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only AMFI codes above this.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchemeClassPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Scheme Classes",
+        "tags": [
+          "tax"
+        ]
+      }
+    },
+    "/api/tax/schemes/{amfi_code}/class": {
+      "delete": {
+        "description": "Remove a scheme's override, audited, so its category decides its class again.",
+        "operationId": "clear_scheme_class_api_tax_schemes__amfi_code__class_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "amfi_code",
+            "required": true,
+            "schema": {
+              "title": "Amfi Code",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchemeClassOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Scheme Class",
+        "tags": [
+          "tax"
+        ]
+      },
+      "put": {
+        "description": "Set a scheme's tax class by hand with a reason, audited. The same class and reason again\nchange nothing.",
+        "operationId": "override_scheme_class_api_tax_schemes__amfi_code__class_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "amfi_code",
+            "required": true,
+            "schema": {
+              "title": "Amfi Code",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SchemeOverrideIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchemeClassOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Override Scheme Class",
+        "tags": [
+          "tax"
         ]
       }
     },

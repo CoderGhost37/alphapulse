@@ -23,6 +23,8 @@ from alphapulse.models.enums import HistoryWindowStatus, JobStatus, Source, Upst
 from alphapulse.raw_store import RawStore
 from alphapulse.scoring.backtest import take_backtest
 from alphapulse.settings import Settings
+from alphapulse.tax import rules as tax_rules
+from alphapulse.tax import schemes as tax_schemes
 from alphapulse.universe.caps import CapImport, CaptureOutcome, import_cap_file
 from alphapulse.universe.importer import NIFTY_500, import_constituents
 from alphapulse.upstox import UpstoxError, UpstoxLoginMissingError, open_client
@@ -310,4 +312,31 @@ def auth_status(settings: Settings) -> int:
     print(f"Live sessions: {found.live_sessions}.")
     if found.locked_until is not None:
         print(f"Logins refused until {found.locked_until.astimezone(IST):%H:%M} IST.")
+    return 0
+
+
+def seed_tax_rules(settings: Settings, clock: Clock = utc_now) -> int:
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            changed = tax_rules.sync_tax_rules(session, now=clock())
+            session.commit()
+    finally:
+        engine.dispose()
+    total = len(tax_rules.SEEDED_RULES)
+    print(
+        f"{changed} of {total} tax rules written" if changed else f"all {total} tax rules unchanged"
+    )
+    return 0
+
+
+def classify_schemes(settings: Settings, clock: Clock = utc_now) -> int:
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            changed = tax_schemes.classify_schemes(session, now=clock())
+            session.commit()
+    finally:
+        engine.dispose()
+    print(f"{changed} scheme tax classes written")
     return 0

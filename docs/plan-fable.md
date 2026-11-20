@@ -177,6 +177,7 @@ If TOTP needs daily approval, the fallback is a morning Telegram message with an
 - **Sell preview:** lots used, gain per lot, short or long term, days to long-term, exit load, remaining ₹1.25 lakh exemption, estimated tax with cess, surcharge and slab, and "waiting N days changes tax by ₹X". Every line opens to show its working.
 - **Corporate actions:** Upstox's corporate-actions endpoint flags them; Kushagra confirms before lots are adjusted. Splits keep the original date; bonus lots get zero cost and the allotment date.
 - **Exit loads:** entered per scheme with a link to the scheme document.
+- **Built (item 16, 20 Nov 2026):** `tax_rule` rows with verbatim official passages (`alphapulse tax seed-rules`), `choose_rule` over them, `tax_profile` edited in Settings, scheme tax classes from the SEBI category with an audited override, and a re-check reminder every 1 April. The Income Tax Department's site refused the VPS, so the rules cite the CBDT FAQs, AMFI's note and the Finance Bill 2026 memorandum; gold and silver ETF rules and a few older-lot cases need review. See PROGRESS.md.
 
 ## Rules and suggestions
 

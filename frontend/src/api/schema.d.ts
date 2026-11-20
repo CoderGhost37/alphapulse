@@ -1166,6 +1166,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tax/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Tax Profile */
+        get: operations["get_tax_profile_api_tax_profile_get"];
+        /**
+         * Set Tax Profile
+         * @description Replace the tax profile, audited. The same values again change nothing.
+         */
+        put: operations["set_tax_profile_api_tax_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tax/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tax Rules
+         * @description Every capital-gains rule with its section, rate, holding period, dates and source.
+         */
+        get: operations["list_tax_rules_api_tax_rules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tax/schemes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scheme Classes
+         * @description Schemes with their tax class by AMFI code, and the count in each class.
+         */
+        get: operations["list_scheme_classes_api_tax_schemes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tax/schemes/{amfi_code}/class": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Override Scheme Class
+         * @description Set a scheme's tax class by hand with a reason, audited. The same class and reason again
+         *     change nothing.
+         */
+        put: operations["override_scheme_class_api_tax_schemes__amfi_code__class_put"];
+        post?: never;
+        /**
+         * Clear Scheme Class
+         * @description Remove a scheme's override, audited, so its category decides its class again.
+         */
+        delete: operations["clear_scheme_class_api_tax_schemes__amfi_code__class_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/themes": {
         parameters: {
             query?: never;
@@ -2228,6 +2314,12 @@ export interface components {
             publisher: string;
             /** Title */
             title: string;
+        };
+        /** ClassCountOut */
+        ClassCountOut: {
+            /** Count */
+            count: number;
+            tax_class: components["schemas"]["SchemeTaxClass"];
         };
         /** CompanyMetricOut */
         CompanyMetricOut: {
@@ -4752,6 +4844,59 @@ export interface components {
          * @enum {string}
          */
         ScaleRule: "mad" | "mean_ad" | "per_sector";
+        /** SchemeClassOut */
+        SchemeClassOut: {
+            /** Amc */
+            amc: string;
+            /** Amfi Code */
+            amfi_code: number;
+            /**
+             * Basis
+             * @description The SEBI category text the class was worked out from.
+             */
+            basis: string;
+            derived_class: components["schemas"]["SchemeTaxClass"];
+            /** Derived Reason */
+            derived_reason: string;
+            /**
+             * Lock In Months
+             * @description ELSS: months after allotment before redemption.
+             */
+            lock_in_months: number | null;
+            /** Name */
+            name: string;
+            /** Option */
+            option: string | null;
+            /** Overridden At */
+            overridden_at: string | null;
+            override_class: components["schemas"]["SchemeTaxClass"] | null;
+            /** Override Reason */
+            override_reason: string | null;
+            /** Plan */
+            plan: string | null;
+            /** @description The override when set, else the derived class. */
+            tax_class: components["schemas"]["SchemeTaxClass"];
+        };
+        /** SchemeClassPage */
+        SchemeClassPage: {
+            /**
+             * Counts
+             * @description Every class, in order, by effective class.
+             */
+            counts: components["schemas"]["ClassCountOut"][];
+            /**
+             * Next After
+             * @description Pass as `after` for the next page.
+             */
+            next_after: number | null;
+            /** Schemes */
+            schemes: components["schemas"]["SchemeClassOut"][];
+            /**
+             * Unclassified
+             * @description Schemes the next amfi_nav run will classify.
+             */
+            unclassified: number;
+        };
         /** SchemeOut */
         SchemeOut: {
             /** Amc */
@@ -4771,11 +4916,31 @@ export interface components {
             option: string | null;
             plan: components["schemas"]["SchemePlan"] | null;
         };
+        /** SchemeOverrideIn */
+        SchemeOverrideIn: {
+            /**
+             * Reason
+             * @description Why, in at most 500 characters.
+             */
+            reason: string;
+            /**
+             * Tax Class
+             * @enum {string}
+             */
+            tax_class: "equity_oriented_fund" | "specified_debt_fund" | "other_fund_listed" | "other_fund_unlisted" | "gold_silver_etf";
+        };
         /**
          * SchemePlan
          * @enum {string}
          */
         SchemePlan: "direct" | "regular";
+        /**
+         * SchemeTaxClass
+         * @description The tax class of a mutual fund scheme: a fund `TaxAssetClass`, or needs review when its
+         *     SEBI category alone does not settle it.
+         * @enum {string}
+         */
+        SchemeTaxClass: "equity_oriented_fund" | "specified_debt_fund" | "other_fund_listed" | "other_fund_unlisted" | "gold_silver_etf" | "needs_review";
         /** ScreenAllocationOut */
         ScreenAllocationOut: {
             /** @description Decides which sectors step 2 keeps. */
@@ -5485,6 +5650,16 @@ export interface components {
          * @enum {string}
          */
         Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices" | "fred";
+        /** SourceOut */
+        SourceOut: {
+            /**
+             * Passage
+             * @description Verbatim from the page; text in square brackets is ours.
+             */
+            passage: string;
+            /** Url */
+            url: string;
+        };
         /** SpendOut */
         SpendOut: {
             /** Cap Usd */
@@ -5716,6 +5891,188 @@ export interface components {
              */
             price: number | string;
         };
+        /**
+         * TaxAssetClass
+         * @description What a tax rule applies to. Gains on these are taxed by different sections and holding
+         *     periods, so the sell preview reads the class of the instrument or scheme sold.
+         * @enum {string}
+         */
+        TaxAssetClass: "listed_equity_share" | "equity_oriented_fund" | "specified_debt_fund" | "other_fund_listed" | "other_fund_unlisted" | "gold_silver_etf";
+        /** TaxProfileIn */
+        TaxProfileIn: {
+            /** Cess Percent */
+            cess_percent: string;
+            /**
+             * Financial Year
+             * @description The first year of the financial year: 2026 is FY 2026-27.
+             */
+            financial_year: number;
+            /** Long Term Loss Carried */
+            long_term_loss_carried: string;
+            /** Realised Ltcg Equity */
+            realised_ltcg_equity: string;
+            /** Realised Ltcg Other */
+            realised_ltcg_other: string;
+            /**
+             * Realised Stcg Equity
+             * @description Rupees, at most 2 decimal places. A net loss is negative.
+             */
+            realised_stcg_equity: string;
+            /** Realised Stcg Slab */
+            realised_stcg_slab: string;
+            regime: components["schemas"]["TaxRegime"];
+            residency: components["schemas"]["TaxResidency"];
+            /**
+             * Short Term Loss Carried
+             * @description Rupees, not negative.
+             */
+            short_term_loss_carried: string;
+            /**
+             * Slab Percent
+             * @description Percent, 0 to 100, at most 2 decimal places.
+             */
+            slab_percent: string;
+            /** Surcharge Percent */
+            surcharge_percent: string;
+        };
+        /** TaxProfileOut */
+        TaxProfileOut: {
+            /** Cess Percent */
+            cess_percent: string;
+            /**
+             * Financial Year
+             * @description The first year of the financial year: 2026 is FY 2026-27.
+             */
+            financial_year: number;
+            /** Long Term Loss Carried */
+            long_term_loss_carried: string;
+            /**
+             * Realised Ltcg Equity
+             * @description Long-term gains under 112A.
+             */
+            realised_ltcg_equity: string;
+            /**
+             * Realised Ltcg Other
+             * @description Long-term gains under 112.
+             */
+            realised_ltcg_other: string;
+            /**
+             * Realised Stcg Equity
+             * @description Short-term gains taxed at the 111A rate.
+             */
+            realised_stcg_equity: string;
+            /**
+             * Realised Stcg Slab
+             * @description Short-term gains taxed at slab rates.
+             */
+            realised_stcg_slab: string;
+            regime: components["schemas"]["TaxRegime"];
+            residency: components["schemas"]["TaxResidency"];
+            /** Short Term Loss Carried */
+            short_term_loss_carried: string;
+            /** Slab Percent */
+            slab_percent: string;
+            /** Surcharge Percent */
+            surcharge_percent: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * TaxRateKind
+         * @enum {string}
+         */
+        TaxRateKind: "percent" | "slab";
+        /**
+         * TaxRegime
+         * @enum {string}
+         */
+        TaxRegime: "new" | "old";
+        /**
+         * TaxResidency
+         * @enum {string}
+         */
+        TaxResidency: "resident" | "non_resident";
+        /** TaxRuleOut */
+        TaxRuleOut: {
+            /** Acquired Before */
+            acquired_before: string | null;
+            /** Acquired From */
+            acquired_from: string | null;
+            asset_class: components["schemas"]["TaxAssetClass"];
+            /** Code */
+            code: string;
+            /**
+             * Exemption
+             * @description Rupees a financial year, across the section.
+             */
+            exemption: string | null;
+            /** Indexation */
+            indexation: boolean;
+            /**
+             * Long Term After Months
+             * @description Held for more than this many calendar months is long-term; null is never.
+             */
+            long_term_after_months: number | null;
+            /** Note */
+            note: string | null;
+            rate_kind: components["schemas"]["TaxRateKind"] | null;
+            /** Rate Percent */
+            rate_percent: string | null;
+            /**
+             * Recheck Due Since
+             * @description The yearly re-check fell due on this date and has not been done.
+             */
+            recheck_due_since: string | null;
+            /** Review Reason */
+            review_reason: string | null;
+            /** Section */
+            section: string;
+            /** Sources */
+            sources: components["schemas"]["SourceOut"][];
+            status: components["schemas"]["TaxRuleStatus"];
+            /** @description Null on a rule under review that is not settled. */
+            term: components["schemas"]["TaxTerm"] | null;
+            /**
+             * Transfer Before
+             * @description Transfers before this date.
+             */
+            transfer_before: string | null;
+            /**
+             * Transfer From
+             * @description Transfers on or after this date.
+             */
+            transfer_from: string | null;
+            /** Verified On */
+            verified_on: string | null;
+        };
+        /**
+         * TaxRuleStatus
+         * @description Whether a rule was confirmed from a cited official page. A rule that needs review is
+         *     shown but never used to estimate tax.
+         * @enum {string}
+         */
+        TaxRuleStatus: "verified" | "needs_review";
+        /** TaxRulesOut */
+        TaxRulesOut: {
+            /**
+             * Rules
+             * @description By asset class, then code.
+             */
+            rules: components["schemas"]["TaxRuleOut"][];
+            /**
+             * Seeded
+             * @description How many rules the code seeds; rules is empty until seeded.
+             */
+            seeded: number;
+        };
+        /**
+         * TaxTerm
+         * @enum {string}
+         */
+        TaxTerm: "short" | "long";
         /** ThemeCreateIn */
         ThemeCreateIn: {
             details: components["schemas"]["ThemeDetailsIn"];
@@ -8842,6 +9199,218 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tax_profile_api_tax_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxProfileOut"];
+                };
+            };
+        };
+    };
+    set_tax_profile_api_tax_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaxProfileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxProfileOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_tax_rules_api_tax_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRulesOut"];
+                };
+            };
+        };
+    };
+    list_scheme_classes_api_tax_schemes_get: {
+        parameters: {
+            query?: {
+                /** @description Only this effective class. */
+                class?: components["schemas"]["SchemeTaxClass"] | null;
+                /** @description Only overridden, or only not. */
+                overridden?: boolean | null;
+                /** @description Only AMFI codes above this. */
+                after?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchemeClassPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    override_scheme_class_api_tax_schemes__amfi_code__class_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                amfi_code: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchemeOverrideIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchemeClassOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    clear_scheme_class_api_tax_schemes__amfi_code__class_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                amfi_code: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchemeClassOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
