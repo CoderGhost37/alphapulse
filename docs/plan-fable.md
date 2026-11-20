@@ -99,7 +99,7 @@ Spec entities, plus the ones needed for lots, jobs, suggestions and auditing (ma
 | Ledger | `transaction`+, `lot`, `lot_match`+, `cash_flow`, `corporate_action`, `holding_snapshot`+ | `lot_match` links a sell to the lots it used up. `holding_snapshot` is Groww's view, used to reconcile. |
 | Tax | `tax_rule`+, `exit_load_schedule`+, `tax_profile`+ | Rates and holding periods are dated rows with a source URL and verified-on date, not code. |
 | Rules and suggestions | `alert_rule`, `alert_event`, `suggestion`+, `notification`+, `watchlist`+ | `alert_event` stores the exact inputs that fired. `suggestion` is the message built from one or more events. |
-| Research | `fundamental_snapshot`, `shareholding_snapshot`, `fund_metric_snapshot`, `macro_snapshot`, `news_item` | All in v1 except `fund_metric_snapshot` (fund explorer, later). |
+| Research | `fundamental_snapshot`, `shareholding_snapshot`, `fund_metric_snapshot`, `macro_snapshot`, `news_item` | All in v1. `fund_metric_snapshot` holds each live scheme's rolling returns by horizon (item 29). |
 | Ops | `provider_session`+, `provider_status`+, `job_run`+, `raw_artifact`+, `audit_log`+, `user_settings` | `provider_session` holds encrypted tokens and expiry dates. `provider_status` holds each provider's latest login check and no token. `raw_artifact` keeps each download and response with a hash. |
 
 ## Ingestion jobs
@@ -119,7 +119,7 @@ All times IST. Every job is idempotent, records a `job_run` row (shown on the Sy
 | Macro | VIX and indices live; FII/DII daily 19:00; Nifty valuation daily or monthly; RBI and CPI on release | See "Macro strip and news" |
 | Upstox announcements watch | Weekly | Upstox developer announcements page; new deprecations raise an alert |
 | AMFI NAV | 21:30, 23:30, then 07:30 and 10:30 next day | `NAVAll.txt` |
-| AMFI TER | Monthly | AMFI TER files |
+| AMFI TER | Monthly (3rd, 08:00 IST), plus each month of the last year not yet stored complete | AMFI's scheme-wise TER workbook and its scheme master |
 | SIP unit estimate | Day after each SIP date, once NAV is in | Internal; replaced by the CAS on upload |
 | Reconciliation | After holdings sync and after any import | Internal |
 | Rule evaluation | After daily bars, after NAV, and live from the feed | Internal |
@@ -328,7 +328,7 @@ AlphaPulse calls Upstox with plain `httpx2`, not the official `upstox-python-sdk
 | Import | Yes | CAS upload, trade history upload, manual lot and corporate-action entry. |
 | System | Yes | Jobs, connections, rate limits, WebSocket, raw data, notification log, audit log. |
 | Settings | Yes | Tax profile, indicator defaults, channels, tokens, "revoke and stop" button. |
-| Fund explorer | Later | Category, TER, rolling returns, exit load, SIP calculator, overlap. |
+| Funds (fund explorer) | Yes (item 29) | Category, tax class, TER and rolling returns, with a scheme sheet. Exit load, SIP calculator and overlap later. |
 | Screener | Later | Fundamental and technical filters on Upstox data, editable thresholds. |
 | Macro and news | Yes | Macro strip on Today; a Market screen with the full macro series; a News feed for holdings and watchlist plus official RSS. |
 | Research | After Phase 2 | Macro themes, review queue, sector scoreboard, universe screen, candidate board. See `docs/plan-research-funnel.md`. |
@@ -397,6 +397,7 @@ AlphaPulse calls Upstox with plain `httpx2`, not the official `upstox-python-sdk
 
 **Phase 6: research depth.**
 29. Fund explorer with TER ingest and rolling returns.
+   - **Built (21 Nov 2026).** The `amfi_ter` job reads AMFI's scheme-wise TER workbook (the Excel download of its TER page) for each month of the last year not yet stored complete, and keeps each line's row of the month's latest TER date. The file names schemes by NSDL code and name, not AMFI code, so a line reaches stored schemes only where its name matches AMFI's scheme master file letter for letter and digit for digit; the rest are counted, never guessed. The `fund_metrics` job works out 1, 3 and 5 year rolling CAGR over month-end windows of the last 5 years, with the median, 10th and 90th percentiles, the latest point return and the share of windows above the median of the same category and plan. Research → Funds lists, filters and sorts live schemes; a scheme sheet shows the NAV line, the rolling returns and the TER history, each figure with its working. Rolling returns need NAV history, which only the per-AMC backfill brings. See PROGRESS.md.
 30. Screener with editable thresholds.
 31. Read-only AlphaPulse MCP server and the OpenAI dots channel, after a spike on MCP Events.
 

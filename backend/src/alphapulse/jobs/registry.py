@@ -8,7 +8,9 @@ from collections.abc import Mapping
 from datetime import timedelta
 
 from alphapulse.amfi.nav_job import amfi_nav
+from alphapulse.amfi.ter_job import amfi_ter
 from alphapulse.extraction.job import extract_documents
+from alphapulse.funds.metrics import fund_metrics
 from alphapulse.jobs.housekeeping import heartbeat, stale_run_sweep
 from alphapulse.jobs.job import Job
 from alphapulse.macro.jobs import (
@@ -65,6 +67,26 @@ JOBS: Mapping[str, Job] = {
             schedule="30 7,10,21,23 * * *",
             run=amfi_nav,
             catch_up=timedelta(hours=2),
+        ),
+        Job(
+            name="amfi_ter",
+            description="Fetches AMFI's scheme-wise TER workbook for each month of the last year "
+            "not yet stored complete, keeps every file, stores each scheme's TER for the month "
+            "and matches it to stored schemes through AMFI's scheme master.",
+            # AMFI's file holds a row per scheme per day. By the 3rd the month before is whole,
+            # and that month is never fetched again once stored complete.
+            schedule="0 8 3 * *",
+            run=amfi_ter,
+            catch_up=timedelta(days=27),
+        ),
+        Job(
+            name="fund_metrics",
+            description="Works out each live scheme's 1, 3 and 5 year rolling returns from its "
+            "stored NAVs, for schemes whose NAVs changed, and each window's category median.",
+            # After the 23:30 and 10:30 NAV slots, which bring most of a day's NAVs.
+            schedule="15 0,11 * * *",
+            run=fund_metrics,
+            catch_up=timedelta(hours=10),
         ),
         Job(
             name="macro_world_bank",

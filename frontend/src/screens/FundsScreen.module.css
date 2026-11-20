@@ -1,0 +1,174 @@
+.form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ap-space-3);
+  min-width: 0;
+  margin-bottom: var(--ap-space-3);
+}
+
+.field {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--ap-space-1);
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.field input,
+.field select {
+  min-height: 36px;
+  width: 100%;
+  max-width: 100%;
+  padding: 0 var(--ap-space-3);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ap-text);
+  background: var(--ap-elevated);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+}
+
+.field input:focus-visible,
+.field select:focus-visible,
+.link:focus-visible,
+.figure:focus-visible {
+  outline: 2px solid var(--ap-focus-ring);
+  outline-offset: 2px;
+}
+
+.hint {
+  display: block;
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-muted);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.muted {
+  color: var(--ap-text-muted);
+}
+
+.error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ap-loss);
+  overflow-wrap: anywhere;
+}
+
+.warning {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ap-warning);
+  overflow-wrap: anywhere;
+}
+
+.scheme {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: 360px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.link {
+  color: var(--ap-brand-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.figureCell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.cellLabel {
+  display: none;
+}
+
+.figure {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-bottom: 1px dotted var(--ap-text-muted);
+  cursor: pointer;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ap-space-2);
+  margin-top: var(--ap-space-3);
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-5);
+  min-width: 0;
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+}
+
+.nav {
+  margin: var(--ap-space-1) 0 0;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ap-text);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-3);
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ap-text);
+}
+
+.details summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.details[open] summary {
+  margin-bottom: var(--ap-space-2);
+}
+
+@media (max-width: 899px) {
+  .figureCell {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ap-space-1);
+  }
+
+  .cellLabel {
+    display: inline;
+    color: var(--ap-text-secondary);
+  }
+}

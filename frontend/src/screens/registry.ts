@@ -6,6 +6,7 @@ import {
   FileSearch,
   FileText,
   Globe,
+  Landmark,
   HeartPulse,
   Inbox,
   Layers,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react'
 import { CandidatesScreen } from './CandidatesScreen'
 import { DossierScreen } from './DossierScreen'
+import { FundsScreen } from './FundsScreen'
 import { JournalScreen } from './JournalScreen'
 import { MarketScreen } from './MarketScreen'
 import { NewsScreen } from './NewsScreen'
@@ -190,6 +192,16 @@ export const SCREENS = [
     status: 'live',
     component: DossierScreen,
     param: 'isin',
+  },
+  {
+    id: 'funds',
+    path: '/funds',
+    label: 'Funds',
+    icon: Landmark,
+    group: 'research',
+    status: 'live',
+    component: FundsScreen,
+    param: 'code',
   },
   {
     id: 'market',

@@ -66,7 +66,9 @@ def _amfi_file(url: str, response: httpx2.Response) -> Download:
     content_type = response.headers.get("Content-Type", "")
     if response.status_code != 200:
         raise AmfiResponseError(f"{url} answered HTTP {response.status_code}")
-    if "html" in content_type.lower() or response.content.lstrip().startswith(b"<"):
+    # The history download has sent the same text file as text/plain and as text/html within
+    # minutes (21 Nov 2026), so the body decides, not the media type.
+    if response.content.lstrip().startswith(b"<"):
         raise AmfiResponseError(f"{url} sent an HTML page instead of its text file")
     return Download(
         url=url,

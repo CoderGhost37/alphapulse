@@ -7,6 +7,13 @@ from alphapulse.models.extraction import (
     ExtractionRun,
     ExtractionSector,
 )
+from alphapulse.models.funds import (
+    AmfiTer,
+    AmfiTerFile,
+    AmfiTerLine,
+    AmfiTerLink,
+    FundMetricSnapshot,
+)
 from alphapulse.models.ledger import (
     CashFlow,
     CorporateAction,
@@ -83,6 +90,10 @@ __all__ = [
     "Account",
     "AmfiHistoryWindow",
     "AmfiNavFetch",
+    "AmfiTer",
+    "AmfiTerFile",
+    "AmfiTerLine",
+    "AmfiTerLink",
     "AuditLog",
     "AuditorConcern",
     "AuthCredential",
@@ -100,6 +111,7 @@ __all__ = [
     "ExtractionQuote",
     "ExtractionRun",
     "ExtractionSector",
+    "FundMetricSnapshot",
     "FundamentalSnapshot",
     "HoldingSnapshot",
     "IndexBar",

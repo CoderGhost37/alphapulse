@@ -110,6 +110,12 @@ export function formatQuantity(
   return `${sign}${fraction === undefined ? grouped : `${grouped}.${fraction}`}`
 }
 
+/** A NAV per unit as AMFI states it, every digit kept: `₹1,234.5678`. */
+export function formatNav(value: string | null | undefined): string {
+  if (value == null) return MISSING
+  return `${RUPEE}${formatQuantity(value)}`
+}
+
 export interface PercentOptions {
   signed?: boolean
   /** Two places for returns and day change, one for allocation weights. */

@@ -1590,6 +1590,31 @@
         "title": "CaptureOutcome",
         "type": "string"
       },
+      "CategoryOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "key": {
+            "description": "Pass as `category`. AMFI's spellings of one category share it.",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "description": "The spelling most live schemes in it carry.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "count"
+        ],
+        "title": "CategoryOut",
+        "type": "object"
+      },
       "ChangeOut": {
         "properties": {
           "base_close": {
@@ -3808,6 +3833,366 @@
         "title": "FlowsOut",
         "type": "object"
       },
+      "FundDetailOut": {
+        "properties": {
+          "category_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Key"
+          },
+          "latest_nav_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Nav Date"
+          },
+          "live": {
+            "title": "Live",
+            "type": "boolean"
+          },
+          "navs": {
+            "description": "Every stored NAV, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/NavPointOut"
+            },
+            "title": "Navs",
+            "type": "array"
+          },
+          "newest_nav_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Nav Date"
+          },
+          "pays_out": {
+            "title": "Pays Out",
+            "type": "boolean"
+          },
+          "rolling": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RollingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rolling_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there are no rolling returns.",
+            "title": "Rolling Reason"
+          },
+          "scheme": {
+            "$ref": "#/components/schemas/SchemeOut"
+          },
+          "tax_class": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxClassOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ter": {
+            "$ref": "#/components/schemas/TerOut"
+          }
+        },
+        "required": [
+          "scheme",
+          "category_key",
+          "tax_class",
+          "pays_out",
+          "live",
+          "latest_nav_date",
+          "newest_nav_date",
+          "navs",
+          "ter",
+          "rolling",
+          "rolling_reason"
+        ],
+        "title": "FundDetailOut",
+        "type": "object"
+      },
+      "FundListOut": {
+        "properties": {
+          "categories": {
+            "description": "Every peer category with live schemes.",
+            "items": {
+              "$ref": "#/components/schemas/CategoryOut"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "funds": {
+            "items": {
+              "$ref": "#/components/schemas/FundOut"
+            },
+            "title": "Funds",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "live_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schemes with no NAV since this date have stopped and are not listed.",
+            "title": "Live From"
+          },
+          "newest_nav_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Nav Date"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "newest_nav_date",
+          "live_from",
+          "total",
+          "offset",
+          "limit",
+          "funds",
+          "categories"
+        ],
+        "title": "FundListOut",
+        "type": "object"
+      },
+      "FundOut": {
+        "properties": {
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "amfi_code": {
+            "title": "Amfi Code",
+            "type": "integer"
+          },
+          "beats_3y": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beats 3Y"
+          },
+          "benchmarked_3y": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmarked 3Y"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "consistency_3y_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Share of 3-year windows that beat the category median, percent.",
+            "title": "Consistency 3Y Percent"
+          },
+          "median_3y_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Median 3-year rolling CAGR, percent a year, over month-end windows.",
+            "title": "Median 3Y Percent"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nav": {
+            "title": "Nav",
+            "type": "string"
+          },
+          "nav_date": {
+            "format": "date",
+            "title": "Nav Date",
+            "type": "string"
+          },
+          "option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option"
+          },
+          "pays_out": {
+            "description": "An IDCW, dividend or bonus option: its NAV drops at each payout, so a NAV return leaves the payouts out and it never sets a category median.",
+            "title": "Pays Out",
+            "type": "boolean"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchemePlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax_class": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchemeTaxClass"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ter_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The TER date in AMFI's file it was read from.",
+            "title": "Ter Date"
+          },
+          "ter_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This scheme's total TER, percent a year.",
+            "title": "Ter Percent"
+          },
+          "windows_3y": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windows 3Y"
+          }
+        },
+        "required": [
+          "amfi_code",
+          "name",
+          "amc",
+          "category",
+          "plan",
+          "option",
+          "pays_out",
+          "tax_class",
+          "nav",
+          "nav_date",
+          "ter_percent",
+          "ter_date",
+          "median_3y_percent",
+          "windows_3y",
+          "beats_3y",
+          "benchmarked_3y",
+          "consistency_3y_percent"
+        ],
+        "title": "FundOut",
+        "type": "object"
+      },
+      "FundSort": {
+        "enum": [
+          "name",
+          "ter",
+          "median_3y",
+          "consistency"
+        ],
+        "title": "FundSort",
+        "type": "string"
+      },
       "Gate": {
         "enum": [
           "negative_ocf",
@@ -5615,6 +6000,25 @@
         "title": "NavPoint",
         "type": "object"
       },
+      "NavPointOut": {
+        "properties": {
+          "nav": {
+            "title": "Nav",
+            "type": "string"
+          },
+          "nav_date": {
+            "format": "date",
+            "title": "Nav Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nav_date",
+          "nav"
+        ],
+        "title": "NavPointOut",
+        "type": "object"
+      },
       "NavSeries": {
         "properties": {
           "artifacts": {
@@ -6417,6 +6821,41 @@
           "metrics"
         ],
         "title": "PeerViewOut",
+        "type": "object"
+      },
+      "PointReturnOut": {
+        "properties": {
+          "cagr_percent": {
+            "title": "Cagr Percent",
+            "type": "string"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "end_nav": {
+            "title": "End Nav",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "start_nav": {
+            "title": "Start Nav",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "start_nav",
+          "end",
+          "end_nav",
+          "cagr_percent"
+        ],
+        "title": "PointReturnOut",
         "type": "object"
       },
       "PortfolioProposalOut": {
@@ -8064,6 +8503,223 @@
         ],
         "title": "ReviewState",
         "type": "string"
+      },
+      "RollingHorizonOut": {
+        "properties": {
+          "beats": {
+            "title": "Beats",
+            "type": "integer"
+          },
+          "benchmarked": {
+            "title": "Benchmarked",
+            "type": "integer"
+          },
+          "consistency_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consistency Percent"
+          },
+          "median_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null with fewer than 12 windows.",
+            "title": "Median Percent"
+          },
+          "p10_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P10 Percent"
+          },
+          "p90_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90 Percent"
+          },
+          "peers": {
+            "description": "Schemes that set this horizon's category medians.",
+            "title": "Peers",
+            "type": "integer"
+          },
+          "point": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointReturnOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ending at the latest NAV."
+          },
+          "window_count": {
+            "title": "Window Count",
+            "type": "integer"
+          },
+          "windows": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/RollingWindowOut"
+            },
+            "title": "Windows",
+            "type": "array"
+          },
+          "years": {
+            "title": "Years",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "years",
+          "window_count",
+          "median_percent",
+          "p10_percent",
+          "p90_percent",
+          "benchmarked",
+          "beats",
+          "consistency_percent",
+          "peers",
+          "point",
+          "windows"
+        ],
+        "title": "RollingHorizonOut",
+        "type": "object"
+      },
+      "RollingOut": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "computed_at": {
+            "format": "date-time",
+            "title": "Computed At",
+            "type": "string"
+          },
+          "horizons": {
+            "items": {
+              "$ref": "#/components/schemas/RollingHorizonOut"
+            },
+            "title": "Horizons",
+            "type": "array"
+          },
+          "lookback_years": {
+            "title": "Lookback Years",
+            "type": "integer"
+          },
+          "max_gap_days": {
+            "title": "Max Gap Days",
+            "type": "integer"
+          },
+          "min_peers": {
+            "title": "Min Peers",
+            "type": "integer"
+          },
+          "min_windows": {
+            "title": "Min Windows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "as_of",
+          "computed_at",
+          "lookback_years",
+          "min_windows",
+          "min_peers",
+          "max_gap_days",
+          "horizons"
+        ],
+        "title": "RollingOut",
+        "type": "object"
+      },
+      "RollingWindowOut": {
+        "properties": {
+          "beat": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beat"
+          },
+          "cagr_percent": {
+            "title": "Cagr Percent",
+            "type": "string"
+          },
+          "category_median_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Median Percent"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "end_nav": {
+            "title": "End Nav",
+            "type": "string"
+          },
+          "month_end": {
+            "format": "date",
+            "title": "Month End",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "start_nav": {
+            "title": "Start Nav",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month_end",
+          "start",
+          "start_nav",
+          "end",
+          "end_nav",
+          "cagr_percent",
+          "category_median_percent",
+          "beat"
+        ],
+        "title": "RollingWindowOut",
+        "type": "object"
       },
       "RunFactorOut": {
         "properties": {
@@ -11539,6 +12195,27 @@
         "title": "TaxAssetClass",
         "type": "string"
       },
+      "TaxClassOut": {
+        "properties": {
+          "derived_class": {
+            "$ref": "#/components/schemas/SchemeTaxClass"
+          },
+          "overridden": {
+            "title": "Overridden",
+            "type": "boolean"
+          },
+          "tax_class": {
+            "$ref": "#/components/schemas/SchemeTaxClass"
+          }
+        },
+        "required": [
+          "tax_class",
+          "derived_class",
+          "overridden"
+        ],
+        "title": "TaxClassOut",
+        "type": "object"
+      },
       "TaxProfileIn": {
         "properties": {
           "cess_percent": {
@@ -11954,6 +12631,172 @@
         ],
         "title": "TaxTerm",
         "type": "string"
+      },
+      "TerBasis": {
+        "description": "Which of AMFI's two TER columns is a scheme's own.",
+        "enum": [
+          "direct",
+          "regular",
+          "only_plan_filed"
+        ],
+        "title": "TerBasis",
+        "type": "string"
+      },
+      "TerComponentOut": {
+        "properties": {
+          "label": {
+            "description": "AMFI's column header, less the plan.",
+            "title": "Label",
+            "type": "string"
+          },
+          "plan": {
+            "title": "Plan",
+            "type": "string"
+          },
+          "value_percent": {
+            "title": "Value Percent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan",
+          "label",
+          "value_percent"
+        ],
+        "title": "TerComponentOut",
+        "type": "object"
+      },
+      "TerLineOut": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nsdl_code": {
+            "title": "Nsdl Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nsdl_code",
+          "name",
+          "category"
+        ],
+        "title": "TerLineOut",
+        "type": "object"
+      },
+      "TerMonthOut": {
+        "properties": {
+          "artifact": {
+            "$ref": "#/components/schemas/ArtifactRef"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/TerComponentOut"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "direct_base_percent": {
+            "title": "Direct Base Percent",
+            "type": "string"
+          },
+          "direct_total_percent": {
+            "title": "Direct Total Percent",
+            "type": "string"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "nsdl_code": {
+            "title": "Nsdl Code",
+            "type": "string"
+          },
+          "regular_base_percent": {
+            "title": "Regular Base Percent",
+            "type": "string"
+          },
+          "regular_total_percent": {
+            "title": "Regular Total Percent",
+            "type": "string"
+          },
+          "ter_date": {
+            "description": "The latest TER date AMFI published in the month.",
+            "format": "date",
+            "title": "Ter Date",
+            "type": "string"
+          },
+          "ter_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This scheme's total TER.",
+            "title": "Ter Percent"
+          }
+        },
+        "required": [
+          "month",
+          "ter_date",
+          "nsdl_code",
+          "ter_percent",
+          "regular_base_percent",
+          "regular_total_percent",
+          "direct_base_percent",
+          "direct_total_percent",
+          "components",
+          "artifact"
+        ],
+        "title": "TerMonthOut",
+        "type": "object"
+      },
+      "TerOut": {
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TerBasis"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which plan's columns are this scheme's. Null when it has no plan and AMFI filed both."
+          },
+          "lines": {
+            "description": "AMFI's TER lines matched to this scheme.",
+            "items": {
+              "$ref": "#/components/schemas/TerLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "months": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/TerMonthOut"
+            },
+            "title": "Months",
+            "type": "array"
+          }
+        },
+        "required": [
+          "basis",
+          "lines",
+          "months"
+        ],
+        "title": "TerOut",
+        "type": "object"
       },
       "ThemeCreateIn": {
         "additionalProperties": false,
@@ -15910,6 +16753,167 @@
         "summary": "Get Spend",
         "tags": [
           "extraction"
+        ]
+      }
+    },
+    "/api/funds": {
+      "get": {
+        "description": "Live schemes. TER sorts lowest first; the 3-year median and consistency highest first.\nA scheme without the sorted figure comes last.",
+        "operationId": "list_funds_api_funds_get",
+        "parameters": [
+          {
+            "description": "A category key from `categories`.",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A category key from `categories`.",
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tax_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SchemeTaxClass"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tax Class"
+            }
+          },
+          {
+            "description": "An AMFI scheme code, an ISIN, or words of a name.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 2,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An AMFI scheme code, an ISIN, or words of a name.",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FundSort",
+              "default": "name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Funds",
+        "tags": [
+          "funds"
+        ]
+      }
+    },
+    "/api/funds/{amfi_code}": {
+      "get": {
+        "operationId": "get_fund_api_funds__amfi_code__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "amfi_code",
+            "required": true,
+            "schema": {
+              "title": "Amfi Code",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Fund",
+        "tags": [
+          "funds"
         ]
       }
     },

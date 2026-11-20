@@ -31,8 +31,11 @@ SCOPE = Scope(amc_id=3, start=date(2026, 8, 1), end=date(2026, 11, 5))
 class FakeHistory:
     """Serves the history fixture, or AMFI's 302 for the windows named in `refuse`."""
 
-    def __init__(self, refuse: frozenset[str] = frozenset()) -> None:
+    def __init__(
+        self, refuse: frozenset[str] = frozenset(), content_type: str = "text/plain"
+    ) -> None:
         self.refuse = refuse
+        self.content_type = content_type
         self.requests: list[httpx2.Request] = []
 
     def windows(self) -> list[tuple[str, str, str]]:
@@ -51,7 +54,7 @@ class FakeHistory:
                     "Content-Type": "text/html",
                 },
             )
-        return httpx2.Response(200, content=FIXTURE, headers={"Content-Type": "text/plain"})
+        return httpx2.Response(200, content=FIXTURE, headers={"Content-Type": self.content_type})
 
 
 class Backfill:
@@ -154,6 +157,12 @@ def test_an_html_redirect_fails_the_window_and_a_rerun_resumes_after_the_done_on
         2,
         None,
     )
+
+
+def test_the_text_file_is_stored_even_when_amfi_calls_it_html(runner: Backfill) -> None:
+    outcomes = runner.run(FakeHistory(content_type="text/html; charset=utf-8"))
+
+    assert [o.status for o in outcomes] == [HistoryWindowStatus.DONE] * 2
 
 
 def test_history_never_renames_a_scheme_or_overwrites_a_stored_nav(runner: Backfill) -> None:

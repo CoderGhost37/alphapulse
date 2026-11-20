@@ -127,8 +127,8 @@ def cell(xml: str) -> Cell | None:
         ),
         pytest.param(
             '<c r="A1" t="str"><v>x</v></c>',
-            Unsupported("Data A1", "the formula result 'x'"),
-            id="result-without-formula",
+            Text("Data A1", "x"),
+            id="string-without-formula",
         ),
         pytest.param('<c r="A1" s="3"/>', None, id="styled-blank"),
     ],
@@ -160,6 +160,27 @@ def test_shown_names_what_a_cell_holds() -> None:
     assert shown(Text("Data A1", "beta")) == "the text 'beta'"
     assert shown(Formula("Data A1", Number("Data A1", "3"))) == "a formula"
     assert shown(Unsupported("Data A1", "an inline string")) == "an inline string"
+
+
+def test_a_workbook_without_shared_strings_reads_its_text_cells() -> None:
+    content = package('<c r="A1" t="str"><v>x</v></c><c r="B1"><v>2</v></c>')
+    buffer = BytesIO()
+    with zipfile.ZipFile(BytesIO(content)) as source, zipfile.ZipFile(buffer, "w") as target:
+        for info in source.infolist():
+            data = source.read(info)
+            if info.filename == "xl/sharedStrings.xml":
+                continue
+            if info.filename == "xl/_rels/workbook.xml.rels":
+                data = data.replace(
+                    f'<Relationship Id="rId3" Type="{OFFICE}/sharedStrings" '
+                    'Target="sharedStrings.xml"/>'.encode(),
+                    b"",
+                )
+            target.writestr(info, data)
+
+    (row,) = Workbook(buffer.getvalue(), LIMITS).rows("Data")
+
+    assert row[1] == {"A": Text("Data A1", "x"), "B": Number("Data B1", "2")}
 
 
 def test_sheets_are_named_in_workbook_order() -> None:

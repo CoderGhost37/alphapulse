@@ -660,6 +660,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/funds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Funds
+         * @description Live schemes. TER sorts lowest first; the 3-year median and consistency highest first.
+         *     A scheme without the sorted figure comes last.
+         */
+        get: operations["list_funds_api_funds_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/funds/{amfi_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Fund */
+        get: operations["get_fund_api_funds__amfi_code__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/instruments/etfs": {
         parameters: {
             query?: never;
@@ -2459,6 +2497,21 @@ export interface components {
          * @enum {string}
          */
         CaptureOutcome: "unchanged" | "in_use" | "history";
+        /** CategoryOut */
+        CategoryOut: {
+            /** Count */
+            count: number;
+            /**
+             * Key
+             * @description Pass as `category`. AMFI's spellings of one category share it.
+             */
+            key: string;
+            /**
+             * Label
+             * @description The spelling most live schemes in it carry.
+             */
+            label: string;
+        };
         /** ChangeOut */
         ChangeOut: {
             /** Base Close */
@@ -3339,6 +3392,114 @@ export interface components {
             /** Unit */
             unit: string;
         };
+        /** FundDetailOut */
+        FundDetailOut: {
+            /** Category Key */
+            category_key: string | null;
+            /** Latest Nav Date */
+            latest_nav_date: string | null;
+            /** Live */
+            live: boolean;
+            /**
+             * Navs
+             * @description Every stored NAV, oldest first.
+             */
+            navs: components["schemas"]["NavPointOut"][];
+            /** Newest Nav Date */
+            newest_nav_date: string | null;
+            /** Pays Out */
+            pays_out: boolean;
+            rolling: components["schemas"]["RollingOut"] | null;
+            /**
+             * Rolling Reason
+             * @description Why there are no rolling returns.
+             */
+            rolling_reason: string | null;
+            scheme: components["schemas"]["SchemeOut"];
+            tax_class: components["schemas"]["TaxClassOut"] | null;
+            ter: components["schemas"]["TerOut"];
+        };
+        /** FundListOut */
+        FundListOut: {
+            /**
+             * Categories
+             * @description Every peer category with live schemes.
+             */
+            categories: components["schemas"]["CategoryOut"][];
+            /** Funds */
+            funds: components["schemas"]["FundOut"][];
+            /** Limit */
+            limit: number;
+            /**
+             * Live From
+             * @description Schemes with no NAV since this date have stopped and are not listed.
+             */
+            live_from: string | null;
+            /** Newest Nav Date */
+            newest_nav_date: string | null;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** FundOut */
+        FundOut: {
+            /** Amc */
+            amc: string;
+            /** Amfi Code */
+            amfi_code: number;
+            /** Beats 3Y */
+            beats_3y: number | null;
+            /** Benchmarked 3Y */
+            benchmarked_3y: number | null;
+            /** Category */
+            category: string | null;
+            /**
+             * Consistency 3Y Percent
+             * @description Share of 3-year windows that beat the category median, percent.
+             */
+            consistency_3y_percent: string | null;
+            /**
+             * Median 3Y Percent
+             * @description Median 3-year rolling CAGR, percent a year, over month-end windows.
+             */
+            median_3y_percent: string | null;
+            /** Name */
+            name: string;
+            /** Nav */
+            nav: string;
+            /**
+             * Nav Date
+             * Format: date
+             */
+            nav_date: string;
+            /** Option */
+            option: string | null;
+            /**
+             * Pays Out
+             * @description An IDCW, dividend or bonus option: its NAV drops at each payout, so a NAV return leaves the payouts out and it never sets a category median.
+             */
+            pays_out: boolean;
+            plan: components["schemas"]["SchemePlan"] | null;
+            tax_class: components["schemas"]["SchemeTaxClass"] | null;
+            /**
+             * Ter Date
+             * @description The TER date in AMFI's file it was read from.
+             */
+            ter_date: string | null;
+            /**
+             * Ter Percent
+             * @description This scheme's total TER, percent a year.
+             */
+            ter_percent: string | null;
+            /** Windows 3Y */
+            windows_3y: number | null;
+        };
+        /**
+         * FundSort
+         * @enum {string}
+         */
+        FundSort: "name" | "ter" | "median_3y" | "consistency";
         /**
          * Gate
          * @enum {string}
@@ -4084,6 +4245,16 @@ export interface components {
              */
             nav_date: string;
         };
+        /** NavPointOut */
+        NavPointOut: {
+            /** Nav */
+            nav: string;
+            /**
+             * Nav Date
+             * Format: date
+             */
+            nav_date: string;
+        };
         /** NavSeries */
         NavSeries: {
             /**
@@ -4438,6 +4609,25 @@ export interface components {
              * @description The metric set file the sector uses.
              */
             set_file: string;
+        };
+        /** PointReturnOut */
+        PointReturnOut: {
+            /** Cagr Percent */
+            cagr_percent: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** End Nav */
+            end_nav: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Start Nav */
+            start_nav: string;
         };
         /** PortfolioProposalOut */
         PortfolioProposalOut: {
@@ -5203,6 +5393,91 @@ export interface components {
          * @enum {string}
          */
         ReviewState: "current" | "overdue" | "retired";
+        /** RollingHorizonOut */
+        RollingHorizonOut: {
+            /** Beats */
+            beats: number;
+            /** Benchmarked */
+            benchmarked: number;
+            /** Consistency Percent */
+            consistency_percent: string | null;
+            /**
+             * Median Percent
+             * @description Null with fewer than 12 windows.
+             */
+            median_percent: string | null;
+            /** P10 Percent */
+            p10_percent: string | null;
+            /** P90 Percent */
+            p90_percent: string | null;
+            /**
+             * Peers
+             * @description Schemes that set this horizon's category medians.
+             */
+            peers: number;
+            /** @description Ending at the latest NAV. */
+            point: components["schemas"]["PointReturnOut"] | null;
+            /** Window Count */
+            window_count: number;
+            /**
+             * Windows
+             * @description Oldest first.
+             */
+            windows: components["schemas"]["RollingWindowOut"][];
+            /** Years */
+            years: number;
+        };
+        /** RollingOut */
+        RollingOut: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Computed At
+             * Format: date-time
+             */
+            computed_at: string;
+            /** Horizons */
+            horizons: components["schemas"]["RollingHorizonOut"][];
+            /** Lookback Years */
+            lookback_years: number;
+            /** Max Gap Days */
+            max_gap_days: number;
+            /** Min Peers */
+            min_peers: number;
+            /** Min Windows */
+            min_windows: number;
+        };
+        /** RollingWindowOut */
+        RollingWindowOut: {
+            /** Beat */
+            beat: boolean | null;
+            /** Cagr Percent */
+            cagr_percent: string;
+            /** Category Median Percent */
+            category_median_percent: string | null;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** End Nav */
+            end_nav: string;
+            /**
+             * Month End
+             * Format: date
+             */
+            month_end: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Start Nav */
+            start_nav: string;
+        };
         /** RunFactorOut */
         RunFactorOut: {
             /** Built */
@@ -6620,6 +6895,13 @@ export interface components {
          * @enum {string}
          */
         TaxAssetClass: "listed_equity_share" | "equity_oriented_fund" | "specified_debt_fund" | "other_fund_listed" | "other_fund_unlisted" | "gold_silver_etf";
+        /** TaxClassOut */
+        TaxClassOut: {
+            derived_class: components["schemas"]["SchemeTaxClass"];
+            /** Overridden */
+            overridden: boolean;
+            tax_class: components["schemas"]["SchemeTaxClass"];
+        };
         /** TaxProfileIn */
         TaxProfileIn: {
             /** Cess Percent */
@@ -6795,6 +7077,80 @@ export interface components {
          * @enum {string}
          */
         TaxTerm: "short" | "long";
+        /**
+         * TerBasis
+         * @description Which of AMFI's two TER columns is a scheme's own.
+         * @enum {string}
+         */
+        TerBasis: "direct" | "regular" | "only_plan_filed";
+        /** TerComponentOut */
+        TerComponentOut: {
+            /**
+             * Label
+             * @description AMFI's column header, less the plan.
+             */
+            label: string;
+            /** Plan */
+            plan: string;
+            /** Value Percent */
+            value_percent: string;
+        };
+        /** TerLineOut */
+        TerLineOut: {
+            /** Category */
+            category: string;
+            /** Name */
+            name: string;
+            /** Nsdl Code */
+            nsdl_code: string;
+        };
+        /** TerMonthOut */
+        TerMonthOut: {
+            artifact: components["schemas"]["ArtifactRef"];
+            /** Components */
+            components: components["schemas"]["TerComponentOut"][];
+            /** Direct Base Percent */
+            direct_base_percent: string;
+            /** Direct Total Percent */
+            direct_total_percent: string;
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Nsdl Code */
+            nsdl_code: string;
+            /** Regular Base Percent */
+            regular_base_percent: string;
+            /** Regular Total Percent */
+            regular_total_percent: string;
+            /**
+             * Ter Date
+             * Format: date
+             * @description The latest TER date AMFI published in the month.
+             */
+            ter_date: string;
+            /**
+             * Ter Percent
+             * @description This scheme's total TER.
+             */
+            ter_percent: string | null;
+        };
+        /** TerOut */
+        TerOut: {
+            /** @description Which plan's columns are this scheme's. Null when it has no plan and AMFI filed both. */
+            basis: components["schemas"]["TerBasis"] | null;
+            /**
+             * Lines
+             * @description AMFI's TER lines matched to this scheme.
+             */
+            lines: components["schemas"]["TerLineOut"][];
+            /**
+             * Months
+             * @description Newest first.
+             */
+            months: components["schemas"]["TerMonthOut"][];
+        };
         /** ThemeCreateIn */
         ThemeCreateIn: {
             details: components["schemas"]["ThemeDetailsIn"];
@@ -9080,6 +9436,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpendOut"];
+                };
+            };
+        };
+    };
+    list_funds_api_funds_get: {
+        parameters: {
+            query?: {
+                /** @description A category key from `categories`. */
+                category?: string | null;
+                tax_class?: components["schemas"]["SchemeTaxClass"] | null;
+                /** @description An AMFI scheme code, an ISIN, or words of a name. */
+                q?: string | null;
+                sort?: components["schemas"]["FundSort"];
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_fund_api_funds__amfi_code__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                amfi_code: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

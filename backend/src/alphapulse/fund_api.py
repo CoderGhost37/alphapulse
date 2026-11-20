@@ -9,7 +9,7 @@ from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field, PlainSerializer
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import ColumnElement, Select, and_, or_, select, true
 from sqlalchemy.orm import aliased
 
 from alphapulse.amfi.checks import CheckResult
@@ -161,7 +161,19 @@ def _scheme_out(scheme: Scheme, nav: NavSnapshot | None, artifact: RawArtifact |
     )
 
 
-def _one_scheme(db: Db, amfi_code: int) -> SchemeOut:
+def scheme_search(text: str) -> ColumnElement[bool]:
+    """Schemes matching an AMFI scheme code, an ISIN, or every word of a name."""
+    term = text.strip()
+    if term.isdigit():
+        return Scheme.amfi_code == int(term)
+    if _ISIN.fullmatch(term.upper()):
+        isin = term.upper()
+        return or_(Scheme.isin_payout_or_growth == isin, Scheme.isin_reinvestment == isin)
+    words = [re.sub(r"([\\%_])", r"\\\1", word) for word in term.split()]
+    return and_(true(), *(Scheme.name.ilike(f"%{word}%") for word in words))
+
+
+def one_scheme(db: Db, amfi_code: int) -> SchemeOut:
     found = db.execute(_with_latest_nav().where(Scheme.amfi_code == amfi_code)).one_or_none()
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"no scheme with AMFI code {amfi_code}")
@@ -177,25 +189,14 @@ def search_schemes(
     ],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> list[SchemeOut]:
-    term = q.strip()
-    statement = _with_latest_nav()
-    if term.isdigit():
-        statement = statement.where(Scheme.amfi_code == int(term))
-    elif _ISIN.fullmatch(term.upper()):
-        isin = term.upper()
-        statement = statement.where(
-            or_(Scheme.isin_payout_or_growth == isin, Scheme.isin_reinvestment == isin)
-        )
-    else:
-        words = [re.sub(r"([\\%_])", r"\\\1", word) for word in term.split()]
-        statement = statement.where(*(Scheme.name.ilike(f"%{word}%") for word in words))
+    statement = _with_latest_nav().where(scheme_search(q))
     rows = db.execute(statement.order_by(Scheme.name, Scheme.amfi_code).limit(limit)).all()
     return [_scheme_out(scheme, nav, artifact) for scheme, nav, artifact in rows]
 
 
 @router.get("/schemes/{amfi_code}", tags=["funds"])
 def get_scheme(amfi_code: int, db: Db) -> SchemeOut:
-    return _one_scheme(db, amfi_code)
+    return one_scheme(db, amfi_code)
 
 
 @router.get("/schemes/{amfi_code}/navs", tags=["funds"])
@@ -205,7 +206,7 @@ def nav_series(
     from_date: Annotated[date | None, Query(alias="from")] = None,
     to_date: Annotated[date | None, Query(alias="to")] = None,
 ) -> NavSeries:
-    scheme = _one_scheme(db, amfi_code)
+    scheme = one_scheme(db, amfi_code)
     statement = (
         select(NavSnapshot)
         .join(Scheme)
