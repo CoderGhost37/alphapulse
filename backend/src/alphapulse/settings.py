@@ -36,3 +36,7 @@ class Settings(BaseSettings):
     news_rbi_feeds: bool = False
     # The pause between AMFI history requests, so a backfill stays polite.
     amfi_history_delay_seconds: float = 5.0
+    # How many months before this one the TER job keeps until each is stored complete.
+    amfi_ter_months: int = 12
+    # The pause before each AMFI TER file request.
+    amfi_ter_delay_seconds: float = 5.0
