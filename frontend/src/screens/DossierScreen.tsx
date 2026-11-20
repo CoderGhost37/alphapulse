@@ -14,9 +14,11 @@ import {
   type Standing,
   type ValuationMonth,
 } from '../api/dossier'
+import { useReports } from '../api/reports'
 import { useUniverse } from '../api/universe'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
+import { Change } from '../components/Change'
 import { DataTable, type Column } from '../components/DataTable'
 import { LineChart } from '../components/LineChart'
 import { Page } from '../components/Page'
@@ -36,6 +38,7 @@ import {
 import styles from './DossierScreen.module.css'
 import { BUCKETS } from './bucketLabels'
 import { STATE_NAMES } from './candidateLabels'
+import { ReportsConsensus } from './ResearchReports'
 
 const SEARCH_LIMIT = 20
 
@@ -244,6 +247,7 @@ function Research({ dossier }: { dossier: Dossier }) {
     <div className={styles.research}>
       <Peers dossier={dossier} />
       <Valuation dossier={dossier} />
+      <ReportsCard dossier={dossier} />
       <RedFlags flags={dossier.red_flags} />
       <ThesisCard dossier={dossier} />
     </div>
@@ -393,12 +397,6 @@ function Valuation({ dossier }: { dossier: Dossier }) {
         </>
       )}
       <ReverseDcf dossier={dossier} />
-      <section className={styles.section} aria-label="Upside to the median target">
-        <h3 className={styles.subhead}>Upside to the median target</h3>
-        <p className={styles.hint}>
-          Research reports are not built yet, so there is no broker target to compare the price with.
-        </p>
-      </section>
     </Card>
   )
 }
@@ -485,14 +483,17 @@ function ReverseDcf({ dossier }: { dossier: Dossier }) {
   return (
     <section className={styles.section} aria-label="Reverse DCF">
       <h3 className={styles.subhead}>Reverse DCF</h3>
-      {dcf.growth === null ? (
-        <p className={styles.hint}>No reverse DCF: {dcf.missing}.</p>
-      ) : (
-        <p className={styles.headline}>
-          The price assumes <span className="tabular">{formatPercent(dcf.growth)}</span>{' '}
-          EPS growth a year for {dcf.years} years.
-        </p>
-      )}
+      <div className={styles.beside}>
+        {dcf.growth === null ? (
+          <p className={styles.hint}>No reverse DCF: {dcf.missing}.</p>
+        ) : (
+          <p className={styles.headline}>
+            The price assumes <span className="tabular">{formatPercent(dcf.growth)}</span>{' '}
+            EPS growth a year for {dcf.years} years.
+          </p>
+        )}
+        <TargetUpside isin={dossier.isin} />
+      </div>
       <p className={styles.hint}>
         Price {formatInr(dossier.close?.close)}, basic EPS {formatInr(dossier.valuation.eps?.rupees)}, discounted at{' '}
         {formatPercent(dcf.discount_rate)} a year, with {formatPercent(dcf.terminal_growth)} terminal growth after year{' '}
@@ -501,6 +502,34 @@ function ReverseDcf({ dossier }: { dossier: Dossier }) {
       </p>
       <DcfSettingsForm />
     </section>
+  )
+}
+
+/** The median target's upside, beside what the price assumes, once a current report is entered. */
+function TargetUpside({ isin }: { isin: string }) {
+  const reports = useReports(isin)
+  const summary = reports.data?.summary
+  if (!summary || summary.current === 0) return null
+  const counted = `${summary.current} current ${summary.current === 1 ? 'report' : 'reports'}`
+  if (summary.median_target === null) {
+    return (
+      <p className={styles.hint}>
+        The {counted} {summary.current === 1 ? 'has' : 'have'} no target, so there is no upside to compare.
+      </p>
+    )
+  }
+  return (
+    <p className={styles.headline}>
+      The median target, <span className="tabular">{formatInr(summary.median_target)}</span> from {summary.with_target}{' '}
+      of {counted},{' '}
+      {summary.upside === null ? (
+        'has no upside without a stored close.'
+      ) : (
+        <>
+          is <Change kind="percent" value={summary.upside} /> from the latest close.
+        </>
+      )}
+    </p>
   )
 }
 
@@ -550,6 +579,29 @@ function DcfSettingsFields({ saved }: { saved: DossierSettings }) {
         </p>
       )}
     </form>
+  )
+}
+
+function ReportsCard({ dossier }: { dossier: Dossier }) {
+  const reports = useReports(dossier.isin)
+  return (
+    <Card
+      title="Research reports"
+      description={
+        dossier.state
+          ? 'Read only here. Reports are added, edited and deleted on the candidate sheet.'
+          : 'Reports are added from the candidate sheet after Start research.'
+      }
+      actions={dossier.state ? <Link to={`/candidates?isin=${dossier.isin}`}>Add or edit on the candidate sheet</Link> : undefined}
+    >
+      {reports.isPending && <p className={styles.hint}>Loading the reports.</p>}
+      {reports.isError && (
+        <p role="alert" className={styles.error}>
+          {reports.error.message}
+        </p>
+      )}
+      {reports.data && <ReportsConsensus consensus={reports.data} />}
+    </Card>
   )
 }
 

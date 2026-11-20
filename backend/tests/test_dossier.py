@@ -442,29 +442,74 @@ def test_working_capital_cannot_be_judged_without_its_lines_or_positive_income()
 
 
 def growth_books(
-    assets_now: str, revenue_now: str
+    assets_now: str, revenue_now: str, cash: tuple[str | None, str | None] = (None, None)
 ) -> dict[tuple[Statement, date, FundamentalLine], str]:
-    return {
+    """Current assets and revenue of 100 in Mar 2024, and cash at the end of each year if given."""
+    books = {
         (Statement.BALANCE_SHEET, Y2, FundamentalLine.CURRENT_ASSETS): "100",
         (Statement.BALANCE_SHEET, Y0, FundamentalLine.CURRENT_ASSETS): assets_now,
         (Statement.INCOME, Y2, FundamentalLine.REVENUE): "100",
         (Statement.INCOME, Y0, FundamentalLine.REVENUE): revenue_now,
     }
+    for year, held in zip((Y2, Y0), cash, strict=True):
+        if held is not None:
+            books[(Statement.CASH_FLOW, year, FundamentalLine.CASH_END_OF_YEAR)] = held
+    return books
 
 
 @pytest.mark.parametrize(
-    ("revenue", "status"), [("120", FlagStatus.RAISED), ("120.01", FlagStatus.CLEAR)]
+    ("revenue", "status", "gap"),
+    [
+        ("120", FlagStatus.RAISED, "+20.00%, a gap of +10.00"),
+        ("120.01", FlagStatus.CLEAR, "+20.01%, a gap of +9.99"),
+    ],
 )
-def test_current_assets_outgrowing_revenue_by_ten_points_over_two_years(
-    revenue: str, status: FlagStatus
+def test_current_assets_less_cash_outgrowing_revenue_by_ten_points_over_two_years(
+    revenue: str, status: FlagStatus, gap: str
 ) -> None:
-    reading = flag(company(growth_books("130", revenue)), "current_assets_outgrowing")
+    # 100 less 20 of cash is 80, and 164 less 60 is 104: +30%, where all current assets grew 64%.
+    books = growth_books("164", revenue, cash=("20", "60"))
+
+    reading = flag(company(books), "current_assets_outgrowing")
 
     assert reading.status == status
-    assert reading.detail.startswith("From Mar 2024 to Mar 2026 current assets grew +30.00%")
+    assert reading.detail == (
+        "From Mar 2024 to Mar 2026 current assets less cash grew +30.00% and revenue "
+        f"{gap} percentage points."
+    )
 
 
-def test_current_assets_need_both_years() -> None:
+def test_cash_piling_up_does_not_raise_the_current_assets_flag() -> None:
+    reading = flag(
+        company(growth_books("200", "110", cash=("10", "110"))), "current_assets_outgrowing"
+    )
+
+    assert reading.status == FlagStatus.CLEAR
+    assert "current assets less cash grew 0.00%" in reading.detail
+
+
+@pytest.mark.parametrize(
+    ("cash", "lacking"),
+    [
+        ((None, "60"), "Mar 2024"),
+        (("20", None), "Mar 2026"),
+        ((None, None), "Mar 2024 or Mar 2026"),
+    ],
+)
+def test_without_a_years_cash_both_years_read_current_assets_with_their_cash(
+    cash: tuple[str | None, str | None], lacking: str
+) -> None:
+    reading = flag(company(growth_books("130", "120", cash=cash)), "current_assets_outgrowing")
+
+    assert reading.status == FlagStatus.RAISED
+    assert reading.detail == (
+        "From Mar 2024 to Mar 2026 current assets grew +30.00% and revenue +20.00%, a gap of "
+        f"+10.00 percentage points. No cash at the end of the year is stored for {lacking}, so "
+        "this reads current assets with their cash."
+    )
+
+
+def test_current_assets_need_both_years_and_more_than_their_cash() -> None:
     lines = {
         k: v
         for k, v in growth_books("130", "120").items()
@@ -472,6 +517,10 @@ def test_current_assets_need_both_years() -> None:
     }
     assert flag(company(lines), "current_assets_outgrowing") == red_flags.Reading(
         FlagStatus.NO_DATA, "Cannot judge: no current assets for Mar 2024."
+    )
+    all_cash = growth_books("130", "120", cash=("100", "60"))
+    assert flag(company(all_cash), "current_assets_outgrowing") == red_flags.Reading(
+        FlagStatus.NO_DATA, "Cannot judge: current assets less cash is not positive in Mar 2024."
     )
 
 

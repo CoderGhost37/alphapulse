@@ -1,5 +1,5 @@
 """Research reports on one company, entered by hand, and the consensus across them. Read by the
-candidate sheet now and the Dossier's Research tab later.
+candidate sheet and the Dossier's Research tab.
 """
 
 from datetime import date

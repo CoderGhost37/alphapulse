@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { BoardState, CandidateBoard, CandidateDetail } from '../api/candidates'
 import type { SourceDocument } from '../api/documents'
-import type { Consensus, Report } from '../api/reports'
+import type { Consensus } from '../api/reports'
 import { renderApp } from '../test/renderApp'
+import { consensusOf } from '../test/reports'
 
 const ISIN = 'INEBHG01'
 const RUN = { id: 7, taken_at: '2026-11-20T15:18:00+05:30' }
@@ -37,73 +38,7 @@ const DETAIL: CandidateDetail = {
   screen: null,
 }
 
-function cite(page: number, quote: string) {
-  return { parse_id: 31, page_number: page, quote, policy: 'quote-check/1', start: 0, end: quote.length }
-}
-
-const DOCUMENT = { id: 12, publisher: 'Example Securities', title: 'Bharat Gears initiation', published_on: '2026-11-18' }
-
-function report(overrides: Partial<Report>): Report {
-  return {
-    id: 1,
-    document: DOCUMENT,
-    broker: 'Example Securities',
-    report_date: '2026-11-18',
-    rating: 'buy',
-    rating_text: 'BUY',
-    rating_citation: cite(1, 'Rating: BUY'),
-    target_price: '1450.00000000',
-    horizon_months: 12,
-    target_citation: cite(1, 'Target price: Rs 1,450 (12 months)'),
-    upside: '20.83',
-    stale: false,
-    estimates: [
-      { fiscal_year: 2027, metric: 'revenue', value: '12450.5', unit: 'crore', citation: cite(2, 'Revenue') },
-      { fiscal_year: 2027, metric: 'eps', value: '45.2', unit: 'rupees', citation: cite(2, 'EPS') },
-      { fiscal_year: 2028, metric: 'revenue', value: '14320', unit: 'crore', citation: cite(2, 'Revenue') },
-      { fiscal_year: 2028, metric: 'eps', value: '53.85', unit: 'rupees', citation: cite(2, 'EPS') },
-    ],
-    entered_at: '2026-11-20T16:20:00+05:30',
-    changed_at: '2026-11-20T16:20:00+05:30',
-    ...overrides,
-  }
-}
-
-const CONSENSUS: Consensus = {
-  isin: ISIN,
-  today: '2026-11-20',
-  current_from: '2026-05-20',
-  close: { day: '2026-11-18', price: '1200.00000000' },
-  reports: [
-    report({}),
-    report({
-      id: 2,
-      document: { ...DOCUMENT, id: 13, title: 'Older note' },
-      broker: 'Other Broking',
-      report_date: '2026-03-20',
-      rating: 'hold',
-      rating_text: 'Neutral',
-      target_price: '1100.00000000',
-      upside: '-8.33',
-      stale: true,
-      estimates: [],
-    }),
-  ],
-  summary: {
-    current: 1,
-    ratings: [
-      { rating: 'buy', count: 1 },
-      { rating: 'add', count: 0 },
-      { rating: 'hold', count: 0 },
-      { rating: 'reduce', count: 0 },
-      { rating: 'sell', count: 0 },
-      { rating: 'not_rated', count: 0 },
-    ],
-    with_target: 1,
-    median_target: '1450.00000000',
-    upside: '20.83',
-  },
-}
+const CONSENSUS = consensusOf(ISIN)
 
 const STORED: SourceDocument = {
   id: 12,
@@ -183,6 +118,9 @@ describe('Research reports in the candidate sheet', () => {
     expect(within(reports[0]!).queryByText(/Stale/)).not.toBeInTheDocument()
     expect(within(reports[1]!).getByText('Stale, over 6 months old')).toBeInTheDocument()
     expect(within(reports[1]!).getByText(/Hold or neutral/)).toBeInTheDocument()
+    for (const item of reports) {
+      expect(within(item).getAllByRole('button').map((button) => button.textContent)).toEqual(['Edit', 'Delete'])
+    }
 
     const estimates = within(within(reports[0]!).getByRole('table'))
     expect(estimates.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Estimate', 'FY27', 'FY28'])
