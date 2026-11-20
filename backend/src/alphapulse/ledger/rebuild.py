@@ -1,0 +1,146 @@
+"""Rebuilding a holding's lots after a change, and refusing the change when its ledger would no
+longer add up.
+
+A change is refused when the rebuild finds an issue the holding did not have before: a sell
+beyond what the lots hold on its date, an invalid or duplicate event. A corporate action on a
+holding with nothing held on its ex-date, such as a split after every unit was sold, is not a
+reason to refuse: it is instrument-wide, and another account may hold the instrument.
+"""
+
+from collections.abc import Callable, Iterable
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from alphapulse.ledger.errors import LedgerRefusedError
+from alphapulse.lots.engine import (
+    Acquisition,
+    Bonus,
+    Disposal,
+    Issue,
+    IssueKind,
+    LotBook,
+    Reversal,
+    Split,
+)
+from alphapulse.lots.store import (
+    Holding,
+    InstrumentHolding,
+    SchemeHolding,
+    read_book,
+    rebuild_lots,
+)
+from alphapulse.models import SchemeTaxClassification, Transaction
+
+NOT_BLOCKING = frozenset({IssueKind.ACTION_ON_EMPTY_POSITION})
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def day_text(day: date) -> str:
+    return f"{day.day} {_MONTHS[day.month - 1]} {day.year}"
+
+
+def lock_months(session: Session, holding: Holding) -> int | None:
+    """The scheme's lock-in, such as ELSS's 36 months, from its tax class. Shares have none."""
+    if isinstance(holding, InstrumentHolding):
+        return None
+    return session.scalar(
+        select(SchemeTaxClassification.lock_in_months).where(
+            SchemeTaxClassification.scheme_id == holding.scheme_id
+        )
+    )
+
+
+def holding_of(row: Transaction) -> Holding:
+    if row.instrument_id is not None:
+        return InstrumentHolding(row.account_id, row.instrument_id)
+    if row.scheme_id is not None:
+        return SchemeHolding(row.account_id, row.scheme_id)
+    raise ValueError(f"transaction {row.id} names no instrument or scheme")
+
+
+def book_of(session: Session, holding: Holding) -> LotBook:
+    return read_book(session, holding, lock_months=lock_months(session, holding))
+
+
+def instrument_holdings(session: Session, instrument_id: int) -> list[Holding]:
+    """Every account's holding of the instrument, by the accounts with a transaction in it."""
+    accounts = session.scalars(
+        select(Transaction.account_id)
+        .where(Transaction.instrument_id == instrument_id)
+        .distinct()
+        .order_by(Transaction.account_id)
+    )
+    return [InstrumentHolding(account_id, instrument_id) for account_id in accounts]
+
+
+def guarded(
+    session: Session,
+    holdings: Iterable[Holding],
+    change: Callable[[], None],
+    *,
+    adding: Transaction | None = None,
+) -> None:
+    """Make `change`, then rebuild each holding's lots. Refuses when a holding has a blocking
+    issue it did not have before. The caller rolls back on a refusal, so a refusal names the
+    transaction being added as "this" rather than by an id that will not exist.
+    """
+    wanted = list(dict.fromkeys(holdings))
+    before = {holding: _issue_keys(book_of(session, holding)) for holding in wanted}
+    change()
+    session.flush()
+    problems: list[str] = []
+    for holding in wanted:
+        book = rebuild_lots(session, holding, lock_months=lock_months(session, holding))
+        new = [issue for issue in book.issues if _key(issue) not in before[holding]]
+        this = None if adding is None else adding.id
+        problems += [describe(issue, book, this) for issue in new if issue.kind not in NOT_BLOCKING]
+    if problems:
+        raise LedgerRefusedError(" ".join(problems))
+
+
+def _issue_keys(book: LotBook) -> set[tuple[IssueKind, str, int]]:
+    return {_key(issue) for issue in book.issues}
+
+
+def _key(issue: Issue) -> tuple[IssueKind, str, int]:
+    return (issue.kind, type(issue.event).__name__, issue.event.id)
+
+
+def describe(issue: Issue, book: LotBook, this: int | None = None) -> str:
+    """The issue in words, for a refusal or a holding's note. `this` is the transaction a
+    refused change was adding.
+    """
+    event = issue.event
+    match event:
+        case Disposal() if issue.kind is IssueKind.OVERSELL:
+            held = sum(
+                (match.quantity for match in book.matches if match.sale == event.id), Decimal(0)
+            )
+            which = (
+                f"This sell of {_units(event.quantity)} on {day_text(event.on)}"
+                if event.id == this
+                else f"The sell of {_units(event.quantity)} on {day_text(event.on)} (transaction "
+                f"{event.id})"
+            )
+            return (
+                f"{which} would sell {_units(event.quantity - held)} more than the lots hold "
+                f"that day, {_units(held)}."
+            )
+        case Split() | Bonus() if issue.kind is IssueKind.ACTION_ON_EMPTY_POSITION:
+            name = "split" if isinstance(event, Split) else "bonus"
+            return (
+                f"The {event.ratio_from}:{event.ratio_to} {name} with ex-date "
+                f"{day_text(event.ex_date)} finds nothing held that day, so it changes no lot."
+            )
+        case Acquisition() | Disposal() | Reversal():
+            return f"Transaction {event.id} on {day_text(event.on)}: {issue.message}."
+        case Split() | Bonus():
+            return f"Corporate action {event.id} on {day_text(event.ex_date)}: {issue.message}."
+
+
+def _units(quantity: Decimal) -> str:
+    text = f"{quantity.normalize():f}"
+    return f"{text} unit" if text == "1" else f"{text} units"
