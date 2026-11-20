@@ -6,7 +6,7 @@ import type { Bucket, Preview, PreviewLot, Realised } from '../api/taxDesk'
 import { renderApp } from '../test/renderApp'
 
 const XIRR = { percent: null, reason: 'Not needed here.', flows: [], npv_residual: null }
-const TOTALS = { invested: '10000.0000', value: '12500.0000', priced_invested: '10000.0000', gain: '2500.0000', gain_percent: '25.0000', unpriced: 0, xirr: XIRR }
+const TOTALS = { invested: '10000.0000', value: '12500.0000', priced_invested: '10000.0000', gain: '2500.0000', gain_percent: '25.0000', unpriced: 0, xirr: XIRR, day_change: null, day_change_percent: null, day_change_counted: 0, day_change_left_out: 0 }
 
 const HOLDINGS: Holdings = {
   as_of: '2026-11-20',
@@ -37,6 +37,9 @@ const HOLDINGS: Holdings = {
           open_lots: 1,
           xirr: XIRR,
           issues: [],
+          day_change: null,
+          day_change_missing: null,
+          class_confirmed: null,
           pending_actions: [],
         },
       ],

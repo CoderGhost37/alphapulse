@@ -37,6 +37,9 @@ function holding(overrides: Partial<Holding> = {}): Holding {
     open_lots: 1,
     xirr: XIRR,
     issues: [],
+    day_change: null,
+    day_change_missing: null,
+    class_confirmed: null,
     pending_actions: [],
     ...overrides,
   }
@@ -53,6 +56,10 @@ function totals(overrides: Partial<HoldingTotals> = {}): HoldingTotals {
     gain_percent: '24.9250',
     unpriced: 0,
     xirr: { ...XIRR, percent: '18.5000' },
+    day_change: null,
+    day_change_percent: null,
+    day_change_counted: 0,
+    day_change_left_out: 0,
     ...overrides,
   }
 }
