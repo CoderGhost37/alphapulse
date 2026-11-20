@@ -106,7 +106,7 @@ def _too_few(name: str, needed: int, stored: int) -> str:
     return f"{name} needs {needed} sessions; {stored} {'is' if stored == 1 else 'are'} stored."
 
 
-def _change_back(bars: Sequence[DailyBar], days: Sequence[date], months: int) -> Change:
+def change_back(bars: Sequence[DailyBar], days: Sequence[date], months: int) -> Change:
     latest = bars[-1]
     wanted = months_before(latest.day, months)
     at = bisect.bisect_right(days, wanted) - 1
@@ -122,7 +122,7 @@ def _change_back(bars: Sequence[DailyBar], days: Sequence[date], months: int) ->
     return Change(wanted, base, _percent(latest.close, base.close), None)
 
 
-def _change_1d(bars: Sequence[DailyBar]) -> Change:
+def change_1d(bars: Sequence[DailyBar]) -> Change:
     latest = bars[-1]
     if len(bars) < 2:
         return Change(latest.day, None, None, "Only one session is stored, so none before it.")
@@ -130,7 +130,7 @@ def _change_1d(bars: Sequence[DailyBar]) -> Change:
     return Change(base.day, base, _percent(latest.close, base.close), None)
 
 
-def _range_52w(bars: Sequence[DailyBar], days: Sequence[date]) -> Range52:
+def range_52w(bars: Sequence[DailyBar], days: Sequence[date]) -> Range52:
     latest = bars[-1]
     since = months_before(latest.day, 12)
     window = bars[bisect.bisect_right(days, since) :]
@@ -188,10 +188,10 @@ def read(bars: Sequence[DailyBar]) -> Reading:
     return Reading(
         days=days,
         latest=bars[-1],
-        change_1d=_change_1d(bars),
-        change_1m=_change_back(bars, days, 1),
-        change_3m=_change_back(bars, days, 3),
-        range_52w=_range_52w(bars, days),
+        change_1d=change_1d(bars),
+        change_1m=change_back(bars, days, 1),
+        change_3m=change_back(bars, days, 3),
+        range_52w=range_52w(bars, days),
         rsi=_rsi(closes),
         atr=_atr(bars),
         ema={period: _ema(closes, period) for period in EMA_PERIODS},

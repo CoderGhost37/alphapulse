@@ -3664,6 +3664,150 @@
         "title": "FlagStatus",
         "type": "string"
       },
+      "FlowDayOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "dii": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowFigureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dii_sum_20": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dii Sum 20"
+          },
+          "fii": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowFigureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fii_sum_20": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "FII nets of the 20 stored sessions up to this day, added. Null while fewer than 20 are stored.",
+            "title": "Fii Sum 20"
+          }
+        },
+        "required": [
+          "day",
+          "fii",
+          "dii",
+          "fii_sum_20",
+          "dii_sum_20"
+        ],
+        "title": "FlowDayOut",
+        "type": "object"
+      },
+      "FlowFigureOut": {
+        "properties": {
+          "artifact_id": {
+            "description": "The Upstox response it came from.",
+            "title": "Artifact Id",
+            "type": "integer"
+          },
+          "buy": {
+            "title": "Buy",
+            "type": "string"
+          },
+          "known_from": {
+            "description": "When AlphaPulse first stored this figure.",
+            "format": "date-time",
+            "title": "Known From",
+            "type": "string"
+          },
+          "net": {
+            "description": "Buy less sell. Above 0 is net buying.",
+            "title": "Net",
+            "type": "string"
+          },
+          "sell": {
+            "title": "Sell",
+            "type": "string"
+          }
+        },
+        "required": [
+          "buy",
+          "sell",
+          "net",
+          "known_from",
+          "artifact_id"
+        ],
+        "title": "FlowFigureOut",
+        "type": "object"
+      },
+      "FlowParticipant": {
+        "description": "Who bought and sold in the cash market, as NSE groups them.",
+        "enum": [
+          "fii",
+          "dii"
+        ],
+        "title": "FlowParticipant",
+        "type": "string"
+      },
+      "FlowsOut": {
+        "properties": {
+          "days": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/FlowDayOut"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "segment": {
+            "title": "Segment",
+            "type": "string"
+          },
+          "sessions": {
+            "description": "Sessions asked for.",
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "segment",
+          "unit",
+          "source",
+          "sessions",
+          "days"
+        ],
+        "title": "FlowsOut",
+        "type": "object"
+      },
       "Gate": {
         "enum": [
           "negative_ocf",
@@ -5788,6 +5932,24 @@
           "url"
         ],
         "title": "NewsSourceOut",
+        "type": "object"
+      },
+      "NotBuiltOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "title": "NotBuiltOut",
         "type": "object"
       },
       "NotInListCap": {
@@ -10856,6 +11018,302 @@
           "sha256"
         ],
         "title": "StoredFileOut",
+        "type": "object"
+      },
+      "StripFlowOut": {
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest session with a figure: its as-of.",
+            "title": "Day"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowFigureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no figure or no sum.",
+            "title": "Missing"
+          },
+          "participant": {
+            "$ref": "#/components/schemas/FlowParticipant"
+          },
+          "segment": {
+            "description": "Upstox's segment, `NSE_EQ|CASH`: the cash market.",
+            "title": "Segment",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "sum_20": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The nets of the latest 20 stored sessions, added.",
+            "title": "Sum 20"
+          },
+          "sum_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first session in the sum.",
+            "title": "Sum From"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "participant",
+          "segment",
+          "unit",
+          "source",
+          "day",
+          "latest",
+          "sum_20",
+          "sum_from",
+          "missing"
+        ],
+        "title": "StripFlowOut",
+        "type": "object"
+      },
+      "StripIndexOut": {
+        "properties": {
+          "artifact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Upstox response the latest close came from.",
+            "title": "Artifact Id"
+          },
+          "change_1d": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_1m": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_1y": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "close": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "code": {
+            "description": "The code its bars are stored under, such as `NIFTY 50`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session of the latest stored close: its as-of.",
+            "title": "Day"
+          },
+          "instrument_key": {
+            "description": "Upstox's key for the index.",
+            "title": "Instrument Key",
+            "type": "string"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no close.",
+            "title": "Missing"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "range_1y": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "India VIX only: its highest high and lowest low over the last year."
+          },
+          "range_position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "India VIX only: where the close sits in its 1-year range, in percent from the low (0) to the high (100).",
+            "title": "Range Position"
+          },
+          "sessions": {
+            "description": "Stored sessions read, at most a year and a week.",
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "stale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the latest close is over 7 days old.",
+            "title": "Stale"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "source",
+          "instrument_key",
+          "day",
+          "close",
+          "sessions",
+          "stale",
+          "artifact_id",
+          "change_1d",
+          "change_1m",
+          "change_1y",
+          "range_1y",
+          "range_position",
+          "missing"
+        ],
+        "title": "StripIndexOut",
+        "type": "object"
+      },
+      "StripOut": {
+        "properties": {
+          "as_of": {
+            "description": "When the strip was read.",
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "flows": {
+            "description": "FII, then DII.",
+            "items": {
+              "$ref": "#/components/schemas/StripFlowOut"
+            },
+            "title": "Flows",
+            "type": "array"
+          },
+          "indices": {
+            "description": "The market indices, VIX apart.",
+            "items": {
+              "$ref": "#/components/schemas/StripIndexOut"
+            },
+            "title": "Indices",
+            "type": "array"
+          },
+          "not_built": {
+            "description": "Strip items not built yet, with why.",
+            "items": {
+              "$ref": "#/components/schemas/NotBuiltOut"
+            },
+            "title": "Not Built",
+            "type": "array"
+          },
+          "vix": {
+            "$ref": "#/components/schemas/StripIndexOut"
+          }
+        },
+        "required": [
+          "as_of",
+          "indices",
+          "vix",
+          "flows",
+          "not_built"
+        ],
+        "title": "StripOut",
         "type": "object"
       },
       "SuggestionOut": {
@@ -15959,6 +16417,76 @@
         "summary": "Series Observations",
         "tags": [
           "macro"
+        ]
+      }
+    },
+    "/api/market/flows": {
+      "get": {
+        "description": "FII and DII cash market figures for the latest `days` stored sessions, as known now,\nwith each participant's 20-session sum up to each day.",
+        "operationId": "get_flows_api_market_flows_get",
+        "parameters": [
+          {
+            "description": "Latest sessions to return.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 120,
+              "description": "Latest sessions to return.",
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Flows",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/market/strip": {
+      "get": {
+        "description": "The end-of-day strip: index closes and VIX from the stored daily bars, and the latest\nFII and DII figures, each with its source and as-of.",
+        "operationId": "get_strip_api_market_strip_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StripOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Strip",
+        "tags": [
+          "market"
         ]
       }
     },
