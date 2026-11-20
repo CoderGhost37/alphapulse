@@ -5552,6 +5552,244 @@
         "title": "NewReportIn",
         "type": "object"
       },
+      "NewsFollowedOut": {
+        "properties": {
+          "candidate_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "watched": {
+            "description": "On the watchlist now.",
+            "title": "Watched",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "watched",
+          "candidate_state"
+        ],
+        "title": "NewsFollowedOut",
+        "type": "object"
+      },
+      "NewsItemOut": {
+        "properties": {
+          "fetched_at": {
+            "format": "date-time",
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "names": {
+            "description": "The names Upstox returned the item for.",
+            "items": {
+              "$ref": "#/components/schemas/NewsNameOut"
+            },
+            "title": "Names",
+            "type": "array"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "published_sent": {
+            "description": "False when the source sends no time and published_at is when AlphaPulse first fetched the item.",
+            "title": "Published Sent",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NewsSource"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As sent: text only, clipped to 1,000 characters.",
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "heading",
+          "summary",
+          "link",
+          "published_at",
+          "published_sent",
+          "fetched_at",
+          "names"
+        ],
+        "title": "NewsItemOut",
+        "type": "object"
+      },
+      "NewsNameOut": {
+        "properties": {
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name"
+        ],
+        "title": "NewsNameOut",
+        "type": "object"
+      },
+      "NewsPageOut": {
+        "properties": {
+          "followed": {
+            "description": "Names on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.",
+            "items": {
+              "$ref": "#/components/schemas/NewsFollowedOut"
+            },
+            "title": "Followed",
+            "type": "array"
+          },
+          "items": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/NewsItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `offset` for the next page.",
+            "title": "Next Offset"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/NewsSourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "next_offset",
+          "sources",
+          "followed"
+        ],
+        "title": "NewsPageOut",
+        "type": "object"
+      },
+      "NewsSource": {
+        "description": "Where a news item came from: Upstox's news for an instrument, or one official RSS feed.",
+        "enum": [
+          "upstox",
+          "sebi",
+          "rbi_press_releases",
+          "rbi_notifications",
+          "pib_press_releases"
+        ],
+        "title": "NewsSource",
+        "type": "string"
+      },
+      "NewsSourceOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NewsSource"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The official feed's address; null for Upstox.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "source",
+          "label",
+          "url"
+        ],
+        "title": "NewsSourceOut",
+        "type": "object"
+      },
       "NotInListCap": {
         "description": "A list is in use and this ISIN is not on it. Matching is by exact ISIN only.",
         "properties": {
@@ -15721,6 +15959,108 @@
         "summary": "Series Observations",
         "tags": [
           "macro"
+        ]
+      }
+    },
+    "/api/news": {
+      "get": {
+        "description": "Items published in the last `days` days, newest first. An item from a source that sends\nno time counts from when it was first fetched.",
+        "operationId": "list_news_api_news_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/NewsSource"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "isin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^IN[A-Z0-9]{10}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Isin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List News",
+        "tags": [
+          "news"
         ]
       }
     },

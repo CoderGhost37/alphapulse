@@ -824,6 +824,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List News
+         * @description Items published in the last `days` days, newest first. An item from a source that sends
+         *     no time counts from when it was first fetched.
+         */
+        get: operations["list_news_api_news_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/proposal": {
         parameters: {
             query?: never;
@@ -3993,6 +4014,104 @@ export interface components {
              */
             report_date: string;
             target?: components["schemas"]["TargetIn"] | null;
+        };
+        /** NewsFollowedOut */
+        NewsFollowedOut: {
+            candidate_state: components["schemas"]["CandidateState"] | null;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Symbol */
+            symbol: string | null;
+            /**
+             * Watched
+             * @description On the watchlist now.
+             */
+            watched: boolean;
+        };
+        /** NewsItemOut */
+        NewsItemOut: {
+            /**
+             * Fetched At
+             * Format: date-time
+             */
+            fetched_at: string;
+            /** Heading */
+            heading: string;
+            /** Id */
+            id: number;
+            /** Link */
+            link: string;
+            /**
+             * Names
+             * @description The names Upstox returned the item for.
+             */
+            names: components["schemas"]["NewsNameOut"][];
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /**
+             * Published Sent
+             * @description False when the source sends no time and published_at is when AlphaPulse first fetched the item.
+             */
+            published_sent: boolean;
+            source: components["schemas"]["NewsSource"];
+            /**
+             * Summary
+             * @description As sent: text only, clipped to 1,000 characters.
+             */
+            summary: string | null;
+        };
+        /** NewsNameOut */
+        NewsNameOut: {
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** NewsPageOut */
+        NewsPageOut: {
+            /**
+             * Followed
+             * @description Names on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.
+             */
+            followed: components["schemas"]["NewsFollowedOut"][];
+            /**
+             * Items
+             * @description Newest first.
+             */
+            items: components["schemas"]["NewsItemOut"][];
+            /**
+             * Next Offset
+             * @description Pass as `offset` for the next page.
+             */
+            next_offset: number | null;
+            /** Sources */
+            sources: components["schemas"]["NewsSourceOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * NewsSource
+         * @description Where a news item came from: Upstox's news for an instrument, or one official RSS feed.
+         * @enum {string}
+         */
+        NewsSource: "upstox" | "sebi" | "rbi_press_releases" | "rbi_notifications" | "pib_press_releases";
+        /** NewsSourceOut */
+        NewsSourceOut: {
+            /** Label */
+            label: string;
+            source: components["schemas"]["NewsSource"];
+            /**
+             * Url
+             * @description The official feed's address; null for Upstox.
+             */
+            url: string | null;
         };
         /**
          * NotInListCap
@@ -9029,6 +9148,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ObservationSeries"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_news_api_news_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                source?: components["schemas"]["NewsSource"] | null;
+                isin?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewsPageOut"];
                 };
             };
             /** @description Validation Error */
