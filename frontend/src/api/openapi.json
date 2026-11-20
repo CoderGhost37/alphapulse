@@ -1941,6 +1941,145 @@
         "title": "CompanyScoreOut",
         "type": "object"
       },
+      "ConnectionOut": {
+        "properties": {
+          "check_job": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job that checks this login, to run it now.",
+            "title": "Check Job"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "days_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IST calendar days from the check to the expiry: 0 on the expiry day, negative after it.",
+            "title": "Days Left"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the state is not ok.",
+            "title": "Detail"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the provider answered the check.",
+            "title": "Http Status"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConnectionState"
+          },
+          "waits_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a connection that is not built waits for.",
+            "title": "Waits For"
+          }
+        },
+        "required": [
+          "provider",
+          "state",
+          "checked_at",
+          "expires_at",
+          "days_left",
+          "http_status",
+          "detail",
+          "check_job",
+          "waits_for"
+        ],
+        "title": "ConnectionOut",
+        "type": "object"
+      },
+      "ConnectionState": {
+        "description": "A login check's status, or why there is none.",
+        "enum": [
+          "ok",
+          "expiring",
+          "expired",
+          "rejected",
+          "missing",
+          "unreadable",
+          "unconfirmed",
+          "never_checked",
+          "not_built"
+        ],
+        "title": "ConnectionState",
+        "type": "string"
+      },
+      "ConnectionsOut": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionOut"
+            },
+            "title": "Connections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connections"
+        ],
+        "title": "ConnectionsOut",
+        "type": "object"
+      },
       "ConsensusOut": {
         "properties": {
           "close": {
@@ -6394,6 +6533,15 @@
           "rejected"
         ],
         "title": "ProposalStatus",
+        "type": "string"
+      },
+      "Provider": {
+        "description": "An external service the worker holds a login session for.",
+        "enum": [
+          "upstox",
+          "groww"
+        ],
+        "title": "Provider",
         "type": "string"
       },
       "QuoteCheckOut": {
@@ -13720,6 +13868,27 @@
         "summary": "Edit Report",
         "tags": [
           "reports"
+        ]
+      }
+    },
+    "/api/connections": {
+      "get": {
+        "operationId": "list_connections_api_connections_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Connections",
+        "tags": [
+          "connections"
         ]
       }
     },

@@ -314,6 +314,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Connections */
+        get: operations["list_connections_api_connections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/document-parses/{parse_id}/pages/{number}": {
         parameters: {
             query?: never;
@@ -2472,6 +2489,51 @@ export interface components {
              */
             ranked: number;
         };
+        /** ConnectionOut */
+        ConnectionOut: {
+            /**
+             * Check Job
+             * @description The job that checks this login, to run it now.
+             */
+            check_job: string | null;
+            /** Checked At */
+            checked_at: string | null;
+            /**
+             * Days Left
+             * @description IST calendar days from the check to the expiry: 0 on the expiry day, negative after it.
+             */
+            days_left: number | null;
+            /**
+             * Detail
+             * @description Why the state is not ok.
+             */
+            detail: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /**
+             * Http Status
+             * @description What the provider answered the check.
+             */
+            http_status: number | null;
+            provider: components["schemas"]["Provider"];
+            state: components["schemas"]["ConnectionState"];
+            /**
+             * Waits For
+             * @description What a connection that is not built waits for.
+             */
+            waits_for: string | null;
+        };
+        /**
+         * ConnectionState
+         * @description A login check's status, or why there is none.
+         * @enum {string}
+         */
+        ConnectionState: "ok" | "expiring" | "expired" | "rejected" | "missing" | "unreadable" | "unconfirmed" | "never_checked" | "not_built";
+        /** ConnectionsOut */
+        ConnectionsOut: {
+            /** Connections */
+            connections: components["schemas"]["ConnectionOut"][];
+        };
         /** ConsensusOut */
         ConsensusOut: {
             /** @description The latest stored daily close. Null with none. */
@@ -4316,6 +4378,12 @@ export interface components {
          * @enum {string}
          */
         ProposalStatus: "awaiting_review" | "auto_rejected" | "accepted" | "added_to_theme" | "rejected";
+        /**
+         * Provider
+         * @description An external service the worker holds a login session for.
+         * @enum {string}
+         */
+        Provider: "upstox" | "groww";
         /** QuoteCheckOut */
         QuoteCheckOut: {
             /** Document Id */
@@ -7717,6 +7785,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_connections_api_connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionsOut"];
                 };
             };
         };
