@@ -1,4 +1,4 @@
-import { Bell, Gauge, Plug, Radio, Scale, type LucideIcon } from 'lucide-react'
+import { Bell, Gauge, Radio, Scale, type LucideIcon } from 'lucide-react'
 import type { Plan } from './types'
 
 /**
@@ -15,16 +15,6 @@ export interface SystemSection {
 }
 
 export const SYSTEM_SECTIONS: readonly SystemSection[] = [
-  {
-    id: 'connections',
-    title: 'Connections',
-    icon: Plug,
-    shows: 'Upstox token status and expiry date. Groww login state and last sync.',
-    arrives: [
-      { item: 12, what: 'token handling and expiry reminders' },
-      { item: 13, what: 'read-only broker wrappers' },
-    ],
-  },
   {
     id: 'rate-limits',
     title: 'Rate limits',

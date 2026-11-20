@@ -155,6 +155,7 @@ function fakeApi(overrides: Record<string, Handler> = {}) {
     'GET /healthz': () => json({ status: 'ok', database: 'ok' }),
     'GET /api/extraction/spend': () => json({ month: '2026-11-01', spent_usd: '0', cap_usd: '10', remaining_usd: '10' }),
     'GET /api/jobs': () => json(JOBS),
+    'GET /api/connections': () => json({ connections: [] }),
     'GET /api/calendar': () => json(CALENDAR),
     'GET /api/raw-artifacts': () => json({ artifacts: ARTIFACTS, next_before: null }),
     'GET /api/audit-log': () => json({ entries: AUDIT, next_before: null, entity_types: ['instrument', 'user_settings'] }),

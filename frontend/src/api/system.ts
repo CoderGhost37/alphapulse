@@ -10,6 +10,8 @@ export type MarketDay = components['schemas']['MarketDayOut']
 export type RawArtifact = components['schemas']['RawArtifactOut']
 export type Source = components['schemas']['Source']
 export type AuditEntry = components['schemas']['AuditEntryOut']
+export type Connection = components['schemas']['ConnectionOut']
+export type ConnectionState = components['schemas']['ConnectionState']
 
 const JOBS = ['jobs'] as const
 const PAGE = 20
@@ -140,5 +142,18 @@ export function useAuditLog(entityType: string | null) {
       return data
     },
     getNextPageParam: (last) => last.next_before,
+  })
+}
+
+/** Each broker connection's latest check. Polled quickly while `live`, such as while a check runs. */
+export function useConnections(live: boolean) {
+  return useQuery({
+    queryKey: ['connections'],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/connections')
+      if (error || !response.ok) throw new Error('The connections could not be loaded.')
+      return data.connections
+    },
+    refetchInterval: live ? LIVE_POLL_MS : IDLE_POLL_MS,
   })
 }

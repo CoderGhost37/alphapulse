@@ -17,6 +17,7 @@ const SPEND = { month: '2026-11-01', spent_usd: '0.1494', cap_usd: '10', remaini
 const OTHER_CARDS: Record<string, unknown> = {
   '/api/auth/state': { password_set: true, authenticated: true },
   '/api/jobs': [],
+  '/api/connections': { connections: [] },
   '/api/calendar': {
     today: '2026-11-20',
     is_trading_day: true,
@@ -143,7 +144,7 @@ describe('System screen sections without data', () => {
   it('lists every section from the plan as a labelled empty state with its build item', () => {
     renderApp('/system')
     const titles = SYSTEM_SECTIONS.map((s) => s.title)
-    expect(titles).toEqual(['Connections', 'Rate limits', 'WebSocket', 'Reconciliation', 'Notification log'])
+    expect(titles).toEqual(['Rate limits', 'WebSocket', 'Reconciliation', 'Notification log'])
     for (const section of SYSTEM_SECTIONS) {
       const card = screen.getByRole('region', { name: section.title })
       expect(within(card).getByText('Not available yet')).toBeInTheDocument()
