@@ -11,6 +11,7 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 - `backend/src/alphapulse/jobs/registry.py` lists every scheduled job in `JOBS`. The worker and the API read it.
 - `backend/src/alphapulse/settings.py` holds every setting in one typed `Settings` model, read from env vars of the same name.
 - `backend/migrations/` holds Alembic migrations. Models subclass `alphapulse.db.Base` and live in `backend/src/alphapulse/models/`, one module per plan group, with every enum in `models/enums.py`.
+- `backend/src/alphapulse/companies/` compares companies within a sector: `metrics.METRICS` is every Tier A metric, `sets/` has one YAML metric set per sector plus `default.yaml`, and `tests/test_company_sets.py` checks them.
 - `backend/src/alphapulse/documents/` is the Sources library. Only `_pdfium_child.py` imports pypdfium2, which Ruff enforces. Read PDFs with `pdf_text.read_pdf`.
 - `frontend/` is Vite, React and TypeScript, managed with bun. It imports `docs/brand/tokens.css` directly. Do not copy the tokens.
 - `frontend/src/screens/registry.ts` lists every screen once, and the router and nav both read it. Add a screen there.

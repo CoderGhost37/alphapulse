@@ -60,12 +60,20 @@ def latest_pair(values: Known, basis: StatementBasis) -> YearPair | None:
     return None
 
 
+def newest_pair(values: Known) -> YearPair | None:
+    """Each basis offers its newest year with both lines for it and the year before; the newer
+    year wins, so a company whose consolidated accounts stopped in 2010 is read standalone.
+    """
+    found = [pair for basis in PREFERENCE if (pair := latest_pair(values, basis)) is not None]
+    # max keeps the first of equal years, which is consolidated.
+    return max(found, key=lambda pair: pair.year) if found else None
+
+
 def year_pairs(
     session: Session, instrument_ids: Collection[int], at: datetime
 ) -> dict[int, YearPair]:
-    """Each company's newest pair known at `at`. Each basis offers its newest year with both
-    lines for it and the year before; the newer year wins, so a company whose consolidated
-    accounts stopped in 2010 is read standalone. A company with no such year has none.
+    """Each company's newest pair known at `at`, as `newest_pair` chooses. A company with no
+    such year has none.
     """
     if not instrument_ids:
         return {}
@@ -90,10 +98,8 @@ def year_pairs(
     for instrument_id, basis, month, line, value in rows:
         known.setdefault(instrument_id, {})[basis, month, line] = value
 
-    pairs = {}
-    for instrument_id, values in known.items():
-        found = [pair for basis in PREFERENCE if (pair := latest_pair(values, basis)) is not None]
-        if found:
-            # max keeps the first of equal years, which is consolidated.
-            pairs[instrument_id] = max(found, key=lambda pair: pair.year)
-    return pairs
+    return {
+        instrument_id: pair
+        for instrument_id, values in known.items()
+        if (pair := newest_pair(values)) is not None
+    }

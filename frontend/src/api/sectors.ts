@@ -209,3 +209,22 @@ export function useSetAllocationSettings() {
     onError: () => queryClient.invalidateQueries({ queryKey: ALLOCATION, exact: true }),
   })
 }
+
+export type SectorCompanies = components['schemas']['SectorCompaniesOut']
+export type SetMetric = components['schemas']['SetMetricOut']
+export type SectorCompany = components['schemas']['SectorCompanyOut']
+
+/** A sector's companies, compared within it on the statements known when read. */
+export function useSectorCompanies(sectorCode: string | null) {
+  return useQuery({
+    queryKey: ['sectors', 'companies', sectorCode ?? ''],
+    enabled: sectorCode !== null,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/sectors/{sector_code}/companies', {
+        params: { path: { sector_code: sectorCode ?? '' } },
+      })
+      if (error || !response.ok) throw new Error('The companies could not be loaded.')
+      return data
+    },
+  })
+}

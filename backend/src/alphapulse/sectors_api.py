@@ -1,7 +1,8 @@
 """What Research → Sectors reads and changes for scoring: the official series that measures each
 sector's real activity, the activity acceleration it gives (funnel factor 2), the factor
-weights, the research runs that snapshot every built factor with Z-scores and a composite, and
-the settings that turn a run's composites into target sector weights.
+weights, the research runs that snapshot every built factor with Z-scores and a composite, the
+settings that turn a run's composites into target sector weights, and each sector's companies
+compared within it.
 """
 
 from datetime import date
@@ -9,9 +10,20 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, StrictInt, StringConstraints
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    StrictInt,
+    StringConstraints,
+)
 from sqlalchemy.orm import Session
 
+from alphapulse.companies import scores
+from alphapulse.companies.metrics import MetricDirection, MetricUnit
+from alphapulse.companies.sets import NOT_AVAILABLE, MetricTier
 from alphapulse.http_body import problems
 from alphapulse.models.enums import (
     Factor,
@@ -981,3 +993,113 @@ def set_allocation(body: AllocationSettingsIn, db: Db, now: Now) -> AllocationSe
     allocation.set_allocation_settings(db, settings, now=now)
     db.commit()
     return _settings_out(settings)
+
+
+class CompanyMetricOut(BaseModel):
+    raw: Rate | None = Field(description="In the metric's unit, 4 places; null when missing.")
+    z: Rate | None = Field(description="Within the sector, signed so that higher is better.")
+    reason: str | None = Field(description="Why the value or its Z is missing.")
+
+
+class SetMetricOut(BaseModel):
+    id: str
+    label: str
+    tier: MetricTier = Field(description="A: computed from statements. B: needs documents.")
+    weight: Rate
+    min_years: int = Field(description="Years of yearly statements a company needs.")
+    source: str = Field(description="Where the set's choice of this metric comes from.")
+    unit: MetricUnit | None = Field(description="Null for a Tier B KPI.")
+    direction: MetricDirection | None = Field(description="Null for a Tier B KPI.")
+    formula: str | None
+    stand_in: str | None = Field(
+        description="The usual measure this one stands in for, and why, or null."
+    )
+    not_available: str | None = Field(description="Why a Tier B KPI has no values yet.")
+    with_value: int = Field(description="Companies in the sector with a value.")
+    z_status: FactorRunStatus | None = Field(description="Null for a Tier B KPI.")
+    center: Rate | None
+    scale: Rate | None
+
+
+class SectorCompanyOut(BaseModel):
+    symbol: str | None
+    name: str
+    composite: Rate | None
+    partial: bool = Field(
+        description="Lacks a Z for a weighed metric that other companies have one for."
+    )
+    metrics_used: int
+    rank: int | None = Field(description="By composite, 1 the highest. Null without one.")
+    metrics: dict[str, CompanyMetricOut] = Field(description="By metric id, Tier A only.")
+
+
+class SectorCompaniesOut(BaseModel):
+    sector_code: str
+    sector_name: str
+    as_of: IstDatetime
+    set_file: str = Field(description="The metric set file the sector uses.")
+    metrics: list[SetMetricOut]
+    companies: list[SectorCompanyOut] = Field(
+        description="Ranked first, then those without a composite by symbol."
+    )
+
+
+def _set_metric_out(found: scores.MetricSpread) -> SetMetricOut:
+    entry, metric, spread = found.entry, found.entry.metric, found.spread
+    return SetMetricOut(
+        id=entry.id,
+        label=entry.label,
+        tier=entry.tier,
+        weight=entry.weight,
+        min_years=entry.min_years,
+        source=entry.source,
+        unit=metric.unit if metric else None,
+        direction=metric.direction if metric else None,
+        formula=metric.formula if metric else None,
+        stand_in=metric.stand_in if metric else None,
+        not_available=None if metric else NOT_AVAILABLE,
+        with_value=found.with_value,
+        z_status=spread.status if spread else None,
+        center=spread.center if spread else None,
+        scale=spread.scale if spread else None,
+    )
+
+
+@router.get("/{sector_code}/companies", responses=problems(404))
+def get_sector_companies(
+    sector_code: str,
+    db: Db,
+    now: Now,
+    as_of: Annotated[
+        AwareDatetime | None, Query(description="The moment to read at; now when left out.")
+    ] = None,
+) -> SectorCompaniesOut:
+    """The sector's Nifty 500 members compared within the sector on its metric set, computed
+    when read from the statements known at `as_of`.
+    """
+    try:
+        found = scores.sector_companies(db, sector_code, as_of or now)
+    except scores.UnknownSectorError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None
+    return SectorCompaniesOut(
+        sector_code=found.sector_code,
+        sector_name=found.sector_name,
+        as_of=found.at,
+        set_file=found.metric_set.file,
+        metrics=[_set_metric_out(spread) for spread in found.metrics],
+        companies=[
+            SectorCompanyOut(
+                symbol=company.symbol,
+                name=company.name,
+                composite=company.composite,
+                partial=company.partial,
+                metrics_used=company.metrics_used,
+                rank=company.rank,
+                metrics={
+                    metric_id: CompanyMetricOut(raw=score.raw, z=score.z, reason=score.reason)
+                    for metric_id, score in company.scores.items()
+                },
+            )
+            for company in found.companies
+        ],
+    )

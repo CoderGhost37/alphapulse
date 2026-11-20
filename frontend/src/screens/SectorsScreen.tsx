@@ -28,6 +28,7 @@ import { PageHeader } from '../components/PageHeader'
 import { StatusBadge, type Status } from '../components/StatusBadge'
 import { formatCrore, formatIstDate, formatIstDateTime } from '../lib/format'
 import { ActivityCard } from './ActivityCard'
+import { CompaniesCard } from './CompaniesCard'
 import { ScoresCard } from './ScoresCard'
 import styles from './SectorsScreen.module.css'
 
@@ -102,6 +103,7 @@ export function SectorsScreen() {
       <ConstituentUpload latest={universe.data?.latest_import ?? null} />
       <CapListCard universe={universe.data ?? null} />
       <ScoresCard />
+      <CompaniesCard sectors={universe.data?.sectors ?? []} />
       <ActivityCard />
     </Page>
   )
