@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric
+from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base, Crore, Price
@@ -82,3 +82,18 @@ class ShareholdingSnapshot(Base):
     known_from: Mapped[datetime] = mapped_column(primary_key=True)
     percent: Mapped[Percent]
     raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
+
+
+class AuditorConcern(Base):
+    """An auditor concern Kushagra set by hand on a company, with his reason. While it is set,
+    the universe screen's quality gates drop the company. Every change is in `audit_log`.
+    """
+
+    __tablename__ = "auditor_concern"
+    __table_args__ = (
+        CheckConstraint("reason <> '' AND reason = btrim(reason)", name="reason_trimmed"),
+    )
+
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"), primary_key=True)
+    reason: Mapped[str] = mapped_column(String(500))
+    set_at: Mapped[datetime]

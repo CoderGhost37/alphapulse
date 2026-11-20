@@ -40,6 +40,7 @@ from alphapulse.models.reference import (
     UpstoxInstrument,
 )
 from alphapulse.models.research import (
+    AuditorConcern,
     FundamentalSnapshot,
     PerShareSnapshot,
     ShareholdingSnapshot,
@@ -67,6 +68,7 @@ __all__ = [
     "AmfiHistoryWindow",
     "AmfiNavFetch",
     "AuditLog",
+    "AuditorConcern",
     "CapList",
     "CapListCapture",
     "CapListEntry",

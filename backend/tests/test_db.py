@@ -5,7 +5,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Connection, Engine, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 
 import alphapulse.models  # noqa: F401  (registers every table on Base.metadata)
@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0025"
+HEAD = "0026"
 
 CATALOG = text(
     """
@@ -788,3 +788,46 @@ def test_0025_downgrade_refuses_while_a_row_it_can_hold_is_held(
         connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608
     command.downgrade(alembic_config, "0024")
     command.upgrade(alembic_config, "head")
+
+
+def test_0026_downgrade_refuses_while_an_auditor_concern_is_held(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(text(HELD_INSTRUMENT_AND_ARTIFACT[0]))
+        connection.execute(
+            text(
+                "INSERT INTO auditor_concern (instrument_id, reason, set_at) "
+                "SELECT id, 'Qualified opinion.', now() FROM instrument"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="1 auditor concerns would be lost"):
+        command.downgrade(alembic_config, "0025")
+
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        held = connection.scalar(text("SELECT count(*) FROM auditor_concern"))
+    assert (version, held) == (HEAD, 1)
+
+    with at_head.begin() as connection:
+        connection.execute(text("DELETE FROM auditor_concern"))
+    command.downgrade(alembic_config, "0025")
+    command.upgrade(alembic_config, "head")
+
+
+@pytest.mark.parametrize("reason", ["", " padded ", "x" * 501])
+def test_an_auditor_concern_needs_a_trimmed_reason_of_at_most_500_characters(
+    at_head: Engine, reason: str
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(text(HELD_INSTRUMENT_AND_ARTIFACT[0]))
+    refused = IntegrityError if len(reason) <= 500 else DataError
+    with pytest.raises(refused), at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO auditor_concern (instrument_id, reason, set_at) "
+                "SELECT id, :reason, now() FROM instrument"
+            ),
+            {"reason": reason},
+        )
