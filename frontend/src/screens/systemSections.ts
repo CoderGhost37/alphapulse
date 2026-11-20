@@ -1,14 +1,4 @@
-import {
-  Bell,
-  CalendarClock,
-  FileText,
-  Gauge,
-  History,
-  Plug,
-  Radio,
-  Scale,
-  type LucideIcon,
-} from 'lucide-react'
+import { Bell, Gauge, Plug, Radio, Scale, type LucideIcon } from 'lucide-react'
 import type { Plan } from './types'
 
 /**
@@ -25,16 +15,6 @@ export interface SystemSection {
 }
 
 export const SYSTEM_SECTIONS: readonly SystemSection[] = [
-  {
-    id: 'jobs',
-    title: 'Jobs',
-    icon: CalendarClock,
-    shows: 'Every scheduled job with its last run, next run, duration, rows changed and any error.',
-    arrives: [
-      { item: 7, what: 'job runner and the job_run ledger' },
-      { item: 8, what: 'the API endpoint that serves it (second half)' },
-    ],
-  },
   {
     id: 'connections',
     title: 'Connections',
@@ -67,30 +47,10 @@ export const SYSTEM_SECTIONS: readonly SystemSection[] = [
     arrives: [{ item: 14, what: 'holdings sync and reconciliation' }],
   },
   {
-    id: 'raw-data',
-    title: 'Raw data',
-    icon: FileText,
-    shows: 'Each downloaded file and API response with secrets redacted and its hash, so a figure traces back to its source.',
-    arrives: [
-      { item: 8, what: 'raw data viewer (second half)' },
-      { item: 9, what: 'AMFI downloads are the first files' },
-    ],
-  },
-  {
     id: 'notifications',
     title: 'Notification log',
     icon: Bell,
     shows: 'Every message sent, on which channel, and whether it was delivered.',
     arrives: [{ item: 21, what: 'notification channels and the log' }],
-  },
-  {
-    id: 'audit',
-    title: 'Audit log',
-    icon: History,
-    shows: 'Imports, manual edits, rule changes and settings changes, with before and after values.',
-    arrives: [
-      { item: 6, what: 'the audit tables' },
-      { item: 8, what: 'the API endpoint that serves them (second half)' },
-    ],
   },
 ]
