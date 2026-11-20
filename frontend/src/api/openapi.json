@@ -496,6 +496,118 @@
         "title": "ArtifactRef",
         "type": "object"
       },
+      "AuditEntryOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "description": "`user` for a change made in the UI, or the job or command.",
+            "title": "Actor",
+            "type": "string"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "entity_type": {
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "occurred_at",
+          "actor",
+          "action",
+          "entity_type",
+          "entity_id",
+          "before",
+          "after"
+        ],
+        "title": "AuditEntryOut",
+        "type": "object"
+      },
+      "AuditPage": {
+        "properties": {
+          "entity_types": {
+            "description": "Every entity type in the log, to filter by.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Types",
+            "type": "array"
+          },
+          "entries": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `before` to get the next older page.",
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "entries",
+          "next_before",
+          "entity_types"
+        ],
+        "title": "AuditPage",
+        "type": "object"
+      },
       "Bound": {
         "enum": [
           "low",
@@ -613,6 +725,14 @@
       },
       "CalendarStatus": {
         "properties": {
+          "days": {
+            "description": "Every holiday and special session in the years of `holiday_lists`, by day.",
+            "items": {
+              "$ref": "#/components/schemas/MarketDayOut"
+            },
+            "title": "Days",
+            "type": "array"
+          },
           "holiday_lists": {
             "items": {
               "$ref": "#/components/schemas/HolidayListOut"
@@ -669,6 +789,7 @@
           "next_session",
           "previous_trading_day",
           "holiday_lists",
+          "days",
           "warnings"
         ],
         "title": "CalendarStatus",
@@ -3510,6 +3631,11 @@
             "title": "Content Type",
             "type": "string"
           },
+          "exact_bytes": {
+            "description": "The content route sends the stored bytes as a download, not redacted text.",
+            "title": "Exact Bytes",
+            "type": "boolean"
+          },
           "fetched_at": {
             "description": "When this content was first fetched.",
             "format": "date-time",
@@ -3545,7 +3671,8 @@
           "sha256",
           "fetched_at",
           "content_type",
-          "size_bytes"
+          "size_bytes",
+          "exact_bytes"
         ],
         "title": "RawArtifactOut",
         "type": "object"
@@ -6503,6 +6630,85 @@
         "summary": "List History Windows",
         "tags": [
           "amfi"
+        ]
+      }
+    },
+    "/api/audit-log": {
+      "get": {
+        "operationId": "list_audit_log_api_audit_log_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only entries with a smaller id.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only entries with a smaller id.",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Audit Log",
+        "tags": [
+          "audit"
         ]
       }
     },

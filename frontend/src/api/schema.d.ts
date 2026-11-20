@@ -41,6 +41,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audit-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Audit Log */
+        get: operations["list_audit_log_api_audit_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calendar": {
         parameters: {
             query?: never;
@@ -1295,6 +1312,53 @@ export interface components {
             /** Sha256 */
             sha256: string;
         };
+        /** AuditEntryOut */
+        AuditEntryOut: {
+            /** Action */
+            action: string;
+            /**
+             * Actor
+             * @description `user` for a change made in the UI, or the job or command.
+             */
+            actor: string;
+            /** After */
+            after: {
+                [key: string]: unknown;
+            } | null;
+            /** Before */
+            before: {
+                [key: string]: unknown;
+            } | null;
+            /** Entity Id */
+            entity_id: string | null;
+            /** Entity Type */
+            entity_type: string;
+            /** Id */
+            id: number;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+        };
+        /** AuditPage */
+        AuditPage: {
+            /**
+             * Entity Types
+             * @description Every entity type in the log, to filter by.
+             */
+            entity_types: string[];
+            /**
+             * Entries
+             * @description Newest first.
+             */
+            entries: components["schemas"]["AuditEntryOut"][];
+            /**
+             * Next Before
+             * @description Pass as `before` to get the next older page.
+             */
+            next_before: number | null;
+        };
         /**
          * Bound
          * @enum {string}
@@ -1364,6 +1428,11 @@ export interface components {
         Bucket: "large" | "mid" | "small" | "not_in_list" | "not_loaded";
         /** CalendarStatus */
         CalendarStatus: {
+            /**
+             * Days
+             * @description Every holiday and special session in the years of `holiday_lists`, by day.
+             */
+            days: components["schemas"]["MarketDayOut"][];
             /** Holiday Lists */
             holiday_lists: components["schemas"]["HolidayListOut"][];
             /** Is Trading Day */
@@ -2608,6 +2677,11 @@ export interface components {
         RawArtifactOut: {
             /** Content Type */
             content_type: string;
+            /**
+             * Exact Bytes
+             * @description The content route sends the stored bytes as a download, not redacted text.
+             */
+            exact_bytes: boolean;
             /**
              * Fetched At
              * Format: date-time
@@ -3910,6 +3984,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryWindowOut"][];
+                };
+            };
+        };
+    };
+    list_audit_log_api_audit_log_get: {
+        parameters: {
+            query?: {
+                entity_type?: string | null;
+                limit?: number;
+                /** @description Only entries with a smaller id. */
+                before?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

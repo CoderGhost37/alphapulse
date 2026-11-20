@@ -2,6 +2,7 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -72,6 +73,12 @@ def _redact_value(key: str, value: object) -> object:
             return [_redact_value(key, v) for v in value]
         case _:
             return redact(str(value))
+
+
+def redact_mapping(value: Mapping[str, object]) -> dict[str, object]:
+    """Redacts a JSON object as the log filter redacts extras: a sensitive key's whole value, and
+    known secret shapes in every string under the others."""
+    return {str(k): _redact_value(str(k), v) for k, v in value.items()}
 
 
 def _extras(record: logging.LogRecord) -> dict[str, object]:

@@ -1,8 +1,8 @@
-"""The System screen's view of jobs and the calendar, through HTTP."""
+"""The System screen's view of jobs, the calendar, raw files and the audit log, through HTTP."""
 
 import hashlib
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -21,6 +21,7 @@ from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
 from alphapulse.market_calendar import Holiday
 from alphapulse.market_calendar_store import import_holiday_list
+from alphapulse.models import AuditLog
 from alphapulse.models.enums import Source
 from alphapulse.raw_store import XLSX_MEDIA_TYPE, RawStore
 from alphapulse.settings import Settings
@@ -269,3 +270,119 @@ def test_openapi_describes_the_raw_file_as_text_or_a_workbook(client: TestClient
     route = client.get("/openapi.json").json()["paths"]["/api/raw-artifacts/{artifact_id}/content"]
 
     assert set(route["get"]["responses"]["200"]["content"]) == {"text/plain", XLSX_MEDIA_TYPE}
+
+
+def test_a_listed_artifact_says_whether_it_downloads_as_its_exact_bytes(
+    files: tuple[TestClient, Path], clean_ops: Engine
+) -> None:
+    client, root = files
+    workbook_id = stored(
+        clean_ops, root, Source.WORLD_BANK, WORKBOOK_URL, workbook(), XLSX_MEDIA_TYPE
+    )
+    text_id = stored(clean_ops, root, Source.UPSTOX, "file.json", SECRET, "application/json")
+
+    listed = client.get("/api/raw-artifacts").json()["artifacts"]
+
+    assert [(a["id"], a["exact_bytes"]) for a in listed] == [(text_id, False), (workbook_id, True)]
+    assert client.get(f"/api/raw-artifacts/{workbook_id}").json()["exact_bytes"] is True
+
+
+def test_calendar_lists_the_holidays_and_special_sessions_of_the_years_it_shows(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    with Session(clean_ops) as session:
+        holiday = Holiday(date(2026, 11, 13), "test holiday")
+        import_holiday_list(session, 2026, [holiday], Source.UPSTOX, NOW)
+        session.commit()
+    muhurat = {"kind": "special_session", "description": "test muhurat"}
+    client.put(
+        "/api/calendar/days/2027-11-07", json={**muhurat, "opens": "18:00", "closes": "19:00"}
+    )
+    client.put("/api/calendar/days/2025-12-25", json={"kind": "holiday", "description": "old"})
+
+    listed = client.get("/api/calendar").json()["days"]
+
+    assert [(d["day"], d["kind"], d["source"]) for d in listed] == [
+        ("2026-11-13", "holiday", "upstox"),
+        ("2027-11-07", "special_session", "manual"),
+    ]
+    assert listed[1]["opens_at"] == "2027-11-07T18:00:00+05:30"
+    assert listed[1]["closes_at"] == "2027-11-07T19:00:00+05:30"
+
+
+def audited(engine: Engine, *entries: AuditLog) -> list[int]:
+    with Session(engine) as session:
+        session.add_all(entries)
+        session.commit()
+        return [entry.id for entry in entries]
+
+
+def change(
+    entity_type: str, after: dict[str, object], before: dict[str, object] | None = None
+) -> AuditLog:
+    return AuditLog(
+        occurred_at=NOW,
+        actor="user",
+        action="set_thing",
+        entity_type=entity_type,
+        entity_id="1",
+        before=before,
+        after=after,
+    )
+
+
+def test_the_audit_log_pages_newest_first_and_filters_by_entity_type(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    ids = audited(
+        clean_ops,
+        change("theme", {"title": "a"}),
+        change("sector", {"series": "b"}),
+        change("theme", {"title": "c"}, before={"title": "a"}),
+        change("theme", {"title": "d"}),
+    )
+
+    first = client.get("/api/audit-log", params={"limit": 2}).json()
+    rest = client.get("/api/audit-log", params={"limit": 2, "before": first["next_before"]}).json()
+    themes = client.get("/api/audit-log", params={"entity_type": "theme"}).json()
+
+    assert [e["id"] for e in first["entries"]] == [ids[3], ids[2]]
+    assert [e["id"] for e in rest["entries"]] == [ids[1], ids[0]]
+    assert rest["next_before"] is None
+    assert [e["id"] for e in themes["entries"]] == [ids[3], ids[2], ids[0]]
+    assert first["entity_types"] == ["sector", "theme"]
+    assert themes["entries"][1] == {
+        "id": ids[2],
+        "occurred_at": "2026-11-16T10:02:00+05:30",
+        "actor": "user",
+        "action": "set_thing",
+        "entity_type": "theme",
+        "entity_id": "1",
+        "before": {"title": "a"},
+        "after": {"title": "c"},
+    }
+    assert client.get("/api/audit-log", params={"limit": 201}).status_code == 422
+
+
+def test_the_audit_log_redacts_secret_shapes_in_before_and_after(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    after: dict[str, object] = {
+        "note": "sent Authorization: Bearer abc.def",
+        "nested": [{"api_key": "fake-key"}],
+    }
+    audited(clean_ops, change("user_settings", after, before={"weights": {"tailwind": "1.5"}}))
+
+    [found] = client.get("/api/audit-log").json()["entries"]
+
+    assert found["after"] == {
+        "note": "sent Authorization: [REDACTED]",
+        "nested": [{"api_key": "[REDACTED]"}],
+    }
+    assert found["before"] == {"weights": {"tailwind": "1.5"}}
+
+
+def test_openapi_lists_the_audit_route(client: TestClient) -> None:
+    route = client.get("/openapi.json").json()["paths"]["/api/audit-log"]["get"]
+
+    assert {p["name"] for p in route["parameters"]} == {"entity_type", "limit", "before"}
