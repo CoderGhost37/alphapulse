@@ -2,9 +2,11 @@
 
 A rebuild replays every transaction of the holding and every confirmed corporate action
 after its first trade, then makes the rows agree with the result. Lots are upserted on their
-origin, so a rerun keeps their ids, and the columns the engine does not own (`stt_paid`,
-`fair_value_2018_01_31`) keep their values. Lots whose origin is gone are deleted and every
-match is rewritten. It runs in the caller's transaction, so commit once afterwards.
+origin, so a rerun keeps their ids, and `fair_value_2018_01_31`, which the engine does not
+own, keeps its value. A lot from a transaction takes the transaction's `stt_paid`, a split's
+successor takes its parent's and a bonus lot has none, since no tax was paid on an allotment.
+Lots whose origin is gone are deleted and every match is rewritten. It runs in the caller's
+transaction, so commit once afterwards.
 
 The schema has no allotment date, so a bonus lot is dated on the ex-date. It has no
 reversal rows either, so nothing here produces a `Reversal` event.
@@ -49,9 +51,24 @@ type Holding = InstrumentHolding | SchemeHolding
 type _RowKey = tuple[int | None, int | None, int | None]
 
 
+def read_book(session: Session, holding: Holding, *, lock_months: int | None = None) -> LotBook:
+    """The holding's lots, matches and issues from its ledger as stored, without writing."""
+    return replay(_events(session, holding), lock_months=lock_months)
+
+
 def rebuild_lots(session: Session, holding: Holding, *, lock_months: int | None = None) -> LotBook:
     session.execute(select(Account.id).where(Account.id == holding.account_id).with_for_update())
-    book = replay(_events(session, holding), lock_months=lock_months)
+    book = read_book(session, holding, lock_months=lock_months)
+    stt_paid = _stt_paid(session, holding)
+    action_ids = {lot.origin.action for lot in book.lots if isinstance(lot.origin, FromAction)}
+    action_types = {
+        id_: type_
+        for id_, type_ in session.execute(
+            select(CorporateAction.id, CorporateAction.type).where(
+                CorporateAction.id.in_(action_ids)
+            )
+        )
+    }
 
     instrument_id, scheme_id = _target(holding)
     owned = select(Lot).where(
@@ -65,12 +82,16 @@ def rebuild_lots(session: Session, holding: Holding, *, lock_months: int | None 
     )
 
     lot_ids: dict[Origin, int] = {}
+    paid: dict[Origin, bool] = {}
     for lot in book.lots:
         match lot.origin:
             case FromTransaction(transaction):
                 key: _RowKey = (transaction, None, None)
+                paid[lot.origin] = stt_paid[transaction]
             case FromAction(action, parent):
                 key = (None, action, lot_ids[parent])
+                is_split = action_types[action] is CorporateActionType.SPLIT
+                paid[lot.origin] = paid[parent] and is_split
         row = existing.pop(key, None) or Lot(
             account_id=holding.account_id,
             instrument_id=instrument_id,
@@ -85,6 +106,7 @@ def rebuild_lots(session: Session, holding: Holding, *, lock_months: int | None 
         row.unit_cost = lot.unit_cost
         row.fees = lot.fees
         row.locked_until = lot.locked_until
+        row.stt_paid = paid[lot.origin]
         session.add(row)
         session.flush()
         lot_ids[lot.origin] = row.id
@@ -97,6 +119,18 @@ def rebuild_lots(session: Session, holding: Holding, *, lock_months: int | None 
     )
     session.flush()
     return book
+
+
+def _stt_paid(session: Session, holding: Holding) -> dict[int, bool]:
+    instrument_id, scheme_id = _target(holding)
+    rows = session.execute(
+        select(Transaction.id, Transaction.stt_paid).where(
+            Transaction.account_id == holding.account_id,
+            Transaction.instrument_id.is_not_distinct_from(instrument_id),
+            Transaction.scheme_id.is_not_distinct_from(scheme_id),
+        )
+    )
+    return {id_: paid for id_, paid in rows}
 
 
 def _target(holding: Holding) -> tuple[int | None, int | None]:
@@ -154,3 +188,29 @@ def _action_event(row: CorporateAction) -> Split | Bonus:
             return Split(id, row.ex_date, row.ratio_from, row.ratio_to)
         case CorporateActionType.BONUS:
             return Bonus(id, row.ex_date, row.ex_date, row.ratio_from, row.ratio_to)
+
+
+def stored_lots(session: Session, holding: Holding, book: LotBook) -> dict[Origin, Lot]:
+    """The stored row of each of the book's lots, by origin, as the last rebuild left them."""
+    instrument_id, scheme_id = _target(holding)
+    rows = {
+        _row_key(row): row
+        for row in session.scalars(
+            select(Lot).where(
+                Lot.account_id == holding.account_id,
+                Lot.instrument_id.is_not_distinct_from(instrument_id),
+                Lot.scheme_id.is_not_distinct_from(scheme_id),
+            )
+        )
+    }
+    found: dict[Origin, Lot] = {}
+    for lot in book.lots:
+        match lot.origin:
+            case FromTransaction(transaction):
+                key: _RowKey = (transaction, None, None)
+            case FromAction(action, parent):
+                parent_row = found.get(parent)
+                key = (None, action, None if parent_row is None else parent_row.id)
+        if (row := rows.get(key)) is not None:
+            found[lot.origin] = row
+    return found

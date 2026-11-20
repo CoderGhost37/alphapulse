@@ -38,6 +38,7 @@ class Transaction(HoldingTarget, Base):
         CheckConstraint("price >= 0", name="price_not_negative"),
         CheckConstraint("amount >= 0", name="amount_not_negative"),
         CheckConstraint("fees >= 0", name="fees_not_negative"),
+        CheckConstraint("char_length(note) <= 500", name="note_length"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -53,6 +54,10 @@ class Transaction(HoldingTarget, Base):
     source: Mapped[Source]
     source_ref: Mapped[str]
     raw_artifact_id: Mapped[int | None] = mapped_column(ForeignKey("raw_artifact.id"))
+    # Securities transaction tax was paid on this trade, which section 112A asks of a listed
+    # share or an equity-oriented fund unit. Its lots carry the flag.
+    stt_paid: Mapped[bool] = mapped_column(server_default="false")
+    note: Mapped[str | None]
 
 
 class CorporateAction(Base):
