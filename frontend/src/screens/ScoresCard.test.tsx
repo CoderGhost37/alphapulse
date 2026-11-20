@@ -303,6 +303,7 @@ function stubApi(runs: ResearchRunSummary[], writes: Record<string, Handler> = {
     const key = `${request.method} ${url.pathname}`
     if (request.method === 'GET') reads.push(`${url.pathname}${url.search}`)
     if (key === 'GET /api/sectors/runs') return json({ runs: state.runs })
+    if (key === 'GET /api/sectors/backtest') return json({ backtest: null })
     if (key === 'GET /api/sectors/factor-weights') return json(WEIGHTS)
     if (key === 'GET /api/sectors/allocation') return json(CONCENTRATED)
     const runId = /^GET \/api\/sectors\/runs\/(\d+)$/.exec(key)?.[1]

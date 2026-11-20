@@ -237,6 +237,13 @@ describe('formatIstWeekdayDate', () => {
   })
 })
 
+describe('formatIstMonth', () => {
+  it('names the month and year of a market date', () => {
+    expect(formatIstMonth('2004-01-30')).toBe('Jan 2004')
+    expect(formatIstMonth('2026-07-31')).toBe('Jul 2026')
+  })
+})
+
 describe('formatIstHours', () => {
   it('shows a session from its opening to its close in IST', () => {
     expect(formatIstHours('2026-11-08T12:30:00Z', '2026-11-08T13:30:00Z')).toBe('18:00 to 19:00 IST')

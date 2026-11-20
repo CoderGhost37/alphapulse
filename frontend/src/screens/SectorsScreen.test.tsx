@@ -113,6 +113,7 @@ function stubApi(
       return json({ series: [] })
     }
     if (request.method === 'GET' && url.pathname === '/api/sectors/runs') return json({ runs: [] })
+    if (request.method === 'GET' && url.pathname === '/api/sectors/backtest') return json({ backtest: null })
     if (request.method === 'GET' && url.pathname === '/api/sectors/factor-weights') return json({ factors: [] })
     if (request.method === 'GET' && url.pathname === '/api/sectors/allocation') {
       return json({ mode: 'concentrated', top_n: 6, lambda: '0.50', sector_cap: 30, tilt_low: '0.5', tilt_high: '2' })
@@ -572,5 +573,16 @@ describe('Sectors screen', () => {
       await user.click(card.getByRole('button', { name: 'Upload AMFI list' }))
       await waitFor(() => expect(card.getByRole('alert')).toHaveTextContent('FINAL J5 holds a formula with no cached result'))
     })
+  })
+})
+
+describe('Sectors screen order', () => {
+  it('places the backtest right after the sector weights it tests', async () => {
+    stubApi([HDFC])
+    renderApp('/sectors')
+
+    await screen.findByText('No backtest yet')
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+    expect(titles.indexOf('Backtest')).toBe(titles.indexOf('Sector weights') + 1)
   })
 })
