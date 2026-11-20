@@ -53,6 +53,7 @@ from alphapulse.models.research import (
     ShareholdingSnapshot,
     Thesis,
 )
+from alphapulse.models.rules import WatchlistEntry
 from alphapulse.models.scoring import (
     ResearchRun,
     ResearchRunFactor,
@@ -140,4 +141,5 @@ __all__ = [
     "Transaction",
     "UpstoxInstrument",
     "UserSettings",
+    "WatchlistEntry",
 ]

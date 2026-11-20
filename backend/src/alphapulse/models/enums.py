@@ -491,3 +491,17 @@ class TaxResidency(StrEnum):
 class TaxRegime(StrEnum):
     NEW = "new"
     OLD = "old"
+
+
+class WatchlistBook(StrEnum):
+    """The book a watched name would be bought into, which decides the rules it is offered."""
+
+    LONG_TERM = "long_term"
+    SHORT_TERM = "short_term"
+
+
+class WatchlistOrigin(StrEnum):
+    """How a name joined the watchlist. A candidate name leaves it only from the candidate board."""
+
+    CANDIDATE = "candidate"
+    MANUAL = "manual"
