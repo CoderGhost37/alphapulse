@@ -262,10 +262,16 @@ def list_documents(
     before: Annotated[
         int | None, Query(description="A document id: only documents listed after it.")
     ] = None,
+    search: Annotated[
+        str | None,
+        Query(max_length=200, description="Only titles or publishers containing it, any case."),
+    ] = None,
 ) -> DocumentList:
     """The library, newest upload first."""
     try:
-        found = library.documents(db, limit=limit + 1, before=before)
+        found = library.documents(
+            db, limit=limit + 1, before=before, search=(search or "").strip() or None
+        )
     except LookupError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None
     shown = found[:limit]

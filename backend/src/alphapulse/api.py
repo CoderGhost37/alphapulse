@@ -17,6 +17,7 @@ from alphapulse.fund_api import router as fund_router
 from alphapulse.macro_api import router as macro_router
 from alphapulse.proposal_api import router as proposal_router
 from alphapulse.raw_store import RawStore
+from alphapulse.reports_api import router as reports_router
 from alphapulse.screen_api import router as screen_router
 from alphapulse.sectors_api import router as sectors_router
 from alphapulse.settings import Settings
@@ -69,6 +70,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
     app.include_router(screen_router)
     app.include_router(candidates_router)
     app.include_router(proposal_router)
+    app.include_router(reports_router)
     return app
 
 

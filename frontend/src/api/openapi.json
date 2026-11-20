@@ -1456,6 +1456,74 @@
         "title": "ChoiceOut",
         "type": "object"
       },
+      "CitationIn": {
+        "additionalProperties": false,
+        "properties": {
+          "page_number": {
+            "description": "The physical page, from 1.",
+            "minimum": 1.0,
+            "title": "Page Number",
+            "type": "integer"
+          },
+          "parse_id": {
+            "description": "A parse of the report's own document.",
+            "title": "Parse Id",
+            "type": "integer"
+          },
+          "quote": {
+            "description": "Exactly as on the page. It must pass quote-check/1 there to be kept.",
+            "maxLength": 8000,
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parse_id",
+          "page_number",
+          "quote"
+        ],
+        "title": "CitationIn",
+        "type": "object"
+      },
+      "CitationOut": {
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "page_number": {
+            "title": "Page Number",
+            "type": "integer"
+          },
+          "parse_id": {
+            "title": "Parse Id",
+            "type": "integer"
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "start": {
+            "description": "Where the quote was found in the page text, code points.",
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "parse_id",
+          "page_number",
+          "quote",
+          "policy",
+          "start",
+          "end"
+        ],
+        "title": "CitationOut",
+        "type": "object"
+      },
       "CitedDocumentOut": {
         "properties": {
           "id": {
@@ -1490,6 +1558,25 @@
           "published_on"
         ],
         "title": "CitedDocumentOut",
+        "type": "object"
+      },
+      "CloseOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "price"
+        ],
+        "title": "CloseOut",
         "type": "object"
       },
       "CompanyMetricOut": {
@@ -1606,6 +1693,57 @@
           "ranked"
         ],
         "title": "CompanyScoreOut",
+        "type": "object"
+      },
+      "ConsensusOut": {
+        "properties": {
+          "close": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CloseOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest stored daily close. Null with none."
+          },
+          "current_from": {
+            "description": "A report dated before this day is stale.",
+            "format": "date",
+            "title": "Current From",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "reports": {
+            "description": "Newest report date first.",
+            "items": {
+              "$ref": "#/components/schemas/ReportOut"
+            },
+            "title": "Reports",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/SummaryOut"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "today",
+          "current_from",
+          "close",
+          "reports",
+          "summary"
+        ],
+        "title": "ConsensusOut",
         "type": "object"
       },
       "ContributionOut": {
@@ -1832,6 +1970,42 @@
         "title": "DocumentPageOut",
         "type": "object"
       },
+      "DocumentRefOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "published_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published On"
+          },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "publisher",
+          "title",
+          "published_on"
+        ],
+        "title": "DocumentRefOut",
+        "type": "object"
+      },
       "EarningsInputsOut": {
         "properties": {
           "kind": {
@@ -1935,6 +2109,88 @@
           "profit_growth"
         ],
         "title": "EarningsInputsOut",
+        "type": "object"
+      },
+      "EstimateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "citation": {
+            "$ref": "#/components/schemas/CitationIn"
+          },
+          "fiscal_year": {
+            "description": "The year the fiscal year ends in: 2027 for FY27.",
+            "title": "Fiscal Year",
+            "type": "integer"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/EstimateMetric"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Crore for revenue, EBITDA and PAT; rupees per share for EPS. A decimal string, as the report states it.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "fiscal_year",
+          "metric",
+          "value",
+          "citation"
+        ],
+        "title": "EstimateIn",
+        "type": "object"
+      },
+      "EstimateMetric": {
+        "description": "A broker's estimate for one fiscal year. EPS is in rupees, the others in crore.",
+        "enum": [
+          "revenue",
+          "ebitda",
+          "pat",
+          "eps"
+        ],
+        "title": "EstimateMetric",
+        "type": "string"
+      },
+      "EstimateOut": {
+        "properties": {
+          "citation": {
+            "$ref": "#/components/schemas/CitationOut"
+          },
+          "fiscal_year": {
+            "title": "Fiscal Year",
+            "type": "integer"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/EstimateMetric"
+          },
+          "unit": {
+            "enum": [
+              "crore",
+              "rupees"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fiscal_year",
+          "metric",
+          "value",
+          "unit",
+          "citation"
+        ],
+        "title": "EstimateOut",
         "type": "object"
       },
       "EvidenceAddedOut": {
@@ -3856,6 +4112,57 @@
         "title": "NavSeries",
         "type": "object"
       },
+      "NewReportIn": {
+        "additionalProperties": false,
+        "properties": {
+          "broker": {
+            "maxLength": 1000,
+            "title": "Broker",
+            "type": "string"
+          },
+          "document_id": {
+            "description": "A stored document in the Sources library.",
+            "title": "Document Id",
+            "type": "integer"
+          },
+          "estimates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EstimateIn"
+            },
+            "maxItems": 40,
+            "title": "Estimates",
+            "type": "array"
+          },
+          "rating": {
+            "$ref": "#/components/schemas/RatingIn"
+          },
+          "report_date": {
+            "description": "The IST day the report is dated.",
+            "format": "date",
+            "title": "Report Date",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TargetIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "broker",
+          "report_date",
+          "rating",
+          "document_id"
+        ],
+        "title": "NewReportIn",
+        "type": "object"
+      },
       "NotInListCap": {
         "description": "A list is in use and this ISIN is not on it. Matching is by exact ISIN only.",
         "properties": {
@@ -4767,6 +5074,54 @@
         "title": "QuoteNotVerifiedOut",
         "type": "object"
       },
+      "RatingCountOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "rating": {
+            "$ref": "#/components/schemas/ReportRating"
+          }
+        },
+        "required": [
+          "rating",
+          "count"
+        ],
+        "title": "RatingCountOut",
+        "type": "object"
+      },
+      "RatingIn": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportRating"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null maps a word that means the same at every broker, such as Buy, Accumulate or Neutral; a relative word such as Outperform needs one."
+          },
+          "citation": {
+            "$ref": "#/components/schemas/CitationIn"
+          },
+          "word": {
+            "description": "The broker's own rating, as it writes it.",
+            "maxLength": 1000,
+            "title": "Word",
+            "type": "string"
+          }
+        },
+        "required": [
+          "word",
+          "citation"
+        ],
+        "title": "RatingIn",
+        "type": "object"
+      },
       "RawArtifactOut": {
         "properties": {
           "content_type": {
@@ -5022,6 +5377,181 @@
         ],
         "title": "RelativeWindowOut",
         "type": "object"
+      },
+      "ReportIn": {
+        "additionalProperties": false,
+        "properties": {
+          "broker": {
+            "maxLength": 1000,
+            "title": "Broker",
+            "type": "string"
+          },
+          "estimates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EstimateIn"
+            },
+            "maxItems": 40,
+            "title": "Estimates",
+            "type": "array"
+          },
+          "rating": {
+            "$ref": "#/components/schemas/RatingIn"
+          },
+          "report_date": {
+            "description": "The IST day the report is dated.",
+            "format": "date",
+            "title": "Report Date",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TargetIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "broker",
+          "report_date",
+          "rating"
+        ],
+        "title": "ReportIn",
+        "type": "object"
+      },
+      "ReportOut": {
+        "properties": {
+          "broker": {
+            "title": "Broker",
+            "type": "string"
+          },
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "document": {
+            "$ref": "#/components/schemas/DocumentRefOut"
+          },
+          "entered_at": {
+            "format": "date-time",
+            "title": "Entered At",
+            "type": "string"
+          },
+          "estimates": {
+            "description": "By fiscal year, then metric.",
+            "items": {
+              "$ref": "#/components/schemas/EstimateOut"
+            },
+            "title": "Estimates",
+            "type": "array"
+          },
+          "horizon_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon Months"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "rating": {
+            "$ref": "#/components/schemas/ReportRating"
+          },
+          "rating_citation": {
+            "$ref": "#/components/schemas/CitationOut"
+          },
+          "rating_text": {
+            "description": "The broker's own word, as typed.",
+            "title": "Rating Text",
+            "type": "string"
+          },
+          "report_date": {
+            "format": "date",
+            "title": "Report Date",
+            "type": "string"
+          },
+          "stale": {
+            "description": "Dated more than 6 months before today (IST).",
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "target_citation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CitationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Price"
+          },
+          "upside": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent from the latest close to the target, 2 places.",
+            "title": "Upside"
+          }
+        },
+        "required": [
+          "id",
+          "document",
+          "broker",
+          "report_date",
+          "rating",
+          "rating_text",
+          "rating_citation",
+          "target_price",
+          "horizon_months",
+          "target_citation",
+          "upside",
+          "stale",
+          "estimates",
+          "entered_at",
+          "changed_at"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
+      "ReportRating": {
+        "description": "The bucket a broker's own rating word falls in. The word is kept as typed beside it.",
+        "enum": [
+          "buy",
+          "add",
+          "hold",
+          "reduce",
+          "sell",
+          "not_rated"
+        ],
+        "title": "ReportRating",
+        "type": "string"
       },
       "RequestOutcome": {
         "enum": [
@@ -7457,6 +7987,59 @@
         "title": "SuggestionOut",
         "type": "object"
       },
+      "SummaryOut": {
+        "properties": {
+          "current": {
+            "description": "Reports that are not stale.",
+            "title": "Current",
+            "type": "integer"
+          },
+          "median_target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Target"
+          },
+          "ratings": {
+            "description": "Every bucket, buy first.",
+            "items": {
+              "$ref": "#/components/schemas/RatingCountOut"
+            },
+            "title": "Ratings",
+            "type": "array"
+          },
+          "upside": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent from the latest close to the median.",
+            "title": "Upside"
+          },
+          "with_target": {
+            "title": "With Target",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "current",
+          "ratings",
+          "with_target",
+          "median_target",
+          "upside"
+        ],
+        "title": "SummaryOut",
+        "type": "object"
+      },
       "TailwindInputsOut": {
         "properties": {
           "kind": {
@@ -7545,6 +8128,44 @@
         ],
         "title": "TakeOutcome",
         "type": "string"
+      },
+      "TargetIn": {
+        "additionalProperties": false,
+        "properties": {
+          "citation": {
+            "$ref": "#/components/schemas/CitationIn"
+          },
+          "horizon_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 to 60. Null when unstated.",
+            "title": "Horizon Months"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Rupees per share, as a decimal string.",
+            "title": "Price"
+          }
+        },
+        "required": [
+          "price",
+          "citation"
+        ],
+        "title": "TargetIn",
+        "type": "object"
       },
       "ThemeCreateIn": {
         "additionalProperties": false,
@@ -9019,6 +9640,255 @@
         ]
       }
     },
+    "/api/companies/{isin}/reports": {
+      "get": {
+        "description": "Every report on the company, newest first, and the consensus of the current ones. It is\na consensus of Kushagra's uploads only.",
+        "operationId": "get_reports_api_companies__isin__reports_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsensusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Reports",
+        "tags": [
+          "reports"
+        ]
+      },
+      "post": {
+        "description": "Enter a report of a stored document on the company. Every figure's quote must pass\nquote-check/1 on a page of that document. One report per document and company.",
+        "operationId": "add_report_api_companies__isin__reports_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsensusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Add Report",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/api/companies/{isin}/reports/{document_id}": {
+      "delete": {
+        "description": "Delete a report and its figures. The audit log keeps what it said.",
+        "operationId": "delete_report_api_companies__isin__reports__document_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Report",
+        "tags": [
+          "reports"
+        ]
+      },
+      "put": {
+        "description": "Replace a report's values and figures. The same values again change nothing.",
+        "operationId": "edit_report_api_companies__isin__reports__document_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsensusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Edit Report",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
     "/api/document-parses/{parse_id}/pages/{number}": {
       "get": {
         "description": "One physical page's text exactly as this parse read it.",
@@ -9218,6 +10088,25 @@
               ],
               "description": "A document id: only documents listed after it.",
               "title": "Before"
+            }
+          },
+          {
+            "description": "Only titles or publishers containing it, any case.",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only titles or publishers containing it, any case.",
+              "title": "Search"
             }
           }
         ],
