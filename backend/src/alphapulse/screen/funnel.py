@@ -1,15 +1,17 @@
-"""The universe screen for one research run (plan L5, steps 1 to 4), computed when read.
+"""The universe screen for one research run (plan L5), computed when read.
 
 The run gives the moment, the composites and the early flags. The allocation and screen
-settings are those in force when read, so changing either changes what is shown, never the
-run. Each Nifty 500 member walks the steps in order and stops at the first it fails, with the
-reason in words. Steps 5 and 6 are listed with what they need and drop no one yet.
+settings and the auditor concerns are those in force when read, so changing any of them
+changes what is shown, never the run. Each Nifty 500 member walks the six steps in order and
+stops at the first it fails, with the reason in words. The names that pass all six are the
+shortlist: the top K per sector by company score among those that passed the quality gates.
 """
 
+import dataclasses
 import decimal
 import re
-from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -20,6 +22,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
+from alphapulse.companies import metrics, scores, sets
 from alphapulse.models import (
     AuditLog,
     IndexMembership,
@@ -36,13 +39,23 @@ from alphapulse.scoring import allocation
 from alphapulse.scoring.allocation import AllocationMode, AllocationSettings, Candidate
 from alphapulse.scoring.runs import RunNotFoundError
 from alphapulse.scoring.sector_index import PRECISION
+from alphapulse.screen import gates
+from alphapulse.screen.gates import Concern, GateCheck, GateOutcome, GateRule
 from alphapulse.universe import caps
 from alphapulse.universe.caps import Capture, Listed, Unlisted
 from alphapulse.universe.importer import NIFTY_500
+from alphapulse.universe.sectors import SECTORS
 
 SETTINGS_KEY = "screen"
 FLOOR_RANGE = (1, 1000)
-_FLOOR_TEXT = re.compile(r"[0-9]{1,4}")
+OCF_YEARS_RANGE = (1, gates.OCF_YEARS)
+TOP_K_RANGE = (1, 20)
+LIMIT_RANGE = (Decimal("0.1"), Decimal(100))
+DEFAULT_LIMIT = Decimal("4.0")
+# The sectors the leverage gate applies to, each with its own limit.
+LEVERAGE_SECTORS = tuple(sector.code for sector in SECTORS if not sets.is_financial(sector.code))
+_WHOLE_TEXT = re.compile(r"[0-9]{1,4}")
+_LIMIT_TEXT = re.compile(r"[0-9]{1,3}(\.[0-9]{1,2})?")
 # The median is over this many daily bars, all within `WINDOW_DAYS` calendar days ending on the
 # run's IST date.
 SESSIONS = 20
@@ -65,14 +78,7 @@ STEP_NAMES: Mapping[ScreenStep, str] = {
     ScreenStep.MARKET_CAP: "Market-cap bucket",
     ScreenStep.LIQUIDITY: "Liquidity",
     ScreenStep.QUALITY: "Quality gates",
-    ScreenStep.WITHIN_SECTOR: "Within-sector score",
-}
-NOT_BUILT: Mapping[ScreenStep, str] = {
-    ScreenStep.QUALITY: "Five years of operating cash flow, promoter pledge and debt to equity for "
-    "every member (only income statements are stored now), a debt limit per sector, and "
-    "auditor concerns entered by hand.",
-    ScreenStep.WITHIN_SECTOR: "The L4 metric sets, one per sector starting with 8 sectors, and the "
-    "Tier A metrics computed from fundamentals, then the top K per sector (default 5).",
+    ScreenStep.WITHIN_SECTOR: "Top K by company score",
 }
 
 
@@ -99,41 +105,118 @@ class InvalidScreenSettingsError(ValueError):
     pass
 
 
+def _default_limits() -> dict[str, Decimal]:
+    return dict.fromkeys(LEVERAGE_SECTORS, DEFAULT_LIMIT)
+
+
+def _whole(text: str, what: str, bounds: tuple[int, int], unit: str = "") -> int:
+    value = text.strip()
+    if not _WHOLE_TEXT.fullmatch(value) or not (bounds[0] <= int(value) <= bounds[1]):
+        raise InvalidScreenSettingsError(
+            f"{what} is {text!r}. Choose a whole number{unit} from {bounds[0]} to {bounds[1]}."
+        )
+    return int(value)
+
+
+def _limit(sector_code: str, text: str) -> Decimal:
+    value = text.strip()
+    if not _LIMIT_TEXT.fullmatch(value) or not (LIMIT_RANGE[0] <= Decimal(value) <= LIMIT_RANGE[1]):
+        raise InvalidScreenSettingsError(
+            f"The liabilities to equity limit for {sector_code} is {text!r}. Choose a number "
+            f"from {LIMIT_RANGE[0]} to {LIMIT_RANGE[1]} with at most 2 decimal places."
+        )
+    return Decimal(value)
+
+
 @dataclass(frozen=True)
 class ScreenSettings:
-    """Liquidity floors, whole crore of median daily traded value."""
+    """Liquidity floors in whole crore of median daily traded value, the quality gates and K."""
 
     large_mid_floor: int = 10
     small_floor: int = 25
+    negative_ocf_gate: bool = True
+    # Negative years, of the newest `gates.OCF_YEARS` stored, that drop a company.
+    negative_ocf_years: int = 3
+    leverage_gate: bool = True
+    # Total liabilities to equity, by sector code, for each of `LEVERAGE_SECTORS`.
+    leverage_limits: Mapping[str, Decimal] = field(default_factory=_default_limits)
+    # Names kept per sector at step 6.
+    top_k: int = 5
 
     @classmethod
-    def parse(cls, *, large_mid_floor: str, small_floor: str) -> "ScreenSettings":
-        floors = []
-        for label, text in (("large and mid caps", large_mid_floor), ("small caps", small_floor)):
-            value = text.strip()
-            if not _FLOOR_TEXT.fullmatch(value) or not (
-                FLOOR_RANGE[0] <= int(value) <= FLOOR_RANGE[1]
-            ):
-                raise InvalidScreenSettingsError(
-                    f"The floor for {label} is {text!r}. Choose a whole number of crore from 1 "
-                    "to 1000."
-                )
-            floors.append(int(value))
-        return cls(*floors)
+    def parse(
+        cls,
+        *,
+        large_mid_floor: str,
+        small_floor: str,
+        negative_ocf_gate: bool,
+        negative_ocf_years: str,
+        leverage_gate: bool,
+        leverage_limits: Mapping[str, str],
+        top_k: str,
+    ) -> "ScreenSettings":
+        unknown = sorted(set(leverage_limits) - set(LEVERAGE_SECTORS))
+        missing = [code for code in LEVERAGE_SECTORS if code not in leverage_limits]
+        if unknown or missing:
+            raise InvalidScreenSettingsError(
+                "Give one liabilities to equity limit for each non-financial sector."
+                + (f" Not one: {', '.join(unknown)}." if unknown else "")
+                + (f" Missing: {', '.join(missing)}." if missing else "")
+            )
+        return cls(
+            large_mid_floor=_whole(
+                large_mid_floor, "The floor for large and mid caps", FLOOR_RANGE, " of crore"
+            ),
+            small_floor=_whole(small_floor, "The floor for small caps", FLOOR_RANGE, " of crore"),
+            negative_ocf_gate=negative_ocf_gate,
+            negative_ocf_years=_whole(
+                negative_ocf_years, "The count of negative cash flow years", OCF_YEARS_RANGE
+            ),
+            leverage_gate=leverage_gate,
+            leverage_limits={
+                code: _limit(code, leverage_limits[code]) for code in LEVERAGE_SECTORS
+            },
+            top_k=_whole(top_k, "K, the names kept per sector,", TOP_K_RANGE),
+        )
+
+    @classmethod
+    def from_json(cls, value: Mapping[str, Any]) -> "ScreenSettings":
+        """Settings saved before a field existed take its default."""
+        default = cls()
+        limits = value.get("leverage_limits", {})
+        return cls(
+            large_mid_floor=int(value["large_mid_floor"]),
+            small_floor=int(value["small_floor"]),
+            negative_ocf_gate=bool(value.get("negative_ocf_gate", default.negative_ocf_gate)),
+            negative_ocf_years=int(value.get("negative_ocf_years", default.negative_ocf_years)),
+            leverage_gate=bool(value.get("leverage_gate", default.leverage_gate)),
+            leverage_limits={
+                code: Decimal(str(limits.get(code, DEFAULT_LIMIT))) for code in LEVERAGE_SECTORS
+            },
+            top_k=int(value.get("top_k", default.top_k)),
+        )
 
     def as_json(self) -> dict[str, Any]:
-        return {"large_mid_floor": self.large_mid_floor, "small_floor": self.small_floor}
+        return {
+            "large_mid_floor": self.large_mid_floor,
+            "small_floor": self.small_floor,
+            "negative_ocf_gate": self.negative_ocf_gate,
+            "negative_ocf_years": self.negative_ocf_years,
+            "leverage_gate": self.leverage_gate,
+            "leverage_limits": {code: f"{limit:f}" for code, limit in self.leverage_limits.items()},
+            "top_k": self.top_k,
+        }
 
     def floor(self, bucket: Bucket) -> int:
         return self.small_floor if bucket == Bucket.SMALL else self.large_mid_floor
 
 
 def screen_settings(session: Session) -> ScreenSettings:
-    """The settings Kushagra saved, or the plan's floors when he has saved none."""
+    """The settings Kushagra saved, or the plan's defaults when he has saved none."""
     found = session.get(UserSettings, SETTINGS_KEY)
     if found is None:
         return ScreenSettings()
-    return ScreenSettings(int(found.value["large_mid_floor"]), int(found.value["small_floor"]))
+    return ScreenSettings.from_json(found.value)
 
 
 def set_screen_settings(session: Session, settings: ScreenSettings, *, now: datetime) -> None:
@@ -240,6 +323,18 @@ class SectorRow:
 
 
 @dataclass(frozen=True)
+class CompanyRank:
+    """A company's score against every member of its sector at the run's moment."""
+
+    composite: Decimal | None
+    partial: bool
+    # 1 for the highest composite in the sector, ties by symbol. None without a composite.
+    rank: int | None
+    # Members of the sector with a composite.
+    ranked: int
+
+
+@dataclass(frozen=True)
 class NameRow:
     instrument_id: int
     isin: str
@@ -250,20 +345,21 @@ class NameRow:
     bucket: Bucket
     amfi_rank: int | None
     liquidity: Liquidity
-    # None when the name passed every built step.
+    # None when the name passed every step: it is on the shortlist.
     dropped_at: ScreenStep | None
     reason: str | None
+    # Each gate's verdict, for a name that reached step 5.
+    gates: tuple[GateCheck, ...] = ()
+    # For a name that reached step 6.
+    company: CompanyRank | None = None
 
 
 @dataclass(frozen=True)
 class StepCount:
     step: ScreenStep
-    built: bool
     entered: int
-    # None for a step not built yet.
-    dropped: int | None
-    passed: int | None
-    needs: str | None
+    dropped: int
+    passed: int
 
 
 @dataclass(frozen=True)
@@ -276,6 +372,8 @@ class Screen:
     cap_list: Capture | None
     sectors: tuple[SectorRow, ...]
     steps: tuple[StepCount, ...]
+    gates: tuple[GateRule, ...]
+    concerns: tuple[Concern, ...]
     names: tuple[NameRow, ...]
 
 
@@ -396,17 +494,100 @@ def _counts(names: Sequence[NameRow]) -> tuple[StepCount, ...]:
     entered = len(names)
     steps = []
     for step in ScreenStep:
-        if step in NOT_BUILT:
-            steps.append(StepCount(step, False, entered, None, None, NOT_BUILT[step]))
-            continue
         dropped = sum(1 for name in names if name.dropped_at == step)
-        steps.append(StepCount(step, True, entered, dropped, entered - dropped, None))
+        steps.append(StepCount(step, entered, dropped, entered - dropped))
         entered -= dropped
     return tuple(steps)
 
 
+def _gate_checks(
+    row: NameRow, company: metrics.Company, settings: ScreenSettings, concern: Concern | None
+) -> tuple[GateCheck, ...]:
+    financial = sets.is_financial(row.sector_code)
+
+    def judged(gate: gates.Gate, on: bool, check: Callable[[], GateCheck]) -> GateCheck:
+        if not on:
+            return GateCheck(gate, GateOutcome.OFF, "Off in the screen settings.")
+        if financial:
+            return GateCheck(gate, GateOutcome.EXEMPT, "Not applied to financials.")
+        return check()
+
+    return (
+        judged(
+            gates.Gate.NEGATIVE_OCF,
+            settings.negative_ocf_gate,
+            lambda: gates.negative_ocf(company, at_least=settings.negative_ocf_years),
+        ),
+        judged(
+            gates.Gate.LEVERAGE,
+            settings.leverage_gate,
+            lambda: gates.leverage(
+                company,
+                limit=settings.leverage_limits[row.sector_code],
+                sector_name=row.sector_name,
+            ),
+        ),
+        gates.concern_check(concern),
+    )
+
+
+def _gated(row: NameRow, checks: tuple[GateCheck, ...]) -> NameRow:
+    failed = [check.detail for check in checks if check.outcome == GateOutcome.FAILED]
+    return dataclasses.replace(
+        row,
+        gates=checks,
+        dropped_at=ScreenStep.QUALITY if failed else None,
+        reason=" ".join(failed) or None,
+    )
+
+
+def _shortlist(
+    rows: Sequence[NameRow],
+    scored: scores.SectorCompanies,
+    companies: Mapping[int, metrics.Company],
+    top_k: int,
+) -> list[NameRow]:
+    """Keeps the `top_k` of `rows`, the names of one sector that passed the gates, by their
+    rank among every member of the sector.
+    """
+    by_id = {company.instrument_id: company for company in scored.companies}
+    ranked = sum(1 for company in scored.companies if company.rank is not None)
+    ordered = sorted(
+        (row for row in rows if by_id[row.instrument_id].rank is not None),
+        key=lambda row: by_id[row.instrument_id].rank or 0,
+    )
+    kept = {row.instrument_id for row in ordered[:top_k]}
+    found = []
+    for row in rows:
+        score = by_id[row.instrument_id]
+        company = CompanyRank(score.composite, score.partial, score.rank, ranked)
+        reason = None
+        if score.composite is None or score.rank is None:
+            statements = companies[row.instrument_id].statements
+            reason = (
+                f"No company score: none of the metrics weighed in {row.sector_name} has a Z "
+                "for it"
+                + (f" ({statements.reason})." if isinstance(statements, metrics.Missing) else ".")
+            )
+        elif row.instrument_id not in kept:
+            reason = (
+                f"Company score {_composite_text(score.composite)}, {_ordinal(score.rank)} of "
+                f"{ranked} in {row.sector_name}. {top_k} names that passed the gates rank "
+                f"higher, and the screen keeps {top_k} per sector."
+            )
+        found.append(
+            dataclasses.replace(
+                row,
+                company=company,
+                dropped_at=None if reason is None else ScreenStep.WITHIN_SECTOR,
+                reason=reason,
+            )
+        )
+    return found
+
+
 def screen_run(session: Session, run_id: int) -> Screen:
-    """Steps 1 to 4 for every Nifty 500 member on the run's IST date, in its current sector."""
+    """All six steps for every Nifty 500 member on the run's IST date, in its current sector."""
     run = session.get(ResearchRun, run_id)
     if run is None:
         raise RunNotFoundError(f"no research run {run_id}")
@@ -479,6 +660,45 @@ def screen_run(session: Session, run_id: int) -> Screen:
                 reason=None if dropped is None else dropped[1],
             )
         )
+
+    # Steps 5 and 6 read the company data of every member of a sector a name reached step 5
+    # in, since step 6 scores each name against its whole sector.
+    reached = {row.instrument_id: row for row in names if row.dropped_at is None}
+    sector_members: dict[str, list[tuple[int, str | None, str]]] = {}
+    for instrument_id, _, symbol, name, sector_code, _ in members:
+        if any(row.sector_code == sector_code for row in reached.values()):
+            sector_members.setdefault(sector_code, []).append((instrument_id, symbol, name))
+    companies = {
+        company.instrument_id: company
+        for company in metrics.companies(
+            session,
+            [member[0] for held in sector_members.values() for member in held],
+            run.taken_at,
+        )
+    }
+    concerns = gates.concerns(session)
+    for instrument_id, row in reached.items():
+        checks = _gate_checks(row, companies[instrument_id], settings, concerns.get(instrument_id))
+        reached[instrument_id] = _gated(row, checks)
+    for sector_code, held in sector_members.items():
+        passed = [
+            row
+            for row in reached.values()
+            if row.sector_code == sector_code and row.dropped_at is None
+        ]
+        if not passed:
+            continue
+        scored = scores.score_sector(
+            sector_code,
+            passed[0].sector_name,
+            run.taken_at,
+            [companies[instrument_id] for instrument_id, _, _ in held],
+            {instrument_id: (symbol, name) for instrument_id, symbol, name in held},
+        )
+        for row in _shortlist(passed, scored, companies, settings.top_k):
+            reached[row.instrument_id] = row
+    names = [reached.get(row.instrument_id, row) for row in names]
+
     return Screen(
         run_id=run.id,
         taken_at=run.taken_at,
@@ -488,5 +708,12 @@ def screen_run(session: Session, run_id: int) -> Screen:
         cap_list=classes.in_use,
         sectors=tuple(sectors.values()),
         steps=_counts(names),
+        gates=gates.gate_rules(
+            ocf_on=settings.negative_ocf_gate,
+            ocf_at_least=settings.negative_ocf_years,
+            leverage_on=settings.leverage_gate,
+            concerns_set=len(concerns),
+        ),
+        concerns=tuple(concerns.values()),
         names=tuple(names),
     )

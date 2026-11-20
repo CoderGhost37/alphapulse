@@ -1,7 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { ScreenName, ScreenSettings, ScreenStep, UniverseScreen } from '../api/screen'
+import type {
+  AuditorConcern,
+  GateCheck,
+  ScreenName,
+  ScreenSettings,
+  ScreenStep,
+  UniverseScreen,
+} from '../api/screen'
 import type { ResearchRunSummary } from '../api/sectors'
 import { renderApp } from '../test/renderApp'
 
@@ -22,6 +29,16 @@ function summary(id: number, takenAt: string): ResearchRunSummary {
 const NEWER = summary(2, '2026-11-20T03:43:00+05:30')
 const OLDER = summary(1, '2026-11-01T09:30:00+05:30')
 
+const PASSED_GATES: GateCheck[] = [
+  { gate: 'negative_ocf', outcome: 'passed', detail: 'Operating cash flow negative in 0 of its last 4 stored years.' },
+  {
+    gate: 'leverage',
+    outcome: 'not_judged',
+    detail: 'Total liabilities to equity not judged: no total liabilities for Mar 2026.',
+  },
+  { gate: 'auditor_concern', outcome: 'passed', detail: 'No auditor concern set.' },
+]
+
 function name(overrides: Partial<ScreenName> & Pick<ScreenName, 'instrument_id' | 'symbol' | 'name'>): ScreenName {
   return {
     isin: `INE${String(overrides.instrument_id).padStart(8, '0')}0`,
@@ -34,12 +51,53 @@ function name(overrides: Partial<ScreenName> & Pick<ScreenName, 'instrument_id' 
     last_session: '2026-11-19',
     dropped_at: null,
     reason: null,
+    gates: [],
+    composite: null,
+    partial: false,
+    sector_rank: null,
+    sector_ranked: null,
     ...overrides,
   }
 }
 
+const BIG = name({
+  instrument_id: 1,
+  symbol: 'BIGCAP',
+  name: 'Big Cap Ltd',
+  traded_value: '1234.5678',
+  gates: PASSED_GATES,
+  composite: '0.67449',
+  sector_rank: 3,
+  sector_ranked: 7,
+})
+
 const NAMES: ScreenName[] = [
-  name({ instrument_id: 1, symbol: 'BIGCAP', name: 'Big Cap Ltd', traded_value: '1234.5678' }),
+  BIG,
+  name({
+    instrument_id: 5,
+    symbol: 'BURNS',
+    name: 'Burns Cash Ltd',
+    gates: [
+      {
+        gate: 'negative_ocf',
+        outcome: 'failed',
+        detail: 'Operating cash flow was negative in 3 of its last 5 stored years (Mar 2024, Mar 2025, Mar 2026); the gate drops 3 or more.',
+      },
+    ],
+    dropped_at: 'quality',
+    reason: 'Operating cash flow was negative in 3 of its last 5 stored years (Mar 2024, Mar 2025, Mar 2026); the gate drops 3 or more.',
+  }),
+  name({
+    instrument_id: 6,
+    symbol: 'BELOWK',
+    name: 'Below K Ltd',
+    gates: PASSED_GATES,
+    composite: '-1.349',
+    sector_rank: 7,
+    sector_ranked: 7,
+    dropped_at: 'within_sector',
+    reason: 'Company score -1.35, 7th of 7 in Capital goods. 5 names that passed the gates rank higher, and the screen keeps 5 per sector.',
+  }),
   name({
     instrument_id: 2,
     symbol: 'MIDCAP',
@@ -72,30 +130,29 @@ const NAMES: ScreenName[] = [
   }),
 ]
 
-function step(overrides: Partial<ScreenStep> & Pick<ScreenStep, 'step' | 'name'>): ScreenStep {
-  return { built: true, entered: 0, dropped: 0, passed: 0, needs: null, ...overrides }
-}
-
 const STEPS: ScreenStep[] = [
-  step({ step: 'nifty_500', name: "Nifty 500 on the run's date", entered: 4, passed: 4 }),
-  step({ step: 'sectors', name: 'Selected sectors', entered: 4, dropped: 1, passed: 3 }),
-  step({ step: 'market_cap', name: 'Market-cap bucket', entered: 3, dropped: 1, passed: 2 }),
-  step({ step: 'liquidity', name: 'Liquidity', entered: 2, dropped: 1, passed: 1 }),
-  step({ step: 'quality', name: 'Quality gates', built: false, entered: 1, dropped: null, passed: null, needs: 'Cash flow.' }),
-  step({
-    step: 'within_sector',
-    name: 'Within-sector score',
-    built: false,
-    entered: 1,
-    dropped: null,
-    passed: null,
-    needs: 'Metric sets.',
-  }),
+  { step: 'nifty_500', name: "Nifty 500 on the run's date", entered: 6, dropped: 0, passed: 6 },
+  { step: 'sectors', name: 'Selected sectors', entered: 6, dropped: 1, passed: 5 },
+  { step: 'market_cap', name: 'Market-cap bucket', entered: 5, dropped: 1, passed: 4 },
+  { step: 'liquidity', name: 'Liquidity', entered: 4, dropped: 1, passed: 3 },
+  { step: 'quality', name: 'Quality gates', entered: 3, dropped: 1, passed: 2 },
+  { step: 'within_sector', name: 'Top K by company score', entered: 2, dropped: 1, passed: 1 },
 ]
 
-const FLOORS: ScreenSettings = { large_mid_floor: '10', small_floor: '25' }
+const SETTINGS: ScreenSettings = {
+  large_mid_floor: '10',
+  small_floor: '25',
+  negative_ocf_gate: true,
+  negative_ocf_years: '3',
+  leverage_gate: true,
+  leverage_limits: [
+    { sector_code: 'it', sector_name: 'Information technology', limit: '4.0' },
+    { sector_code: 'capital_goods', sector_name: 'Capital goods', limit: '4.0' },
+  ],
+  top_k: '5',
+}
 
-function screened(runId: number, settings: ScreenSettings = FLOORS): UniverseScreen {
+function screened(runId: number, settings: ScreenSettings, concerns: AuditorConcern[]): UniverseScreen {
   return {
     run_id: runId,
     taken_at: runId === 2 ? NEWER.taken_at : OLDER.taken_at,
@@ -128,6 +185,23 @@ function screened(runId: number, settings: ScreenSettings = FLOORS): UniverseScr
       },
     ],
     steps: STEPS,
+    gates: [
+      { gate: 'negative_ocf', name: 'Negative operating cash flow', applied: true, detail: 'Drops a company…' },
+      { gate: 'leverage', name: 'Total liabilities to equity', applied: true, detail: 'Drops a company above…' },
+      {
+        gate: 'pledge',
+        name: 'Promoter pledge',
+        applied: false,
+        detail: 'No data source: Upstox sends no pledge figure.',
+      },
+      {
+        gate: 'auditor_concern',
+        name: 'Auditor concern',
+        applied: true,
+        detail: `Drops a company with an auditor concern set by hand. ${concerns.length} set now.`,
+      },
+    ],
+    auditor_concerns: concerns,
     names: NAMES,
   }
 }
@@ -137,9 +211,9 @@ function json(body: unknown, status = 200): Response {
 }
 
 function stubApi() {
-  const state = { settings: FLOORS }
+  const state: { settings: ScreenSettings; concerns: AuditorConcern[] } = { settings: SETTINGS, concerns: [] }
   const reads: string[] = []
-  const writes: unknown[] = []
+  const writes: { key: string; body: unknown }[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: Request) => {
@@ -150,12 +224,32 @@ function stubApi() {
       if (key === 'GET /api/screen/settings') return json(state.settings)
       if (key === 'PUT /api/screen/settings') {
         const body = (await request.json()) as ScreenSettings
-        writes.push(body)
-        state.settings = body
-        return json(body)
+        writes.push({ key, body })
+        state.settings = { ...state.settings, top_k: body.top_k, large_mid_floor: body.large_mid_floor }
+        return json(state.settings)
+      }
+      const isin = /^(?:PUT|DELETE) \/api\/screen\/auditor-concerns\/(\w+)$/.exec(key)?.[1]
+      if (isin && request.method === 'PUT') {
+        const body = (await request.json()) as { reason: string }
+        writes.push({ key, body })
+        const concern = {
+          instrument_id: 1,
+          isin,
+          symbol: 'BIGCAP',
+          name: 'Big Cap Ltd',
+          reason: body.reason,
+          set_at: '2026-11-20T10:00:00+05:30',
+        }
+        state.concerns = [concern]
+        return json(concern)
+      }
+      if (isin) {
+        writes.push({ key, body: null })
+        state.concerns = []
+        return new Response(null, { status: 204 })
       }
       const runId = /^GET \/api\/screen\/runs\/(\d+)$/.exec(key)?.[1]
-      if (runId) return json(screened(Number(runId), state.settings))
+      if (runId) return json(screened(Number(runId), state.settings, state.concerns))
       return new Response('not found', { status: 404 })
     }),
   )
@@ -163,44 +257,89 @@ function stubApi() {
 }
 
 describe('Screen', () => {
-  it('shows the newest run’s funnel counts, with the steps not built yet', async () => {
+  it('shows the newest run’s counts for all six steps', async () => {
     const { reads } = stubApi()
     renderApp('/screen')
 
     const funnel = await screen.findByRole('list', { name: 'Funnel' })
     const items = within(funnel).getAllByRole('listitem')
     expect(items.map((item) => item.textContent)).toEqual([
-      "1. Nifty 500 on the run's date4 in · 0 out · 4 passed",
-      '2. Selected sectors4 in · 1 out · 3 passed',
-      '3. Market-cap bucket3 in · 1 out · 2 passed',
-      '4. Liquidity2 in · 1 out · 1 passed',
-      '5. Quality gatesNot built yetNeeds: Cash flow.',
-      '6. Within-sector scoreNot built yetNeeds: Metric sets.',
+      "1. Nifty 500 on the run's date6 in · 0 out · 6 passed",
+      '2. Selected sectors6 in · 1 out · 5 passed',
+      '3. Market-cap bucket5 in · 1 out · 4 passed',
+      '4. Liquidity4 in · 1 out · 3 passed',
+      '5. Quality gates3 in · 1 out · 2 passed',
+      '6. Top K by company score2 in · 1 out · 1 passed',
     ])
     expect(reads).toContain('/api/screen/runs/2')
     expect(screen.getByText(/Market caps from AMFI’s list for the six months ended 30 Jun 2026/)).toBeInTheDocument()
-    expect(screen.getByText(/Liquidity floors ₹10.00 Cr for large and mid caps and ₹25.00 Cr/)).toBeInTheDocument()
+    expect(screen.getByText(/The top 5 per sector by company score make the shortlist/)).toBeInTheDocument()
   })
 
-  it('lists the names that passed with their traded value, and why the others dropped', async () => {
+  it('lists the shortlist with its sector rank, company score and gate notes', async () => {
     stubApi()
     renderApp('/screen')
 
-    const passed = within(await screen.findByRole('table', { name: 'Passed' }))
-    expect(passed.getAllByRole('row')).toHaveLength(2)
-    expect(passed.getByText('Big Cap Ltd')).toBeInTheDocument()
-    expect(passed.getByText('₹1,234.57 Cr')).toBeInTheDocument()
+    const shortlist = within(await screen.findByRole('table', { name: 'Shortlist' }))
+    expect(shortlist.getAllByRole('row')).toHaveLength(2)
+    const big = shortlist.getByText('Big Cap Ltd').closest('tr')!
+    expect(within(big).getByText('3 of 7')).toBeInTheDocument()
+    expect(within(big).getByText('+0.6745')).toBeInTheDocument()
+    expect(within(big).getByText('₹1,234.57 Cr')).toBeInTheDocument()
+    expect(
+      within(big).getByText('Total liabilities to equity not judged: no total liabilities for Mar 2026.'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows each gate, pledge without a source, and why names dropped at steps 5 and 6', async () => {
+    stubApi()
+    renderApp('/screen')
+
+    const gates = within(await screen.findByRole('list', { name: 'Quality gates' }))
+    expect(gates.getAllByRole('listitem')).toHaveLength(4)
+    const pledge = gates.getByText('Promoter pledge').closest('li')!
+    expect(pledge).toHaveTextContent('Not applied')
+    expect(pledge).toHaveTextContent('No data source: Upstox sends no pledge figure.')
 
     const dropped = within(screen.getByRole('table', { name: 'Dropped' }))
-    expect(dropped.getAllByRole('row')).toHaveLength(4)
+    const burns = dropped.getByText('Burns Cash Ltd').closest('tr')!
+    expect(within(burns).getByText('5. Quality gates')).toBeInTheDocument()
+    expect(within(burns).getByText(/negative in 3 of its last 5 stored years/)).toBeInTheDocument()
+    const below = dropped.getByText('Below K Ltd').closest('tr')!
+    expect(within(below).getByText('6. Top K by company score')).toBeInTheDocument()
+    expect(within(below).getByText(/7th of 7 in Capital goods/)).toBeInTheDocument()
     const mid = dropped.getByText('Mid Cap Ltd').closest('tr')!
-    expect(within(mid).getByText('4. Liquidity')).toBeInTheDocument()
-    expect(within(mid).getByText('₹10.00 Cr')).toBeInTheDocument()
-    expect(within(mid).getByText(/below the ₹10 crore floor for mid caps/)).toBeInTheDocument()
+    expect(within(mid).queryByRole('button')).not.toBeInTheDocument()
+  })
 
-    const sectors = within(screen.getByRole('table', { name: 'Sectors' }))
-    const power = sectors.getByText('Power').closest('tr')!
-    expect(within(power).getByText(/outside the top 6/)).toBeInTheDocument()
+  it('sets an auditor concern from a shortlisted row and clears it from the gates', async () => {
+    const { writes, reads } = stubApi()
+    const user = userEvent.setup()
+    renderApp('/screen')
+    await screen.findByRole('table', { name: 'Shortlist' })
+
+    await user.click(screen.getByRole('button', { name: 'Set an auditor concern on Big Cap Ltd' }))
+    const form = screen.getByRole('form', { name: 'Auditor concern on Big Cap Ltd' })
+    await user.type(within(form).getByRole('textbox'), 'Qualified opinion on FY26 accounts.')
+    await user.click(within(form).getByRole('button', { name: 'Set concern' }))
+
+    await waitFor(() =>
+      expect(writes).toEqual([
+        {
+          key: 'PUT /api/screen/auditor-concerns/INE000000010',
+          body: { reason: 'Qualified opinion on FY26 accounts.' },
+        },
+      ]),
+    )
+    const concerns = within(await screen.findByRole('list', { name: 'Auditor concerns' }))
+    expect(concerns.getByText('Qualified opinion on FY26 accounts.')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Auditor concern on Big Cap Ltd' })).not.toBeInTheDocument()
+    expect(reads.filter((path) => path === '/api/screen/runs/2').length).toBeGreaterThan(1)
+
+    await user.click(concerns.getByRole('button', { name: 'Clear the auditor concern on Big Cap Ltd' }))
+
+    await waitFor(() => expect(writes.at(-1)).toEqual({ key: 'DELETE /api/screen/auditor-concerns/INE000000010', body: null }))
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Auditor concerns' })).not.toBeInTheDocument())
   })
 
   it('filters the dropped names by step and by sector', async () => {
@@ -219,7 +358,7 @@ describe('Screen', () => {
     rows = within(screen.getByRole('table', { name: 'Dropped' })).getAllByRole('row')
     expect(rows).toHaveLength(2)
     expect(rows[1]).toHaveTextContent('Power Big Ltd')
-    expect(within(card).getByText('1 of 3')).toBeInTheDocument()
+    expect(within(card).getByText('1 of 5')).toBeInTheDocument()
   })
 
   it('reads the run chosen in the picker', async () => {
@@ -234,21 +373,43 @@ describe('Screen', () => {
     expect(await screen.findByText(/Members on 1 Nov 2026/)).toBeInTheDocument()
   })
 
-  it('saves the liquidity floors as text and screens the run again under them', async () => {
+  it('saves every setting as text and screens the run again under them', async () => {
     const { reads, writes } = stubApi()
     const user = userEvent.setup()
     renderApp('/screen')
     await screen.findByRole('list', { name: 'Funnel' })
-    const form = screen.getByRole('form', { name: 'Liquidity floors' })
+    const form = screen.getByRole('form', { name: 'Screen settings' })
 
-    const largeMid = within(form).getByLabelText('Large and mid caps, ₹ crore')
-    await user.clear(largeMid)
-    await user.type(largeMid, '12')
-    await user.click(within(form).getByRole('button', { name: 'Save floors' }))
+    const k = within(form).getByLabelText('K, names kept per sector')
+    await user.clear(k)
+    await user.type(k, '3')
+    const it = within(form).getByLabelText('Information technology')
+    await user.clear(it)
+    await user.type(it, '2.5')
+    await user.click(within(form).getByLabelText('Drop names with negative cash flow'))
+    await user.click(within(form).getByRole('button', { name: 'Save settings' }))
 
-    await waitFor(() => expect(writes).toEqual([{ large_mid_floor: '12', small_floor: '25' }]))
-    expect(await screen.findByText('Floors saved. The screen above uses them.')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(writes).toEqual([
+        {
+          key: 'PUT /api/screen/settings',
+          body: {
+            large_mid_floor: '10',
+            small_floor: '25',
+            negative_ocf_gate: false,
+            negative_ocf_years: '3',
+            leverage_gate: true,
+            top_k: '3',
+            leverage_limits: [
+              { sector_code: 'it', limit: '2.5' },
+              { sector_code: 'capital_goods', limit: '4.0' },
+            ],
+          },
+        },
+      ]),
+    )
+    expect(await screen.findByText('Settings saved. The screen above uses them.')).toBeInTheDocument()
     await waitFor(() => expect(reads.filter((path) => path === '/api/screen/runs/2')).toHaveLength(2))
-    expect(await screen.findByText(/Liquidity floors ₹12.00 Cr/)).toBeInTheDocument()
+    expect(await screen.findByText(/The top 3 per sector by company score make the shortlist/)).toBeInTheDocument()
   })
 })

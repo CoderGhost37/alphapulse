@@ -608,6 +608,68 @@
         "title": "AuditPage",
         "type": "object"
       },
+      "AuditorConcernIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "Trimmed, 1 to 500 characters.",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "AuditorConcernIn",
+        "type": "object"
+      },
+      "AuditorConcernOut": {
+        "properties": {
+          "instrument_id": {
+            "title": "Instrument Id",
+            "type": "integer"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "set_at": {
+            "format": "date-time",
+            "title": "Set At",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "instrument_id",
+          "isin",
+          "symbol",
+          "name",
+          "reason",
+          "set_at"
+        ],
+        "title": "AuditorConcernOut",
+        "type": "object"
+      },
       "Bound": {
         "enum": [
           "low",
@@ -1899,6 +1961,49 @@
         "title": "FactorWeightsOut",
         "type": "object"
       },
+      "Gate": {
+        "enum": [
+          "negative_ocf",
+          "leverage",
+          "pledge",
+          "auditor_concern"
+        ],
+        "title": "Gate",
+        "type": "string"
+      },
+      "GateCheckOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "gate": {
+            "$ref": "#/components/schemas/Gate"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/GateOutcome",
+            "description": "`not_judged` passes with a note: the data to judge is missing."
+          }
+        },
+        "required": [
+          "gate",
+          "outcome",
+          "detail"
+        ],
+        "title": "GateCheckOut",
+        "type": "object"
+      },
+      "GateOutcome": {
+        "enum": [
+          "passed",
+          "failed",
+          "not_judged",
+          "exempt",
+          "off"
+        ],
+        "title": "GateOutcome",
+        "type": "string"
+      },
       "GrowthTermOut": {
         "properties": {
           "growth": {
@@ -2631,6 +2736,52 @@
           "known_from"
         ],
         "title": "LatestPoint",
+        "type": "object"
+      },
+      "LeverageLimitIn": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "From 0.1 to 100 with at most 2 decimal places.",
+            "maxLength": 10,
+            "title": "Limit",
+            "type": "string"
+          },
+          "sector_code": {
+            "maxLength": 40,
+            "title": "Sector Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sector_code",
+          "limit"
+        ],
+        "title": "LeverageLimitIn",
+        "type": "object"
+      },
+      "LeverageLimitOut": {
+        "properties": {
+          "limit": {
+            "description": "Total liabilities to equity, as text.",
+            "title": "Limit",
+            "type": "string"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sector_code",
+          "sector_name",
+          "limit"
+        ],
+        "title": "LeverageLimitOut",
         "type": "object"
       },
       "ListedCap": {
@@ -4590,6 +4741,35 @@
         "title": "ScreenCapListOut",
         "type": "object"
       },
+      "ScreenGateOut": {
+        "properties": {
+          "applied": {
+            "description": "Whether the gate can drop a name now.",
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "What the gate does under the settings in force.",
+            "title": "Detail",
+            "type": "string"
+          },
+          "gate": {
+            "$ref": "#/components/schemas/Gate"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gate",
+          "name",
+          "applied",
+          "detail"
+        ],
+        "title": "ScreenGateOut",
+        "type": "object"
+      },
       "ScreenNameOut": {
         "properties": {
           "amfi_rank": {
@@ -4607,6 +4787,18 @@
             "$ref": "#/components/schemas/Bucket",
             "description": "From the AMFI list in use at the run's moment."
           },
+          "composite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Company score against its whole sector at the run's moment, once it reached step 6.",
+            "title": "Composite"
+          },
           "dropped_at": {
             "anyOf": [
               {
@@ -4616,7 +4808,15 @@
                 "type": "null"
               }
             ],
-            "description": "Null when it passed every built step."
+            "description": "Null when it is on the shortlist."
+          },
+          "gates": {
+            "description": "Each gate's verdict, once it reached step 5.",
+            "items": {
+              "$ref": "#/components/schemas/GateCheckOut"
+            },
+            "title": "Gates",
+            "type": "array"
           },
           "instrument_id": {
             "title": "Instrument Id",
@@ -4643,6 +4843,11 @@
             "title": "Name",
             "type": "string"
           },
+          "partial": {
+            "description": "The company lacks a Z that others in its sector have.",
+            "title": "Partial",
+            "type": "boolean"
+          },
           "reason": {
             "anyOf": [
               {
@@ -4662,6 +4867,30 @@
           "sector_name": {
             "title": "Sector Name",
             "type": "string"
+          },
+          "sector_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 the highest composite in the sector.",
+            "title": "Sector Rank"
+          },
+          "sector_ranked": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Members of the sector with a composite.",
+            "title": "Sector Ranked"
           },
           "sessions": {
             "description": "Daily bars in that window, counting at most 20.",
@@ -4705,7 +4934,12 @@
           "sessions",
           "last_session",
           "dropped_at",
-          "reason"
+          "reason",
+          "gates",
+          "composite",
+          "partial",
+          "sector_rank",
+          "sector_ranked"
         ],
         "title": "ScreenNameOut",
         "type": "object"
@@ -4715,6 +4949,14 @@
           "allocation": {
             "$ref": "#/components/schemas/ScreenAllocationOut",
             "description": "The allocation settings in force when read."
+          },
+          "auditor_concerns": {
+            "description": "Every concern set now.",
+            "items": {
+              "$ref": "#/components/schemas/AuditorConcernOut"
+            },
+            "title": "Auditor Concerns",
+            "type": "array"
           },
           "cap_list": {
             "anyOf": [
@@ -4732,6 +4974,14 @@
             "format": "date",
             "title": "Day",
             "type": "string"
+          },
+          "gates": {
+            "description": "The quality gates of step 5.",
+            "items": {
+              "$ref": "#/components/schemas/ScreenGateOut"
+            },
+            "title": "Gates",
+            "type": "array"
           },
           "names": {
             "description": "Every member on the run's date, by sector in the funnel's order, then name.",
@@ -4780,6 +5030,8 @@
           "cap_list",
           "sectors",
           "steps",
+          "gates",
+          "auditor_concerns",
           "names"
         ],
         "title": "ScreenOut",
@@ -4886,16 +5138,50 @@
             "title": "Large Mid Floor",
             "type": "string"
           },
+          "leverage_gate": {
+            "title": "Leverage Gate",
+            "type": "boolean"
+          },
+          "leverage_limits": {
+            "description": "One per non-financial sector.",
+            "items": {
+              "$ref": "#/components/schemas/LeverageLimitIn"
+            },
+            "maxItems": 24,
+            "title": "Leverage Limits",
+            "type": "array"
+          },
+          "negative_ocf_gate": {
+            "title": "Negative Ocf Gate",
+            "type": "boolean"
+          },
+          "negative_ocf_years": {
+            "description": "A whole number from 1 to 5.",
+            "maxLength": 10,
+            "title": "Negative Ocf Years",
+            "type": "string"
+          },
           "small_floor": {
             "description": "A whole number of crore from 1 to 1000.",
             "maxLength": 10,
             "title": "Small Floor",
             "type": "string"
+          },
+          "top_k": {
+            "description": "A whole number from 1 to 20.",
+            "maxLength": 10,
+            "title": "Top K",
+            "type": "string"
           }
         },
         "required": [
           "large_mid_floor",
-          "small_floor"
+          "small_floor",
+          "negative_ocf_gate",
+          "negative_ocf_years",
+          "leverage_gate",
+          "leverage_limits",
+          "top_k"
         ],
         "title": "ScreenSettingsIn",
         "type": "object"
@@ -4907,15 +5193,48 @@
             "title": "Large Mid Floor",
             "type": "string"
           },
+          "leverage_gate": {
+            "description": "Whether the leverage gate drops names.",
+            "title": "Leverage Gate",
+            "type": "boolean"
+          },
+          "leverage_limits": {
+            "description": "Each non-financial sector's limit on total liabilities to equity.",
+            "items": {
+              "$ref": "#/components/schemas/LeverageLimitOut"
+            },
+            "title": "Leverage Limits",
+            "type": "array"
+          },
+          "negative_ocf_gate": {
+            "description": "Whether the negative cash flow gate drops names.",
+            "title": "Negative Ocf Gate",
+            "type": "boolean"
+          },
+          "negative_ocf_years": {
+            "description": "Negative operating cash flow years, of the last 5 stored, that drop a name.",
+            "title": "Negative Ocf Years",
+            "type": "string"
+          },
           "small_floor": {
             "description": "Least median daily traded value for small caps, whole crore as text.",
             "title": "Small Floor",
+            "type": "string"
+          },
+          "top_k": {
+            "description": "Names kept per sector at step 6, as text.",
+            "title": "Top K",
             "type": "string"
           }
         },
         "required": [
           "large_mid_floor",
-          "small_floor"
+          "small_floor",
+          "negative_ocf_gate",
+          "negative_ocf_years",
+          "leverage_gate",
+          "leverage_limits",
+          "top_k"
         ],
         "title": "ScreenSettingsOut",
         "type": "object"
@@ -4934,21 +5253,9 @@
       },
       "ScreenStepOut": {
         "properties": {
-          "built": {
-            "title": "Built",
-            "type": "boolean"
-          },
           "dropped": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null for a step not built yet.",
-            "title": "Dropped"
+            "title": "Dropped",
+            "type": "integer"
           },
           "entered": {
             "title": "Entered",
@@ -4958,29 +5265,9 @@
             "title": "Name",
             "type": "string"
           },
-          "needs": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What a step not built yet needs.",
-            "title": "Needs"
-          },
           "passed": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null for a step not built yet.",
-            "title": "Passed"
+            "title": "Passed",
+            "type": "integer"
           },
           "step": {
             "$ref": "#/components/schemas/ScreenStep"
@@ -4989,11 +5276,9 @@
         "required": [
           "step",
           "name",
-          "built",
           "entered",
           "dropped",
-          "passed",
-          "needs"
+          "passed"
         ],
         "title": "ScreenStepOut",
         "type": "object"
@@ -8899,9 +9184,116 @@
         ]
       }
     },
+    "/api/screen/auditor-concerns/{isin}": {
+      "delete": {
+        "description": "Clear an auditor concern. Clearing one that is not set changes nothing.",
+        "operationId": "clear_auditor_concern_api_screen_auditor_concerns__isin__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Auditor Concern",
+        "tags": [
+          "screen"
+        ]
+      },
+      "put": {
+        "description": "Set or replace an auditor concern. While it is set, step 5 drops the company in every\nrun's screen. The same reason again changes nothing.",
+        "operationId": "set_auditor_concern_api_screen_auditor_concerns__isin__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuditorConcernIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditorConcernOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Auditor Concern",
+        "tags": [
+          "screen"
+        ]
+      }
+    },
     "/api/screen/runs/{run_id}": {
       "get": {
-        "description": "The universe screen for a research run, under the settings in force when read.",
+        "description": "The universe screen for a research run, under the settings and auditor concerns in\nforce when read.",
         "operationId": "get_screen_api_screen_runs__run_id__get",
         "parameters": [
           {
@@ -8973,7 +9365,7 @@
         ]
       },
       "put": {
-        "description": "Replace the liquidity floors. Every run's screen uses the floors in force when read. The\nsame floors again change nothing.",
+        "description": "Replace the liquidity floors, the quality gates and K. Every run's screen uses the\nsettings in force when read. The same settings again change nothing.",
         "operationId": "set_screen_settings_api_screen_settings_put",
         "requestBody": {
           "content": {
