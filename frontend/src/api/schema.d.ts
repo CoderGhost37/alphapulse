@@ -1849,6 +1849,11 @@ export interface components {
         /** CompanyMetricOut */
         CompanyMetricOut: {
             /**
+             * Note
+             * @description How the value was adjusted, such as EPS for a bonus issue or split.
+             */
+            note: string | null;
+            /**
              * Raw
              * @description In the metric's unit, 4 places; null when missing.
              */

@@ -78,9 +78,9 @@ const IT: SectorCompanies = {
       metrics_used: 2,
       rank: 1,
       metrics: {
-        operating_margin: { raw: '24.1273', z: '1.9907', reason: null },
-        liabilities_to_equity: { raw: '0.6812', z: '-0.5837', reason: null },
-        promoter_change_4q: { raw: null, z: null, reason: 'no shareholding pattern 12 months before Sep 2026' },
+        operating_margin: { raw: '24.1273', z: '1.9907', reason: null, note: null },
+        liabilities_to_equity: { raw: '0.6812', z: '-0.5837', reason: null, note: null },
+        promoter_change_4q: { raw: null, z: null, reason: 'no shareholding pattern 12 months before Sep 2026', note: null },
       },
     },
     {
@@ -91,9 +91,9 @@ const IT: SectorCompanies = {
       metrics_used: 1,
       rank: 2,
       metrics: {
-        operating_margin: { raw: null, z: null, reason: 'no operating profit for Mar 2026' },
-        liabilities_to_equity: { raw: '1.5000', z: '-0.4000', reason: null },
-        promoter_change_4q: { raw: '-1.2500', z: null, reason: '1 companies have a value, and a Z needs 5' },
+        operating_margin: { raw: null, z: null, reason: 'no operating profit for Mar 2026', note: null },
+        liabilities_to_equity: { raw: '1.5000', z: '-0.4000', reason: null, note: null },
+        promoter_change_4q: { raw: '-1.2500', z: null, reason: '1 companies have a value, and a Z needs 5', note: null },
       },
     },
   ],

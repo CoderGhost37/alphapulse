@@ -999,6 +999,9 @@ class CompanyMetricOut(BaseModel):
     raw: Rate | None = Field(description="In the metric's unit, 4 places; null when missing.")
     z: Rate | None = Field(description="Within the sector, signed so that higher is better.")
     reason: str | None = Field(description="Why the value or its Z is missing.")
+    note: str | None = Field(
+        description="How the value was adjusted, such as EPS for a bonus issue or split."
+    )
 
 
 class SetMetricOut(BaseModel):
@@ -1096,7 +1099,9 @@ def get_sector_companies(
                 metrics_used=company.metrics_used,
                 rank=company.rank,
                 metrics={
-                    metric_id: CompanyMetricOut(raw=score.raw, z=score.z, reason=score.reason)
+                    metric_id: CompanyMetricOut(
+                        raw=score.raw, z=score.z, reason=score.reason, note=score.note
+                    )
                     for metric_id, score in company.scores.items()
                 },
             )

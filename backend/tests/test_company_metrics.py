@@ -14,6 +14,7 @@ from company_seed import (
     Y3,
     ByMonth,
     Lines,
+    add_bonus,
     add_eps,
     add_lines,
     add_members,
@@ -49,17 +50,18 @@ STEADY: Lines = {
     REVENUE: {Y3: "1000", Y2: "1100", Y1: "1210", Y0: "1331"},
     NET_PROFIT: {Y1: "100", Y0: "120"},
     OPERATING_PROFIT: {Y3: "100", Y2: "130", Y1: "140", Y0: "266.2"},
-    PROFIT_AFTER_TAX: {Y3: "100", Y0: "254.1"},
+    PROFIT_AFTER_TAX: {Y3: "100", Y2: "147", Y1: "201.6", Y0: "254.1"},
     EQUITY: {Y3: "1000", Y1: "1210", Y0: "1331"},
     TOTAL_ASSETS: {Y1: "3630", Y0: "3993"},
     TOTAL_LIABILITY: {Y0: "2662"},
     OPERATING_CASH_FLOW: {Y2: "100", Y1: "150", Y0: "152.15"},
 }
 # Diluted EPS grows 50% a year (8 to 27). Implied shares, profit after tax over basic EPS, go
-# from 100 crore / 10 rupees (10 crore shares) to 254.1 / 21.175 (12 crore), up 20%.
+# from 100 crore / 10 rupees (10 crore shares) through 10.5 and 11.2 to 254.1 / 21.175
+# (12 crore), up 20%, and never 20% in one year.
 STEADY_EPS: Mapping[PerShareLine, ByMonth] = {
     DILUTED: {Y3: "8", Y0: "27"},
-    BASIC: {Y3: "10", Y0: "21.175"},
+    BASIC: {Y3: "10", Y2: "14", Y1: "18", Y0: "21.175"},
 }
 # The newest pattern is Oct 2026, so the one compared is the newest at or before Oct 2025.
 STEADY_PROMOTERS: ByMonth = {SEP_25: "50.00", DEC_25: "51.00", OCT_26: "52.50"}
@@ -279,3 +281,62 @@ def test_a_set_can_ask_for_more_years_than_the_formula_reads(
 
     assert reason(METRICS["roe"].read(company, 5)) == "needs 5 years of statements, has 4"
     assert METRICS["roe"].read(company, 4) == Decimal("20.0000")
+
+
+# HDFC AMC's EPS and profit as Upstox sent them on 20 Nov 2026: its 1:1 bonus (ex 26 Nov 2025)
+# is in Mar 2026's EPS only, so implied shares double from Mar 2025 to Mar 2026.
+BONUS_YEAR: Lines = with_lines(
+    STEADY, PROFIT_AFTER_TAX={Y3: "1423.37", Y2: "1942.69", Y1: "2460.19", Y0: "2858.06"}
+)
+BONUS_EPS: Mapping[PerShareLine, ByMonth] = {
+    line: {Y3: "66.72", Y2: "91.00", Y1: "115.16", Y0: "66.77"} for line in (BASIC, DILUTED)
+}
+EX_DATE = date(2025, 11, 26)
+EPS_METRICS = ("eps_cagr_3y", "share_dilution_3y")
+
+
+def eps_readings(session: Session, instrument_id: int) -> dict[str, object]:
+    (company,) = metrics.companies(session, [instrument_id], NOW)
+    found: dict[str, object] = {}
+    for id in EPS_METRICS:
+        found[id] = METRICS[id].read(company, METRICS[id].min_years)
+        found[f"{id} note"] = METRICS[id].note(company)
+    return found
+
+
+def test_eps_across_a_bonus_no_stored_action_explains_has_no_value(
+    session: Session, store: RawStore
+) -> None:
+    instrument_id = seed_one(session, store, BONUS_YEAR, BONUS_EPS)
+
+    found = eps_readings(session, instrument_id)
+
+    expected = Missing(
+        "implied shares (profit after tax ÷ basic EPS) rise 2.00 times from Mar 2025 to "
+        "Mar 2026, as a bonus or split would, and no stored bonus or split explains it"
+    )
+    assert [found[id] for id in EPS_METRICS] == [expected, expected]
+
+
+def test_a_stored_bonus_puts_older_eps_on_the_newest_years_share_basis(
+    session: Session, store: RawStore
+) -> None:
+    instrument_id = seed_one(session, store, BONUS_YEAR, BONUS_EPS)
+    add_bonus(session, artifact(session, store), instrument_id, EX_DATE)
+
+    found = eps_readings(session, instrument_id)
+
+    note = "Adjusted for 1:1 bonus, ex-date 26 Nov 2025"
+    assert found == {
+        "eps_cagr_3y": Decimal("26.0236"),
+        "eps_cagr_3y note": note,
+        "share_dilution_3y": Decimal("0.3225"),
+        "share_dilution_3y note": note,
+    }
+
+
+def test_a_bonus_known_only_after_the_moment_is_ignored(session: Session, store: RawStore) -> None:
+    instrument_id = seed_one(session, store, BONUS_YEAR, BONUS_EPS)
+    add_bonus(session, artifact(session, store), instrument_id, EX_DATE, known_from=LATER)
+
+    assert isinstance(eps_readings(session, instrument_id)["eps_cagr_3y"], Missing)

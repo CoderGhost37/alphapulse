@@ -1494,6 +1494,18 @@
       },
       "CompanyMetricOut": {
         "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the value was adjusted, such as EPS for a bonus issue or split.",
+            "title": "Note"
+          },
           "raw": {
             "anyOf": [
               {
@@ -1534,7 +1546,8 @@
         "required": [
           "raw",
           "z",
-          "reason"
+          "reason",
+          "note"
         ],
         "title": "CompanyMetricOut",
         "type": "object"

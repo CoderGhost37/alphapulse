@@ -33,11 +33,14 @@ class UnknownSectorError(LookupError):
 
 @dataclass(frozen=True)
 class Score:
-    """One company's value of one Tier A metric, its Z, and why either is missing."""
+    """One company's value of one Tier A metric, its Z, why either is missing, and how the value
+    was adjusted.
+    """
 
     raw: Decimal | None
     z: Decimal | None
     reason: str | None
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -77,13 +80,15 @@ def _no_z(spread: Spread) -> str:
     return "every company with a value has the same one"
 
 
-def _score(reading: metrics.Reading, direction: MetricDirection, spread: Spread) -> Score:
+def _score(
+    reading: metrics.Reading, direction: MetricDirection, spread: Spread, note: str | None
+) -> Score:
     if isinstance(reading, Missing):
         return Score(None, None, reading.reason)
     if spread.center is None or spread.scale is None:
-        return Score(reading, None, _no_z(spread))
+        return Score(reading, None, _no_z(spread), note)
     z = zscore.z_score(reading, spread.center, spread.scale)
-    return Score(reading, -z + 0 if direction == MetricDirection.LOWER else z, None)
+    return Score(reading, -z + 0 if direction == MetricDirection.LOWER else z, None, note)
 
 
 def sector_companies(session: Session, sector_code: str, at: datetime) -> SectorCompanies:
@@ -121,9 +126,11 @@ def score_sector(
         values = [reading for reading in readings if not isinstance(reading, Missing)]
         spread = zscore.cross_section(values)
         spreads.append(MetricSpread(entry, len(values), spread))
-        direction = entry.metric.direction
+        metric = entry.metric
         for company, reading in zip(companies, readings, strict=True):
-            scores[company.instrument_id][entry.id] = _score(reading, direction, spread)
+            scores[company.instrument_id][entry.id] = _score(
+                reading, metric.direction, spread, metric.note(company)
+            )
 
     weights = {entry.id: entry.weight for entry in metric_set.entries}
     weighed = {

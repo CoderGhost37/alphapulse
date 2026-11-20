@@ -5,7 +5,9 @@ Every value read is the latest `known_from` at or before that moment, so a later
 ignored. A company's basis and latest year Y are the ones earnings momentum (funnel factor 3)
 uses: each basis offers its newest year with revenue and net profit for it and the year before,
 the newer wins, consolidated on a tie, and every metric reads that one basis. A Y that ended
-more than 18 months before the moment makes every statement metric missing.
+more than 18 months before the moment makes every statement metric missing. EPS is put on the
+share basis of Y across the bonuses and splits stored by then (`eps_basis`), and an EPS metric
+whose years straddle a rise in implied shares that no stored action explains has no value.
 
 Upstox sends no borrowings, interest, depreciation, capex, cash balance or share count, so some
 metrics stand in for the usual measure; each says which. Every value is rounded once, half-even,
@@ -13,7 +15,7 @@ to 4 places.
 """
 
 import decimal
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -22,10 +24,18 @@ from enum import StrEnum
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from alphapulse.models import FundamentalSnapshot, PerShareSnapshot, ShareholdingSnapshot
+from alphapulse.clock import IST
+from alphapulse.companies.eps_basis import EpsBasis, ShareAction, one_basis
+from alphapulse.models import (
+    FundamentalSnapshot,
+    ListedActionSnapshot,
+    PerShareSnapshot,
+    ShareholdingSnapshot,
+)
 from alphapulse.models.enums import (
     FundamentalLine,
     Holder,
+    ListedAction,
     PeriodKind,
     PerShareLine,
     Statement,
@@ -111,7 +121,9 @@ def _months_back(month: date, months: int) -> date:
 
 @dataclass(frozen=True)
 class Statements:
-    """A company's yearly statements on its one basis, in crore, and EPS in rupees."""
+    """A company's yearly statements on its one basis, in crore, and EPS in rupees on the share
+    basis of Y.
+    """
 
     basis: StatementBasis
     # The first day of the month Y ends in, as stored.
@@ -119,7 +131,7 @@ class Statements:
     # Consecutive years ending at Y with revenue in the income statement.
     history: int
     lines: Mapping[tuple[Statement, date, FundamentalLine], Decimal]
-    per_share: Mapping[tuple[date, PerShareLine], Decimal]
+    eps_basis: EpsBasis
 
     def year_back(self, years: int) -> date:
         return _months_back(self.year, 12 * years)
@@ -133,10 +145,19 @@ class Statements:
 
     def eps(self, line: PerShareLine, years_back: int = 0) -> Decimal:
         month = self.year_back(years_back)
-        value = self.per_share.get((month, line))
+        value = self.eps_basis.per_share.get((month, line))
         if value is None:
             raise _NoValueError(f"no {_PER_SHARE_NAMES[line]} for {month_text(month)}")
         return value
+
+    def comparable_eps(self, years_back: int) -> None:
+        """Raises unless EPS of Y and `years_back` years before it are on one share basis."""
+        problem = self.eps_basis.problem(self.year_back(years_back), self.year)
+        if problem:
+            raise _NoValueError(problem)
+
+    def eps_note(self, years_back: int) -> str | None:
+        return self.eps_basis.note(self.year_back(years_back), self.year)
 
 
 @dataclass(frozen=True)
@@ -177,6 +198,8 @@ class Metric:
     # The usual measure this one stands in for because Upstox lacks a line, or None.
     stand_in: str | None
     value: Callable[[Company], Decimal]
+    # How a value was adjusted, such as for a bonus issue, or None.
+    notes: Callable[[Company], str | None] | None = None
 
     def read(self, company: Company, min_years: int) -> Reading:
         """The metric for `company`, needing at least `min_years` years of statements."""
@@ -192,6 +215,12 @@ class Metric:
         except _NoValueError as error:
             return Missing(str(error))
         return value.quantize(PLACES, rounding=decimal.ROUND_HALF_EVEN) + 0
+
+    def note(self, company: Company) -> str | None:
+        """How the metric's value for `company` was adjusted, when it has one."""
+        if self.notes is None or isinstance(company.statements, Missing):
+            return None
+        return self.notes(company)
 
 
 def _positive(value: Decimal, what: str) -> Decimal:
@@ -222,7 +251,9 @@ def _revenue_cagr(company: Company) -> Decimal:
 def _eps_cagr(company: Company) -> Decimal:
     books = company.books()
     end, start = books.eps(PerShareLine.EPS_DILUTED), books.eps(PerShareLine.EPS_DILUTED, 3)
-    return _cagr(end, start, "diluted EPS", books.year_back(3), books.year)
+    growth = _cagr(end, start, "diluted EPS", books.year_back(3), books.year)
+    books.comparable_eps(3)
+    return growth
 
 
 def _on_average(company: Company, line: StatementLine) -> Decimal:
@@ -280,7 +311,13 @@ def _implied_shares(books: Statements, years_back: int) -> Decimal:
 
 def _share_dilution(company: Company) -> Decimal:
     books = company.books()
-    return (_implied_shares(books, 0) / _implied_shares(books, 3) - 1) * 100
+    dilution = (_implied_shares(books, 0) / _implied_shares(books, 3) - 1) * 100
+    books.comparable_eps(3)
+    return dilution
+
+
+def _eps_note(company: Company) -> str | None:
+    return company.books().eps_note(3)
 
 
 def _promoter_change(company: Company) -> Decimal:
@@ -323,9 +360,11 @@ METRICS: Mapping[str, Metric] = {
             MetricDirection.HIGHER,
             Applies.ALL,
             4,
-            "(diluted EPS Y ÷ diluted EPS Y-3)^(1/3) - 1",
+            "(diluted EPS Y ÷ diluted EPS Y-3)^(1/3) - 1, EPS put on the share basis of Y "
+            "across stored bonuses and splits",
             None,
             _eps_cagr,
+            _eps_note,
         ),
         Metric(
             "roe",
@@ -402,9 +441,10 @@ METRICS: Mapping[str, Metric] = {
             Applies.NON_FINANCIALS,
             4,
             "change in implied shares from Y-3 to Y, implied shares being profit after tax "
-            "(crore x 10^7) ÷ basic EPS (rupees)",
+            "(crore x 10^7) ÷ basic EPS (rupees) on the share basis of Y",
             "change in share count: no share count is sent",
             _share_dilution,
+            _eps_note,
         ),
         Metric(
             "promoter_change_4q",
@@ -436,6 +476,7 @@ METRICS: Mapping[str, Metric] = {
 def _statements(
     lines: Mapping[tuple[Statement, StatementBasis, date, FundamentalLine], Decimal],
     per_share: Mapping[tuple[StatementBasis, date, PerShareLine], Decimal],
+    actions: Sequence[ShareAction],
     at: datetime,
 ) -> Statements | Missing:
     income = {
@@ -454,20 +495,27 @@ def _statements(
     history = 0
     while (pair.basis, _months_back(pair.year, 12 * history), REVENUE[1]) in income:
         history += 1
+    on_basis = {
+        (statement, month, line): value
+        for (statement, basis, month, line), value in lines.items()
+        if basis == pair.basis
+    }
+    profit = {
+        month: value
+        for (statement, month, line), value in on_basis.items()
+        if (statement, line) == PROFIT_AFTER_TAX
+    }
+    eps = {
+        (month, line): value
+        for (basis, month, line), value in per_share.items()
+        if basis == pair.basis and month <= pair.year
+    }
     return Statements(
         basis=pair.basis,
         year=pair.year,
         history=history,
-        lines={
-            (statement, month, line): value
-            for (statement, basis, month, line), value in lines.items()
-            if basis == pair.basis
-        },
-        per_share={
-            (month, line): value
-            for (basis, month, line), value in per_share.items()
-            if basis == pair.basis
-        },
+        lines=on_basis,
+        eps_basis=one_basis(eps, profit, actions),
     )
 
 
@@ -525,6 +573,30 @@ def companies(session: Session, instrument_ids: Collection[int], at: datetime) -
     ):
         per_share.setdefault(instrument_id, {})[basis, month, per_share_line] = rupees
 
+    # Bonuses and splits with an ex-date by the moment, the latest terms of each.
+    held: dict[int, dict[tuple[ListedAction, date, date], ShareAction]] = {}
+    for instrument_id, kind, ex_date, announced_on, ratio_from, ratio_to in session.execute(
+        select(
+            ListedActionSnapshot.instrument_id,
+            ListedActionSnapshot.kind,
+            ListedActionSnapshot.ex_date,
+            ListedActionSnapshot.announced_on,
+            ListedActionSnapshot.ratio_from,
+            ListedActionSnapshot.ratio_to,
+        )
+        .where(
+            ListedActionSnapshot.instrument_id.in_(instrument_ids),
+            ListedActionSnapshot.kind.in_((ListedAction.BONUS, ListedAction.SPLIT)),
+            ListedActionSnapshot.ex_date <= at.astimezone(IST).date(),
+            ListedActionSnapshot.known_from <= at,
+        )
+        .order_by(ListedActionSnapshot.known_from)
+    ):
+        if ratio_from is not None and ratio_to is not None:
+            held.setdefault(instrument_id, {})[kind, ex_date, announced_on] = ShareAction(
+                kind, ex_date, ratio_from, ratio_to
+            )
+
     promoters: dict[int, dict[date, Decimal]] = {}
     for instrument_id, month, percent in session.execute(
         select(
@@ -544,7 +616,12 @@ def companies(session: Session, instrument_ids: Collection[int], at: datetime) -
     return [
         Company(
             instrument_id,
-            _statements(lines.get(instrument_id, {}), per_share.get(instrument_id, {}), at),
+            _statements(
+                lines.get(instrument_id, {}),
+                per_share.get(instrument_id, {}),
+                list(held.get(instrument_id, {}).values()),
+                at,
+            ),
             _holding(promoters.get(instrument_id, {}), at),
         )
         for instrument_id in instrument_ids
