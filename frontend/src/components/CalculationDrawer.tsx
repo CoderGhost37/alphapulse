@@ -24,6 +24,14 @@ export interface CalculationStep {
   result: string
 }
 
+/** A rule or document the figure rests on, such as a tax rule's official source. */
+export interface CalculationReference {
+  label: string
+  href: string
+  /** The passage relied on, or how it was checked. */
+  detail?: string
+}
+
 /** The "nothing hidden" contract for any computed figure (plan, Nothing hidden). */
 export interface Calculation {
   title: string
@@ -31,6 +39,7 @@ export interface Calculation {
   formula: string
   inputs: readonly CalculationInput[]
   steps: readonly CalculationStep[]
+  references?: readonly CalculationReference[]
 }
 
 interface CalculationDrawerProps {
@@ -97,6 +106,24 @@ export function CalculationDrawer({ calculation, open, onClose }: CalculationDra
             ))}
           </ol>
         </section>
+
+        {calculation.references && calculation.references.length > 0 && (
+          <section aria-labelledby="calc-sources">
+            <h3 id="calc-sources" className={styles.heading}>
+              Sources
+            </h3>
+            <ul className={styles.inputs}>
+              {calculation.references.map((reference, index) => (
+                <li key={`${reference.href}-${index}`} className={styles.input}>
+                  <a href={reference.href} target="_blank" rel="noreferrer" className={styles.link}>
+                    {reference.label}
+                  </a>
+                  {reference.detail && <p className={styles.provenance}>{reference.detail}</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
     </Sheet>
   )

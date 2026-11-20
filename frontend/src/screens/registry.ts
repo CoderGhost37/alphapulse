@@ -33,6 +33,7 @@ import { SectorsScreen } from './SectorsScreen'
 import { SettingsScreen } from './SettingsScreen'
 import { SourcesScreen } from './SourcesScreen'
 import { SystemScreen } from './SystemScreen'
+import { TaxDeskScreen } from './TaxDeskScreen'
 import { ThemesScreen } from './ThemesScreen'
 import { UniverseScreen } from './UniverseScreen'
 import { WatchlistScreen } from './WatchlistScreen'
@@ -98,19 +99,8 @@ export const SCREENS = [
     label: 'Tax lot desk',
     icon: Receipt,
     group: 'portfolio',
-    status: 'planned',
-    plan: {
-      summary: 'See what a sale would cost in tax before you place it yourself.',
-      will: [
-        { label: 'Sell preview', detail: 'Lots consumed, holding period, estimated tax and exit load, at full precision.' },
-        { label: 'Realised gains', detail: 'Gains for the financial year by lot.' },
-      ],
-      arrives: [
-        { item: 16, what: 'tax rules and holding-period maths' },
-        { item: 17, what: 'sell preview API and this screen' },
-        { item: 18, what: 'corporate actions and the realised-gains report' },
-      ],
-    },
+    status: 'live',
+    component: TaxDeskScreen,
   },
   {
     id: 'import',

@@ -82,3 +82,15 @@
 .stepResult {
   font-weight: 500;
 }
+
+.link {
+  color: var(--ap-brand-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--ap-focus-ring);
+  outline-offset: 2px;
+}
