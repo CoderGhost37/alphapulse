@@ -1,5 +1,6 @@
 import base64
 import json
+import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
@@ -398,6 +399,44 @@ def test_two_different_candles_for_one_day_fail_the_read(harness: Harness) -> No
     harness.upstox.answer = lambda _: httpx2.Response(200, content=candles_body(rows), headers=JSON)
     with harness.client() as client, pytest.raises(UpstoxResponseError):
         client.daily_candles(RELIANCE, date(2026, 11, 1), date(2026, 11, 19))
+
+
+def test_a_share_sent_twice_for_one_day_off_midnight_fails_the_read(harness: Harness) -> None:
+    day = date(2015, 11, 11)
+    rows = [
+        [stamp(day, time(17, 35)), 10, 11, 9, 10.5, 0, 0],
+        [stamp(day, time(16, 9)), 10, 10, 10, 10, 0, 0],
+    ]
+    harness.upstox.answer = lambda _: httpx2.Response(200, content=candles_body(rows), headers=JSON)
+    with harness.client() as client, pytest.raises(UpstoxResponseError, match="two candles"):
+        client.daily_candles(RELIANCE, date(2015, 11, 1), date(2015, 11, 12))
+
+
+def test_an_index_sent_twice_for_one_day_off_midnight_keeps_the_later_row(
+    harness: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Nifty Bank's answer for 10 to 12 Nov 2015, as Upstox sent it on 21 Nov 2026: a 16:09 tick
+    # at the last close, then the Muhurat session at 17:35.
+    day = date(2015, 11, 11)
+    rows = [
+        ["2015-11-11T17:35:10+05:30", 16944.7, 17016.8, 16935.9, 16956.0, 0, 0],
+        ["2015-11-11T16:09:08+05:30", 16836.0, 16836.0, 16836.0, 16836.0, 0, 0],
+        ["2015-11-10T07:47:15+05:30", 16895.2, 17047.3, 16805.05, 16836.0, 0, 0],
+    ]
+    harness.upstox.answer = lambda _: httpx2.Response(200, content=candles_body(rows), headers=JSON)
+    with (
+        caplog.at_level(logging.WARNING, logger="alphapulse.upstox.client"),
+        harness.client() as client,
+    ):
+        candles = client.daily_candles(
+            IndexKey("Nifty Bank"), date(2015, 11, 10), date(2015, 11, 12)
+        )
+    assert [(c.day, c.close) for c in candles] == [
+        (date(2015, 11, 10), Decimal("16836.0")),
+        (day, Decimal("16956.0")),
+    ]
+    (warning,) = caplog.records
+    assert (vars(warning)["key"], str(vars(warning)["day"])) == ("NSE_INDEX|Nifty Bank", str(day))
 
 
 def test_a_range_upstox_calls_too_long_is_a_refusal_with_its_code(harness: Harness) -> None:

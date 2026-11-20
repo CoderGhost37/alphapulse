@@ -4,8 +4,8 @@ from decimal import Decimal
 from sqlalchemy import CheckConstraint, ForeignKey, Numeric, SmallInteger, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from alphapulse.db import Base
-from alphapulse.models.enums import MacroFrequency, Source
+from alphapulse.db import Base, Crore
+from alphapulse.models.enums import FlowParticipant, MacroFrequency, Source
 
 
 class MacroSeries(Base):
@@ -83,3 +83,27 @@ class MacroSeriesEdition(Base):
     definition: Mapped[str]
     # The credit line the publisher's terms ask for.
     attribution: Mapped[str]
+
+
+class MarketFlow(Base):
+    """What FIIs or DIIs bought and sold in one segment on one session, in crore, as known from
+    `known_from`. The segment is Upstox's `data_type`, such as `NSE_EQ|CASH`.
+
+    Kept by the rule of `MacroObservation`: a revised figure adds a row, an unchanged one adds
+    nothing.
+    """
+
+    __tablename__ = "market_flow"
+    __table_args__ = (
+        CheckConstraint("buy >= 0 AND sell >= 0", name="amounts_not_negative"),
+        CheckConstraint("net = buy - sell", name="net_is_buy_less_sell"),
+    )
+
+    day: Mapped[date] = mapped_column(primary_key=True)
+    participant: Mapped[FlowParticipant] = mapped_column(primary_key=True)
+    segment: Mapped[str] = mapped_column(primary_key=True)
+    known_from: Mapped[datetime] = mapped_column(primary_key=True)
+    buy: Mapped[Crore]
+    sell: Mapped[Crore]
+    net: Mapped[Crore]
+    raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))

@@ -21,6 +21,11 @@ describe('Change', () => {
     expect(container).not.toHaveTextContent('▼')
   })
 
+  it('shows a net amount in crore of rupees', () => {
+    const { container } = render(<Change kind="crore" value="-4859.80" />)
+    expect(container).toHaveTextContent('Down ▼−₹4,859.80 Cr')
+  })
+
   it('shows a change in a Z-score signed to two places', () => {
     const { container } = render(<Change kind="z" value="-1.5000" />)
     expect(container).toHaveTextContent('Down ▼−1.50')

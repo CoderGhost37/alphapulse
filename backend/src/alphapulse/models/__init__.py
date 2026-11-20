@@ -20,6 +20,7 @@ from alphapulse.models.macro import (
     MacroPublication,
     MacroSeries,
     MacroSeriesEdition,
+    MarketFlow,
 )
 from alphapulse.models.ops import (
     AmfiHistoryWindow,
@@ -116,6 +117,7 @@ __all__ = [
     "MacroSeriesEdition",
     "MarketCalendarYear",
     "MarketDay",
+    "MarketFlow",
     "NavSnapshot",
     "NewsItem",
     "NewsItemInstrument",

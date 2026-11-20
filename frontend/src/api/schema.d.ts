@@ -824,6 +824,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/market/flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Flows
+         * @description FII and DII cash market figures for the latest `days` stored sessions, as known now,
+         *     with each participant's 20-session sum up to each day.
+         */
+        get: operations["get_flows_api_market_flows_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/market/strip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Strip
+         * @description The end-of-day strip: index closes and VIX from the stored daily bars, and the latest
+         *     FII and DII figures, each with its source and as-of.
+         */
+        get: operations["get_strip_api_market_strip_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/news": {
         parameters: {
             query?: never;
@@ -3233,6 +3275,70 @@ export interface components {
          * @enum {string}
          */
         FlagStatus: "raised" | "clear" | "no_data" | "not_applicable" | "not_built";
+        /** FlowDayOut */
+        FlowDayOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            dii: components["schemas"]["FlowFigureOut"] | null;
+            /** Dii Sum 20 */
+            dii_sum_20: string | null;
+            fii: components["schemas"]["FlowFigureOut"] | null;
+            /**
+             * Fii Sum 20
+             * @description FII nets of the 20 stored sessions up to this day, added. Null while fewer than 20 are stored.
+             */
+            fii_sum_20: string | null;
+        };
+        /** FlowFigureOut */
+        FlowFigureOut: {
+            /**
+             * Artifact Id
+             * @description The Upstox response it came from.
+             */
+            artifact_id: number;
+            /** Buy */
+            buy: string;
+            /**
+             * Known From
+             * Format: date-time
+             * @description When AlphaPulse first stored this figure.
+             */
+            known_from: string;
+            /**
+             * Net
+             * @description Buy less sell. Above 0 is net buying.
+             */
+            net: string;
+            /** Sell */
+            sell: string;
+        };
+        /**
+         * FlowParticipant
+         * @description Who bought and sold in the cash market, as NSE groups them.
+         * @enum {string}
+         */
+        FlowParticipant: "fii" | "dii";
+        /** FlowsOut */
+        FlowsOut: {
+            /**
+             * Days
+             * @description Oldest first.
+             */
+            days: components["schemas"]["FlowDayOut"][];
+            /** Segment */
+            segment: string;
+            /**
+             * Sessions
+             * @description Sessions asked for.
+             */
+            sessions: number;
+            source: components["schemas"]["Source"];
+            /** Unit */
+            unit: string;
+        };
         /**
          * Gate
          * @enum {string}
@@ -4112,6 +4218,13 @@ export interface components {
              * @description The official feed's address; null for Upstox.
              */
             url: string | null;
+        };
+        /** NotBuiltOut */
+        NotBuiltOut: {
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
         };
         /**
          * NotInListCap
@@ -6295,6 +6408,117 @@ export interface components {
             sha256: string;
             /** Size Bytes */
             size_bytes: number;
+        };
+        /** StripFlowOut */
+        StripFlowOut: {
+            /**
+             * Day
+             * @description The latest session with a figure: its as-of.
+             */
+            day: string | null;
+            latest: components["schemas"]["FlowFigureOut"] | null;
+            /**
+             * Missing
+             * @description Why there is no figure or no sum.
+             */
+            missing: string | null;
+            participant: components["schemas"]["FlowParticipant"];
+            /**
+             * Segment
+             * @description Upstox's segment, `NSE_EQ|CASH`: the cash market.
+             */
+            segment: string;
+            source: components["schemas"]["Source"];
+            /**
+             * Sum 20
+             * @description The nets of the latest 20 stored sessions, added.
+             */
+            sum_20: string | null;
+            /**
+             * Sum From
+             * @description The first session in the sum.
+             */
+            sum_from: string | null;
+            /** Unit */
+            unit: string;
+        };
+        /** StripIndexOut */
+        StripIndexOut: {
+            /**
+             * Artifact Id
+             * @description The Upstox response the latest close came from.
+             */
+            artifact_id: number | null;
+            change_1d: components["schemas"]["ChangeOut"] | null;
+            change_1m: components["schemas"]["ChangeOut"] | null;
+            change_1y: components["schemas"]["ChangeOut"] | null;
+            /** Close */
+            close: string | null;
+            /**
+             * Code
+             * @description The code its bars are stored under, such as `NIFTY 50`.
+             */
+            code: string;
+            /**
+             * Day
+             * @description The session of the latest stored close: its as-of.
+             */
+            day: string | null;
+            /**
+             * Instrument Key
+             * @description Upstox's key for the index.
+             */
+            instrument_key: string;
+            /**
+             * Missing
+             * @description Why there is no close.
+             */
+            missing: string | null;
+            /** Name */
+            name: string;
+            /** @description India VIX only: its highest high and lowest low over the last year. */
+            range_1y: components["schemas"]["RangeOut"] | null;
+            /**
+             * Range Position
+             * @description India VIX only: where the close sits in its 1-year range, in percent from the low (0) to the high (100).
+             */
+            range_position: string | null;
+            /**
+             * Sessions
+             * @description Stored sessions read, at most a year and a week.
+             */
+            sessions: number;
+            source: components["schemas"]["Source"];
+            /**
+             * Stale
+             * @description Set when the latest close is over 7 days old.
+             */
+            stale: string | null;
+        };
+        /** StripOut */
+        StripOut: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When the strip was read.
+             */
+            as_of: string;
+            /**
+             * Flows
+             * @description FII, then DII.
+             */
+            flows: components["schemas"]["StripFlowOut"][];
+            /**
+             * Indices
+             * @description The market indices, VIX apart.
+             */
+            indices: components["schemas"]["StripIndexOut"][];
+            /**
+             * Not Built
+             * @description Strip items not built yet, with why.
+             */
+            not_built: components["schemas"]["NotBuiltOut"][];
+            vix: components["schemas"]["StripIndexOut"];
         };
         /** SuggestionOut */
         SuggestionOut: {
@@ -9157,6 +9381,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_flows_api_market_flows_get: {
+        parameters: {
+            query?: {
+                /** @description Latest sessions to return. */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlowsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_strip_api_market_strip_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StripOut"];
                 };
             };
         };

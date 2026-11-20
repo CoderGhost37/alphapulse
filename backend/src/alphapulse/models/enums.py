@@ -535,3 +535,10 @@ class NewsSource(StrEnum):
     RBI_PRESS_RELEASES = "rbi_press_releases"
     RBI_NOTIFICATIONS = "rbi_notifications"
     PIB_PRESS_RELEASES = "pib_press_releases"
+
+
+class FlowParticipant(StrEnum):
+    """Who bought and sold in the cash market, as NSE groups them."""
+
+    FII = "fii"
+    DII = "dii"

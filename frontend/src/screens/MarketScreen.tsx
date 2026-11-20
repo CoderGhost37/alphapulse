@@ -20,6 +20,7 @@ import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { formatIstDate, formatIstDateTime } from '../lib/format'
 import styles from './MarketScreen.module.css'
+import { FlowsCard, MarketStripCard } from './MarketStripCard'
 
 type SourceFilter = 'all' | MacroSeries['source']
 
@@ -93,8 +94,9 @@ export function MarketScreen() {
     <Page>
       <PageHeader
         title="Market"
-        description="Official macro series the research funnel reads. Every value names its source and when AlphaPulse stored it, and each revision is kept."
+        description="Where the market stands at the last close, and the official macro series the research funnel reads. Every value names its source and its as-of, and each revision is kept."
       />
+      <MarketStripCard />
       <Card title="Macro series" description="World Bank and IMF yearly series, the World Bank Pink Sheet's monthly commodity prices, MOSPI's monthly industrial production and CPI and its quarterly real GVA by sector, the Office of the Economic Adviser's monthly WPI served by MOSPI, and FRED's monthly US rates, dollar, Brent and rupee.">
         {series.isPending && <p role="status">Loading the macro series.</p>}
         {series.isError && <p role="alert">{series.error.message}</p>}
@@ -141,6 +143,7 @@ export function MarketScreen() {
         )}
       </Card>
       {selected && <SeriesDetail series={selected} />}
+      <FlowsCard />
     </Page>
   )
 }
