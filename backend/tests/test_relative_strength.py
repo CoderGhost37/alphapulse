@@ -37,7 +37,7 @@ from alphapulse.scoring.factors import (
     RelativeWindow,
 )
 from alphapulse.scoring.runs import TakeOutcome, run_view, take_run
-from alphapulse.scoring.sector_index import months_before
+from alphapulse.scoring.sector_index import Moment, months_before
 from alphapulse.settings import Settings
 from alphapulse.universe.importer import NIFTY_500, import_constituents
 
@@ -211,7 +211,7 @@ def store(tmp_path: Path) -> RawStore:
 def read(session: Session, at: datetime = NOW) -> Mapping[str, Reading]:
     reader = BY_FACTOR[RS].read
     assert reader is not None
-    return reader(session, at)
+    return reader(session, Moment.at(at))
 
 
 def windows(reading: Reading) -> tuple[RelativeWindow, ...]:

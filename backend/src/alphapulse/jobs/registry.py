@@ -21,6 +21,7 @@ from alphapulse.macro.jobs import (
     macro_pink_sheet,
     macro_world_bank,
 )
+from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
 from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
@@ -195,6 +196,16 @@ JOBS: Mapping[str, Job] = {
             # Weekday names, because APScheduler numbers weekdays from Monday.
             schedule="30 9 * * sat,sun",
             run=score_sectors,
+        ),
+        Job(
+            name="backtest_sectors",
+            description="Backtests the sector model: factors 3 to 6 read again at each past month "
+            "end with today's Nifty 500 members, sectors ranked by composite, and the top third's "
+            "return over the next 3 and 6 months against the bottom third's. Writes nothing once "
+            "a backtest exists in the IST month, or when it comes out unchanged.",
+            # An hour after score_sectors, so the month's research run comes first.
+            schedule="30 10 * * sat,sun",
+            run=backtest_sectors,
         ),
     )
 }

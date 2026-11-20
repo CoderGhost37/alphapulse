@@ -6,8 +6,9 @@ with its own 10 years, but Upstox sends only 4 years of statements, so a sector'
 starts when its members' oldest stored year became known, about 3.5 years back. A run names the
 method it used, so a 10-year reader can replace this one without a migration.
 
-Past results are taken as public 2 months after the year they cover ended, the deadline for
-annual results, and as stored now: a later restatement is read back into earlier months.
+Past results are taken as public `earnings.REPORTING_LAG_MONTHS` after the year they cover
+ended, the deadline for annual results, and as stored now: a later restatement is read back into
+earlier months.
 """
 
 import calendar
@@ -26,8 +27,6 @@ from alphapulse.scoring import earnings, sector_index
 
 METHOD = "ey-own-history/1"
 MAX_MONTHS = 120
-# A year's results are known this many months after the month it ends in.
-REPORTING_LAG_MONTHS = 2
 # The percent of a sector's members with units that must have a close and a known profit at
 # every month end of the window.
 SET_PERCENT = 80
@@ -57,15 +56,15 @@ def month_ends(today: date, count: int = MAX_MONTHS) -> list[date]:
 
 def known_profit(years: Mapping[StatementBasis, Mapping[date, Decimal]], at: date) -> Profit | None:
     """The newest yearly net profit public at month end `at`: each basis offers its newest year
-    ended at least `REPORTING_LAG_MONTHS` before, the newer wins, consolidated on a tie, and
-    none when that year ended more than `earnings.STALE_MONTHS` before.
+    ended at least `earnings.REPORTING_LAG_MONTHS` before, the newer wins, consolidated on a
+    tie, and none when that year ended more than `earnings.STALE_MONTHS` before.
     """
     found = []
     for basis in earnings.PREFERENCE:
         public = [
             year
             for year in years.get(basis, {})
-            if _index(at) - _index(year) >= REPORTING_LAG_MONTHS
+            if _index(at) - _index(year) >= earnings.REPORTING_LAG_MONTHS
         ]
         if public:
             year = max(public)

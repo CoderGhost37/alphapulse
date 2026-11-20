@@ -913,6 +913,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sectors/backtest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Backtest
+         * @description The latest backtest of the sector model, with every month it tested.
+         */
+        get: operations["get_latest_backtest_api_sectors_backtest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sectors/factor-weights": {
         parameters: {
             query?: never;
@@ -1656,6 +1676,61 @@ export interface components {
             set_at: string;
             /** Symbol */
             symbol: string | null;
+        };
+        /** BacktestLatest */
+        BacktestLatest: {
+            /** @description None until a backtest is taken. */
+            backtest: components["schemas"]["BacktestOut"] | null;
+        };
+        /** BacktestOut */
+        BacktestOut: {
+            /** By Schedule */
+            by_schedule: boolean;
+            /**
+             * Cap List Period End
+             * @description The AMFI list every month's units use.
+             */
+            cap_list_period_end: string | null;
+            /**
+             * Factors
+             * @description The factors read, each weighted above 0.
+             */
+            factors: components["schemas"]["FactorRef"][];
+            /** First Month */
+            first_month: string | null;
+            /** Id */
+            id: number;
+            /** Last Month */
+            last_month: string | null;
+            /**
+             * Members
+             * @description Today's Nifty 500 members, read for every month.
+             */
+            members: number;
+            /** Members With Units */
+            members_with_units: number;
+            /** Method */
+            method: string;
+            /** Months */
+            months: components["schemas"]["MonthOut"][];
+            /** Reader Methods */
+            reader_methods: string[];
+            /** Scoring Method */
+            scoring_method: string;
+            /** Summary */
+            summary: components["schemas"]["HorizonOut"][];
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+            /** Thirds */
+            thirds: string;
+            /**
+             * Unweighed
+             * @description Factors 3 to 6 weighted 0, so not read.
+             */
+            unweighed: components["schemas"]["FactorRef"][];
         };
         /** BoardGroupOut */
         BoardGroupOut: {
@@ -2503,6 +2578,17 @@ export interface components {
          * @enum {string}
          */
         Factor: "macro_tailwind" | "activity_acceleration" | "earnings_momentum" | "relative_strength" | "valuation" | "breadth" | "foreign_flows";
+        /** FactorRef */
+        FactorRef: {
+            factor: components["schemas"]["Factor"];
+            /** Name */
+            name: string;
+            /**
+             * Weight
+             * @description The weight the backtest used, 0 to 10.
+             */
+            weight: string;
+        };
         /**
          * FactorRunStatus
          * @description What one factor gave in one research run.
@@ -2709,6 +2795,17 @@ export interface components {
             source: components["schemas"]["Source"] | null;
             /** Year */
             year: number;
+        };
+        /** HorizonOut */
+        HorizonOut: {
+            /** By Year */
+            by_year: components["schemas"]["YearOut"][];
+            /**
+             * Months
+             * @description The window's length in months.
+             */
+            months: number;
+            overall: components["schemas"]["StatsOut"];
         };
         /** ImportOut */
         ImportOut: {
@@ -3079,6 +3176,22 @@ export interface components {
             mid: number;
             /** Small */
             small: number;
+        };
+        /** MonthOut */
+        MonthOut: {
+            /**
+             * Factors
+             * @description The factors the month's composites weighed.
+             */
+            factors: components["schemas"]["Factor"][];
+            /**
+             * Month End
+             * Format: date
+             * @description The month's last Nifty 500 session.
+             */
+            month_end: string;
+            /** Windows */
+            windows: components["schemas"]["WindowOut"][];
         };
         /** MonthlyYieldOut */
         MonthlyYieldOut: {
@@ -4682,6 +4795,13 @@ export interface components {
              */
             stage_detail: string | null;
         };
+        /** SectorRef */
+        SectorRef: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+        };
         /** SectorScoreOut */
         SectorScoreOut: {
             /**
@@ -5010,6 +5130,36 @@ export interface components {
          * @enum {string}
          */
         StatementBasis: "consolidated" | "standalone";
+        /** StatsOut */
+        StatsOut: {
+            /**
+             * Hit Rate
+             * @description Hits over months tested, percent, 2 places.
+             */
+            hit_rate: string | null;
+            /**
+             * Hits
+             * @description Months whose top third beat its bottom third.
+             */
+            hits: number;
+            /**
+             * Mean Spread
+             * @description Mean of top-third return less bottom-third return, percentage points.
+             */
+            mean_spread: string | null;
+            /**
+             * Mean Top Less Nifty
+             * @description Mean of top-third return less the Nifty 500's, percentage points.
+             */
+            mean_top_less_nifty: string | null;
+            /** Median Spread */
+            median_spread: string | null;
+            /**
+             * Months
+             * @description Months tested: a composite and a return for 5 sectors.
+             */
+            months: number;
+        };
         /** StatusIn */
         StatusIn: {
             status: components["schemas"]["ThemeStatus"];
@@ -5499,6 +5649,55 @@ export interface components {
             detail: string;
             item: components["schemas"]["Waiting"];
         };
+        /** WindowOut */
+        WindowOut: {
+            /** Bottom */
+            bottom: components["schemas"]["SectorRef"][];
+            /** Bottom Return */
+            bottom_return: string | null;
+            /**
+             * Cumulative Spread
+             * @description The sum of this window's spread and every earlier tested one's, percentage points. Windows overlap, so it is no return. None when not tested.
+             */
+            cumulative_spread: string | null;
+            /**
+             * End
+             * Format: date
+             * @description The Nifty 500 session the window ends at.
+             */
+            end: string;
+            /**
+             * Months
+             * @description The window's length in months.
+             */
+            months: number;
+            /** Nifty Return */
+            nifty_return: string | null;
+            /**
+             * Sectors
+             * @description Sectors with a composite and a return over the window.
+             */
+            sectors: number;
+            /**
+             * Spread
+             * @description Top less bottom, percentage points.
+             */
+            spread: string | null;
+            /**
+             * Third
+             * @description Sectors in each third; 0 when the month is not tested.
+             */
+            third: number;
+            /** Top */
+            top: components["schemas"]["SectorRef"][];
+            /** Top Less Nifty */
+            top_less_nifty: string | null;
+            /**
+             * Top Return
+             * @description The top third's mean return, percent.
+             */
+            top_return: string | null;
+        };
         /** YearEndOut */
         YearEndOut: {
             /** Companies */
@@ -5509,6 +5708,41 @@ export interface components {
              * @description The first day of the month the latest years end in.
              */
             month: string;
+        };
+        /** YearOut */
+        YearOut: {
+            /**
+             * Hit Rate
+             * @description Hits over months tested, percent, 2 places.
+             */
+            hit_rate: string | null;
+            /**
+             * Hits
+             * @description Months whose top third beat its bottom third.
+             */
+            hits: number;
+            /**
+             * Mean Spread
+             * @description Mean of top-third return less bottom-third return, percentage points.
+             */
+            mean_spread: string | null;
+            /**
+             * Mean Top Less Nifty
+             * @description Mean of top-third return less the Nifty 500's, percentage points.
+             */
+            mean_top_less_nifty: string | null;
+            /** Median Spread */
+            median_spread: string | null;
+            /**
+             * Months
+             * @description Months tested: a composite and a return for 5 sectors.
+             */
+            months: number;
+            /**
+             * Year
+             * @description The year the windows start in.
+             */
+            year: number;
         };
         /**
          * ZKind
@@ -7676,6 +7910,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_latest_backtest_api_sectors_backtest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestLatest"];
                 };
             };
         };

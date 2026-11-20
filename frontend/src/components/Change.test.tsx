@@ -25,4 +25,9 @@ describe('Change', () => {
     const { container } = render(<Change kind="z" value="-1.5000" />)
     expect(container).toHaveTextContent('Down ▼−1.50')
   })
+
+  it('shows a difference of two percentages in percentage points', () => {
+    const { container } = render(<Change kind="points" value="2.2200" />)
+    expect(container).toHaveTextContent('Up ▲+2.22 pp')
+  })
 })

@@ -9,7 +9,7 @@ they stood, so a run still explains its numbers after a theme or a series change
 import decimal
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal
@@ -220,7 +220,7 @@ class Reading:
     history: zscore.Spread | None = None
 
 
-Reader = Callable[[Session, datetime], Mapping[str, Reading]]
+Reader = Callable[[Session, sector_index.Moment], Mapping[str, Reading]]
 
 
 @dataclass(frozen=True)
@@ -232,8 +232,8 @@ class FactorDef:
     read: Reader | None
 
 
-def _tailwind(session: Session, as_of: datetime) -> dict[str, Reading]:
-    found = register.tailwind(session, today=as_of.astimezone(IST).date())
+def _tailwind(session: Session, moment: sector_index.Moment) -> dict[str, Reading]:
+    found = register.tailwind(session, today=moment.market.astimezone(IST).date())
     return {
         sector.sector_code: Reading(
             sector.tailwind,
@@ -256,9 +256,9 @@ def _tailwind(session: Session, as_of: datetime) -> dict[str, Reading]:
     }
 
 
-def _activity(session: Session, as_of: datetime) -> dict[str, Reading]:
+def _activity(session: Session, moment: sector_index.Moment) -> dict[str, Reading]:
     readings = {}
-    for sector in activity.activity(session, as_of=as_of):
+    for sector in activity.activity(session, as_of=moment.market):
         measured = sector.measure
         series = None if sector.choice is None else sector.choice.series
         inputs = ActivityInputs(
@@ -301,15 +301,15 @@ RS_WINDOW_MONTHS = (6, 12)
 RS_SKIP_MONTHS = 1
 
 
-def _relative_strength(session: Session, as_of: datetime) -> dict[str, Reading]:
+def _relative_strength(session: Session, moment: sector_index.Moment) -> dict[str, Reading]:
     """Each sector's 6- and 12-month return less the Nifty 500's, skipping the latest month, as
     the mean of the two in percentage points.
     """
-    today = as_of.astimezone(IST).date()
+    today = moment.market.astimezone(IST).date()
     end = sector_index.months_before(today, RS_SKIP_MONTHS)
     starts = [sector_index.months_before(today, months) for months in RS_WINDOW_MONTHS]
     days = [end, *starts]
-    basket = sector_index.basket(session, at=as_of)
+    basket = sector_index.basket(session, at=moment.stored)
     weighted = [member.instrument_id for member in basket.members if member.units is not None]
     closes = sector_index.member_closes(session, weighted, days)
     benchmark = {day: sector_index.index_close(session, day) for day in days}
@@ -389,14 +389,14 @@ BREADTH_SESSIONS = 200
 BREADTH_CHANGE_MONTHS = 1
 
 
-def _breadth(session: Session, as_of: datetime) -> dict[str, Reading]:
+def _breadth(session: Session, moment: sector_index.Moment) -> dict[str, Reading]:
     """Each sector's percent of members above their 200-day average and its change over a
     month, as the mean of the two in percentage points. Only members measurable on both days
     count, so a member gaining enough history does not move the change.
     """
-    day = as_of.astimezone(IST).date()
+    day = moment.market.astimezone(IST).date()
     prior_day = sector_index.months_before(day, BREADTH_CHANGE_MONTHS)
-    basket = sector_index.basket(session, at=as_of)
+    basket = sector_index.basket(session, at=moment.stored)
     ids = [member.instrument_id for member in basket.members]
     closes = sector_index.member_closes(session, ids, (day, prior_day))
     now, then = (
@@ -446,19 +446,20 @@ def _breadth(session: Session, as_of: datetime) -> dict[str, Reading]:
     return readings
 
 
-def _earnings_momentum(session: Session, as_of: datetime) -> dict[str, Reading]:
+def _earnings_momentum(session: Session, moment: sector_index.Moment) -> dict[str, Reading]:
     """Each sector's growth in summed revenue and summed net profit over its members' latest
     two years, as the mean of the two in percent. Summing first weights a company by its size,
     and a small company's swing from a tiny base cannot dominate.
     """
-    basket = sector_index.basket(session, at=as_of)
-    pairs = earnings.year_pairs(session, [member.instrument_id for member in basket.members], as_of)
+    basket = sector_index.basket(session, at=moment.stored)
+    ids = [member.instrument_id for member in basket.members]
+    pairs = earnings.year_pairs(session, ids, moment)
 
     readings = {}
     for sector in SECTORS:
         members = basket.in_sector(sector.code)
         found = [pairs[member.instrument_id] for member in members if member.instrument_id in pairs]
-        counted = [pair for pair in found if not earnings.is_stale(pair.year, as_of)]
+        counted = [pair for pair in found if not earnings.is_stale(pair.year, moment.market)]
         years: dict[date, int] = {}
         for pair in counted:
             years[pair.year] = years.get(pair.year, 0) + 1
@@ -514,17 +515,17 @@ def _earnings_momentum(session: Session, as_of: datetime) -> dict[str, Reading]:
 VALUATION_MIN_MONTHS = zscore.MIN_HISTORY + 1
 
 
-def _valuation(session: Session, as_of: datetime) -> dict[str, Reading]:
+def _valuation(session: Session, moment: sector_index.Moment) -> dict[str, Reading]:
     """Each sector's earnings yield, summed net profit over summed market cap, at the last
     month end, against its own monthly yields before it. The same members count at every month
     end, so a listing or a missing statement cannot move the yield; the window is as long as
     80% of the members with units allow.
     """
-    ends = valuation.month_ends(as_of.astimezone(IST).date())
-    basket = sector_index.basket(session, at=as_of)
+    ends = valuation.month_ends(moment.market.astimezone(IST).date())
+    basket = sector_index.basket(session, at=moment.stored)
     tracked = {
         track.instrument_id: track
-        for track in valuation.tracks(session, basket.members, ends, as_of)
+        for track in valuation.tracks(session, basket.members, ends, moment.stored)
     }
 
     readings = {}

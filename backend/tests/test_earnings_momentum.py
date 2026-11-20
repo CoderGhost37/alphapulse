@@ -25,6 +25,7 @@ from alphapulse.raw_store import RawStore
 from alphapulse.scoring import earnings
 from alphapulse.scoring.factors import BY_FACTOR, EarningsInputs, Reading, YearEnd
 from alphapulse.scoring.runs import TakeOutcome, run_view, take_run
+from alphapulse.scoring.sector_index import Moment
 from alphapulse.settings import Settings
 from alphapulse.universe.importer import NIFTY_500, import_constituents
 
@@ -180,7 +181,7 @@ def store(tmp_path: Path) -> RawStore:
 def read(session: Session) -> Mapping[str, Reading]:
     reader = BY_FACTOR[EARNINGS].read
     assert reader is not None
-    return reader(session, NOW)
+    return reader(session, Moment.at(NOW))
 
 
 def inputs(

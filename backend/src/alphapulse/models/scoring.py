@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     false,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base
@@ -145,3 +146,41 @@ class SectorScore(Base):
     weeks_above: Mapped[int | None]
     # Starting or just started, and a fundamental factor's Z above 0 in the same run.
     early: Mapped[bool] = mapped_column(server_default=false())
+
+
+class SectorBacktest(Base):
+    """One backtest of the sector model over past months, never changed once written. Only
+    `alphapulse.scoring.backtest` writes it and its months. `settings` holds the weights,
+    factors, dates and method labels it ran under, `summary` the hit rates and spreads.
+    """
+
+    __tablename__ = "sector_backtest"
+    __table_args__ = (
+        CheckConstraint("fingerprint ~ '^[0-9a-f]{64}$'", name="fingerprint_hex"),
+        CheckConstraint("method <> ''", name="method_named"),
+        Index("ix_sector_backtest_taken_at", "taken_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    taken_at: Mapped[datetime]
+    job_run_id: Mapped[int | None] = mapped_column(ForeignKey("job_run.id"))
+    method: Mapped[str] = mapped_column(String(40))
+    # The hash of everything stored but the moment, so an unchanged rerun writes nothing.
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    settings: Mapped[dict[str, Any]]
+    summary: Mapped[dict[str, Any]]
+
+
+class SectorBacktestMonth(Base):
+    """One month of a backtest: the factors its composites weighed, each sector's composite,
+    rank and forward returns, and the top and bottom thirds over each window.
+    """
+
+    __tablename__ = "sector_backtest_month"
+
+    run_id: Mapped[int] = mapped_column(ForeignKey("sector_backtest.id"), primary_key=True)
+    # The month's last Nifty 500 session.
+    month_end: Mapped[date] = mapped_column(primary_key=True)
+    factors: Mapped[list[str]] = mapped_column(ARRAY(String(40)))
+    sectors: Mapped[dict[str, Any]]
+    windows: Mapped[dict[str, Any]]

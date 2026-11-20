@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0029"
+HEAD = "0030"
 
 CATALOG = text(
     """
@@ -1014,3 +1014,33 @@ def test_a_report_has_one_figure_of_each_kind_and_year(at_head: Engine) -> None:
     for again in (eps, RATING_FIGURE):
         with pytest.raises(IntegrityError), at_head.begin() as connection:
             connection.execute(INSERT_FIGURE, again)
+
+
+def test_0030_downgrade_drops_a_stored_backtest_and_upgrades_again(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO sector_backtest (id, taken_at, method, fingerprint, settings, "
+                "summary) VALUES (1, now(), 'sector-backtest/1', repeat('a', 64), '{}', '{}')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO sector_backtest_month (run_id, month_end, factors, sectors, windows) "
+                "VALUES (1, '2024-01-31', '{breadth}', '{}', '{}')"
+            )
+        )
+
+    command.downgrade(alembic_config, "0029")
+    with at_head.connect() as connection:
+        tables = connection.scalar(
+            text("SELECT count(*) FROM pg_tables WHERE tablename LIKE 'sector_backtest%'")
+        )
+    assert tables == 0
+
+    command.upgrade(alembic_config, "head")
+    with at_head.connect() as connection:
+        held = connection.scalar(text("SELECT count(*) FROM sector_backtest"))
+    assert held == 0

@@ -46,7 +46,7 @@ from alphapulse.scoring.factors import (
     inputs_json,
     parse_inputs,
 )
-from alphapulse.scoring.sector_index import months_before
+from alphapulse.scoring.sector_index import Moment, months_before
 from alphapulse.universe.importer import sync_sectors
 from alphapulse.universe.sectors import SECTORS
 
@@ -267,6 +267,40 @@ def _scoring(definition: FactorDef, readings: Mapping[str, Reading]) -> _Scoring
             return _Scoring(status, rule, len(usable), definition.z_kind, spreads)
 
 
+@dataclass(frozen=True)
+class Scored:
+    """Each built factor's scoring and each sector's Zs and weighted composite."""
+
+    scorings: Mapping[Factor, _Scoring]
+    zs: Mapping[str, Mapping[Factor, Decimal]]
+    weighted: Mapping[str, zscore.Weighted[Factor]]
+
+
+def score(readings: Mapping[Factor, Mapping[str, Reading]], weights: FactorWeights) -> Scored:
+    """Robust Zs for every factor read, by its kind, and each sector's composite under
+    `weights`. A factor with no Z for a sector is left out of its composite.
+    """
+    scorings = {factor: _scoring(BY_FACTOR[factor], found) for factor, found in readings.items()}
+    codes = {code for found in readings.values() for code in found}
+    zs: dict[str, dict[Factor, Decimal]] = {}
+    for code in codes:
+        zs[code] = {}
+        for factor, scoring in scorings.items():
+            reading = readings[factor][code]
+            spread = scoring.spreads[code]
+            if (
+                spread.center is not None
+                and spread.scale is not None
+                and reading.scorable
+                and reading.raw is not None
+            ):
+                zs[code][factor] = zscore.z_score(
+                    zscore.stat(reading.raw), spread.center, spread.scale
+                )
+    weighted = {code: zscore.weigh(zs[code], weights.by_factor) for code in codes}
+    return Scored(scorings, zs, weighted)
+
+
 def _no_z(spread: zscore.Spread, z_kind: ZKind) -> str:
     match z_kind, spread.status:
         case ZKind.ACROSS_SECTORS, FactorRunStatus.TOO_FEW:
@@ -331,7 +365,7 @@ def take_run(session: Session, *, now: datetime, job_run_id: int | None = None) 
     readings = {}
     for definition in FACTORS:
         if definition.read is not None:
-            found = definition.read(session, now)
+            found = definition.read(session, Moment.at(now))
             readings[definition.factor] = {code: found[code] for code in codes}
     stages = stage.read(session, now)
     fingerprint = _fingerprint(weights, readings, {code: stages[code] for code in codes})
@@ -344,12 +378,10 @@ def take_run(session: Session, *, now: datetime, job_run_id: int | None = None) 
     run = ResearchRun(taken_at=now, job_run_id=job_run_id, method=METHOD, fingerprint=fingerprint)
     session.add(run)
     session.flush()
-    scorings: dict[Factor, _Scoring] = {}
+    scored = score(readings, weights)
     for definition in FACTORS:
         factor = definition.factor
-        if factor in readings:
-            scorings[factor] = _scoring(definition, readings[factor])
-        scoring = scorings.get(factor)
+        scoring = scored.scorings.get(factor)
         session.add(
             ResearchRunFactor(
                 run_id=run.id,
@@ -364,19 +396,9 @@ def take_run(session: Session, *, now: datetime, job_run_id: int | None = None) 
     session.flush()
     rows = 1 + len(FACTORS)
     for code in codes:
-        zs = {}
-        for factor, scoring in scorings.items():
-            reading = readings[factor][code]
-            spread = scoring.spreads[code]
-            if (
-                spread.center is not None
-                and spread.scale is not None
-                and reading.scorable
-                and reading.raw is not None
-            ):
-                zs[factor] = zscore.z_score(zscore.stat(reading.raw), spread.center, spread.scale)
-        weighted = zscore.weigh(zs, weights.by_factor)
-        for factor, scoring in scorings.items():
+        zs = scored.zs[code]
+        weighted = scored.weighted[code]
+        for factor, scoring in scored.scorings.items():
             session.add(
                 _value_row(
                     run.id,
@@ -408,7 +430,7 @@ def take_run(session: Session, *, now: datetime, job_run_id: int | None = None) 
                 early=stage.is_early(staged.stage, zs),
             )
         )
-        rows += len(scorings) + 1
+        rows += len(scored.scorings) + 1
     session.flush()
     return TakeResult(TakeOutcome.TAKEN, run.id, rows)
 

@@ -228,3 +228,22 @@ export function useSectorCompanies(sectorCode: string | null) {
     },
   })
 }
+
+export type Backtest = components['schemas']['BacktestOut']
+export type BacktestHorizon = components['schemas']['HorizonOut']
+export type BacktestStats = components['schemas']['StatsOut']
+export type BacktestYear = components['schemas']['YearOut']
+export type BacktestMonth = components['schemas']['MonthOut']
+export type BacktestWindow = components['schemas']['WindowOut']
+
+/** The latest backtest of the sector model, null until one is taken. */
+export function useSectorBacktest() {
+  return useQuery({
+    queryKey: ['sectors', 'backtest'],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/sectors/backtest')
+      if (error || !response.ok) throw new Error('The backtest could not be loaded.')
+      return data.backtest
+    },
+  })
+}

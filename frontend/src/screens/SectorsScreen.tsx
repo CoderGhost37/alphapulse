@@ -30,6 +30,7 @@ import { formatCrore, formatIstDate, formatIstDateTime } from '../lib/format'
 import { ActivityCard } from './ActivityCard'
 import { CompaniesCard } from './CompaniesCard'
 import { ScoresCard } from './ScoresCard'
+import { SectorBacktestCard } from './SectorBacktestCard'
 import styles from './SectorsScreen.module.css'
 
 const BASIS: Record<SectorBasis, { label: string; status?: Status }> = {
@@ -103,6 +104,7 @@ export function SectorsScreen() {
       <ConstituentUpload latest={universe.data?.latest_import ?? null} />
       <CapListCard universe={universe.data ?? null} />
       <ScoresCard />
+      <SectorBacktestCard />
       <CompaniesCard sectors={universe.data?.sectors ?? []} />
       <ActivityCard />
     </Page>

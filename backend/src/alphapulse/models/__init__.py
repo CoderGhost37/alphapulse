@@ -53,6 +53,8 @@ from alphapulse.models.research import (
 from alphapulse.models.scoring import (
     ResearchRun,
     ResearchRunFactor,
+    SectorBacktest,
+    SectorBacktestMonth,
     SectorFactorValue,
     SectorScore,
 )
@@ -115,6 +117,8 @@ __all__ = [
     "Scheme",
     "Sector",
     "SectorActivitySeries",
+    "SectorBacktest",
+    "SectorBacktestMonth",
     "SectorFactorValue",
     "SectorScore",
     "ShareholdingSnapshot",

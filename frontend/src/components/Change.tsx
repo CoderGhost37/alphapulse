@@ -1,9 +1,9 @@
-import { formatInr, formatPercent, formatZ, signOfDecimal } from '../lib/format'
+import { formatInr, formatPercent, formatPoints, formatZ, signOfDecimal } from '../lib/format'
 import styles from './Change.module.css'
 
 interface ChangeProps {
-  kind: 'inr' | 'percent' | 'z'
-  /** A decimal string from the API. Percent values are in percent units. */
+  kind: 'inr' | 'percent' | 'points' | 'z'
+  /** A decimal string from the API. Percent values and percentage points are in percent units. */
   value: string
 }
 
@@ -12,6 +12,7 @@ const WORD = { up: 'Up', down: 'Down', flat: 'Unchanged' } as const
 const TEXT: Record<ChangeProps['kind'], (value: string) => string> = {
   inr: (value) => formatInr(value, { signed: true }),
   percent: (value) => formatPercent(value, { signed: true }),
+  points: (value) => formatPoints(value),
   z: (value) => formatZ(value),
 }
 

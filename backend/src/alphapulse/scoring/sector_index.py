@@ -38,6 +38,23 @@ PRECISION = 60
 
 
 @dataclass(frozen=True)
+class Moment:
+    """When a factor reader looks. `market` is the moment its closes, windows and month ends
+    are read at; `stored` is what the database held then: the index members, the AMFI list in
+    use and the statements stored by then. A research run reads both at its own moment. A
+    backtest reads a past market with what is stored now, so today's members in their current
+    sectors stand in for the past.
+    """
+
+    market: datetime
+    stored: datetime
+
+    @classmethod
+    def at(cls, now: datetime) -> "Moment":
+        return cls(now, now)
+
+
+@dataclass(frozen=True)
 class Member:
     instrument_id: int
     sector_code: str
