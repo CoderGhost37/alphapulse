@@ -103,6 +103,11 @@ def months_before(day: date, months: int) -> date:
     return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
 
 
+def months_after(day: date, months: int) -> date:
+    """The same day of the month `months` later, or that month's last day when it is shorter."""
+    return months_before(day, -months)
+
+
 def cap_period(period_end: date) -> tuple[date, date]:
     """The first and last day of the six months a list's averages cover."""
     return months_before(period_end + timedelta(days=1), 6), period_end
