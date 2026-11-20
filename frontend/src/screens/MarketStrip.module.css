@@ -1,0 +1,355 @@
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--ap-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  min-width: 0;
+  padding: var(--ap-space-3);
+  background: var(--ap-elevated);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+}
+
+.tileName {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ap-text-secondary);
+}
+
+.level {
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  color: var(--ap-text);
+}
+
+.changes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: var(--ap-space-1) var(--ap-space-3);
+  margin: 0;
+}
+
+.changes div {
+  min-width: 0;
+}
+
+.changes dt {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--ap-text-muted);
+}
+
+.changes dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ap-text);
+  overflow-wrap: anywhere;
+}
+
+.amounts {
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+}
+
+.amounts dd {
+  white-space: nowrap;
+}
+
+.none {
+  color: var(--ap-text-muted);
+}
+
+.asOf {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-muted);
+}
+
+.missing,
+.stale {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.stale {
+  color: var(--ap-warning);
+}
+
+.range {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+}
+
+.rangeText {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-secondary);
+}
+
+.track {
+  position: relative;
+  height: 6px;
+  margin: 4px 0;
+  background: var(--ap-border);
+  border-radius: 3px;
+}
+
+.marker {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  background: var(--ap-chart-1);
+  border: 2px solid var(--ap-elevated);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.notBuilt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  padding: var(--ap-space-3);
+  border: 1px dashed var(--ap-border);
+  border-radius: var(--ap-radius-md);
+}
+
+.notBuilt ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  margin: 0;
+  padding-left: var(--ap-space-5);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ap-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.notBuilt strong {
+  font-weight: 600;
+  color: var(--ap-text);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.field select {
+  min-height: 36px;
+  padding: 0 var(--ap-space-3);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ap-text);
+  background: var(--ap-elevated);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.legendNote {
+  color: var(--ap-text-muted);
+}
+
+.swatch[data-series="fii"],
+.bar[data-series="fii"],
+.dot[data-series="fii"] {
+  background: var(--ap-chart-1);
+  fill: var(--ap-chart-1);
+}
+
+.swatch[data-series="dii"],
+.bar[data-series="dii"],
+.dot[data-series="dii"] {
+  background: var(--ap-chart-7);
+  fill: var(--ap-chart-7);
+}
+
+.line[data-series="fii"] {
+  stroke: var(--ap-chart-1);
+}
+
+.line[data-series="dii"] {
+  stroke: var(--ap-chart-7);
+}
+
+.endLabel {
+  fill: var(--ap-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-3);
+  min-width: 0;
+  margin: 0;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-1) var(--ap-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-secondary);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.frame {
+  width: 100%;
+  min-width: 0;
+}
+
+.svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.svg:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.svg:focus-visible {
+  outline: 2px solid var(--ap-focus-ring);
+  outline-offset: 4px;
+  border-radius: var(--ap-radius-sm);
+}
+
+.grid {
+  stroke: var(--ap-border);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.zero {
+  stroke: var(--ap-border-strong);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.tick {
+  fill: var(--ap-text-muted);
+  font-family: var(--ap-font-mono);
+  font-size: 11px;
+}
+
+.panelTitle {
+  fill: var(--ap-text-secondary);
+  font-size: 11px;
+}
+
+.bars[data-active] .bar:not([data-shown]) {
+  opacity: 0.5;
+}
+
+.line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.dot {
+  stroke: var(--ap-surface);
+  stroke-width: 2;
+}
+
+.crosshair {
+  stroke: var(--ap-text-muted);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.readout {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--ap-space-2);
+  min-height: 96px;
+  padding: var(--ap-space-2) var(--ap-space-3);
+  background: var(--ap-elevated);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+}
+
+.readoutName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ap-space-2);
+  margin: 0;
+  font-size: 13px;
+  color: var(--ap-text);
+}
+
+.values {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--ap-space-1) var(--ap-space-4);
+  margin: 0;
+}
+
+.values div {
+  min-width: 0;
+}
+
+.values dt {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--ap-text-muted);
+}
+
+.values dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ap-text);
+}

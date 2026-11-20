@@ -93,6 +93,12 @@ describe('formatCrore', () => {
     expect(formatCrore('0.024500000000000001')).toBe('₹0.02 Cr')
   })
 
+  it('signs a net amount when asked', () => {
+    expect(formatCrore('10308.42', { signed: true })).toBe('+₹10,308.42 Cr')
+    expect(formatCrore('-4859.8', { signed: true })).toBe('−₹4,859.80 Cr')
+    expect(formatCrore('-4859.8')).toBe('−₹4,859.80 Cr')
+  })
+
   it('shows a dash for a missing value and rejects a malformed one', () => {
     expect(formatCrore(null)).toBe('–')
     expect(() => formatCrore('4.98E-4')).toThrow(TypeError)
