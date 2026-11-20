@@ -1,5 +1,5 @@
 """The `amfi_nav` job: fetch NAVAll.txt if it changed, keep the raw file, upsert schemes and NAVs,
-and record the fetch with its checks in `amfi_nav_fetch`.
+record the fetch with its checks in `amfi_nav_fetch`, and store each scheme's tax class.
 """
 
 from datetime import date
@@ -19,6 +19,7 @@ from alphapulse.models import AmfiNavFetch, NavSnapshot, Scheme
 from alphapulse.models.enums import Source
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
+from alphapulse.tax.schemes import classify_schemes
 
 ACTOR = "amfi_nav"
 
@@ -107,7 +108,9 @@ def ingest_navall(context: JobContext, client: httpx2.Client, store: RawStore) -
     fetch.dormant_schemes = checks.dormant_count(latest, expected)
     fetch.checks = {result.name: result.model_dump(mode="json") for result in results}
     session.add(fetch)
-    return written.rows_changed if written else 0
+    # Every run, so schemes stored before tax classes existed are classified without a new file.
+    classified = classify_schemes(session, now=now)
+    return (written.rows_changed if written else 0) + classified
 
 
 def amfi_nav(context: JobContext) -> int:

@@ -122,6 +122,18 @@ def main(argv: Sequence[str] | None = None) -> None:
         "status", help="Say whether a password is set and how many sessions are live."
     )
 
+    tax = subcommands.add_parser("tax", help="Work with capital-gains tax data.")
+    tax_actions = tax.add_subparsers(dest="action", required=True)
+    tax_actions.add_parser(
+        "seed-rules",
+        help="Write the tax rules in alphapulse.tax.rules, each with its source, to the database. "
+        "Rerunning writes nothing unless a rule changed.",
+    )
+    tax_actions.add_parser(
+        "classify-schemes",
+        help="Store each AMFI scheme's tax class from its SEBI category now, as amfi_nav does.",
+    )
+
     args = parser.parse_args(argv)
     settings = Settings()
     setup_logging(settings.log_level)
@@ -141,6 +153,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         if args.action == "status":
             sys.exit(commands.auth_status(settings))
         sys.exit(commands.set_password(settings, from_stdin=args.from_stdin))
+    elif args.command == "tax":
+        if args.action == "seed-rules":
+            sys.exit(commands.seed_tax_rules(settings))
+        sys.exit(commands.classify_schemes(settings))
     elif args.command == "upstox":
         sys.exit(commands.upstox_check(settings))
     elif args.command == "universe":

@@ -1,16 +1,19 @@
 import os
 from collections.abc import Iterator
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, func, text, update
 from sqlalchemy.orm import Session
 
 from alphapulse.db import create_db_engine
+from alphapulse.models import TaxProfile
 from alphapulse.settings import Settings
+from alphapulse.tax.profile import SEEDED_PROFILE
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -47,7 +50,7 @@ def session(engine: Engine) -> Iterator[Session]:
 @pytest.fixture
 def clean_ops(engine: Engine) -> Iterator[Engine]:
     """For tests whose code commits: empties the job, calendar, AMFI, macro, universe,
-    Sources and theme tables around the test.
+    Sources, theme and tax tables around the test, and puts back the seeded tax profile.
     """
 
     def truncate() -> None:
@@ -67,9 +70,13 @@ def clean_ops(engine: Engine) -> Iterator[Engine]:
                     "index_membership, index_import, sector, price_bar, index_bar, "
                     "fundamental_snapshot, per_share_snapshot, shareholding_snapshot, "
                     "auditor_concern, thesis, candidate, report_figure, research_report, "
-                    "instrument, upstox_instrument, auth_session, auth_failure, auth_credential "
+                    "instrument, upstox_instrument, auth_session, auth_failure, auth_credential, "
+                    "tax_rule, scheme_tax_class "
                     "RESTART IDENTITY CASCADE"
                 )
+            )
+            connection.execute(
+                update(TaxProfile).values(updated_at=func.now(), **asdict(SEEDED_PROFILE))
             )
 
     truncate()

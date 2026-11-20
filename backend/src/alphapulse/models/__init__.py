@@ -61,6 +61,7 @@ from alphapulse.models.scoring import (
     SectorFactorValue,
     SectorScore,
 )
+from alphapulse.models.tax import SchemeTaxClassification, TaxProfile, TaxRule
 from alphapulse.models.themes import Theme, ThemeEvidence, ThemeSectorExposure
 from alphapulse.models.universe import (
     CapList,
@@ -121,6 +122,7 @@ __all__ = [
     "ResearchRun",
     "ResearchRunFactor",
     "Scheme",
+    "SchemeTaxClassification",
     "Sector",
     "SectorActivitySeries",
     "SectorBacktest",
@@ -129,6 +131,8 @@ __all__ = [
     "SectorScore",
     "ShareholdingSnapshot",
     "SourceDocument",
+    "TaxProfile",
+    "TaxRule",
     "Theme",
     "ThemeEvidence",
     "ThemeSectorExposure",

@@ -133,7 +133,8 @@ def test_a_first_fetch_keeps_the_file_and_stores_every_scheme_and_nonzero_nav(
     result = harness.run()
 
     assert result.status is JobStatus.SUCCEEDED, result.error
-    assert result.rows_changed == SCHEMES_IN_FIXTURE + NAVS_IN_FIXTURE
+    # Each scheme, each nonzero NAV and each scheme's tax class.
+    assert result.rows_changed == 2 * SCHEMES_IN_FIXTURE + NAVS_IN_FIXTURE
     assert harness.count(Scheme) == SCHEMES_IN_FIXTURE
     assert harness.count(NavSnapshot) == NAVS_IN_FIXTURE
     sha256 = hashlib.sha256(FIXTURE).hexdigest()
