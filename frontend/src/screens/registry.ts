@@ -23,6 +23,7 @@ import { CandidatesScreen } from './CandidatesScreen'
 import { DossierScreen } from './DossierScreen'
 import { JournalScreen } from './JournalScreen'
 import { MarketScreen } from './MarketScreen'
+import { NewsScreen } from './NewsScreen'
 import { ReviewScreen } from './ReviewScreen'
 import { SectorsScreen } from './SectorsScreen'
 import { SettingsScreen } from './SettingsScreen'
@@ -268,15 +269,8 @@ export const SCREENS = [
     label: 'News',
     icon: Newspaper,
     group: 'research',
-    status: 'planned',
-    plan: {
-      summary: 'News for what you hold and watch.',
-      will: [
-        { label: 'Holdings and watchlist feed', detail: 'Items matched to your instruments.' },
-        { label: 'Official RSS', detail: 'Exchange and regulator feeds. No scraping.' },
-      ],
-      arrives: [{ item: 24, what: 'macro strip, Market screen and News feed' }],
-    },
+    status: 'live',
+    component: NewsScreen,
   },
   {
     id: 'system',

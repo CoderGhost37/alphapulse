@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Dossier, DossierSettings, PeerMetric, RedFlag, ValuationMonth } from '../api/dossier'
 import type { Consensus } from '../api/reports'
+import type { NewsPage } from '../api/news'
 import { renderApp } from '../test/renderApp'
 import { consensusOf, noReports, report } from '../test/reports'
 
@@ -142,7 +143,27 @@ const MEMBERS = [
   { isin: 'INE090A01021', symbol: 'ICICIBANK', name: 'ICICI Bank Ltd.' },
 ]
 
-function stubApi(found: Dossier = dossier(), reports: Consensus = noReports(ISIN)) {
+const MCX_NEWS: NewsPage = {
+  items: [
+    {
+      id: 7,
+      source: 'upstox',
+      heading: 'MCX shares hit a record high on volumes',
+      summary: 'Average daily turnover rose in November.',
+      link: 'https://upstox.com/news/market-news/stocks/mcx-record-high',
+      published_at: '2026-11-19T11:05:00+05:30',
+      published_sent: true,
+      fetched_at: '2026-11-19T11:30:00+05:30',
+      names: [{ isin: ISIN, symbol: 'MCX', name: 'Multi Commodity Exchange of India Ltd.' }],
+    },
+  ],
+  total: 1,
+  next_offset: null,
+  sources: [{ source: 'upstox', label: 'Upstox', url: null }],
+  followed: [],
+}
+
+function stubApi(found: Dossier = dossier(), reports: Consensus = noReports(ISIN), news: NewsPage = MCX_NEWS) {
   let settings: DossierSettings = { discount_rate: '12.00', terminal_growth: '5.00' }
   const writes: { key: string; body: unknown }[] = []
   vi.stubGlobal(
@@ -161,6 +182,7 @@ function stubApi(found: Dossier = dossier(), reports: Consensus = noReports(ISIN
       }
       if (key === `GET /api/dossier/${found.isin}`) return json(found)
       if (key === `GET /api/companies/${found.isin}/reports`) return json(reports)
+      if (key === 'GET /api/news' && url.searchParams.get('isin') === found.isin) return json(news)
       if (key === 'POST /api/candidates') {
         writes.push({ key, body: await request.json() })
         return json({})
@@ -221,15 +243,34 @@ describe('Dossier', () => {
     expect(tabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'Research',
       'Chart (planned)',
-      'News (planned)',
+      'News',
       'Your side (planned)',
     ])
     expect(tabs.getByRole('tab', { name: 'Research' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('heading', { name: 'Peer view' })).toBeInTheDocument()
 
-    await user.click(tabs.getByRole('tab', { name: /^News/ }))
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('needs the News feed (main plan item 24)')
+    await user.click(tabs.getByRole('tab', { name: /^Chart/ }))
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('the candle chart and its indicators are not built yet')
     expect(screen.queryByRole('heading', { name: 'Peer view' })).not.toBeInTheDocument()
+  })
+
+  it('shows the company\'s news of the last 7 days and says when it is not followed', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    renderApp(`/dossier/${ISIN}`)
+
+    const tabs = within(await screen.findByRole('tablist', { name: 'Dossier tabs' }))
+    await user.click(tabs.getByRole('tab', { name: 'News' }))
+    const panel = within(screen.getByRole('tabpanel'))
+    const item = await panel.findByRole('article')
+    expect(item).toHaveTextContent('Upstox · 19 Nov 2026, 11:05 IST')
+    expect(within(item).getByRole('link', { name: /MCX shares hit a record high/ })).toHaveAttribute(
+      'rel',
+      'noopener noreferrer',
+    )
+    expect(within(item).queryByRole('list', { name: 'Names' })).not.toBeInTheDocument()
+    expect(panel.getByText(/Upstox is asked only about names on the watchlist/)).toBeInTheDocument()
+    expect(panel.getByRole('link', { name: 'All news' })).toHaveAttribute('href', `/news?isin=${ISIN}`)
   })
 
   it('compares each metric with the sector median and ranks it', async () => {

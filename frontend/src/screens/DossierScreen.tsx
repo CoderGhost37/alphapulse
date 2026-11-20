@@ -14,6 +14,7 @@ import {
   type Standing,
   type ValuationMonth,
 } from '../api/dossier'
+import { NEWS_DAYS, useNews } from '../api/news'
 import { useReports } from '../api/reports'
 import { useUniverse } from '../api/universe'
 import { Button } from '../components/Button'
@@ -38,6 +39,7 @@ import {
 import styles from './DossierScreen.module.css'
 import { BUCKETS } from './bucketLabels'
 import { STATE_NAMES } from './candidateLabels'
+import { NewsList } from './NewsList'
 import { ReportsConsensus } from './ResearchReports'
 
 const SEARCH_LIMIT = 20
@@ -110,7 +112,7 @@ const TABS = [
     label: 'Chart',
     needs: 'Daily bars are stored, but the candle chart and its indicators are not built yet (main plan item 23).',
   },
-  { id: 'news', label: 'News', needs: 'News from the last 7 days needs the News feed (main plan item 24).' },
+  { id: 'news', label: 'News', needs: null },
   {
     id: 'yours',
     label: 'Your side',
@@ -167,8 +169,10 @@ function CompanyDossier({ isin }: { isin: string }) {
         ))}
       </div>
       <div role="tabpanel" id={`${baseId}-panel`} aria-labelledby={`${baseId}-${chosen.id}`} className={styles.panel}>
-        {chosen.needs === null ? (
+        {chosen.id === 'research' ? (
           <Research dossier={dossier} />
+        ) : chosen.id === 'news' ? (
+          <DossierNews isin={dossier.isin} />
         ) : (
           <Card title={chosen.label}>
             <p className={styles.hint}>{chosen.needs}</p>
@@ -176,6 +180,44 @@ function CompanyDossier({ isin }: { isin: string }) {
         )}
       </div>
     </Page>
+  )
+}
+
+function DossierNews({ isin }: { isin: string }) {
+  const news = useNews({ source: null, isin })
+  const first = news.data?.pages[0]
+  const items = news.data?.pages.flatMap((page) => page.items) ?? []
+  const followed = first?.followed.some((name) => name.isin === isin) ?? false
+  return (
+    <Card
+      title="News"
+      description={`The last ${NEWS_DAYS} days from Upstox, as sent. AlphaPulse never fetches the articles.`}
+      actions={<Link to={`/news?isin=${isin}`}>All news</Link>}
+    >
+      {news.isPending && <p className={styles.hint}>Loading the news.</p>}
+      {news.isError && (
+        <p role="alert" className={styles.error}>
+          {news.error.message}
+        </p>
+      )}
+      {first && !followed && (
+        <p className={styles.hint}>
+          Upstox is asked only about names on the watchlist or in research, candidate or watchlist state. Start research
+          or watch this company to collect its news.
+        </p>
+      )}
+      {first &&
+        (items.length === 0 ? (
+          <p className={styles.hint}>No news stored for this company in the last {NEWS_DAYS} days.</p>
+        ) : (
+          <NewsList items={items} sources={first.sources} hideNames />
+        ))}
+      {news.hasNextPage && (
+        <Button variant="secondary" onClick={() => void news.fetchNextPage()} disabled={news.isFetchingNextPage}>
+          Show older items
+        </Button>
+      )}
+    </Card>
   )
 }
 
