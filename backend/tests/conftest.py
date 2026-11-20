@@ -72,7 +72,7 @@ def clean_ops(engine: Engine) -> Iterator[Engine]:
                     "auditor_concern, watchlist_entry, thesis, candidate, report_figure, "
                     "research_report, "
                     "instrument, upstox_instrument, auth_session, auth_failure, auth_credential, "
-                    "tax_rule, scheme_tax_class "
+                    "tax_rule, scheme_tax_class, provider_status "
                     "RESTART IDENTITY CASCADE"
                 )
             )
