@@ -1,0 +1,102 @@
+import { Link } from 'react-router'
+import { PARTICIPANT_LABELS, useMarketStrip, type StripFlow, type StripIndex } from '../api/market'
+import { SOURCE_LABELS } from '../api/macro'
+import { Card } from '../components/Card'
+import { Change } from '../components/Change'
+import { formatIstDate, formatQuantity } from '../lib/format'
+import styles from './TodayScreen.module.css'
+
+// The plan's Today strip: Nifty, Sensex, VIX and the last FII and DII print. The Market screen
+// has the rest of the indices.
+const SHOWN = ['NIFTY 50', 'SENSEX'] as const
+
+function IndexTile({ index }: { index: StripIndex }) {
+  return (
+    <li className={styles.stripTile}>
+      <h3 className={styles.stripName}>{index.name}</h3>
+      {index.day === null || index.close === null ? (
+        <p className={styles.stripMissing}>{index.missing}</p>
+      ) : (
+        <>
+          <p className={`${styles.stripLevel} tabular`}>{formatQuantity(index.close, { decimals: 2 })}</p>
+          <p className={styles.stripChange}>
+            {index.change_1d?.percent != null ? (
+              <Change kind="percent" value={index.change_1d.percent} />
+            ) : (
+              <span className={styles.muted}>{index.change_1d?.reason ?? 'No 1-day change'}</span>
+            )}
+          </p>
+          <p className={styles.stripAsOf}>
+            Close of {formatIstDate(index.day)} · {SOURCE_LABELS[index.source]}
+          </p>
+          {index.stale && <p className={styles.stripStale}>{index.stale}</p>}
+        </>
+      )}
+    </li>
+  )
+}
+
+function FlowTile({ flow }: { flow: StripFlow }) {
+  return (
+    <li className={styles.stripTile} data-kind="flow">
+      <h3 className={styles.stripName}>{PARTICIPANT_LABELS[flow.participant]} net, cash</h3>
+      {flow.latest === null || flow.day === null ? (
+        <p className={styles.stripMissing}>{flow.missing}</p>
+      ) : (
+        <>
+          <p className={styles.stripLevel}>
+            <Change kind="crore" value={flow.latest.net} />
+          </p>
+          <p className={styles.stripAsOf}>
+            Session of {formatIstDate(flow.day)} · {SOURCE_LABELS[flow.source]}
+          </p>
+        </>
+      )}
+    </li>
+  )
+}
+
+export function TodayStrip() {
+  const strip = useMarketStrip()
+  const indices = strip.data
+    ? SHOWN.map((code) => strip.data.indices.find((index) => index.code === code)).filter(
+        (index): index is StripIndex => index !== undefined,
+      )
+    : []
+  return (
+    <Card
+      title="Market"
+      description="End-of-day closes and the latest FII and DII net buying in the NSE cash market, in rupees crore."
+      actions={
+        <Link className={styles.link} to="/market">
+          Full strip on Market
+        </Link>
+      }
+    >
+      {strip.isPending && <p role="status">Loading the market strip.</p>}
+      {strip.isError && <p role="alert">{strip.error.message}</p>}
+      {strip.data && (
+        <>
+          <ul className={styles.strip} aria-label="Market strip">
+            {indices.map((index) => (
+              <IndexTile key={index.code} index={index} />
+            ))}
+            <IndexTile index={strip.data.vix} />
+            {strip.data.flows.map((flow) => (
+              <FlowTile key={flow.participant} flow={flow} />
+            ))}
+          </ul>
+          {strip.data.not_built.length > 0 && (
+            <ul className={styles.notBuilt} aria-label="Not built yet">
+              {strip.data.not_built.map((item) => (
+                <li key={item.name}>
+                  <strong>{item.name}, not built:</strong> {item.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </Card>
+  )
+}

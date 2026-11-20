@@ -1,0 +1,195 @@
+import { CircleCheck } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+import { useHoldings, type Holding } from '../api/holdings'
+import { useConnections, useJobs } from '../api/system'
+import { useTaxRules } from '../api/tax'
+import { Card } from '../components/Card'
+import { EmptyState } from '../components/EmptyState'
+import { StatusBadge, type Status } from '../components/StatusBadge'
+import { formatIstDate } from '../lib/format'
+import { STATES, UPSTOX_TODO } from './connectionLabels'
+import styles from './TodayScreen.module.css'
+import { holdingLabel, isHeld } from './todayHoldings'
+
+interface Item {
+  key: string
+  status: Status
+  title: string
+  detail: ReactNode
+  to: string
+  where: string
+}
+
+function names(rows: readonly Holding[], describe: (row: Holding) => string = holdingLabel): string {
+  return rows.map(describe).join('; ')
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+function daysLeft(days: number | null): string {
+  if (days === null) return ''
+  if (days === 0) return ' It expires today.'
+  if (days < 0) return ` It expired ${plural(-days, 'day', 'days')} ago.`
+  return ` ${plural(days, 'day', 'days')} left.`
+}
+
+function holdingItems(rows: readonly Holding[]): Item[] {
+  const held = rows.filter(isHeld)
+  const items: Item[] = []
+  const unpriced = held.filter((row) => row.price === null)
+  if (unpriced.length > 0) {
+    items.push({
+      key: 'unpriced',
+      status: 'error',
+      title: `${plural(unpriced.length, 'holding has', 'holdings have')} no price, so the total leaves ${unpriced.length === 1 ? 'it' : 'them'} out`,
+      detail: names(unpriced),
+      to: '/holdings',
+      where: 'Holdings',
+    })
+  }
+  const stale = held.filter((row) => row.price?.stale)
+  if (stale.length > 0) {
+    items.push({
+      key: 'stale',
+      status: 'stale',
+      title: `${plural(stale.length, 'holding has', 'holdings have')} a price more than 7 days old`,
+      detail: names(stale, (row) => `${holdingLabel(row)}, ${row.price?.kind === 'nav' ? 'NAV' : 'close'} of ${formatIstDate(row.price?.day)}`),
+      to: '/holdings',
+      where: 'Holdings',
+    })
+  }
+  for (const row of rows.filter((holding) => holding.pending_actions.length > 0)) {
+    items.push({
+      key: `actions-${row.key}`,
+      status: 'warning',
+      title: `${holdingLabel(row)}: a corporate action is not confirmed`,
+      detail: row.pending_actions.join(' '),
+      to: '/import',
+      where: 'Import',
+    })
+  }
+  for (const row of rows.filter((holding) => holding.issues.length > 0)) {
+    items.push({
+      key: `issues-${row.key}`,
+      status: 'error',
+      title: `${holdingLabel(row)}: the ledger does not add up`,
+      detail: row.issues.join(' '),
+      to: '/import',
+      where: 'Import',
+    })
+  }
+  const unconfirmed = held.filter((row) => row.class_confirmed === false)
+  if (unconfirmed.length > 0) {
+    items.push({
+      key: 'classes',
+      status: 'warning',
+      title: `${plural(unconfirmed.length, 'scheme held has its', 'schemes held have their')} tax class not confirmed, so the sell preview cannot estimate ${unconfirmed.length === 1 ? 'its' : 'their'} tax`,
+      detail: `${names(unconfirmed)}. Confirm with Set class under Scheme tax classes.`,
+      to: '/settings',
+      where: 'Settings',
+    })
+  }
+  return items
+}
+
+function Failed({ what, error }: { what: string; error: Error }) {
+  return (
+    <li className={styles.attentionItem}>
+      <StatusBadge status="error" label="Not checked" />
+      <div className={styles.attentionText}>
+        <p role="alert" className={styles.attentionTitle}>
+          {what} could not be checked: {error.message}
+        </p>
+      </div>
+    </li>
+  )
+}
+
+export function AttentionCard() {
+  const jobs = useJobs()
+  const connections = useConnections(false)
+  const holdings = useHoldings()
+  const rules = useTaxRules()
+
+  const items: Item[] = []
+  const failed = jobs.data?.filter((job) => job.last_run?.status === 'failed') ?? []
+  if (jobs.data && failed.length > 0) {
+    items.push({
+      key: 'jobs',
+      status: 'error',
+      title: `${failed.length} of ${jobs.data.length} jobs failed on their last run`,
+      detail: failed.map((job) => job.name).join(', '),
+      to: '/system',
+      where: 'System',
+    })
+  }
+  const upstox = connections.data?.find((connection) => connection.provider === 'upstox')
+  if (upstox && upstox.state !== 'ok') {
+    items.push({
+      key: 'upstox',
+      status: STATES[upstox.state].status,
+      title: `Upstox token: ${STATES[upstox.state].label.toLowerCase()}`,
+      detail: `${upstox.detail ? `${upstox.detail} ` : ''}${daysLeft(upstox.days_left).trim()} ${UPSTOX_TODO[upstox.state] ?? ''}`.trim(),
+      to: '/system',
+      where: 'System, Connections',
+    })
+  }
+  if (holdings.data) items.push(...holdingItems(holdings.data.accounts.flatMap((group) => group.holdings)))
+  const review = rules.data?.rules.filter((rule) => rule.status === 'needs_review') ?? []
+  if (rules.data && review.length > 0) {
+    items.push({
+      key: 'rules',
+      status: 'warning',
+      title: `${review.length} of ${rules.data.rules.length} tax rules need review`,
+      detail: 'A lot under such a rule shows no term, and the sell preview does not estimate its tax.',
+      to: '/settings',
+      where: 'Settings, Tax rules',
+    })
+  }
+
+  const sources = [jobs, connections, holdings, rules]
+  const pending = sources.some((query) => query.isPending)
+  const errors = [
+    { what: 'Jobs', query: jobs },
+    { what: 'The Upstox token', query: connections },
+    { what: 'Holdings', query: holdings },
+    { what: 'Tax rules', query: rules },
+  ].filter(({ query }) => query.isError)
+
+  return (
+    <Card
+      title="Needs attention"
+      description="Failed jobs, the Upstox token, stale prices, unconfirmed corporate actions and tax classes on holdings, and tax rules that need review. Each links to where it is fixed."
+    >
+      {pending && <p role="status">Checking.</p>}
+      {items.length + errors.length > 0 && (
+        <ul className={styles.attention} aria-label="Needs attention">
+          {errors.map(({ what, query }) => (
+            <Failed key={what} what={what} error={query.error as Error} />
+          ))}
+          {items.map((item) => (
+            <li key={item.key} className={styles.attentionItem}>
+              <StatusBadge status={item.status} />
+              <div className={styles.attentionText}>
+                <p className={styles.attentionTitle}>{item.title}</p>
+                {item.detail && <p className={styles.attentionDetail}>{item.detail}</p>}
+                <Link className={styles.link} to={item.to}>
+                  Fix on {item.where}
+                </Link>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!pending && items.length + errors.length === 0 && (
+        <EmptyState icon={CircleCheck} title="Nothing needs you" compact>
+          No job failed on its last run, the Upstox token works, every holding has a fresh price and confirmed
+          actions and classes, and no tax rule needs review.
+        </EmptyState>
+      )}
+    </Card>
+  )
+}

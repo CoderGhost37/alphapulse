@@ -35,6 +35,7 @@ import { SourcesScreen } from './SourcesScreen'
 import { SystemScreen } from './SystemScreen'
 import { TaxDeskScreen } from './TaxDeskScreen'
 import { ThemesScreen } from './ThemesScreen'
+import { TodayScreen } from './TodayScreen'
 import { UniverseScreen } from './UniverseScreen'
 import { WatchlistScreen } from './WatchlistScreen'
 import type { NavGroup, Screen } from './types'
@@ -58,22 +59,8 @@ export const SCREENS = [
     label: 'Today',
     icon: LayoutDashboard,
     group: 'overview',
-    status: 'planned',
-    plan: {
-      summary: 'Where the book stands today, and what needs a decision.',
-      will: [
-        { label: 'Portfolio value', detail: 'Stocks, funds, gold and silver together, with source and as-of date.' },
-        { label: 'Day change', detail: 'Signed amount and percent, each with an arrow.' },
-        { label: 'Open suggestions', detail: 'Items your own rules raised that are waiting on you.' },
-        { label: 'Data health', detail: 'Stale prices, failed jobs and unreconciled holdings at a glance. India VIX if Upstox serves it.' },
-      ],
-      arrives: [
-        { item: 11, what: 'fund value and day change' },
-        { item: 15, what: 'equity valuation' },
-        { item: 22, what: 'open suggestions' },
-        { item: 24, what: 'India VIX and the macro strip' },
-      ],
-    },
+    status: 'live',
+    component: TodayScreen,
   },
   {
     id: 'holdings',
