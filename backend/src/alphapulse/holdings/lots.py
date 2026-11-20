@@ -118,7 +118,7 @@ def term_of(rules: list[Rule], tax_class: TaxClass, acquired_on: date, sold_on: 
     return Term(choice.term, choice.rule.code, choice.long_term_from, None, choice.recheck_due)
 
 
-def _origins(session: Session, book_lots: list[Lot]) -> dict[Origin, str]:
+def origin_names(session: Session, book_lots: list[Lot]) -> dict[Origin, str]:
     transaction_ids = [
         lot.origin.transaction for lot in book_lots if isinstance(lot.origin, FromTransaction)
     ]
@@ -162,7 +162,7 @@ def lot_sheet(
 ) -> LotSheet:
     book = book_of(session, holding)
     tax_class = tax_class_of(session, target)
-    names = _origins(session, list(book.lots))
+    names = origin_names(session, list(book.lots))
     rows = stored_lots(session, holding, book)
     open_lots = []
     for lot in book.lots:

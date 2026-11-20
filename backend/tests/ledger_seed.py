@@ -54,9 +54,14 @@ def instrument(
 
 
 def scheme(
-    session: Session, amfi_code: int, name: str, tax_class: SchemeTaxClass, lock_in: int | None
+    session: Session,
+    amfi_code: int,
+    name: str,
+    tax_class: SchemeTaxClass,
+    lock_in: int | None,
+    category: str = "Equity Scheme - ELSS",
 ) -> Scheme:
-    row = Scheme(amfi_code=amfi_code, name=name, amc="Test AMC", category="Equity Scheme - ELSS")
+    row = Scheme(amfi_code=amfi_code, name=name, amc="Test AMC", category=category)
     session.add(row)
     session.flush()
     session.add(

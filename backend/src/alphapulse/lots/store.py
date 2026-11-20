@@ -12,6 +12,7 @@ The schema has no allotment date, so a bonus lot is dated on the ex-date. It has
 reversal rows either, so nothing here produces a `Reversal` event.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from sqlalchemy import delete, select
@@ -51,9 +52,17 @@ type Holding = InstrumentHolding | SchemeHolding
 type _RowKey = tuple[int | None, int | None, int | None]
 
 
-def read_book(session: Session, holding: Holding, *, lock_months: int | None = None) -> LotBook:
-    """The holding's lots, matches and issues from its ledger as stored, without writing."""
-    return replay(_events(session, holding), lock_months=lock_months)
+def read_book(
+    session: Session,
+    holding: Holding,
+    *,
+    lock_months: int | None = None,
+    extra: Iterable[Event] = (),
+) -> LotBook:
+    """The holding's lots, matches and issues from its ledger as stored, without writing.
+    `extra` adds events that are not stored, such as a sale being previewed.
+    """
+    return replay([*_events(session, holding), *extra], lock_months=lock_months)
 
 
 def rebuild_lots(session: Session, holding: Holding, *, lock_months: int | None = None) -> LotBook:
