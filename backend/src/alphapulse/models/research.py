@@ -64,19 +64,20 @@ class PerShareSnapshot(Base):
 
 
 class ShareholdingSnapshot(Base):
-    """The percentage of a company's shares one holder category held at a quarter's end, as
-    known from `known_from`, kept by the same rule as `FundamentalSnapshot`. Upstox sends the
-    latest 4 quarters and no pledge figure.
+    """The percentage of a company's shares one holder category held in a filed shareholding
+    pattern, as known from `known_from`, kept by the same rule as `FundamentalSnapshot`. Upstox
+    sends the latest 4 patterns and no pledge figure. Most are quarter ends; a pattern filed
+    after an event, such as an allotment, has its own month (51 members on 20 Nov 2026).
     """
 
     __tablename__ = "shareholding_snapshot"
     __table_args__ = (
-        CheckConstraint("extract(day FROM quarter_month) = 1", name="quarter_month_on_first"),
+        CheckConstraint("extract(day FROM period_month) = 1", name="period_month_on_first"),
         CheckConstraint("percent BETWEEN 0 AND 100", name="percent_in_range"),
     )
 
     instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"), primary_key=True)
-    quarter_month: Mapped[date] = mapped_column(primary_key=True)
+    period_month: Mapped[date] = mapped_column(primary_key=True)
     holder: Mapped[Holder] = mapped_column(primary_key=True)
     known_from: Mapped[datetime] = mapped_column(primary_key=True)
     percent: Mapped[Percent]

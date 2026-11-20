@@ -736,7 +736,7 @@ HELD_BY_0025 = {
     ),
     "shareholding snapshots": (
         "shareholding_snapshot",
-        "INSERT INTO shareholding_snapshot (instrument_id, quarter_month, holder, known_from, "
+        "INSERT INTO shareholding_snapshot (instrument_id, period_month, holder, known_from, "
         "percent, raw_artifact_id) SELECT i.id, '2026-09-01', 'promoters', now(), 50.44, a.id "
         "FROM instrument i, raw_artifact a",
     ),

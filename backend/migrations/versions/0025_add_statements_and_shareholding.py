@@ -130,7 +130,7 @@ def upgrade() -> None:
     op.create_table(
         "shareholding_snapshot",
         sa.Column("instrument_id", sa.Integer(), nullable=False),
-        sa.Column("quarter_month", sa.Date(), nullable=False),
+        sa.Column("period_month", sa.Date(), nullable=False),
         sa.Column(
             "holder",
             _enum("holder", "promoters", "fii", "other_dii", "mutual_funds", "retail_and_other"),
@@ -140,8 +140,8 @@ def upgrade() -> None:
         sa.Column("percent", sa.Numeric(precision=7, scale=4), nullable=False),
         sa.Column("raw_artifact_id", sa.Integer(), nullable=False),
         sa.CheckConstraint(
-            "extract(day FROM quarter_month) = 1",
-            name=op.f("ck_shareholding_snapshot_quarter_month_on_first"),
+            "extract(day FROM period_month) = 1",
+            name=op.f("ck_shareholding_snapshot_period_month_on_first"),
         ),
         sa.CheckConstraint(
             "percent BETWEEN 0 AND 100", name=op.f("ck_shareholding_snapshot_percent_in_range")
@@ -158,7 +158,7 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint(
             "instrument_id",
-            "quarter_month",
+            "period_month",
             "holder",
             "known_from",
             name=op.f("pk_shareholding_snapshot"),

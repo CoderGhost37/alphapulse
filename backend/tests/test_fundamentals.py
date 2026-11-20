@@ -222,7 +222,7 @@ class Harness:
     def holdings(self, isin: str) -> Held:
         found: Held = {}
         for r in self._rows(ShareholdingSnapshot, isin):
-            found.setdefault((r.quarter_month, r.holder), []).append((r.known_from, r.percent))
+            found.setdefault((r.period_month, r.holder), []).append((r.known_from, r.percent))
         return found
 
     def _rows[T: (FundamentalSnapshot, PerShareSnapshot, ShareholdingSnapshot)](

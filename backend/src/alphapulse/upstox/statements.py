@@ -118,7 +118,7 @@ class StatementResponse:
 
 @dataclass(frozen=True, eq=False)
 class Shareholding:
-    """Each holder category's percentage of the shares by quarter, as sent."""
+    """Each holder category's percentage of the shares by the month of each pattern, as sent."""
 
     path: str
     body: bytes

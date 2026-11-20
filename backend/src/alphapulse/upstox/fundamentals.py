@@ -1,6 +1,6 @@
 """Company statements and shareholding from Upstox for the current Nifty 500 members.
 
-Upstox sends only the latest 4 quarters, 4 years and 4 shareholding quarters, so AlphaPulse keeps
+Upstox sends only the latest 4 quarters, 4 years and 4 shareholding patterns, so AlphaPulse keeps
 every value it sees, exactly as sent: statement lines in crore, EPS in rupees and holdings in
 percent. A value seen before writes nothing; a changed one (a restatement) adds a row known from
 this run, and the old row stays.
@@ -9,7 +9,7 @@ Every run reads each member's quarterly income statement. Yearly statements (inc
 sheet and cash flow, each with its line items) change once a year, so they are read only when
 due: while any of the three has nothing stored, once the newest quarter ends more than
 `YEAR_DUE_MONTHS` after the newest stored year, and in the member's refresh week, one week in
-`REFRESH_WEEKS`. Shareholding is read while its newest stored quarter is older than the last
+`REFRESH_WEEKS`. Shareholding is read while its newest stored pattern is older than the last
 quarter to end. Consolidated statements are read first. Standalone ones are read too when the
 consolidated statement has no periods or its newest period is stale, as for a company whose
 consolidated accounts stopped years ago, and both are stored as sent. Each member commits on its
@@ -65,7 +65,7 @@ class Member:
 @dataclass(frozen=True)
 class Held:
     """What a member had stored before this run: the statements with a stored year, the newest
-    stored year and the newest stored shareholding quarter.
+    stored year and the newest stored shareholding pattern.
     """
 
     yearly: frozenset[Statement] = frozenset()
@@ -148,7 +148,7 @@ def held_before(session: Session, members: Iterable[Member]) -> dict[int, Held]:
     ).all()
     holdings = dict(
         session.execute(
-            select(share.instrument_id, func.max(share.quarter_month))
+            select(share.instrument_id, func.max(share.period_month))
             .where(share.instrument_id.in_(ids))
             .group_by(share.instrument_id)
         ).all()
@@ -261,7 +261,7 @@ def write_shareholding(
     share = ShareholdingSnapshot
     known = _latest(
         session.execute(
-            select(share.quarter_month, share.holder, share.percent)
+            select(share.period_month, share.holder, share.percent)
             .where(share.instrument_id == member.instrument_id)
             .order_by(share.known_from)
         )
@@ -275,7 +275,7 @@ def write_shareholding(
         [
             {
                 "instrument_id": member.instrument_id,
-                "quarter_month": month,
+                "period_month": month,
                 "holder": holder,
                 "known_from": now,
                 "percent": percent,
