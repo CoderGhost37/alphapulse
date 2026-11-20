@@ -95,6 +95,10 @@
   overflow-wrap: anywhere;
 }
 
+p.hint + p.hint {
+  margin-top: var(--ap-space-1);
+}
+
 .hint:empty {
   display: none;
 }
