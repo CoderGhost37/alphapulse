@@ -235,3 +235,40 @@ export function formatExact(value: string | null | undefined): string {
   const amount = parse(value)
   return `${amount.lt(0) ? MINUS : ''}${amount.abs().toFixed()}`
 }
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+/** A market date with its weekday, `Sun 1 Feb 2026`. The date is already IST and is not shifted. */
+export function formatIstWeekdayDate(day: string): string {
+  const match = DATE_ONLY.exec(day)
+  if (!match) throw new TypeError(`Not a date: ${JSON.stringify(day)}`)
+  const weekday = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))).getUTCDay()
+  return `${WEEKDAYS[weekday]} ${formatIstDate(day)}`
+}
+
+/** A session's hours in IST, `09:15 to 15:30 IST`. */
+export function formatIstHours(opens: Instant, closes: Instant): string {
+  const from = istParts(opens)
+  const to = istParts(closes)
+  return `${from.hour}:${from.minute} to ${to.hour}:${to.minute} IST`
+}
+
+/** A length of time: `0.4 s`, `42 s`, `3 min 26 s`, `2 h 5 min`, `12 h`, `6 days`. */
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds == null) return MISSING
+  if (seconds < 10) return `${seconds.toFixed(1)} s`
+  const whole = Math.round(seconds)
+  if (whole < 60) return `${whole} s`
+  if (whole < 3600) return `${Math.floor(whole / 60)} min ${whole % 60} s`
+  const hours = Math.floor(whole / 3600)
+  const minutes = Math.floor((whole % 3600) / 60)
+  if (hours >= 48 && whole % 86_400 === 0) return `${hours / 24} days`
+  return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`
+}
+
+/** A file size in decimal units: `512 B`, `32.8 KB`, `1.9 MB`. */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`
+  if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} KB`
+  return `${(bytes / 1_000_000).toFixed(1)} MB`
+}

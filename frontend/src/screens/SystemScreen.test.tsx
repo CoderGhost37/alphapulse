@@ -13,8 +13,33 @@ function healthResponse(body: unknown, status = 200) {
 
 const SPEND = { month: '2026-11-01', spent_usd: '0.1494', cap_usd: '10', remaining_usd: '9.8506' }
 
+// The other cards' readings, empty, so these tests see only health and spend.
+const OTHER_CARDS: Record<string, unknown> = {
+  '/api/jobs': [],
+  '/api/calendar': {
+    today: '2026-11-20',
+    is_trading_day: true,
+    market_open: false,
+    today_session: null,
+    next_session: { day: '2026-11-20', opens_at: '2026-11-20T09:15:00+05:30', closes_at: '2026-11-20T15:30:00+05:30', special: null },
+    previous_trading_day: '2026-11-19',
+    holiday_lists: [],
+    days: [],
+    warnings: [],
+  },
+  '/api/raw-artifacts': { artifacts: [], next_before: null },
+  '/api/audit-log': { entries: [], next_before: null, entity_types: [] },
+}
+
+function otherCard(request: Request): Response | null {
+  const path = new URL(request.url).pathname
+  return path in OTHER_CARDS ? healthResponse(OTHER_CARDS[path]) : null
+}
+
 function stubFetch(...answers: (Response | Error)[]) {
   const fetchMock = vi.fn((request: Request) => {
+    const other = otherCard(request)
+    if (other) return Promise.resolve(other)
     if (new URL(request.url).pathname === '/api/extraction/spend') {
       return Promise.resolve(healthResponse(SPEND))
     }
@@ -117,16 +142,7 @@ describe('System screen sections without data', () => {
   it('lists every section from the plan as a labelled empty state with its build item', () => {
     renderApp('/system')
     const titles = SYSTEM_SECTIONS.map((s) => s.title)
-    expect(titles).toEqual([
-      'Jobs',
-      'Connections',
-      'Rate limits',
-      'WebSocket',
-      'Reconciliation',
-      'Raw data',
-      'Notification log',
-      'Audit log',
-    ])
+    expect(titles).toEqual(['Connections', 'Rate limits', 'WebSocket', 'Reconciliation', 'Notification log'])
     for (const section of SYSTEM_SECTIONS) {
       const card = screen.getByRole('region', { name: section.title })
       expect(within(card).getByText('Not available yet')).toBeInTheDocument()
@@ -139,6 +155,8 @@ describe('System screen OpenAI spend', () => {
   it('shows this month against the cap and saves a new cap', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (request: Request) => {
+      const other = otherCard(request)
+      if (other) return other
       const path = new URL(request.url).pathname
       if (path === '/api/extraction/cap') {
         return healthResponse({ ...SPEND, cap_usd: '25', remaining_usd: '24.8506' })

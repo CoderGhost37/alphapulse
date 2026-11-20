@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatAsOf,
+  formatBytes,
   formatCrore,
+  formatDuration,
   formatInr,
   formatIstDate,
   formatIstDateTime,
+  formatIstHours,
   formatIstTime,
+  formatIstWeekdayDate,
   formatPercent,
   formatPoints,
   formatQuantity,
@@ -222,5 +226,38 @@ describe('formatExact', () => {
     expect(formatExact('0.750000000000')).toBe('0.75')
     expect(formatExact('-3.0000')).toBe('−3')
     expect(formatExact('2.50')).toBe('2.5')
+  })
+})
+
+describe('formatIstWeekdayDate', () => {
+  it('names the weekday of a market date without shifting it', () => {
+    expect(formatIstWeekdayDate('2026-02-01')).toBe('Sun 1 Feb 2026')
+    expect(formatIstWeekdayDate('2026-11-20')).toBe('Fri 20 Nov 2026')
+  })
+})
+
+describe('formatIstHours', () => {
+  it('shows a session from its opening to its close in IST', () => {
+    expect(formatIstHours('2026-11-08T12:30:00Z', '2026-11-08T13:30:00Z')).toBe('18:00 to 19:00 IST')
+  })
+})
+
+describe('formatDuration', () => {
+  it('keeps a tenth of a second for short runs and whole units for long ones', () => {
+    expect(formatDuration(0.42)).toBe('0.4 s')
+    expect(formatDuration(42.4)).toBe('42 s')
+    expect(formatDuration(206)).toBe('3 min 26 s')
+    expect(formatDuration(7500)).toBe('2 h 5 min')
+    expect(formatDuration(43_200)).toBe('12 h')
+    expect(formatDuration(518_400)).toBe('6 days')
+    expect(formatDuration(null)).toBe('–')
+  })
+})
+
+describe('formatBytes', () => {
+  it('uses decimal units', () => {
+    expect(formatBytes(512)).toBe('512 B')
+    expect(formatBytes(32765)).toBe('32.8 KB')
+    expect(formatBytes(1913649)).toBe('1.9 MB')
   })
 })

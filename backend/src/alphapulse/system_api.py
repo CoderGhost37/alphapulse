@@ -1,12 +1,12 @@
-"""What the System screen reads about jobs, the market calendar and raw downloads, plus the two
-writes it needs: asking the worker for a run, and entering a calendar day by hand. This process
-never runs a job.
+"""What the System screen reads about jobs, the market calendar, raw downloads and the audit log,
+plus the two writes it needs: asking the worker for a run, and entering a calendar day by hand.
+This process never runs a job.
 """
 
 import re
 from collections.abc import Iterator, Mapping
 from datetime import date, datetime, time
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -19,10 +19,10 @@ from sqlalchemy.orm import Session
 from alphapulse.clock import IST, Clock
 from alphapulse.jobs.ledger import request_run
 from alphapulse.jobs.registry import JOBS
-from alphapulse.logs import redact
+from alphapulse.logs import redact, redact_mapping
 from alphapulse.market_calendar import Holiday, MarketSession, SpecialSession
 from alphapulse.market_calendar_store import delete_market_day, load_calendar, set_market_day
-from alphapulse.models import JobRun, MarketCalendarYear, MarketDay, RawArtifact
+from alphapulse.models import AuditLog, JobRun, MarketCalendarYear, MarketDay, RawArtifact
 from alphapulse.models.enums import JobStatus, JobTrigger, MarketDayKind, Source
 from alphapulse.raw_store import XLSX_MEDIA_TYPE, RawStore
 
@@ -110,6 +110,28 @@ class HolidayListOut(BaseModel):
     fetched_at: IstDatetime | None
 
 
+class MarketDayOut(BaseModel):
+    day: date
+    kind: MarketDayKind
+    description: str
+    opens_at: IstDatetime | None
+    closes_at: IstDatetime | None
+    source: Source
+    fetched_at: IstDatetime
+
+    @classmethod
+    def of(cls, row: MarketDay) -> Self:
+        return cls(
+            day=row.day,
+            kind=row.kind,
+            description=row.description,
+            opens_at=row.opens_at,
+            closes_at=row.closes_at,
+            source=row.source,
+            fetched_at=row.fetched_at,
+        )
+
+
 class CalendarStatus(BaseModel):
     today: date = Field(description="Today's date in IST.")
     is_trading_day: bool
@@ -118,6 +140,9 @@ class CalendarStatus(BaseModel):
     next_session: SessionOut = Field(description="The session in progress, or the next to open.")
     previous_trading_day: date
     holiday_lists: list[HolidayListOut]
+    days: list[MarketDayOut] = Field(
+        description="Every holiday and special session in the years of `holiday_lists`, by day."
+    )
     warnings: list[str]
 
 
@@ -137,14 +162,22 @@ class MarketDayIn(BaseModel):
         return self
 
 
-class MarketDayOut(BaseModel):
-    day: date
-    kind: MarketDayKind
-    description: str
-    opens_at: IstDatetime | None
-    closes_at: IstDatetime | None
-    source: Source
-    fetched_at: IstDatetime
+# The only files sent as their exact bytes, by source and media type, with the extension their
+# download gets: the World Bank's workbook and AMFI's market-cap list. They are public files
+# that hold no secrets and that text would garble. Any other file, a broker's workbook and
+# AMFI's NAV text included, is shown as redacted text.
+_DOWNLOADS: Mapping[tuple[Source, str], str] = {
+    (Source.WORLD_BANK, XLSX_MEDIA_TYPE): ".xlsx",
+    (Source.AMFI, XLSX_MEDIA_TYPE): ".xlsx",
+}
+
+
+def _media_type(artifact: RawArtifact) -> str:
+    return artifact.content_type.split(";", 1)[0].strip().lower()
+
+
+def _download_extension(artifact: RawArtifact) -> str | None:
+    return _DOWNLOADS.get((artifact.source, _media_type(artifact)))
 
 
 class RawArtifactOut(BaseModel):
@@ -155,6 +188,9 @@ class RawArtifactOut(BaseModel):
     fetched_at: IstDatetime = Field(description="When this content was first fetched.")
     content_type: str
     size_bytes: int
+    exact_bytes: bool = Field(
+        description="The content route sends the stored bytes as a download, not redacted text."
+    )
 
     @classmethod
     def of(cls, artifact: RawArtifact) -> Self:
@@ -166,12 +202,44 @@ class RawArtifactOut(BaseModel):
             fetched_at=artifact.fetched_at,
             content_type=artifact.content_type,
             size_bytes=artifact.size_bytes,
+            exact_bytes=_download_extension(artifact) is not None,
         )
 
 
 class RawArtifactPage(BaseModel):
     artifacts: list[RawArtifactOut]
     next_before: int | None = Field(description="Pass as `before` to get the next older page.")
+
+
+class AuditEntryOut(BaseModel):
+    id: int
+    occurred_at: IstDatetime
+    actor: str = Field(description="`user` for a change made in the UI, or the job or command.")
+    action: str
+    entity_type: str
+    entity_id: str | None
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+
+    @classmethod
+    def of(cls, entry: AuditLog) -> Self:
+        # The values are settings and labels, never secrets; the log redaction is a guard.
+        return cls(
+            id=entry.id,
+            occurred_at=entry.occurred_at,
+            actor=entry.actor,
+            action=entry.action,
+            entity_type=entry.entity_type,
+            entity_id=entry.entity_id,
+            before=None if entry.before is None else redact_mapping(entry.before),
+            after=None if entry.after is None else redact_mapping(entry.after),
+        )
+
+
+class AuditPage(BaseModel):
+    entries: list[AuditEntryOut] = Field(description="Newest first.")
+    next_before: int | None = Field(description="Pass as `before` to get the next older page.")
+    entity_types: list[str] = Field(description="Every entity type in the log, to filter by.")
 
 
 def database(request: Request) -> Iterator[Session]:
@@ -274,6 +342,11 @@ def calendar_status(db: Db, now: Now) -> CalendarStatus:
     loaded = {row.year: row for row in db.scalars(select(MarketCalendarYear))}
     years = [today.year, today.year + 1]
     missing = calendar.years_missing_holidays(today)
+    days = db.scalars(
+        select(MarketDay)
+        .where(MarketDay.day >= date(years[0], 1, 1), MarketDay.day <= date(years[-1], 12, 31))
+        .order_by(MarketDay.day)
+    )
     return CalendarStatus(
         today=today,
         is_trading_day=today_session is not None,
@@ -290,6 +363,7 @@ def calendar_status(db: Db, now: Now) -> CalendarStatus:
             )
             for year in years
         ],
+        days=[MarketDayOut.of(row) for row in days],
         warnings=[
             f"No holiday list is loaded for {year}. Until one is imported, every weekday "
             "counts as a trading day."
@@ -308,16 +382,7 @@ def enter_market_day(day: date, entry: MarketDayIn, db: Db, now: Now) -> MarketD
     else:
         set_market_day(db, Holiday(day, entry.description), now)
     db.commit()
-    row = db.get_one(MarketDay, day)
-    return MarketDayOut(
-        day=row.day,
-        kind=row.kind,
-        description=row.description,
-        opens_at=row.opens_at,
-        closes_at=row.closes_at,
-        source=row.source,
-        fetched_at=row.fetched_at,
-    )
+    return MarketDayOut.of(db.get_one(MarketDay, day))
 
 
 @router.delete("/calendar/days/{day}", status_code=status.HTTP_204_NO_CONTENT, tags=["calendar"])
@@ -360,16 +425,6 @@ def get_raw_artifact(artifact_id: int, db: Db) -> RawArtifactOut:
     return RawArtifactOut.of(_artifact(db, artifact_id))
 
 
-# The only files sent as their exact bytes, by source and media type, with the extension their
-# download gets: the World Bank's workbook and AMFI's market-cap list. They are public files
-# that hold no secrets and that text would garble. Any other file, a broker's workbook and
-# AMFI's NAV text included, is shown as redacted text.
-_DOWNLOADS: Mapping[tuple[Source, str], str] = {
-    (Source.WORLD_BANK, XLSX_MEDIA_TYPE): ".xlsx",
-    (Source.AMFI, XLSX_MEDIA_TYPE): ".xlsx",
-}
-
-
 def _download_name(artifact: RawArtifact, extension: str) -> str:
     """The last part of the file's URL, in characters every browser keeps."""
     last = urlsplit(artifact.name).path.rsplit("/", 1)[-1]
@@ -407,10 +462,31 @@ def raw_artifact_content(artifact_id: int, db: Db, request: Request) -> Response
             "directory",
         ) from None
     headers = {"X-Raw-SHA256": artifact.sha256}
-    media_type = artifact.content_type.split(";", 1)[0].strip().lower()
-    extension = _DOWNLOADS.get((artifact.source, media_type))
+    extension = _download_extension(artifact)
     if extension is not None:
         name = _download_name(artifact, extension)
         disposition = {"Content-Disposition": f'attachment; filename="{name}"'}
-        return Response(content, media_type=media_type, headers=headers | disposition)
+        return Response(content, media_type=_media_type(artifact), headers=headers | disposition)
     return PlainTextResponse(redact(content.decode("utf-8", errors="replace")), headers=headers)
+
+
+@router.get("/audit-log", tags=["audit"])
+def list_audit_log(
+    db: Db,
+    entity_type: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    before: Annotated[int | None, Query(description="Only entries with a smaller id.")] = None,
+) -> AuditPage:
+    statement = select(AuditLog)
+    if entity_type is not None:
+        statement = statement.where(AuditLog.entity_type == entity_type)
+    if before is not None:
+        statement = statement.where(AuditLog.id < before)
+    entries = list(db.scalars(statement.order_by(AuditLog.id.desc()).limit(limit + 1)))
+    page = entries[:limit]
+    types = select(AuditLog.entity_type).group_by(AuditLog.entity_type)
+    return AuditPage(
+        entries=[AuditEntryOut.of(entry) for entry in page],
+        next_before=page[-1].id if len(entries) > limit else None,
+        entity_types=list(db.scalars(types.order_by(AuditLog.entity_type))),
+    )
