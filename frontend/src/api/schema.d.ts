@@ -185,6 +185,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/companies/{isin}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Reports
+         * @description Every report on the company, newest first, and the consensus of the current ones. It is
+         *     a consensus of Kushagra's uploads only.
+         */
+        get: operations["get_reports_api_companies__isin__reports_get"];
+        put?: never;
+        /**
+         * Add Report
+         * @description Enter a report of a stored document on the company. Every figure's quote must pass
+         *     quote-check/1 on a page of that document. One report per document and company.
+         */
+        post: operations["add_report_api_companies__isin__reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/companies/{isin}/reports/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit Report
+         * @description Replace a report's values and figures. The same values again change nothing.
+         */
+        put: operations["edit_report_api_companies__isin__reports__document_id__put"];
+        post?: never;
+        /**
+         * Delete Report
+         * @description Delete a report and its figures. The audit log keeps what it said.
+         */
+        delete: operations["delete_report_api_companies__isin__reports__document_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/document-parses/{parse_id}/pages/{number}": {
         parameters: {
             query?: never;
@@ -1878,6 +1928,42 @@ export interface components {
              */
             updated_at: string;
         };
+        /** CitationIn */
+        CitationIn: {
+            /**
+             * Page Number
+             * @description The physical page, from 1.
+             */
+            page_number: number;
+            /**
+             * Parse Id
+             * @description A parse of the report's own document.
+             */
+            parse_id: number;
+            /**
+             * Quote
+             * @description Exactly as on the page. It must pass quote-check/1 there to be kept.
+             */
+            quote: string;
+        };
+        /** CitationOut */
+        CitationOut: {
+            /** End */
+            end: number;
+            /** Page Number */
+            page_number: number;
+            /** Parse Id */
+            parse_id: number;
+            /** Policy */
+            policy: string;
+            /** Quote */
+            quote: string;
+            /**
+             * Start
+             * @description Where the quote was found in the page text, code points.
+             */
+            start: number;
+        };
         /** CitedDocumentOut */
         CitedDocumentOut: {
             /** Id */
@@ -1888,6 +1974,16 @@ export interface components {
             publisher: string;
             /** Title */
             title: string;
+        };
+        /** CloseOut */
+        CloseOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Price */
+            price: string;
         };
         /** CompanyMetricOut */
         CompanyMetricOut: {
@@ -1938,6 +2034,30 @@ export interface components {
              * @description Members of the sector with a composite.
              */
             ranked: number;
+        };
+        /** ConsensusOut */
+        ConsensusOut: {
+            /** @description The latest stored daily close. Null with none. */
+            close: components["schemas"]["CloseOut"] | null;
+            /**
+             * Current From
+             * Format: date
+             * @description A report dated before this day is stale.
+             */
+            current_from: string;
+            /** Isin */
+            isin: string;
+            /**
+             * Reports
+             * @description Newest report date first.
+             */
+            reports: components["schemas"]["ReportOut"][];
+            summary: components["schemas"]["SummaryOut"];
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
         };
         /** ContributionOut */
         ContributionOut: {
@@ -2032,6 +2152,17 @@ export interface components {
              */
             text: string;
         };
+        /** DocumentRefOut */
+        DocumentRefOut: {
+            /** Id */
+            id: number;
+            /** Published On */
+            published_on: string | null;
+            /** Publisher */
+            publisher: string;
+            /** Title */
+            title: string;
+        };
         /** EarningsInputsOut */
         EarningsInputsOut: {
             /**
@@ -2092,6 +2223,41 @@ export interface components {
              * @description Counted members read from standalone accounts.
              */
             standalone_used: number;
+        };
+        /** EstimateIn */
+        EstimateIn: {
+            citation: components["schemas"]["CitationIn"];
+            /**
+             * Fiscal Year
+             * @description The year the fiscal year ends in: 2027 for FY27.
+             */
+            fiscal_year: number;
+            metric: components["schemas"]["EstimateMetric"];
+            /**
+             * Value
+             * @description Crore for revenue, EBITDA and PAT; rupees per share for EPS. A decimal string, as the report states it.
+             */
+            value: number | string;
+        };
+        /**
+         * EstimateMetric
+         * @description A broker's estimate for one fiscal year. EPS is in rupees, the others in crore.
+         * @enum {string}
+         */
+        EstimateMetric: "revenue" | "ebitda" | "pat" | "eps";
+        /** EstimateOut */
+        EstimateOut: {
+            citation: components["schemas"]["CitationOut"];
+            /** Fiscal Year */
+            fiscal_year: number;
+            metric: components["schemas"]["EstimateMetric"];
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "crore" | "rupees";
+            /** Value */
+            value: string;
         };
         /** EvidenceAddedOut */
         EvidenceAddedOut: {
@@ -2878,6 +3044,29 @@ export interface components {
             points: components["schemas"]["NavPoint"][];
             scheme: components["schemas"]["SchemeOut"];
         };
+        /** NewReportIn */
+        NewReportIn: {
+            /** Broker */
+            broker: string;
+            /**
+             * Document Id
+             * @description A stored document in the Sources library.
+             */
+            document_id: number;
+            /**
+             * Estimates
+             * @default []
+             */
+            estimates: components["schemas"]["EstimateIn"][];
+            rating: components["schemas"]["RatingIn"];
+            /**
+             * Report Date
+             * Format: date
+             * @description The IST day the report is dated.
+             */
+            report_date: string;
+            target?: components["schemas"]["TargetIn"] | null;
+        };
         /**
          * NotInListCap
          * @description A list is in use and this ISIN is not on it. Matching is by exact ISIN only.
@@ -3305,6 +3494,23 @@ export interface components {
              */
             status: "not_verified";
         };
+        /** RatingCountOut */
+        RatingCountOut: {
+            /** Count */
+            count: number;
+            rating: components["schemas"]["ReportRating"];
+        };
+        /** RatingIn */
+        RatingIn: {
+            /** @description Null maps a word that means the same at every broker, such as Buy, Accumulate or Neutral; a relative word such as Outperform needs one. */
+            bucket?: components["schemas"]["ReportRating"] | null;
+            citation: components["schemas"]["CitationIn"];
+            /**
+             * Word
+             * @description The broker's own rating, as it writes it.
+             */
+            word: string;
+        };
         /** RawArtifactOut */
         RawArtifactOut: {
             /** Content Type */
@@ -3431,6 +3637,80 @@ export interface components {
              */
             start: string;
         };
+        /** ReportIn */
+        ReportIn: {
+            /** Broker */
+            broker: string;
+            /**
+             * Estimates
+             * @default []
+             */
+            estimates: components["schemas"]["EstimateIn"][];
+            rating: components["schemas"]["RatingIn"];
+            /**
+             * Report Date
+             * Format: date
+             * @description The IST day the report is dated.
+             */
+            report_date: string;
+            target?: components["schemas"]["TargetIn"] | null;
+        };
+        /** ReportOut */
+        ReportOut: {
+            /** Broker */
+            broker: string;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            document: components["schemas"]["DocumentRefOut"];
+            /**
+             * Entered At
+             * Format: date-time
+             */
+            entered_at: string;
+            /**
+             * Estimates
+             * @description By fiscal year, then metric.
+             */
+            estimates: components["schemas"]["EstimateOut"][];
+            /** Horizon Months */
+            horizon_months: number | null;
+            /** Id */
+            id: number;
+            rating: components["schemas"]["ReportRating"];
+            rating_citation: components["schemas"]["CitationOut"];
+            /**
+             * Rating Text
+             * @description The broker's own word, as typed.
+             */
+            rating_text: string;
+            /**
+             * Report Date
+             * Format: date
+             */
+            report_date: string;
+            /**
+             * Stale
+             * @description Dated more than 6 months before today (IST).
+             */
+            stale: boolean;
+            target_citation: components["schemas"]["CitationOut"] | null;
+            /** Target Price */
+            target_price: string | null;
+            /**
+             * Upside
+             * @description Percent from the latest close to the target, 2 places.
+             */
+            upside: string | null;
+        };
+        /**
+         * ReportRating
+         * @description The bucket a broker's own rating word falls in. The word is kept as typed beside it.
+         * @enum {string}
+         */
+        ReportRating: "buy" | "add" | "hold" | "reduce" | "sell" | "not_rated";
         /**
          * RequestOutcome
          * @enum {string}
@@ -4448,6 +4728,28 @@ export interface components {
             /** Series Code */
             series_code: string;
         };
+        /** SummaryOut */
+        SummaryOut: {
+            /**
+             * Current
+             * @description Reports that are not stale.
+             */
+            current: number;
+            /** Median Target */
+            median_target: string | null;
+            /**
+             * Ratings
+             * @description Every bucket, buy first.
+             */
+            ratings: components["schemas"]["RatingCountOut"][];
+            /**
+             * Upside
+             * @description Percent from the latest close to the median.
+             */
+            upside: string | null;
+            /** With Target */
+            with_target: number;
+        };
         /** TailwindInputsOut */
         TailwindInputsOut: {
             /**
@@ -4496,6 +4798,20 @@ export interface components {
          * @enum {string}
          */
         TakeOutcome: "taken" | "unchanged";
+        /** TargetIn */
+        TargetIn: {
+            citation: components["schemas"]["CitationIn"];
+            /**
+             * Horizon Months
+             * @description 1 to 60. Null when unstated.
+             */
+            horizon_months?: number | null;
+            /**
+             * Price
+             * @description Rupees per share, as a decimal string.
+             */
+            price: number | string;
+        };
         /** ThemeCreateIn */
         ThemeCreateIn: {
             details: components["schemas"]["ThemeDetailsIn"];
@@ -5276,6 +5592,183 @@ export interface operations {
             };
         };
     };
+    get_reports_api_companies__isin__reports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsensusOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_report_api_companies__isin__reports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewReportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsensusOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    edit_report_api_companies__isin__reports__document_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsensusOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_report_api_companies__isin__reports__document_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_page_api_document_parses__parse_id__pages__number__get: {
         parameters: {
             query?: never;
@@ -5392,6 +5885,8 @@ export interface operations {
                 limit?: number;
                 /** @description A document id: only documents listed after it. */
                 before?: number | null;
+                /** @description Only titles or publishers containing it, any case. */
+                search?: string | null;
             };
             header?: never;
             path?: never;

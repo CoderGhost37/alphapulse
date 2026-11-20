@@ -286,11 +286,20 @@ def document(session: Session, document_id: int) -> Document | None:
     return _document(*row) if row else None
 
 
-def documents(session: Session, *, limit: int, before: int | None = None) -> list[Document]:
+def documents(
+    session: Session, *, limit: int, before: int | None = None, search: str | None = None
+) -> list[Document]:
     """Newest upload first, then the higher id. `before` is a document id: only documents after
-    it in that order. Raises LookupError for an unknown `before`.
+    it in that order. `search` keeps documents whose title or publisher contains it in any case.
+    Raises LookupError for an unknown `before`.
     """
     statement = _documents()
+    if search:
+        needle = func.lower(search)
+        statement = statement.where(
+            (func.strpos(func.lower(SourceDocument.title), needle) > 0)
+            | (func.strpos(func.lower(SourceDocument.publisher), needle) > 0)
+        )
     if before is not None:
         anchor = session.scalar(
             select(SourceDocument.uploaded_at).where(SourceDocument.id == before)
