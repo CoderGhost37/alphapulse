@@ -16,6 +16,7 @@ from alphapulse.models import AuditLog, Candidate, Instrument, InstrumentSector,
 from alphapulse.models.enums import CandidateState
 from alphapulse.models.research import REJECT_REASON_LENGTH, THESIS_FIELD_LENGTH
 from alphapulse.scoring.runs import RunNotFoundError
+from alphapulse.watchlist import entries as watchlist
 
 State = CandidateState
 
@@ -188,7 +189,8 @@ def move(
 ) -> bool:
     """Move a company being researched to `target`. Rejecting needs a reason, which is read
     only then; moving to candidate needs the thesis fields in `NEEDED_FOR_CANDIDATE`. The same
-    state and reason again change nothing. Returns whether anything changed.
+    state and reason again change nothing. Moving to watchlist puts it on the watchlist, up to
+    its cap, and moving out takes it off. Returns whether anything changed.
     """
     row = _stored(session, instrument)
     reject_reason = _reason(reason) if target == State.REJECTED else None
@@ -208,6 +210,13 @@ def move(
                 f"Write {_words(missing)} in the thesis before making {_label(instrument)} a "
                 "candidate."
             )
+    try:
+        if target == State.WATCHLIST:
+            watchlist.join_from_candidate(session, instrument, now=now)
+        elif row.state == State.WATCHLIST:
+            watchlist.leave_from_candidate(session, instrument, now=now)
+    except watchlist.WatchlistRefusedError as error:
+        raise DecisionRefusedError(str(error)) from None
     before = _state_json(row)
     row.state, row.reject_reason, row.changed_at = target, reject_reason, now
     _audit(session, instrument, "set_candidate_state", before, _state_json(row), now)

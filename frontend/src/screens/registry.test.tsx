@@ -38,9 +38,9 @@ describe('screen registry', () => {
     for (const s of SCREENS) expect(groups.has(s.group)).toBe(true)
   })
 
-  it('has built Dossier, Market, Sectors, Screen, Candidates, Journal, Sources, Themes, Review, System and Settings, and every other screen names the build items that bring it', () => {
+  it('has built Watchlist, Dossier, Market, Sectors, Screen, Candidates, Journal, Sources, Themes, Review, System and Settings, and every other screen names the build items that bring it', () => {
     const live = SCREENS.filter((s) => s.status === 'live').map((s) => s.label)
-    expect(live).toEqual(['Dossier', 'Market', 'Sectors', 'Screen', 'Candidates', 'Journal', 'Sources', 'Themes', 'Review', 'System', 'Settings'])
+    expect(live).toEqual(['Watchlist', 'Dossier', 'Market', 'Sectors', 'Screen', 'Candidates', 'Journal', 'Sources', 'Themes', 'Review', 'System', 'Settings'])
     for (const s of SCREENS) {
       if (s.status === 'planned') expect(s.plan.arrives.length).toBeGreaterThan(0)
     }

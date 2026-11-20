@@ -30,6 +30,7 @@ from alphapulse.system_api import router as system_router
 from alphapulse.tax_api import router as tax_router
 from alphapulse.themes_api import router as themes_router
 from alphapulse.universe_api import router as universe_router
+from alphapulse.watchlist_api import router as watchlist_router
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +88,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         dossier_router,
         journal_router,
         tax_router,
+        watchlist_router,
     ):
         app.include_router(router, dependencies=[Depends(require_session)])
     return app

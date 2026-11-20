@@ -30,6 +30,7 @@ import { SourcesScreen } from './SourcesScreen'
 import { SystemScreen } from './SystemScreen'
 import { ThemesScreen } from './ThemesScreen'
 import { UniverseScreen } from './UniverseScreen'
+import { WatchlistScreen } from './WatchlistScreen'
 import type { NavGroup, Screen } from './types'
 
 export const NAV_GROUPS: readonly { id: NavGroup; label: string }[] = [
@@ -96,19 +97,8 @@ export const SCREENS = [
     label: 'Watchlist',
     icon: Eye,
     group: 'portfolio',
-    status: 'planned',
-    plan: {
-      summary: 'Live tiles for the symbols you follow during market hours.',
-      will: [
-        { label: 'Live tiles', detail: 'Last price from the Upstox WebSocket, with a "stale since" marker when ticks stop.' },
-        { label: 'Short-term positions', detail: 'Stop level and distance to it.' },
-      ],
-      arrives: [
-        { item: 25, what: 'watchlist model and screen' },
-        { item: 27, what: 'live tiles over server-sent events' },
-        { item: 28, what: 'stop and trailing-stop suggestions' },
-      ],
-    },
+    status: 'live',
+    component: WatchlistScreen,
   },
   {
     id: 'tax-lots',

@@ -7,6 +7,15 @@ export interface Column<Row> {
   cell: (row: Row) => ReactNode
   /** Right-aligned, monospace, tabular figures. */
   numeric?: boolean
+  /** The header sorts the table when the table is given `sort`. */
+  sortable?: boolean
+}
+
+export interface TableSort {
+  by: string
+  descending: boolean
+  /** Asked to sort by a column; the caller orders the rows. */
+  onSort: (columnId: string) => void
 }
 
 interface DataTableProps<Row> {
@@ -22,9 +31,10 @@ interface DataTableProps<Row> {
    * that scrolls sideways. Each cell must then read on its own, since the headers are hidden.
    */
   stacked?: boolean
+  sort?: TableSort
 }
 
-export function DataTable<Row>({ caption, columns, rows, rowKey, empty, stacked = false }: DataTableProps<Row>) {
+export function DataTable<Row>({ caption, columns, rows, rowKey, empty, stacked = false, sort }: DataTableProps<Row>) {
   if (rows.length === 0 && empty) return <>{empty}</>
   // Changing a table's display drops its table semantics in some browsers, so stacked tables
   // restate them as roles.
@@ -46,8 +56,20 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, empty, stacked 
                 scope="col"
                 role={role('columnheader')}
                 className={column.numeric ? styles.numeric : undefined}
+                aria-sort={
+                  sort?.by === column.id ? (sort.descending ? 'descending' : 'ascending') : undefined
+                }
               >
-                {column.header}
+                {sort && column.sortable ? (
+                  <button type="button" className={styles.sort} onClick={() => sort.onSort(column.id)}>
+                    {column.header}
+                    <span aria-hidden className={styles.arrow}>
+                      {sort.by === column.id ? (sort.descending ? '↓' : '↑') : ''}
+                    </span>
+                  </button>
+                ) : (
+                  column.header
+                )}
               </th>
             ))}
           </tr>

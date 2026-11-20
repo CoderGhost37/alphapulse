@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0032"
+HEAD = "0033"
 
 CATALOG = text(
     """
@@ -1044,3 +1044,69 @@ def test_0030_downgrade_drops_a_stored_backtest_and_upgrades_again(
     with at_head.connect() as connection:
         held = connection.scalar(text("SELECT count(*) FROM sector_backtest"))
     assert held == 0
+
+
+def test_0033_watches_each_watchlist_candidate_and_refuses_to_downgrade_over_it(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    command.downgrade(alembic_config, "0032")
+    with at_head.begin() as connection:
+        connection.execute(text(HELD_INSTRUMENT_AND_ARTIFACT[0]))
+        connection.execute(
+            text(
+                "INSERT INTO instrument (isin, name, asset_class) "
+                "VALUES ('INE040A01034', 'HDFC Bank', 'equity')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO candidate (instrument_id, state, started_at, changed_at) "
+                "SELECT id, CASE WHEN isin = 'INE002A01018' THEN 'watchlist' ELSE 'candidate' "
+                "END, '2026-11-01T10:00+05:30', '2026-11-02T10:00+05:30' FROM instrument"
+            )
+        )
+
+    command.upgrade(alembic_config, "head")
+
+    with at_head.connect() as connection:
+        found = connection.execute(
+            text(
+                "SELECT i.isin, w.book, w.origin, w.added_at = '2026-11-02T10:00+05:30', "
+                "w.note, w.removed_at FROM watchlist_entry w JOIN instrument i "
+                "ON i.id = w.instrument_id"
+            )
+        ).all()
+    assert [tuple(row) for row in found] == [
+        ("INE002A01018", "long_term", "candidate", True, None, None)
+    ]
+
+    with pytest.raises(RuntimeError, match="1 watchlist entries, their books and notes"):
+        command.downgrade(alembic_config, "0032")
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+    assert version == HEAD
+
+    with at_head.begin() as connection:
+        connection.execute(text("DELETE FROM watchlist_entry"))
+    command.downgrade(alembic_config, "0032")
+    command.upgrade(alembic_config, "head")
+
+
+@pytest.mark.parametrize(
+    ("note", "removed_at"),
+    [("", None), (" padded ", None), ("Fine", "2026-10-01T10:00+05:30")],
+)
+def test_a_watchlist_note_is_trimmed_and_a_removal_follows_the_add(
+    at_head: Engine, note: str, removed_at: str | None
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(text(HELD_INSTRUMENT_AND_ARTIFACT[0]))
+    with pytest.raises(IntegrityError), at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO watchlist_entry (instrument_id, book, origin, added_at, note, "
+                "removed_at) SELECT id, 'long_term', 'manual', '2026-11-02T10:00+05:30', :note, "
+                ":removed_at FROM instrument"
+            ),
+            {"note": note, "removed_at": removed_at},
+        )

@@ -27,11 +27,15 @@ import { STATE_NAMES } from './candidateLabels'
 import { ResearchReports } from './ResearchReports'
 import { STAGES } from './stageLabels'
 
-const STATE_HINTS: Record<BoardState, string> = {
+const STATE_HINTS: Record<BoardState, ReactNode> = {
   screened: 'On the newest run’s shortlist and not started. Open one to start research.',
   researching: 'Started and not decided.',
   candidate: 'Decided: worth buying, with a thesis.',
-  watchlist: 'Candidates you are watching. The Watchlist screen is not built yet.',
+  watchlist: (
+    <>
+      Candidates you are watching, with their end-of-day readings on the <Link to="/watchlist">Watchlist</Link>.
+    </>
+  ),
   rejected: 'Decided against, each with its reason. Reopen one to research it again.',
 }
 
@@ -249,7 +253,10 @@ function Decision({ detail }: { detail: CandidateDetail }) {
       </p>
       {candidate?.reject_reason && <p className={styles.reason}>Rejected: {candidate.reject_reason}</p>}
       {candidate?.state === 'watchlist' && (
-        <p className={styles.hint}>The Watchlist screen and its rule proposals are not built yet.</p>
+        <p className={styles.hint}>
+          On the <Link to="/watchlist">Watchlist</Link> with its end-of-day readings. Moving it out of watchlist takes it
+          off. Its rule proposals are not built yet.
+        </p>
       )}
       <div className={styles.actions}>
         {candidate === null ? (

@@ -496,6 +496,16 @@
         "title": "ArtifactRef",
         "type": "object"
       },
+      "AssetClass": {
+        "description": "What a listed instrument tracks. Funds are schemes, so they have no value here.",
+        "enum": [
+          "equity",
+          "gold",
+          "silver"
+        ],
+        "title": "AssetClass",
+        "type": "string"
+      },
       "AuditEntryOut": {
         "properties": {
           "action": {
@@ -1554,6 +1564,72 @@
         ],
         "title": "CaptureOutcome",
         "type": "string"
+      },
+      "ChangeOut": {
+        "properties": {
+          "base_close": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Close"
+          },
+          "base_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session whose close it is measured from.",
+            "title": "Base Day"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no change.",
+            "title": "Reason"
+          },
+          "wanted": {
+            "description": "The day the change is measured from.",
+            "format": "date",
+            "title": "Wanted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "percent",
+          "wanted",
+          "base_day",
+          "base_close",
+          "reason"
+        ],
+        "title": "ChangeOut",
+        "type": "object"
       },
       "CheckResult": {
         "properties": {
@@ -3791,6 +3867,63 @@
         "title": "ImportedOut",
         "type": "object"
       },
+      "IndicatorOut": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no value.",
+            "title": "Reason"
+          },
+          "relative": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ATR as a percent of the close, or the close above (+) or below (-) the EMA in percent. Null for RSI.",
+            "title": "Relative"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "working": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "relative",
+          "reason",
+          "working"
+        ],
+        "title": "IndicatorOut",
+        "type": "object"
+      },
       "IsinCapOut": {
         "properties": {
           "cap": {
@@ -5889,6 +6022,82 @@
         "title": "PortfolioStockOut",
         "type": "object"
       },
+      "PricesOut": {
+        "properties": {
+          "atr_14": {
+            "$ref": "#/components/schemas/IndicatorOut"
+          },
+          "change_1d": {
+            "$ref": "#/components/schemas/ChangeOut"
+          },
+          "change_1m": {
+            "$ref": "#/components/schemas/ChangeOut"
+          },
+          "change_3m": {
+            "$ref": "#/components/schemas/ChangeOut"
+          },
+          "close": {
+            "title": "Close",
+            "type": "string"
+          },
+          "day": {
+            "description": "The IST session of the latest stored close.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "ema_200": {
+            "$ref": "#/components/schemas/IndicatorOut"
+          },
+          "ema_50": {
+            "$ref": "#/components/schemas/IndicatorOut"
+          },
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "range_52w": {
+            "$ref": "#/components/schemas/RangeOut"
+          },
+          "rsi_14": {
+            "$ref": "#/components/schemas/IndicatorOut"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "stale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the latest close is more than 7 days old. Null when fresh.",
+            "title": "Stale"
+          }
+        },
+        "required": [
+          "close",
+          "day",
+          "first_day",
+          "sessions",
+          "stale",
+          "change_1d",
+          "change_1m",
+          "change_3m",
+          "range_52w",
+          "rsi_14",
+          "atr_14",
+          "ema_50",
+          "ema_200"
+        ],
+        "title": "PricesOut",
+        "type": "object"
+      },
       "Problem": {
         "properties": {
           "detail": {
@@ -6358,6 +6567,66 @@
           "excerpt"
         ],
         "title": "QuoteNotVerifiedOut",
+        "type": "object"
+      },
+      "RangeOut": {
+        "properties": {
+          "from_high": {
+            "description": "Percent, at most 0.",
+            "title": "From High",
+            "type": "string"
+          },
+          "from_low": {
+            "description": "Percent, at least 0.",
+            "title": "From Low",
+            "type": "string"
+          },
+          "high": {
+            "title": "High",
+            "type": "string"
+          },
+          "high_day": {
+            "format": "date",
+            "title": "High Day",
+            "type": "string"
+          },
+          "low": {
+            "title": "Low",
+            "type": "string"
+          },
+          "low_day": {
+            "format": "date",
+            "title": "Low Day",
+            "type": "string"
+          },
+          "partial": {
+            "description": "The stored history starts after `since`.",
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "since": {
+            "description": "The window is the sessions after this day.",
+            "format": "date",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "sessions",
+          "partial",
+          "high",
+          "high_day",
+          "low",
+          "low_day",
+          "from_high",
+          "from_low"
+        ],
+        "title": "RangeOut",
         "type": "object"
       },
       "RatingCountOut": {
@@ -9292,6 +9561,31 @@
         "title": "SectorTailwindOut",
         "type": "object"
       },
+      "SeedOut": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_day",
+          "last_day",
+          "description"
+        ],
+        "title": "SeedOut",
+        "type": "object"
+      },
       "Selection": {
         "enum": [
           "top_n",
@@ -10010,6 +10304,44 @@
           "status"
         ],
         "title": "StatusIn",
+        "type": "object"
+      },
+      "StepOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Every input the step used, by name.",
+            "title": "Inputs",
+            "type": "object"
+          },
+          "outputs": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Outputs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "day",
+          "outputs",
+          "inputs"
+        ],
+        "title": "StepOut",
         "type": "object"
       },
       "StockWeighting": {
@@ -11648,6 +11980,364 @@
         "title": "WaitingOut",
         "type": "object"
       },
+      "WatchableOut": {
+        "properties": {
+          "asset_class": {
+            "$ref": "#/components/schemas/AssetClass"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sector_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Name"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "asset_class",
+          "sector_name",
+          "watched"
+        ],
+        "title": "WatchableOut",
+        "type": "object"
+      },
+      "WatchlistAddIn": {
+        "additionalProperties": false,
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/WatchlistBook"
+          },
+          "isin": {
+            "maxLength": 12,
+            "title": "Isin",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Trimmed, up to 500 characters.",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "isin",
+          "book"
+        ],
+        "title": "WatchlistAddIn",
+        "type": "object"
+      },
+      "WatchlistBook": {
+        "description": "The book a watched name would be bought into, which decides the rules it is offered.",
+        "enum": [
+          "long_term",
+          "short_term"
+        ],
+        "title": "WatchlistBook",
+        "type": "string"
+      },
+      "WatchlistBookOut": {
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/WatchlistBook"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "book",
+          "rows"
+        ],
+        "title": "WatchlistBookOut",
+        "type": "object"
+      },
+      "WatchlistEditIn": {
+        "additionalProperties": false,
+        "properties": {
+          "book": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WatchlistBook"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unchanged when not given."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unchanged when not given; blank or null clears it.",
+            "title": "Note"
+          }
+        },
+        "title": "WatchlistEditIn",
+        "type": "object"
+      },
+      "WatchlistEntryOut": {
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "book": {
+            "$ref": "#/components/schemas/WatchlistBook"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/WatchlistOrigin"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          }
+        },
+        "required": [
+          "isin",
+          "book",
+          "origin",
+          "added_at",
+          "note",
+          "removed_at"
+        ],
+        "title": "WatchlistEntryOut",
+        "type": "object"
+      },
+      "WatchlistOrigin": {
+        "description": "How a name joined the watchlist. A candidate name leaves it only from the candidate board.",
+        "enum": [
+          "candidate",
+          "manual"
+        ],
+        "title": "WatchlistOrigin",
+        "type": "string"
+      },
+      "WatchlistOut": {
+        "properties": {
+          "as_of": {
+            "description": "Today in IST. Readings use the bars stored up to it.",
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "books": {
+            "description": "Both books, long-term first.",
+            "items": {
+              "$ref": "#/components/schemas/WatchlistBookOut"
+            },
+            "title": "Books",
+            "type": "array"
+          },
+          "cap": {
+            "title": "Cap",
+            "type": "integer"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "as_of",
+          "cap",
+          "watched",
+          "books"
+        ],
+        "title": "WatchlistOut",
+        "type": "object"
+      },
+      "WatchlistRowOut": {
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "asset_class": {
+            "$ref": "#/components/schemas/AssetClass"
+          },
+          "book": {
+            "$ref": "#/components/schemas/WatchlistBook"
+          },
+          "candidate_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its state on the candidate board. Null when research never started."
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there are no prices.",
+            "title": "Missing"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/WatchlistOrigin"
+          },
+          "prices": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PricesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sector_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Code"
+          },
+          "sector_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Name"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "asset_class",
+          "sector_code",
+          "sector_name",
+          "book",
+          "origin",
+          "added_at",
+          "note",
+          "candidate_state",
+          "prices",
+          "missing"
+        ],
+        "title": "WatchlistRowOut",
+        "type": "object"
+      },
       "WeighedFactorOut": {
         "properties": {
           "factor": {
@@ -11798,6 +12488,71 @@
           "cumulative_spread"
         ],
         "title": "WindowOut",
+        "type": "object"
+      },
+      "WorkingOut": {
+        "properties": {
+          "first_day": {
+            "description": "The first stored session it read.",
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "first_value_day": {
+            "format": "date",
+            "title": "First Value Day",
+            "type": "string"
+          },
+          "formula": {
+            "title": "Formula",
+            "type": "string"
+          },
+          "indicator": {
+            "title": "Indicator",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Parameters",
+            "type": "object"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessions": {
+            "description": "Stored sessions the indicator read, the whole history.",
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "steps": {
+            "description": "The last few sessions, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/StepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "indicator",
+          "formula",
+          "parameters",
+          "sessions",
+          "first_day",
+          "seed",
+          "first_value_day",
+          "steps"
+        ],
+        "title": "WorkingOut",
         "type": "object"
       },
       "YearEndOut": {
@@ -17247,6 +18002,238 @@
         "summary": "Confirm Sector",
         "tags": [
           "universe"
+        ]
+      }
+    },
+    "/api/watchlist": {
+      "get": {
+        "description": "Every watched name by book, with its end-of-day reading from the daily bars stored up\nto today, computed when read.",
+        "operationId": "get_watchlist_api_watchlist_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Watchlist",
+        "tags": [
+          "watchlist"
+        ]
+      },
+      "post": {
+        "description": "Watch an instrument with stored daily bars, in a book, with an optional note. The\nwatchlist holds at most 50 names.",
+        "operationId": "add_entry_api_watchlist_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistAddIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistEntryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Add Entry",
+        "tags": [
+          "watchlist"
+        ]
+      }
+    },
+    "/api/watchlist/instruments": {
+      "get": {
+        "description": "Every instrument with stored daily bars, which is what a manual add takes, and whether\nit is watched now.",
+        "operationId": "get_watchable_api_watchlist_instruments_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WatchableOut"
+                  },
+                  "title": "Response Get Watchable Api Watchlist Instruments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Watchable",
+        "tags": [
+          "watchlist"
+        ]
+      }
+    },
+    "/api/watchlist/{isin}": {
+      "delete": {
+        "description": "Take a name added by hand off the watchlist. A name that joined from the candidate board\nleaves when it moves out of watchlist there.",
+        "operationId": "remove_entry_api_watchlist__isin__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistEntryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Entry",
+        "tags": [
+          "watchlist"
+        ]
+      },
+      "patch": {
+        "description": "Change a watched name's book or note. The same values again change nothing.",
+        "operationId": "edit_entry_api_watchlist__isin__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistEditIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistEntryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Edit Entry",
+        "tags": [
+          "watchlist"
         ]
       }
     },
