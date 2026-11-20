@@ -543,6 +543,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Proposal
+         * @description Target weights per stock from a run's sector weights, computed when read under the
+         *     allocation and proposal settings in force. A proposal, never an order.
+         */
+        get: operations["get_proposal_api_proposal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/proposal/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Proposal Settings */
+        get: operations["get_proposal_settings_api_proposal_settings_get"];
+        /**
+         * Set Proposal Settings
+         * @description Replace the settings every proposal is read under. The same settings again change
+         *     nothing.
+         */
+        put: operations["set_proposal_settings_api_proposal_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/raw-artifacts": {
         parameters: {
             query?: never;
@@ -2687,6 +2730,48 @@ export interface components {
          * @enum {string}
          */
         MetricUnit: "percent" | "percentage_points" | "ratio";
+        /** MixRowOut */
+        MixRowOut: {
+            bucket: components["schemas"]["Bucket"];
+            /**
+             * Gap
+             * @description Share less target, in percentage points.
+             */
+            gap: string | null;
+            /**
+             * Share
+             * @description Percent of the invested part, 2 places; the rows sum to 100.00. Null when nothing is invested.
+             */
+            share: string | null;
+            /**
+             * Target
+             * @description The target mix's percent, when one is set.
+             */
+            target: number | null;
+            /**
+             * Weight
+             * @description Percent of the book, 2 places.
+             */
+            weight: string;
+        };
+        /** MixTargetIn */
+        MixTargetIn: {
+            /** Large */
+            large: string;
+            /** Mid */
+            mid: string;
+            /** Small */
+            small: string;
+        };
+        /** MixTargetOut */
+        MixTargetOut: {
+            /** Large */
+            large: number;
+            /** Mid */
+            mid: number;
+            /** Small */
+            small: number;
+        };
         /** MonthlyYieldOut */
         MonthlyYieldOut: {
             /**
@@ -2864,6 +2949,21 @@ export interface components {
          * @enum {string}
          */
         Outcome: "passed" | "failed" | "skipped";
+        /** OutsideOut */
+        OutsideOut: {
+            /** Detail */
+            detail: string;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /** Symbol */
+            symbol: string | null;
+        };
         /** ParseOut */
         ParseOut: {
             /**
@@ -2888,6 +2988,116 @@ export interface components {
              * @description The extraction policy, pypdfium2 and PDFium versions.
              */
             parser: string;
+        };
+        /** PortfolioProposalOut */
+        PortfolioProposalOut: {
+            /** @description The allocation mode in force when read, which set the sector weights. */
+            allocation_mode: components["schemas"]["AllocationMode"];
+            /**
+             * Detail
+             * @description Why there are no sectors, when there are none.
+             */
+            detail: string | null;
+            /**
+             * Invested
+             * @description The stock weights' sum, percent, 2 places.
+             */
+            invested: string;
+            /**
+             * Mix
+             * @description Large, mid and small caps, then any name unlisted.
+             */
+            mix: components["schemas"]["MixRowOut"][];
+            /**
+             * Outside
+             * @description Chosen names in sectors the run gives no weight, so they get none.
+             */
+            outside: components["schemas"]["OutsideOut"][];
+            /** @description The run whose sector weights are split. Null with no run. */
+            run: components["schemas"]["RunRefOut"] | null;
+            /**
+             * Sectors
+             * @description The held sectors with a chosen name.
+             */
+            sectors: components["schemas"]["PortfolioSectorOut"][];
+            /** @description The proposal settings in force when read. */
+            settings: components["schemas"]["ProposalSettingsOut"];
+            /**
+             * Shortfalls
+             * @description The parts of unallocated, each with its reason; they sum to it exactly.
+             */
+            shortfalls: components["schemas"]["ShortfallOut"][];
+            source: components["schemas"]["ProposalSource"];
+            /**
+             * Unallocated
+             * @description Percent, 2 places. With the stock weights it sums to exactly 100.00.
+             */
+            unallocated: string;
+            /**
+             * Waiting
+             * @description What waits for holdings, with no rows yet.
+             */
+            waiting: components["schemas"]["WaitingOut"][];
+        };
+        /** PortfolioSectorOut */
+        PortfolioSectorOut: {
+            /**
+             * Capped
+             * @description Held at the sector cap.
+             */
+            capped: boolean;
+            /**
+             * Run Weight
+             * @description The run's sector weight, percent, 2 places.
+             */
+            run_weight: string;
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /**
+             * Stocks
+             * @description Largest weight first.
+             */
+            stocks: components["schemas"]["PortfolioStockOut"][];
+            /**
+             * Weight
+             * @description What the sector places over its names: its rows' sum.
+             */
+            weight: string;
+        };
+        /** PortfolioStockOut */
+        PortfolioStockOut: {
+            /** @description AMFI's market-cap bucket at the run's moment. */
+            bucket: components["schemas"]["Bucket"];
+            /**
+             * Capped
+             * @description Held at the stock cap.
+             */
+            capped: boolean;
+            /**
+             * Composite
+             * @description The company score against its sector at the run's moment.
+             */
+            composite: string | null;
+            /** Detail */
+            detail: string | null;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Symbol */
+            symbol: string | null;
+            /**
+             * Term
+             * @description Score weighting: exp(composite) to 4 places, or the mean of the sector's terms without a composite. Null under equal weighting.
+             */
+            term: string | null;
+            /**
+             * Weight
+             * @description Percent of the book, 2 places.
+             */
+            weight: string;
         };
         /** Problem */
         Problem: {
@@ -2965,6 +3175,44 @@ export interface components {
             /** Sector Name */
             sector_name: string;
         };
+        /** ProposalSettingsIn */
+        ProposalSettingsIn: {
+            /** @description Whole percents from 0 to 100 that sum to 100, as text. Null turns it off. */
+            mix_target: components["schemas"]["MixTargetIn"] | null;
+            /**
+             * Sector Cap
+             * @description A whole percent from 5 to 100, as text.
+             */
+            sector_cap: string;
+            /**
+             * Stock Cap
+             * @description A whole percent from 1 to 100, as text.
+             */
+            stock_cap: string;
+            stock_weighting: components["schemas"]["StockWeighting"];
+        };
+        /** ProposalSettingsOut */
+        ProposalSettingsOut: {
+            /** @description Large, mid and small cap percents of the invested part, summing to 100. Null when off. Shown beside the mix, never enforced. */
+            mix_target: components["schemas"]["MixTargetOut"] | null;
+            /**
+             * Sector Cap
+             * @description The most one sector holds, a whole percent, applied to the run's weight.
+             */
+            sector_cap: number;
+            /**
+             * Stock Cap
+             * @description The most one stock holds, a whole percent.
+             */
+            stock_cap: number;
+            /** @description equal: each name in a sector the same; score: in proportion to exp(company composite). */
+            stock_weighting: components["schemas"]["StockWeighting"];
+        };
+        /**
+         * ProposalSource
+         * @enum {string}
+         */
+        ProposalSource: "candidates" | "shortlist";
         /**
          * ProposalStatus
          * @enum {string}
@@ -4060,6 +4308,27 @@ export interface components {
             /** @description Null for a Tier B KPI. */
             z_status: components["schemas"]["FactorRunStatus"] | null;
         };
+        /**
+         * Shortfall
+         * @description Why part of the book is unallocated.
+         * @enum {string}
+         */
+        Shortfall: "run" | "sector_cap" | "stock_cap" | "no_name";
+        /** ShortfallOut */
+        ShortfallOut: {
+            /** Detail */
+            detail: string;
+            /** Sector Code */
+            sector_code: string | null;
+            /** Sector Name */
+            sector_name: string | null;
+            shortfall: components["schemas"]["Shortfall"];
+            /**
+             * Weight
+             * @description Percent of the book, 2 places.
+             */
+            weight: string;
+        };
         /** SnapshotSeriesOut */
         SnapshotSeriesOut: {
             /** Code */
@@ -4150,6 +4419,11 @@ export interface components {
         StatusIn: {
             status: components["schemas"]["ThemeStatus"];
         };
+        /**
+         * StockWeighting
+         * @enum {string}
+         */
+        StockWeighting: "equal" | "score";
         /** StoredFileOut */
         StoredFileOut: {
             /**
@@ -4556,6 +4830,18 @@ export interface components {
          * @enum {string}
          */
         ValueStatus: "scored" | "unscored" | "skipped" | "missing";
+        /**
+         * Waiting
+         * @description The parts of the plan's proposal that need holdings, which are not built yet.
+         * @enum {string}
+         */
+        Waiting: "drift" | "review_thesis";
+        /** WaitingOut */
+        WaitingOut: {
+            /** Detail */
+            detail: string;
+            item: components["schemas"]["Waiting"];
+        };
         /** YearEndOut */
         YearEndOut: {
             /** Companies */
@@ -5878,6 +6164,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_proposal_api_proposal_get: {
+        parameters: {
+            query?: {
+                /** @description A run. The newest when not given. */
+                run_id?: number | null;
+                /** @description candidates: candidate and watchlist names; shortlist: the run's. */
+                source?: components["schemas"]["ProposalSource"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioProposalOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_proposal_settings_api_proposal_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalSettingsOut"];
+                };
+            };
+        };
+    };
+    set_proposal_settings_api_proposal_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalSettingsOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };
