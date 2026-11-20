@@ -20,11 +20,12 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
-from alphapulse.models import AuditLog, UserSettings
+from alphapulse.models import AuditLog, Sector, SectorScore, UserSettings
 from alphapulse.scoring import sector_index
 from alphapulse.scoring.sector_index import PRECISION
 
@@ -175,21 +176,35 @@ class Allocation:
     detail: str | None
 
 
+def run_candidates(session: Session, run_id: int) -> list[Candidate]:
+    """Every sector the run scored, in the funnel's order."""
+    return [
+        Candidate(code, name, composite, early)
+        for code, name, composite, early in session.execute(
+            select(Sector.code, Sector.name, SectorScore.composite, SectorScore.early)
+            .join(SectorScore, SectorScore.sector_code == Sector.code)
+            .where(SectorScore.run_id == run_id)
+            .order_by(Sector.sort_order, Sector.code)
+        )
+    ]
+
+
 def _exp(lam: Decimal, z: Decimal) -> Decimal:
     with decimal.localcontext(prec=PRECISION):
         return (lam * z).exp()
 
 
-def _bounded(
+def bounded(
     raw: Mapping[str, Decimal],
     low: Mapping[str, Decimal],
     high: Mapping[str, Decimal],
+    total: Decimal = _HUNDRED,
 ) -> dict[str, Decimal]:
-    """clip(t * raw, low, high) for the t that sums to 100, or every high bound when the highs
-    sum to less. Every raw weight is above 0 and the lows sum to less than 100.
+    """clip(t * raw, low, high) for the t that sums to `total`, or every high bound when the
+    highs sum to less. Every raw weight is above 0 and the lows sum to less than `total`.
     """
     with decimal.localcontext(prec=PRECISION):
-        if sum(high.values(), Decimal(0)) <= _HUNDRED:
+        if sum(high.values(), Decimal(0)) <= total:
             return dict(high)
 
         def at(t: Decimal) -> dict[str, Decimal]:
@@ -200,20 +215,20 @@ def _bounded(
             | {low[key] / raw[key] for key in raw}
             | {high[key] / raw[key] for key in raw}
         )
-        start = max(t for t in breaks if sum(at(t).values(), Decimal(0)) <= _HUNDRED)
+        start = max(t for t in breaks if sum(at(t).values(), Decimal(0)) <= total)
         free = [key for key in raw if low[key] / raw[key] <= start < high[key] / raw[key]]
         if not free:
             return at(start)
         fixed = sum((value for key, value in at(start).items() if key not in free), Decimal(0))
-        return at((_HUNDRED - fixed) / sum((raw[key] for key in free), Decimal(0)))
+        return at((total - fixed) / sum((raw[key] for key in free), Decimal(0)))
 
 
-def _largest_remainder(weights: Sequence[Decimal]) -> list[Decimal]:
+def largest_remainder(weights: Sequence[Decimal], total: Decimal = _HUNDRED) -> list[Decimal]:
     """Each weight to 2 places, rounded down, then a hundredth more to the largest remainders,
-    earlier first on a tie, so the result sums to exactly 100.00.
+    earlier first on a tie, so the result sums to exactly `total`, a value with 2 places.
     """
     floors = [weight.quantize(_CENT, rounding=decimal.ROUND_FLOOR) for weight in weights]
-    left = int((_HUNDRED - sum(floors, Decimal(0))) / _CENT)
+    left = int((total - sum(floors, Decimal(0))) / _CENT)
     order = sorted(range(len(weights)), key=lambda i: (-(weights[i] - floors[i]), i))
     for i in order[: max(0, min(left, len(weights)))]:
         floors[i] += _CENT
@@ -223,7 +238,7 @@ def _largest_remainder(weights: Sequence[Decimal]) -> list[Decimal]:
 def _finish(
     settings: AllocationSettings, rows: Sequence[tuple[Row, Decimal]], unallocated: Decimal
 ) -> Allocation:
-    shown = _largest_remainder([weight for _, weight in rows] + [unallocated])
+    shown = largest_remainder([weight for _, weight in rows] + [unallocated])
     return Allocation(
         settings,
         tuple(replace(row, weight=weight) for (row, _), weight in zip(rows, shown, strict=False)),
@@ -258,7 +273,7 @@ def concentrated(settings: AllocationSettings, candidates: Sequence[Candidate]) 
         return Allocation(settings, (), _HUNDRED.quantize(_CENT), "No sector has a composite.")
     terms = {c.sector_code: _exp(settings.lam, c.composite or Decimal(0)) for c in chosen}
     cap = Decimal(settings.sector_cap)
-    weights = _bounded(terms, dict.fromkeys(terms, Decimal(0)), dict.fromkeys(terms, cap))
+    weights = bounded(terms, dict.fromkeys(terms, Decimal(0)), dict.fromkeys(terms, cap))
     unallocated = max(Decimal(0), _HUNDRED - cap * len(chosen))
     rows = []
     for c in chosen:
@@ -309,7 +324,7 @@ def benchmark_tilt(
     terms = {c.sector_code: _exp(settings.lam, c.composite or zero) for c in candidates}
     held = [c.sector_code for c in candidates if benchmark.get(c.sector_code, zero) > 0]
     with decimal.localcontext(prec=PRECISION):
-        weights = _bounded(
+        weights = bounded(
             {code: benchmark[code] * terms[code] for code in held},
             {code: benchmark[code] * TILT_LOW for code in held},
             {code: benchmark[code] * TILT_HIGH for code in held},
