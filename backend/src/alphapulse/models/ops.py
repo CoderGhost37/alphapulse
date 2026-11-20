@@ -227,3 +227,51 @@ class AmfiHistoryWindow(Base):
     disagreements: Mapped[int | None]
     finished_at: Mapped[datetime | None]
     error: Mapped[str | None]
+
+
+class AuthCredential(Base):
+    """The one login password, as a salted scrypt hash. `alphapulse auth set-password` writes it;
+    there is never more than one row.
+    """
+
+    __tablename__ = "auth_credential"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="one_row"),
+        CheckConstraint("starts_with(password_hash, 'scrypt$')", name="password_hash_scheme"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    set_at: Mapped[datetime]
+    # Logins are refused until then, after too many failures.
+    locked_until: Mapped[datetime | None]
+
+
+class AuthSession(Base):
+    """A browser login. Only the SHA-256 of the cookie's token is stored."""
+
+    __tablename__ = "auth_session"
+    __table_args__ = (
+        CheckConstraint("octet_length(token_sha256) = 32", name="token_sha256_length"),
+        CheckConstraint("last_seen_at >= created_at", name="seen_after_created"),
+        CheckConstraint("expires_at > last_seen_at", name="expires_after_seen"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_sha256: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    created_at: Mapped[datetime]
+    last_seen_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+
+
+class AuthFailure(Base):
+    """A failed login, counted for the throttle. A success or a lock-out clears the count; the
+    audit log keeps every failure.
+    """
+
+    __tablename__ = "auth_failure"
+    __table_args__ = (Index("ix_auth_failure_failed_at", "failed_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    failed_at: Mapped[datetime]
+    client: Mapped[str | None] = mapped_column(String(200))
