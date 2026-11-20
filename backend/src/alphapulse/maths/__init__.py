@@ -16,8 +16,10 @@ rates are the one exception and are quantised to 1e-10 (see `xirr`).
 Result shape. Indicator functions return `Reading` objects, one per input bar, in order. A
 `Reading` carries `value` (None during warm-up, never 0) and `inputs`, a mapping of every named
 quantity the last step used (the bar, the previous state, the parameters), which the "How was this
-calculated" drawer lists. MACD returns a `MacdReading` holding three `Reading`s. Crossovers return
-`Cross.UP`, `Cross.DOWN` or None per bar.
+calculated" drawer lists. `sma_working` and its siblings (`working.py`) gather the formula in words,
+the parameters, the seed window and the last few readings into one `Working` for that drawer. MACD
+returns a `MacdReading` holding three `Reading`s. Crossovers return `Cross.UP`, `Cross.DOWN` or None
+per bar.
 
 Incremental form. Each indicator has an immutable state dataclass, `<name>_start(...)` and
 `<name>_step(state, bar) -> (state, reading)`. The batch function is `fold` of the step, so the two
@@ -76,6 +78,16 @@ from alphapulse.maths.wilder import (
     rsi_start,
     rsi_step,
 )
+from alphapulse.maths.working import (
+    SeedWindow,
+    Step,
+    Working,
+    atr_working,
+    ema_working,
+    macd_working,
+    rsi_working,
+    sma_working,
+)
 from alphapulse.maths.xirr import (
     CashFlow,
     XirrConverged,
@@ -100,8 +112,11 @@ __all__ = [
     "MacdState",
     "Reading",
     "RsiState",
+    "SeedWindow",
     "SmaState",
+    "Step",
     "WindowState",
+    "Working",
     "XirrConverged",
     "XirrMultipleRoots",
     "XirrNoRoot",
@@ -110,6 +125,7 @@ __all__ = [
     "atr",
     "atr_start",
     "atr_step",
+    "atr_working",
     "cross_start",
     "cross_step",
     "crossovers",
@@ -120,9 +136,11 @@ __all__ = [
     "ema",
     "ema_start",
     "ema_step",
+    "ema_working",
     "macd",
     "macd_start",
     "macd_step",
+    "macd_working",
     "rolling_high",
     "rolling_high_step",
     "rolling_low",
@@ -130,9 +148,11 @@ __all__ = [
     "rsi",
     "rsi_start",
     "rsi_step",
+    "rsi_working",
     "sma",
     "sma_start",
     "sma_step",
+    "sma_working",
     "volume_spike",
     "volume_spike_step",
     "window_start",
