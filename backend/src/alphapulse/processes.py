@@ -92,6 +92,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     universe_caps.add_argument("file", type=Path)
 
+    backtest = subcommands.add_parser("backtest", help="Check the funnel's models on the past.")
+    backtest.add_subparsers(dest="action", required=True).add_parser(
+        "sectors",
+        help="Backtest the sector model now: factors 3 to 6 at every past month end, and the "
+        "top third's return over 3 and 6 months against the bottom third's. Takes minutes. "
+        "Writes nothing when it comes out the same as the latest backtest.",
+    )
+
     upstox = subcommands.add_parser("upstox", help="Work with the read-only Upstox connection.")
     upstox.add_subparsers(dest="action", required=True).add_parser(
         "check",
@@ -112,6 +120,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             parser.error(f"--to {end} is before --from {args.start}")
         scope = Scope(args.amc_id, args.start, end, tuple(args.schemes))
         sys.exit(commands.backfill_history(settings, scope))
+    elif args.command == "backtest":
+        sys.exit(commands.backtest_sectors(settings))
     elif args.command == "upstox":
         sys.exit(commands.upstox_check(settings))
     elif args.command == "universe":

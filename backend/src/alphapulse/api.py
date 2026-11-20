@@ -8,6 +8,7 @@ from fastapi import FastAPI, Response, status
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from alphapulse.backtest_api import router as backtest_router
 from alphapulse.candidates_api import router as candidates_router
 from alphapulse.clock import Clock, utc_now
 from alphapulse.db import check_database, create_db_engine
@@ -68,6 +69,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
     app.include_router(themes_router)
     app.include_router(extraction_router)
     app.include_router(sectors_router)
+    app.include_router(backtest_router)
     app.include_router(screen_router)
     app.include_router(candidates_router)
     app.include_router(proposal_router)

@@ -670,6 +670,158 @@
         "title": "AuditorConcernOut",
         "type": "object"
       },
+      "BacktestLatest": {
+        "properties": {
+          "backtest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None until a backtest is taken."
+          }
+        },
+        "required": [
+          "backtest"
+        ],
+        "title": "BacktestLatest",
+        "type": "object"
+      },
+      "BacktestOut": {
+        "properties": {
+          "by_schedule": {
+            "title": "By Schedule",
+            "type": "boolean"
+          },
+          "cap_list_period_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AMFI list every month's units use.",
+            "title": "Cap List Period End"
+          },
+          "factors": {
+            "description": "The factors read, each weighted above 0.",
+            "items": {
+              "$ref": "#/components/schemas/FactorRef"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "first_month": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Month"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_month": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Month"
+          },
+          "members": {
+            "description": "Today's Nifty 500 members, read for every month.",
+            "title": "Members",
+            "type": "integer"
+          },
+          "members_with_units": {
+            "title": "Members With Units",
+            "type": "integer"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/MonthOut"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "reader_methods": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reader Methods",
+            "type": "array"
+          },
+          "scoring_method": {
+            "title": "Scoring Method",
+            "type": "string"
+          },
+          "summary": {
+            "items": {
+              "$ref": "#/components/schemas/HorizonOut"
+            },
+            "title": "Summary",
+            "type": "array"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          },
+          "thirds": {
+            "title": "Thirds",
+            "type": "string"
+          },
+          "unweighed": {
+            "description": "Factors 3 to 6 weighted 0, so not read.",
+            "items": {
+              "$ref": "#/components/schemas/FactorRef"
+            },
+            "title": "Unweighed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "taken_at",
+          "by_schedule",
+          "method",
+          "scoring_method",
+          "factors",
+          "unweighed",
+          "reader_methods",
+          "thirds",
+          "first_month",
+          "last_month",
+          "cap_list_period_end",
+          "members",
+          "members_with_units",
+          "summary",
+          "months"
+        ],
+        "title": "BacktestOut",
+        "type": "object"
+      },
       "BoardGroupOut": {
         "properties": {
           "rows": {
@@ -2706,6 +2858,29 @@
         "title": "Factor",
         "type": "string"
       },
+      "FactorRef": {
+        "properties": {
+          "factor": {
+            "$ref": "#/components/schemas/Factor"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "weight": {
+            "description": "The weight the backtest used, 0 to 10.",
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "factor",
+          "name",
+          "weight"
+        ],
+        "title": "FactorRef",
+        "type": "object"
+      },
       "FactorRunStatus": {
         "description": "What one factor gave in one research run.",
         "enum": [
@@ -3263,6 +3438,32 @@
           "fetched_at"
         ],
         "title": "HolidayListOut",
+        "type": "object"
+      },
+      "HorizonOut": {
+        "properties": {
+          "by_year": {
+            "items": {
+              "$ref": "#/components/schemas/YearOut"
+            },
+            "title": "By Year",
+            "type": "array"
+          },
+          "months": {
+            "description": "The window's length in months.",
+            "title": "Months",
+            "type": "integer"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/StatsOut"
+          }
+        },
+        "required": [
+          "months",
+          "overall",
+          "by_year"
+        ],
+        "title": "HorizonOut",
         "type": "object"
       },
       "ImportOut": {
@@ -4165,6 +4366,38 @@
           "small"
         ],
         "title": "MixTargetOut",
+        "type": "object"
+      },
+      "MonthOut": {
+        "properties": {
+          "factors": {
+            "description": "The factors the month's composites weighed.",
+            "items": {
+              "$ref": "#/components/schemas/Factor"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "month_end": {
+            "description": "The month's last Nifty 500 session.",
+            "format": "date",
+            "title": "Month End",
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/WindowOut"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month_end",
+          "factors",
+          "windows"
+        ],
+        "title": "MonthOut",
         "type": "object"
       },
       "MonthlyYieldOut": {
@@ -7853,6 +8086,24 @@
         "title": "SectorReadingOut",
         "type": "object"
       },
+      "SectorRef": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "SectorRef",
+        "type": "object"
+      },
       "SectorScoreOut": {
         "properties": {
           "composite": {
@@ -8615,6 +8866,77 @@
         ],
         "title": "StatementBasis",
         "type": "string"
+      },
+      "StatsOut": {
+        "properties": {
+          "hit_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hits over months tested, percent, 2 places.",
+            "title": "Hit Rate"
+          },
+          "hits": {
+            "description": "Months whose top third beat its bottom third.",
+            "title": "Hits",
+            "type": "integer"
+          },
+          "mean_spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mean of top-third return less bottom-third return, percentage points.",
+            "title": "Mean Spread"
+          },
+          "mean_top_less_nifty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mean of top-third return less the Nifty 500's, percentage points.",
+            "title": "Mean Top Less Nifty"
+          },
+          "median_spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Spread"
+          },
+          "months": {
+            "description": "Months tested: a composite and a return for 5 sectors.",
+            "title": "Months",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "months",
+          "hits",
+          "hit_rate",
+          "mean_spread",
+          "median_spread",
+          "mean_top_less_nifty"
+        ],
+        "title": "StatsOut",
+        "type": "object"
       },
       "StatusIn": {
         "additionalProperties": false,
@@ -9760,6 +10082,130 @@
         "title": "WaitingOut",
         "type": "object"
       },
+      "WindowOut": {
+        "properties": {
+          "bottom": {
+            "items": {
+              "$ref": "#/components/schemas/SectorRef"
+            },
+            "title": "Bottom",
+            "type": "array"
+          },
+          "bottom_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bottom Return"
+          },
+          "cumulative_spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sum of this window's spread and every earlier tested one's, percentage points. Windows overlap, so it is no return. None when not tested.",
+            "title": "Cumulative Spread"
+          },
+          "end": {
+            "description": "The Nifty 500 session the window ends at.",
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "months": {
+            "description": "The window's length in months.",
+            "title": "Months",
+            "type": "integer"
+          },
+          "nifty_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nifty Return"
+          },
+          "sectors": {
+            "description": "Sectors with a composite and a return over the window.",
+            "title": "Sectors",
+            "type": "integer"
+          },
+          "spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Top less bottom, percentage points.",
+            "title": "Spread"
+          },
+          "third": {
+            "description": "Sectors in each third; 0 when the month is not tested.",
+            "title": "Third",
+            "type": "integer"
+          },
+          "top": {
+            "items": {
+              "$ref": "#/components/schemas/SectorRef"
+            },
+            "title": "Top",
+            "type": "array"
+          },
+          "top_less_nifty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Less Nifty"
+          },
+          "top_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The top third's mean return, percent.",
+            "title": "Top Return"
+          }
+        },
+        "required": [
+          "months",
+          "end",
+          "sectors",
+          "third",
+          "top",
+          "bottom",
+          "top_return",
+          "bottom_return",
+          "spread",
+          "nifty_return",
+          "top_less_nifty",
+          "cumulative_spread"
+        ],
+        "title": "WindowOut",
+        "type": "object"
+      },
       "YearEndOut": {
         "properties": {
           "companies": {
@@ -9778,6 +10224,83 @@
           "companies"
         ],
         "title": "YearEndOut",
+        "type": "object"
+      },
+      "YearOut": {
+        "properties": {
+          "hit_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hits over months tested, percent, 2 places.",
+            "title": "Hit Rate"
+          },
+          "hits": {
+            "description": "Months whose top third beat its bottom third.",
+            "title": "Hits",
+            "type": "integer"
+          },
+          "mean_spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mean of top-third return less bottom-third return, percentage points.",
+            "title": "Mean Spread"
+          },
+          "mean_top_less_nifty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mean of top-third return less the Nifty 500's, percentage points.",
+            "title": "Mean Top Less Nifty"
+          },
+          "median_spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Spread"
+          },
+          "months": {
+            "description": "Months tested: a composite and a return for 5 sectors.",
+            "title": "Months",
+            "type": "integer"
+          },
+          "year": {
+            "description": "The year the windows start in.",
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "months",
+          "hits",
+          "hit_rate",
+          "mean_spread",
+          "median_spread",
+          "mean_top_less_nifty",
+          "year"
+        ],
+        "title": "YearOut",
         "type": "object"
       },
       "ZKind": {
@@ -13014,6 +13537,28 @@
           }
         },
         "summary": "Set Allocation",
+        "tags": [
+          "sectors"
+        ]
+      }
+    },
+    "/api/sectors/backtest": {
+      "get": {
+        "description": "The latest backtest of the sector model, with every month it tested.",
+        "operationId": "get_latest_backtest_api_sectors_backtest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestLatest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Latest Backtest",
         "tags": [
           "sectors"
         ]

@@ -15,9 +15,10 @@ from alphapulse.db import create_db_engine
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
 from alphapulse.market_calendar_store import import_holiday_list, parse_holiday_csv
-from alphapulse.models import IndexMembership, Instrument
+from alphapulse.models import IndexMembership, Instrument, SectorBacktest
 from alphapulse.models.enums import HistoryWindowStatus, JobStatus, Source, UpstoxSegment
 from alphapulse.raw_store import RawStore
+from alphapulse.scoring.backtest import take_backtest
 from alphapulse.settings import Settings
 from alphapulse.universe.caps import CapImport, CaptureOutcome, import_cap_file
 from alphapulse.universe.importer import NIFTY_500, import_constituents
@@ -51,6 +52,33 @@ def import_calendar(settings: Settings, year: int, path: Path) -> int:
     finally:
         engine.dispose()
     print(f"loaded {written} calendar days for {year}")
+    return 0
+
+
+def backtest_sectors(settings: Settings) -> int:
+    """Run the sector model's backtest now and print its summary."""
+    engine = create_db_engine(settings)
+    started = time.monotonic()
+    try:
+        with Session(engine) as session:
+            result = take_backtest(session, now=utc_now())
+            session.commit()
+            run = session.get_one(SectorBacktest, result.run_id)
+            used, summary = run.settings, run.summary
+    finally:
+        engine.dispose()
+    print(
+        f"backtest {result.run_id} {result.outcome}, {result.rows_written} rows written "
+        f"in {time.monotonic() - started:.1f} s: months {used['first_month']} to "
+        f"{used['last_month']}, factors read {', '.join(used['factors_read'])}"
+    )
+    for horizon, found in summary.items():
+        overall = found["overall"]
+        print(
+            f"{horizon} months: {overall['months']} tested, hit rate {overall['hit_rate']}%, "
+            f"mean spread {overall['mean_spread']}, median spread {overall['median_spread']}, "
+            f"top third less Nifty 500 {overall['mean_top_less_nifty']} (percentage points)"
+        )
     return 0
 
 
