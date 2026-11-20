@@ -19,6 +19,7 @@ from alphapulse.documents_api import router as documents_router
 from alphapulse.dossier_api import router as dossier_router
 from alphapulse.extraction_api import router as extraction_router
 from alphapulse.fund_api import router as fund_router
+from alphapulse.fund_explorer_api import router as fund_explorer_router
 from alphapulse.instruments_api import router as instruments_router
 from alphapulse.journal_api import router as journal_router
 from alphapulse.macro_api import router as macro_router
@@ -78,6 +79,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
     for router in (
         system_router,
         fund_router,
+        fund_explorer_router,
         macro_router,
         universe_router,
         documents_router,
