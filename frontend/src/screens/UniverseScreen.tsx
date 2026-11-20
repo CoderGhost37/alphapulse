@@ -1,12 +1,17 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import {
+  useClearAuditorConcern,
   useScreenSettings,
+  useSetAuditorConcern,
   useSetScreenSettings,
   useUniverseScreen,
+  type AuditorConcern,
   type Bucket,
   type Held,
+  type ScreenGate,
   type ScreenName,
   type ScreenSector,
+  type ScreenSettings,
   type ScreenStep,
   type Step,
   type UniverseScreen as Screened,
@@ -37,6 +42,11 @@ const HELD: Record<Held, string> = {
 
 const MODES = { concentrated: 'concentrated', benchmark_tilt: 'benchmark tilt' } as const
 
+/** Steps from which Kushagra can set or clear an auditor concern: the name reached the gates. */
+const CONCERN_STEPS: ReadonlySet<Step | null> = new Set<Step | null>([null, 'quality', 'within_sector'])
+
+type Concerns = ReadonlyMap<string, AuditorConcern>
+
 function BucketCell({ name }: { name: ScreenName }) {
   return (
     <span className={styles.stack}>
@@ -55,6 +65,39 @@ function CompanyCell({ name }: { name: ScreenName }) {
   )
 }
 
+function SectorRankCell({ name }: { name: ScreenName }) {
+  if (name.sector_rank === null) return <>–</>
+  return (
+    <>
+      {name.sector_rank} of {name.sector_ranked}
+    </>
+  )
+}
+
+function CompositeCell({ name }: { name: ScreenName }) {
+  return (
+    <span className={styles.stack}>
+      {formatZ(name.composite, 4)}
+      {name.partial && <span className={styles.codes}>Partial</span>}
+    </span>
+  )
+}
+
+/** The gates that passed a name without judging it, because the data was missing. */
+function NotesCell({ name }: { name: ScreenName }) {
+  const notes = name.gates.filter((check) => check.outcome === 'not_judged')
+  if (notes.length === 0) return <>–</>
+  return (
+    <span className={styles.stack}>
+      {notes.map((check) => (
+        <span key={check.gate} className={styles.reason}>
+          {check.detail}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 export function UniverseScreen() {
   const runs = useResearchRuns()
   const [chosen, setChosen] = useState<number | null>(null)
@@ -67,7 +110,7 @@ export function UniverseScreen() {
     <Page>
       <PageHeader
         title="Screen"
-        description="Narrows the Nifty 500 to the names worth researching, for one research run: members on the run’s date, in the sectors its weights hold, in an AMFI market-cap bucket that may pass, with enough daily trading. It is worked out when you open it, under the sector weight settings and liquidity floors in force now. Quality gates and the within-sector score come later."
+        description="Narrows the Nifty 500 to a shortlist worth researching, for one research run: members on the run’s date, in the sectors its weights hold, in an AMFI market-cap bucket that may pass, with enough daily trading, through the quality gates, then the top K per sector by company score. It is worked out when you open it, under the sector weight settings, screen settings and auditor concerns in force now."
       />
       <Card title="Research run">
         {runs.isPending && <p className={styles.hint}>Loading the research runs.</p>}
@@ -101,7 +144,7 @@ export function UniverseScreen() {
         )}
       </Card>
       {screened.data && <Results screened={screened.data} />}
-      <FloorsCard />
+      <SettingsCard />
     </Page>
   )
 }
@@ -116,20 +159,26 @@ function RunNote({ screened }: { screened: Screened }) {
         ? `Market caps from AMFI’s list for the six months ended ${formatIstDate(capList.period_end)}.`
         : 'No AMFI market-cap list had been loaded by the run’s moment.'}{' '}
       Liquidity floors {formatCrore(settings.large_mid_floor)} for large and mid caps and {formatCrore(settings.small_floor)}{' '}
-      for small caps, on the median of the last 20 sessions’ close × volume.
+      for small caps, on the median of the last 20 sessions’ close × volume. The top {settings.top_k} per sector by
+      company score make the shortlist.
     </p>
   )
 }
 
 function Results({ screened }: { screened: Screened }) {
+  const concerns = useMemo(
+    () => new Map(screened.auditor_concerns.map((concern) => [concern.isin, concern])),
+    [screened.auditor_concerns],
+  )
   return (
     <>
       <Card title="Funnel" description="How many names each step took in, dropped and passed on.">
         <Funnel steps={screened.steps} />
       </Card>
       <SectorsCard sectors={screened.sectors} />
-      <PassedCard names={screened.names} />
-      <DroppedCard names={screened.names} steps={screened.steps} />
+      <GatesCard gates={screened.gates} concerns={screened.auditor_concerns} />
+      <ShortlistCard names={screened.names} concerns={concerns} topK={screened.settings.top_k} />
+      <DroppedCard names={screened.names} steps={screened.steps} concerns={concerns} />
     </>
   )
 }
@@ -139,8 +188,7 @@ function Funnel({ steps }: { steps: readonly ScreenStep[] }) {
   return (
     <ol className={styles.funnel} aria-label="Funnel">
       {steps.map((step, index) => {
-        const kept = step.passed ?? step.entered
-        const width = total === 0 ? 0 : Math.round((kept / total) * 1000) / 10
+        const width = total === 0 ? 0 : Math.round((step.passed / total) * 1000) / 10
         return (
           <li key={step.step} className={styles.step}>
             <div className={styles.stepHead}>
@@ -148,13 +196,12 @@ function Funnel({ steps }: { steps: readonly ScreenStep[] }) {
                 {index + 1}. {step.name}
               </span>
               <span className={`${styles.stepCounts} tabular`}>
-                {step.built ? `${step.entered} in · ${step.dropped ?? 0} out · ${step.passed ?? 0} passed` : 'Not built yet'}
+                {step.entered} in · {step.dropped} out · {step.passed} passed
               </span>
             </div>
             <div className={styles.bar} aria-hidden="true">
-              <div className={step.built ? styles.fill : styles.fillMuted} style={{ width: `${width}%` }} />
+              <div className={styles.fill} style={{ width: `${width}%` }} />
             </div>
-            {step.needs && <p className={styles.hint}>Needs: {step.needs}</p>}
           </li>
         )
       })}
@@ -189,6 +236,59 @@ function SectorsCard({ sectors }: { sectors: readonly ScreenSector[] }) {
   )
 }
 
+function GatesCard({ gates, concerns }: { gates: readonly ScreenGate[]; concerns: readonly AuditorConcern[] }) {
+  const clear = useClearAuditorConcern()
+  return (
+    <Card
+      title="Quality gates"
+      description="Step 5. Each gate is a hard filter with its reason; a gate without the data to judge lets the name pass with a note."
+    >
+      <ul className={styles.gates} aria-label="Quality gates">
+        {gates.map((gate) => (
+          <li key={gate.gate} className={styles.gate}>
+            <span className={styles.stepName}>
+              {gate.name}
+              <span className={styles.state}>{gate.applied ? 'On' : 'Not applied'}</span>
+            </span>
+            <span className={styles.reason}>{gate.detail}</span>
+          </li>
+        ))}
+      </ul>
+      {concerns.length > 0 && (
+        <>
+          <h3 className={styles.subhead}>Auditor concerns set</h3>
+          <ul className={styles.gates} aria-label="Auditor concerns">
+            {concerns.map((concern) => (
+              <li key={concern.isin} className={styles.concern}>
+                <span className={styles.stack}>
+                  {concern.name}
+                  <span className={styles.codes}>
+                    {concern.symbol ?? concern.isin}, set {formatIstDate(concern.set_at.slice(0, 10))}
+                  </span>
+                  <span className={styles.reason}>{concern.reason}</span>
+                </span>
+                <Button
+                  variant="ghost"
+                  disabled={clear.isPending}
+                  aria-label={`Clear the auditor concern on ${concern.name}`}
+                  onClick={() => clear.mutate(concern.isin)}
+                >
+                  Clear
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {clear.isError && (
+        <p role="alert" className={styles.error}>
+          {clear.error.message}
+        </p>
+      )}
+    </Card>
+  )
+}
+
 function SectorFilter({
   names,
   value,
@@ -219,38 +319,134 @@ function SectorFilter({
   )
 }
 
-function PassedCard({ names }: { names: readonly ScreenName[] }) {
+/** Opens the concern form for a name, or clears the concern it has. */
+function ConcernAction({
+  name,
+  concerns,
+  onEdit,
+}: {
+  name: ScreenName
+  concerns: Concerns
+  onEdit: (name: ScreenName) => void
+}) {
+  const clear = useClearAuditorConcern()
+  if (!CONCERN_STEPS.has(name.dropped_at)) return <>–</>
+  if (concerns.has(name.isin)) {
+    return (
+      <Button
+        variant="ghost"
+        disabled={clear.isPending}
+        aria-label={`Clear the auditor concern on ${name.name}`}
+        onClick={() => clear.mutate(name.isin)}
+      >
+        Clear concern
+      </Button>
+    )
+  }
+  return (
+    <Button variant="ghost" aria-label={`Set an auditor concern on ${name.name}`} onClick={() => onEdit(name)}>
+      Set concern
+    </Button>
+  )
+}
+
+function ConcernForm({ name, onDone }: { name: ScreenName; onDone: () => void }) {
+  const save = useSetAuditorConcern()
+  const [reason, setReason] = useState('')
+  const id = useId()
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    save.mutate({ isin: name.isin, reason }, { onSuccess: onDone })
+  }
+
+  return (
+    <form className={styles.concernForm} onSubmit={submit} aria-label={`Auditor concern on ${name.name}`}>
+      <label className={styles.field} htmlFor={id}>
+        <span>
+          Auditor concern on {name.name} ({name.symbol ?? name.isin})
+        </span>
+      </label>
+      <textarea
+        id={id}
+        rows={2}
+        maxLength={500}
+        value={reason}
+        className={styles.textarea}
+        placeholder="What the auditor said, and where"
+        onChange={(event) => setReason(event.target.value)}
+        autoFocus
+      />
+      <div className={styles.actions}>
+        <Button type="submit" variant="primary" disabled={save.isPending || reason.trim() === ''}>
+          {save.isPending ? 'Saving…' : 'Set concern'}
+        </Button>
+        <Button onClick={onDone}>Cancel</Button>
+      </div>
+      <p className={styles.hint}>While it is set, the quality gates drop the name in every run’s screen.</p>
+      {save.isError && (
+        <p role="alert" className={styles.error}>
+          {save.error.message}
+        </p>
+      )}
+    </form>
+  )
+}
+
+function ShortlistCard({ names, concerns, topK }: { names: readonly ScreenName[]; concerns: Concerns; topK: string }) {
   const [sector, setSector] = useState('all')
-  const passed = useMemo(() => names.filter((name) => name.dropped_at === null), [names])
-  const rows = passed.filter((name) => sector === 'all' || name.sector_code === sector)
+  const [editing, setEditing] = useState<ScreenName | null>(null)
+  const shortlisted = useMemo(() => names.filter((name) => name.dropped_at === null), [names])
+  const rows = shortlisted.filter((name) => sector === 'all' || name.sector_code === sector)
   const columns: readonly Column<ScreenName>[] = [
     { id: 'company', header: 'Company', cell: (name) => <CompanyCell name={name} /> },
     { id: 'sector', header: 'Sector', cell: (name) => name.sector_name },
+    { id: 'rank', header: 'Sector rank', numeric: true, cell: (name) => <SectorRankCell name={name} /> },
+    { id: 'composite', header: 'Company score', numeric: true, cell: (name) => <CompositeCell name={name} /> },
     { id: 'bucket', header: 'Market cap (AMFI)', cell: (name) => <BucketCell name={name} /> },
     { id: 'traded', header: 'Median traded value', numeric: true, cell: (name) => formatCrore(name.traded_value) },
+    {
+      id: 'concern',
+      header: 'Auditor',
+      cell: (name) => <ConcernAction name={name} concerns={concerns} onEdit={setEditing} />,
+    },
+    { id: 'notes', header: 'Gate notes', cell: (name) => <NotesCell name={name} /> },
   ]
   return (
-    <Card title="Passed" description="Names through every built step, waiting for the quality gates and the within-sector score.">
+    <Card
+      title="Shortlist"
+      description={`The top ${topK} per sector by company score among the names that passed the gates. The sector rank is against every member of the sector, so it can be below ${topK} when a name above it failed a gate.`}
+    >
       <div className={styles.filters}>
-        <SectorFilter names={passed} value={sector} onChange={setSector} />
+        <SectorFilter names={shortlisted} value={sector} onChange={setSector} />
         <span className={styles.shown}>
-          {rows.length} of {passed.length}
+          {rows.length} of {shortlisted.length}
         </span>
       </div>
+      {editing && <ConcernForm key={editing.isin} name={editing} onDone={() => setEditing(null)} />}
       <DataTable
-        caption="Passed"
+        caption="Shortlist"
         columns={columns}
         rows={rows}
         rowKey={(name) => String(name.instrument_id)}
-        empty={<p className={styles.hint}>No name passed.</p>}
+        empty={<p className={styles.hint}>No name made the shortlist.</p>}
       />
     </Card>
   )
 }
 
-function DroppedCard({ names, steps }: { names: readonly ScreenName[]; steps: readonly ScreenStep[] }) {
+function DroppedCard({
+  names,
+  steps,
+  concerns,
+}: {
+  names: readonly ScreenName[]
+  steps: readonly ScreenStep[]
+  concerns: Concerns
+}) {
   const [step, setStep] = useState<Step | 'all'>('all')
   const [sector, setSector] = useState('all')
+  const [editing, setEditing] = useState<ScreenName | null>(null)
   const stepId = useId()
   const dropped = useMemo(() => names.filter((name) => name.dropped_at !== null), [names])
   const numbers = new Map(steps.map((item, index) => [item.step, index + 1]))
@@ -269,6 +465,11 @@ function DroppedCard({ names, steps }: { names: readonly ScreenName[]; steps: re
     { id: 'bucket', header: 'Market cap (AMFI)', cell: (name) => <BucketCell name={name} /> },
     { id: 'traded', header: 'Median traded value', numeric: true, cell: (name) => formatCrore(name.traded_value) },
     { id: 'reason', header: 'Why', cell: (name) => <span className={styles.reason}>{name.reason}</span> },
+    {
+      id: 'concern',
+      header: 'Auditor',
+      cell: (name) => <ConcernAction name={name} concerns={concerns} onEdit={setEditing} />,
+    },
   ]
   return (
     <Card title="Dropped" description="Each name stops at the first step it fails, with the reason.">
@@ -282,7 +483,7 @@ function DroppedCard({ names, steps }: { names: readonly ScreenName[]; steps: re
           >
             <option value="all">All steps</option>
             {steps
-              .filter((item) => item.built && item.step !== 'nifty_500')
+              .filter((item) => item.step !== 'nifty_500')
               .map((item) => (
                 <option key={item.step} value={item.step}>
                   {numbers.get(item.step)}. {item.name}
@@ -295,6 +496,7 @@ function DroppedCard({ names, steps }: { names: readonly ScreenName[]; steps: re
           {rows.length} of {dropped.length}
         </span>
       </div>
+      {editing && <ConcernForm key={editing.isin} name={editing} onDone={() => setEditing(null)} />}
       <DataTable
         caption="Dropped"
         columns={columns}
@@ -306,11 +508,18 @@ function DroppedCard({ names, steps }: { names: readonly ScreenName[]; steps: re
   )
 }
 
-function FloorsCard() {
-  const settings = useScreenSettings()
-  const save = useSetScreenSettings()
-  const [draft, setDraft] = useState<{ large_mid_floor?: string; small_floor?: string }>({})
+interface Draft {
+  large_mid_floor?: string
+  small_floor?: string
+  negative_ocf_gate?: boolean
+  negative_ocf_years?: string
+  leverage_gate?: boolean
+  top_k?: string
+  limits?: Readonly<Record<string, string>>
+}
 
+function SettingsCard() {
+  const settings = useScreenSettings()
   if (settings.isPending) return null
   if (settings.isError) {
     return (
@@ -319,49 +528,136 @@ function FloorsCard() {
       </p>
     )
   }
-  const saved = settings.data
-  const largeMid = draft.large_mid_floor ?? saved.large_mid_floor
-  const small = draft.small_floor ?? saved.small_floor
+  return <SettingsForm saved={settings.data} />
+}
+
+function SettingsForm({ saved }: { saved: ScreenSettings }) {
+  const save = useSetScreenSettings()
+  const [draft, setDraft] = useState<Draft>({})
+  const value = {
+    large_mid_floor: draft.large_mid_floor ?? saved.large_mid_floor,
+    small_floor: draft.small_floor ?? saved.small_floor,
+    negative_ocf_gate: draft.negative_ocf_gate ?? saved.negative_ocf_gate,
+    negative_ocf_years: draft.negative_ocf_years ?? saved.negative_ocf_years,
+    leverage_gate: draft.leverage_gate ?? saved.leverage_gate,
+    top_k: draft.top_k ?? saved.top_k,
+  }
+  const limit = (code: string, fallback: string) => draft.limits?.[code] ?? fallback
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     save.mutate(
-      { large_mid_floor: largeMid, small_floor: small },
+      {
+        ...value,
+        leverage_limits: saved.leverage_limits.map((item) => ({
+          sector_code: item.sector_code,
+          limit: limit(item.sector_code, item.limit),
+        })),
+      },
       { onSuccess: () => setDraft({}) },
     )
   }
 
   return (
     <Card
-      title="Liquidity floors"
-      description="The least median daily traded value a name needs at step 4, in whole crore. Every run’s screen uses the floors in force when you open it."
+      title="Screen settings"
+      description="Liquidity floors for step 4, the quality gates of step 5 and K for step 6. Every run’s screen uses the settings in force when you open it."
     >
-      <form className={styles.filters} onSubmit={submit} aria-label="Liquidity floors">
-        <label className={styles.field}>
-          <span>Large and mid caps, ₹ crore</span>
-          <input
-            inputMode="numeric"
-            className={styles.number}
-            value={largeMid}
-            onChange={(event) => setDraft({ ...draft, large_mid_floor: event.target.value })}
-          />
-        </label>
-        <label className={styles.field}>
-          <span>Small caps, ₹ crore</span>
-          <input
-            inputMode="numeric"
-            className={styles.number}
-            value={small}
-            onChange={(event) => setDraft({ ...draft, small_floor: event.target.value })}
-          />
-        </label>
-        <Button type="submit" disabled={save.isPending}>
-          {save.isPending ? 'Saving…' : 'Save floors'}
-        </Button>
+      <form className={styles.settings} onSubmit={submit} aria-label="Screen settings">
+        <fieldset className={styles.group}>
+          <legend>Liquidity floors, ₹ crore</legend>
+          <label className={styles.field}>
+            <span>Large and mid caps</span>
+            <input
+              inputMode="numeric"
+              className={styles.number}
+              value={value.large_mid_floor}
+              onChange={(event) => setDraft({ ...draft, large_mid_floor: event.target.value })}
+            />
+          </label>
+          <label className={styles.field}>
+            <span>Small caps</span>
+            <input
+              inputMode="numeric"
+              className={styles.number}
+              value={value.small_floor}
+              onChange={(event) => setDraft({ ...draft, small_floor: event.target.value })}
+            />
+          </label>
+          <p className={styles.hint}>Each a whole number of crore from 1 to 1000.</p>
+        </fieldset>
+        <fieldset className={styles.group}>
+          <legend>Negative operating cash flow</legend>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={value.negative_ocf_gate}
+              onChange={(event) => setDraft({ ...draft, negative_ocf_gate: event.target.checked })}
+            />
+            Drop names with negative cash flow
+          </label>
+          <label className={styles.field}>
+            <span>Negative years of the last 5</span>
+            <input
+              inputMode="numeric"
+              className={styles.number}
+              value={value.negative_ocf_years}
+              onChange={(event) => setDraft({ ...draft, negative_ocf_years: event.target.value })}
+            />
+          </label>
+          <p className={styles.hint}>1 to 5. Not for financials.</p>
+        </fieldset>
+        <fieldset className={styles.group}>
+          <legend>Total liabilities to equity</legend>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={value.leverage_gate}
+              onChange={(event) => setDraft({ ...draft, leverage_gate: event.target.checked })}
+            />
+            Drop names above their sector’s limit
+          </label>
+          <p className={styles.hint}>
+            A stand-in for debt to equity: Upstox sends no borrowings, so every liability counts. Each limit from 0.1 to
+            100, at most 2 decimal places. Not for financials.
+          </p>
+          <div className={styles.limits}>
+            {saved.leverage_limits.map((item) => (
+              <label key={item.sector_code} className={styles.field}>
+                <span>{item.sector_name}</span>
+                <input
+                  inputMode="decimal"
+                  className={styles.number}
+                  value={limit(item.sector_code, item.limit)}
+                  onChange={(event) =>
+                    setDraft({ ...draft, limits: { ...draft.limits, [item.sector_code]: event.target.value } })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className={styles.group}>
+          <legend>Shortlist</legend>
+          <label className={styles.field}>
+            <span>K, names kept per sector</span>
+            <input
+              inputMode="numeric"
+              className={styles.number}
+              value={value.top_k}
+              onChange={(event) => setDraft({ ...draft, top_k: event.target.value })}
+            />
+          </label>
+          <p className={styles.hint}>1 to 20.</p>
+        </fieldset>
+        <div className={styles.actions}>
+          <Button type="submit" variant="primary" disabled={save.isPending}>
+            {save.isPending ? 'Saving…' : 'Save settings'}
+          </Button>
+        </div>
       </form>
-      <p className={styles.hint}>Each a whole number of crore from 1 to 1000.</p>
       <p role="status" className={styles.saved}>
-        {save.isSuccess && 'Floors saved. The screen above uses them.'}
+        {save.isSuccess && 'Settings saved. The screen above uses them.'}
       </p>
       {save.isError && (
         <p role="alert" className={styles.error}>

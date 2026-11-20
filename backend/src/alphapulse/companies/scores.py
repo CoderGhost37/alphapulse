@@ -10,7 +10,7 @@ metric that other companies have one for.
 """
 
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -90,7 +90,6 @@ def sector_companies(session: Session, sector_code: str, at: datetime) -> Sector
     sector = session.get(Sector, sector_code)
     if sector is None:
         raise UnknownSectorError(f"No sector has the code {sector_code}.")
-    metric_set = sets.shipped()[sector_code]
     ids = [m.instrument_id for m in sector_index.basket(session, at=at).in_sector(sector_code)]
     names = {
         instrument_id: (symbol, name)
@@ -98,8 +97,20 @@ def sector_companies(session: Session, sector_code: str, at: datetime) -> Sector
             select(Instrument.id, Instrument.symbol, Instrument.name).where(Instrument.id.in_(ids))
         )
     }
-    companies = metrics.companies(session, ids, at)
+    return score_sector(sector.code, sector.name, at, metrics.companies(session, ids, at), names)
 
+
+def score_sector(
+    sector_code: str,
+    sector_name: str,
+    at: datetime,
+    companies: Sequence[metrics.Company],
+    names: Mapping[int, tuple[str | None, str]],
+) -> SectorCompanies:
+    """Scores `companies`, every member of the sector at `at`, against each other. `names`
+    gives each one's symbol and name by instrument id.
+    """
+    metric_set = sets.shipped()[sector_code]
     spreads = []
     scores: dict[int, dict[str, Score]] = {company.instrument_id: {} for company in companies}
     for entry in metric_set.entries:
@@ -149,8 +160,8 @@ def sector_companies(session: Session, sector_code: str, at: datetime) -> Sector
     )
     rest = sorted((c for c in unranked if c.composite is None), key=lambda c: c.symbol or c.name)
     return SectorCompanies(
-        sector_code=sector.code,
-        sector_name=sector.name,
+        sector_code=sector_code,
+        sector_name=sector_name,
         at=at,
         metric_set=metric_set,
         metrics=tuple(spreads),

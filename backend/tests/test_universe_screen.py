@@ -7,24 +7,14 @@ from typing import Any, NamedTuple
 import pytest
 from conftest import FakeClock
 from fastapi.testclient import TestClient
+from screen_seed import add_cap_list, bar, settings_body, weekdays_before
+from screen_seed import add_run as add_scored_run
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from alphapulse.api import create_app
 from alphapulse.clock import IST
-from alphapulse.models import (
-    AuditLog,
-    CapList,
-    CapListCapture,
-    CapListEntry,
-    Instrument,
-    PriceBar,
-    RawArtifact,
-    ResearchRun,
-    Sector,
-    SectorScore,
-)
-from alphapulse.models.enums import CapCategory, Source, Timeframe
+from alphapulse.models import AuditLog, CapListCapture, Instrument, ResearchRun
 from alphapulse.raw_store import RawStore
 from alphapulse.scoring.allocation import (
     AllocationMode,
@@ -87,15 +77,6 @@ def isin(n: int) -> str:
     return f"INE{n:08d}0"
 
 
-def weekdays_before(day: date, count: int) -> list[date]:
-    found: list[date] = []
-    while len(found) < count:
-        day -= timedelta(days=1)
-        if day.weekday() < 5:
-            found.append(day)
-    return found[::-1]
-
-
 def constituents(members: Mapping[str, Member]) -> bytes:
     rows = "".join(
         f"{symbol} Ltd,{member.industry},{symbol},EQ,{isin(n)}\n"
@@ -104,39 +85,8 @@ def constituents(members: Mapping[str, Member]) -> bytes:
     return f"Company Name,Industry,Symbol,Series,ISIN Code\n{rows}".encode()
 
 
-def bar(instrument_id: int, day: date, crore: str) -> PriceBar:
-    # Close 100, so volume is crore times 10^5.
-    return PriceBar(
-        instrument_id=instrument_id,
-        timeframe=Timeframe.DAY,
-        starts_at=datetime(day.year, day.month, day.day, tzinfo=IST),
-        open=Decimal(100),
-        high=Decimal(100),
-        low=Decimal(100),
-        close=Decimal(100),
-        volume=int(Decimal(crore) * 10**5),
-    )
-
-
 def add_run(session: Session, taken_at: datetime) -> int:
-    run = ResearchRun(taken_at=taken_at, method="test", fingerprint=f"{taken_at:%Y%m%d}".zfill(64))
-    session.add(run)
-    session.flush()
-    for code in session.scalars(select(Sector.code)):
-        composite, early = COMPOSITES.get(code, (None, False))
-        session.add(
-            SectorScore(
-                run_id=run.id,
-                sector_code=code,
-                composite=None if composite is None else Decimal(composite),
-                weight_used=Decimal(0) if composite is None else Decimal(1),
-                factors_used=0 if composite is None else 1,
-                stage_detail="Not staged in this test.",
-                early=early,
-            )
-        )
-    session.flush()
-    return run.id
+    return add_scored_run(session, taken_at, COMPOSITES)
 
 
 def seed(session: Session, store: RawStore) -> int:
@@ -152,39 +102,13 @@ def seed(session: Session, store: RawStore) -> int:
             content=constituents(members),
             now=TAKEN,
         )
-    artifact = RawArtifact(
-        source=Source.AMFI, name="caps", sha256="0" * 64, content_type="x", size_bytes=0
-    )
-    listed = {symbol: member for symbol, member in everyone.items() if member.rank is not None}
-    cap_list = CapList(sha256="1" * 64, period_end=date(2026, 6, 30), entries=len(listed))
-    session.add_all([artifact, cap_list])
-    session.flush()
-    categories = [(100, CapCategory.LARGE), (250, CapCategory.MID)]
-    ids = dict(session.execute(select(Instrument.symbol, Instrument.id)).all())
     numbers = {symbol: n for n, symbol in enumerate(everyone, start=1)}
-    for symbol, member in listed.items():
-        assert member.rank is not None
-        session.add(
-            CapListEntry(
-                list_id=cap_list.id,
-                isin=isin(numbers[symbol]),
-                rank=member.rank,
-                company_name=symbol,
-                category=next(
-                    (c for top, c in categories if member.rank <= top), CapCategory.SMALL
-                ),
-                average_crore=Decimal(1000),
-            )
-        )
+    ranks = {symbol: member.rank for symbol, member in everyone.items() if member.rank is not None}
+    add_cap_list(session, {isin(numbers[symbol]): rank for symbol, rank in ranks.items()})
+    ids = dict(session.execute(select(Instrument.symbol, Instrument.id)).all())
+    for symbol in ranks:
         # A bar in the list's six months gives the member units for benchmark tilt.
         session.add(bar(ids[symbol], date(2026, 3, 2), "1"))
-    session.add(
-        CapListCapture(
-            list_id=cap_list.id,
-            raw_artifact_id=artifact.id,
-            captured_at=datetime(2026, 7, 15, tzinfo=UTC),
-        )
-    )
     for symbol, member in everyone.items():
         days = weekdays_before(TAKEN.astimezone(IST).date(), len(member.traded))
         session.add_all(
@@ -207,20 +131,31 @@ def outcomes(found: Screen) -> dict[str, tuple[ScreenStep | None, str | None]]:
     return {name.symbol or "": (name.dropped_at, name.reason) for name in found.names}
 
 
+def no_score(sector_name: str) -> tuple[ScreenStep, str]:
+    """No member here has statements, so each that passes step 4 passes the gates with notes
+    and has no company score at step 6.
+    """
+    return (
+        ScreenStep.WITHIN_SECTOR,
+        f"No company score: none of the metrics weighed in {sector_name} has a Z for it (no "
+        "two consecutive years with revenue and net profit).",
+    )
+
+
 def test_concentrated_walks_each_member_to_its_first_failed_step(
     session: Session, seeded: int
 ) -> None:
     found = screen_run(session, seeded)
 
     assert outcomes(found) == {
-        "BIGCAP": (None, None),
+        "BIGCAP": no_score("Capital goods"),
         "MIDCAP": (
             ScreenStep.LIQUIDITY,
             "Median traded value ₹9.99 crore over the last 20 sessions is below the ₹10 crore "
             "floor for mid caps.",
         ),
-        "TOPSMALL": (None, None),
-        "EARLYSMALL": (None, None),
+        "TOPSMALL": no_score("Capital goods"),
+        "EARLYSMALL": no_score("FMCG"),
         "THINSMALL": (
             ScreenStep.LIQUIDITY,
             "Median traded value ₹20.00 crore over the last 20 sessions is below the ₹25 crore "
@@ -296,9 +231,9 @@ def test_benchmark_tilt_holds_every_weighted_sector_and_gates_small_caps_by_rank
         "Small cap (AMFI rank 450) in Power, which is neither in the top 2 sectors by composite "
         "nor early.",
     )
-    assert result["CHEMSMALL"] == (None, None)
-    assert result["POWERBIG"] == (None, None)
-    assert result["HEALTHMID"] == (None, None)
+    assert result["CHEMSMALL"] == no_score("Chemicals")
+    assert result["POWERBIG"] == no_score("Power")
+    assert result["HEALTHMID"] == no_score("Healthcare")
     held = {s.sector_code: s.held_as for s in found.sectors if s.held_as is not None}
     assert set(held) == {"capital_goods", "it", "fmcg", "power", "chemicals", "healthcare"}
     assert set(held.values()) == {Held.BENCHMARK_TILT}
@@ -312,11 +247,9 @@ def test_counts_add_up_step_by_step(session: Session, seeded: int) -> None:
         (ScreenStep.SECTORS, 11, 4, 7),
         (ScreenStep.MARKET_CAP, 7, 1, 6),
         (ScreenStep.LIQUIDITY, 6, 3, 3),
-        (ScreenStep.QUALITY, 3, None, None),
-        (ScreenStep.WITHIN_SECTOR, 3, None, None),
+        (ScreenStep.QUALITY, 3, 0, 3),
+        (ScreenStep.WITHIN_SECTOR, 3, 3, 0),
     ]
-    assert [s.built for s in steps] == [True, True, True, True, False, False]
-    assert all(s.needs for s in steps if not s.built)
 
 
 def test_without_an_amfi_list_every_held_name_drops_at_the_market_cap_step(
@@ -363,68 +296,32 @@ def test_the_screen_uses_the_floors_in_force_when_read(
     client: TestClient, clean_ops: Engine
 ) -> None:
     before = client.get(f"/api/screen/runs/{run_id(clean_ops)}").json()
-    client.put("/api/screen/settings", json={"large_mid_floor": "9", "small_floor": "20"})
+    client.put("/api/screen/settings", json=settings_body(large_mid_floor="9", small_floor="20"))
     after = client.get(f"/api/screen/runs/{run_id(clean_ops)}").json()
 
-    def passed(screen: dict[str, Any]) -> set[str]:
-        return {name["symbol"] for name in screen["names"] if name["dropped_at"] is None}
+    def past_liquidity(screen: dict[str, Any]) -> set[str]:
+        return {
+            name["symbol"]
+            for name in screen["names"]
+            if name["dropped_at"] in (None, "quality", "within_sector")
+        }
 
-    assert passed(after) - passed(before) == {"MIDCAP", "THINSMALL"}
-    assert (before["settings"], after["settings"]) == (
-        {"large_mid_floor": "10", "small_floor": "25"},
-        {"large_mid_floor": "9", "small_floor": "20"},
-    )
+    assert past_liquidity(after) - past_liquidity(before) == {"MIDCAP", "THINSMALL"}
+    floors = [
+        (screen["settings"]["large_mid_floor"], screen["settings"]["small_floor"])
+        for screen in (before, after)
+    ]
+    assert floors == [("10", "25"), ("9", "20")]
     assert before["allocation"] == {"mode": "concentrated", "top_n": 2}
     assert before["day"] == "2026-11-20"
     assert before["cap_list"]["period_end"] == "2026-06-30"
     big = next(name for name in before["names"] if name["symbol"] == "BIGCAP")
     assert (big["traded_value"], big["bucket"], big["amfi_rank"]) == ("49.5", "large", 5)
     (row,) = audited(clean_ops)
-    assert (row.entity_id, row.before, row.after) == (
-        "screen",
-        {"large_mid_floor": 10, "small_floor": 25},
-        {"large_mid_floor": 9, "small_floor": 20},
-    )
-
-
-def test_settings_start_at_the_plans_floors_and_the_same_again_writes_nothing(
-    client: TestClient, clean_ops: Engine
-) -> None:
-    assert client.get("/api/screen/settings").json() == {
-        "large_mid_floor": "10",
-        "small_floor": "25",
-    }
-
-    same = client.put("/api/screen/settings", json={"large_mid_floor": "10", "small_floor": "25"})
-
-    assert same.status_code == 200
-    assert audited(clean_ops) == []
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"large_mid_floor": "0"},
-        {"small_floor": "1001"},
-        {"small_floor": 25},
-        {"large_mid_floor": "10.5"},
-        {"large_mid_floor": "\uff11\uff10"},
-        {"extra": 1},
-    ],
-)
-def test_refused_settings_change_nothing(
-    client: TestClient, clean_ops: Engine, change: dict[str, Any]
-) -> None:
-    response = client.put(
-        "/api/screen/settings", json={"large_mid_floor": "12", "small_floor": "30"} | change
-    )
-
-    assert response.status_code == 422
-    assert audited(clean_ops) == []
-    assert client.get("/api/screen/settings").json() == {
-        "large_mid_floor": "10",
-        "small_floor": "25",
-    }
+    assert row.entity_id == "screen"
+    assert row.before is not None
+    assert row.after == row.before | {"large_mid_floor": 9, "small_floor": 20}
+    assert (row.before["large_mid_floor"], row.before["small_floor"]) == (10, 25)
 
 
 def test_an_unknown_run_is_not_found(client: TestClient) -> None:

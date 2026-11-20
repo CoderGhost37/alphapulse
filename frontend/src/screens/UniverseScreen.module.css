@@ -119,16 +119,125 @@
   overflow: hidden;
 }
 
-.fill,
-.fillMuted {
+.fill {
   height: 100%;
+  background: var(--ap-brand);
   border-radius: var(--ap-radius-md);
 }
 
-.fill {
-  background: var(--ap-brand);
+.gates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-3);
+  padding: 0;
+  margin: 0;
+  list-style: none;
 }
 
-.fillMuted {
-  background: var(--ap-border);
+.gate,
+.concern {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  min-width: 0;
+}
+
+.concern {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ap-space-2);
+}
+
+.gate .reason,
+.concern .reason {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.state {
+  margin-left: var(--ap-space-2);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ap-text-muted);
+}
+
+.subhead {
+  margin: var(--ap-space-4) 0 var(--ap-space-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.concernForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-2);
+  padding: var(--ap-space-3);
+  margin-bottom: var(--ap-space-3);
+  background: var(--ap-elevated);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+}
+
+.textarea {
+  width: 100%;
+  min-height: 56px;
+  padding: var(--ap-space-2) var(--ap-space-3);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ap-text);
+  background: var(--ap-surface);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+  resize: vertical;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-2);
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-4);
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ap-space-3);
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.group legend {
+  padding: 0;
+  margin-bottom: var(--ap-space-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.group .hint {
+  flex-basis: 100%;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--ap-space-2);
+  flex-basis: 100%;
+  font-size: 14px;
+}
+
+.limits {
+  display: grid;
+  flex-basis: 100%;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: var(--ap-space-3);
 }

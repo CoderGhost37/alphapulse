@@ -560,6 +560,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/screen/auditor-concerns/{isin}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Auditor Concern
+         * @description Set or replace an auditor concern. While it is set, step 5 drops the company in every
+         *     run's screen. The same reason again changes nothing.
+         */
+        put: operations["set_auditor_concern_api_screen_auditor_concerns__isin__put"];
+        post?: never;
+        /**
+         * Clear Auditor Concern
+         * @description Clear an auditor concern. Clearing one that is not set changes nothing.
+         */
+        delete: operations["clear_auditor_concern_api_screen_auditor_concerns__isin__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/screen/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -569,7 +594,8 @@ export interface paths {
         };
         /**
          * Get Screen
-         * @description The universe screen for a research run, under the settings in force when read.
+         * @description The universe screen for a research run, under the settings and auditor concerns in
+         *     force when read.
          */
         get: operations["get_screen_api_screen_runs__run_id__get"];
         put?: never;
@@ -591,8 +617,8 @@ export interface paths {
         get: operations["get_screen_settings_api_screen_settings_get"];
         /**
          * Set Screen Settings
-         * @description Replace the liquidity floors. Every run's screen uses the floors in force when read. The
-         *     same floors again change nothing.
+         * @description Replace the liquidity floors, the quality gates and K. Every run's screen uses the
+         *     settings in force when read. The same settings again change nothing.
          */
         put: operations["set_screen_settings_api_screen_settings_put"];
         post?: never;
@@ -1380,6 +1406,32 @@ export interface components {
              */
             next_before: number | null;
         };
+        /** AuditorConcernIn */
+        AuditorConcernIn: {
+            /**
+             * Reason
+             * @description Trimmed, 1 to 500 characters.
+             */
+            reason: string;
+        };
+        /** AuditorConcernOut */
+        AuditorConcernOut: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Set At
+             * Format: date-time
+             */
+            set_at: string;
+            /** Symbol */
+            symbol: string | null;
+        };
         /**
          * Bound
          * @enum {string}
@@ -1952,6 +2004,24 @@ export interface components {
              */
             factors: components["schemas"]["FactorWeightOut"][];
         };
+        /**
+         * Gate
+         * @enum {string}
+         */
+        Gate: "negative_ocf" | "leverage" | "pledge" | "auditor_concern";
+        /** GateCheckOut */
+        GateCheckOut: {
+            /** Detail */
+            detail: string;
+            gate: components["schemas"]["Gate"];
+            /** @description `not_judged` passes with a note: the data to judge is missing. */
+            outcome: components["schemas"]["GateOutcome"];
+        };
+        /**
+         * GateOutcome
+         * @enum {string}
+         */
+        GateOutcome: "passed" | "failed" | "not_judged" | "exempt" | "off";
         /** GrowthTermOut */
         GrowthTermOut: {
             /**
@@ -2241,6 +2311,28 @@ export interface components {
             period_start: string;
             /** Value */
             value: string;
+        };
+        /** LeverageLimitIn */
+        LeverageLimitIn: {
+            /**
+             * Limit
+             * @description From 0.1 to 100 with at most 2 decimal places.
+             */
+            limit: string;
+            /** Sector Code */
+            sector_code: string;
+        };
+        /** LeverageLimitOut */
+        LeverageLimitOut: {
+            /**
+             * Limit
+             * @description Total liabilities to equity, as text.
+             */
+            limit: string;
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
         };
         /** ListedCap */
         ListedCap: {
@@ -3112,14 +3204,40 @@ export interface components {
              */
             period_end: string;
         };
+        /** ScreenGateOut */
+        ScreenGateOut: {
+            /**
+             * Applied
+             * @description Whether the gate can drop a name now.
+             */
+            applied: boolean;
+            /**
+             * Detail
+             * @description What the gate does under the settings in force.
+             */
+            detail: string;
+            gate: components["schemas"]["Gate"];
+            /** Name */
+            name: string;
+        };
         /** ScreenNameOut */
         ScreenNameOut: {
             /** Amfi Rank */
             amfi_rank: number | null;
             /** @description From the AMFI list in use at the run's moment. */
             bucket: components["schemas"]["Bucket"];
-            /** @description Null when it passed every built step. */
+            /**
+             * Composite
+             * @description Company score against its whole sector at the run's moment, once it reached step 6.
+             */
+            composite: string | null;
+            /** @description Null when it is on the shortlist. */
             dropped_at: components["schemas"]["ScreenStep"] | null;
+            /**
+             * Gates
+             * @description Each gate's verdict, once it reached step 5.
+             */
+            gates: components["schemas"]["GateCheckOut"][];
             /** Instrument Id */
             instrument_id: number;
             /** Isin */
@@ -3132,6 +3250,11 @@ export interface components {
             /** Name */
             name: string;
             /**
+             * Partial
+             * @description The company lacks a Z that others in its sector have.
+             */
+            partial: boolean;
+            /**
              * Reason
              * @description Why it dropped, with the numbers.
              */
@@ -3140,6 +3263,16 @@ export interface components {
             sector_code: string;
             /** Sector Name */
             sector_name: string;
+            /**
+             * Sector Rank
+             * @description 1 the highest composite in the sector.
+             */
+            sector_rank: number | null;
+            /**
+             * Sector Ranked
+             * @description Members of the sector with a composite.
+             */
+            sector_ranked: number | null;
             /**
              * Sessions
              * @description Daily bars in that window, counting at most 20.
@@ -3157,6 +3290,11 @@ export interface components {
         ScreenOut: {
             /** @description The allocation settings in force when read. */
             allocation: components["schemas"]["ScreenAllocationOut"];
+            /**
+             * Auditor Concerns
+             * @description Every concern set now.
+             */
+            auditor_concerns: components["schemas"]["AuditorConcernOut"][];
             /** @description The AMFI list in use at the run's moment, or null when none was loaded. */
             cap_list: components["schemas"]["ScreenCapListOut"] | null;
             /**
@@ -3165,6 +3303,11 @@ export interface components {
              * @description The run's IST date: membership and liquidity end on it.
              */
             day: string;
+            /**
+             * Gates
+             * @description The quality gates of step 5.
+             */
+            gates: components["schemas"]["ScreenGateOut"][];
             /**
              * Names
              * @description Every member on the run's date, by sector in the funnel's order, then name.
@@ -3230,11 +3373,30 @@ export interface components {
              * @description A whole number of crore from 1 to 1000.
              */
             large_mid_floor: string;
+            /** Leverage Gate */
+            leverage_gate: boolean;
+            /**
+             * Leverage Limits
+             * @description One per non-financial sector.
+             */
+            leverage_limits: components["schemas"]["LeverageLimitIn"][];
+            /** Negative Ocf Gate */
+            negative_ocf_gate: boolean;
+            /**
+             * Negative Ocf Years
+             * @description A whole number from 1 to 5.
+             */
+            negative_ocf_years: string;
             /**
              * Small Floor
              * @description A whole number of crore from 1 to 1000.
              */
             small_floor: string;
+            /**
+             * Top K
+             * @description A whole number from 1 to 20.
+             */
+            top_k: string;
         };
         /** ScreenSettingsOut */
         ScreenSettingsOut: {
@@ -3244,10 +3406,35 @@ export interface components {
              */
             large_mid_floor: string;
             /**
+             * Leverage Gate
+             * @description Whether the leverage gate drops names.
+             */
+            leverage_gate: boolean;
+            /**
+             * Leverage Limits
+             * @description Each non-financial sector's limit on total liabilities to equity.
+             */
+            leverage_limits: components["schemas"]["LeverageLimitOut"][];
+            /**
+             * Negative Ocf Gate
+             * @description Whether the negative cash flow gate drops names.
+             */
+            negative_ocf_gate: boolean;
+            /**
+             * Negative Ocf Years
+             * @description Negative operating cash flow years, of the last 5 stored, that drop a name.
+             */
+            negative_ocf_years: string;
+            /**
              * Small Floor
              * @description Least median daily traded value for small caps, whole crore as text.
              */
             small_floor: string;
+            /**
+             * Top K
+             * @description Names kept per sector at step 6, as text.
+             */
+            top_k: string;
         };
         /**
          * ScreenStep
@@ -3256,27 +3443,14 @@ export interface components {
         ScreenStep: "nifty_500" | "sectors" | "market_cap" | "liquidity" | "quality" | "within_sector";
         /** ScreenStepOut */
         ScreenStepOut: {
-            /** Built */
-            built: boolean;
-            /**
-             * Dropped
-             * @description Null for a step not built yet.
-             */
-            dropped: number | null;
+            /** Dropped */
+            dropped: number;
             /** Entered */
             entered: number;
             /** Name */
             name: string;
-            /**
-             * Needs
-             * @description What a step not built yet needs.
-             */
-            needs: string | null;
-            /**
-             * Passed
-             * @description Null for a step not built yet.
-             */
-            passed: number | null;
+            /** Passed */
+            passed: number;
             step: components["schemas"]["ScreenStep"];
         };
         /** SectorActivityOut */
@@ -5334,6 +5508,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NavSeries"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_auditor_concern_api_screen_auditor_concerns__isin__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuditorConcernIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditorConcernOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    clear_auditor_concern_api_screen_auditor_concerns__isin__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Validation Error */
