@@ -14,23 +14,36 @@ from sqlalchemy.orm import Session
 from test_upstox_client import fake_jwt
 
 from alphapulse.clock import IST
+from alphapulse.instruments import tracking
 from alphapulse.jobs.job import Job, JobContext
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner, RunResult
 from alphapulse.market_calendar import Holiday
 from alphapulse.market_calendar_store import import_holiday_list
 from alphapulse.models import IndexBar, Instrument, PriceBar, RawArtifact, UpstoxInstrument
-from alphapulse.models.enums import JobStatus, Source, UpstoxSegment
+from alphapulse.models.enums import (
+    AssetClass,
+    JobStatus,
+    Source,
+    Timeframe,
+    UpstoxSegment,
+    WatchlistBook,
+)
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
 from alphapulse.universe.importer import NIFTY_500, import_constituents
 from alphapulse.upstox import open_client
 from alphapulse.upstox.bars import refresh_all
 from alphapulse.upstox.limiter import UPSTOX_WINDOWS, RateLimiter
+from alphapulse.watchlist import entries
 
 RELIANCE = "INE002A01018"
 HYUNDAI = "INE0V6F01027"
 NOT_ON_UPSTOX = "INE118H01025"
+# Outside the Nifty 500 list: a watched share and two ETFs, all on Upstox.
+WATCHED = "INE00WATCH01"
+GOLD = "INF204KB17I5"
+SILVER = "INF204KC1402"
 INDEX = "NSE_INDEX|Nifty 500"
 CONSTITUENTS = (
     b"Company Name,Industry,Symbol,Series,ISIN Code\n"
@@ -91,10 +104,28 @@ class Harness:
                 insert(UpstoxInstrument),
                 [
                     listing(eq(isin), UpstoxSegment.NSE_EQ, isin, isin, artifact.id)
-                    for isin in (RELIANCE, HYUNDAI)
+                    for isin in (RELIANCE, HYUNDAI, WATCHED, GOLD, SILVER)
                 ]
                 + [listing(INDEX, UpstoxSegment.NSE_INDEX, None, NIFTY_500, artifact.id)],
             )
+
+    def watch(self, isin: str) -> None:
+        with Session(self.engine) as session, session.begin():
+            instrument = entries.instrument_to_watch(session, isin)
+            entries.add_manual(session, instrument, WatchlistBook.LONG_TERM, None, now=AFTER_CLOSE)
+
+    def unwatch(self, isin: str) -> None:
+        with Session(self.engine) as session, session.begin():
+            instrument = entries.instrument_to_watch(session, isin)
+            entries.remove(session, instrument, now=AFTER_CLOSE)
+
+    def track(self, isin: str, asset_class: AssetClass) -> None:
+        with Session(self.engine) as session, session.begin():
+            tracking.track(session, isin, asset_class, now=AFTER_CLOSE)
+
+    def untrack(self, isin: str) -> None:
+        with Session(self.engine) as session, session.begin():
+            tracking.untrack(session, isin, now=AFTER_CLOSE)
 
     def run(self, at: datetime) -> RunResult:
         def body(context: JobContext) -> int:
@@ -357,3 +388,114 @@ def test_daily_bars_runs_after_the_close_on_trading_days_and_catches_up_a_long_w
     ]
     assert job.trading_days_only
     assert job.catch_up is not None and job.catch_up >= timedelta(days=3, hours=18)
+
+
+OUTSIDE = {
+    eq(WATCHED): history(date(2025, 3, 3), THURSDAY, 400.0),
+    eq(GOLD): history(date(2007, 3, 8), THURSDAY, 10.0),
+    eq(SILVER): history(date(2022, 2, 8), THURSDAY, 70.0),
+}
+
+
+@pytest.fixture
+def outside(harness: Harness) -> Harness:
+    harness.upstox.histories |= {key: dict(days) for key, days in OUTSIDE.items()}
+    return harness
+
+
+def outside_closes(key: str, through: date = THURSDAY) -> dict[date, Decimal]:
+    return {day: Decimal(str(row[3])) for day, row in OUTSIDE[key].items() if day <= through}
+
+
+def test_targets_come_from_each_source_once(
+    outside: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    outside.track(GOLD, AssetClass.GOLD)
+    outside.track(SILVER, AssetClass.SILVER)
+    for isin in (RELIANCE, WATCHED, GOLD):
+        outside.watch(isin)
+
+    with caplog.at_level(logging.INFO, logger="alphapulse.upstox.bars"):
+        result = outside.run(AFTER_CLOSE)
+
+    assert result.status is JobStatus.SUCCEEDED
+    logged = summary(caplog)
+    assert {key: logged[key] for key in logged if key.startswith("from_")} == {
+        "from_index": 1,
+        "from_nifty_500": 2,
+        "from_watchlist": 2,
+        "from_tracked": 1,
+    }
+    assert (logged["targets"], logged["backfilled"], logged["not_on_upstox"]) == (6, 6, 1)
+    # Each target's backfill asks for the newest window once.
+    fetched = [key for key, _, last in outside.upstox.windows() if last == THURSDAY]
+    assert sorted(fetched) == sorted(
+        [INDEX, eq(RELIANCE), eq(HYUNDAI), eq(WATCHED), eq(GOLD), eq(SILVER)]
+    )
+    assert outside.closes(GOLD) == outside_closes(eq(GOLD))
+    assert outside.closes(SILVER) == outside_closes(eq(SILVER))
+
+
+def test_a_watched_name_outside_the_index_is_backfilled_and_kept_fresh(outside: Harness) -> None:
+    outside.watch(WATCHED)
+    outside.run(AFTER_CLOSE)
+    assert outside.closes(WATCHED) == outside_closes(eq(WATCHED))
+    # A 2025 listing: the newest window has bars, the one before it none.
+    assert len(outside.upstox.windows(eq(WATCHED))) == 2
+
+    friday = date(2026, 11, 20)
+    for key in [*histories(), eq(WATCHED)]:
+        outside.upstox.histories[key][friday] = flat(450)
+    result = outside.run(datetime.combine(friday, time(16, 0), IST))
+
+    assert (result.status, result.rows_changed) == (JobStatus.SUCCEEDED, 4)
+    assert outside.upstox.windows(eq(WATCHED)) == [(eq(WATCHED), THURSDAY, friday)]
+    assert outside.closes(WATCHED)[friday] == Decimal(450)
+
+
+def test_a_name_no_longer_watched_or_tracked_is_not_fetched_and_keeps_its_bars(
+    outside: Harness,
+) -> None:
+    outside.watch(WATCHED)
+    outside.track(GOLD, AssetClass.GOLD)
+    outside.run(AFTER_CLOSE)
+    outside.unwatch(WATCHED)
+    outside.untrack(GOLD)
+
+    friday = date(2026, 11, 20)
+    for key in [*histories(), *OUTSIDE]:
+        outside.upstox.histories[key][friday] = flat(450)
+    result = outside.run(datetime.combine(friday, time(16, 0), IST))
+
+    assert result.status is JobStatus.SUCCEEDED
+    assert {key for key, _, _ in outside.upstox.windows()} == set(histories())
+    assert outside.closes(WATCHED) == outside_closes(eq(WATCHED))
+    assert outside.closes(GOLD) == outside_closes(eq(GOLD))
+
+
+def test_a_new_target_with_bars_stored_resumes_from_its_stored_end(outside: Harness) -> None:
+    # A name watched after it left the index keeps the bars stored while it was a member.
+    stored_to = date(2026, 11, 13)
+    with Session(outside.engine) as session, session.begin():
+        instrument = entries.instrument_to_watch(session, WATCHED)
+        session.add_all(
+            PriceBar(
+                instrument_id=instrument.id,
+                timeframe=Timeframe.DAY,
+                starts_at=datetime.combine(day, time(0), IST),
+                open=Decimal(str(o)),
+                high=Decimal(str(h)),
+                low=Decimal(str(low)),
+                close=Decimal(str(c)),
+                volume=v,
+            )
+            for day, (o, h, low, c, v) in OUTSIDE[eq(WATCHED)].items()
+            if day <= stored_to
+        )
+    outside.watch(WATCHED)
+
+    result = outside.run(AFTER_CLOSE)
+
+    assert result.status is JobStatus.SUCCEEDED
+    assert outside.upstox.windows(eq(WATCHED)) == [(eq(WATCHED), stored_to, THURSDAY)]
+    assert outside.closes(WATCHED) == outside_closes(eq(WATCHED))

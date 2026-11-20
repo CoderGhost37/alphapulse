@@ -1,4 +1,5 @@
-"""Daily bars from Upstox for the current Nifty 500 members and the Nifty 500 index.
+"""Daily bars from Upstox for the Nifty 500 index, its current members, every watched name and
+every tracked gold or silver ETF.
 
 One job is both the backfill and the daily top-up. A target with no bars is read from
 2000-01-01. A target with bars is read from its latest stored day, so that day is read twice. If
@@ -14,7 +15,7 @@ day's range on days without trades, and a negative volume.
 
 import logging
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -27,12 +28,12 @@ from alphapulse.clock import IST
 from alphapulse.jobs.job import JobContext
 from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
-from alphapulse.models import IndexBar, PriceBar
+from alphapulse.models import IndexBar, Instrument, PriceBar, WatchlistEntry
 from alphapulse.models.enums import Source, Timeframe
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
 from alphapulse.universe.importer import NIFTY_500
-from alphapulse.upstox.catalogue import index_key, nifty_500_members
+from alphapulse.upstox.catalogue import equity_keys, index_key, nifty_500_members
 from alphapulse.upstox.client import Candle, CandleResponse, UpstoxClient, open_client
 from alphapulse.upstox.errors import UpstoxRefusedError, UpstoxResponseError
 from alphapulse.upstox.keys import EquityKey, IndexKey
@@ -196,15 +197,59 @@ def latest_completed_session(calendar: Calendar, now: datetime) -> date:
     return calendar.previous_trading_day(local.date())
 
 
-def targets(session: Session) -> tuple[list[Target], list[str]]:
-    """The Nifty 500 index, then each current member on Upstox by ISIN, and the members that
-    are not on Upstox. A missing index fails the run: the catalogue has not been synced, or
-    Upstox renamed the index.
+class TargetSource(StrEnum):
+    """Why a target is fetched. A target in several counts under the first, in this order."""
+
+    INDEX = "index"
+    NIFTY_500 = "nifty_500"
+    WATCHLIST = "watchlist"
+    TRACKED = "tracked"
+
+
+@dataclass(frozen=True)
+class Targets:
+    found: list[Target]
+    not_on_upstox: list[str]
+    sources: Counter[TargetSource]
+
+
+def _instruments(session: Session, source: TargetSource) -> list[tuple[int, str]]:
+    query = select(Instrument.id, Instrument.isin).order_by(Instrument.isin)
+    if source is TargetSource.WATCHLIST:
+        query = query.join(WatchlistEntry, WatchlistEntry.instrument_id == Instrument.id).where(
+            WatchlistEntry.removed_at.is_(None)
+        )
+    else:
+        query = query.where(Instrument.tracked_at.is_not(None))
+    return [(id_, isin) for id_, isin in session.execute(query)]
+
+
+def targets(session: Session) -> Targets:
+    """The Nifty 500 index, then each current member on Upstox by ISIN, then each watched name
+    and each tracked ETF not already a target, and the ISINs that are not on Upstox. A missing
+    index fails the run: the catalogue has not been synced, or Upstox renamed the index.
     """
     members, not_on_upstox = nifty_500_members(session)
     found: list[Target] = [IndexTarget(NIFTY_500, index_key(session, NIFTY_500))]
-    found += [EquityTarget(id_, key) for id_, key in members]
-    return found, not_on_upstox
+    sources = Counter({TargetSource.INDEX: 1})
+    seen = set(not_on_upstox)
+
+    def add(source: TargetSource, rows: Iterable[tuple[int, EquityKey]]) -> None:
+        for id_, key in rows:
+            if key.isin not in seen:
+                seen.add(key.isin)
+                found.append(EquityTarget(id_, key))
+                sources[source] += 1
+
+    add(TargetSource.NIFTY_500, members)
+    for source in (TargetSource.WATCHLIST, TargetSource.TRACKED):
+        rows = [(id_, isin) for id_, isin in _instruments(session, source) if isin not in seen]
+        keys = equity_keys(session, [isin for _, isin in rows])
+        add(source, [(id_, keys[isin]) for id_, isin in rows if isin in keys])
+        missing = [isin for _, isin in rows if isin not in keys]
+        not_on_upstox += missing
+        seen.update(missing)
+    return Targets(found, not_on_upstox, sources)
 
 
 def _store(
@@ -263,7 +308,8 @@ def refresh_all(context: JobContext, client: UpstoxClient, store: RawStore) -> i
     engine, now = context.engine, context.started_at
     with Session(engine) as session:
         calendar = load_calendar(session)
-        found, not_on_upstox = targets(session)
+        chosen = targets(session)
+    found = chosen.found
     if missing := calendar.years_missing_holidays(now.astimezone(IST).date()):
         log.warning(
             "no holiday list for %s, so every weekday counts as a session",
@@ -308,7 +354,8 @@ def refresh_all(context: JobContext, client: UpstoxClient, store: RawStore) -> i
                 "fetched": sum(outcomes[o] for o in Outcome if o.fetched),
                 **{outcome.value: outcomes[outcome] for outcome in Outcome},
                 "not_reached": len(found) - outcomes.total(),
-                "not_on_upstox": len(not_on_upstox),
+                "not_on_upstox": len(chosen.not_on_upstox),
+                **{f"from_{source.value}": chosen.sources[source] for source in TargetSource},
                 "dropped_candles": dropped,
                 "requests": client.requests_sent,
                 "rows": rows,
