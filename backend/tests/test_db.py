@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0028"
+HEAD = "0029"
 
 CATALOG = text(
     """
@@ -927,3 +927,90 @@ def test_a_thesis_field_is_trimmed_and_never_empty(at_head: Engine) -> None:
                 ),
                 {"value": value},
             )
+
+
+HELD_REPORT = (
+    HELD_INSTRUMENT_AND_ARTIFACT[0],
+    "INSERT INTO raw_artifact (source, name, sha256, fetched_at, content_type, size_bytes) "
+    "VALUES ('manual', 'note.pdf', repeat('c', 64), now(), 'application/pdf', 1)",
+    "INSERT INTO source_document (sha256, raw_artifact_id, publisher, title, uploaded_at) "
+    "SELECT repeat('c', 64), id, 'Example Securities', 'Note', now() FROM raw_artifact",
+    "INSERT INTO document_parse (document_id, parser, parsed_at) "
+    "SELECT id, 'pdf-text/1; held', now() FROM source_document",
+    "INSERT INTO document_page (parse_id, page_number, text) "
+    "SELECT id, 1, 'Rating: BUY. EPS 45.20 Revenue 12,450' FROM document_parse",
+    "INSERT INTO research_report (document_id, instrument_id, broker, report_date, rating, "
+    "rating_text, entered_at, changed_at) SELECT d.id, i.id, 'Example Securities', "
+    "'2026-11-18', 'buy', 'BUY', now(), now() FROM source_document d, instrument i",
+)
+INSERT_FIGURE = text(
+    "INSERT INTO report_figure (report_id, kind, fiscal_year, metric, crore, rupees, parse_id, "
+    "page_number, quote, policy, match_start, match_end) "
+    "SELECT r.id, :kind, :year, :metric, :crore, :rupees, p.id, 1, 'Rating: BUY', "
+    "'quote-check/1', 0, 11 FROM research_report r, document_parse p"
+)
+RATING_FIGURE = {"kind": "rating", "year": None, "metric": None, "crore": None, "rupees": None}
+
+
+def hold_report(engine: Engine) -> None:
+    with engine.begin() as connection:
+        for statement in HELD_REPORT:
+            connection.execute(text(statement))
+
+
+def test_0029_downgrade_refuses_while_a_report_is_held(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    hold_report(at_head)
+    with at_head.begin() as connection:
+        connection.execute(INSERT_FIGURE, RATING_FIGURE)
+
+    with pytest.raises(RuntimeError, match="1 research reports and their cited figures"):
+        command.downgrade(alembic_config, "0028")
+
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        held = connection.scalar(text("SELECT count(*) FROM report_figure"))
+    assert (version, held) == (HEAD, 1)
+
+    with at_head.begin() as connection:
+        connection.execute(text("DELETE FROM report_figure; DELETE FROM research_report"))
+    command.downgrade(alembic_config, "0028")
+    command.upgrade(alembic_config, "head")
+
+
+@pytest.mark.parametrize(
+    ("kind", "year", "metric", "crore", "rupees"),
+    [
+        ("estimate", 2027, "eps", 45, None),
+        ("estimate", 2027, "revenue", None, 12450),
+        ("estimate", 2027, "revenue", 12450, 12450),
+        ("estimate", None, "revenue", 12450, None),
+        ("estimate", 1999, "revenue", 12450, None),
+        ("rating", 2027, None, None, None),
+        ("target", None, None, None, 1450),
+    ],
+)
+def test_a_figure_holds_a_value_only_as_an_estimate_in_its_metrics_unit(
+    at_head: Engine,
+    kind: str,
+    year: int | None,
+    metric: str | None,
+    crore: int | None,
+    rupees: int | None,
+) -> None:
+    hold_report(at_head)
+    figure = {"kind": kind, "year": year, "metric": metric, "crore": crore, "rupees": rupees}
+    with pytest.raises(IntegrityError), at_head.begin() as connection:
+        connection.execute(INSERT_FIGURE, figure)
+
+
+def test_a_report_has_one_figure_of_each_kind_and_year(at_head: Engine) -> None:
+    hold_report(at_head)
+    eps = {"kind": "estimate", "year": 2027, "metric": "eps", "crore": None, "rupees": 45}
+    with at_head.begin() as connection:
+        connection.execute(INSERT_FIGURE, eps)
+        connection.execute(INSERT_FIGURE, RATING_FIGURE)
+    for again in (eps, RATING_FIGURE):
+        with pytest.raises(IntegrityError), at_head.begin() as connection:
+            connection.execute(INSERT_FIGURE, again)

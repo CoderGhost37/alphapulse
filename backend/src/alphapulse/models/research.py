@@ -2,17 +2,29 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String, Text
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Numeric,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base, Crore, Price
 from alphapulse.models.enums import (
     CandidateState,
+    EstimateMetric,
     FundamentalLine,
     Holder,
     ListedAction,
     PeriodKind,
     PerShareLine,
+    ReportFigureKind,
+    ReportRating,
     Statement,
     StatementBasis,
 )
@@ -192,3 +204,92 @@ class Thesis(Base):
     proves_wrong: Mapped[str | None] = mapped_column(String(THESIS_FIELD_LENGTH))
     exit_triggers: Mapped[str | None] = mapped_column(String(THESIS_FIELD_LENGTH))
     updated_at: Mapped[datetime]
+
+
+class ResearchReport(Base):
+    """A broker report on one company, entered by hand from a stored source document. A sector
+    note covering several companies has one report per company. Every change is in `audit_log`.
+    """
+
+    __tablename__ = "research_report"
+    __table_args__ = (
+        UniqueConstraint("document_id", "instrument_id"),
+        CheckConstraint("broker <> '' AND broker = btrim(broker)", name="broker_trimmed"),
+        CheckConstraint(
+            "rating_text <> '' AND rating_text = btrim(rating_text)", name="rating_text_trimmed"
+        ),
+        CheckConstraint("target_price > 0", name="target_price_positive"),
+        CheckConstraint(
+            "horizon_months IS NULL OR (horizon_months BETWEEN 1 AND 60 "
+            "AND target_price IS NOT NULL)",
+            name="horizon_of_a_target",
+        ),
+        CheckConstraint("changed_at >= entered_at", name="changed_after_entry"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("source_document.id"))
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"))
+    broker: Mapped[str] = mapped_column(String(200))
+    # The IST day the report is dated, which may differ from the document's publication day.
+    report_date: Mapped[date]
+    rating: Mapped[ReportRating]
+    # The broker's own word, as Kushagra typed it.
+    rating_text: Mapped[str] = mapped_column(String(100))
+    target_price: Mapped[Price | None]
+    horizon_months: Mapped[int | None] = mapped_column(SmallInteger)
+    entered_at: Mapped[datetime]
+    changed_at: Mapped[datetime]
+
+
+class ReportFigure(Base):
+    """One figure of a research report with the quote that passed the quote check on a stored
+    page of the report's own document, like `theme_evidence`. The rating and target values are
+    on the report; an estimate's value is here, in crore or, for EPS, in rupees.
+    """
+
+    __tablename__ = "report_figure"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["parse_id", "page_number"], ["document_page.parse_id", "document_page.page_number"]
+        ),
+        UniqueConstraint(
+            "report_id",
+            "kind",
+            "fiscal_year",
+            "metric",
+            name="uq_report_figure_report_id_figure",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "(kind = 'estimate') = (fiscal_year IS NOT NULL)", name="year_of_an_estimate"
+        ),
+        CheckConstraint("(kind = 'estimate') = (metric IS NOT NULL)", name="metric_of_an_estimate"),
+        CheckConstraint("fiscal_year BETWEEN 2000 AND 2099", name="fiscal_year_in_range"),
+        CheckConstraint(
+            "(rupees IS NOT NULL) = coalesce(metric = 'eps', false)", name="rupees_for_eps"
+        ),
+        CheckConstraint(
+            "(crore IS NOT NULL) = coalesce(metric <> 'eps', false)", name="crore_for_amounts"
+        ),
+        CheckConstraint("quote <> ''", name="quote_not_empty"),
+        CheckConstraint("policy <> ''", name="policy_named"),
+        CheckConstraint("match_start >= 0 AND match_end > match_start", name="span_valid"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("research_report.id"))
+    kind: Mapped[ReportFigureKind]
+    # The calendar year the fiscal year ends in: FY27 is 2027.
+    fiscal_year: Mapped[int | None] = mapped_column(SmallInteger)
+    metric: Mapped[EstimateMetric | None]
+    crore: Mapped[Crore | None]
+    rupees: Mapped[Price | None]
+    parse_id: Mapped[int]
+    page_number: Mapped[int]
+    # As Kushagra typed it.
+    quote: Mapped[str] = mapped_column(String(2000))
+    # The quote-check policy that found it, such as quote-check/1.
+    policy: Mapped[str] = mapped_column(String(40))
+    match_start: Mapped[int]
+    match_end: Mapped[int]

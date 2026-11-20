@@ -45,6 +45,8 @@ from alphapulse.models.research import (
     FundamentalSnapshot,
     ListedActionSnapshot,
     PerShareSnapshot,
+    ReportFigure,
+    ResearchReport,
     ShareholdingSnapshot,
     Thesis,
 )
@@ -106,6 +108,8 @@ __all__ = [
     "PriceBar",
     "ProviderSession",
     "RawArtifact",
+    "ReportFigure",
+    "ResearchReport",
     "ResearchRun",
     "ResearchRunFactor",
     "Scheme",

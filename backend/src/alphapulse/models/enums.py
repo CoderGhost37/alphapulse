@@ -400,3 +400,35 @@ class CandidateState(StrEnum):
     CANDIDATE = "candidate"
     WATCHLIST = "watchlist"
     REJECTED = "rejected"
+
+
+class ReportRating(StrEnum):
+    """The bucket a broker's own rating word falls in. The word is kept as typed beside it."""
+
+    BUY = "buy"
+    # Add or accumulate.
+    ADD = "add"
+    # Hold or neutral.
+    HOLD = "hold"
+    REDUCE = "reduce"
+    SELL = "sell"
+    NOT_RATED = "not_rated"
+
+
+class ReportFigureKind(StrEnum):
+    """What a cited figure of a research report states. Thesis points, risks, Tier B KPIs and
+    management guidance will be later kinds.
+    """
+
+    RATING = "rating"
+    TARGET = "target"
+    ESTIMATE = "estimate"
+
+
+class EstimateMetric(StrEnum):
+    """A broker's estimate for one fiscal year. EPS is in rupees, the others in crore."""
+
+    REVENUE = "revenue"
+    EBITDA = "ebitda"
+    PAT = "pat"
+    EPS = "eps"
