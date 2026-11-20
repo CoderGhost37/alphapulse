@@ -27,6 +27,7 @@ from alphapulse.scoring.runs import score_sectors
 from alphapulse.tax.rules import tax_rules_recheck
 from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
+from alphapulse.upstox.fii_dii import fii_dii
 from alphapulse.upstox.fundamentals import fundamentals
 from alphapulse.upstox.holidays import upstox_holidays
 from alphapulse.upstox.token_check import upstox_token_check
@@ -187,6 +188,17 @@ JOBS: Mapping[str, Job] = {
             trading_days_only=True,
             # Covers a long weekend, such as a Friday holiday.
             catch_up=timedelta(days=4),
+        ),
+        Job(
+            name="fii_dii",
+            description="Keeps FIIs' and DIIs' daily buying and selling in the cash market, in "
+            "crore, from Upstox, with every revision. Asks only while the latest session's "
+            "figure is missing; the first run backfills from 1 Apr 2026.",
+            # The plan's 19:00 slot, and 08:00 the next morning for a figure posted late. A run
+            # that already has the latest session sends nothing.
+            schedule="0 8,19 * * *",
+            run=fii_dii,
+            catch_up=timedelta(hours=12),
         ),
         Job(
             name="fundamentals",

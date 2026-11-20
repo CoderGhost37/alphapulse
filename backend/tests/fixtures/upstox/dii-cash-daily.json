@@ -1,0 +1,82 @@
+{
+  "status": "success",
+  "data": {
+    "NSE_EQ|CASH": [
+      {
+        "time_stamp": 1795113000000,
+        "buy_amount": 18492.63,
+        "sell_amount": 23352.43,
+        "buy_contracts": 0,
+        "sell_contracts": 0,
+        "oi_contracts": 0,
+        "oi_amount": 0.0,
+        "total_long_contracts": 0,
+        "total_short_contracts": 0,
+        "total_call_long_contracts": 0,
+        "total_put_long_contracts": 0,
+        "total_call_short_contracts": 0,
+        "total_put_short_contracts": 0
+      },
+      {
+        "time_stamp": 1795026600000,
+        "buy_amount": 17651.5,
+        "sell_amount": 19008.07,
+        "buy_contracts": 0,
+        "sell_contracts": 0,
+        "oi_contracts": 0,
+        "oi_amount": 0.0,
+        "total_long_contracts": 0,
+        "total_short_contracts": 0,
+        "total_call_long_contracts": 0,
+        "total_put_long_contracts": 0,
+        "total_call_short_contracts": 0,
+        "total_put_short_contracts": 0
+      },
+      {
+        "time_stamp": 1794940200000,
+        "buy_amount": 14602.25,
+        "sell_amount": 17762.15,
+        "buy_contracts": 0,
+        "sell_contracts": 0,
+        "oi_contracts": 0,
+        "oi_amount": 0.0,
+        "total_long_contracts": 0,
+        "total_short_contracts": 0,
+        "total_call_long_contracts": 0,
+        "total_put_long_contracts": 0,
+        "total_call_short_contracts": 0,
+        "total_put_short_contracts": 0
+      },
+      {
+        "time_stamp": 1794853800000,
+        "buy_amount": 14903.8,
+        "sell_amount": 14706.87,
+        "buy_contracts": 0,
+        "sell_contracts": 0,
+        "oi_contracts": 0,
+        "oi_amount": 0.0,
+        "total_long_contracts": 0,
+        "total_short_contracts": 0,
+        "total_call_long_contracts": 0,
+        "total_put_long_contracts": 0,
+        "total_call_short_contracts": 0,
+        "total_put_short_contracts": 0
+      },
+      {
+        "time_stamp": 1794767400000,
+        "buy_amount": 11752.03,
+        "sell_amount": 15271.08,
+        "buy_contracts": 0,
+        "sell_contracts": 0,
+        "oi_contracts": 0,
+        "oi_amount": 0.0,
+        "total_long_contracts": 0,
+        "total_short_contracts": 0,
+        "total_call_long_contracts": 0,
+        "total_put_long_contracts": 0,
+        "total_call_short_contracts": 0,
+        "total_put_short_contracts": 0
+      }
+    ]
+  }
+}

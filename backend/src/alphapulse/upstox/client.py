@@ -13,7 +13,7 @@ from typing import Literal
 import httpx2
 
 from alphapulse.clock import IST, Clock, utc_now
-from alphapulse.models.enums import PeriodKind, Statement, StatementBasis
+from alphapulse.models.enums import FlowParticipant, PeriodKind, Statement, StatementBasis
 from alphapulse.settings import Settings
 from alphapulse.upstox.corporate_actions import ListedActions, parse_actions
 from alphapulse.upstox.errors import (
@@ -30,6 +30,7 @@ from alphapulse.upstox.errors import (
 from alphapulse.upstox.keys import EquityKey, UpstoxKey
 from alphapulse.upstox.limiter import PROCESS_LIMITER, RateLimiter
 from alphapulse.upstox.login import AnalyticsLogin, read_login
+from alphapulse.upstox.market_flows import FlowRow, parse_flows
 from alphapulse.upstox.news import NewsPage, parse_news
 from alphapulse.upstox.statements import (
     PATHS,
@@ -59,6 +60,8 @@ class Route(StrEnum):
     SHARE_HOLDINGS = "share_holdings"
     CORPORATE_ACTIONS = "corporate_actions"
     NEWS = "news"
+    FII_FLOWS = "fii_flows"
+    DII_FLOWS = "dii_flows"
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,10 @@ NEWS_KEYS_PER_CALL = 30
 NEWS_PAGE_SIZE = 100
 NEWS_MAX_PAGE = 100
 _EQUITY_KEY = r"NSE_EQ\|IN[A-Z0-9]{10}"
+FLOWS_BUCKET = "market_flows"
+CASH_SEGMENT = "NSE_EQ|CASH"
+# The cash market's daily figures, up to the latest session or up to and including `from`.
+_FLOWS_QUERY = re.compile(r"data_type=NSE_EQ%7CCASH&interval=1D(&from=\d{4}-\d{2}-\d{2})?")
 ROUTES: Mapping[Route, RouteSpec] = {
     Route.INSTRUMENTS_FILE: RouteSpec(
         ASSETS_HOST, re.compile(r"/market-quote/instruments/exchange/NSE\.json\.gz")
@@ -140,6 +147,21 @@ ROUTES: Mapping[Route, RouteSpec] = {
             rf"{{0,{NEWS_KEYS_PER_CALL - 1}}}&page_number=([1-9]|[1-9][0-9]|100)"
             rf"&page_size={NEWS_PAGE_SIZE}"
         ),
+    ),
+    # FII and DII may count as one Upstox API, so they share a bucket.
+    Route.FII_FLOWS: RouteSpec(
+        API_HOST,
+        re.compile(r"/v2/market/fii"),
+        frozenset(),
+        query_pattern=_FLOWS_QUERY,
+        bucket=FLOWS_BUCKET,
+    ),
+    Route.DII_FLOWS: RouteSpec(
+        API_HOST,
+        re.compile(r"/v2/market/dii"),
+        frozenset(),
+        query_pattern=_FLOWS_QUERY,
+        bucket=FLOWS_BUCKET,
     ),
 }
 
@@ -275,6 +297,13 @@ def _candle(row: object, response: CandleResponse) -> tuple[Candle, bool]:
     local = stamped.astimezone(IST)
     candle = Candle(local.date(), open_, high, low, close, _volume(row[5]), response)
     return candle, local.time() == time(0)
+
+
+@dataclass(frozen=True, eq=False)
+class FlowResponse:
+    path: str
+    body: bytes
+    rows: tuple[FlowRow, ...]
 
 
 @dataclass(frozen=True)
@@ -465,6 +494,22 @@ class UpstoxClient:
             return parse_news(data, metadata, isins, path, content)
         except ValueError as error:
             raise UpstoxResponseError(f"GET /v2/news sent bad news: {error}") from error
+
+    def market_flows(
+        self, participant: FlowParticipant, through: date | None = None
+    ) -> FlowResponse:
+        """FIIs' or DIIs' daily buying and selling in the cash market, in crore: the 30
+        sessions up to and including `through`, or the latest 30. Oldest first.
+        """
+        path = f"/v2/market/{participant}?data_type=NSE_EQ%7CCASH&interval=1D"
+        if through is not None:
+            path += f"&from={through:%Y-%m-%d}"
+        content, data = self._send(path)
+        try:
+            rows = parse_flows(data)
+        except ValueError as error:
+            raise UpstoxResponseError(f"GET {path} sent bad flows: {error}") from error
+        return FlowResponse(path, content, rows)
 
     def market_holidays(self) -> HolidayList:
         """Every exchange's holidays and special sessions Upstox has loaded, today the current
