@@ -93,7 +93,8 @@ ROUTES: Mapping[Route, RouteSpec] = {
     Route.DAILY_CANDLES: RouteSpec(
         API_HOST,
         re.compile(
-            r"/v3/historical-candle/(NSE_EQ\|IN[A-Z0-9]{10}|NSE_INDEX\|[A-Za-z0-9]+(%20[A-Za-z0-9]+)*)"
+            r"/v3/historical-candle/(NSE_EQ\|IN[A-Z0-9]{10}|NSE_INDEX\|[A-Za-z0-9]+(%20[A-Za-z0-9]+)*"
+            r"|BSE_INDEX\|SENSEX)"
             r"/days/1/\d{4}-\d{2}-\d{2}/\d{4}-\d{2}-\d{2}"
         ),
     ),

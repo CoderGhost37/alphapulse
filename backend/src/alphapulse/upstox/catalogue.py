@@ -267,6 +267,21 @@ def index_key(session: Session, index_code: str) -> IndexKey:
     return IndexKey(wire.removeprefix(_INDEX_PREFIX))
 
 
+def listed_index_keys(session: Session, keys: Collection[IndexKey]) -> set[IndexKey]:
+    """The keys among `keys` that Upstox lists now. Only NSE indices are kept in the catalogue,
+    so an index of another segment counts as listed.
+    """
+    wires = {key.wire(): key for key in keys}
+    listed = session.scalars(
+        select(UpstoxInstrument.instrument_key).where(
+            UpstoxInstrument.instrument_key.in_(wires), UpstoxInstrument.removed_on.is_(None)
+        )
+    )
+    return {wires[wire] for wire in listed} | {
+        key for key in keys if key.segment != UpstoxSegment.NSE_INDEX
+    }
+
+
 def nifty_500_members(session: Session) -> tuple[list[tuple[int, EquityKey]], list[str]]:
     """Each current Nifty 500 member on Upstox, by instrument id and in ISIN order, and the
     ISINs of the members that are not.
