@@ -168,6 +168,14 @@ export function formatIstDate(value: string | null | undefined): string {
   return dateText(parts.day!, parts.month!, parts.year!)
 }
 
+/** The month of a market date or a stored period month, `Mar 2026`. */
+export function formatIstMonth(value: string | null | undefined): string {
+  if (value == null) return MISSING
+  const dateOnly = DATE_ONLY.exec(value)
+  if (!dateOnly) throw new TypeError(`Not a date: ${JSON.stringify(value)}`)
+  return `${MONTHS[Number(dateOnly[2]) - 1]} ${dateOnly[1]}`
+}
+
 /** `15:29:58 IST` from an ISO string, epoch milliseconds or a Date. Seconds are kept because feed freshness is judged in seconds. */
 export function formatIstTime(value: Instant | null | undefined): string {
   if (value == null) return MISSING

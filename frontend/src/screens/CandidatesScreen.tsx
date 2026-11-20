@@ -187,6 +187,7 @@ function CandidateSheet({ isin }: { isin: string }) {
         <span className={styles.codes}>
           {detail.symbol ?? detail.isin} · {detail.sector_name}
         </span>
+        <Link to={`/dossier/${detail.isin}`}>Open the dossier: peers, valuation and red flags</Link>
       </header>
       <Decision detail={detail} />
       {detail.candidate ? (

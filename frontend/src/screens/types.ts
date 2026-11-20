@@ -18,6 +18,11 @@ interface ScreenBase {
   group: NavGroup
 }
 
-export type LiveScreen = ScreenBase & { status: 'live'; component: ComponentType }
+export type LiveScreen = ScreenBase & {
+  status: 'live'
+  component: ComponentType
+  /** A path segment after `path` that the screen reads, such as an ISIN. */
+  param?: string
+}
 export type PlannedEntry = ScreenBase & { status: 'planned'; plan: Plan }
 export type Screen = LiveScreen | PlannedEntry
