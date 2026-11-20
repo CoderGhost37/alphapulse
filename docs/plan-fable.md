@@ -125,7 +125,7 @@ All times IST. Every job is idempotent, records a `job_run` row (shown on the Sy
 | Rule evaluation | After daily bars, after NAV, and live from the feed | Internal |
 | Suggestion outcome fill | Nightly | Internal |
 
-- **Built (21 Nov 2026), daily bars beyond the Nifty 500.** The `daily_bars` job fetches the Nifty 500 index, its current members, every watched name and every gold or silver ETF Kushagra tracks, each once, and backfills a new one from 2000. Upstox does not mark ETFs or what they hold, so Kushagra tracks each with its class in Settings or with `alphapulse instruments track`, audited. Held instruments join when holdings sync is built. Intraday history for watchlist names is not built.
+- **Built (21 Nov 2026), daily bars beyond the Nifty 500.** The `daily_bars` job fetches the Nifty 500 index, its current members, every watched name and every gold or silver ETF Kushagra tracks, each once, and backfills a new one from 2000. Upstox does not mark ETFs or what they hold, so Kushagra tracks each with its class in Settings or with `alphapulse instruments track`, audited. Since the manual ledger (21 Nov 2026) every instrument with an open lot is fetched too. Intraday history for watchlist names is not built.
 
 ### Upstox Analytics Token
 
@@ -167,6 +167,7 @@ If TOTP needs daily approval, the fallback is a morning Telegram message with an
 - **Stocks:** Groww's holdings give quantity and average price only. Lots need dates, so do a one-time import of the Groww trade history export, then keep it current from holdings snapshots and the trades endpoint.
 - **Gold and silver:** ETFs sit in the demat, so they come through Groww holdings and the trade export like stocks, tagged `asset_class` gold or silver.
 - **Reconciliation:** if open lots do not add up to the broker's quantity for an instrument, the holding shows "unreconciled" and its tax preview is disabled until fixed.
+- **Built (21 Nov 2026), the manual path.** Kushagra enters accounts (a demat as its broker and a label, a folio as its AMC and number, no secret), transactions (buy, sell, switch in or out, dividend reinvestment, `source = manual`, with fees, an STT-paid flag and a note) and splits and bonuses on the Import screen. Each change is audited and rebuilds the holding's FIFO lots in the same database transaction, and a change that would leave any sell beyond what the lots hold is refused with the reason. A split or bonus is entered already confirmed and rebuilds every account that holds the share; for a listed share the form is filled from what Upstox lists (#59). The Holdings screen shows each holding per account and in total at the latest stored close or NAV, with invested cost, unrealised gain, weight, the asset class or the fund's tax class, and XIRR, each figure opening its working, and a sheet of open lots (term today under the tax rules, days to long-term, ELSS lock) and realised matches. CAS and Groww imports, reconciliation against a broker's quantity and SIP estimates are not built.
 
 ## Tax-lot handling
 
