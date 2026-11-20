@@ -1,0 +1,96 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  margin-bottom: var(--ap-space-3);
+  gap: var(--ap-space-1);
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.field select {
+  align-self: flex-start;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 0 var(--ap-space-3);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ap-text);
+  background: var(--ap-elevated);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+}
+
+.hint {
+  margin: var(--ap-space-3) 0;
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.error {
+  font-size: 13px;
+  color: var(--ap-loss);
+  overflow-wrap: anywhere;
+}
+
+.company {
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+}
+
+.codes {
+  font-family: var(--ap-font-mono);
+  font-size: 12px;
+  color: var(--ap-text-muted);
+}
+
+.composite {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--ap-space-2);
+  white-space: nowrap;
+}
+
+.value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  white-space: nowrap;
+}
+
+.z {
+  font-size: 12px;
+  color: var(--ap-text-muted);
+}
+
+.metrics {
+  display: grid;
+  margin: var(--ap-space-4) 0 0;
+  padding: 0;
+  gap: var(--ap-space-3);
+  list-style: none;
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.metrics li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--ap-space-1);
+  overflow-wrap: anywhere;
+}
+
+.metricName {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ap-space-2);
+  font-weight: 600;
+  color: var(--ap-text);
+}
