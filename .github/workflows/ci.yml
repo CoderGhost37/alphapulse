@@ -78,6 +78,9 @@ jobs:
 
   compose:
     runs-on: ubuntu-latest
+    env:
+      # A throwaway login for this job's own database. Kushagra types the real one at a prompt.
+      SMOKE_PASSWORD: smoke-test-smoke-test
     steps:
       - uses: actions/checkout@v7
       - run: docker compose build
@@ -85,9 +88,22 @@ jobs:
         run: docker compose up --detach --wait api worker web
       - run: curl -fsS http://127.0.0.1:8000/healthz
       - run: curl -fsS -o /dev/null http://127.0.0.1:8080/
+      - name: With no password set, the API stays locked
+        run: test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/jobs)" = 503
+      - name: Set the login password from piped input
+        run: |
+          printf '%s\n' "$SMOKE_PASSWORD" |
+            docker compose exec -T api alphapulse auth set-password --from-stdin
+      - name: Log in
+        run: |
+          printf '{"password": "%s"}' "$SMOKE_PASSWORD" |
+            curl -fsS -c "$RUNNER_TEMP/cookies" -H 'X-AlphaPulse-CSRF: 1' \
+              -H 'Content-Type: application/json' --data-binary @- \
+              http://127.0.0.1:8000/api/auth/login
       - name: Upload a constituent file through the API
         run: |
-          curl -fsS -X POST -H 'Content-Type: text/csv' \
+          curl -fsS -X POST -b "$RUNNER_TEMP/cookies" -H 'X-AlphaPulse-CSRF: 1' \
+            -H 'Content-Type: text/csv' \
             --data-binary @backend/tests/fixtures/universe/ind_nifty500list.csv \
             'http://127.0.0.1:8000/api/universe/imports?as_of=2026-01-01&file_name=ci-nifty500.csv'
       - name: Upload a PDF through the web proxy

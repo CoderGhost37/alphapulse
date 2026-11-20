@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from api_client import api_client
 from conftest import FakeClock
 from extraction_fakes import NOW, OIL, FakeOpenAI, add_document, response, theme
 from fastapi.testclient import TestClient
@@ -23,7 +24,7 @@ from alphapulse.settings import Settings
 @pytest.fixture
 def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
     app = create_app(Settings(raw_data_dir=tmp_path / "raw"), clock=FakeClock(NOW, timedelta(0)))
-    with TestClient(app) as client:
+    with api_client(app) as client:
         yield client
 
 

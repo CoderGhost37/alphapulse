@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from api_client import api_client
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -27,7 +28,7 @@ def harness(clean_ops: Engine, tmp_path: Path) -> Harness:
 @pytest.fixture
 def client(harness: Harness, tmp_path: Path) -> Iterator[TestClient]:
     app = create_app(Settings(raw_data_dir=tmp_path), clock=lambda: MONDAY_MORNING)
-    with TestClient(app) as client:
+    with api_client(app) as client:
         yield client
 
 

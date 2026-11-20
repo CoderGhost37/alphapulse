@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Uploads a synthetic PDF to a running AlphaPulse and checks what comes back.
+"""Logs in to a running AlphaPulse, uploads a synthetic PDF and checks what comes back.
 
-    scripts/smoke-documents http://127.0.0.1:8080    through the web container's nginx
-    scripts/smoke-documents http://127.0.0.1:8000    straight to the API
+    SMOKE_PASSWORD=... scripts/smoke-documents http://127.0.0.1:8080    through nginx
+    SMOKE_PASSWORD=... scripts/smoke-documents http://127.0.0.1:8000    straight to the API
+
+SMOKE_PASSWORD is the login password set for that stack, such as CI's throwaway one. Before it
+logs in, the script checks that the API refuses a request with no session and a change with
+no CSRF header.
 
 The PDF is 2 MiB, above nginx's 1 MiB default, so through nginx it shows the documents route
 takes larger bodies. It checks the stored page text and the downloaded bytes, that a renamed
@@ -13,12 +17,15 @@ environment.
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 from email.message import Message
+from http.cookies import SimpleCookie
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend" / "tests"))
@@ -27,13 +34,28 @@ from pdf_files import dense_page, pdf
 MIB = 1024 * 1024
 LIMIT = 16 * MIB
 DETAILS = {"publisher": "AlphaPulse CI", "title": "Compose smoke test"}
+CSRF_HEADER = "X-AlphaPulse-CSRF"
+COOKIE_NAME = "alphapulse_session"
+# Sent on every request once logged in: the CSRF header and the session cookie.
+SESSION: dict[str, str] = {}
 
 
 def call(
-    base: str, method: str, path: str, body: bytes | None = None, **query: str
+    base: str,
+    method: str,
+    path: str,
+    body: bytes | None = None,
+    content_type: str = "application/pdf",
+    signed_in: bool = True,
+    csrf: bool = True,
+    **query: str,
 ) -> tuple[int, Message, bytes]:
     url = f"{base}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
-    headers = {"content-type": "application/pdf"} if body is not None else {}
+    headers = {"content-type": content_type} if body is not None else {}
+    if csrf:
+        headers[CSRF_HEADER] = "1"
+    if signed_in:
+        headers |= SESSION
     # main() accepts only an http or https base.
     request = urllib.request.Request(url, data=body, method=method, headers=headers)  # noqa: S310
     try:
@@ -41,6 +63,22 @@ def call(
             return response.status, response.headers, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.headers, error.read()
+
+
+def log_in(base: str, password: str) -> None:
+    body = json.dumps({"password": password}).encode()
+    status, headers, _ = call(
+        base,
+        "POST",
+        "/api/auth/login",
+        body,
+        content_type="application/json",
+        signed_in=False,
+    )
+    check(status == 204, f"the login is accepted ({status})")
+    cookie = SimpleCookie(headers["set-cookie"])[COOKIE_NAME]
+    check(cookie["httponly"] is True and cookie["samesite"] == "strict", "the cookie is strict")
+    SESSION.update({CSRF_HEADER: "1", "cookie": f"{COOKIE_NAME}={cookie.value}"})
 
 
 def upload(base: str, content: bytes, name: str) -> tuple[int, Message, bytes]:
@@ -53,14 +91,18 @@ def refused_size(base: str, size: int) -> int:
     """
     url = f"{base}/api/documents?file_name=zeros.pdf&publisher=CI&title=CI"
     write = ["-sS", "-o", "/dev/null", "-w", "%{http_code}"]
-    send = ["-H", "content-type: application/pdf", "--data-binary", "@-", url]
-    finished = subprocess.run(  # noqa: S603  (curl from PATH, with a URL main() checked)
-        ["curl", *write, *send],  # noqa: S607
-        input=b"0" * size,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
+    # The session goes in a file, not the command line, so no process listing shows it.
+    with tempfile.NamedTemporaryFile("w", suffix=".headers") as headers:
+        headers.write("".join(f"{name}: {value}\n" for name, value in SESSION.items()))
+        headers.flush()
+        send = ["-H", f"@{headers.name}", "-H", "content-type: application/pdf"]
+        finished = subprocess.run(  # noqa: S603  (curl from PATH, with a URL main() checked)
+            ["curl", *write, *send, "--data-binary", "@-", url],  # noqa: S607
+            input=b"0" * size,
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
     return int(finished.stdout or 0)
 
 
@@ -70,7 +112,21 @@ def check(ok: bool, what: str) -> None:
         sys.exit(1)
 
 
-def main(base: str) -> None:
+def main(base: str, password: str) -> None:
+    status, _, _ = call(base, "GET", "/api/documents", signed_in=False)
+    check(status == 401, f"a request with no session is refused ({status})")
+    status, _, _ = call(
+        base,
+        "POST",
+        "/api/auth/login",
+        b"{}",
+        content_type="application/json",
+        signed_in=False,
+        csrf=False,
+    )
+    check(status == 403, f"a change with no CSRF header is refused ({status})")
+    log_in(base, password)
+
     pages = [dense_page(number) for number in (1, 2, 3)]
     content = pdf(pages, size=2 * MIB)
     sha256 = hashlib.sha256(content).hexdigest()
@@ -112,5 +168,7 @@ def main(base: str) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or not sys.argv[1].startswith(("http://", "https://")):
-        sys.exit("usage: scripts/smoke-documents http://HOST:PORT")
-    main(sys.argv[1].rstrip("/"))
+        sys.exit("usage: SMOKE_PASSWORD=... scripts/smoke-documents http://HOST:PORT")
+    if not os.environ.get("SMOKE_PASSWORD"):
+        sys.exit("set SMOKE_PASSWORD to the stack's login password")
+    main(sys.argv[1].rstrip("/"), os.environ["SMOKE_PASSWORD"])

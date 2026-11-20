@@ -15,6 +15,9 @@ x-backend: &backend
     REDIS_URL: redis://redis:6379/0
     API_HOST: 0.0.0.0
     RAW_DATA_DIR: /data/raw
+    # The dev stack serves plain HTTP, so the login cookie cannot require HTTPS.
+    # compose.vps.yaml turns it back on.
+    AUTH_COOKIE_SECURE: "false"
   depends_on:
     migrate:
       condition: service_completed_successfully

@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # Send the login cookie only over HTTPS. Turn off only where the app is served over plain
+    # HTTP: the dev stack, tests, or a tailnet reached without `tailscale serve --https`.
+    auth_cookie_secure: bool = True
     # How often the worker looks for runs requested through the API.
     job_poll_seconds: float = 2.0
     # Run each job slot missed just before the worker started. Off where a test starts a

@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from api_client import api_client
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -30,7 +31,7 @@ def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
         run(session, RawStore(tmp_path), FILE, date(2026, 11, 17))
         session.commit()
     app = create_app(Settings(raw_data_dir=tmp_path), clock=lambda: NOW)
-    with TestClient(app) as client:
+    with api_client(app) as client:
         yield client
 
 

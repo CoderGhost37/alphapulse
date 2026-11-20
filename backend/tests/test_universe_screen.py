@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from api_client import api_client
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from screen_seed import add_cap_list, bar, settings_body, weekdays_before
@@ -274,7 +275,7 @@ def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
         set_allocation_settings(session, TOP_TWO, now=TAKEN)
         session.commit()
     clock = FakeClock(TAKEN, step=timedelta(0))
-    with TestClient(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
+    with api_client(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
         yield client
 
 

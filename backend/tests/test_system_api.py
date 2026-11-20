@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from amfi_workbook import JUN_2026, book
 from amfi_workbook import workbook as amfi_workbook
+from api_client import api_client
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from pink_workbook import WORKBOOK_URL, workbook
@@ -32,7 +33,7 @@ NOW = datetime(2026, 11, 16, 10, 2, tzinfo=IST)
 
 @pytest.fixture
 def client(clean_ops: Engine) -> Iterator[TestClient]:
-    with TestClient(create_app(Settings(), clock=lambda: NOW)) as client:
+    with api_client(create_app(Settings(), clock=lambda: NOW)) as client:
         yield client
 
 
@@ -183,7 +184,7 @@ def stored(engine: Engine, root: Path, source: Source, name: str, content: bytes
 
 @pytest.fixture
 def files(clean_ops: Engine, tmp_path: Path) -> Iterator[tuple[TestClient, Path]]:
-    with TestClient(create_app(Settings(raw_data_dir=tmp_path), clock=lambda: NOW)) as client:
+    with api_client(create_app(Settings(raw_data_dir=tmp_path), clock=lambda: NOW)) as client:
         yield client, tmp_path
 
 

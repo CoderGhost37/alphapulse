@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from api_client import api_client
 from company_seed import NOW
 from conftest import FakeClock
 from fastapi.testclient import TestClient
@@ -309,7 +310,7 @@ def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
             at(session, symbol, state)
         session.commit()
     clock = FakeClock(NOW, step=timedelta(0))
-    with TestClient(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
+    with api_client(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
         yield client
 
 
@@ -354,7 +355,7 @@ def test_candidates_take_the_runs_weights_and_the_shortlist_previews_them(
 
 
 def test_without_a_run_nothing_is_proposed(clean_ops: Engine, tmp_path: Path) -> None:
-    with TestClient(create_app(Settings(raw_data_dir=tmp_path))) as client:
+    with api_client(create_app(Settings(raw_data_dir=tmp_path))) as client:
         body = client.get("/api/proposal").json()
 
     assert (body["run"], body["sectors"], body["unallocated"], body["detail"]) == (
