@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     # The pause between AMFI history requests, so a backfill stays polite.
     amfi_history_delay_seconds: float = 5.0
     # How many months before this one the TER job keeps until each is stored complete.
+    # AMFI's terms say "You shall not store electronically any significant portion", so the
+    # monthly TER job stays off until Kushagra reads the clause (PROGRESS, Needs Kushagra).
+    amfi_ter_enabled: bool = False
     amfi_ter_months: int = 12
     # The pause before each AMFI TER file request.
     amfi_ter_delay_seconds: float = 5.0

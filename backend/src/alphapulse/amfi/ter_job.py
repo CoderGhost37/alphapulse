@@ -335,6 +335,9 @@ def ingest_ter(
 
 def amfi_ter(context: JobContext) -> int:
     settings = Settings()
+    if not settings.amfi_ter_enabled:
+        log.info("amfi_ter is off until AMFI_TER_ENABLED is set; see PROGRESS, Needs Kushagra")
+        return 0
     with amfi_client() as client:
         return ingest_ter(
             context,
