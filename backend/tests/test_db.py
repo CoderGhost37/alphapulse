@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0026"
+HEAD = "0027"
 
 CATALOG = text(
     """
@@ -831,3 +831,70 @@ def test_an_auditor_concern_needs_a_trimmed_reason_of_at_most_500_characters(
             ),
             {"reason": reason},
         )
+
+
+INSERT_CANDIDATE = text(
+    "INSERT INTO candidate (instrument_id, state, started_at, changed_at, reject_reason) "
+    "SELECT id, :state, now(), now(), :reason FROM instrument"
+)
+
+
+def test_0027_downgrade_refuses_while_a_candidate_is_held(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(text(HELD_INSTRUMENT_AND_ARTIFACT[0]))
+        connection.execute(INSERT_CANDIDATE, {"state": "researching", "reason": None})
+        connection.execute(
+            text(
+                "INSERT INTO thesis (instrument_id, why_company, updated_at) "
+                "SELECT id, 'Cheap for its growth.', now() FROM instrument"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="1 candidates and their theses would be lost"):
+        command.downgrade(alembic_config, "0026")
+
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        held = connection.scalar(text("SELECT count(*) FROM thesis"))
+    assert (version, held) == (HEAD, 1)
+
+    with at_head.begin() as connection:
+        connection.execute(text("DELETE FROM thesis; DELETE FROM candidate"))
+    command.downgrade(alembic_config, "0026")
+    command.upgrade(alembic_config, "head")
+
+
+@pytest.mark.parametrize(
+    ("state", "reason"),
+    [
+        ("rejected", None),
+        ("researching", "Too expensive."),
+        ("rejected", " padded "),
+        ("rejected", ""),
+        ("screened", None),
+    ],
+)
+def test_a_candidate_has_a_trimmed_reject_reason_exactly_when_rejected(
+    at_head: Engine, state: str, reason: str | None
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(text(HELD_INSTRUMENT_AND_ARTIFACT[0]))
+    with pytest.raises(IntegrityError), at_head.begin() as connection:
+        connection.execute(INSERT_CANDIDATE, {"state": state, "reason": reason})
+
+
+def test_a_thesis_field_is_trimmed_and_never_empty(at_head: Engine) -> None:
+    with at_head.begin() as connection:
+        connection.execute(text(HELD_INSTRUMENT_AND_ARTIFACT[0]))
+        connection.execute(INSERT_CANDIDATE, {"state": "researching", "reason": None})
+    for value in ("", " padded"):
+        with pytest.raises(IntegrityError), at_head.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO thesis (instrument_id, why_now, updated_at) "
+                    "SELECT id, :value, now() FROM instrument"
+                ),
+                {"value": value},
+            )

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base, Crore, Price
 from alphapulse.models.enums import (
+    CandidateState,
     FundamentalLine,
     Holder,
     PeriodKind,
@@ -97,3 +98,58 @@ class AuditorConcern(Base):
     instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"), primary_key=True)
     reason: Mapped[str] = mapped_column(String(500))
     set_at: Mapped[datetime]
+
+
+# The longest reject reason and thesis field, in characters after trimming.
+REJECT_REASON_LENGTH = 500
+THESIS_FIELD_LENGTH = 2000
+THESIS_FIELDS = ("why_company", "why_now", "must_go_right", "proves_wrong", "exit_triggers")
+
+
+class Candidate(Base):
+    """A company Kushagra started researching, from a shortlist or anywhere in the Nifty 500
+    list, and where it stands. Every change is in `audit_log`.
+    """
+
+    __tablename__ = "candidate"
+    __table_args__ = (
+        CheckConstraint(
+            "(state = 'rejected') = (reject_reason IS NOT NULL)", name="reason_when_rejected"
+        ),
+        CheckConstraint(
+            "reject_reason <> '' AND reject_reason = btrim(reject_reason)",
+            name="reject_reason_trimmed",
+        ),
+        CheckConstraint("changed_at >= started_at", name="changed_after_start"),
+    )
+
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"), primary_key=True)
+    state: Mapped[CandidateState]
+    # The research run it was started from, or null when no run existed.
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("research_run.id"))
+    started_at: Mapped[datetime]
+    # The last change of its state, reject reason or thesis.
+    changed_at: Mapped[datetime]
+    reject_reason: Mapped[str | None] = mapped_column(String(REJECT_REASON_LENGTH))
+
+
+class Thesis(Base):
+    """A candidate's current thesis, each field trimmed and null when empty. Earlier versions
+    are in `audit_log`.
+    """
+
+    __tablename__ = "thesis"
+    __table_args__ = tuple(
+        CheckConstraint(f"{field} <> '' AND {field} = btrim({field})", name=f"{field}_trimmed")
+        for field in THESIS_FIELDS
+    )
+
+    instrument_id: Mapped[int] = mapped_column(
+        ForeignKey("candidate.instrument_id"), primary_key=True
+    )
+    why_company: Mapped[str | None] = mapped_column(String(THESIS_FIELD_LENGTH))
+    why_now: Mapped[str | None] = mapped_column(String(THESIS_FIELD_LENGTH))
+    must_go_right: Mapped[str | None] = mapped_column(String(THESIS_FIELD_LENGTH))
+    proves_wrong: Mapped[str | None] = mapped_column(String(THESIS_FIELD_LENGTH))
+    exit_triggers: Mapped[str | None] = mapped_column(String(THESIS_FIELD_LENGTH))
+    updated_at: Mapped[datetime]
