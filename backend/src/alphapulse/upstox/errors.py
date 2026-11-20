@@ -10,6 +10,10 @@ class UpstoxLoginMissingError(UpstoxError):
     pass
 
 
+class UpstoxLoginUnreadableError(UpstoxLoginMissingError):
+    """The login file is there but does not hold a JWT with a readable expiry."""
+
+
 class UpstoxLoginExpiredError(UpstoxError):
     pass
 

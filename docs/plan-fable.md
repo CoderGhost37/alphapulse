@@ -39,7 +39,7 @@ Kushagra wants a single-user dashboard for his Indian stocks, mutual funds, and 
 
 | Source | How often Kushagra logs in | How |
 |---|---|---|
-| Upstox | Once a year | Generates an Analytics Token on the Upstox developer page and pastes it into Settings. The app reminds him 14 days before it expires. |
+| Upstox | Once a year | Generates an Analytics Token on the Upstox developer page and pastes it into Settings (until the secrets store is built, replaces the token file on the server). The app reminds him 14 days before it expires. |
 | Groww | Never, up to once on each day he trades | Depends on the Phase 0 TOTP test. If TOTP needs daily approval, the app only asks on days the holdings could have changed, and uses the last snapshot otherwise. |
 | Mutual funds | About quarterly | SIP units are estimated from NAV between uploads. A quarterly CAS upload corrects any differences. |
 
@@ -100,7 +100,7 @@ Spec entities, plus the ones needed for lots, jobs, suggestions and auditing (ma
 | Tax | `tax_rule`+, `exit_load_schedule`+, `tax_profile`+ | Rates and holding periods are dated rows with a source URL and verified-on date, not code. |
 | Rules and suggestions | `alert_rule`, `alert_event`, `suggestion`+, `notification`+, `watchlist`+ | `alert_event` stores the exact inputs that fired. `suggestion` is the message built from one or more events. |
 | Research | `fundamental_snapshot`, `shareholding_snapshot`, `fund_metric_snapshot`, `macro_snapshot`, `news_item` | All in v1 except `fund_metric_snapshot` (fund explorer, later). |
-| Ops | `provider_session`+, `job_run`+, `raw_artifact`+, `audit_log`+, `user_settings` | `provider_session` holds encrypted tokens and expiry dates. `raw_artifact` keeps each download and response with a hash. |
+| Ops | `provider_session`+, `provider_status`+, `job_run`+, `raw_artifact`+, `audit_log`+, `user_settings` | `provider_session` holds encrypted tokens and expiry dates. `provider_status` holds each provider's latest login check and no token. `raw_artifact` keeps each download and response with a hash. |
 
 ## Ingestion jobs
 
@@ -131,6 +131,7 @@ All times IST. Every job is idempotent, records a `job_run` row (shown on the Sy
 - Works without a static IP for market quotes, historical data, market information, fundamentals, news and the WebSocket. Upstox's portfolio and account endpoints need a static IP, but we don't use them: holdings come from Groww.
 - Kushagra generates it on the Upstox developer page (Analytics tab) and pastes it into Settings. Generating a new one cancels the old one.
 - The app checks it daily and sends reminders 14, 3 and 1 days before expiry.
+- **Built (21 Nov 2026), without the secrets store or notifications.** The `upstox_token_check` job (07:00 IST daily, in the worker) reads the token file, takes the expiry from the JWT's `exp` claim without checking the signature, and makes one `GET /v2/market/status/NSE` to confirm Upstox accepts it, unless the token has expired. The result goes in `provider_status`, never the token: status (`ok`, `expiring` within 14 days, `expired`, `rejected` on 401 or 403, `missing`, `unreadable`, and `unconfirmed` when Upstox does not answer), expiry, check time, HTTP status and why. Until item 21, each reminder (14, 3 and 1 days before, and the expiry day) is a warning in the worker's log, and any status but `ok` or `expiring` fails the run so the System screen's jobs card names it. `GET /api/connections` and the System screen's Connections card show it with Run check now. The token stays in its file and Kushagra replaces the file; pasting it into Settings waits for the secrets store, because the API must hold no secret.
 
 ### Groww login
 

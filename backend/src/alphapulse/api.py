@@ -13,6 +13,7 @@ from alphapulse.auth_api import router as auth_router
 from alphapulse.backtest_api import router as backtest_router
 from alphapulse.candidates_api import router as candidates_router
 from alphapulse.clock import Clock, utc_now
+from alphapulse.connections_api import router as connections_router
 from alphapulse.db import check_database, create_db_engine
 from alphapulse.documents_api import router as documents_router
 from alphapulse.dossier_api import router as dossier_router
@@ -89,6 +90,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         journal_router,
         tax_router,
         watchlist_router,
+        connections_router,
     ):
         app.include_router(router, dependencies=[Depends(require_session)])
     return app

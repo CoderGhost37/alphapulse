@@ -30,6 +30,7 @@ from alphapulse.models.ops import (
     AuthSession,
     JobRun,
     ProviderSession,
+    ProviderStatus,
     RawArtifact,
     UserSettings,
 )
@@ -117,6 +118,7 @@ __all__ = [
     "PerShareSnapshot",
     "PriceBar",
     "ProviderSession",
+    "ProviderStatus",
     "RawArtifact",
     "ReportFigure",
     "ResearchReport",

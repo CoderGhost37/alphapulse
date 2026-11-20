@@ -21,6 +21,7 @@ from alphapulse.models.enums import (
     HistoryWindowStatus,
     JobStatus,
     JobTrigger,
+    LoginStatus,
     Provider,
     Source,
 )
@@ -35,6 +36,34 @@ class ProviderSession(Base):
     token_ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
     # Null means the provider issued the token without an expiry.
     expires_at: Mapped[datetime | None]
+
+
+class ProviderStatus(Base):
+    """The latest check of a provider's login, replaced by each check. It never holds the login
+    or anything derived from it, which `provider_session` exists to hold.
+    """
+
+    __tablename__ = "provider_status"
+    __table_args__ = (
+        CheckConstraint("http_status BETWEEN 100 AND 599", name="http_status_valid"),
+        CheckConstraint(
+            "expires_at IS NOT NULL OR status IN ('missing', 'unreadable')",
+            name="expiry_unless_unread",
+        ),
+        CheckConstraint(
+            "(http_status IS NOT NULL) OR status NOT IN ('ok', 'expiring', 'rejected')",
+            name="answered_when_confirmed",
+        ),
+    )
+
+    provider: Mapped[Provider] = mapped_column(primary_key=True)
+    status: Mapped[LoginStatus]
+    checked_at: Mapped[datetime]
+    expires_at: Mapped[datetime | None]
+    # What the provider answered the check's one request, null when none was sent or answered.
+    http_status: Mapped[int | None]
+    # Why the status is not ok, redacted.
+    detail: Mapped[str | None] = mapped_column(String(500))
 
 
 class JobRun(Base):

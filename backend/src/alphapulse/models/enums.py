@@ -48,6 +48,23 @@ class Provider(StrEnum):
     GROWW = "groww"
 
 
+class LoginStatus(StrEnum):
+    """What the latest check found about a provider's login."""
+
+    OK = "ok"
+    # Works, and expires within 14 days.
+    EXPIRING = "expiring"
+    EXPIRED = "expired"
+    # The provider answered 401 or 403: replaced, revoked or never valid.
+    REJECTED = "rejected"
+    # No login file, or no setting naming one.
+    MISSING = "missing"
+    # The file cannot be read, or does not hold a JWT with an expiry.
+    UNREADABLE = "unreadable"
+    # The provider did not answer whether the login works: a network error, 429 or 5xx.
+    UNCONFIRMED = "unconfirmed"
+
+
 class TransactionType(StrEnum):
     BUY = "buy"
     SELL = "sell"

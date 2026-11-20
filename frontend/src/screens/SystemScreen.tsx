@@ -5,6 +5,7 @@ import { PageHeader } from '../components/PageHeader'
 import { ArrivesWith } from './ArrivesWith'
 import { AuditCard } from './AuditCard'
 import { CalendarCard } from './CalendarCard'
+import { ConnectionsCard } from './ConnectionsCard'
 import { JobsCard } from './JobsCard'
 import { RawDataCard } from './RawDataCard'
 import { SessionsCard } from './SessionsCard'
@@ -21,6 +22,7 @@ export function SystemScreen() {
         description="What the app is doing, and whether you can trust what it shows. Parts that have no data yet say so instead of looking healthy."
       />
       <SystemHealth />
+      <ConnectionsCard />
       <JobsCard />
       <SpendCard />
       <CalendarCard />

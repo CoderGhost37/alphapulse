@@ -28,6 +28,7 @@ from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
 from alphapulse.upstox.fundamentals import fundamentals
 from alphapulse.upstox.holidays import upstox_holidays
+from alphapulse.upstox.token_check import upstox_token_check
 
 JOBS: Mapping[str, Job] = {
     job.name: job
@@ -139,6 +140,17 @@ JOBS: Mapping[str, Job] = {
             # After the US close, when FRED has posted the previous day.
             schedule="0 7 * * *",
             run=macro_fred,
+            catch_up=timedelta(hours=12),
+        ),
+        Job(
+            name="upstox_token_check",
+            description="Reads the Upstox Analytics Token's expiry from the token file and makes "
+            "one market status read to confirm Upstox accepts it. Warns 14, 3 and 1 days before "
+            "expiry and on the day, and fails when the token is expired, refused, missing or "
+            "unreadable, or Upstox does not answer.",
+            # Before the 07:30 and 08:00 Upstox jobs, so a dead token shows first.
+            schedule="0 7 * * *",
+            run=upstox_token_check,
             catch_up=timedelta(hours=12),
         ),
         Job(
