@@ -1650,8 +1650,9 @@ export interface paths {
         put?: never;
         /**
          * Add Entry
-         * @description Watch an instrument with stored daily bars, in a book, with an optional note. The
-         *     watchlist holds at most 50 names.
+         * @description Watch an instrument with stored daily bars, or any share, REIT, InvIT or tracked ETF
+         *     Upstox lists, in a book, with an optional note. A name without bars gets them on the next
+         *     daily bars run. The watchlist holds at most 50 names.
          */
         post: operations["add_entry_api_watchlist_post"];
         delete?: never;
@@ -1669,8 +1670,10 @@ export interface paths {
         };
         /**
          * Get Watchable
-         * @description Every instrument with stored daily bars, which is what a manual add takes, and whether
-         *     it is watched now.
+         * @description What a manual add takes, and whether each is watched now: every instrument with stored
+         *     daily bars or in Upstox's latest instruments file, and every share, REIT or InvIT Upstox
+         *     lists that has no instrument yet. A fund unit is here only once tracked as a gold or silver
+         *     ETF, which gives it an instrument.
          */
         get: operations["get_watchable_api_watchlist_instruments_get"];
         put?: never;
@@ -6850,6 +6853,11 @@ export interface components {
         /** WatchableOut */
         WatchableOut: {
             asset_class: components["schemas"]["AssetClass"];
+            /**
+             * Has Bars
+             * @description Daily bars are stored. Without them a watched name gets its bars on the next daily bars run.
+             */
+            has_bars: boolean;
             /** Isin */
             isin: string;
             /** Name */

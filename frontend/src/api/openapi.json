@@ -12243,6 +12243,11 @@
           "asset_class": {
             "$ref": "#/components/schemas/AssetClass"
           },
+          "has_bars": {
+            "description": "Daily bars are stored. Without them a watched name gets its bars on the next daily bars run.",
+            "title": "Has Bars",
+            "type": "boolean"
+          },
           "isin": {
             "title": "Isin",
             "type": "string"
@@ -12284,7 +12289,8 @@
           "name",
           "asset_class",
           "sector_name",
-          "watched"
+          "watched",
+          "has_bars"
         ],
         "title": "WatchableOut",
         "type": "object"
@@ -18446,7 +18452,7 @@
         ]
       },
       "post": {
-        "description": "Watch an instrument with stored daily bars, in a book, with an optional note. The\nwatchlist holds at most 50 names.",
+        "description": "Watch an instrument with stored daily bars, or any share, REIT, InvIT or tracked ETF\nUpstox lists, in a book, with an optional note. A name without bars gets them on the next\ndaily bars run. The watchlist holds at most 50 names.",
         "operationId": "add_entry_api_watchlist_post",
         "requestBody": {
           "content": {
@@ -18508,7 +18514,7 @@
     },
     "/api/watchlist/instruments": {
       "get": {
-        "description": "Every instrument with stored daily bars, which is what a manual add takes, and whether\nit is watched now.",
+        "description": "What a manual add takes, and whether each is watched now: every instrument with stored\ndaily bars or in Upstox's latest instruments file, and every share, REIT or InvIT Upstox\nlists that has no instrument yet. A fund unit is here only once tracked as a gold or silver\nETF, which gives it an instrument.",
         "operationId": "get_watchable_api_watchlist_instruments_get",
         "responses": {
           "200": {

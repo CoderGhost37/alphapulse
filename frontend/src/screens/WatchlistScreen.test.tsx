@@ -100,8 +100,8 @@ const ROWS: WatchlistRow[] = [
 ]
 
 const WATCHABLE: Watchable[] = [
-  { isin: 'INEINFY01', symbol: 'INFY', name: 'Infosys Ltd', asset_class: 'equity', sector_name: 'IT', watched: false },
-  { isin: 'INEABB01', symbol: 'ABB', name: 'ABB Ltd', asset_class: 'equity', sector_name: 'Capital goods', watched: true },
+  { isin: 'INEINFY01', symbol: 'INFY', name: 'Infosys Ltd', asset_class: 'equity', sector_name: 'IT', watched: false, has_bars: true },
+  { isin: 'INEABB01', symbol: 'ABB', name: 'ABB Ltd', asset_class: 'equity', sector_name: 'Capital goods', watched: true, has_bars: true },
 ]
 
 function watchlist(rows: WatchlistRow[]): Watchlist {

@@ -16,16 +16,26 @@ from sqlalchemy.orm import Session
 # The universe screen's seed: capital goods S1 to S8 and S10 and bank S9, each with 20 daily
 # bars at a flat 100 up to the day before NOW.
 from test_screen_gates import instrument, metric_sets, seed  # noqa: F401
+from upstox_listing import GOLDBEES, NIFTYBEES, list_on_upstox
 
 from alphapulse.api import create_app
 from alphapulse.candidates import decisions
 from alphapulse.candidates.decisions import DecisionRefusedError, ThesisText
 from alphapulse.clock import IST
 from alphapulse.maths import Bar, atr, ema, rsi
-from alphapulse.models import AuditLog, Candidate, Instrument, PriceBar, WatchlistEntry
+from alphapulse.models import (
+    AuditLog,
+    Candidate,
+    IndexMembership,
+    Instrument,
+    PriceBar,
+    WatchlistEntry,
+)
 from alphapulse.models.enums import AssetClass, CandidateState, Timeframe, WatchlistBook
 from alphapulse.models.enums import WatchlistOrigin as Origin
 from alphapulse.raw_store import RawStore
+from alphapulse.scoring.sector_index import basket
+from alphapulse.screen.funnel import screen_run
 from alphapulse.settings import Settings
 from alphapulse.watchlist import entries
 from alphapulse.watchlist.entries import (
@@ -181,7 +191,9 @@ def test_a_manual_add_is_audited_and_a_second_add_is_refused(session: Session, s
     ]
 
 
-def test_a_manual_add_needs_daily_bars(session: Session, seeded: int) -> None:
+def test_a_manual_add_needs_daily_bars_or_a_listing_on_upstox(
+    session: Session, seeded: int
+) -> None:
     s3 = instrument(session, "S3")
     session.execute(delete(PriceBar).where(PriceBar.instrument_id == s3.id))
 
@@ -189,10 +201,30 @@ def test_a_manual_add_needs_daily_bars(session: Session, seeded: int) -> None:
         entries.add_manual(session, s3, LONG, None, now=NOW)
 
     assert str(refused.value) == (
-        "S3 has no daily bars stored, so there is nothing to watch yet. Daily bars are stored "
-        "for the Nifty 500 members."
+        "S3 has no daily bars stored and is not in Upstox's latest instruments file, so the "
+        "daily bars job cannot fetch any."
     )
     assert entry(session, s3) is None
+    list_on_upstox(session, s3.isin, "S3")
+    assert entries.add_manual(session, s3, LONG, None, now=NOW).origin == Origin.MANUAL
+
+
+def test_a_watched_name_outside_the_index_enters_no_sector_index_or_screen(
+    session: Session, seeded: int
+) -> None:
+    s3 = instrument(session, "S3")
+    (membership,) = session.scalars(
+        select(IndexMembership).where(IndexMembership.instrument_id == s3.id)
+    )
+    membership.valid_to = membership.valid_from + timedelta(days=1)
+    entries.add_manual(session, s3, LONG, None, now=NOW)
+    session.flush()
+
+    members = {member.instrument_id for member in basket(session, at=NOW).members}
+    screened = {name.symbol for name in screen_run(session, seeded).names}
+
+    assert len(members) == 9 and s3.id not in members
+    assert "S3" not in screened and "S2" in screened
 
 
 def test_removal_keeps_the_row_and_a_re_add_starts_a_new_entry(
@@ -440,8 +472,8 @@ def test_short_and_missing_histories_say_why_and_never_show_zero(
     assert short["stale"] is None
     assert rows[isin(4)]["prices"] is None
     assert rows[isin(4)]["missing"] == (
-        "No daily bars are stored for S4 up to today. Daily bars are stored for the Nifty 500 "
-        "members."
+        "No daily bars are stored for S4, and it is not in Upstox's latest instruments file, so "
+        "the daily bars job cannot fetch any."
     )
 
 
@@ -480,6 +512,64 @@ def test_the_instruments_with_bars_can_be_added(client: TestClient) -> None:
     assert len(found) == 11
     assert [row["symbol"] for row in found if row["watched"]] == ["S2"]
     assert found[-1]["symbol"] == "SERIES"
+    assert {row["has_bars"] for row in found} == {True}
+
+
+def test_a_share_upstox_lists_can_be_watched_before_its_bars_arrive(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    with Session(clean_ops) as session:
+        list_on_upstox(session, "INE00NEWCO01", "NEWCO", "NEW COMPANY LTD")
+        list_on_upstox(session, "INE00NEWCO19", "NEWCO27", "9.5% NCD 2027", series="N0")
+        for etf in (GOLDBEES, NIFTYBEES):
+            list_on_upstox(session, *etf)
+        session.commit()
+    client.put(f"/api/instruments/{GOLDBEES[0]}/tracking", json={"asset_class": "gold"})
+
+    offered = {row["symbol"]: row for row in client.get("/api/watchlist/instruments").json()}
+    share = client.post("/api/watchlist", json={"isin": "INE00NEWCO01", "book": "long_term"})
+    gold = client.post("/api/watchlist", json={"isin": GOLDBEES[0], "book": "long_term"})
+    fund = client.post("/api/watchlist", json={"isin": NIFTYBEES[0], "book": "long_term"})
+    bond = client.post("/api/watchlist", json={"isin": "INE00NEWCO19", "book": "long_term"})
+    unknown = client.post("/api/watchlist", json={"isin": "INE999999990", "book": "long_term"})
+
+    assert (offered["NEWCO"]["has_bars"], offered["NEWCO"]["asset_class"]) == (False, "equity")
+    assert (offered["GOLDBEES"]["has_bars"], offered["GOLDBEES"]["asset_class"]) == (
+        False,
+        "gold",
+    )
+    assert "NIFTYBEES" not in offered and "NEWCO27" not in offered
+    assert share.status_code == gold.status_code == 200
+    assert (fund.status_code, fund.json()["detail"]) == (
+        422,
+        "NIFTYBEES is not a listed share, REIT or InvIT, so it cannot be watched as one. Track "
+        "it in Settings as a gold or silver ETF first.",
+    )
+    assert (bond.status_code, bond.json()["detail"]) == (
+        422,
+        "NEWCO27 is not a listed share, REIT or InvIT, so it cannot be watched as one.",
+    )
+    assert (unknown.status_code, unknown.json()["detail"]) == (
+        404,
+        "No instrument has the ISIN INE999999990, and Upstox's latest instruments file does not "
+        "list it.",
+    )
+    rows = watched_rows(client)
+    assert {
+        isin: (row["asset_class"], row["prices"], row["missing"]) for isin, row in rows.items()
+    } == {
+        "INE00NEWCO01": ("equity", None, "Bars arrive with the next daily bars run."),
+        GOLDBEES[0]: ("gold", None, "Bars arrive with the next daily bars run."),
+    }
+    with Session(clean_ops) as session:
+        made = session.scalars(select(Instrument).where(Instrument.isin == "INE00NEWCO01")).one()
+        assert (made.symbol, made.name, made.tracked_at) == ("NEWCO", "NEW COMPANY LTD", None)
+        assert (
+            session.scalars(
+                select(Instrument).where(Instrument.isin.in_([NIFTYBEES[0], "INE00NEWCO19"]))
+            ).all()
+            == []
+        )
 
 
 def test_routes_edit_and_remove_and_say_why_they_refuse(
