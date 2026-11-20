@@ -167,6 +167,9 @@ class Workbook:
             return None
         if kind == "n":
             return Number(where, text)
+        # Some writers, AMFI's TER export among them, store plain text as `str` with no formula.
+        if kind == "str":
+            return Text(where, text)
         if kind == "s":
             if not text.isascii() or not text.isdigit() or int(text) >= len(self._strings):
                 raise WorkbookError(f"{where} points at shared string {text!r}, which is missing")
@@ -257,6 +260,8 @@ class Workbook:
         return sheets
 
     def _shared_strings(self) -> list[str]:
+        if not any(link.kind == "sharedStrings" for link in self._links(self._name).values()):
+            return []
         part = self._linked(self._name, "sharedStrings")
         strings: list[str] = []
         for element in _elements(self._part(part), part):
