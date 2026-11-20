@@ -1,0 +1,275 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { Holding, HoldingLots, Holdings, HoldingTotals, Xirr } from '../api/holdings'
+import { renderApp } from '../test/renderApp'
+
+const XIRR: Xirr = {
+  percent: '24.1234',
+  reason: null,
+  flows: [
+    { on: '2025-01-10', amount: '-10010.0000', what: 'Buy 10 (transaction 1)' },
+    { on: '2025-09-01', amount: '5196.0000', what: 'Sell 4 (transaction 2)' },
+    { on: '2026-11-20', amount: '7500.0000', what: 'Value today' },
+  ],
+  npv_residual: '0.0000000001',
+}
+
+function holding(overrides: Partial<Holding> = {}): Holding {
+  return {
+    key: 'INE002A01018',
+    isin: 'INE002A01018',
+    amfi_code: null,
+    symbol: 'RELIANCE',
+    name: 'Reliance Industries Ltd',
+    asset_class: 'equity',
+    quantity: '6',
+    cost: '6000.0000',
+    fees: '6.0000',
+    invested: '6006.0000',
+    price: { kind: 'close', value: '1250.00000000', day: '2026-11-19', stale: null },
+    missing_price: null,
+    value: '7500.0000',
+    gain: '1494.0000',
+    gain_percent: '24.8751',
+    weight: '60.0000',
+    realised_gain: '1192.0000',
+    open_lots: 1,
+    xirr: XIRR,
+    issues: [],
+    pending_actions: [],
+    ...overrides,
+  }
+}
+
+const NO_PRICE = 'No daily bar is stored for TCS. The daily bars job fetches every held share and ETF Upstox lists, so it arrives with its next run.'
+
+function totals(overrides: Partial<HoldingTotals> = {}): HoldingTotals {
+  return {
+    invested: '10006.0000',
+    value: '12500.0000',
+    priced_invested: '10006.0000',
+    gain: '2494.0000',
+    gain_percent: '24.9250',
+    unpriced: 0,
+    xirr: { ...XIRR, percent: '18.5000' },
+    ...overrides,
+  }
+}
+
+const HOLDINGS: Holdings = {
+  as_of: '2026-11-20',
+  totals: totals({ unpriced: 1 }),
+  accounts: [
+    {
+      account: { id: 1, kind: 'demat', institution: 'Groww', number: 'Main' },
+      totals: totals(),
+      holdings: [
+        holding(),
+        holding({
+          key: 'INE467B01029',
+          isin: 'INE467B01029',
+          symbol: 'TCS',
+          name: 'Tata Consultancy Services Ltd',
+          price: null,
+          missing_price: NO_PRICE,
+          value: null,
+          gain: null,
+          gain_percent: null,
+          weight: null,
+          xirr: { percent: null, reason: NO_PRICE, flows: [], npv_residual: null },
+        }),
+      ],
+    },
+    {
+      account: { id: 2, kind: 'folio', institution: 'Test AMC', number: '123/45' },
+      totals: totals(),
+      holdings: [
+        holding({
+          key: '120503',
+          isin: null,
+          amfi_code: 120503,
+          symbol: null,
+          name: 'Tax Saver Fund - Direct Growth',
+          asset_class: 'equity_oriented_fund',
+          quantity: '100.500000',
+          price: { kind: 'nav', value: '50.00000000', day: '2026-11-19', stale: 'The latest stored NAV is from 1 Nov 2026, more than 7 days ago.' },
+          weight: '40.0000',
+        }),
+      ],
+    },
+  ],
+}
+
+const LOTS: HoldingLots = {
+  key: 'INE002A01018',
+  isin: 'INE002A01018',
+  amfi_code: null,
+  symbol: 'RELIANCE',
+  name: 'Reliance Industries Ltd',
+  tax_asset_class: 'listed_equity_share',
+  tax_class_reason: null,
+  as_of: '2026-11-20',
+  accounts: [
+    {
+      account: { id: 1, kind: 'demat', institution: 'Groww', number: 'Main' },
+      lock_in_months: null,
+      issues: [],
+      open_lots: [
+        {
+          origin: 'Buy on 10 Jan 2025 (transaction 1)',
+          acquired_on: '2025-01-10',
+          original_quantity: '10.000000',
+          remaining_quantity: '6.000000',
+          unit_cost: '1000.00000000',
+          remaining_cost: '6000.0000',
+          remaining_fees: '6.0000',
+          stt_paid: true,
+          locked_until: null,
+          months_held: 22,
+          days_held: 679,
+          term: { term: 'long', rule_code: 'listed_equity_share.ltcg.2024-07-23', long_term_from: '2026-01-11', reason: null, recheck_due: false },
+          days_to_long_term: 0,
+        },
+        {
+          origin: 'Buy on 20 Nov 2025 (transaction 3)',
+          acquired_on: '2025-11-20',
+          original_quantity: '5.000000',
+          remaining_quantity: '5.000000',
+          unit_cost: '1100.00000000',
+          remaining_cost: '5500.0000',
+          remaining_fees: '0.0000',
+          stt_paid: true,
+          locked_until: null,
+          months_held: 12,
+          days_held: 365,
+          term: { term: 'short', rule_code: 'listed_equity_share.stcg.2024-07-23', long_term_from: '2026-11-21', reason: null, recheck_due: false },
+          days_to_long_term: 1,
+        },
+      ],
+      matches: [
+        {
+          sale_transaction_id: 2,
+          origin: 'Buy on 10 Jan 2025 (transaction 1)',
+          acquired_on: '2025-01-10',
+          sold_on: '2025-09-01',
+          quantity: '4.000000',
+          proceeds: '5200.0000',
+          sale_fees: '4.0000',
+          cost: '4000.0000',
+          acquisition_fees: '4.0000',
+          gain: '1192.0000',
+          term: { term: 'short', rule_code: 'listed_equity_share.stcg.2024-07-23', long_term_from: '2026-01-11', reason: null, recheck_due: false },
+        },
+      ],
+    },
+  ],
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function stubApi(holdings: Holdings = HOLDINGS) {
+  const asked: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      const url = new URL(request.url)
+      asked.push(`${url.pathname}${url.search}`)
+      if (url.pathname === '/api/holdings') return json(holdings)
+      if (url.pathname === '/api/holdings/INE002A01018/lots') return json(LOTS)
+      return json({ detail: 'Not found' }, 404)
+    }),
+  )
+  return asked
+}
+
+describe('Holdings', () => {
+  it('shows each account with its holdings, totals and badges', async () => {
+    stubApi()
+    renderApp('/holdings')
+
+    const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
+    const reliance = within(demat.getByRole('row', { name: /Reliance Industries Ltd/ }))
+    expect(reliance.getByText('₹6,006.00')).toBeInTheDocument()
+    expect(reliance.getByText('Close ₹1,250.00')).toBeInTheDocument()
+    expect(reliance.getByText('₹7,500.00')).toBeInTheDocument()
+    expect(reliance.getByText('+₹1,494.00')).toBeInTheDocument()
+    expect(reliance.getByText('+24.88%')).toBeInTheDocument()
+    expect(reliance.getByText('60.0%')).toBeInTheDocument()
+    expect(reliance.getByText('RELIANCE · Equity')).toBeInTheDocument()
+
+    const fund = within(screen.getByRole('table', { name: 'Holdings in Test AMC folio 123/45' }))
+    expect(fund.getByText('AMFI 120503 · Equity-oriented fund')).toBeInTheDocument()
+    expect(fund.getByText('100.500000')).toBeInTheDocument()
+    expect(fund.getByText('Stale')).toBeInTheDocument()
+    expect(screen.getByText(/1 holding has no price and is left out of the value and the gain\./)).toBeInTheDocument()
+  })
+
+  it('says a holding has no price instead of showing zero', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    renderApp('/holdings')
+
+    const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
+    const tcs = within(demat.getByRole('row', { name: /Tata Consultancy/ }))
+    expect(tcs.getByText('No price')).toBeInTheDocument()
+    expect(tcs.getByText('No value')).toBeInTheDocument()
+    expect(tcs.queryByText('₹0.00')).not.toBeInTheDocument()
+    const notes = within(screen.getByRole('region', { name: 'Notes on Groww demat, Main' }))
+    expect(notes.getByText(new RegExp('No daily bar is stored for TCS'))).toBeInTheDocument()
+
+    await user.click(tcs.getByRole('button', { name: 'XIRR of TCS, how was this calculated' }))
+    const drawer = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
+    expect(drawer.getAllByText(NO_PRICE).length).toBeGreaterThan(0)
+  })
+
+  it('opens the working of a value and an XIRR', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    renderApp('/holdings')
+
+    const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
+    await user.click(demat.getByRole('button', { name: 'Value of RELIANCE, how was this calculated' }))
+    let drawer = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
+    expect(drawer.getByText('6 × ₹1,250.00')).toBeInTheDocument()
+    expect(drawer.getByText('Stored Upstox daily close, as of 19 Nov 2026')).toBeInTheDocument()
+    await user.click(drawer.getByRole('button', { name: 'Close' }))
+
+    await user.click(demat.getByRole('button', { name: 'XIRR of RELIANCE, how was this calculated' }))
+    drawer = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
+    expect(drawer.getByText('1. Buy 10 (transaction 1)')).toBeInTheDocument()
+    expect(drawer.getByText('−₹10,010.00')).toBeInTheDocument()
+    expect(drawer.getByText('3. Value today')).toBeInTheDocument()
+    expect(drawer.getAllByText('+24.12%').length).toBeGreaterThan(0)
+  })
+
+  it('opens a holding’s lots with their terms, the days to long-term and the realised matches', async () => {
+    const asked = stubApi()
+    const user = userEvent.setup()
+    renderApp('/holdings')
+
+    const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
+    await user.click(demat.getByRole('button', { name: 'Lots of RELIANCE' }))
+    const sheet = within(await screen.findByRole('dialog', { name: 'Lots of RELIANCE' }))
+    const lots = within(await sheet.findByRole('list', { name: 'Open lots' }))
+    expect(lots.getAllByRole('listitem')).toHaveLength(2)
+    expect(lots.getByText('Long-term')).toBeInTheDocument()
+    expect(lots.getByText('Short-term')).toBeInTheDocument()
+    expect(lots.getByText('21 Nov 2026, in 1 day')).toBeInTheDocument()
+    expect(lots.getByText('11 Jan 2026, already')).toBeInTheDocument()
+    expect(lots.getByText('12 months (365 days)')).toBeInTheDocument()
+    const realised = within(sheet.getByRole('table', { name: 'Realised matches' }))
+    expect(realised.getByText('+₹1,192.00')).toBeInTheDocument()
+    expect(asked).toContain('/api/holdings/INE002A01018/lots?account_id=1')
+  })
+
+  it('points to the Import screen when nothing is held', async () => {
+    stubApi({ as_of: '2026-11-20', accounts: [], totals: totals({ value: null, invested: '0', gain: null }) })
+    renderApp('/holdings')
+    const empty = (await screen.findByText('No holdings yet')).parentElement
+    expect(empty).not.toBeNull()
+    expect(within(empty!).getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/import')
+  })
+})
