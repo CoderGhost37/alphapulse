@@ -4,6 +4,51 @@
  */
 
 export interface paths {
+    "/api/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Accounts
+         * @description Every demat account and folio, demat first.
+         */
+        get: operations["list_accounts_api_accounts_get"];
+        put?: never;
+        /**
+         * Create Account
+         * @description A demat (broker and a label of Kushagra's choosing) or a folio (AMC and folio number).
+         *     No password, PIN or login is ever asked for or stored. Audited as `account_create`.
+         */
+        post: operations["create_account_api_accounts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/accounts/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename Account
+         * @description Rename an account. Its kind stays. Audited as `account_rename` with before and after.
+         */
+        patch: operations["rename_account_api_accounts__account_id__patch"];
+        trace?: never;
+    };
     "/api/amfi/fetches": {
         parameters: {
             query?: never;
@@ -326,6 +371,74 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/corporate-actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Actions
+         * @description Every split and bonus in the ledger, or one instrument's, newest ex-date first.
+         */
+        get: operations["list_actions_api_corporate_actions_get"];
+        put?: never;
+        /**
+         * Add Action
+         * @description Confirm a split or bonus by hand. It is stored confirmed and every account's lots of the
+         *     instrument are rebuilt: a split keeps each lot's date and cost, a bonus adds zero-cost lots
+         *     dated on the ex-date. Audited as `corporate_action_add`.
+         */
+        post: operations["add_action_api_corporate_actions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/corporate-actions/listed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listed Actions
+         * @description The splits and bonuses Upstox has listed for an instrument (ex-dates in the 12 months
+         *     before each read), each as last known, to prefill an entry Kushagra then confirms.
+         */
+        get: operations["listed_actions_api_corporate_actions_listed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/corporate-actions/{action_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Action
+         * @description Remove a split or bonus entered by hand and rebuild the lots without it. Refused when a
+         *     later sell needed the units it added. Audited as `corporate_action_delete`.
+         */
+        delete: operations["delete_action_api_corporate_actions__action_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -698,6 +811,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Holdings
+         * @description Every holding with a transaction, by account and in total, valued at the latest stored
+         *     close or NAV up to today, with its unrealised gain, weight and XIRR, each with its working.
+         */
+        get: operations["get_holdings_api_holdings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/holdings/{target}/lots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Lots
+         * @description One holding's open lots and realised matches in each account that holds it, or in one
+         *     account. `target` is an ISIN or an AMFI code. Each lot's term is for a sale today under the
+         *     stored tax rules, and a rule that needs review is shown as such, without a term.
+         */
+        get: operations["get_lots_api_holdings__target__lots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/instruments/etfs": {
         parameters: {
             query?: never;
@@ -820,6 +976,48 @@ export interface paths {
          *     summary needs 12 matured runs.
          */
         get: operations["get_runs_forward_api_journal_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ledger/instruments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Instruments
+         * @description Shares and ETFs a transaction can name, matching the symbol, name or ISIN: every
+         *     instrument (Nifty 500 members, tracked ETFs, watched names) and every share, REIT or InvIT
+         *     Upstox lists. At most 20, symbols first.
+         */
+        get: operations["search_instruments_api_ledger_instruments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ledger/schemes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Schemes
+         * @description AMFI schemes a transaction can name, matching the name or the AMFI code. At most 20.
+         */
+        get: operations["search_schemes_api_ledger_schemes_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1603,6 +1801,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Transactions
+         * @description Every transaction, or one account's, newest trade date first.
+         */
+        get: operations["list_transactions_api_transactions_get"];
+        put?: never;
+        /**
+         * Add Transaction
+         * @description Enter a buy, sell, switch or dividend reinvestment by hand. A share or ETF goes in a
+         *     demat and is bought or sold in whole units; a scheme goes in a folio. The amount is quantity
+         *     times price. The holding's lots are rebuilt in the same transaction, and a sell beyond what
+         *     they hold on its date is refused with the engine's reason. Audited as `transaction_add`.
+         */
+        post: operations["add_transaction_api_transactions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/transactions/{transaction_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit Transaction
+         * @description Replace a manual transaction's type, date, quantity, price, fees, STT flag and note. Its
+         *     account and what it holds stay. Refused when the rebuilt lots would leave any sell beyond
+         *     what they hold. Audited as `transaction_edit`; the same values again change nothing.
+         */
+        put: operations["edit_transaction_api_transactions__transaction_id__put"];
+        post?: never;
+        /**
+         * Delete Transaction
+         * @description Delete a manual transaction and rebuild its holding's lots. Refused when a sell needed
+         *     its units. Audited as `transaction_delete`.
+         */
+        delete: operations["delete_transaction_api_transactions__transaction_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/universe": {
         parameters: {
             query?: never;
@@ -1846,6 +2098,33 @@ export interface components {
              * @description How strongly the theme holds now, from -2 to +2. Negative means the evidence now points the other way.
              */
             strength: number;
+        };
+        /** AccountHoldingsOut */
+        AccountHoldingsOut: {
+            account: components["schemas"]["HoldingAccountOut"];
+            /**
+             * Holdings
+             * @description Held first, then sold out, by name.
+             */
+            holdings: components["schemas"]["HoldingOut"][];
+            totals: components["schemas"]["HoldingTotalsOut"];
+        };
+        /**
+         * AccountKind
+         * @enum {string}
+         */
+        AccountKind: "demat" | "folio";
+        /** AccountLotsOut */
+        AccountLotsOut: {
+            account: components["schemas"]["HoldingAccountOut"];
+            /** Issues */
+            issues: string[];
+            /** Lock In Months */
+            lock_in_months: number | null;
+            /** Matches */
+            matches: components["schemas"]["RealisedMatchOut"][];
+            /** Open Lots */
+            open_lots: components["schemas"]["OpenLotOut"][];
         };
         /** ActivityInputsOut */
         ActivityInputsOut: {
@@ -2757,6 +3036,11 @@ export interface components {
             title: string;
         };
         /**
+         * CorporateActionType
+         * @enum {string}
+         */
+        CorporateActionType: "split" | "bonus";
+        /**
          * Decision
          * @enum {string}
          */
@@ -2999,6 +3283,37 @@ export interface components {
              * @description Counted members read from standalone accounts.
              */
             standalone_used: number;
+        };
+        /** EntryFields */
+        EntryFields: {
+            /**
+             * Fees
+             * @description Brokerage, exchange and SEBI charges, stamp duty and GST, at most 4 places. Not STT, which the Act does not let you deduct. Added to a buy's cost, taken off a sell's proceeds.
+             */
+            fees: string;
+            /**
+             * Note
+             * @description Trimmed, up to 500 characters.
+             */
+            note?: string | null;
+            /**
+             * Price
+             * @description Rupees a unit, at most 8 places.
+             */
+            price: string;
+            /**
+             * Quantity
+             * @description Units, at most 6 places; whole for a share.
+             */
+            quantity: string;
+            /** Stt Paid */
+            stt_paid: boolean;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            type: components["schemas"]["TransactionType"];
         };
         /** EntryOut */
         EntryOut: {
@@ -3607,6 +3922,189 @@ export interface components {
          * @enum {string}
          */
         HistoryWindowStatus: "pending" | "done" | "failed";
+        /** HoldingAccountOut */
+        HoldingAccountOut: {
+            /** Id */
+            id: number;
+            /** Institution */
+            institution: string;
+            kind: components["schemas"]["AccountKind"];
+            /** Number */
+            number: string;
+        };
+        /** HoldingLotsOut */
+        HoldingLotsOut: {
+            /** Accounts */
+            accounts: components["schemas"]["AccountLotsOut"][];
+            /** Amfi Code */
+            amfi_code: number | null;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Isin */
+            isin: string | null;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Symbol */
+            symbol: string | null;
+            /**
+             * Tax Asset Class
+             * @description The class the tax rules are chosen for.
+             */
+            tax_asset_class: string | null;
+            /**
+             * Tax Class Reason
+             * @description Why there is no tax class.
+             */
+            tax_class_reason: string | null;
+        };
+        /** HoldingOut */
+        HoldingOut: {
+            /** Amfi Code */
+            amfi_code: number | null;
+            /**
+             * Asset Class
+             * @description `equity`, `gold` or `silver` for a share or ETF; a scheme's tax class, or `unclassified`.
+             */
+            asset_class: string;
+            /**
+             * Cost
+             * @description What the open lots still carry of their cost.
+             */
+            cost: string;
+            /**
+             * Fees
+             * @description What the open lots still carry of their buying fees.
+             */
+            fees: string;
+            /**
+             * Gain
+             * @description Value less invested.
+             */
+            gain: string | null;
+            /**
+             * Gain Percent
+             * @description Gain as a percent of invested.
+             */
+            gain_percent: string | null;
+            /**
+             * Invested
+             * @description Cost plus fees.
+             */
+            invested: string;
+            /** Isin */
+            isin: string | null;
+            /**
+             * Issues
+             * @description Why the holding's ledger does not add up, in words.
+             */
+            issues: string[];
+            /**
+             * Key
+             * @description The ISIN, or the AMFI code: the lots route's target.
+             */
+            key: string;
+            /**
+             * Missing Price
+             * @description Why there is no price, when something is held.
+             */
+            missing_price: string | null;
+            /** Name */
+            name: string;
+            /** Open Lots */
+            open_lots: number;
+            /**
+             * Pending Actions
+             * @description Splits and bonuses Upstox lists that are not entered, which make the value wrong until confirmed.
+             */
+            pending_actions: string[];
+            price: components["schemas"]["HoldingPriceOut"] | null;
+            /** Quantity */
+            quantity: string;
+            /**
+             * Realised Gain
+             * @description Proceeds less fees and cost over every sell.
+             */
+            realised_gain: string;
+            /** Symbol */
+            symbol: string | null;
+            /**
+             * Value
+             * @description Quantity times price, rounded to 4 places.
+             */
+            value: string | null;
+            /**
+             * Weight
+             * @description Percent of the total value of priced holdings.
+             */
+            weight: string | null;
+            xirr: components["schemas"]["XirrOut"];
+        };
+        /** HoldingPriceOut */
+        HoldingPriceOut: {
+            /**
+             * Day
+             * Format: date
+             * @description The session of the close, or the NAV date.
+             */
+            day: string;
+            /** @description A stored daily close, or an AMFI NAV. */
+            kind: components["schemas"]["PriceKind"];
+            /**
+             * Stale
+             * @description Why the price is more than 7 days old. Null if not.
+             */
+            stale: string | null;
+            /** Value */
+            value: string;
+        };
+        /** HoldingTotalsOut */
+        HoldingTotalsOut: {
+            /**
+             * Gain
+             * @description Value less the priced holdings' invested cost.
+             */
+            gain: string | null;
+            /** Gain Percent */
+            gain_percent: string | null;
+            /**
+             * Invested
+             * @description Invested cost of every holding with units.
+             */
+            invested: string;
+            /**
+             * Priced Invested
+             * @description Invested cost of the priced holdings.
+             */
+            priced_invested: string;
+            /**
+             * Unpriced
+             * @description Holdings with units and no price, left out of value.
+             */
+            unpriced: number;
+            /**
+             * Value
+             * @description Value of the priced holdings.
+             */
+            value: string | null;
+            xirr: components["schemas"]["XirrOut"];
+        };
+        /** HoldingsOut */
+        HoldingsOut: {
+            /** Accounts */
+            accounts: components["schemas"]["AccountHoldingsOut"][];
+            /**
+             * As Of
+             * Format: date
+             * @description Today in IST. Prices are the latest stored up to it.
+             */
+            as_of: string;
+            totals: components["schemas"]["HoldingTotalsOut"];
+        };
         /** HolidayListOut */
         HolidayListOut: {
             /** Fetched At */
@@ -3958,6 +4456,213 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** LedgerAccountIn */
+        LedgerAccountIn: {
+            /** Institution */
+            institution: string;
+            kind: components["schemas"]["AccountKind"];
+            /** Number */
+            number: string;
+        };
+        /** LedgerAccountOut */
+        LedgerAccountOut: {
+            /** Id */
+            id: number;
+            /**
+             * Institution
+             * @description The broker of a demat, the AMC of a folio.
+             */
+            institution: string;
+            kind: components["schemas"]["AccountKind"];
+            /**
+             * Number
+             * @description Kushagra's label for a demat, the folio number.
+             */
+            number: string;
+            /** Transactions */
+            transactions: number;
+        };
+        /** LedgerAccountRenameIn */
+        LedgerAccountRenameIn: {
+            /**
+             * Institution
+             * @description Unchanged when not given.
+             */
+            institution?: string | null;
+            /**
+             * Number
+             * @description Unchanged when not given.
+             */
+            number?: string | null;
+        };
+        /** LedgerActionIn */
+        LedgerActionIn: {
+            /**
+             * Ex Date
+             * Format: date
+             */
+            ex_date: string;
+            /** Isin */
+            isin: string;
+            /**
+             * Ratio From
+             * @description For every this many shares held...
+             */
+            ratio_from: number;
+            /**
+             * Ratio To
+             * @description ...a split leaves this many in their place and a bonus adds this many.
+             */
+            ratio_to: number;
+            type: components["schemas"]["CorporateActionType"];
+        };
+        /** LedgerActionOut */
+        LedgerActionOut: {
+            /** Confirmed At */
+            confirmed_at: string | null;
+            /**
+             * Ex Date
+             * Format: date
+             */
+            ex_date: string;
+            /** Id */
+            id: number;
+            /** Isin */
+            isin: string;
+            /** Label */
+            label: string;
+            /** Ratio From */
+            ratio_from: number;
+            /** Ratio To */
+            ratio_to: number;
+            /**
+             * Raw Artifact Id
+             * @description The Upstox response that listed the same action, when it matched one.
+             */
+            raw_artifact_id: number | null;
+            source: components["schemas"]["Source"];
+            type: components["schemas"]["CorporateActionType"];
+        };
+        /** LedgerInstrumentOut */
+        LedgerInstrumentOut: {
+            asset_class: components["schemas"]["AssetClass"];
+            /**
+             * Has Bars
+             * @description Daily bars are stored, so the holding has a close.
+             */
+            has_bars: boolean;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** LedgerSchemeOut */
+        LedgerSchemeOut: {
+            /** Amc */
+            amc: string;
+            /** Amfi Code */
+            amfi_code: number;
+            /** Category */
+            category: string | null;
+            /** Name */
+            name: string;
+            /** Option */
+            option: string | null;
+            plan: components["schemas"]["SchemePlan"] | null;
+            /**
+             * Tax Class
+             * @description Its tax class, Kushagra's override first.
+             */
+            tax_class: string | null;
+        };
+        /** LedgerTransactionIn */
+        LedgerTransactionIn: {
+            /** Account Id */
+            account_id: number;
+            /**
+             * Amfi Code
+             * @description A mutual fund scheme.
+             */
+            amfi_code?: number | null;
+            /**
+             * Fees
+             * @description Brokerage, exchange and SEBI charges, stamp duty and GST, at most 4 places. Not STT, which the Act does not let you deduct. Added to a buy's cost, taken off a sell's proceeds.
+             */
+            fees: string;
+            /**
+             * Isin
+             * @description A share or ETF. Give this or amfi_code.
+             */
+            isin?: string | null;
+            /**
+             * Note
+             * @description Trimmed, up to 500 characters.
+             */
+            note?: string | null;
+            /**
+             * Price
+             * @description Rupees a unit, at most 8 places.
+             */
+            price: string;
+            /**
+             * Quantity
+             * @description Units, at most 6 places; whole for a share.
+             */
+            quantity: string;
+            /** Stt Paid */
+            stt_paid: boolean;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            type: components["schemas"]["TransactionType"];
+        };
+        /** LedgerTransactionOut */
+        LedgerTransactionOut: {
+            /** Account Id */
+            account_id: number;
+            /** Amfi Code */
+            amfi_code: number | null;
+            /**
+             * Amount
+             * @description Quantity times price, rounded half to even to 4 places.
+             */
+            amount: string;
+            /**
+             * Editable
+             * @description Entered by hand, so it can be edited or deleted here.
+             */
+            editable: boolean;
+            /** Fees */
+            fees: string;
+            /** Id */
+            id: number;
+            /** Isin */
+            isin: string | null;
+            /**
+             * Label
+             * @description The symbol of a share or ETF, the name of a scheme.
+             */
+            label: string;
+            /** Note */
+            note: string | null;
+            /** Price */
+            price: string;
+            /** Quantity */
+            quantity: string;
+            source: components["schemas"]["Source"];
+            /** Stt Paid */
+            stt_paid: boolean;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            type: components["schemas"]["TransactionType"];
+        };
         /** LeverageLimitIn */
         LeverageLimitIn: {
             /**
@@ -3995,6 +4700,62 @@ export interface components {
              * @enum {string}
              */
             status: "listed";
+        };
+        /** ListedSplitBonusOut */
+        ListedSplitBonusOut: {
+            /**
+             * Announced On
+             * Format: date
+             */
+            announced_on: string;
+            /** Details */
+            details: string;
+            /**
+             * Entered Id
+             * @description The ledger action that matches it, if any.
+             */
+            entered_id: number | null;
+            /**
+             * Ex Date
+             * Format: date
+             */
+            ex_date: string;
+            /**
+             * Known From
+             * Format: date-time
+             */
+            known_from: string;
+            /** Ratio From */
+            ratio_from: number;
+            /** Ratio To */
+            ratio_to: number;
+            /** Raw Artifact Id */
+            raw_artifact_id: number;
+            /**
+             * Record Date
+             * Format: date
+             */
+            record_date: string;
+            type: components["schemas"]["CorporateActionType"];
+        };
+        /** LotTermOut */
+        LotTermOut: {
+            /**
+             * Long Term From
+             * @description The first sale date that is long-term.
+             */
+            long_term_from: string | null;
+            /**
+             * Reason
+             * @description Why there is no term, such as a rule needing review.
+             */
+            reason: string | null;
+            /** Recheck Due */
+            recheck_due: boolean;
+            /** Rule Code */
+            rule_code: string | null;
+            /** @description Null when no rule can be chosen; see reason. */
+            term: components["schemas"]["TaxTerm"] | null;
         };
         /**
          * MacroFrequency
@@ -4463,6 +5224,50 @@ export interface components {
             points: components["schemas"]["ObservationOut"][];
             series: components["schemas"]["SeriesOut"];
         };
+        /** OpenLotOut */
+        OpenLotOut: {
+            /**
+             * Acquired On
+             * Format: date
+             */
+            acquired_on: string;
+            /** Days Held */
+            days_held: number;
+            /**
+             * Days To Long Term
+             * @description 0 once long-term; null with no term.
+             */
+            days_to_long_term: number | null;
+            /**
+             * Locked Until
+             * @description An ELSS lot cannot be redeemed before this.
+             */
+            locked_until: string | null;
+            /**
+             * Months Held
+             * @description Whole calendar months held to today.
+             */
+            months_held: number;
+            /** Origin */
+            origin: string;
+            /** Original Quantity */
+            original_quantity: string;
+            /** Remaining Cost */
+            remaining_cost: string;
+            /** Remaining Fees */
+            remaining_fees: string;
+            /** Remaining Quantity */
+            remaining_quantity: string;
+            /** Stt Paid */
+            stt_paid: boolean;
+            /** @description Short or long term for a sale today. */
+            term: components["schemas"]["LotTermOut"];
+            /**
+             * Unit Cost
+             * @description The lot's cost over its original quantity, 8 places.
+             */
+            unit_cost: string;
+        };
         /**
          * Outcome
          * @enum {string}
@@ -4739,6 +5544,11 @@ export interface components {
              */
             weight: string;
         };
+        /**
+         * PriceKind
+         * @enum {string}
+         */
+        PriceKind: "close" | "nav";
         /** PricesOut */
         PricesOut: {
             atr_14: components["schemas"]["IndicatorOut"];
@@ -5086,6 +5896,40 @@ export interface components {
          * @enum {string}
          */
         RawUnit: "strength" | "percent" | "percentage_points";
+        /** RealisedMatchOut */
+        RealisedMatchOut: {
+            /**
+             * Acquired On
+             * Format: date
+             */
+            acquired_on: string;
+            /** Acquisition Fees */
+            acquisition_fees: string;
+            /** Cost */
+            cost: string;
+            /**
+             * Gain
+             * @description Proceeds less sale fees, cost and buying fees.
+             */
+            gain: string;
+            /** Origin */
+            origin: string;
+            /** Proceeds */
+            proceeds: string;
+            /** Quantity */
+            quantity: string;
+            /** Sale Fees */
+            sale_fees: string;
+            /** Sale Transaction Id */
+            sale_transaction_id: number;
+            /**
+             * Sold On
+             * Format: date
+             */
+            sold_on: string;
+            /** @description The term on the sale date. */
+            term: components["schemas"]["LotTermOut"];
+        };
         /**
          * Reason
          * @enum {string}
@@ -7348,6 +8192,11 @@ export interface components {
              */
             asset_class: "gold" | "silver";
         };
+        /**
+         * TransactionType
+         * @enum {string}
+         */
+        TransactionType: "buy" | "sell" | "switch_in" | "switch_out" | "dividend_reinvestment";
         /** TrendBaseOut */
         TrendBaseOut: {
             /**
@@ -7767,6 +8616,44 @@ export interface components {
              */
             steps: components["schemas"]["StepOut"][];
         };
+        /** XirrFlowOut */
+        XirrFlowOut: {
+            /**
+             * Amount
+             * @description Negative for money put in, positive for money out.
+             */
+            amount: string;
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /** What */
+            what: string;
+        };
+        /** XirrOut */
+        XirrOut: {
+            /**
+             * Flows
+             * @description Every flow the rate solves, oldest first.
+             */
+            flows: components["schemas"]["XirrFlowOut"][];
+            /**
+             * Npv Residual
+             * @description The flows discounted at the rate.
+             */
+            npv_residual: string | null;
+            /**
+             * Percent
+             * @description Annual rate in percent, 4 places.
+             */
+            percent: string | null;
+            /**
+             * Reason
+             * @description Why there is no rate.
+             */
+            reason: string | null;
+        };
         /** YearEndOut */
         YearEndOut: {
             /** Companies */
@@ -7852,6 +8739,121 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_accounts_api_accounts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerAccountOut"][];
+                };
+            };
+        };
+    };
+    create_account_api_accounts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LedgerAccountIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerAccountOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rename_account_api_accounts__account_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LedgerAccountRenameIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerAccountOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_nav_fetches_api_amfi_fetches_get: {
         parameters: {
             query?: {
@@ -8606,6 +9608,175 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionsOut"];
+                };
+            };
+        };
+    };
+    list_actions_api_corporate_actions_get: {
+        parameters: {
+            query?: {
+                isin?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerActionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_action_api_corporate_actions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LedgerActionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerActionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listed_actions_api_corporate_actions_listed_get: {
+        parameters: {
+            query: {
+                isin: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListedSplitBonusOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_action_api_corporate_actions__action_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -9509,6 +10680,68 @@ export interface operations {
             };
         };
     };
+    get_holdings_api_holdings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldingsOut"];
+                };
+            };
+        };
+    };
+    get_lots_api_holdings__target__lots_get: {
+        parameters: {
+            query?: {
+                account_id?: number | null;
+            };
+            header?: never;
+            path: {
+                target: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldingLotsOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_etfs_api_instruments_etfs_get: {
         parameters: {
             query?: never;
@@ -9735,6 +10968,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunsForwardOut"];
+                };
+            };
+        };
+    };
+    search_instruments_api_ledger_instruments_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerInstrumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_schemes_api_ledger_schemes_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerSchemeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -11406,6 +12701,188 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_transactions_api_transactions_get: {
+        parameters: {
+            query?: {
+                account_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerTransactionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_transaction_api_transactions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LedgerTransactionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerTransactionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    edit_transaction_api_transactions__transaction_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntryFields"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerTransactionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_transaction_api_transactions__transaction_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

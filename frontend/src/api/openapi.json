@@ -42,6 +42,87 @@
         "title": "AcceptIn",
         "type": "object"
       },
+      "AccountHoldingsOut": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/HoldingAccountOut"
+          },
+          "holdings": {
+            "description": "Held first, then sold out, by name.",
+            "items": {
+              "$ref": "#/components/schemas/HoldingOut"
+            },
+            "title": "Holdings",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/HoldingTotalsOut"
+          }
+        },
+        "required": [
+          "account",
+          "holdings",
+          "totals"
+        ],
+        "title": "AccountHoldingsOut",
+        "type": "object"
+      },
+      "AccountKind": {
+        "enum": [
+          "demat",
+          "folio"
+        ],
+        "title": "AccountKind",
+        "type": "string"
+      },
+      "AccountLotsOut": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/HoldingAccountOut"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "lock_in_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lock In Months"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/RealisedMatchOut"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "open_lots": {
+            "items": {
+              "$ref": "#/components/schemas/OpenLotOut"
+            },
+            "title": "Open Lots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account",
+          "open_lots",
+          "matches",
+          "issues",
+          "lock_in_months"
+        ],
+        "title": "AccountLotsOut",
+        "type": "object"
+      },
       "ActivityInputsOut": {
         "properties": {
           "activity_status": {
@@ -2215,6 +2296,14 @@
         "title": "ContributionOut",
         "type": "object"
       },
+      "CorporateActionType": {
+        "enum": [
+          "split",
+          "bonus"
+        ],
+        "title": "CorporateActionType",
+        "type": "string"
+      },
       "Decision": {
         "enum": [
           "started",
@@ -2848,6 +2937,67 @@
           "profit_growth"
         ],
         "title": "EarningsInputsOut",
+        "type": "object"
+      },
+      "EntryFields": {
+        "additionalProperties": false,
+        "properties": {
+          "fees": {
+            "description": "Brokerage, exchange and SEBI charges, stamp duty and GST, at most 4 places. Not STT, which the Act does not let you deduct. Added to a buy's cost, taken off a sell's proceeds.",
+            "maxLength": 40,
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Fees",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Trimmed, up to 500 characters.",
+            "title": "Note"
+          },
+          "price": {
+            "description": "Rupees a unit, at most 8 places.",
+            "maxLength": 40,
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Price",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Units, at most 6 places; whole for a share.",
+            "maxLength": 40,
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "stt_paid": {
+            "title": "Stt Paid",
+            "type": "boolean"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/TransactionType"
+          }
+        },
+        "required": [
+          "type",
+          "trade_date",
+          "quantity",
+          "price",
+          "fees",
+          "stt_paid"
+        ],
+        "title": "EntryFields",
         "type": "object"
       },
       "EntryOut": {
@@ -4443,6 +4593,453 @@
         "title": "HistoryWindowStatus",
         "type": "string"
       },
+      "HoldingAccountOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "institution": {
+            "title": "Institution",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AccountKind"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "institution",
+          "number"
+        ],
+        "title": "HoldingAccountOut",
+        "type": "object"
+      },
+      "HoldingLotsOut": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountLotsOut"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "amfi_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amfi Code"
+          },
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "tax_asset_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The class the tax rules are chosen for.",
+            "title": "Tax Asset Class"
+          },
+          "tax_class_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no tax class.",
+            "title": "Tax Class Reason"
+          }
+        },
+        "required": [
+          "key",
+          "isin",
+          "amfi_code",
+          "symbol",
+          "name",
+          "tax_asset_class",
+          "tax_class_reason",
+          "as_of",
+          "accounts"
+        ],
+        "title": "HoldingLotsOut",
+        "type": "object"
+      },
+      "HoldingOut": {
+        "properties": {
+          "amfi_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amfi Code"
+          },
+          "asset_class": {
+            "description": "`equity`, `gold` or `silver` for a share or ETF; a scheme's tax class, or `unclassified`.",
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "cost": {
+            "description": "What the open lots still carry of their cost.",
+            "title": "Cost",
+            "type": "string"
+          },
+          "fees": {
+            "description": "What the open lots still carry of their buying fees.",
+            "title": "Fees",
+            "type": "string"
+          },
+          "gain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Value less invested.",
+            "title": "Gain"
+          },
+          "gain_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gain as a percent of invested.",
+            "title": "Gain Percent"
+          },
+          "invested": {
+            "description": "Cost plus fees.",
+            "title": "Invested",
+            "type": "string"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "issues": {
+            "description": "Why the holding's ledger does not add up, in words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "key": {
+            "description": "The ISIN, or the AMFI code: the lots route's target.",
+            "title": "Key",
+            "type": "string"
+          },
+          "missing_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no price, when something is held.",
+            "title": "Missing Price"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "open_lots": {
+            "title": "Open Lots",
+            "type": "integer"
+          },
+          "pending_actions": {
+            "description": "Splits and bonuses Upstox lists that are not entered, which make the value wrong until confirmed.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending Actions",
+            "type": "array"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldingPriceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "realised_gain": {
+            "description": "Proceeds less fees and cost over every sell.",
+            "title": "Realised Gain",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quantity times price, rounded to 4 places.",
+            "title": "Value"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent of the total value of priced holdings.",
+            "title": "Weight"
+          },
+          "xirr": {
+            "$ref": "#/components/schemas/XirrOut"
+          }
+        },
+        "required": [
+          "key",
+          "isin",
+          "amfi_code",
+          "symbol",
+          "name",
+          "asset_class",
+          "quantity",
+          "cost",
+          "fees",
+          "invested",
+          "price",
+          "missing_price",
+          "value",
+          "gain",
+          "gain_percent",
+          "weight",
+          "realised_gain",
+          "open_lots",
+          "xirr",
+          "issues",
+          "pending_actions"
+        ],
+        "title": "HoldingOut",
+        "type": "object"
+      },
+      "HoldingPriceOut": {
+        "properties": {
+          "day": {
+            "description": "The session of the close, or the NAV date.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PriceKind",
+            "description": "A stored daily close, or an AMFI NAV."
+          },
+          "stale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the price is more than 7 days old. Null if not.",
+            "title": "Stale"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "day",
+          "stale"
+        ],
+        "title": "HoldingPriceOut",
+        "type": "object"
+      },
+      "HoldingTotalsOut": {
+        "properties": {
+          "gain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Value less the priced holdings' invested cost.",
+            "title": "Gain"
+          },
+          "gain_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Percent"
+          },
+          "invested": {
+            "description": "Invested cost of every holding with units.",
+            "title": "Invested",
+            "type": "string"
+          },
+          "priced_invested": {
+            "description": "Invested cost of the priced holdings.",
+            "title": "Priced Invested",
+            "type": "string"
+          },
+          "unpriced": {
+            "description": "Holdings with units and no price, left out of value.",
+            "title": "Unpriced",
+            "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Value of the priced holdings.",
+            "title": "Value"
+          },
+          "xirr": {
+            "$ref": "#/components/schemas/XirrOut"
+          }
+        },
+        "required": [
+          "invested",
+          "value",
+          "priced_invested",
+          "gain",
+          "gain_percent",
+          "unpriced",
+          "xirr"
+        ],
+        "title": "HoldingTotalsOut",
+        "type": "object"
+      },
+      "HoldingsOut": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountHoldingsOut"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "as_of": {
+            "description": "Today in IST. Prices are the latest stored up to it.",
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/HoldingTotalsOut"
+          }
+        },
+        "required": [
+          "as_of",
+          "accounts",
+          "totals"
+        ],
+        "title": "HoldingsOut",
+        "type": "object"
+      },
       "HolidayListOut": {
         "properties": {
           "fetched_at": {
@@ -5329,6 +5926,516 @@
         "title": "LatestPoint",
         "type": "object"
       },
+      "LedgerAccountIn": {
+        "additionalProperties": false,
+        "properties": {
+          "institution": {
+            "maxLength": 400,
+            "title": "Institution",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AccountKind"
+          },
+          "number": {
+            "maxLength": 400,
+            "title": "Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "institution",
+          "number"
+        ],
+        "title": "LedgerAccountIn",
+        "type": "object"
+      },
+      "LedgerAccountOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "institution": {
+            "description": "The broker of a demat, the AMC of a folio.",
+            "title": "Institution",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AccountKind"
+          },
+          "number": {
+            "description": "Kushagra's label for a demat, the folio number.",
+            "title": "Number",
+            "type": "string"
+          },
+          "transactions": {
+            "title": "Transactions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "institution",
+          "number",
+          "transactions"
+        ],
+        "title": "LedgerAccountOut",
+        "type": "object"
+      },
+      "LedgerAccountRenameIn": {
+        "additionalProperties": false,
+        "properties": {
+          "institution": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unchanged when not given.",
+            "title": "Institution"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unchanged when not given.",
+            "title": "Number"
+          }
+        },
+        "title": "LedgerAccountRenameIn",
+        "type": "object"
+      },
+      "LedgerActionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "ex_date": {
+            "format": "date",
+            "title": "Ex Date",
+            "type": "string"
+          },
+          "isin": {
+            "pattern": "^IN[A-Z0-9]{10}$",
+            "title": "Isin",
+            "type": "string"
+          },
+          "ratio_from": {
+            "description": "For every this many shares held...",
+            "title": "Ratio From",
+            "type": "integer"
+          },
+          "ratio_to": {
+            "description": "...a split leaves this many in their place and a bonus adds this many.",
+            "title": "Ratio To",
+            "type": "integer"
+          },
+          "type": {
+            "$ref": "#/components/schemas/CorporateActionType"
+          }
+        },
+        "required": [
+          "isin",
+          "type",
+          "ex_date",
+          "ratio_from",
+          "ratio_to"
+        ],
+        "title": "LedgerActionIn",
+        "type": "object"
+      },
+      "LedgerActionOut": {
+        "properties": {
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "ex_date": {
+            "format": "date",
+            "title": "Ex Date",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "ratio_from": {
+            "title": "Ratio From",
+            "type": "integer"
+          },
+          "ratio_to": {
+            "title": "Ratio To",
+            "type": "integer"
+          },
+          "raw_artifact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Upstox response that listed the same action, when it matched one.",
+            "title": "Raw Artifact Id"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "type": {
+            "$ref": "#/components/schemas/CorporateActionType"
+          }
+        },
+        "required": [
+          "id",
+          "isin",
+          "label",
+          "type",
+          "ex_date",
+          "ratio_from",
+          "ratio_to",
+          "confirmed_at",
+          "source",
+          "raw_artifact_id"
+        ],
+        "title": "LedgerActionOut",
+        "type": "object"
+      },
+      "LedgerInstrumentOut": {
+        "properties": {
+          "asset_class": {
+            "$ref": "#/components/schemas/AssetClass"
+          },
+          "has_bars": {
+            "description": "Daily bars are stored, so the holding has a close.",
+            "title": "Has Bars",
+            "type": "boolean"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "asset_class",
+          "has_bars"
+        ],
+        "title": "LedgerInstrumentOut",
+        "type": "object"
+      },
+      "LedgerSchemeOut": {
+        "properties": {
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "amfi_code": {
+            "title": "Amfi Code",
+            "type": "integer"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchemePlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its tax class, Kushagra's override first.",
+            "title": "Tax Class"
+          }
+        },
+        "required": [
+          "amfi_code",
+          "name",
+          "amc",
+          "plan",
+          "option",
+          "category",
+          "tax_class"
+        ],
+        "title": "LedgerSchemeOut",
+        "type": "object"
+      },
+      "LedgerTransactionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "integer"
+          },
+          "amfi_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A mutual fund scheme.",
+            "title": "Amfi Code"
+          },
+          "fees": {
+            "description": "Brokerage, exchange and SEBI charges, stamp duty and GST, at most 4 places. Not STT, which the Act does not let you deduct. Added to a buy's cost, taken off a sell's proceeds.",
+            "maxLength": 40,
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Fees",
+            "type": "string"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "pattern": "^IN[A-Z0-9]{10}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A share or ETF. Give this or amfi_code.",
+            "title": "Isin"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Trimmed, up to 500 characters.",
+            "title": "Note"
+          },
+          "price": {
+            "description": "Rupees a unit, at most 8 places.",
+            "maxLength": 40,
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Price",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Units, at most 6 places; whole for a share.",
+            "maxLength": 40,
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "stt_paid": {
+            "title": "Stt Paid",
+            "type": "boolean"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/TransactionType"
+          }
+        },
+        "required": [
+          "type",
+          "trade_date",
+          "quantity",
+          "price",
+          "fees",
+          "stt_paid",
+          "account_id"
+        ],
+        "title": "LedgerTransactionIn",
+        "type": "object"
+      },
+      "LedgerTransactionOut": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "integer"
+          },
+          "amfi_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amfi Code"
+          },
+          "amount": {
+            "description": "Quantity times price, rounded half to even to 4 places.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "editable": {
+            "description": "Entered by hand, so it can be edited or deleted here.",
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "fees": {
+            "title": "Fees",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "label": {
+            "description": "The symbol of a share or ETF, the name of a scheme.",
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "stt_paid": {
+            "title": "Stt Paid",
+            "type": "boolean"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/TransactionType"
+          }
+        },
+        "required": [
+          "id",
+          "account_id",
+          "isin",
+          "amfi_code",
+          "label",
+          "type",
+          "trade_date",
+          "quantity",
+          "price",
+          "amount",
+          "fees",
+          "stt_paid",
+          "note",
+          "source",
+          "editable"
+        ],
+        "title": "LedgerTransactionOut",
+        "type": "object"
+      },
       "LeverageLimitIn": {
         "additionalProperties": false,
         "properties": {
@@ -5402,6 +6509,139 @@
           "average_crore"
         ],
         "title": "ListedCap",
+        "type": "object"
+      },
+      "ListedSplitBonusOut": {
+        "properties": {
+          "announced_on": {
+            "format": "date",
+            "title": "Announced On",
+            "type": "string"
+          },
+          "details": {
+            "title": "Details",
+            "type": "string"
+          },
+          "entered_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The ledger action that matches it, if any.",
+            "title": "Entered Id"
+          },
+          "ex_date": {
+            "format": "date",
+            "title": "Ex Date",
+            "type": "string"
+          },
+          "known_from": {
+            "format": "date-time",
+            "title": "Known From",
+            "type": "string"
+          },
+          "ratio_from": {
+            "title": "Ratio From",
+            "type": "integer"
+          },
+          "ratio_to": {
+            "title": "Ratio To",
+            "type": "integer"
+          },
+          "raw_artifact_id": {
+            "title": "Raw Artifact Id",
+            "type": "integer"
+          },
+          "record_date": {
+            "format": "date",
+            "title": "Record Date",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/CorporateActionType"
+          }
+        },
+        "required": [
+          "type",
+          "ex_date",
+          "ratio_from",
+          "ratio_to",
+          "announced_on",
+          "record_date",
+          "details",
+          "known_from",
+          "raw_artifact_id",
+          "entered_id"
+        ],
+        "title": "ListedSplitBonusOut",
+        "type": "object"
+      },
+      "LotTermOut": {
+        "properties": {
+          "long_term_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first sale date that is long-term.",
+            "title": "Long Term From"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no term, such as a rule needing review.",
+            "title": "Reason"
+          },
+          "recheck_due": {
+            "title": "Recheck Due",
+            "type": "boolean"
+          },
+          "rule_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Code"
+          },
+          "term": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxTerm"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no rule can be chosen; see reason."
+          }
+        },
+        "required": [
+          "term",
+          "rule_code",
+          "long_term_from",
+          "reason",
+          "recheck_due"
+        ],
+        "title": "LotTermOut",
         "type": "object"
       },
       "MacroFrequency": {
@@ -6471,6 +7711,99 @@
         "title": "ObservationSeries",
         "type": "object"
       },
+      "OpenLotOut": {
+        "properties": {
+          "acquired_on": {
+            "format": "date",
+            "title": "Acquired On",
+            "type": "string"
+          },
+          "days_held": {
+            "title": "Days Held",
+            "type": "integer"
+          },
+          "days_to_long_term": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 once long-term; null with no term.",
+            "title": "Days To Long Term"
+          },
+          "locked_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An ELSS lot cannot be redeemed before this.",
+            "title": "Locked Until"
+          },
+          "months_held": {
+            "description": "Whole calendar months held to today.",
+            "title": "Months Held",
+            "type": "integer"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "original_quantity": {
+            "title": "Original Quantity",
+            "type": "string"
+          },
+          "remaining_cost": {
+            "title": "Remaining Cost",
+            "type": "string"
+          },
+          "remaining_fees": {
+            "title": "Remaining Fees",
+            "type": "string"
+          },
+          "remaining_quantity": {
+            "title": "Remaining Quantity",
+            "type": "string"
+          },
+          "stt_paid": {
+            "title": "Stt Paid",
+            "type": "boolean"
+          },
+          "term": {
+            "$ref": "#/components/schemas/LotTermOut",
+            "description": "Short or long term for a sale today."
+          },
+          "unit_cost": {
+            "description": "The lot's cost over its original quantity, 8 places.",
+            "title": "Unit Cost",
+            "type": "string"
+          }
+        },
+        "required": [
+          "origin",
+          "acquired_on",
+          "original_quantity",
+          "remaining_quantity",
+          "unit_cost",
+          "remaining_cost",
+          "remaining_fees",
+          "stt_paid",
+          "locked_until",
+          "months_held",
+          "days_held",
+          "term",
+          "days_to_long_term"
+        ],
+        "title": "OpenLotOut",
+        "type": "object"
+      },
       "Outcome": {
         "enum": [
           "passed",
@@ -7091,6 +8424,14 @@
         ],
         "title": "PortfolioStockOut",
         "type": "object"
+      },
+      "PriceKind": {
+        "enum": [
+          "close",
+          "nav"
+        ],
+        "title": "PriceKind",
+        "type": "string"
       },
       "PricesOut": {
         "properties": {
@@ -7846,6 +9187,72 @@
         ],
         "title": "RawUnit",
         "type": "string"
+      },
+      "RealisedMatchOut": {
+        "properties": {
+          "acquired_on": {
+            "format": "date",
+            "title": "Acquired On",
+            "type": "string"
+          },
+          "acquisition_fees": {
+            "title": "Acquisition Fees",
+            "type": "string"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "string"
+          },
+          "gain": {
+            "description": "Proceeds less sale fees, cost and buying fees.",
+            "title": "Gain",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "proceeds": {
+            "title": "Proceeds",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "sale_fees": {
+            "title": "Sale Fees",
+            "type": "string"
+          },
+          "sale_transaction_id": {
+            "title": "Sale Transaction Id",
+            "type": "integer"
+          },
+          "sold_on": {
+            "format": "date",
+            "title": "Sold On",
+            "type": "string"
+          },
+          "term": {
+            "$ref": "#/components/schemas/LotTermOut",
+            "description": "The term on the sale date."
+          }
+        },
+        "required": [
+          "sale_transaction_id",
+          "origin",
+          "acquired_on",
+          "sold_on",
+          "quantity",
+          "proceeds",
+          "sale_fees",
+          "cost",
+          "acquisition_fees",
+          "gain",
+          "term"
+        ],
+        "title": "RealisedMatchOut",
+        "type": "object"
       },
       "Reason": {
         "enum": [
@@ -13272,6 +14679,17 @@
         "title": "TrackIn",
         "type": "object"
       },
+      "TransactionType": {
+        "enum": [
+          "buy",
+          "sell",
+          "switch_in",
+          "switch_out",
+          "dividend_reinvestment"
+        ],
+        "title": "TransactionType",
+        "type": "string"
+      },
       "TrendBaseOut": {
         "properties": {
           "detail": {
@@ -14361,6 +15779,87 @@
         "title": "WorkingOut",
         "type": "object"
       },
+      "XirrFlowOut": {
+        "properties": {
+          "amount": {
+            "description": "Negative for money put in, positive for money out.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "on": {
+            "format": "date",
+            "title": "On",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "amount",
+          "what"
+        ],
+        "title": "XirrFlowOut",
+        "type": "object"
+      },
+      "XirrOut": {
+        "properties": {
+          "flows": {
+            "description": "Every flow the rate solves, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/XirrFlowOut"
+            },
+            "title": "Flows",
+            "type": "array"
+          },
+          "npv_residual": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The flows discounted at the rate.",
+            "title": "Npv Residual"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Annual rate in percent, 4 places.",
+            "title": "Percent"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no rate.",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "percent",
+          "reason",
+          "flows",
+          "npv_residual"
+        ],
+        "title": "XirrOut",
+        "type": "object"
+      },
       "YearEndOut": {
         "properties": {
           "companies": {
@@ -14515,6 +16014,155 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/accounts": {
+      "get": {
+        "description": "Every demat account and folio, demat first.",
+        "operationId": "list_accounts_api_accounts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LedgerAccountOut"
+                  },
+                  "title": "Response List Accounts Api Accounts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Accounts",
+        "tags": [
+          "ledger"
+        ]
+      },
+      "post": {
+        "description": "A demat (broker and a label of Kushagra's choosing) or a folio (AMC and folio number).\nNo password, PIN or login is ever asked for or stored. Audited as `account_create`.",
+        "operationId": "create_account_api_accounts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LedgerAccountIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Create Account",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/accounts/{account_id}": {
+      "patch": {
+        "description": "Rename an account. Its kind stays. Audited as `account_rename` with before and after.",
+        "operationId": "rename_account_api_accounts__account_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LedgerAccountRenameIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Rename Account",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
     "/api/amfi/fetches": {
       "get": {
         "description": "Every amfi_nav fetch, newest first, with its checks and publish-time counts.",
@@ -15547,6 +17195,235 @@
         "summary": "List Connections",
         "tags": [
           "connections"
+        ]
+      }
+    },
+    "/api/corporate-actions": {
+      "get": {
+        "description": "Every split and bonus in the ledger, or one instrument's, newest ex-date first.",
+        "operationId": "list_actions_api_corporate_actions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "isin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Isin"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LedgerActionOut"
+                  },
+                  "title": "Response List Actions Api Corporate Actions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Actions",
+        "tags": [
+          "ledger"
+        ]
+      },
+      "post": {
+        "description": "Confirm a split or bonus by hand. It is stored confirmed and every account's lots of the\ninstrument are rebuilt: a split keeps each lot's date and cost, a bonus adds zero-cost lots\ndated on the ex-date. Audited as `corporate_action_add`.",
+        "operationId": "add_action_api_corporate_actions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LedgerActionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Add Action",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/corporate-actions/listed": {
+      "get": {
+        "description": "The splits and bonuses Upstox has listed for an instrument (ex-dates in the 12 months\nbefore each read), each as last known, to prefill an entry Kushagra then confirms.",
+        "operationId": "listed_actions_api_corporate_actions_listed_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "maxLength": 12,
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ListedSplitBonusOut"
+                  },
+                  "title": "Response Listed Actions Api Corporate Actions Listed Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Listed Actions",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/corporate-actions/{action_id}": {
+      "delete": {
+        "description": "Remove a split or bonus entered by hand and rebuild the lots without it. Refused when a\nlater sell needed the units it added. Audited as `corporate_action_delete`.",
+        "operationId": "delete_action_api_corporate_actions__action_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "title": "Action Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Action",
+        "tags": [
+          "ledger"
         ]
       }
     },
@@ -16917,6 +18794,97 @@
         ]
       }
     },
+    "/api/holdings": {
+      "get": {
+        "description": "Every holding with a transaction, by account and in total, valued at the latest stored\nclose or NAV up to today, with its unrealised gain, weight and XIRR, each with its working.",
+        "operationId": "get_holdings_api_holdings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HoldingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Holdings",
+        "tags": [
+          "holdings"
+        ]
+      }
+    },
+    "/api/holdings/{target}/lots": {
+      "get": {
+        "description": "One holding's open lots and realised matches in each account that holds it, or in one\naccount. `target` is an ISIN or an AMFI code. Each lot's term is for a sale today under the\nstored tax rules, and a rule that needs review is shown as such, without a term.",
+        "operationId": "get_lots_api_holdings__target__lots_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target",
+            "required": true,
+            "schema": {
+              "title": "Target",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HoldingLotsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Lots",
+        "tags": [
+          "holdings"
+        ]
+      }
+    },
     "/api/instruments/etfs": {
       "get": {
         "description": "Every fund unit (ISIN starting INF) in Upstox's latest instruments file, and every\ntracked ETF it no longer lists. Upstox marks none as gold or silver, so each class is\nKushagra's.",
@@ -17236,6 +19204,104 @@
         "summary": "Get Runs Forward",
         "tags": [
           "journal"
+        ]
+      }
+    },
+    "/api/ledger/instruments": {
+      "get": {
+        "description": "Shares and ETFs a transaction can name, matching the symbol, name or ISIN: every\ninstrument (Nifty 500 members, tracked ETFs, watched names) and every share, REIT or InvIT\nUpstox lists. At most 20, symbols first.",
+        "operationId": "search_instruments_api_ledger_instruments_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LedgerInstrumentOut"
+                  },
+                  "title": "Response Search Instruments Api Ledger Instruments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Instruments",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/ledger/schemes": {
+      "get": {
+        "description": "AMFI schemes a transaction can name, matching the name or the AMFI code. At most 20.",
+        "operationId": "search_schemes_api_ledger_schemes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LedgerSchemeOut"
+                  },
+                  "title": "Response Search Schemes Api Ledger Schemes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Schemes",
+        "tags": [
+          "ledger"
         ]
       }
     },
@@ -19760,6 +21826,247 @@
         "summary": "Set Status",
         "tags": [
           "themes"
+        ]
+      }
+    },
+    "/api/transactions": {
+      "get": {
+        "description": "Every transaction, or one account's, newest trade date first.",
+        "operationId": "list_transactions_api_transactions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LedgerTransactionOut"
+                  },
+                  "title": "Response List Transactions Api Transactions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Transactions",
+        "tags": [
+          "ledger"
+        ]
+      },
+      "post": {
+        "description": "Enter a buy, sell, switch or dividend reinvestment by hand. A share or ETF goes in a\ndemat and is bought or sold in whole units; a scheme goes in a folio. The amount is quantity\ntimes price. The holding's lots are rebuilt in the same transaction, and a sell beyond what\nthey hold on its date is refused with the engine's reason. Audited as `transaction_add`.",
+        "operationId": "add_transaction_api_transactions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LedgerTransactionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerTransactionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Add Transaction",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/transactions/{transaction_id}": {
+      "delete": {
+        "description": "Delete a manual transaction and rebuild its holding's lots. Refused when a sell needed\nits units. Audited as `transaction_delete`.",
+        "operationId": "delete_transaction_api_transactions__transaction_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transaction_id",
+            "required": true,
+            "schema": {
+              "title": "Transaction Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Transaction",
+        "tags": [
+          "ledger"
+        ]
+      },
+      "put": {
+        "description": "Replace a manual transaction's type, date, quantity, price, fees, STT flag and note. Its\naccount and what it holds stay. Refused when the rebuilt lots would leave any sell beyond\nwhat they hold. Audited as `transaction_edit`; the same values again change nothing.",
+        "operationId": "edit_transaction_api_transactions__transaction_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transaction_id",
+            "required": true,
+            "schema": {
+              "title": "Transaction Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntryFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerTransactionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Edit Transaction",
+        "tags": [
+          "ledger"
         ]
       }
     },
