@@ -369,6 +369,18 @@ class PerShareLine(StrEnum):
     EPS_DILUTED = "eps_diluted"
 
 
+class ListedAction(StrEnum):
+    """A corporate action as Upstox's feed names it, for any listed company. Only bonuses and
+    splits change the share count EPS is stated on; the ledger's `CorporateActionType` is the
+    subset Kushagra confirms against his own lots.
+    """
+
+    DIVIDEND = "dividend"
+    BONUS = "bonus"
+    SPLIT = "split"
+    RIGHTS = "rights"
+
+
 class Holder(StrEnum):
     """A holder category of Upstox's quarterly shareholding pattern."""
 

@@ -7,7 +7,15 @@ from pathlib import Path
 import httpx2
 import pytest
 from conftest import FakeClock
-from fundamental_fakes import HOLDINGS, FakeFundamentals, Holdings, Lines, StatementKey, statement
+from fundamental_fakes import (
+    ACTIONS,
+    HOLDINGS,
+    FakeFundamentals,
+    Holdings,
+    Lines,
+    StatementKey,
+    statement,
+)
 from sqlalchemy import Engine, func, insert, select
 from sqlalchemy.orm import Session
 from test_upstox_client import fake_jwt
@@ -19,6 +27,7 @@ from alphapulse.jobs.runner import Runner, RunResult
 from alphapulse.models import (
     FundamentalSnapshot,
     Instrument,
+    ListedActionSnapshot,
     PerShareSnapshot,
     RawArtifact,
     ShareholdingSnapshot,
@@ -28,6 +37,7 @@ from alphapulse.models.enums import (
     FundamentalLine,
     Holder,
     JobStatus,
+    ListedAction,
     PeriodKind,
     PerShareLine,
     Source,
@@ -131,6 +141,13 @@ def holdings() -> dict[str, Holdings | bytes]:
     }
 
 
+def actions() -> dict[str, bytes]:
+    return {
+        RELIANCE: (FIXTURES / "corporate-actions-cams.json").read_bytes(),
+        BANK: (FIXTURES / "corporate-actions-hdfcamc.json").read_bytes(),
+    }
+
+
 Stored = dict[
     tuple[Statement, StatementBasis, PeriodKind, date, Line], list[tuple[datetime, Decimal]]
 ]
@@ -142,7 +159,7 @@ class Harness:
     def __init__(self, engine: Engine, tmp_path: Path) -> None:
         self.engine = engine
         self.store = RawStore(tmp_path / "raw")
-        self.upstox = FakeFundamentals(statements(), holdings())
+        self.upstox = FakeFundamentals(statements(), holdings(), actions())
         self.sleeps: list[float] = []
         self.login = tmp_path / "upstox_analytics_token"
         self.login.write_text(fake_jwt(SUNDAY + timedelta(days=400)))
@@ -219,15 +236,21 @@ class Harness:
             found.setdefault((r.basis, r.period_month, r.line), []).append((r.known_from, r.rupees))
         return found
 
+    def actions(self, isin: str) -> list[tuple[ListedAction, date, datetime, Decimal | None]]:
+        return [
+            (r.kind, r.ex_date, r.known_from, r.rupees)
+            for r in self._rows(ListedActionSnapshot, isin)
+        ]
+
     def holdings(self, isin: str) -> Held:
         found: Held = {}
         for r in self._rows(ShareholdingSnapshot, isin):
             found.setdefault((r.period_month, r.holder), []).append((r.known_from, r.percent))
         return found
 
-    def _rows[T: (FundamentalSnapshot, PerShareSnapshot, ShareholdingSnapshot)](
-        self, table: type[T], isin: str
-    ) -> list[T]:
+    def _rows[
+        T: (FundamentalSnapshot, PerShareSnapshot, ShareholdingSnapshot, ListedActionSnapshot)
+    ](self, table: type[T], isin: str) -> list[T]:
         with Session(self.engine, expire_on_commit=False) as session:
             return list(
                 session.scalars(
@@ -312,7 +335,7 @@ def test_each_member_keeps_its_consolidated_statements_or_else_its_standalone_on
         for basis in StatementBasis
         for kind in PeriodKind
         if kind is YEARLY or statement_ is INCOME
-    } | {(NO_ACCOUNTS, HOLDINGS)}
+    } | {(NO_ACCOUNTS, HOLDINGS), (NO_ACCOUNTS, ACTIONS)}
     assert not any(key[0] == NOT_ON_UPSTOX for key in asked)
     logged = summary(caplog)
     assert {
@@ -324,6 +347,7 @@ def test_each_member_keeps_its_consolidated_statements_or_else_its_standalone_on
             "empty",
             "yearly_read",
             "holdings_read",
+            "actions_read",
             "not_on_upstox",
             "skipped_names",
         )
@@ -334,6 +358,7 @@ def test_each_member_keeps_its_consolidated_statements_or_else_its_standalone_on
         "empty": 1,
         "yearly_read": 5,
         "holdings_read": 5,
+        "actions_read": 5,
         "not_on_upstox": 1,
         "skipped_names": [],
     }
@@ -432,6 +457,61 @@ def test_shareholding_is_kept_by_quarter_and_a_revised_percent_adds_a_row(
     ]
     assert held[(date(2026, 12, 1), Holder.FII)] == [(january, Decimal("16.1"))]
     assert held[(SEP_2026, Holder.FII)] == [(SUNDAY, Decimal("16.67"))]
+
+
+def test_every_corporate_action_is_kept_as_sent_with_the_response_it_came_from(
+    harness: Harness,
+) -> None:
+    harness.run(SUNDAY)
+    dividend, split = (ListedAction.DIVIDEND, ListedAction.SPLIT)
+    assert harness.actions(RELIANCE) == [
+        (split, date(2025, 12, 5), SUNDAY, None),
+        (dividend, date(2026, 11, 13), SUNDAY, Decimal("3.25")),
+    ]
+    assert harness.actions(HYUNDAI) == []
+    with Session(harness.engine) as session:
+        bonus = session.scalars(
+            select(ListedActionSnapshot).where(ListedActionSnapshot.kind == ListedAction.BONUS)
+        ).one()
+        artifact = session.get(RawArtifact, bonus.raw_artifact_id)
+    assert (bonus.ratio_from, bonus.ratio_to, bonus.announced_on) == (1, 1, date(2025, 10, 15))
+    assert artifact is not None
+    assert artifact.name == f"GET /v2/fundamentals/{BANK}/corporate-actions"
+    assert harness.store.read(artifact.sha256) == actions()[BANK]
+
+
+def test_a_revised_dividend_adds_a_row_and_an_action_that_leaves_the_feed_stays(
+    harness: Harness,
+) -> None:
+    harness.run(SUNDAY)
+    revised = json.loads(actions()[RELIANCE])
+    revised["data"] = revised["data"][:1]
+    revised["data"][0]["amount"] = 3.5
+    harness.upstox.actions[RELIANCE] = json.dumps(revised).encode()
+    reliance = harness.instrument_id(RELIANCE)
+    later = sunday(SUNDAY + timedelta(days=1), reliance, in_slot=True)
+
+    assert harness.run(later).rows_changed == 1
+    assert harness.actions(RELIANCE) == [
+        (ListedAction.SPLIT, date(2025, 12, 5), SUNDAY, None),
+        (ListedAction.DIVIDEND, date(2026, 11, 13), SUNDAY, Decimal("3.25")),
+        (ListedAction.DIVIDEND, date(2026, 11, 13), later, Decimal("3.5")),
+    ]
+
+
+def test_corporate_actions_are_read_with_the_yearly_statements_or_while_none_is_stored(
+    harness: Harness,
+) -> None:
+    harness.run(SUNDAY)
+    reliance = harness.instrument_id(RELIANCE)
+
+    harness.run(sunday(SUNDAY + timedelta(days=1), reliance, in_slot=False))
+    asked = harness.upstox.asked()
+    assert (RELIANCE, ACTIONS) not in asked
+    assert (HYUNDAI, ACTIONS) in asked
+
+    harness.run(sunday(SUNDAY + timedelta(days=1), reliance, in_slot=True))
+    assert (RELIANCE, ACTIONS) in harness.upstox.asked()
 
 
 @pytest.mark.parametrize(

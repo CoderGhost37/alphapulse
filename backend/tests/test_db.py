@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0027"
+HEAD = "0028"
 
 CATALOG = text(
     """
@@ -813,6 +813,35 @@ def test_0026_downgrade_refuses_while_an_auditor_concern_is_held(
     with at_head.begin() as connection:
         connection.execute(text("DELETE FROM auditor_concern"))
     command.downgrade(alembic_config, "0025")
+    command.upgrade(alembic_config, "head")
+
+
+def test_0028_downgrade_refuses_while_a_listed_action_is_held(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        for statement in HELD_INSTRUMENT_AND_ARTIFACT:
+            connection.execute(text(statement))
+        connection.execute(
+            text(
+                "INSERT INTO listed_action_snapshot (instrument_id, kind, ex_date, announced_on, "
+                "dividend_type, known_from, record_date, ratio_from, ratio_to, details, "
+                "raw_artifact_id) SELECT i.id, 'bonus', '2024-10-28', '2024-09-05', '', now(), "
+                "'2024-10-28', 1, 1, 'Bonus 1:1', a.id FROM instrument i, raw_artifact a"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="1 listed corporate actions would be lost"):
+        command.downgrade(alembic_config, "0027")
+
+    with at_head.connect() as connection:
+        version = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        held = connection.scalar(text("SELECT count(*) FROM listed_action_snapshot"))
+    assert (version, held) == (HEAD, 1)
+
+    with at_head.begin() as connection:
+        connection.execute(text("DELETE FROM listed_action_snapshot"))
+    command.downgrade(alembic_config, "0027")
     command.upgrade(alembic_config, "head")
 
 

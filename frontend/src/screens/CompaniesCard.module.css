@@ -94,3 +94,8 @@
   font-weight: 600;
   color: var(--ap-text);
 }
+
+.adjusted {
+  margin: var(--ap-space-1) 0 0;
+  padding-left: var(--ap-space-4);
+}

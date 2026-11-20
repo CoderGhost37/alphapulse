@@ -13,6 +13,7 @@ from candle_fakes import FakeHistory, candles_body, flat, stamp
 from alphapulse.models.enums import (
     FundamentalLine,
     Holder,
+    ListedAction,
     PeriodKind,
     PerShareLine,
     Statement,
@@ -34,6 +35,7 @@ from alphapulse.upstox import (
     open_client,
 )
 from alphapulse.upstox.client import INSTRUMENTS_URL
+from alphapulse.upstox.corporate_actions import ActionKey, ActionTerms, ListedActions
 from alphapulse.upstox.keys import EquityKey, IndexKey
 from alphapulse.upstox.limiter import UPSTOX_WINDOWS, RateLimiter
 from alphapulse.upstox.login import read_login
@@ -442,6 +444,7 @@ INCOME = f"{FUNDAMENTALS}/income-statement"
 BALANCE_SHEET = f"{FUNDAMENTALS}/balance-sheet"
 CASH_FLOW = f"{FUNDAMENTALS}/cash-flow"
 SHARE_HOLDINGS = f"{FUNDAMENTALS}/share-holdings"
+CORPORATE_ACTIONS = f"{FUNDAMENTALS}/corporate-actions"
 
 
 @pytest.mark.parametrize(
@@ -456,6 +459,7 @@ SHARE_HOLDINGS = f"{FUNDAMENTALS}/share-holdings"
         f"{CASH_FLOW}?type=consolidated&time_period=yearly&fs=true",
         f"{CASH_FLOW}?type=standalone&time_period=yearly&fs=true",
         SHARE_HOLDINGS,
+        CORPORATE_ACTIONS,
     ],
 )
 def test_each_statement_and_the_shareholding_are_allowlisted_with_their_exact_query(
@@ -481,6 +485,8 @@ def test_each_statement_and_the_shareholding_are_allowlisted_with_their_exact_qu
         f"{BALANCE_SHEET}?type=consolidated&time_period=yearly",
         f"{CASH_FLOW}?type=consolidated&time_period=quarterly",
         f"{SHARE_HOLDINGS}?type=consolidated",
+        f"{CORPORATE_ACTIONS}?type=consolidated",
+        f"{CORPORATE_ACTIONS}/extra",
         f"{FUNDAMENTALS}/key-ratios",
         "https://api.upstox.com/v2/fundamentals/NSE_EQ%7CINE002A01018/income-statement"
         "?type=consolidated&time_period=quarterly",
@@ -499,6 +505,8 @@ def test_each_statement_and_the_shareholding_are_allowlisted_with_their_exact_qu
         "balance sheet without its full statement",
         "quarterly cash flow",
         "query on the shareholding",
+        "query on the corporate actions",
+        "longer corporate actions path",
         "unlisted fundamentals route",
         "instrument key",
         "query on another route",
@@ -520,7 +528,7 @@ def test_the_fundamentals_routes_share_one_limiter_bucket(harness: Harness) -> N
         for _ in range(12):
             client._http.get(f"{BALANCE_SHEET}?type=consolidated&time_period=yearly&fs=true")
         assert harness.sleeps == []
-        client._http.get(SHARE_HOLDINGS)
+        client._http.get(CORPORATE_ACTIONS)
         assert harness.sleeps == [pytest.approx(1 / 25)]
         client._http.get(STATUS_URL)
     assert len(harness.sleeps) == 1
@@ -750,6 +758,106 @@ def test_a_shareholding_in_another_shape_fails_the_read(
     harness.upstox.answer = answer(content.replace(*change, 1).encode())
     with harness.client() as client, pytest.raises(UpstoxResponseError, match=error):
         client.share_holdings(RELIANCE.isin)
+
+
+def read_actions(harness: Harness, fixture: str) -> ListedActions:
+    harness.upstox.answer = answer((FIXTURES / fixture).read_bytes())
+    with harness.client() as client:
+        return client.corporate_actions(RELIANCE.isin)
+
+
+def test_a_split_and_a_dividend_come_back_with_the_split_as_shares_held_to_shares_after(
+    harness: Harness,
+) -> None:
+    actions = read_actions(harness, "corporate-actions-cams.json")
+    (request,) = harness.upstox.requests
+    assert str(request.url) == CORPORATE_ACTIONS
+    assert actions.body == (FIXTURES / "corporate-actions-cams.json").read_bytes()
+    assert actions.actions == {
+        ActionKey(ListedAction.DIVIDEND, date(2026, 11, 13), date(2026, 9, 25), "Interim"): (
+            ActionTerms(
+                date(2026, 11, 13),
+                None,
+                None,
+                Decimal("3.25"),
+                "Rs.3.2500 per share(162.5%)Interim Dividend",
+            )
+        ),
+        ActionKey(ListedAction.SPLIT, date(2025, 12, 5), date(2025, 10, 10), ""): ActionTerms(
+            date(2025, 12, 5), 2, 10, None, "Stock Split from Rs. 10/- to Rs. 2/-."
+        ),
+    }
+    assert actions.skipped == frozenset()
+
+
+def test_a_bonus_and_a_rights_issue_read_as_new_shares_for_shares_held(harness: Harness) -> None:
+    bonus = read_actions(harness, "corporate-actions-hdfcamc.json").actions
+    rights = read_actions(harness, "corporate-actions-olaelec.json").actions
+    assert [(k.kind, k.ex_date, t.ratio_from, t.ratio_to) for k, t in bonus.items()] == [
+        (ListedAction.DIVIDEND, date(2026, 6, 5), None, None),
+        (ListedAction.BONUS, date(2025, 11, 26), 1, 1),
+    ]
+    assert [(k.kind, t.ratio_from, t.ratio_to) for k, t in rights.items()] == [
+        (ListedAction.RIGHTS, 25, 2)
+    ]
+
+
+def test_a_company_without_actions_in_the_last_12_months_reads_empty(harness: Harness) -> None:
+    assert read_actions(harness, "corporate-actions-swiggy.json").actions == {}
+
+
+def test_an_unknown_kind_of_action_is_skipped_and_named(harness: Harness) -> None:
+    content = (FIXTURES / "corporate-actions-olaelec.json").read_text()
+    harness.upstox.answer = answer(content.replace('"Rights Issue"', '"Buyback"').encode())
+    with harness.client() as client:
+        actions = client.corporate_actions(RELIANCE.isin)
+    assert (actions.actions, actions.skipped) == ({}, frozenset({"Buyback"}))
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        (('"ratio":"2:10"', '"ratio":"1:2.5"'), "whole numbers"),
+        (('"New face value","value":"2.0"', '"New face value","value":"5.0"'), "face values"),
+        (('"expiry_date":"05 Dec 2025"', '"expiry_date":"2025-12-05"'), "not a date"),
+        (('"amount":3.25', '"amount":"3.25"'), "not a number"),
+        (('"value":"Interim"', '"value":"' + "x" * 41 + '"'), "too long"),
+    ],
+    ids=["fractional ratio", "face values disagree", "date format", "amount as text", "type"],
+)
+def test_corporate_actions_in_another_shape_fail_the_read(
+    harness: Harness, change: tuple[str, str], error: str
+) -> None:
+    content = (FIXTURES / "corporate-actions-cams.json").read_text()
+    assert change[0] in content
+    harness.upstox.answer = answer(content.replace(*change, 1).encode())
+    with harness.client() as client, pytest.raises(UpstoxResponseError, match=error):
+        client.corporate_actions(RELIANCE.isin)
+
+
+def test_a_null_detail_reads_as_not_sent(harness: Harness) -> None:
+    content = (FIXTURES / "corporate-actions-hdfcamc.json").read_text()
+    details = '"name":"Details","value":"Rs.54.0000 per share(1080%)Final Dividend"'
+    assert details in content
+    harness.upstox.answer = answer(
+        content.replace(details, '"name":"Details","value":null').encode()
+    )
+    with harness.client() as client:
+        actions = client.corporate_actions(RELIANCE.isin)
+    assert [terms.details for terms in actions.actions.values()] == [
+        "",
+        "Bonus issue of equity shares in the ratio of 1:1 of Rs. 5/-.",
+    ]
+
+
+def test_the_same_action_sent_twice_with_different_terms_fails_the_read(harness: Harness) -> None:
+    body = json.loads((FIXTURES / "corporate-actions-hdfcamc.json").read_text())
+    revised = json.loads(json.dumps(body["data"][0]))
+    revised["amount"] = 55.0
+    body["data"].append(revised)
+    harness.upstox.answer = answer(json.dumps(body).encode())
+    with harness.client() as client, pytest.raises(UpstoxResponseError, match="sent twice"):
+        client.corporate_actions(RELIANCE.isin)
 
 
 HOLIDAYS = "https://api.upstox.com/v2/market/holidays"

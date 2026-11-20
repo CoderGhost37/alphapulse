@@ -15,6 +15,7 @@ import httpx2
 from alphapulse.clock import IST, Clock, utc_now
 from alphapulse.models.enums import PeriodKind, Statement, StatementBasis
 from alphapulse.settings import Settings
+from alphapulse.upstox.corporate_actions import ListedActions, parse_actions
 from alphapulse.upstox.errors import (
     ForbiddenRequestError,
     StaticIpRequiredError,
@@ -55,6 +56,7 @@ class Route(StrEnum):
     BALANCE_SHEET = "balance_sheet"
     CASH_FLOW = "cash_flow"
     SHARE_HOLDINGS = "share_holdings"
+    CORPORATE_ACTIONS = "corporate_actions"
 
 
 @dataclass(frozen=True)
@@ -111,6 +113,11 @@ ROUTES: Mapping[Route, RouteSpec] = {
     Route.SHARE_HOLDINGS: RouteSpec(
         API_HOST,
         re.compile(r"/v2/fundamentals/IN[A-Z0-9]{10}/share-holdings"),
+        bucket=FUNDAMENTALS_BUCKET,
+    ),
+    Route.CORPORATE_ACTIONS: RouteSpec(
+        API_HOST,
+        re.compile(r"/v2/fundamentals/IN[A-Z0-9]{10}/corporate-actions"),
         bucket=FUNDAMENTALS_BUCKET,
     ),
 }
@@ -405,6 +412,15 @@ class UpstoxClient:
             return parse_shareholding(data, path, content)
         except ValueError as error:
             raise UpstoxResponseError(f"GET {path} sent a bad shareholding: {error}") from error
+
+    def corporate_actions(self, isin: str) -> ListedActions:
+        """Every corporate action with an ex-date in the last 12 months, newest first."""
+        path = f"/v2/fundamentals/{isin}/corporate-actions"
+        content, data = self._send(path)
+        try:
+            return parse_actions(data, path, content)
+        except ValueError as error:
+            raise UpstoxResponseError(f"GET {path} sent bad corporate actions: {error}") from error
 
     def market_holidays(self) -> HolidayList:
         """Every exchange's holidays and special sessions Upstox has loaded, today the current

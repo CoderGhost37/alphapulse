@@ -32,6 +32,19 @@ def test_every_sector_resolves_to_a_shipped_set() -> None:
     }
 
 
+def test_eps_growth_and_share_dilution_count_in_every_set_that_lists_them() -> None:
+    weights = {
+        (found.file, entry.id): entry.weight
+        for found in sets.shipped().values()
+        for entry in found.entries
+        if entry.id in ("eps_cagr_3y", "share_dilution_3y")
+    }
+
+    assert ("default.yaml", "share_dilution_3y") in weights
+    assert ("banks.yaml", "eps_cagr_3y") in weights
+    assert {key: weight for key, weight in weights.items() if weight <= 0} == {}
+
+
 def test_a_tier_b_kpi_has_no_calculator() -> None:
     nim = next(entry for entry in sets.shipped()["banks"].entries if entry.id == "nim")
 

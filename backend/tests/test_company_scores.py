@@ -218,6 +218,7 @@ def test_the_api_sends_the_set_and_each_company(client: TestClient) -> None:
         "raw": "5.0000",
         "z": "-1.3490",
         "reason": None,
+        "note": None,
     }
 
 

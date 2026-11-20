@@ -1,19 +1,23 @@
-"""Company statements and shareholding from Upstox for the current Nifty 500 members.
+"""Company statements, shareholding and corporate actions from Upstox for the current Nifty 500
+members.
 
-Upstox sends only the latest 4 quarters, 4 years and 4 shareholding patterns, so AlphaPulse keeps
-every value it sees, exactly as sent: statement lines in crore, EPS in rupees and holdings in
-percent. A value seen before writes nothing; a changed one (a restatement) adds a row known from
-this run, and the old row stays.
+Upstox sends only the latest 4 quarters, 4 years and 4 shareholding patterns, and only the
+corporate actions of the last 12 months, so AlphaPulse keeps every value it sees, exactly as
+sent: statement lines in crore, EPS in rupees, holdings in percent and actions with their
+ratios and dividends. A value seen before writes nothing; a changed one (a restatement) adds a
+row known from this run, and the old row stays.
 
 Every run reads each member's quarterly income statement. Yearly statements (income, balance
 sheet and cash flow, each with its line items) change once a year, so they are read only when
 due: while any of the three has nothing stored, once the newest quarter ends more than
 `YEAR_DUE_MONTHS` after the newest stored year, and in the member's refresh week, one week in
 `REFRESH_WEEKS`. Shareholding is read while its newest stored pattern is older than the last
-quarter to end. Consolidated statements are read first. Standalone ones are read too when the
-consolidated statement has no periods or its newest period is stale, as for a company whose
-consolidated accounts stopped years ago, and both are stored as sent. Each member commits on its
-own, so a stopped run keeps what it stored and the next run converges.
+quarter to end. Corporate actions are read with the yearly statements, and every week while
+none is stored; 13 weeks between reads is well inside the feed's 12 months. Consolidated
+statements are read first. Standalone ones are read too when the consolidated statement has no
+periods or its newest period is stale, as for a company whose consolidated accounts stopped
+years ago, and both are stored as sent. Each member commits on its own, so a stopped run keeps
+what it stored and the next run converges.
 """
 
 import logging
@@ -28,12 +32,18 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.jobs.job import JobContext
-from alphapulse.models import FundamentalSnapshot, PerShareSnapshot, ShareholdingSnapshot
+from alphapulse.models import (
+    FundamentalSnapshot,
+    ListedActionSnapshot,
+    PerShareSnapshot,
+    ShareholdingSnapshot,
+)
 from alphapulse.models.enums import PeriodKind, Source, Statement, StatementBasis
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
 from alphapulse.upstox.catalogue import nifty_500_members
 from alphapulse.upstox.client import UpstoxClient, open_client
+from alphapulse.upstox.corporate_actions import ActionKey, ActionTerms, ListedActions
 from alphapulse.upstox.errors import UpstoxRefusedError, UpstoxResponseError
 from alphapulse.upstox.keys import EquityKey
 from alphapulse.upstox.statements import Shareholding, StatementResponse
@@ -65,25 +75,27 @@ class Member:
 @dataclass(frozen=True)
 class Held:
     """What a member had stored before this run: the statements with a stored year, the newest
-    stored year and the newest stored shareholding pattern.
+    stored year, the newest stored shareholding pattern and whether any corporate action is.
     """
 
     yearly: frozenset[Statement] = frozenset()
     newest_year: date | None = None
     newest_holding: date | None = None
+    actions: bool = False
 
 
 @dataclass(frozen=True)
 class Checked:
     """What one member gave: each statement, period kind and basis with periods, whether its
-    yearly statements and shareholding were read, how many consolidated statements were stale,
-    the rows this run added, `restated` of them changing a value already known, and the names
-    Upstox sent that are not kept.
+    yearly statements, shareholding and corporate actions were read, how many consolidated
+    statements were stale, the rows this run added, `restated` of them changing a value already
+    known, and the names Upstox sent that are not kept.
     """
 
     read: frozenset[tuple[Statement, PeriodKind, StatementBasis]]
     yearly_read: bool
     holdings_read: bool
+    actions_read: bool = False
     stale: int = 0
     rows: int = 0
     restated: int = 0
@@ -125,6 +137,10 @@ def holdings_due(held: Held, at: datetime) -> bool:
     return held.newest_holding is None or held.newest_holding < last_quarter_end(at)
 
 
+def actions_due(held: Held, yearly: bool) -> bool:
+    return yearly or not held.actions
+
+
 def read_statements(
     client: UpstoxClient, isin: str, statement: Statement, kind: PeriodKind, at: datetime
 ) -> list[StatementResponse]:
@@ -153,12 +169,22 @@ def held_before(session: Session, members: Iterable[Member]) -> dict[int, Held]:
             .group_by(share.instrument_id)
         ).all()
     )
+    with_actions = set(
+        session.scalars(
+            select(ListedActionSnapshot.instrument_id)
+            .where(ListedActionSnapshot.instrument_id.in_(ids))
+            .distinct()
+        )
+    )
     stored: dict[int, dict[Statement, date]] = defaultdict(dict)
     for id_, statement, newest in years:
         stored[id_][statement] = newest
     return {
         id_: Held(
-            frozenset(stored[id_]), max(stored[id_].values(), default=None), holdings.get(id_)
+            frozenset(stored[id_]),
+            max(stored[id_].values(), default=None),
+            holdings.get(id_),
+            id_ in with_actions,
         )
         for id_ in ids
     }
@@ -287,6 +313,69 @@ def write_shareholding(
     return len(changed), sum(1 for key in changed if key in known)
 
 
+def write_actions(
+    session: Session, store: RawStore, member: Member, sent: ListedActions, now: datetime
+) -> tuple[int, int]:
+    row = ListedActionSnapshot
+    known: dict[ActionKey, ActionTerms] = {
+        ActionKey(kind, ex_date, announced_on, dividend_type): ActionTerms(
+            record_date, ratio_from, ratio_to, rupees, details
+        )
+        for (
+            kind,
+            ex_date,
+            announced_on,
+            dividend_type,
+            record_date,
+            ratio_from,
+            ratio_to,
+            rupees,
+            details,
+        ) in session.execute(
+            select(
+                row.kind,
+                row.ex_date,
+                row.announced_on,
+                row.dividend_type,
+                row.record_date,
+                row.ratio_from,
+                row.ratio_to,
+                row.rupees,
+                row.details,
+            )
+            .where(row.instrument_id == member.instrument_id)
+            .order_by(row.known_from)
+        )
+    }
+    changed = {key: terms for key, terms in sent.actions.items() if known.get(key) != terms}
+    if not changed:
+        return 0, 0
+    artifact_id = _artifact_id(session, store, sent.path, sent.body, now)
+    session.execute(
+        insert(row),
+        [
+            {
+                "instrument_id": member.instrument_id,
+                "kind": key.kind,
+                "ex_date": key.ex_date,
+                "announced_on": key.announced_on,
+                "dividend_type": key.dividend_type,
+                "known_from": now,
+                "record_date": terms.record_date,
+                "ratio_from": terms.ratio_from,
+                "ratio_to": terms.ratio_to,
+                "rupees": terms.rupees,
+                "details": terms.details,
+                "raw_artifact_id": artifact_id,
+            }
+            for key, terms in sorted(
+                changed.items(), key=lambda item: (item[0].ex_date, item[0].kind)
+            )
+        ],
+    )
+    return len(changed), sum(1 for key in changed if key in known)
+
+
 def refresh(
     engine: Engine,
     client: UpstoxClient,
@@ -306,14 +395,18 @@ def refresh(
             for response in read_statements(client, isin, statement, PeriodKind.YEARLY, now)
         ]
     holding = client.share_holdings(isin) if holdings_due(held, now) else None
+    actions = client.corporate_actions(isin) if actions_due(held, yearly) else None
     with Session(engine) as session, session.begin():
         written = [write_statement(session, store, member, s, now) for s in statements]
         if holding is not None:
             written.append(write_shareholding(session, store, member, holding, now))
+        if actions is not None:
+            written.append(write_actions(session, store, member, actions, now))
     return Checked(
         frozenset((s.statement, s.period_kind, s.basis) for s in statements),
         yearly,
         holding is not None,
+        actions is not None,
         sum(
             1
             for s in statements
@@ -322,7 +415,9 @@ def refresh(
         sum(rows for rows, _ in written),
         sum(restated for _, restated in written),
         frozenset[str]().union(
-            *(s.skipped for s in statements), holding.skipped if holding else ()
+            *(s.skipped for s in statements),
+            holding.skipped if holding else (),
+            actions.skipped if actions else (),
         ),
     )
 
@@ -358,6 +453,7 @@ def refresh_all(context: JobContext, client: UpstoxClient, store: RawStore) -> i
                 "empty": sum(1 for c in checked if not c.read),
                 "yearly_read": sum(1 for c in checked if c.yearly_read),
                 "holdings_read": sum(1 for c in checked if c.holdings_read),
+                "actions_read": sum(1 for c in checked if c.actions_read),
                 "failed": len(failed),
                 "not_reached": len(members) - len(checked) - len(failed),
                 "not_on_upstox": len(not_on_upstox),

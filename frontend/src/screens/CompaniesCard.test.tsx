@@ -46,6 +46,7 @@ const IT: SectorCompanies = {
       weight: '0.5',
       formula: 'total liabilities Y / total equity Y',
     }),
+    metric({ id: 'eps_cagr_3y', label: 'EPS growth, 3-year CAGR', formula: '(diluted EPS Y / diluted EPS Y-3)^(1/3) - 1' }),
     metric({
       id: 'promoter_change_4q',
       label: 'Promoter holding change, 4 quarters',
@@ -78,9 +79,10 @@ const IT: SectorCompanies = {
       metrics_used: 2,
       rank: 1,
       metrics: {
-        operating_margin: { raw: '24.1273', z: '1.9907', reason: null },
-        liabilities_to_equity: { raw: '0.6812', z: '-0.5837', reason: null },
-        promoter_change_4q: { raw: null, z: null, reason: 'no shareholding pattern 12 months before Sep 2026' },
+        operating_margin: { raw: '24.1273', z: '1.9907', reason: null, note: null },
+        liabilities_to_equity: { raw: '0.6812', z: '-0.5837', reason: null, note: null },
+        eps_cagr_3y: { raw: '12.5000', z: '0.4000', reason: null, note: 'Adjusted for 1:1 bonus, ex-date 26 Nov 2025' },
+        promoter_change_4q: { raw: null, z: null, reason: 'no shareholding pattern 12 months before Sep 2026', note: null },
       },
     },
     {
@@ -91,9 +93,15 @@ const IT: SectorCompanies = {
       metrics_used: 1,
       rank: 2,
       metrics: {
-        operating_margin: { raw: null, z: null, reason: 'no operating profit for Mar 2026' },
-        liabilities_to_equity: { raw: '1.5000', z: '-0.4000', reason: null },
-        promoter_change_4q: { raw: '-1.2500', z: null, reason: '1 companies have a value, and a Z needs 5' },
+        operating_margin: { raw: null, z: null, reason: 'no operating profit for Mar 2026', note: null },
+        liabilities_to_equity: { raw: '1.5000', z: '-0.4000', reason: null, note: null },
+        eps_cagr_3y: {
+          raw: null,
+          z: null,
+          reason: 'implied shares rise 2.19 times from Mar 2024 to Mar 2025',
+          note: null,
+        },
+        promoter_change_4q: { raw: '-1.2500', z: null, reason: '1 companies have a value, and a Z needs 5', note: null },
       },
     },
   ],
@@ -146,6 +154,7 @@ describe('Companies card', () => {
       'Composite',
       'Operating margin *',
       'Liabilities to equity (×)',
+      'EPS growth, 3-year CAGR',
       'Promoter holding change, 4 quarters',
     ])
     const tcs = within(within(table).getByRole('row', { name: /Tata Consultancy/ }))
@@ -158,6 +167,23 @@ describe('Companies card', () => {
     expect(newco.getByText(', no operating profit for Mar 2026')).toBeInTheDocument()
     expect(newco.getByText('−1.25 pp')).toBeInTheDocument()
     expect(newco.getByText('No Z')).toBeInTheDocument()
+  })
+
+  it('says which bonus or split a value’s EPS was adjusted for', async () => {
+    const user = userEvent.setup()
+    stubApi()
+    renderCard()
+
+    await user.selectOptions(screen.getByLabelText('Compare the companies in'), 'it')
+
+    const table = await screen.findByRole('region', { name: 'Ranked companies in Information technology' })
+    const tcs = within(within(table).getByRole('row', { name: /Tata Consultancy/ }))
+    expect(tcs.getByText('Adjusted')).toBeInTheDocument()
+    expect(tcs.getByText(', Adjusted for 1:1 bonus, ex-date 26 Nov 2025')).toBeInTheDocument()
+    const adjusted = within(screen.getByRole('list', { name: 'EPS adjusted for bonuses and splits' }))
+    expect(adjusted.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'TCS: Adjusted for 1:1 bonus, ex-date 26 Nov 2025.',
+    ])
   })
 
   it('marks stand-ins, says why a metric has no Z and lists Tier B KPIs as not available yet', async () => {

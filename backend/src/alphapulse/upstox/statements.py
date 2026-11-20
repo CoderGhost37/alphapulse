@@ -142,7 +142,7 @@ def _period_month(label: object) -> date:
     return date(int(match[2]), _MONTHS[match[1]], 1)
 
 
-def _number(value: object, places: int) -> Decimal:
+def number(value: object, places: int) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, Decimal | int):
         raise ValueError(f"value {value!r} is not a number")
     amount = Decimal(value)
@@ -194,7 +194,7 @@ def _collect[L](
         if line is None or value is None:
             continue
         key = _period_month(period), line
-        amount = _number(value, places)
+        amount = number(value, places)
         if values.setdefault(key, amount) != amount:
             raise ValueError(f"{name} for {period} is sent twice")
     return values

@@ -13,12 +13,14 @@ from alphapulse.companies.metrics import StatementLine
 from alphapulse.models import (
     FundamentalSnapshot,
     Instrument,
+    ListedActionSnapshot,
     PerShareSnapshot,
     ShareholdingSnapshot,
 )
 from alphapulse.models.enums import (
     FundamentalLine,
     Holder,
+    ListedAction,
     PeriodKind,
     PerShareLine,
     Source,
@@ -141,5 +143,34 @@ def add_promoters(
             raw_artifact_id=artifact_id,
         )
         for month, value in percents.items()
+    )
+    session.flush()
+
+
+def add_bonus(
+    session: Session,
+    artifact_id: int,
+    instrument_id: int,
+    ex_date: date,
+    *,
+    new: int = 1,
+    held: int = 1,
+    known_from: datetime = EARLY,
+) -> None:
+    session.add(
+        ListedActionSnapshot(
+            instrument_id=instrument_id,
+            kind=ListedAction.BONUS,
+            ex_date=ex_date,
+            announced_on=ex_date - timedelta(days=40),
+            dividend_type="",
+            known_from=known_from,
+            record_date=ex_date,
+            ratio_from=held,
+            ratio_to=new,
+            rupees=None,
+            details=f"Bonus issue of equity shares in the ratio of {new}:{held}.",
+            raw_artifact_id=artifact_id,
+        )
     )
     session.flush()
