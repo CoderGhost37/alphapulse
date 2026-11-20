@@ -14,11 +14,12 @@ export const routes: RouteObject[] = [
     path: '/',
     element: <AppShell />,
     children: [
-      ...SCREENS.map((screen): RouteObject =>
-        screen.path === '/'
-          ? { index: true, element: screenElement(screen) }
-          : { path: screen.path.slice(1), element: screenElement(screen) },
-      ),
+      ...SCREENS.flatMap((screen): RouteObject[] => {
+        if (screen.path === '/') return [{ index: true, element: screenElement(screen) }]
+        const routes: RouteObject[] = [{ path: screen.path.slice(1), element: screenElement(screen) }]
+        if ('param' in screen) routes.push({ path: `${screen.path.slice(1)}/:${screen.param}`, element: screenElement(screen) })
+        return routes
+      }),
       { path: '*', element: <NotFoundScreen /> },
     ],
   },

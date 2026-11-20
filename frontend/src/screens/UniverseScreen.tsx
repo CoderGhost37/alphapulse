@@ -8,7 +8,6 @@ import {
   useSetScreenSettings,
   useUniverseScreen,
   type AuditorConcern,
-  type Bucket,
   type Held,
   type ScreenGate,
   type ScreenName,
@@ -27,14 +26,7 @@ import { PageHeader } from '../components/PageHeader'
 import { formatCrore, formatIstDate, formatIstDateTime, formatPercent, formatZ } from '../lib/format'
 import { STATE_NAMES } from './candidateLabels'
 import styles from './UniverseScreen.module.css'
-
-const BUCKETS: Record<Bucket, string> = {
-  large: 'Large cap',
-  mid: 'Mid cap',
-  small: 'Small cap',
-  not_in_list: 'Not in AMFI list',
-  not_loaded: 'No AMFI list',
-}
+import { BUCKETS } from './bucketLabels'
 
 const HELD: Record<Held, string> = {
   top_n: 'Top N',
@@ -62,7 +54,7 @@ function BucketCell({ name }: { name: ScreenName }) {
 function CompanyCell({ name }: { name: ScreenName }) {
   return (
     <span className={styles.stack}>
-      {name.name}
+      <Link to={`/dossier/${name.isin}`}>{name.name}</Link>
       <span className={styles.codes}>{name.symbol ?? name.isin}</span>
     </span>
   )

@@ -8,6 +8,7 @@ import {
   formatIstDate,
   formatIstDateTime,
   formatIstHours,
+  formatIstMonth,
   formatIstTime,
   formatIstWeekdayDate,
   formatPercent,
@@ -259,5 +260,14 @@ describe('formatBytes', () => {
     expect(formatBytes(512)).toBe('512 B')
     expect(formatBytes(32765)).toBe('32.8 KB')
     expect(formatBytes(1913649)).toBe('1.9 MB')
+  })
+})
+
+describe('formatIstMonth', () => {
+  it('names the month of a date as is, without shifting it', () => {
+    expect(formatIstMonth('2026-03-01')).toBe('Mar 2026')
+    expect(formatIstMonth('2025-12-31')).toBe('Dec 2025')
+    expect(formatIstMonth(null)).toBe('–')
+    expect(() => formatIstMonth('2026-03-01T00:00:00Z')).toThrow(TypeError)
   })
 })

@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { Link } from 'react-router'
 import { useSectorCompanies, type SectorCompanies, type SectorCompany, type SetMetric } from '../api/sectors'
 import type { SectorSummary } from '../api/universe'
 import { Card } from '../components/Card'
@@ -79,7 +80,7 @@ function CompaniesTable({ found }: { found: SectorCompanies }) {
       header: 'Company',
       cell: (company) => (
         <span className={styles.company}>
-          {company.name}
+          <Link to={`/dossier/${company.isin}`}>{company.name}</Link>
           <span className={styles.codes}>{company.symbol ?? 'No symbol'}</span>
         </span>
       ),

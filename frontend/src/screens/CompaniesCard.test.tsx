@@ -1,5 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '../api/queryClient'
@@ -72,6 +73,7 @@ const IT: SectorCompanies = {
   ],
   companies: [
     {
+      isin: 'INE467B01029',
       symbol: 'TCS',
       name: 'Tata Consultancy Services Ltd.',
       composite: '1.2500',
@@ -86,6 +88,7 @@ const IT: SectorCompanies = {
       },
     },
     {
+      isin: 'INE000N01010',
       symbol: 'NEWCO',
       name: 'New Co Ltd.',
       composite: '-0.4000',
@@ -121,9 +124,11 @@ function stubApi() {
 
 function renderCard() {
   render(
-    <QueryClientProvider client={createQueryClient()}>
-      <CompaniesCard sectors={SECTORS} />
-    </QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider client={createQueryClient()}>
+        <CompaniesCard sectors={SECTORS} />
+      </QueryClientProvider>
+    </MemoryRouter>,
   )
 }
 
@@ -158,6 +163,10 @@ describe('Companies card', () => {
       'Promoter holding change, 4 quarters',
     ])
     const tcs = within(within(table).getByRole('row', { name: /Tata Consultancy/ }))
+    expect(tcs.getByRole('link', { name: 'Tata Consultancy Services Ltd.' })).toHaveAttribute(
+      'href',
+      '/dossier/INE467B01029',
+    )
     expect(tcs.getByText('+1.25')).toBeInTheDocument()
     expect(tcs.getByText('24.13%')).toBeInTheDocument()
     expect(tcs.getByText('Z +1.99')).toBeInTheDocument()

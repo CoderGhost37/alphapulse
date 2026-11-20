@@ -19,6 +19,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { CandidatesScreen } from './CandidatesScreen'
+import { DossierScreen } from './DossierScreen'
 import { MarketScreen } from './MarketScreen'
 import { ReviewScreen } from './ReviewScreen'
 import { SectorsScreen } from './SectorsScreen'
@@ -192,17 +193,9 @@ export const SCREENS = [
     label: 'Dossier',
     icon: FileSearch,
     group: 'research',
-    status: 'planned',
-    plan: {
-      summary: 'Everything about one stock, ETF or scheme on a single page.',
-      will: [
-        { label: 'Chart', detail: 'Candles with the indicators you choose.' },
-        { label: 'Fundamentals', detail: 'Upstox fundamentals and shareholding against a sector benchmark.' },
-        { label: 'News', detail: 'The last 7 days for this instrument.' },
-        { label: 'Your side', detail: 'Lots, suggestions and thesis notes.' },
-      ],
-      arrives: [{ item: 23, what: 'fundamentals ingest and the Dossier screen' }],
-    },
+    status: 'live',
+    component: DossierScreen,
+    param: 'isin',
   },
   {
     id: 'market',
@@ -320,7 +313,11 @@ export type ScreenId = (typeof SCREENS)[number]['id']
 
 export function screenForPath(pathname: string): Screen | undefined {
   const normalised = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  return SCREENS.find((screen) => screen.path === normalised)
+  return SCREENS.find(
+    (screen) =>
+      screen.path === normalised ||
+      ('param' in screen && normalised.startsWith(`${screen.path}/`) && !normalised.slice(screen.path.length + 1).includes('/')),
+  )
 }
 
 export function screensInGroup(group: NavGroup): Screen[] {

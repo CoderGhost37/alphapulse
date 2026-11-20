@@ -406,6 +406,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dossier/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_api_dossier_settings_get"];
+        /**
+         * Set Settings
+         * @description Replace the reverse DCF's discount rate and terminal growth. The same settings again
+         *     change nothing.
+         */
+        put: operations["set_settings_api_dossier_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dossier/{isin}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dossier
+         * @description One company's Research tab, read now: its peer view within its sector, its P/E and
+         *     earnings yield against its own history with a reverse DCF, its red flags and its thesis.
+         */
+        get: operations["get_dossier_api_dossier__isin__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/extraction/cap": {
         parameters: {
             query?: never;
@@ -1975,16 +2018,6 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** CloseOut */
-        CloseOut: {
-            /**
-             * Day
-             * Format: date
-             */
-            day: string;
-            /** Price */
-            price: string;
-        };
         /** CompanyMetricOut */
         CompanyMetricOut: {
             /**
@@ -2038,7 +2071,7 @@ export interface components {
         /** ConsensusOut */
         ConsensusOut: {
             /** @description The latest stored daily close. Null with none. */
-            close: components["schemas"]["CloseOut"] | null;
+            close: components["schemas"]["alphapulse__reports_api__CloseOut"] | null;
             /**
              * Current From
              * Format: date
@@ -2163,6 +2196,96 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** DossierOut */
+        DossierOut: {
+            /** Amfi Rank */
+            amfi_rank: number | null;
+            /** @description From the AMFI list in use now. */
+            bucket: components["schemas"]["Bucket"];
+            /** @description The latest stored close. */
+            close: components["schemas"]["alphapulse__dossier_api__CloseOut"] | null;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            peers: components["schemas"]["PeerViewOut"];
+            /** Red Flags */
+            red_flags: components["schemas"]["RedFlagOut"][];
+            /** Sector Code */
+            sector_code: string;
+            /** Sector Name */
+            sector_name: string;
+            /** @description Null when research has not started. */
+            state: components["schemas"]["CandidateState"] | null;
+            /** Symbol */
+            symbol: string | null;
+            thesis: components["schemas"]["ThesisOut"] | null;
+            /** Thesis Updated At */
+            thesis_updated_at: string | null;
+            valuation: components["schemas"]["DossierValuationOut"];
+        };
+        /** DossierSettingsIn */
+        DossierSettingsIn: {
+            /**
+             * Discount Rate
+             * @description A percent from 1 to 30, at most 2 places.
+             */
+            discount_rate: string;
+            /**
+             * Terminal Growth
+             * @description A percent from 0 to 10, at most 2 places, below the discount rate.
+             */
+            terminal_growth: string;
+        };
+        /** DossierSettingsOut */
+        DossierSettingsOut: {
+            /**
+             * Discount Rate
+             * @description Percent a year, 2 places.
+             */
+            discount_rate: string;
+            /**
+             * Terminal Growth
+             * @description Percent a year, 2 places.
+             */
+            terminal_growth: string;
+        };
+        /** DossierValuationOut */
+        DossierValuationOut: {
+            basis: components["schemas"]["StatementBasis"] | null;
+            /**
+             * Earnings Yield
+             * @description Percent, 4 places.
+             */
+            earnings_yield: string | null;
+            earnings_yield_standing: components["schemas"]["StandingOut"] | null;
+            /** @description The newest yearly basic EPS known today. */
+            eps: components["schemas"]["EpsOut"] | null;
+            /**
+             * History
+             * @description Month ends, oldest first.
+             */
+            history: components["schemas"]["ValuationMonthOut"][];
+            /**
+             * History Missing
+             * @description Why there is no history.
+             */
+            history_missing: string | null;
+            /**
+             * Missing
+             * @description Why there is no current value.
+             */
+            missing: string | null;
+            /**
+             * Note
+             * @description The bonuses and splits the history's EPS reflects.
+             */
+            note: string | null;
+            /** Pe */
+            pe: string | null;
+            pe_standing: components["schemas"]["StandingOut"] | null;
+            reverse_dcf: components["schemas"]["ReverseDcfOut"];
+        };
         /** EarningsInputsOut */
         EarningsInputsOut: {
             /**
@@ -2223,6 +2346,20 @@ export interface components {
              * @description Counted members read from standalone accounts.
              */
             standalone_used: number;
+        };
+        /** EpsOut */
+        EpsOut: {
+            /**
+             * Rupees
+             * @description Basic EPS on the share basis of the newest year.
+             */
+            rupees: string;
+            /**
+             * Year
+             * Format: date
+             * @description The first day of the month the year ends in.
+             */
+            year: string;
         };
         /** EstimateIn */
         EstimateIn: {
@@ -2451,6 +2588,11 @@ export interface components {
              */
             factors: components["schemas"]["FactorWeightOut"][];
         };
+        /**
+         * FlagStatus
+         * @enum {string}
+         */
+        FlagStatus: "raised" | "clear" | "no_data" | "not_applicable" | "not_built";
         /**
          * Gate
          * @enum {string}
@@ -3178,6 +3320,108 @@ export interface components {
              */
             parser: string;
         };
+        /** PeerMetricOut */
+        PeerMetricOut: {
+            /** @description Null for a Tier B KPI. */
+            direction: components["schemas"]["MetricDirection"] | null;
+            /** Formula */
+            formula: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Median
+             * @description The sector's median over members with a value.
+             */
+            median: string | null;
+            /**
+             * Not Available
+             * @description Why a Tier B KPI has no values yet.
+             */
+            not_available: string | null;
+            /**
+             * Note
+             * @description How the value was adjusted.
+             */
+            note: string | null;
+            /**
+             * Rank
+             * @description 1 the best in the metric's direction, ties shared.
+             */
+            rank: number | null;
+            /**
+             * Reason
+             * @description Why the value or its Z is missing.
+             */
+            reason: string | null;
+            /**
+             * Stand In
+             * @description The usual measure this one stands in for.
+             */
+            stand_in: string | null;
+            tier: components["schemas"]["MetricTier"];
+            /** @description Null for a Tier B KPI. */
+            unit: components["schemas"]["MetricUnit"] | null;
+            /**
+             * Value
+             * @description The company's value, 4 places.
+             */
+            value: string | null;
+            /** Weight */
+            weight: string;
+            /**
+             * With Value
+             * @description Members of the sector with a value.
+             */
+            with_value: number;
+            /**
+             * Z
+             * @description Within the sector, signed so that higher is better.
+             */
+            z: string | null;
+            /** @description Null for a Tier B KPI. */
+            z_status: components["schemas"]["FactorRunStatus"] | null;
+        };
+        /** PeerViewOut */
+        PeerViewOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Composite */
+            composite: string | null;
+            /**
+             * Member
+             * @description A Nifty 500 member in its sector now.
+             */
+            member: boolean;
+            /**
+             * Members
+             * @description Nifty 500 members of the sector now.
+             */
+            members: number;
+            /** Metrics */
+            metrics: components["schemas"]["PeerMetricOut"][];
+            /** Partial */
+            partial: boolean;
+            /**
+             * Rank
+             * @description By composite, 1 the highest.
+             */
+            rank: number | null;
+            /**
+             * Ranked
+             * @description Members of the sector with a composite.
+             */
+            ranked: number;
+            /**
+             * Set File
+             * @description The metric set file the sector uses.
+             */
+            set_file: string;
+        };
         /** PortfolioProposalOut */
         PortfolioProposalOut: {
             /** @description The allocation mode in force when read, which set the sector weights. */
@@ -3563,6 +3807,29 @@ export interface components {
          * @enum {string}
          */
         Reason: "empty" | "too_long" | "not_found" | "partial" | "too_many_partials" | "unsupported_format";
+        /** RedFlagOut */
+        RedFlagOut: {
+            /**
+             * Detail
+             * @description The numbers that decided it, or why it cannot be judged.
+             */
+            detail: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Rule
+             * @description The rule in words, with its threshold.
+             */
+            rule: string;
+            /**
+             * Stand In
+             * @description The usual measure this rule stands in for.
+             */
+            stand_in: string | null;
+            status: components["schemas"]["FlagStatus"];
+        };
         /** RelativeStrengthInputsOut */
         RelativeStrengthInputsOut: {
             /**
@@ -3798,6 +4065,31 @@ export interface components {
             outcome: components["schemas"]["TakeOutcome"];
             /** @description The run, compared with the one before it. */
             result: components["schemas"]["ResearchRunOut"];
+        };
+        /** ReverseDcfOut */
+        ReverseDcfOut: {
+            /**
+             * Discount Rate
+             * @description Percent a year.
+             */
+            discount_rate: string;
+            /**
+             * Growth
+             * @description The EPS growth a year the price assumes, percent to 2 places.
+             */
+            growth: string | null;
+            /**
+             * Missing
+             * @description Why there is no reverse DCF.
+             */
+            missing: string | null;
+            /**
+             * Terminal Growth
+             * @description Percent a year.
+             */
+            terminal_growth: string;
+            /** Years */
+            years: number;
         };
         /** ReviewIn */
         ReviewIn: {
@@ -4322,6 +4614,8 @@ export interface components {
         SectorCompanyOut: {
             /** Composite */
             composite: string | null;
+            /** Isin */
+            isin: string;
             /**
              * Metrics
              * @description By metric id, Tier A only.
@@ -4685,6 +4979,21 @@ export interface components {
              */
             weeks_above: number | null;
         };
+        /** StandingOut */
+        StandingOut: {
+            /**
+             * Median
+             * @description Of the month ends, 4 places.
+             */
+            median: string;
+            /** Months */
+            months: number;
+            /**
+             * Percentile
+             * @description Percent of the month ends at or below now.
+             */
+            percentile: string;
+        };
         /** StartResearchIn */
         StartResearchIn: {
             /** Isin */
@@ -4695,6 +5004,12 @@ export interface components {
              */
             run_id?: number | null;
         };
+        /**
+         * StatementBasis
+         * @description Whose accounts a statement covers: the group's, or the listed company's alone.
+         * @enum {string}
+         */
+        StatementBasis: "consolidated" | "standalone";
         /** StatusIn */
         StatusIn: {
             status: components["schemas"]["ThemeStatus"];
@@ -5140,6 +5455,32 @@ export interface components {
              */
             set_size: number;
         };
+        /** ValuationMonthOut */
+        ValuationMonthOut: {
+            /** Close */
+            close: string;
+            /**
+             * Close Day
+             * Format: date
+             */
+            close_day: string;
+            /**
+             * Earnings Yield
+             * @description Percent, 4 places.
+             */
+            earnings_yield: string;
+            eps: components["schemas"]["EpsOut"];
+            /**
+             * Month End
+             * Format: date
+             */
+            month_end: string;
+            /**
+             * Pe
+             * @description Null when EPS is not positive.
+             */
+            pe: string | null;
+        };
         /**
          * ValueStatus
          * @description What one sector's value of one built factor gave in a research run.
@@ -5175,6 +5516,30 @@ export interface components {
          * @enum {string}
          */
         ZKind: "across_sectors" | "own_history";
+        /** CloseOut */
+        alphapulse__dossier_api__CloseOut: {
+            /**
+             * Close
+             * @description Rupees, adjusted by Upstox for bonuses and splits.
+             */
+            close: string;
+            /**
+             * Day
+             * Format: date
+             * @description The IST session the close is from.
+             */
+            day: string;
+        };
+        /** CloseOut */
+        alphapulse__reports_api__CloseOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Price */
+            price: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -6242,6 +6607,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_api_dossier_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DossierSettingsOut"];
+                };
+            };
+        };
+    };
+    set_settings_api_dossier_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DossierSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DossierSettingsOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_dossier_api_dossier__isin__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DossierOut"];
                 };
             };
             /** @description Not Found */
