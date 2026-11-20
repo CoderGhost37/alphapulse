@@ -17,20 +17,34 @@ interface DataTableProps<Row> {
   rowKey: (row: Row) => string
   /** Shown instead of the table when there are no rows. */
   empty?: ReactNode
+  /**
+   * Below 900px, draw each row as a block with its cells one under another, instead of a table
+   * that scrolls sideways. Each cell must then read on its own, since the headers are hidden.
+   */
+  stacked?: boolean
 }
 
-export function DataTable<Row>({ caption, columns, rows, rowKey, empty }: DataTableProps<Row>) {
+export function DataTable<Row>({ caption, columns, rows, rowKey, empty, stacked = false }: DataTableProps<Row>) {
   if (rows.length === 0 && empty) return <>{empty}</>
+  // Changing a table's display drops its table semantics in some browsers, so stacked tables
+  // restate them as roles.
+  const role = (name: string) => (stacked ? name : undefined)
   return (
-    <div className={styles.scroll} role="region" aria-label={caption} tabIndex={0}>
-      <table className={styles.table}>
+    <div
+      className={stacked ? `${styles.scroll} ${styles.stacked}` : styles.scroll}
+      role="region"
+      aria-label={caption}
+      tabIndex={0}
+    >
+      <table className={styles.table} role={role('table')}>
         <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr>
+        <thead role={role('rowgroup')}>
+          <tr role={role('row')}>
             {columns.map((column) => (
               <th
                 key={column.id}
                 scope="col"
+                role={role('columnheader')}
                 className={column.numeric ? styles.numeric : undefined}
               >
                 {column.header}
@@ -38,12 +52,13 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, empty }: DataTa
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role={role('rowgroup')}>
           {rows.map((row) => (
-            <tr key={rowKey(row)}>
+            <tr key={rowKey(row)} role={role('row')}>
               {columns.map((column) => (
                 <td
                   key={column.id}
+                  role={role('cell')}
                   className={column.numeric ? `${styles.numeric} tabular` : undefined}
                 >
                   {column.cell(row)}
