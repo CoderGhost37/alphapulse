@@ -12,6 +12,7 @@ from sqlalchemy import exists, select
 
 from alphapulse.clock import IST
 from alphapulse.http_body import problems
+from alphapulse.instruments import listings
 from alphapulse.maths import Working
 from alphapulse.models import (
     Candidate,
@@ -19,12 +20,14 @@ from alphapulse.models import (
     InstrumentSector,
     PriceBar,
     Sector,
+    UpstoxInstrument,
     WatchlistEntry,
 )
 from alphapulse.models.enums import (
     AssetClass,
     CandidateState,
     Timeframe,
+    UpstoxSegment,
     WatchlistBook,
     WatchlistOrigin,
 )
@@ -36,6 +39,7 @@ from alphapulse.watchlist import entries
 from alphapulse.watchlist.entries import (
     InvalidEntryError,
     NotWatchedError,
+    UnknownInstrumentError,
     WatchlistRefusedError,
 )
 from alphapulse.watchlist.readings import Change, Indicator, Reading, readings
@@ -163,6 +167,10 @@ class WatchableOut(BaseModel):
     asset_class: AssetClass
     sector_name: str | None
     watched: bool
+    has_bars: bool = Field(
+        description="Daily bars are stored. Without them a watched name gets its bars on the "
+        "next daily bars run."
+    )
 
 
 class WatchlistAddIn(BaseModel):
@@ -231,8 +239,18 @@ def _stale(reading: Reading, today: date) -> str | None:
         return None
     day = reading.latest.day
     return (
-        f"The latest stored close is from {day.day} {day:%b %Y}. The daily bars job stores the "
-        "Nifty 500 members only, so a name that left the index gets no new bars."
+        f"The latest stored close is from {day.day} {day:%b %Y}. The daily bars job fetches "
+        "every watched name Upstox lists, so Upstox has sent no newer bar or the job has not "
+        "run since."
+    )
+
+
+def _missing(db: Db, instrument: Instrument) -> str:
+    if entries.bars_fetchable(db, instrument):
+        return entries.BARS_NEXT_RUN
+    return (
+        f"No daily bars are stored for {entries.label(instrument)}, and it is not in Upstox's "
+        "latest instruments file, so the daily bars job cannot fetch any."
     )
 
 
@@ -316,10 +334,7 @@ def get_watchlist(db: Db, now: Now) -> WatchlistOut:
                 note=entry.note,
                 candidate_state=candidate_state,
                 prices=None if reading is None else _prices(reading, today),
-                missing=None
-                if reading is not None
-                else f"No daily bars are stored for {entries.label(instrument)} up to today. "
-                "Daily bars are stored for the Nifty 500 members.",
+                missing=None if reading is not None else _missing(db, instrument),
             )
         )
     return WatchlistOut(
@@ -332,22 +347,33 @@ def get_watchlist(db: Db, now: Now) -> WatchlistOut:
 
 @router.get("/instruments")
 def get_watchable(db: Db) -> list[WatchableOut]:
-    """Every instrument with stored daily bars, which is what a manual add takes, and whether
-    it is watched now.
+    """What a manual add takes, and whether each is watched now: every instrument with stored
+    daily bars or in Upstox's latest instruments file, and every share, REIT or InvIT Upstox
+    lists that has no instrument yet. A fund unit is here only once tracked as a gold or silver
+    ETF, which gives it an instrument.
     """
+    has_bars = exists().where(
+        PriceBar.instrument_id == Instrument.id, PriceBar.timeframe == Timeframe.DAY
+    )
+    on_upstox = exists().where(
+        UpstoxInstrument.isin == Instrument.isin,
+        UpstoxInstrument.segment == UpstoxSegment.NSE_EQ,
+        UpstoxInstrument.removed_on.is_(None),
+    )
     found = db.execute(
-        select(Instrument, Sector.name, WatchlistEntry.removed_at, WatchlistEntry.instrument_id)
+        select(
+            Instrument,
+            Sector.name,
+            WatchlistEntry.removed_at,
+            WatchlistEntry.instrument_id,
+            has_bars,
+        )
         .outerjoin(InstrumentSector, InstrumentSector.instrument_id == Instrument.id)
         .outerjoin(Sector, Sector.code == InstrumentSector.sector_code)
         .outerjoin(WatchlistEntry, WatchlistEntry.instrument_id == Instrument.id)
-        .where(
-            exists().where(
-                PriceBar.instrument_id == Instrument.id, PriceBar.timeframe == Timeframe.DAY
-            )
-        )
-        .order_by(Instrument.symbol, Instrument.name)
+        .where(has_bars | on_upstox)
     ).all()
-    return [
+    rows = [
         WatchableOut(
             isin=instrument.isin,
             symbol=instrument.symbol,
@@ -355,19 +381,45 @@ def get_watchable(db: Db) -> list[WatchableOut]:
             asset_class=instrument.asset_class,
             sector_name=sector_name,
             watched=entry_id is not None and removed_at is None,
+            has_bars=bars,
         )
-        for instrument, sector_name, removed_at, entry_id in found
+        for instrument, sector_name, removed_at, entry_id, bars in found
     ]
+    shares = db.scalars(
+        select(UpstoxInstrument).where(
+            UpstoxInstrument.segment == UpstoxSegment.NSE_EQ,
+            UpstoxInstrument.removed_on.is_(None),
+            UpstoxInstrument.isin.like(f"{listings.COMPANY_PREFIX}%"),
+            UpstoxInstrument.series.in_(listings.SHARE_SERIES),
+            ~exists().where(Instrument.isin == UpstoxInstrument.isin),
+        )
+    )
+    rows += [
+        WatchableOut(
+            isin=listing.isin or "",
+            symbol=listing.trading_symbol,
+            name=listing.name,
+            asset_class=AssetClass.EQUITY,
+            sector_name=None,
+            watched=False,
+            has_bars=False,
+        )
+        for listing in shares
+    ]
+    return sorted(rows, key=lambda row: (row.symbol or "", row.name))
 
 
 @router.post("", responses=problems(404, 409, 422))
 def add_entry(body: WatchlistAddIn, db: Db, now: Now) -> WatchlistEntryOut:
-    """Watch an instrument with stored daily bars, in a book, with an optional note. The
-    watchlist holds at most 50 names.
+    """Watch an instrument with stored daily bars, or any share, REIT, InvIT or tracked ETF
+    Upstox lists, in a book, with an optional note. A name without bars gets them on the next
+    daily bars run. The watchlist holds at most 50 names.
     """
-    instrument = _instrument(db, body.isin)
     try:
+        instrument = entries.instrument_to_watch(db, body.isin)
         row = entries.add_manual(db, instrument, body.book, body.note, now=now)
+    except UnknownInstrumentError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None
     except WatchlistRefusedError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
     except InvalidEntryError as error:

@@ -15,11 +15,18 @@ from alphapulse.amfi.backfill import BackfillBusyError, Scope, WindowOutcome, ba
 from alphapulse.amfi.http import amfi_client
 from alphapulse.clock import IST, Clock, utc_now
 from alphapulse.db import create_db_engine
+from alphapulse.instruments import tracking
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
 from alphapulse.market_calendar_store import import_holiday_list, parse_holiday_csv
 from alphapulse.models import IndexMembership, Instrument, SectorBacktest
-from alphapulse.models.enums import HistoryWindowStatus, JobStatus, Source, UpstoxSegment
+from alphapulse.models.enums import (
+    AssetClass,
+    HistoryWindowStatus,
+    JobStatus,
+    Source,
+    UpstoxSegment,
+)
 from alphapulse.raw_store import RawStore
 from alphapulse.scoring.backtest import take_backtest
 from alphapulse.settings import Settings
@@ -339,4 +346,45 @@ def classify_schemes(settings: Settings, clock: Clock = utc_now) -> int:
     finally:
         engine.dispose()
     print(f"{changed} scheme tax classes written")
+    return 0
+
+
+def track_etf(
+    settings: Settings, isin: str, asset_class: AssetClass, clock: Clock = utc_now
+) -> int:
+    """Track a listed fund unit as a gold or silver ETF, audited, so the daily bars job fetches
+    it from its next run.
+    """
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            try:
+                changed = tracking.track(session, isin, asset_class, now=clock())
+            except (tracking.TrackRefusedError, tracking.NotListedError) as refused:
+                print(f"Not tracked. {refused}", file=sys.stderr)
+                return 1
+            session.commit()
+    finally:
+        engine.dispose()
+    if changed:
+        print(f"{isin} tracked as a {asset_class.value} ETF; the next daily bars run fetches it.")
+    else:
+        print(f"{isin} was already tracked as a {asset_class.value} ETF; nothing changed.")
+    return 0
+
+
+def untrack_etf(settings: Settings, isin: str, clock: Clock = utc_now) -> int:
+    """Stop tracking an ETF. Its asset class and stored bars stay."""
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            try:
+                tracking.untrack(session, isin, now=clock())
+            except tracking.NotTrackedError as refused:
+                print(f"Nothing changed. {refused}", file=sys.stderr)
+                return 1
+            session.commit()
+    finally:
+        engine.dispose()
+    print(f"{isin} untracked; its stored bars stay.")
     return 0

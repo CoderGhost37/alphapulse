@@ -125,6 +125,8 @@ All times IST. Every job is idempotent, records a `job_run` row (shown on the Sy
 | Rule evaluation | After daily bars, after NAV, and live from the feed | Internal |
 | Suggestion outcome fill | Nightly | Internal |
 
+- **Built (21 Nov 2026), daily bars beyond the Nifty 500.** The `daily_bars` job fetches the Nifty 500 index, its current members, every watched name and every gold or silver ETF Kushagra tracks, each once, and backfills a new one from 2000. Upstox does not mark ETFs or what they hold, so Kushagra tracks each with its class in Settings or with `alphapulse instruments track`, audited. Held instruments join when holdings sync is built. Intraday history for watchlist names is not built.
+
 ### Upstox Analytics Token
 
 - One token per account, valid one year, read-only (GET calls only; it cannot place, change or cancel orders).

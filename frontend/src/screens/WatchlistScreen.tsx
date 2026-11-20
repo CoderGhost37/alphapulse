@@ -35,6 +35,8 @@ const BOOK_ORDER: readonly WatchlistBook[] = ['long_term', 'short_term']
 const SOURCE = 'Stored Upstox daily bars'
 const SEARCH_LIMIT = 12
 const NOTE_LENGTH = 500
+const BARS_NEXT_RUN = 'Bars arrive with the next daily bars run.'
+const ASSET_CLASS_NAMES: Record<WatchlistRow['asset_class'], string> = { equity: 'Equity', gold: 'Gold ETF', silver: 'Silver ETF' }
 
 const LIVE = [
   { item: 26, what: 'the feed process: prices from the Upstox WebSocket in market hours' },
@@ -381,12 +383,17 @@ function RemoveCell({ row }: { row: WatchlistRow }) {
 function Company({ row }: { row: WatchlistRow }) {
   return (
     <div className={styles.company}>
-      <Link to={`/dossier/${row.isin}`} className={styles.link}>
-        {row.name}
-      </Link>
+      {row.asset_class === 'equity' ? (
+        <Link to={`/dossier/${row.isin}`} className={styles.link}>
+          {row.name}
+        </Link>
+      ) : (
+        <span>{row.name}</span>
+      )}
       <span className={styles.codes}>
         {row.symbol ?? row.isin}
         {row.sector_name ? ` · ${row.sector_name}` : ''}
+        {row.asset_class !== 'equity' ? ` · ${ASSET_CLASS_NAMES[row.asset_class]}` : ''}
       </span>
       {row.origin === 'candidate' ? (
         <span className={styles.origin}>
@@ -529,7 +536,7 @@ function AddForm({ watched, cap }: { watched: number; cap: number }) {
       { isin: chosen.isin, book, note },
       {
         onSuccess: () => {
-          setAdded(`${name} is on the watchlist.`)
+          setAdded(`${name} is on the watchlist.${chosen.has_bars ? '' : ` ${BARS_NEXT_RUN}`}`)
           setChosen(null)
           setQuery('')
           setNote('')
@@ -541,7 +548,7 @@ function AddForm({ watched, cap }: { watched: number; cap: number }) {
   return (
     <Card
       title="Add a name"
-      description={`Any instrument with stored daily bars, which today means the Nifty 500 members. ${watched} of ${cap} watched.`}
+      description={`Any share, REIT or InvIT Upstox lists, any gold or silver ETF you track in Settings, and any name with stored daily bars. A name without bars gets them on the next daily bars run. ${watched} of ${cap} watched.`}
     >
       <form className={styles.form} onSubmit={submit}>
         <div className={styles.field}>
@@ -569,7 +576,7 @@ function AddForm({ watched, cap }: { watched: number; cap: number }) {
           <>
             <p className={styles.hint} role="status">
               {matches.length === 0
-                ? 'No instrument with daily bars matches.'
+                ? 'No instrument matches. Track a gold or silver ETF in Settings first.'
                 : `${matches.length} ${matches.length === 1 ? 'instrument matches' : 'instruments match'}${matches.length > SEARCH_LIMIT ? `, the first ${SEARCH_LIMIT} shown` : ''}.`}
             </p>
             <ul className={styles.results} aria-label="Matching instruments">
@@ -586,7 +593,8 @@ function AddForm({ watched, cap }: { watched: number; cap: number }) {
                     <span className={styles.codes}>
                       {item.symbol ?? item.isin}
                       {item.sector_name ? ` · ${item.sector_name}` : ''}
-                      {item.watched ? ' · Watched' : ''}
+                      {item.asset_class !== 'equity' ? ` · ${ASSET_CLASS_NAMES[item.asset_class]}` : ''}
+                      {item.watched ? ' · Watched' : item.has_bars ? '' : ' · No bars yet'}
                     </span>
                   </button>
                 </li>

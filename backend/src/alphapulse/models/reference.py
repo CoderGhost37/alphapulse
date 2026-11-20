@@ -20,13 +20,20 @@ class Instrument(Base):
     """A listed stock or ETF. Upstox and Groww data join on its ISIN."""
 
     __tablename__ = "instrument"
-    __table_args__ = (CheckConstraint(f"isin ~ {ISIN_PATTERN}", name="isin_format"),)
+    __table_args__ = (
+        CheckConstraint(f"isin ~ {ISIN_PATTERN}", name="isin_format"),
+        CheckConstraint(
+            "tracked_at IS NULL OR asset_class IN ('gold', 'silver')", name="tracked_is_metal"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     isin: Mapped[str] = mapped_column(unique=True)
     symbol: Mapped[str | None]
     name: Mapped[str]
     asset_class: Mapped[AssetClass]
+    # When Kushagra marked a gold or silver ETF as tracked, so the daily bars job fetches it.
+    tracked_at: Mapped[datetime | None]
 
 
 class Scheme(Base):

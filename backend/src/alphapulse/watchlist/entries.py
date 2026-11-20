@@ -13,8 +13,9 @@ from typing import Any
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
+from alphapulse.instruments import listings
 from alphapulse.models import AuditLog, Instrument, PriceBar, WatchlistEntry
-from alphapulse.models.enums import Timeframe, WatchlistBook, WatchlistOrigin
+from alphapulse.models.enums import AssetClass, Timeframe, WatchlistBook, WatchlistOrigin
 from alphapulse.models.rules import WATCHLIST_CAP, WATCHLIST_NOTE_LENGTH
 
 BOOK_NAMES: Mapping[WatchlistBook, str] = {
@@ -33,6 +34,13 @@ class WatchlistRefusedError(ValueError):
 
 class NotWatchedError(LookupError):
     """The name is not on the watchlist."""
+
+
+class UnknownInstrumentError(LookupError):
+    """No instrument has the ISIN, and Upstox lists no share with it."""
+
+
+BARS_NEXT_RUN = "Bars arrive with the next daily bars run."
 
 
 def parse_note(text: str | None) -> str | None:
@@ -76,6 +84,40 @@ def has_daily_bars(session: Session, instrument_id: int) -> bool:
             )
         )
     )
+
+
+def bars_fetchable(session: Session, instrument: Instrument) -> bool:
+    """Whether the daily bars job can fetch the instrument once it is watched: it is in
+    Upstox's latest instruments file.
+    """
+    return listings.listed(session, instrument.isin) is not None
+
+
+def instrument_to_watch(session: Session, isin: str) -> Instrument:
+    """The instrument with the ISIN, or a new equity instrument for a share Upstox lists. A
+    fund unit is not made here, because its asset class is Kushagra's to give: he tracks it as
+    a gold or silver ETF first.
+    """
+    found = listings.by_isin(session, isin)
+    if found is not None:
+        return found
+    listing = listings.listed(session, isin)
+    if listing is None:
+        raise UnknownInstrumentError(
+            f"No instrument has the ISIN {isin}, and Upstox's latest instruments file does not "
+            "list it."
+        )
+    if not listings.is_share(listing):
+        hint = (
+            " Track it in Settings as a gold or silver ETF first."
+            if listings.is_fund_unit(isin)
+            else ""
+        )
+        raise InvalidEntryError(
+            f"{listing.trading_symbol} is not a listed share, REIT or InvIT, so it cannot be "
+            f"watched as one.{hint}"
+        )
+    return listings.from_listing(session, isin, listing, AssetClass.EQUITY)
 
 
 def _json(row: WatchlistEntry) -> dict[str, Any]:
@@ -145,8 +187,9 @@ def add_manual(
     *,
     now: datetime,
 ) -> WatchlistEntry:
-    """Watch any instrument with stored daily bars, up to the cap. A name removed before
-    joins again as a new entry with the book and note given.
+    """Watch any instrument with stored daily bars or that Upstox lists, up to the cap. A
+    watched name the daily bars job has not fetched yet gets its bars on its next run. A name
+    removed before joins again as a new entry with the book and note given.
     """
     text = parse_note(note)
     row = watched(session, instrument)
@@ -154,10 +197,10 @@ def add_manual(
         raise WatchlistRefusedError(
             f"{label(instrument)} is already on the watchlist, in the {BOOK_NAMES[row.book]} book."
         )
-    if not has_daily_bars(session, instrument.id):
+    if not has_daily_bars(session, instrument.id) and not bars_fetchable(session, instrument):
         raise InvalidEntryError(
-            f"{label(instrument)} has no daily bars stored, so there is nothing to watch yet. "
-            "Daily bars are stored for the Nifty 500 members."
+            f"{label(instrument)} has no daily bars stored and is not in Upstox's latest "
+            "instruments file, so the daily bars job cannot fetch any."
         )
     return _place(session, instrument, book, WatchlistOrigin.MANUAL, text, now)
 

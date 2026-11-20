@@ -95,13 +95,14 @@ const ROWS: WatchlistRow[] = [
   row('NOBARS', {
     book: 'short_term',
     prices: null,
-    missing: 'No daily bars are stored for NOBARS up to today. Daily bars are stored for the Nifty 500 members.',
+    missing: 'Bars arrive with the next daily bars run.',
   }),
 ]
 
 const WATCHABLE: Watchable[] = [
-  { isin: 'INEINFY01', symbol: 'INFY', name: 'Infosys Ltd', asset_class: 'equity', sector_name: 'IT', watched: false },
-  { isin: 'INEABB01', symbol: 'ABB', name: 'ABB Ltd', asset_class: 'equity', sector_name: 'Capital goods', watched: true },
+  { isin: 'INEINFY01', symbol: 'INFY', name: 'Infosys Ltd', asset_class: 'equity', sector_name: 'IT', watched: false, has_bars: true },
+  { isin: 'INEABB01', symbol: 'ABB', name: 'ABB Ltd', asset_class: 'equity', sector_name: 'Capital goods', watched: true, has_bars: true },
+  { isin: 'INF204KB17I5', symbol: 'GOLDBEES', name: 'NIP IND ETF GOLD BEES', asset_class: 'gold', sector_name: null, watched: false, has_bars: false },
 ]
 
 function watchlist(rows: WatchlistRow[]): Watchlist {
@@ -162,6 +163,25 @@ describe('Watchlist', () => {
     expect(screen.getByText('Item 26')).toBeInTheDocument()
   })
 
+  it('marks a gold ETF and links only shares to the Dossier', async () => {
+    const gold = row('GOLDBEES', {
+      isin: 'INF204KB17I5',
+      name: 'NIP IND ETF GOLD BEES',
+      asset_class: 'gold',
+      sector_code: null,
+      sector_name: null,
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => json(watchlist([row('RELIANCE'), gold]))))
+    renderApp('/watchlist')
+
+    await screen.findByRole('heading', { name: 'Long-term book (2)' })
+    const long = book(/Long-term book/)
+    const etf = within(long.getByRole('row', { name: /NIP IND ETF GOLD BEES/ }))
+    expect(etf.getByText('GOLDBEES · Gold ETF')).toBeInTheDocument()
+    expect(etf.queryByRole('link', { name: 'NIP IND ETF GOLD BEES' })).not.toBeInTheDocument()
+    expect(long.getByRole('link', { name: 'RELIANCE Ltd' })).toHaveAttribute('href', '/dossier/INERELIANCE01')
+  })
+
   it('says why a value is missing instead of showing zero', async () => {
     stubApi()
     const user = userEvent.setup()
@@ -170,7 +190,7 @@ describe('Watchlist', () => {
     const reasons = within(await screen.findByRole('region', { name: 'Missing values in the short-term book' }))
     expect(reasons.getByText(/EMA\(200\) needs 200 sessions; 150 are stored\./)).toBeInTheDocument()
     expect(reasons.getByText(/No close is stored on 18 Aug 2026/)).toBeInTheDocument()
-    expect(reasons.getByText(/No daily bars are stored for NOBARS/)).toBeInTheDocument()
+    expect(reasons.getByText(/Bars arrive with the next daily bars run\./)).toBeInTheDocument()
     expect(within(book(/Short-term book/).getByRole('row', { name: /NOBARS/ })).getByText('No bars')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Close vs EMA(200) for NEWCO: no value, why' }))
@@ -249,6 +269,28 @@ describe('Watchlist', () => {
       ]),
     )
     expect(await screen.findByText('INFY is on the watchlist.')).toBeInTheDocument()
+  })
+
+  it('adds a tracked ETF with no bars yet and says when they arrive', async () => {
+    const { writes } = stubApi()
+    const user = userEvent.setup()
+    renderApp('/watchlist')
+    await screen.findByRole('heading', { name: 'Add a name' })
+
+    await user.type(screen.getByRole('searchbox', { name: 'Symbol or name' }), 'gold')
+    const match = within(screen.getByRole('list', { name: 'Matching instruments' })).getByRole('button', {
+      name: /NIP IND ETF GOLD BEES/,
+    })
+    expect(match).toHaveTextContent('GOLDBEES · Gold ETF · No bars yet')
+    await user.click(match)
+    await user.click(screen.getByRole('button', { name: 'Add to watchlist' }))
+
+    await waitFor(() =>
+      expect(writes).toEqual([{ key: 'POST /api/watchlist', body: { isin: 'INF204KB17I5', book: 'long_term', note: '' } }]),
+    )
+    expect(
+      await screen.findByText('GOLDBEES is on the watchlist. Bars arrive with the next daily bars run.'),
+    ).toBeInTheDocument()
   })
 
   it('shows why an add was refused', async () => {

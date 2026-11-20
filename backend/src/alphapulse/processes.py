@@ -8,8 +8,10 @@ from pathlib import Path
 from alphapulse import api, commands, feed, worker
 from alphapulse.amfi.backfill import Scope
 from alphapulse.clock import IST, utc_now
+from alphapulse.instruments import tracking
 from alphapulse.jobs.registry import JOBS
 from alphapulse.logs import setup_logging
+from alphapulse.models.enums import AssetClass
 from alphapulse.settings import Settings
 
 
@@ -134,6 +136,28 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Store each AMFI scheme's tax class from its SEBI category now, as amfi_nav does.",
     )
 
+    instruments = subcommands.add_parser(
+        "instruments", help="Work with the instruments the daily bars job fetches."
+    )
+    instrument_actions = instruments.add_subparsers(dest="action", required=True)
+    track = instrument_actions.add_parser(
+        "track",
+        help="Track a fund unit Upstox lists as a gold or silver ETF, so the daily bars job "
+        "fetches it. Upstox does not say which ETFs hold gold or silver, so give the class.",
+    )
+    track.add_argument("isin")
+    track.add_argument(
+        "--asset-class",
+        required=True,
+        type=AssetClass,
+        choices=tracking.TRACKABLE,
+        metavar="{gold,silver}",
+    )
+    untrack = instrument_actions.add_parser(
+        "untrack", help="Stop tracking an ETF. Its asset class and stored bars stay."
+    )
+    untrack.add_argument("isin")
+
     args = parser.parse_args(argv)
     settings = Settings()
     setup_logging(settings.log_level)
@@ -157,6 +181,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         if args.action == "seed-rules":
             sys.exit(commands.seed_tax_rules(settings))
         sys.exit(commands.classify_schemes(settings))
+    elif args.command == "instruments":
+        if args.action == "track":
+            sys.exit(commands.track_etf(settings, args.isin, args.asset_class))
+        sys.exit(commands.untrack_etf(settings, args.isin))
     elif args.command == "upstox":
         sys.exit(commands.upstox_check(settings))
     elif args.command == "universe":
