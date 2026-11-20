@@ -149,25 +149,45 @@ def _working_capital(books: Statements) -> Reading:
     return Reading(FlagStatus.RAISED if raised else FlagStatus.CLEAR, f"{detail}.")
 
 
-def _growth(books: Statements, statement: Statement, line: FundamentalLine) -> Decimal:
-    end = _line(books, statement, line, books.year)
-    start_month = books.year_back(CURRENT_ASSETS_YEARS)
-    start = _line(books, statement, line, start_month)
+def _growth(start: Decimal, end: Decimal, name: str, start_month: date) -> Decimal:
     if start <= 0:
-        raise _NoDataError(
-            f"{line.value.replace('_', ' ')} is not positive in {month_text(start_month)}"
-        )
+        raise _NoDataError(f"{name} is not positive in {month_text(start_month)}")
     return (end / start - 1) * 100
 
 
 def _current_assets(books: Statements) -> Reading:
-    assets = _growth(books, Statement.BALANCE_SHEET, FundamentalLine.CURRENT_ASSETS)
-    revenue = _growth(books, Statement.INCOME, FundamentalLine.REVENUE)
-    gap = assets - revenue
+    months = (books.year_back(CURRENT_ASSETS_YEARS), books.year)
+    assets = [
+        _line(books, Statement.BALANCE_SHEET, FundamentalLine.CURRENT_ASSETS, month)
+        for month in months
+    ]
+    revenue = [_line(books, Statement.INCOME, FundamentalLine.REVENUE, month) for month in months]
+    cash = [
+        books.lines.get((Statement.CASH_FLOW, month, FundamentalLine.CASH_END_OF_YEAR))
+        for month in months
+    ]
+    lacking = [month for month, value in zip(months, cash, strict=True) if value is None]
+    if lacking:
+        # Both years on the old measure: subtracting cash from only one would skew the growth.
+        name = "current assets"
+        note = (
+            " No cash at the end of the year is stored for "
+            f"{' or '.join(month_text(month) for month in lacking)}, so this reads current "
+            "assets with their cash."
+        )
+    else:
+        name = "current assets less cash"
+        assets = [
+            value - held for value, held in zip(assets, cash, strict=True) if held is not None
+        ]
+        note = ""
+    assets_growth = _growth(assets[0], assets[1], name, months[0])
+    revenue_growth = _growth(revenue[0], revenue[1], "revenue", months[0])
+    gap = assets_growth - revenue_growth
     detail = (
-        f"From {month_text(books.year_back(CURRENT_ASSETS_YEARS))} to {month_text(books.year)} "
-        f"current assets grew {_signed(assets)}% and revenue {_signed(revenue)}%, a gap of "
-        f"{_signed(gap)} percentage points."
+        f"From {month_text(months[0])} to {month_text(months[1])} {name} grew "
+        f"{_signed(assets_growth)}% and revenue {_signed(revenue_growth)}%, a gap of "
+        f"{_signed(gap)} percentage points.{note}"
     )
     raised = gap >= CURRENT_ASSETS_GAP_POINTS
     return Reading(FlagStatus.RAISED if raised else FlagStatus.CLEAR, detail)
@@ -202,9 +222,11 @@ RULES: tuple[FlagRule, ...] = (
     ),
     FlagRule(
         "current_assets_outgrowing",
-        "Current assets growing faster than revenue",
-        f"Current assets grow {CURRENT_ASSETS_GAP_POINTS} percentage points or more faster than "
-        f"revenue over the last {CURRENT_ASSETS_YEARS} stored years.",
+        "Current assets less cash growing faster than revenue",
+        "Current assets less the cash flow's cash at the end of the year grow "
+        f"{CURRENT_ASSETS_GAP_POINTS} percentage points or more faster than revenue over the last "
+        f"{CURRENT_ASSETS_YEARS} stored years. Where a year's cash is not stored, current assets "
+        "with their cash are read for both years.",
         "rising receivables or inventory days: Upstox sends neither",
         _with_books(_current_assets),
         non_financial_only=True,
