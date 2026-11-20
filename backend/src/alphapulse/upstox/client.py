@@ -1,7 +1,7 @@
 import email.utils
 import json
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -27,9 +27,10 @@ from alphapulse.upstox.errors import (
     UpstoxResponseError,
     UpstoxUnavailableError,
 )
-from alphapulse.upstox.keys import UpstoxKey
+from alphapulse.upstox.keys import EquityKey, UpstoxKey
 from alphapulse.upstox.limiter import PROCESS_LIMITER, RateLimiter
 from alphapulse.upstox.login import AnalyticsLogin, read_login
+from alphapulse.upstox.news import NewsPage, parse_news
 from alphapulse.upstox.statements import (
     PATHS,
     Shareholding,
@@ -57,6 +58,7 @@ class Route(StrEnum):
     CASH_FLOW = "cash_flow"
     SHARE_HOLDINGS = "share_holdings"
     CORPORATE_ACTIONS = "corporate_actions"
+    NEWS = "news"
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,8 @@ class RouteSpec:
     path: re.Pattern[str]
     # Each query string allowed exactly as sent, parameters in order. "" is no query.
     queries: frozenset[str] = frozenset({""})
+    # A route whose query names instruments matches this pattern instead.
+    query_pattern: re.Pattern[str] | None = None
     # Routes that may count as one Upstox API share a limiter bucket; by default, the route's.
     bucket: str | None = None
 
@@ -74,6 +78,11 @@ class RouteSpec:
 
 
 FUNDAMENTALS_BUCKET = "fundamentals"
+# Upstox refuses a 31st key with UDAPI1193.
+NEWS_KEYS_PER_CALL = 30
+NEWS_PAGE_SIZE = 100
+NEWS_MAX_PAGE = 100
+_EQUITY_KEY = r"NSE_EQ\|IN[A-Z0-9]{10}"
 ROUTES: Mapping[Route, RouteSpec] = {
     Route.INSTRUMENTS_FILE: RouteSpec(
         ASSETS_HOST, re.compile(r"/market-quote/instruments/exchange/NSE\.json\.gz")
@@ -120,6 +129,17 @@ ROUTES: Mapping[Route, RouteSpec] = {
         re.compile(r"/v2/fundamentals/IN[A-Z0-9]{10}/corporate-actions"),
         bucket=FUNDAMENTALS_BUCKET,
     ),
+    # Matched as sent: the key list is written into the path, so `|` and `,` go unescaped.
+    Route.NEWS: RouteSpec(
+        API_HOST,
+        re.compile(r"/v2/news"),
+        frozenset(),
+        query_pattern=re.compile(
+            rf"category=instrument_keys&instrument_keys={_EQUITY_KEY}(,{_EQUITY_KEY})"
+            rf"{{0,{NEWS_KEYS_PER_CALL - 1}}}&page_number=([1-9]|[1-9][0-9]|100)"
+            rf"&page_size={NEWS_PAGE_SIZE}"
+        ),
+    ),
 }
 
 
@@ -134,7 +154,10 @@ def _route(request: httpx2.Request) -> Route:
             url.scheme == "https"
             and url.host == spec.host
             and spec.path.fullmatch(sent)
-            and query in spec.queries
+            and (
+                query in spec.queries
+                or (spec.query_pattern is not None and spec.query_pattern.fullmatch(query))
+            )
         ):
             return route
     shown = f"{sent}?{query}" if query else sent
@@ -423,6 +446,24 @@ class UpstoxClient:
             return parse_actions(data, path, content)
         except ValueError as error:
             raise UpstoxResponseError(f"GET {path} sent bad corporate actions: {error}") from error
+
+    def news(self, isins: Sequence[str], page: int = 1) -> NewsPage:
+        """One page of the last 7 days' news for up to 30 NSE equities, by ISIN. Upstox sends
+        at most 3 items per instrument, so one page of 100 holds a whole call.
+        """
+        if not 1 <= len(isins) <= NEWS_KEYS_PER_CALL:
+            raise ValueError(f"news takes 1 to {NEWS_KEYS_PER_CALL} instruments, not {len(isins)}")
+        keys = ",".join(EquityKey(isin).wire() for isin in isins)
+        path = (
+            f"/v2/news?category=instrument_keys&instrument_keys={keys}"
+            f"&page_number={page}&page_size={NEWS_PAGE_SIZE}"
+        )
+        content, data = self._send(path)
+        try:
+            metadata = json.loads(content).get("metadata")
+            return parse_news(data, metadata, isins, path, content)
+        except ValueError as error:
+            raise UpstoxResponseError(f"GET /v2/news sent bad news: {error}") from error
 
     def market_holidays(self) -> HolidayList:
         """Every exchange's holidays and special sessions Upstox has loaded, today the current
