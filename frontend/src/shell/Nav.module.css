@@ -42,6 +42,21 @@
     color var(--ap-duration-fast) var(--ap-ease);
 }
 
+button.link {
+  width: 100%;
+  font: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.problem {
+  padding: 0 var(--ap-space-3);
+  font-size: 12px;
+  color: var(--ap-loss);
+  overflow-wrap: anywhere;
+}
+
 .link:hover {
   background: var(--ap-elevated);
   color: var(--ap-text);

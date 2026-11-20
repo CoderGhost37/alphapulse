@@ -15,6 +15,7 @@ const SPEND = { month: '2026-11-01', spent_usd: '0.1494', cap_usd: '10', remaini
 
 // The other cards' readings, empty, so these tests see only health and spend.
 const OTHER_CARDS: Record<string, unknown> = {
+  '/api/auth/state': { password_set: true, authenticated: true },
   '/api/jobs': [],
   '/api/calendar': {
     today: '2026-11-20',
@@ -70,8 +71,8 @@ describe('System screen health', () => {
     expect(healthRow('Database').getByText('OK')).toBeInTheDocument()
     expect(screen.getByText(/Checked at \d{2}:\d{2}:\d{2} IST\./)).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    const request = fetchMock.mock.calls[0] as unknown as [Request]
-    expect(new URL(request[0].url).pathname).toBe('/healthz')
+    const paths = fetchMock.mock.calls.map(([request]) => new URL(request.url).pathname)
+    expect(paths).toContain('/healthz')
   })
 
   it('shows a reachable api with a failing database as degraded, not as an outage', async () => {
