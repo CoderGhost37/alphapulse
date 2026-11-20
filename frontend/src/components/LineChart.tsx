@@ -1,5 +1,6 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { niceTicks } from '../lib/ticks'
+import { useWidth } from '../lib/useWidth'
 import styles from './LineChart.module.css'
 
 export interface LinePoint {
@@ -17,10 +18,14 @@ interface LineChartProps {
   unit: string
 }
 
-const WIDTH = 720
+const DEFAULT_WIDTH = 720
 const HEIGHT = 240
-const PAD = { top: 16, right: 72, bottom: 28, left: 52 }
-const PLOT_H = HEIGHT - PAD.top - PAD.bottom
+const PAD = { top: 16, bottom: 28, left: 52, right: 12 }
+const TOP_LABEL = 24
+// Widths of one character of the mono axis text (11px) and end label (12px, bold), rounded up.
+const AXIS_CHAR = 6.7
+const END_CHAR = 7.4
+const LABEL_GAP = 12
 
 function tickText(value: number): string {
   return value.toLocaleString('en-IN', { maximumFractionDigits: 2 })
@@ -36,41 +41,67 @@ function tooltipPosition(at: number) {
   return { left: `${at * 100}%`, transform: `translateX(${shift})` }
 }
 
+function layout(points: readonly LinePoint[], width: number) {
+  const values = points.map((point) => Number(point.value))
+  const last = points.length - 1
+  const ticks = niceTicks(Math.min(...values), Math.max(...values))
+  const left = Math.max(PAD.left, ...ticks.map((tick) => tickText(tick).length * AXIS_CHAR + 8))
+  const endText = shortValue(points[last]?.value ?? '0')
+  const beside = endText.length * END_CHAR + 14
+  const endBeside = width - left - beside >= width * 0.6
+  const plotWidth = width - left - (endBeside ? beside : PAD.right)
+  const top = endBeside ? PAD.top : TOP_LABEL + 6
+  const plotHeight = HEIGHT - top - PAD.bottom
+  const low = ticks[0]!
+  const high = ticks[ticks.length - 1]!
+  const x = (index: number) => left + (last === 0 ? plotWidth / 2 : (index / last) * plotWidth)
+  const y = (value: number) => top + plotHeight - ((value - low) / (high - low)) * plotHeight
+  const path = values
+    .map((value, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(value).toFixed(1)}`)
+    .join('')
+
+  const slot = Math.max(...points.map((point) => point.label.length)) * AXIS_CHAR + LABEL_GAP
+  const labelEvery = Math.max(1, Math.ceil(points.length / 6), Math.ceil((slot * last) / plotWidth))
+  const xLabels = points
+    .map((point, index) => ({ index, label: point.label }))
+    .filter(({ index }) => index % labelEvery === 0)
+
+  // On a narrow card the latest value sits above the plot, over its point, where no line can reach it.
+  const end = endBeside
+    ? { text: endText, x: x(last) + 10, y: y(values[last]!), anchor: 'start' as const }
+    : { text: endText, x: x(last), y: TOP_LABEL / 2, anchor: 'end' as const }
+  return { width, values, ticks, x, y, path, xLabels, left, plotWidth, top, plotHeight, end }
+}
+
 export function LineChart({ summary, points, unit }: LineChartProps) {
   const tooltipId = useId()
+  const figureRef = useRef<HTMLElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
-  const [active, setActive] = useState<number | null>(null)
+  const width = useWidth(figureRef, DEFAULT_WIDTH)
+  // A tap, a click or the keyboard pins a point until another is chosen; a mouse hover only previews.
+  const [selected, setSelected] = useState<number | null>(null)
+  const [hovered, setHovered] = useState<number | null>(null)
+  const geometry = useMemo(() => layout(points, width), [points, width])
 
-  const geometry = useMemo(() => {
-    const values = points.map((point) => Number(point.value))
-    const ticks = niceTicks(Math.min(...values), Math.max(...values))
-    const left = Math.max(PAD.left, ...ticks.map((tick) => tickText(tick).length * 7 + 8))
-    const plotWidth = WIDTH - left - PAD.right
-    const low = ticks[0]!
-    const high = ticks[ticks.length - 1]!
-    const x = (index: number) =>
-      left + (points.length === 1 ? plotWidth / 2 : (index / (points.length - 1)) * plotWidth)
-    const y = (value: number) => PAD.top + PLOT_H - ((value - low) / (high - low)) * PLOT_H
-    const path = values
-      .map((value, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(value).toFixed(1)}`)
-      .join('')
-    const labelEvery = Math.max(1, Math.ceil(points.length / 6))
-    const xLabels = points
-      .map((point, index) => ({ index, label: point.label }))
-      .filter(({ index }) => index % labelEvery === 0)
-    return { values, ticks, x, y, path, xLabels, left, plotWidth }
-  }, [points])
+  useEffect(() => {
+    if (selected === null) return
+    function clearOutside(event: globalThis.PointerEvent) {
+      if (!figureRef.current?.contains(event.target as Node)) setSelected(null)
+    }
+    document.addEventListener('pointerdown', clearOutside)
+    return () => document.removeEventListener('pointerdown', clearOutside)
+  }, [selected])
 
   if (points.length === 0) return null
   const last = points.length - 1
-  const shown = active
+  const shown = hovered ?? selected
 
-  function pick(event: PointerEvent<SVGRectElement>) {
+  function nearest(event: PointerEvent<SVGSVGElement>): number | null {
     const box = svgRef.current?.getBoundingClientRect()
-    if (!box || box.width === 0) return
-    const plotX = ((event.clientX - box.left) / box.width) * WIDTH - geometry.left
+    if (!box || box.width === 0) return null
+    const plotX = ((event.clientX - box.left) / box.width) * geometry.width - geometry.left
     const index = Math.round((plotX / geometry.plotWidth) * last)
-    setActive(Math.min(last, Math.max(0, index)))
+    return Math.min(last, Math.max(0, index))
   }
 
   function step(event: KeyboardEvent<SVGSVGElement>) {
@@ -83,22 +114,30 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
     const move = moves[event.key]
     if (!move) return
     event.preventDefault()
-    setActive(Math.min(last, Math.max(0, move(active ?? last))))
+    setSelected(Math.min(last, Math.max(0, move(selected ?? last))))
   }
 
   return (
-    <figure className={styles.figure}>
+    <figure ref={figureRef} className={styles.figure}>
       <svg
         ref={svgRef}
         className={styles.svg}
-        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        width={geometry.width}
+        height={HEIGHT}
+        viewBox={`0 0 ${geometry.width} ${HEIGHT}`}
         role="img"
         aria-label={summary}
         aria-describedby={shown !== null ? tooltipId : undefined}
         tabIndex={0}
         onKeyDown={step}
-        onFocus={() => setActive((current) => current ?? last)}
-        onBlur={() => setActive(null)}
+        onFocus={() => setSelected((current) => current ?? last)}
+        onBlur={() => setSelected(null)}
+        onPointerDown={(event) => setSelected(nearest(event))}
+        onPointerMove={(event) => {
+          if (event.pointerType === 'mouse') setHovered(nearest(event))
+          else if (event.buttons !== 0) setSelected(nearest(event))
+        }}
+        onPointerLeave={() => setHovered(null)}
       >
         {geometry.ticks.map((tick) => (
           <g key={tick}>
@@ -123,11 +162,12 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
         <circle className={styles.dot} cx={geometry.x(last)} cy={geometry.y(geometry.values[last]!)} r={4} />
         <text
           className={styles.endLabel}
-          x={geometry.x(last) + 10}
-          y={geometry.y(geometry.values[last]!)}
+          x={geometry.end.x}
+          y={geometry.end.y}
+          textAnchor={geometry.end.anchor}
           dominantBaseline="middle"
         >
-          {shortValue(points[last]!.value)}
+          {geometry.end.text}
         </text>
         {shown !== null && (
           <g aria-hidden>
@@ -135,36 +175,26 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
               className={styles.crosshair}
               x1={geometry.x(shown)}
               x2={geometry.x(shown)}
-              y1={PAD.top}
-              y2={PAD.top + PLOT_H}
+              y1={geometry.top}
+              y2={geometry.top + geometry.plotHeight}
             />
             <circle className={styles.dot} cx={geometry.x(shown)} cy={geometry.y(geometry.values[shown]!)} r={5} />
           </g>
         )}
-        <rect
-          className={styles.hit}
-          x={geometry.left - 8}
-          y={PAD.top}
-          width={geometry.plotWidth + 16}
-          height={PLOT_H}
-          onPointerMove={pick}
-          onPointerLeave={() => setActive(null)}
-        />
       </svg>
-      {shown !== null && (
-        <div
-          id={tooltipId}
-          role="status"
-          className={styles.tooltip}
-          style={tooltipPosition(geometry.x(shown) / WIDTH)}
-        >
-          <span className={styles.key} aria-hidden />
-          <strong className={styles.value}>{points[shown]!.value}</strong>
-          <span className={styles.label}>
-            <span className={styles.period}>{points[shown]!.label}</span> · {unit}
-          </span>
-        </div>
-      )}
+      <div id={tooltipId} role="status" className={styles.readout}>
+        {shown !== null ? (
+          <div className={styles.tooltip} style={tooltipPosition(geometry.x(shown) / geometry.width)}>
+            <span className={styles.key} aria-hidden />
+            <strong className={styles.value}>{points[shown]!.value}</strong>
+            <span className={styles.label}>
+              <span className={styles.period}>{points[shown]!.label}</span> · {unit}
+            </span>
+          </div>
+        ) : (
+          <p className={styles.placeholder}>Tap the chart to read a value</p>
+        )}
+      </div>
     </figure>
   )
 }
