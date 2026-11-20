@@ -1,5 +1,6 @@
 import email.utils
 import json
+import logging
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -27,7 +28,7 @@ from alphapulse.upstox.errors import (
     UpstoxResponseError,
     UpstoxUnavailableError,
 )
-from alphapulse.upstox.keys import EquityKey, UpstoxKey
+from alphapulse.upstox.keys import EquityKey, IndexKey, UpstoxKey
 from alphapulse.upstox.limiter import PROCESS_LIMITER, RateLimiter
 from alphapulse.upstox.login import AnalyticsLogin, read_login
 from alphapulse.upstox.market_flows import FlowRow, parse_flows
@@ -39,6 +40,8 @@ from alphapulse.upstox.statements import (
     parse_shareholding,
     parse_statement,
 )
+
+log = logging.getLogger(__name__)
 
 API_HOST = "api.upstox.com"
 ASSETS_HOST = "assets.upstox.com"
@@ -283,9 +286,13 @@ def _volume(value: object) -> int:
     return value
 
 
-def _candle(row: object, response: CandleResponse) -> tuple[Candle, bool]:
-    """The candle in a row as sent, and whether it is stamped at IST midnight. Its values are
-    not judged here: Upstox's history holds zero prices and closes outside the day's range.
+def _midnight(stamped: datetime) -> bool:
+    return stamped.time() == time(0)
+
+
+def _candle(row: object, response: CandleResponse) -> tuple[Candle, datetime]:
+    """The candle in a row as sent, and its IST stamp. Its values are not judged here: Upstox's
+    history holds zero prices and closes outside the day's range.
     """
     if not isinstance(row, list) or len(row) < 6 or not isinstance(row[0], str):
         raise ValueError(f"{row!r} is not [timestamp, open, high, low, close, volume, oi]")
@@ -296,7 +303,7 @@ def _candle(row: object, response: CandleResponse) -> tuple[Candle, bool]:
     # India VIX stamps 09:15 before 30 Nov 2018 and midnight after; the IST day is the session.
     local = stamped.astimezone(IST)
     candle = Candle(local.date(), open_, high, low, close, _volume(row[5]), response)
-    return candle, local.time() == time(0)
+    return candle, local
 
 
 @dataclass(frozen=True, eq=False)
@@ -420,7 +427,7 @@ class UpstoxClient:
         Walks back from `last` in windows under 10 years and stops at the first empty window,
         which is the listing day or the start of Upstox's history.
         """
-        days: dict[date, tuple[Candle, bool]] = {}
+        days: dict[date, tuple[Candle, datetime]] = {}
         for start, to in _windows(first, last):
             path = f"/v3/historical-candle/{key.wire()}/days/1/{to:%Y-%m-%d}/{start:%Y-%m-%d}"
             content, data = self._fetch(path)
@@ -430,18 +437,34 @@ class UpstoxClient:
                 raise UpstoxResponseError(f"GET {path} has no candles")
             for row in rows:
                 try:
-                    candle, midnight = _candle(row, response)
+                    candle, stamped = _candle(row, response)
                 except ValueError as error:
                     raise UpstoxResponseError(f"GET {path} sent a bad candle: {error}") from error
                 if not start <= candle.day <= to:
                     raise UpstoxResponseError(f"GET {path} sent a candle for {candle.day}")
+                held = days.get(candle.day)
+                if held is None or held[0] == candle:
+                    if held is None or _midnight(stamped):
+                        days[candle.day] = candle, stamped
+                    continue
                 # Some days come twice, such as 31 Dec 2015 stamped both 09:21 and midnight with
                 # a tick between them. The midnight row is the day's bar.
-                held = days.get(candle.day)
-                if held and held[0] != candle and held[1] == midnight:
-                    raise UpstoxResponseError(f"GET {path} sent two candles for {candle.day}")
-                if held is None or (midnight and not held[1]):
-                    days[candle.day] = candle, midnight
+                if _midnight(stamped) != _midnight(held[1]):
+                    if _midnight(stamped):
+                        days[candle.day] = candle, stamped
+                    continue
+                # An index's rows before about 2018 are stamped at any time of day, and a few
+                # days come twice: Nifty Bank's 11 Nov 2015 as a 16:09 tick at the last close and
+                # the 17:35 Muhurat session. The later stamp is the day's bar.
+                if isinstance(key, IndexKey) and not _midnight(stamped):
+                    later = max((candle, stamped), held, key=lambda found: found[1])
+                    log.warning(
+                        "an index sent two candles for one day; the later is kept",
+                        extra={"key": key.wire(), "day": candle.day, "kept": later[1].time()},
+                    )
+                    days[candle.day] = later
+                    continue
+                raise UpstoxResponseError(f"GET {path} sent two candles for {candle.day}")
             if not rows:
                 break
         return [days[day][0] for day in sorted(days)]
