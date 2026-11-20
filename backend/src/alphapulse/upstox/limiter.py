@@ -31,10 +31,10 @@ class _Bucket:
 
 
 class RateLimiter:
-    """Token buckets per route, at half each documented limit. A bucket of capacity N refilling
-    N per window lets at most 2N through in any sliding window, which is the documented limit, so
-    half is safe whether Upstox counts fixed or sliding windows. Upstox limits each API
-    separately, so two routes never share a bucket.
+    """Token buckets per named bucket, at half each documented limit. A bucket of capacity N
+    refilling N per window lets at most 2N through in any sliding window, which is the documented
+    limit, so half is safe whether Upstox counts fixed or sliding windows. Upstox limits each API
+    separately, so each route has its own bucket unless its `RouteSpec` names a shared one.
     """
 
     def __init__(
@@ -46,11 +46,11 @@ class RateLimiter:
         self._lock = threading.Lock()
         self._buckets: dict[str, tuple[_Bucket, ...]] = {}
 
-    def acquire(self, route: str) -> None:
+    def acquire(self, name: str) -> None:
         with self._lock:
             now = self._clock().timestamp()
             buckets = self._buckets.setdefault(
-                route, tuple(_Bucket(float(w.capacity), now) for w in self._windows)
+                name, tuple(_Bucket(float(w.capacity), now) for w in self._windows)
             )
             wait = 0.0
             for window, bucket in zip(self._windows, buckets, strict=True):
