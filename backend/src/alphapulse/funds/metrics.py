@@ -19,6 +19,7 @@ from sqlalchemy import CursorResult, delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from alphapulse.amfi.checks import DORMANT_AFTER
+from alphapulse.funds.categories import peer_category, raw_categories
 from alphapulse.funds.rolling import (
     HORIZONS,
     LOOKBACK_YEARS,
@@ -136,14 +137,13 @@ def snapshot_rows(
 
 
 def _groups(session: Session, scheme_ids: Iterable[int]) -> set[Group]:
+    """The peer categories and plans of these schemes."""
     groups: set[Group] = set()
     for batch in batched(scheme_ids, 1000):
-        rows = session.execute(
-            select(Scheme.category, Scheme.plan).where(
-                Scheme.id.in_(batch), Scheme.category.is_not(None)
-            )
-        )
-        groups.update((category, plan) for category, plan in rows if category is not None)
+        rows = session.execute(select(Scheme.category, Scheme.plan).where(Scheme.id.in_(batch)))
+        for category, plan in rows:
+            if (key := peer_category(category)) is not None:
+                groups.add((key, plan))
     return groups
 
 
@@ -152,17 +152,19 @@ def _beats(entry: dict[str, Any]) -> bool:
 
 
 def benchmark(session: Session, groups: Iterable[Group]) -> int:
-    """Set each window's category median and each snapshot's beats in `groups`. The median at
-    a month end is over the group's schemes with that window, the scheme itself included,
-    leaving out options that pay out; it needs `MIN_PEERS` of them. Returns rows changed.
+    """Set each window's category median and each snapshot's beats in `groups`, each a peer
+    category and plan. The median at a month end is over the group's schemes with that window,
+    the scheme itself included, leaving out options that pay out; it needs `MIN_PEERS` of them.
+    Returns rows changed.
     """
     changed = 0
-    for category, plan in groups:
+    texts = raw_categories(session.scalars(select(Scheme.category).distinct()))
+    for key, plan in groups:
         plan_matches = Scheme.plan.is_(None) if plan is None else Scheme.plan == plan
         rows = session.execute(
             select(FundMetricSnapshot, Scheme.option)
             .join(Scheme, Scheme.id == FundMetricSnapshot.scheme_id)
-            .where(Scheme.category == category, plan_matches)
+            .where(Scheme.category.in_(texts[key]), plan_matches)
         ).all()
         returns: dict[tuple[int, str], list[Decimal]] = defaultdict(list)
         for snapshot, option in rows:

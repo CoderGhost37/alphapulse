@@ -67,7 +67,8 @@ def peers(clean_ops: Engine) -> dict[str, int]:
         ids = {
             "slow": add_scheme(session, 1, "0.1"),
             "middle": add_scheme(session, 2, "0.2"),
-            "fast": add_scheme(session, 3, "0.5"),
+            # AMFI's other spelling of the same category.
+            "fast": add_scheme(session, 3, "0.5", category="Equity Schemes - Flexi Cap Fund"),
             # Its NAV drops at each payout, so it never sets the category median.
             "payout": add_scheme(session, 4, "1", option="IDCW"),
             # The same category in the other plan is another group.
