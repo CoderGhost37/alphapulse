@@ -262,6 +262,24 @@ describe('Settings scheme tax classes', () => {
     })
   })
 
+  it('shows each scheme in one row that reads on its own, with its plan, option, code and category', async () => {
+    fakeApi()
+    renderApp('/settings')
+    const schemes = await card('Scheme tax classes')
+
+    const table = within(await schemes.findByRole('table', { name: 'Schemes and their tax class' }))
+    expect(table.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Scheme', 'Tax class', ''])
+    const [, elss, gold] = table.getAllByRole('row')
+    const cells = within(elss!).getAllByRole('cell')
+    expect(cells[0]).toHaveTextContent(
+      'Axis ELSS Tax Saver Fund - Direct Plan - GrowthDirect plan, Growth. AMFI code 120503. SEBI category: Equity Scheme - ELSS.',
+    )
+    expect(cells[1]).toHaveTextContent('Equity-oriented fund. Locked in for 36 months after allotment.')
+    expect(within(gold!).getAllByRole('cell')[0]).toHaveTextContent(
+      'AMFI code 140088. SEBI category: Exchange Traded Funds (ETFs) - Gold ETF.',
+    )
+  })
+
   it('sets a class by hand with a reason', async () => {
     let body: unknown
     fakeApi({

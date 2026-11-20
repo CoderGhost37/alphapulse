@@ -17,6 +17,14 @@ import { OVERRIDE_CLASSES, SCHEME_CLASSES, SCHEME_CLASS_LABELS } from './taxLabe
 
 type OverrideClass = SchemeOverrideIn['tax_class']
 
+const PLAN_LABELS: Record<NonNullable<SchemeClass['plan']>, string> = { direct: 'Direct plan', regular: 'Regular plan' }
+
+// AMFI repeats a scheme's name across its plans and options, so they tell the rows apart.
+function variant(row: SchemeClass): string {
+  const parts = [row.plan && PLAN_LABELS[row.plan], row.option].filter(Boolean)
+  return parts.length > 0 ? `${parts.join(', ')}. ` : ''
+}
+
 export function SchemeClassesCard() {
   const [taxClass, setTaxClass] = useState<SchemeTaxClass | null>(null)
   // Cursors of the pages before the current one, so Previous can step back.
@@ -27,12 +35,17 @@ export function SchemeClassesCard() {
   const filterId = useId()
 
   const columns: readonly Column<SchemeClass>[] = [
-    { id: 'code', header: 'AMFI code', numeric: true, cell: (row) => row.amfi_code },
-    { id: 'name', header: 'Scheme', cell: (row) => <span className={styles.wrap}>{row.name}</span> },
     {
-      id: 'basis',
-      header: 'SEBI category',
-      cell: (row) => <span className={styles.wrap}>{row.basis || 'None given'}</span>,
+      id: 'scheme',
+      header: 'Scheme',
+      cell: (row) => (
+        <span className={styles.wrap}>
+          {row.name}
+          <span className={styles.hint}>
+            {variant(row)}AMFI code {row.amfi_code}. SEBI category: {row.basis || 'none given'}.
+          </span>
+        </span>
+      ),
     },
     {
       id: 'class',
@@ -110,6 +123,7 @@ export function SchemeClassesCard() {
           columns={columns}
           rows={schemes.data.schemes}
           rowKey={(row) => String(row.amfi_code)}
+          stacked
           empty={<p className={styles.hint}>No schemes in this class.</p>}
         />
       )}
