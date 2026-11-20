@@ -10,6 +10,7 @@ from datetime import timedelta
 from alphapulse.amfi.nav_job import amfi_nav
 from alphapulse.amfi.ter_job import amfi_ter
 from alphapulse.extraction.job import extract_documents
+from alphapulse.funds.metrics import fund_metrics
 from alphapulse.jobs.housekeeping import heartbeat, stale_run_sweep
 from alphapulse.jobs.job import Job
 from alphapulse.macro.jobs import (
@@ -77,6 +78,15 @@ JOBS: Mapping[str, Job] = {
             schedule="0 8 3 * *",
             run=amfi_ter,
             catch_up=timedelta(days=27),
+        ),
+        Job(
+            name="fund_metrics",
+            description="Works out each live scheme's 1, 3 and 5 year rolling returns from its "
+            "stored NAVs, for schemes whose NAVs changed, and each window's category median.",
+            # After the 23:30 and 10:30 NAV slots, which bring most of a day's NAVs.
+            schedule="15 0,11 * * *",
+            run=fund_metrics,
+            catch_up=timedelta(hours=10),
         ),
         Job(
             name="macro_world_bank",
