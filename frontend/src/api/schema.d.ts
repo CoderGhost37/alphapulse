@@ -1569,6 +1569,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/watchlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Watchlist
+         * @description Every watched name by book, with its end-of-day reading from the daily bars stored up
+         *     to today, computed when read.
+         */
+        get: operations["get_watchlist_api_watchlist_get"];
+        put?: never;
+        /**
+         * Add Entry
+         * @description Watch an instrument with stored daily bars, in a book, with an optional note. The
+         *     watchlist holds at most 50 names.
+         */
+        post: operations["add_entry_api_watchlist_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/instruments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Watchable
+         * @description Every instrument with stored daily bars, which is what a manual add takes, and whether
+         *     it is watched now.
+         */
+        get: operations["get_watchable_api_watchlist_instruments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/{isin}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Entry
+         * @description Take a name added by hand off the watchlist. A name that joined from the candidate board
+         *     leaves when it moves out of watchlist there.
+         */
+        delete: operations["remove_entry_api_watchlist__isin__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit Entry
+         * @description Change a watched name's book or note. The same values again change nothing.
+         */
+        patch: operations["edit_entry_api_watchlist__isin__patch"];
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -1813,6 +1885,12 @@ export interface components {
             /** Sha256 */
             sha256: string;
         };
+        /**
+         * AssetClass
+         * @description What a listed instrument tracks. Funds are schemes, so they have no value here.
+         * @enum {string}
+         */
+        AssetClass: "equity" | "gold" | "silver";
         /** AuditEntryOut */
         AuditEntryOut: {
             /** Action */
@@ -2235,6 +2313,29 @@ export interface components {
          * @enum {string}
          */
         CaptureOutcome: "unchanged" | "in_use" | "history";
+        /** ChangeOut */
+        ChangeOut: {
+            /** Base Close */
+            base_close: string | null;
+            /**
+             * Base Day
+             * @description The session whose close it is measured from.
+             */
+            base_day: string | null;
+            /** Percent */
+            percent: string | null;
+            /**
+             * Reason
+             * @description Why there is no change.
+             */
+            reason: string | null;
+            /**
+             * Wanted
+             * Format: date
+             * @description The day the change is measured from.
+             */
+            wanted: string;
+        };
         /** CheckResult */
         CheckResult: {
             /**
@@ -3151,6 +3252,22 @@ export interface components {
              */
             to_review: number;
         };
+        /** IndicatorOut */
+        IndicatorOut: {
+            /**
+             * Reason
+             * @description Why there is no value.
+             */
+            reason: string | null;
+            /**
+             * Relative
+             * @description ATR as a percent of the close, or the close above (+) or below (-) the EMA in percent. Null for RSI.
+             */
+            relative: string | null;
+            /** Value */
+            value: string | null;
+            working: components["schemas"]["WorkingOut"] | null;
+        };
         /** IsinCapOut */
         IsinCapOut: {
             /** Cap */
@@ -4049,6 +4166,37 @@ export interface components {
              */
             weight: string;
         };
+        /** PricesOut */
+        PricesOut: {
+            atr_14: components["schemas"]["IndicatorOut"];
+            change_1d: components["schemas"]["ChangeOut"];
+            change_1m: components["schemas"]["ChangeOut"];
+            change_3m: components["schemas"]["ChangeOut"];
+            /** Close */
+            close: string;
+            /**
+             * Day
+             * Format: date
+             * @description The IST session of the latest stored close.
+             */
+            day: string;
+            ema_200: components["schemas"]["IndicatorOut"];
+            ema_50: components["schemas"]["IndicatorOut"];
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            range_52w: components["schemas"]["RangeOut"];
+            rsi_14: components["schemas"]["IndicatorOut"];
+            /** Sessions */
+            sessions: number;
+            /**
+             * Stale
+             * @description Why the latest close is more than 7 days old. Null when fresh.
+             */
+            stale: string | null;
+        };
         /** Problem */
         Problem: {
             /** Detail */
@@ -4254,6 +4402,46 @@ export interface components {
              * @enum {string}
              */
             status: "not_verified";
+        };
+        /** RangeOut */
+        RangeOut: {
+            /**
+             * From High
+             * @description Percent, at most 0.
+             */
+            from_high: string;
+            /**
+             * From Low
+             * @description Percent, at least 0.
+             */
+            from_low: string;
+            /** High */
+            high: string;
+            /**
+             * High Day
+             * Format: date
+             */
+            high_day: string;
+            /** Low */
+            low: string;
+            /**
+             * Low Day
+             * Format: date
+             */
+            low_day: string;
+            /**
+             * Partial
+             * @description The stored history starts after `since`.
+             */
+            partial: boolean;
+            /** Sessions */
+            sessions: number;
+            /**
+             * Since
+             * Format: date
+             * @description The window is the sessions after this day.
+             */
+            since: string;
         };
         /** RatingCountOut */
         RatingCountOut: {
@@ -5471,6 +5659,21 @@ export interface components {
              */
             tailwind: string;
         };
+        /** SeedOut */
+        SeedOut: {
+            /** Description */
+            description: string;
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+        };
         /**
          * Selection
          * @enum {string}
@@ -5777,6 +5980,25 @@ export interface components {
         /** StatusIn */
         StatusIn: {
             status: components["schemas"]["ThemeStatus"];
+        };
+        /** StepOut */
+        StepOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Inputs
+             * @description Every input the step used, by name.
+             */
+            inputs: {
+                [key: string]: string;
+            };
+            /** Outputs */
+            outputs: {
+                [key: string]: string | null;
+            };
         };
         /**
          * StockWeighting
@@ -6463,6 +6685,124 @@ export interface components {
             detail: string;
             item: components["schemas"]["Waiting"];
         };
+        /** WatchableOut */
+        WatchableOut: {
+            asset_class: components["schemas"]["AssetClass"];
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Sector Name */
+            sector_name: string | null;
+            /** Symbol */
+            symbol: string | null;
+            /** Watched */
+            watched: boolean;
+        };
+        /** WatchlistAddIn */
+        WatchlistAddIn: {
+            book: components["schemas"]["WatchlistBook"];
+            /** Isin */
+            isin: string;
+            /**
+             * Note
+             * @description Trimmed, up to 500 characters.
+             */
+            note?: string | null;
+        };
+        /**
+         * WatchlistBook
+         * @description The book a watched name would be bought into, which decides the rules it is offered.
+         * @enum {string}
+         */
+        WatchlistBook: "long_term" | "short_term";
+        /** WatchlistBookOut */
+        WatchlistBookOut: {
+            book: components["schemas"]["WatchlistBook"];
+            /** Rows */
+            rows: components["schemas"]["WatchlistRowOut"][];
+        };
+        /** WatchlistEditIn */
+        WatchlistEditIn: {
+            /** @description Unchanged when not given. */
+            book?: components["schemas"]["WatchlistBook"] | null;
+            /**
+             * Note
+             * @description Unchanged when not given; blank or null clears it.
+             */
+            note?: string | null;
+        };
+        /** WatchlistEntryOut */
+        WatchlistEntryOut: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            book: components["schemas"]["WatchlistBook"];
+            /** Isin */
+            isin: string;
+            /** Note */
+            note: string | null;
+            origin: components["schemas"]["WatchlistOrigin"];
+            /** Removed At */
+            removed_at: string | null;
+        };
+        /**
+         * WatchlistOrigin
+         * @description How a name joined the watchlist. A candidate name leaves it only from the candidate board.
+         * @enum {string}
+         */
+        WatchlistOrigin: "candidate" | "manual";
+        /** WatchlistOut */
+        WatchlistOut: {
+            /**
+             * As Of
+             * Format: date
+             * @description Today in IST. Readings use the bars stored up to it.
+             */
+            as_of: string;
+            /**
+             * Books
+             * @description Both books, long-term first.
+             */
+            books: components["schemas"]["WatchlistBookOut"][];
+            /** Cap */
+            cap: number;
+            /** Watched */
+            watched: number;
+        };
+        /** WatchlistRowOut */
+        WatchlistRowOut: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            asset_class: components["schemas"]["AssetClass"];
+            book: components["schemas"]["WatchlistBook"];
+            /** @description Its state on the candidate board. Null when research never started. */
+            candidate_state: components["schemas"]["CandidateState"] | null;
+            /** Isin */
+            isin: string;
+            /**
+             * Missing
+             * @description Why there are no prices.
+             */
+            missing: string | null;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            origin: components["schemas"]["WatchlistOrigin"];
+            prices: components["schemas"]["PricesOut"] | null;
+            /** Sector Code */
+            sector_code: string | null;
+            /** Sector Name */
+            sector_name: string | null;
+            /** Symbol */
+            symbol: string | null;
+        };
         /** WeighedFactorOut */
         WeighedFactorOut: {
             factor: components["schemas"]["Factor"];
@@ -6524,6 +6864,39 @@ export interface components {
              * @description The top third's mean return, percent.
              */
             top_return: string | null;
+        };
+        /** WorkingOut */
+        WorkingOut: {
+            /**
+             * First Day
+             * Format: date
+             * @description The first stored session it read.
+             */
+            first_day: string;
+            /**
+             * First Value Day
+             * Format: date
+             */
+            first_value_day: string;
+            /** Formula */
+            formula: string;
+            /** Indicator */
+            indicator: string;
+            /** Parameters */
+            parameters: {
+                [key: string]: number;
+            };
+            seed: components["schemas"]["SeedOut"] | null;
+            /**
+             * Sessions
+             * @description Stored sessions the indicator read, the whole history.
+             */
+            sessions: number;
+            /**
+             * Steps
+             * @description The last few sessions, oldest first.
+             */
+            steps: components["schemas"]["StepOut"][];
         };
         /** YearEndOut */
         YearEndOut: {
@@ -10252,6 +10625,190 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_watchlist_api_watchlist_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistOut"];
+                };
+            };
+        };
+    };
+    add_entry_api_watchlist_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistAddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistEntryOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_watchable_api_watchlist_instruments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchableOut"][];
+                };
+            };
+        };
+    };
+    remove_entry_api_watchlist__isin__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistEntryOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_entry_api_watchlist__isin__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistEntryOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };
