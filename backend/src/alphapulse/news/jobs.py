@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.jobs.job import JobContext
 from alphapulse.models.enums import NewsSource, Source
-from alphapulse.news.feeds import FEEDS, Feed, FeedError, feed_client, fetch_feed
+from alphapulse.news.feeds import FEEDS, Feed, FeedError, enabled_feeds, feed_client, fetch_feed
 from alphapulse.news.rss import RssError, parse_rss
 from alphapulse.news.store import Incoming, followed_instruments, sweep, upsert
 from alphapulse.raw_store import RawStore
@@ -150,4 +150,9 @@ def fetch_feeds(
 def news_rss(context: JobContext) -> int:
     settings = Settings()
     with feed_client() as http:
-        return fetch_feeds(context, http, RawStore(settings.raw_data_dir))
+        return fetch_feeds(
+            context,
+            http,
+            RawStore(settings.raw_data_dir),
+            enabled_feeds(rbi=settings.news_rbi_feeds),
+        )

@@ -36,7 +36,7 @@ from alphapulse.models.enums import (
     WatchlistBook,
     WatchlistOrigin,
 )
-from alphapulse.news.feeds import FEED_BY_SOURCE, FEEDS, feed_client
+from alphapulse.news.feeds import FEED_BY_SOURCE, FEEDS, enabled_feeds, feed_client
 from alphapulse.news.jobs import fetch_feeds, fetch_upstox_news
 from alphapulse.news.rss import RssError, parse_rss
 from alphapulse.raw_store import RawStore
@@ -411,3 +411,10 @@ def test_an_item_without_a_title_or_a_web_link_is_skipped_and_counted() -> None:
     (item,) = items
     assert (item.external_id, item.heading, item.summary) == ("sebi-1", "Kept", "")
     assert item.published_at == datetime(2026, 11, 20, 16, 30, 6, tzinfo=UTC)
+
+
+def test_rbi_feeds_are_read_only_when_enabled() -> None:
+    off = enabled_feeds(rbi=False)
+    assert Source.RBI not in {feed.publisher for feed in off}
+    assert {feed.publisher for feed in off} == {Source.SEBI, Source.PIB}
+    assert enabled_feeds(rbi=True) == FEEDS

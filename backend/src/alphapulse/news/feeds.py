@@ -55,6 +55,11 @@ FEEDS: tuple[Feed, ...] = (
 FEED_BY_SOURCE: Mapping[NewsSource, Feed] = {feed.source: feed for feed in FEEDS}
 
 
+def enabled_feeds(*, rbi: bool) -> tuple[Feed, ...]:
+    """The feeds the scheduled job reads: RBI's only when `NEWS_RBI_FEEDS` is set."""
+    return tuple(feed for feed in FEEDS if rbi or feed.publisher != Source.RBI)
+
+
 class FeedError(Exception):
     """A feed did not answer with its RSS."""
 

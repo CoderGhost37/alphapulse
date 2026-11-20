@@ -31,5 +31,8 @@ class Settings(BaseSettings):
     # A file holding the OpenAI API key for document extraction. Only the worker mounts it.
     openai_api_key_file: Path | None = None
     upstox_analytics_token_file: Path | None = None
+    # RBI's disclaimer asks for its permission to cache or deep-link its pages, so its feeds stay
+    # off until Kushagra decides (PROGRESS: "Do not automate RBI until this is settled").
+    news_rbi_feeds: bool = False
     # The pause between AMFI history requests, so a backfill stays polite.
     amfi_history_delay_seconds: float = 5.0
