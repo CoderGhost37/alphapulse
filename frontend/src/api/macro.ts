@@ -21,6 +21,9 @@ export const SOURCE_LABELS: Record<MacroSeries['source'], string> = {
   sip_estimate: 'SIP estimate',
   nse_indices: 'NSE Indices',
   fred: 'FRED',
+  sebi: 'SEBI',
+  rbi: 'RBI',
+  pib: 'PIB',
 }
 
 /**

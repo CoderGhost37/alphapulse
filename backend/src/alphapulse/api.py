@@ -22,6 +22,7 @@ from alphapulse.fund_api import router as fund_router
 from alphapulse.instruments_api import router as instruments_router
 from alphapulse.journal_api import router as journal_router
 from alphapulse.macro_api import router as macro_router
+from alphapulse.news_api import router as news_router
 from alphapulse.proposal_api import router as proposal_router
 from alphapulse.raw_store import RawStore
 from alphapulse.reports_api import router as reports_router
@@ -93,6 +94,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         watchlist_router,
         connections_router,
         instruments_router,
+        news_router,
     ):
         app.include_router(router, dependencies=[Depends(require_session)])
     return app

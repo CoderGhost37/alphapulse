@@ -16,7 +16,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0035"
+HEAD = "0036"
 
 CATALOG = text(
     """
@@ -1109,4 +1109,81 @@ def test_a_watchlist_note_is_trimmed_and_a_removal_follows_the_add(
                 ":removed_at FROM instrument"
             ),
             {"note": note, "removed_at": removed_at},
+        )
+
+
+def test_0036_downgrade_drops_news_with_the_feeds_responses_and_keeps_upstox_responses(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        for statement in HELD_INSTRUMENT_AND_ARTIFACT:
+            connection.execute(text(statement))
+        connection.execute(
+            text(
+                "INSERT INTO raw_artifact (source, name, sha256, content_type, size_bytes, "
+                "fetched_at) VALUES ('rbi', 'feed', repeat('b', 64), 'text/xml', 2, now())"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO news_item (source, external_id, heading, link, published_at, "
+                "published_sent, fetched_at, raw_artifact_id) SELECT 'upstox', "
+                "'https://upstox.com/news/a', 'A', 'https://upstox.com/news/a', now(), true, "
+                "now(), id FROM raw_artifact WHERE source = 'upstox'"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO news_item_instrument (news_item_id, instrument_id) "
+                "SELECT n.id, i.id FROM news_item n, instrument i"
+            )
+        )
+
+    command.downgrade(alembic_config, "0035")
+
+    with at_head.connect() as connection:
+        sources = connection.scalars(text("SELECT source FROM raw_artifact")).all()
+        tables = connection.scalars(
+            text("SELECT tablename FROM pg_tables WHERE tablename LIKE 'news%'")
+        ).all()
+    assert (sources, tables) == (["upstox"], [])
+    with pytest.raises(IntegrityError), at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO raw_artifact (source, name, sha256, content_type, size_bytes, "
+                "fetched_at) VALUES ('pib', 'feed', repeat('c', 64), 'text/xml', 2, now())"
+            )
+        )
+    command.upgrade(alembic_config, "head")
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("heading", " padded "),
+        ("summary", ""),
+        ("link", "javascript:alert(1)"),
+        ("external_id", ""),
+    ],
+)
+def test_a_news_item_is_trimmed_and_links_to_the_web(
+    at_head: Engine, column: str, value: str
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(text(HELD_INSTRUMENT_AND_ARTIFACT[1]))
+    values = {
+        "external_id": "id",
+        "heading": "A",
+        "summary": "S",
+        "link": "https://www.rbi.org.in/a",
+        column: value,
+    }
+    with pytest.raises(IntegrityError), at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO news_item (source, external_id, heading, summary, link, "
+                "published_at, published_sent, fetched_at, raw_artifact_id) SELECT 'sebi', "
+                ":external_id, :heading, :summary, :link, now(), true, now(), id FROM raw_artifact"
+            ),
+            values,
         )

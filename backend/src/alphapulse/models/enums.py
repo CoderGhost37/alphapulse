@@ -39,6 +39,9 @@ class Source(StrEnum):
     MOSPI = "mospi"
     NSE_INDICES = "nse_indices"
     FRED = "fred"
+    SEBI = "sebi"
+    RBI = "rbi"
+    PIB = "pib"
 
 
 class Provider(StrEnum):
@@ -522,3 +525,13 @@ class WatchlistOrigin(StrEnum):
 
     CANDIDATE = "candidate"
     MANUAL = "manual"
+
+
+class NewsSource(StrEnum):
+    """Where a news item came from: Upstox's news for an instrument, or one official RSS feed."""
+
+    UPSTOX = "upstox"
+    SEBI = "sebi"
+    RBI_PRESS_RELEASES = "rbi_press_releases"
+    RBI_NOTIFICATIONS = "rbi_notifications"
+    PIB_PRESS_RELEASES = "pib_press_releases"

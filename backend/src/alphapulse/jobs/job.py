@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cached_property
 
+from apscheduler.triggers.base import BaseTrigger
+from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -66,7 +68,8 @@ class JobContext:
 class Job:
     name: str
     description: str
-    # A crontab line read in IST, such as "30 21 * * *" for 21:30 IST daily.
+    # A crontab line read in IST, such as "30 21 * * *" for 21:30 IST daily, or several joined
+    # by "; ", which run at every slot of any of them.
     schedule: str
     # Does the work and returns how many rows it changed.
     run: Callable[[JobContext], int]
@@ -75,8 +78,12 @@ class Job:
     catch_up: timedelta | None = None
 
     @cached_property
-    def trigger(self) -> CronTrigger:
-        return CronTrigger.from_crontab(self.schedule, timezone=IST)
+    def trigger(self) -> BaseTrigger:
+        lines = [
+            CronTrigger.from_crontab(line.strip(), timezone=IST)
+            for line in self.schedule.split(";")
+        ]
+        return lines[0] if len(lines) == 1 else OrTrigger(lines)
 
     def runs_on(self, slot: datetime, calendar: Calendar) -> bool:
         return not self.trading_days_only or calendar.is_trading_day(slot.astimezone(IST).date())

@@ -34,10 +34,16 @@ function onDays(numbers: number[]): string {
 }
 
 /**
- * A job's crontab line in words, such as `Daily at 07:30 IST` or `Weekdays at 16:00 and 17:00
- * IST`. A line it cannot put in words comes back as the line itself, read in IST.
+ * A job's schedule in words, such as `Daily at 07:30 IST` or `Weekdays at 16:00 and 17:00 IST`.
+ * A schedule of several crontab lines joined by `;` runs at the slots of each, so each is put in
+ * words. A line it cannot put in words comes back as the line itself, read in IST.
  */
-export function describeSchedule(line: string): string {
+export function describeSchedule(schedule: string): string {
+  const [first, ...rest] = schedule.split(';').map((line) => describeLine(line.trim()))
+  return [first!, ...rest.map((words) => `plus ${words.charAt(0).toLowerCase()}${words.slice(1)}`)].join(', ')
+}
+
+function describeLine(line: string): string {
   const fields = line.trim().split(/\s+/)
   const [minute, hour, dayOfMonth, month, dayOfWeek] = fields
   const fallback = `${line} (crontab, IST)`
@@ -51,6 +57,11 @@ export function describeSchedule(line: string): string {
   const mm = minute!.padStart(2, '0')
   if (hour === '*') return weekdays.length === 7 ? `Hourly at :${mm}` : fallback
 
+  const span = /^(\d+)-(\d+)$/.exec(hour!)
+  if (span) {
+    const [from, to] = [span[1]!.padStart(2, '0'), span[2]!.padStart(2, '0')]
+    return `${onDays(weekdays)} hourly at :${mm} from ${from}:${mm} to ${to}:${mm} IST`
+  }
   const hours = hour!.split(',')
   if (!hours.every((h) => WHOLE.test(h))) return fallback
   return `${onDays(weekdays)} at ${list(hours.map((h) => `${h.padStart(2, '0')}:${mm}`))} IST`

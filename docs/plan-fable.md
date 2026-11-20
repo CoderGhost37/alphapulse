@@ -287,6 +287,7 @@ In v1. Official or licensed sources only; no scraping. Every figure shows its so
 - **Market screen:** full series and charts for each macro item.
 - **News feed:** grouped by holding, each item with headline, summary, source link and time. AlphaPulse stores headlines, summaries and links only, not article text.
 - **Grok Bot:** suggestions can include the last few headlines on that stock, so the routine has context.
+- **Built (21 Nov 2026): the News feed.** Upstox news for watchlist and candidate names (holdings join when they exist) every 30 minutes from 09:00 to 15:30 IST on weekdays and hourly otherwise, and the official RSS of SEBI, RBI (press releases and notifications) and PIB (press releases) hourly, kept 90 days, on Research → News and the Dossier's News tab. The feed lists items newest first with a filter by source and by name rather than grouped by holding, since there are no holdings yet. Upstox sends only each name's latest 3 items, and PIB's feed sends no times.
 - No sentiment score in v1. Option metrics (PCR, max pain) are left out, since F&O is out of scope.
 
 ## Upstox API versions

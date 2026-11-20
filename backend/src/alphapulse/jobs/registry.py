@@ -21,6 +21,7 @@ from alphapulse.macro.jobs import (
     macro_pink_sheet,
     macro_world_bank,
 )
+from alphapulse.news.jobs import news_rss, news_upstox
 from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
 from alphapulse.tax.rules import tax_rules_recheck
@@ -200,6 +201,26 @@ JOBS: Mapping[str, Job] = {
             schedule="30 6 * * sun",
             run=fundamentals,
             catch_up=timedelta(days=6),
+        ),
+        Job(
+            name="news_upstox",
+            description="Fetches Upstox's news of the last 7 days for every name on the "
+            "watchlist or in research, candidate or watchlist state, 30 names to a request, and "
+            "keeps each item's heading, summary and link as sent, never the article. Items "
+            "older than 90 days are dropped.",
+            # The plan's cadence: every 30 minutes in market hours, hourly otherwise. Upstox
+            # sends only each name's latest 3 items, so frequent reads keep the older ones.
+            schedule="0 * * * *; 30 9-15 * * mon-fri",
+            run=news_upstox,
+        ),
+        Job(
+            name="news_rss",
+            description="Reads the official RSS feeds of SEBI, RBI (press releases and "
+            "notifications) and PIB (press releases), keeping each item's heading, summary and "
+            "link as sent, never the page it links to. Items older than 90 days are dropped.",
+            # Hourly, as the plan says, a quarter past so it does not share a slot with Upstox.
+            schedule="15 * * * *",
+            run=news_rss,
         ),
         Job(
             name="score_sectors",
