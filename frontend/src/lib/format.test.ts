@@ -13,6 +13,7 @@ import {
   formatIstWeekdayDate,
   formatPercent,
   formatPoints,
+  formatNav,
   formatQuantity,
   formatScore,
   formatUsd,
@@ -102,6 +103,14 @@ describe('formatCrore', () => {
   it('shows a dash for a missing value and rejects a malformed one', () => {
     expect(formatCrore(null)).toBe('–')
     expect(() => formatCrore('4.98E-4')).toThrow(TypeError)
+  })
+})
+
+describe('formatNav', () => {
+  it('keeps every digit AMFI sent, with Indian grouping', () => {
+    expect(formatNav('358.31808')).toBe('₹358.31808')
+    expect(formatNav('123456.1')).toBe('₹1,23,456.1')
+    expect(formatNav(null)).toBe('–')
   })
 })
 
