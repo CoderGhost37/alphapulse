@@ -233,9 +233,7 @@ def _index(day: date) -> int:
 def known_eps(per_share: Mapping[date, Decimal], at: date) -> Eps | None:
     """The newest yearly EPS public at `at`, or None once it is stale."""
     public = [
-        year
-        for year in per_share
-        if _index(at) - _index(year) >= sector_valuation.REPORTING_LAG_MONTHS
+        year for year in per_share if _index(at) - _index(year) >= earnings.REPORTING_LAG_MONTHS
     ]
     if not public:
         return None
@@ -336,7 +334,7 @@ def value(
     eps = known_eps(per_share, today)
     if eps is None:
         return without(
-            f"No basic EPS for a year ended {sector_valuation.REPORTING_LAG_MONTHS} to "
+            f"No basic EPS for a year ended {earnings.REPORTING_LAG_MONTHS} to "
             f"{earnings.STALE_MONTHS} months before this month",
             books.basis,
         )

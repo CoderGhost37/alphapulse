@@ -5,6 +5,11 @@ This is the interim reader for funnel factor 3. Its aim is growth over trailing 
 but Upstox sends only 4 quarters, and TTM growth on a year earlier needs 8 stored ones, which
 AlphaPulse holds after the Sep 2027 results. Until then the yearly statements stand in, and a
 run names the method it used, so the TTM reader can replace this one without a migration.
+
+A statement stored after the market moment asked, as every one is for a backtest's past
+month, counts once the year it covers ended `REPORTING_LAG_MONTHS` before that month: the
+deadline for annual results, and an assumption, since AlphaPulse does not know when past
+results were published.
 """
 
 from collections.abc import Collection
@@ -12,15 +17,19 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from alphapulse.clock import IST
 from alphapulse.models import FundamentalSnapshot
 from alphapulse.models.enums import FundamentalLine, PeriodKind, StatementBasis
+from alphapulse.scoring.sector_index import Moment, months_before
 from alphapulse.upstox import fundamentals
 
 METHOD = "annual/1"
 STALE_MONTHS = fundamentals.STALE_MONTHS[PeriodKind.YEARLY]
+# A year's results are known this many months after the month it ends in.
+REPORTING_LAG_MONTHS = 2
 LINES = (FundamentalLine.REVENUE, FundamentalLine.NET_PROFIT)
 # The basis with the newer pair; consolidated on a tie. Bases are never mixed in a pair.
 PREFERENCE = (StatementBasis.CONSOLIDATED, StatementBasis.STANDALONE)
@@ -70,13 +79,16 @@ def newest_pair(values: Known) -> YearPair | None:
 
 
 def year_pairs(
-    session: Session, instrument_ids: Collection[int], at: datetime
+    session: Session, instrument_ids: Collection[int], moment: Moment
 ) -> dict[int, YearPair]:
-    """Each company's newest pair known at `at`, as `newest_pair` chooses. A company with no
-    such year has none.
+    """Each company's newest pair known at `moment`, as `newest_pair` chooses. A company with
+    no such year has none.
     """
     if not instrument_ids:
         return {}
+    public_by = months_before(
+        moment.market.astimezone(IST).date().replace(day=1), REPORTING_LAG_MONTHS
+    )
     rows = session.execute(
         select(
             FundamentalSnapshot.instrument_id,
@@ -89,7 +101,11 @@ def year_pairs(
             FundamentalSnapshot.instrument_id.in_(instrument_ids),
             FundamentalSnapshot.period_kind == PeriodKind.YEARLY,
             FundamentalSnapshot.line.in_(LINES),
-            FundamentalSnapshot.known_from <= at,
+            FundamentalSnapshot.known_from <= moment.stored,
+            or_(
+                FundamentalSnapshot.known_from <= moment.market,
+                FundamentalSnapshot.period_month <= public_by,
+            ),
         )
         .order_by(FundamentalSnapshot.known_from)
     ).all()
