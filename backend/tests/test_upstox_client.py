@@ -10,7 +10,7 @@ import httpx2
 import pytest
 from candle_fakes import FakeHistory, candles_body, flat, stamp
 
-from alphapulse.models.enums import IncomeLine, PeriodKind, StatementBasis
+from alphapulse.models.enums import FundamentalLine, PeriodKind, StatementBasis
 from alphapulse.settings import Settings
 from alphapulse.upstox import (
     ForbiddenRequestError,
@@ -485,9 +485,9 @@ def test_an_income_statement_comes_back_in_crore_as_sent_by_the_month_each_perio
     assert request.headers["Authorization"] == f"Bearer {harness.jwt}"
     assert statement.body == RELIANCE_QUARTERS.read_bytes()
     assert len(statement.values) == 12
-    assert statement.values[(date(2026, 9, 1), IncomeLine.REVENUE)] == Decimal(336394)
-    assert statement.values[(date(2025, 12, 1), IncomeLine.OPERATING_PROFIT)] == Decimal(29697)
-    assert statement.values[(date(2026, 3, 1), IncomeLine.NET_PROFIT)] == Decimal(20616)
+    assert statement.values[(date(2026, 9, 1), FundamentalLine.REVENUE)] == Decimal(336394)
+    assert statement.values[(date(2025, 12, 1), FundamentalLine.OPERATING_PROFIT)] == Decimal(29697)
+    assert statement.values[(date(2026, 3, 1), FundamentalLine.NET_PROFIT)] == Decimal(20616)
 
 
 def test_a_company_without_such_accounts_has_a_statement_with_no_values(

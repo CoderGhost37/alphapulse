@@ -16,12 +16,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.models import FundamentalSnapshot
-from alphapulse.models.enums import IncomeLine, PeriodKind, StatementBasis
+from alphapulse.models.enums import FundamentalLine, PeriodKind, StatementBasis
 from alphapulse.upstox import fundamentals
 
 METHOD = "annual/1"
 STALE_MONTHS = fundamentals.STALE_MONTHS[PeriodKind.YEARLY]
-LINES = (IncomeLine.REVENUE, IncomeLine.NET_PROFIT)
+LINES = (FundamentalLine.REVENUE, FundamentalLine.NET_PROFIT)
 # The basis with the newer pair; consolidated on a tie. Bases are never mixed in a pair.
 PREFERENCE = (StatementBasis.CONSOLIDATED, StatementBasis.STANDALONE)
 
@@ -47,7 +47,7 @@ def is_stale(year: date, at: datetime) -> bool:
     return fundamentals.is_stale(year, PeriodKind.YEARLY, at)
 
 
-Known = dict[tuple[StatementBasis, date, IncomeLine], Decimal]
+Known = dict[tuple[StatementBasis, date, FundamentalLine], Decimal]
 
 
 def latest_pair(values: Known, basis: StatementBasis) -> YearPair | None:

@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.models import FundamentalSnapshot
-from alphapulse.models.enums import IncomeLine, PeriodKind, StatementBasis
+from alphapulse.models.enums import FundamentalLine, PeriodKind, StatementBasis
 from alphapulse.scoring import earnings, sector_index
 
 METHOD = "ey-own-history/1"
@@ -95,7 +95,7 @@ def net_profits(
         .where(
             FundamentalSnapshot.instrument_id.in_(instrument_ids),
             FundamentalSnapshot.period_kind == PeriodKind.YEARLY,
-            FundamentalSnapshot.line == IncomeLine.NET_PROFIT,
+            FundamentalSnapshot.line == FundamentalLine.NET_PROFIT,
             FundamentalSnapshot.known_from <= at,
         )
         .order_by(FundamentalSnapshot.known_from)

@@ -20,7 +20,13 @@ from sqlalchemy.orm import Session
 from alphapulse.clock import IST
 from alphapulse.jobs.job import JobContext
 from alphapulse.models import FundamentalSnapshot
-from alphapulse.models.enums import IncomeLine, PeriodKind, Source, StatementBasis
+from alphapulse.models.enums import (
+    FundamentalLine,
+    PeriodKind,
+    Source,
+    Statement,
+    StatementBasis,
+)
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
 from alphapulse.upstox.catalogue import nifty_500_members
@@ -87,13 +93,14 @@ def read_statements(
 
 def known_values(
     session: Session, member: Member, basis: StatementBasis, kind: PeriodKind
-) -> dict[tuple[date, IncomeLine], Decimal]:
+) -> dict[tuple[date, FundamentalLine], Decimal]:
     """Each period and line's value as known now. Rows come oldest first, so the latest wins."""
     row = FundamentalSnapshot
     rows = session.execute(
         select(row.period_month, row.line, row.value)
         .where(
             row.instrument_id == member.instrument_id,
+            row.statement == Statement.INCOME,
             row.basis == basis,
             row.period_kind == kind,
         )
@@ -129,6 +136,7 @@ def write(
         [
             {
                 "instrument_id": member.instrument_id,
+                "statement": Statement.INCOME,
                 "basis": statement.basis,
                 "period_kind": statement.period_kind,
                 "period_month": month,

@@ -18,7 +18,7 @@ from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner, RunResult
 from alphapulse.models import FundamentalSnapshot, Instrument, RawArtifact, UpstoxInstrument
 from alphapulse.models.enums import (
-    IncomeLine,
+    FundamentalLine,
     JobStatus,
     PeriodKind,
     Source,
@@ -46,7 +46,11 @@ SUNDAY = datetime(2026, 11, 22, 6, 30, tzinfo=IST)
 
 CONSOLIDATED, STANDALONE = StatementBasis.CONSOLIDATED, StatementBasis.STANDALONE
 QUARTERLY, YEARLY = PeriodKind.QUARTERLY, PeriodKind.YEARLY
-REVENUE, OPERATING, NET = IncomeLine.REVENUE, IncomeLine.OPERATING_PROFIT, IncomeLine.NET_PROFIT
+REVENUE, OPERATING, NET = (
+    FundamentalLine.REVENUE,
+    FundamentalLine.OPERATING_PROFIT,
+    FundamentalLine.NET_PROFIT,
+)
 
 QUARTERS = {
     "Sep 2026": ("336394", "58012.5", "21350"),
@@ -72,7 +76,9 @@ def statements() -> dict[StatementKey, Lines]:
     }
 
 
-Stored = dict[tuple[StatementBasis, PeriodKind, date, IncomeLine], list[tuple[datetime, Decimal]]]
+Stored = dict[
+    tuple[StatementBasis, PeriodKind, date, FundamentalLine], list[tuple[datetime, Decimal]]
+]
 
 
 class Harness:

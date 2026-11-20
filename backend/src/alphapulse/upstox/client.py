@@ -14,7 +14,7 @@ import httpx2
 
 from alphapulse.clock import IST, Clock, utc_now
 from alphapulse.db import CRORE_SCALE
-from alphapulse.models.enums import IncomeLine, PeriodKind, StatementBasis
+from alphapulse.models.enums import FundamentalLine, PeriodKind, StatementBasis
 from alphapulse.settings import Settings
 from alphapulse.upstox.errors import (
     ForbiddenRequestError,
@@ -224,7 +224,7 @@ class IncomeStatement:
     period_kind: PeriodKind
     path: str
     body: bytes
-    values: Mapping[tuple[date, IncomeLine], Decimal]
+    values: Mapping[tuple[date, FundamentalLine], Decimal]
 
 
 _MONTHS = {
@@ -256,7 +256,7 @@ def _crore(value: object) -> Decimal:
 
 def _income_values(
     data: Mapping[str, object], basis: StatementBasis, period_kind: PeriodKind
-) -> dict[tuple[date, IncomeLine], Decimal]:
+) -> dict[tuple[date, FundamentalLine], Decimal]:
     """The kept lines of `data.income_statement`, a list of `{category, history}` where each
     history entry is `{value, period, change}`, newest first. Other categories are not kept.
     """
@@ -266,8 +266,8 @@ def _income_values(
     lines = data.get("income_statement")
     if not isinstance(lines, list):
         raise ValueError("there is no income_statement list")
-    kept = {line.value: line for line in IncomeLine}
-    values: dict[tuple[date, IncomeLine], Decimal] = {}
+    kept = {line.value: line for line in FundamentalLine}
+    values: dict[tuple[date, FundamentalLine], Decimal] = {}
     for block in lines:
         history = block.get("history") if isinstance(block, dict) else None
         if not isinstance(block, dict) or not isinstance(history, list):

@@ -4,13 +4,18 @@ from urllib.parse import parse_qsl
 
 import httpx2
 
-from alphapulse.models.enums import IncomeLine, PeriodKind, StatementBasis
+from alphapulse.models.enums import FundamentalLine, PeriodKind, StatementBasis
 
 JSON = {"Content-Type": "application/json"}
 PREFIX = "/v2/fundamentals/"
 
 # A statement as Upstox sends it: each line's history of periods, newest first.
-Lines = Mapping[IncomeLine, Mapping[str, str]]
+Lines = Mapping[FundamentalLine, Mapping[str, str]]
+INCOME_LINES = (
+    FundamentalLine.REVENUE,
+    FundamentalLine.OPERATING_PROFIT,
+    FundamentalLine.NET_PROFIT,
+)
 
 
 def income_body(lines: Lines, basis: StatementBasis, kind: PeriodKind) -> bytes:
@@ -23,7 +28,7 @@ def income_body(lines: Lines, basis: StatementBasis, kind: PeriodKind) -> bytes:
                 for period, value in lines.get(line, {}).items()
             ],
         }
-        for line in IncomeLine
+        for line in INCOME_LINES
     ]
     data = {
         "type": basis.value,
@@ -39,7 +44,7 @@ def statement(periods: Mapping[str, tuple[str, str, str]]) -> Lines:
     """Revenue, operating profit and net profit by period label, such as `Sep 2026`."""
     return {
         line: {period: values[n] for period, values in periods.items()}
-        for n, line in enumerate(IncomeLine)
+        for n, line in enumerate(INCOME_LINES)
     }
 
 

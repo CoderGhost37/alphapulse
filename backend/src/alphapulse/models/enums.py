@@ -307,7 +307,73 @@ class PeriodKind(StrEnum):
     YEARLY = "yearly"
 
 
-class IncomeLine(StrEnum):
+class Statement(StrEnum):
+    INCOME = "income"
+    BALANCE_SHEET = "balance_sheet"
+    CASH_FLOW = "cash_flow"
+
+
+class FundamentalLine(StrEnum):
+    """A line of a statement in crore. Upstox sends a short summary and, for a year, a full
+    statement of line items. Summary lines keep Upstox's own key; line items are its label in
+    snake case. The two disagree in places (ABREL's Mar 2024 summary revenue is 1,148.71 crore,
+    its total revenue line 4,570.01), so neither stands in for the other.
+    """
+
+    # Income summary.
     REVENUE = "revenue"
     OPERATING_PROFIT = "operating_profit"
     NET_PROFIT = "net_profit"
+    # Income line items. "Revenue" is total revenue less other income.
+    REVENUE_FROM_OPERATIONS = "revenue_from_operations"
+    OTHER_INCOME = "other_income"
+    TOTAL_REVENUE = "total_revenue"
+    TOTAL_EXPENSES = "total_expenses"
+    PROFIT_BEFORE_TAX = "profit_before_tax"
+    TAX = "tax"
+    PROFIT_AFTER_TAX = "profit_after_tax"
+    # Balance sheet summary.
+    TOTAL_ASSET = "total_asset"
+    TOTAL_LIABILITY = "total_liability"
+    # Balance sheet line items. "Equity Capital" is total equity, total assets less
+    # total_liability, not share capital.
+    NON_CURRENT_ASSETS = "non_current_assets"
+    CURRENT_ASSETS = "current_assets"
+    TOTAL_ASSETS = "total_assets"
+    CURRENT_LIABILITIES = "current_liabilities"
+    NET_CURRENT_ASSET = "net_current_asset"
+    NON_CURRENT_LIABILITIES = "non_current_liabilities"
+    EQUITY_CAPITAL = "equity_capital"
+    TOTAL_EQUITY_AND_LIABILITIES = "total_equity_and_liabilities"
+    # Cash flow summary.
+    OPERATING = "operating"
+    INVESTING = "investing"
+    FINANCING = "financing"
+    # Cash flow line items, with PROFIT_BEFORE_TAX, which can differ from the income line.
+    INCOME_BEFORE_WC_CHANGES = "income_before_wc_changes"
+    CHANGE_IN_ASSETS = "change_in_assets"
+    CHANGE_IN_LIABILITIES = "change_in_liabilities"
+    CHANGE_IN_WC = "change_in_wc"
+    CASH_FLOW_FROM_OPERATIONS = "cash_flow_from_operations"
+    CASH_FLOW_FROM_INVESTING = "cash_flow_from_investing"
+    CASH_FLOW_FROM_FINANCING = "cash_flow_from_financing"
+    TOTAL_CASH_FLOW = "total_cash_flow"
+    CASH_START_OF_YEAR = "cash_start_of_year"
+    CASH_END_OF_YEAR = "cash_end_of_year"
+
+
+class PerShareLine(StrEnum):
+    """An income statement line item in rupees per share, not crore."""
+
+    EPS_BASIC = "eps_basic"
+    EPS_DILUTED = "eps_diluted"
+
+
+class Holder(StrEnum):
+    """A holder category of Upstox's quarterly shareholding pattern."""
+
+    PROMOTERS = "promoters"
+    FII = "fii"
+    OTHER_DII = "other_dii"
+    MUTUAL_FUNDS = "mutual_funds"
+    RETAIL_AND_OTHER = "retail_and_other"
