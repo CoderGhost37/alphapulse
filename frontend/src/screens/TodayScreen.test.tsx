@@ -507,7 +507,7 @@ describe('Today', () => {
       ['Upstox token: expiring soon', '/system'],
       ['1 holding has a price more than 7 days old', '/holdings'],
       ['RELIANCE: a corporate action is not confirmed', '/import'],
-      ['1 scheme held has its tax class not confirmed, so the sell preview cannot estimate its tax', '/settings'],
+      ['1 scheme held has its tax class to review, so the sell preview cannot estimate its tax', '/settings'],
       ['2 of 3 tax rules need review', '/settings'],
     ])
     expect(items[0]).toHaveTextContent('daily_bars')
@@ -515,7 +515,7 @@ describe('Today', () => {
     expect(items[1]).toHaveTextContent('Generate a new Analytics Token')
     expect(items[2]).toHaveTextContent('Tax Saver Fund, NAV of 1 Nov 2026')
     expect(items[3]).toHaveTextContent('1:2 split with ex-date 2 Jun 2026')
-    expect(items[4]).toHaveTextContent('Tax Saver Fund. Confirm with Set class')
+    expect(items[4]).toHaveTextContent('Tax Saver Fund. A SEBI category that does not settle the tax class needs one set with Set class')
   })
 
   it('shows the watchlist movers, up to five each way, largest first', async () => {

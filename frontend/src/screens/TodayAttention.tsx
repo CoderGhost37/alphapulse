@@ -81,13 +81,13 @@ function holdingItems(rows: readonly Holding[]): Item[] {
       where: 'Import',
     })
   }
-  const unconfirmed = held.filter((row) => row.class_confirmed === false)
-  if (unconfirmed.length > 0) {
+  const unsettled = held.filter((row) => row.class_confirmed === false)
+  if (unsettled.length > 0) {
     items.push({
       key: 'classes',
       status: 'warning',
-      title: `${plural(unconfirmed.length, 'scheme held has its', 'schemes held have their')} tax class not confirmed, so the sell preview cannot estimate ${unconfirmed.length === 1 ? 'its' : 'their'} tax`,
-      detail: `${names(unconfirmed)}. Confirm with Set class under Scheme tax classes.`,
+      title: `${plural(unsettled.length, 'scheme held has its', 'schemes held have their')} tax class to review, so the sell preview cannot estimate ${unsettled.length === 1 ? 'its' : 'their'} tax`,
+      detail: `${names(unsettled)}. A SEBI category that does not settle the tax class needs one set with Set class under Scheme tax classes.`,
       to: '/settings',
       where: 'Settings',
     })
@@ -162,7 +162,7 @@ export function AttentionCard() {
   return (
     <Card
       title="Needs attention"
-      description="Failed jobs, the Upstox token, stale prices, unconfirmed corporate actions and tax classes on holdings, and tax rules that need review. Each links to where it is fixed."
+      description="Failed jobs, the Upstox token, stale prices, unconfirmed corporate actions, tax classes to review on holdings, and tax rules that need review. Each links to where it is fixed."
     >
       {pending && <p role="status">Checking.</p>}
       {items.length + errors.length > 0 && (
@@ -186,8 +186,8 @@ export function AttentionCard() {
       )}
       {!pending && items.length + errors.length === 0 && (
         <EmptyState icon={CircleCheck} title="Nothing needs you" compact>
-          No job failed on its last run, the Upstox token works, every holding has a fresh price and confirmed
-          actions and classes, and no tax rule needs review.
+          No job failed on its last run, the Upstox token works, every holding has a fresh price, confirmed actions
+          and a settled tax class, and no tax rule needs review.
         </EmptyState>
       )}
     </Card>
