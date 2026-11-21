@@ -2367,6 +2367,45 @@
         "title": "CorporateActionType",
         "type": "string"
       },
+      "DayChangeOut": {
+        "properties": {
+          "amount": {
+            "description": "Quantity times the latest price less the previous, 4 places.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The price's change against the previous one.",
+            "title": "Percent"
+          },
+          "previous": {
+            "description": "The stored close or NAV before the latest one.",
+            "title": "Previous",
+            "type": "string"
+          },
+          "previous_day": {
+            "format": "date",
+            "title": "Previous Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "previous",
+          "previous_day",
+          "amount",
+          "percent"
+        ],
+        "title": "DayChangeOut",
+        "type": "object"
+      },
       "Decision": {
         "enum": [
           "started",
@@ -4887,10 +4926,45 @@
             "title": "Asset Class",
             "type": "string"
           },
+          "class_confirmed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a scheme, whether Kushagra confirmed its tax class with an override in Settings; the sell preview estimates only a confirmed class. Null for a share or ETF.",
+            "title": "Class Confirmed"
+          },
           "cost": {
             "description": "What the open lots still carry of their cost.",
             "title": "Cost",
             "type": "string"
+          },
+          "day_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DayChangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest price against the one before. Null when nothing is held, or see day_change_missing."
+          },
+          "day_change_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a held position has no day change.",
+            "title": "Day Change Missing"
           },
           "fees": {
             "description": "What the open lots still carry of their buying fees.",
@@ -5057,6 +5131,9 @@
           "open_lots",
           "xirr",
           "issues",
+          "day_change",
+          "day_change_missing",
+          "class_confirmed",
           "pending_actions"
         ],
         "title": "HoldingOut",
@@ -5102,6 +5179,40 @@
       },
       "HoldingTotalsOut": {
         "properties": {
+          "day_change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day change of the holdings that have one.",
+            "title": "Day Change"
+          },
+          "day_change_counted": {
+            "description": "Held positions in the day change.",
+            "title": "Day Change Counted",
+            "type": "integer"
+          },
+          "day_change_left_out": {
+            "description": "Held positions with no day change: no price, a stale one, or none before it.",
+            "title": "Day Change Left Out",
+            "type": "integer"
+          },
+          "day_change_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day change as a percent of those holdings' value at the previous price.",
+            "title": "Day Change Percent"
+          },
           "gain": {
             "anyOf": [
               {
@@ -5163,7 +5274,11 @@
           "gain",
           "gain_percent",
           "unpriced",
-          "xirr"
+          "xirr",
+          "day_change",
+          "day_change_percent",
+          "day_change_counted",
+          "day_change_left_out"
         ],
         "title": "HoldingTotalsOut",
         "type": "object"
@@ -7507,6 +7622,11 @@
               }
             ]
           },
+          "held": {
+            "description": "Units left in an open lot now.",
+            "title": "Held",
+            "type": "boolean"
+          },
           "isin": {
             "title": "Isin",
             "type": "string"
@@ -7536,6 +7656,7 @@
           "isin",
           "symbol",
           "name",
+          "held",
           "watched",
           "candidate_state"
         ],
@@ -7642,7 +7763,7 @@
       "NewsPageOut": {
         "properties": {
           "followed": {
-            "description": "Names on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.",
+            "description": "Names held, on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.",
             "items": {
               "$ref": "#/components/schemas/NewsFollowedOut"
             },

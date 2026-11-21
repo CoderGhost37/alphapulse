@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { api } from './client'
 import type { components } from './schema'
 
@@ -41,5 +41,22 @@ export function useNews({ source, isin }: NewsFilter, { keepPrevious = false } =
       return data
     },
     getNextPageParam: (last) => last.next_offset,
+  })
+}
+
+/**
+ * The newest Upstox items of the last 7 days. Upstox's news is fetched only for names held,
+ * watched or in research, so these are about those names; the official feeds are left out.
+ */
+export function useHeadlines(limit: number) {
+  return useQuery({
+    queryKey: ['news', 'headlines', limit],
+    staleTime: 0,
+    queryFn: async () => {
+      const query = { days: NEWS_DAYS, source: 'upstox' as const, limit }
+      const { data, error, response } = await api.GET('/api/news', { params: { query } })
+      if (error || !response.ok) throw new Error('The headlines could not be loaded.')
+      return data
+    },
   })
 }

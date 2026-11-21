@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from alphapulse.clock import IST
+from alphapulse.holdings.day_change import DayChange, DayChangeTotal, day_changes, total
 from alphapulse.holdings.lots import OpenLot, RealisedMatch, Term, lot_sheet
 from alphapulse.holdings.valuation import (
     HoldingValue,
@@ -24,7 +25,7 @@ from alphapulse.holdings.valuation import (
 from alphapulse.http_body import problems
 from alphapulse.ledger.rebuild import lock_months
 from alphapulse.lots.store import InstrumentHolding, SchemeHolding
-from alphapulse.models import Account, Instrument, Scheme
+from alphapulse.models import Account, Instrument, Scheme, SchemeTaxClassification
 from alphapulse.models.enums import AccountKind, TaxTerm
 from alphapulse.screen_api import Exact
 from alphapulse.system_api import Db, Now
@@ -60,6 +61,15 @@ class XirrOut(BaseModel):
     npv_residual: Exact | None = Field(description="The flows discounted at the rate.")
 
 
+class DayChangeOut(BaseModel):
+    previous: Exact = Field(description="The stored close or NAV before the latest one.")
+    previous_day: date
+    amount: Exact = Field(
+        description="Quantity times the latest price less the previous, 4 places."
+    )
+    percent: Exact | None = Field(description="The price's change against the previous one.")
+
+
 class HoldingOut(BaseModel):
     key: str = Field(description="The ISIN, or the AMFI code: the lots route's target.")
     isin: str | None
@@ -84,6 +94,15 @@ class HoldingOut(BaseModel):
     open_lots: int
     xirr: XirrOut
     issues: list[str] = Field(description="Why the holding's ledger does not add up, in words.")
+    day_change: DayChangeOut | None = Field(
+        description="The latest price against the one before. Null when nothing is held, or "
+        "see day_change_missing."
+    )
+    day_change_missing: str | None = Field(description="Why a held position has no day change.")
+    class_confirmed: bool | None = Field(
+        description="For a scheme, whether Kushagra confirmed its tax class with an override in "
+        "Settings; the sell preview estimates only a confirmed class. Null for a share or ETF."
+    )
     pending_actions: list[str] = Field(
         description="Splits and bonuses Upstox lists that are not entered, which make the "
         "value wrong until confirmed."
@@ -98,6 +117,14 @@ class HoldingTotalsOut(BaseModel):
     gain_percent: Exact | None
     unpriced: int = Field(description="Holdings with units and no price, left out of value.")
     xirr: XirrOut
+    day_change: Exact | None = Field(description="The day change of the holdings that have one.")
+    day_change_percent: Exact | None = Field(
+        description="The day change as a percent of those holdings' value at the previous price."
+    )
+    day_change_counted: int = Field(description="Held positions in the day change.")
+    day_change_left_out: int = Field(
+        description="Held positions with no day change: no price, a stale one, or none before it."
+    )
 
 
 class AccountHoldingsOut(BaseModel):
@@ -191,7 +218,7 @@ def _xirr(figure: Xirr) -> XirrOut:
     )
 
 
-def _totals(totals: Totals) -> HoldingTotalsOut:
+def _totals(totals: Totals, day: DayChangeTotal) -> HoldingTotalsOut:
     return HoldingTotalsOut(
         invested=totals.invested,
         value=totals.value,
@@ -200,10 +227,25 @@ def _totals(totals: Totals) -> HoldingTotalsOut:
         gain_percent=totals.gain_percent,
         unpriced=totals.unpriced,
         xirr=_xirr(totals.xirr),
+        day_change=day.amount,
+        day_change_percent=day.percent,
+        day_change_counted=day.counted,
+        day_change_left_out=day.left_out,
     )
 
 
-def _holding(row: HoldingValue) -> HoldingOut:
+def _day_change(change: DayChange | str | None) -> DayChangeOut | None:
+    if not isinstance(change, DayChange):
+        return None
+    return DayChangeOut(
+        previous=change.previous,
+        previous_day=change.previous_day,
+        amount=change.amount,
+        percent=change.percent,
+    )
+
+
+def _holding(row: HoldingValue, change: DayChange | str | None, confirmed: set[int]) -> HoldingOut:
     target = row.target
     is_share = isinstance(target, Instrument)
     return HoldingOut(
@@ -227,6 +269,9 @@ def _holding(row: HoldingValue) -> HoldingOut:
         open_lots=sum(1 for lot in row.book.lots if lot.remaining_quantity > 0),
         xirr=_xirr(row.xirr),
         issues=list(row.issues),
+        day_change=_day_change(change),
+        day_change_missing=change if isinstance(change, str) else None,
+        class_confirmed=None if is_share else target.id in confirmed,
         pending_actions=list(row.pending_actions),
     )
 
@@ -237,17 +282,29 @@ def get_holdings(db: Db, now: Now) -> HoldingsOut:
     close or NAV up to today, with its unrealised gain, weight and XIRR, each with its working.
     """
     book = portfolio(db, now)
+    rows = [row for group in book.accounts for row in group.holdings]
+    changes = day_changes(db, rows)
+    confirmed = set(
+        db.scalars(
+            select(SchemeTaxClassification.scheme_id).where(
+                SchemeTaxClassification.scheme_id.in_(
+                    [row.target.id for row in rows if isinstance(row.target, Scheme)]
+                ),
+                SchemeTaxClassification.override_class.is_not(None),
+            )
+        )
+    )
     return HoldingsOut(
         as_of=book.as_of,
         accounts=[
             AccountHoldingsOut(
                 account=_account(group.account),
-                holdings=[_holding(row) for row in group.holdings],
-                totals=_totals(group.totals),
+                holdings=[_holding(row, changes.get(id(row)), confirmed) for row in group.holdings],
+                totals=_totals(group.totals, total(group.holdings, changes)),
             )
             for group in book.accounts
         ],
-        totals=_totals(book.totals),
+        totals=_totals(book.totals, total(rows, changes)),
     )
 
 

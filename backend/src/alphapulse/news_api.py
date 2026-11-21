@@ -19,7 +19,7 @@ from alphapulse.models import (
 )
 from alphapulse.models.enums import CandidateState, NewsSource
 from alphapulse.news.feeds import FEEDS
-from alphapulse.news.store import FOLLOWED_STATES, RETENTION
+from alphapulse.news.store import FOLLOWED_STATES, RETENTION, held_instruments
 from alphapulse.system_api import Db, IstDatetime, Now
 
 router = APIRouter(prefix="/api/news", tags=["news"])
@@ -34,6 +34,7 @@ class NewsNameOut(BaseModel):
 
 
 class NewsFollowedOut(NewsNameOut):
+    held: bool = Field(description="Units left in an open lot now.")
     watched: bool = Field(description="On the watchlist now.")
     candidate_state: CandidateState | None
 
@@ -65,8 +66,8 @@ class NewsPageOut(BaseModel):
     next_offset: int | None = Field(description="Pass as `offset` for the next page.")
     sources: list[NewsSourceOut]
     followed: list[NewsFollowedOut] = Field(
-        description="Names on the watchlist or in research, candidate or watchlist state, "
-        "which Upstox's news is fetched for."
+        description="Names held, on the watchlist or in research, candidate or watchlist "
+        "state, which Upstox's news is fetched for."
     )
 
 
@@ -78,10 +79,17 @@ def _sources() -> list[NewsSourceOut]:
 
 def _followed(db: Db) -> list[NewsFollowedOut]:
     watched = select(WatchlistEntry.instrument_id).where(WatchlistEntry.removed_at.is_(None))
+    held = held_instruments()
     found = db.execute(
-        select(Instrument, Candidate.state, Instrument.id.in_(watched))
+        select(Instrument, Candidate.state, Instrument.id.in_(watched), Instrument.id.in_(held))
         .outerjoin(Candidate, Candidate.instrument_id == Instrument.id)
-        .where(or_(Instrument.id.in_(watched), Candidate.state.in_(FOLLOWED_STATES)))
+        .where(
+            or_(
+                Instrument.id.in_(held),
+                Instrument.id.in_(watched),
+                Candidate.state.in_(FOLLOWED_STATES),
+            )
+        )
         .order_by(Instrument.symbol, Instrument.isin)
     )
     return [
@@ -89,10 +97,11 @@ def _followed(db: Db) -> list[NewsFollowedOut]:
             isin=instrument.isin,
             symbol=instrument.symbol,
             name=instrument.name,
+            held=is_held,
             watched=on_watchlist,
             candidate_state=state,
         )
-        for instrument, state, on_watchlist in found
+        for instrument, state, on_watchlist, is_held in found
     ]
 
 

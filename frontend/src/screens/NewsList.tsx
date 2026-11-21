@@ -9,6 +9,8 @@ interface NewsListProps {
   sources: readonly NewsSourceInfo[]
   /** Leave out the names, as the Dossier does for its own company. */
   hideNames?: boolean
+  /** Headings only, as the Today screen shows them. */
+  hideSummaries?: boolean
 }
 
 function sourceLabel(sources: readonly NewsSourceInfo[], source: NewsSource): string {
@@ -16,7 +18,7 @@ function sourceLabel(sources: readonly NewsSourceInfo[], source: NewsSource): st
 }
 
 /** Each item as its source sent it: heading, summary and a link out. AlphaPulse never fetches the article. */
-export function NewsList({ items, sources, hideNames = false }: NewsListProps) {
+export function NewsList({ items, sources, hideNames = false, hideSummaries = false }: NewsListProps) {
   return (
     <ol className={styles.items} aria-label="News items">
       {items.map((item) => (
@@ -41,7 +43,7 @@ export function NewsList({ items, sources, hideNames = false }: NewsListProps) {
                 <span className="sr-only"> (opens the source's page)</span>
               </a>
             </h3>
-            {item.summary && <p className={styles.summary}>{item.summary}</p>}
+            {!hideSummaries && item.summary && <p className={styles.summary}>{item.summary}</p>}
             {!hideNames && item.names.length > 0 && (
               <ul className={styles.names} aria-label="Names">
                 {item.names.map((name) => (

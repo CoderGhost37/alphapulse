@@ -3118,6 +3118,29 @@ export interface components {
          * @enum {string}
          */
         CorporateActionType: "split" | "bonus";
+        /** DayChangeOut */
+        DayChangeOut: {
+            /**
+             * Amount
+             * @description Quantity times the latest price less the previous, 4 places.
+             */
+            amount: string;
+            /**
+             * Percent
+             * @description The price's change against the previous one.
+             */
+            percent: string | null;
+            /**
+             * Previous
+             * @description The stored close or NAV before the latest one.
+             */
+            previous: string;
+            /**
+             * Previous Day
+             * Format: date
+             */
+            previous_day: string;
+        };
         /**
          * Decision
          * @enum {string}
@@ -4099,10 +4122,22 @@ export interface components {
              */
             asset_class: string;
             /**
+             * Class Confirmed
+             * @description For a scheme, whether Kushagra confirmed its tax class with an override in Settings; the sell preview estimates only a confirmed class. Null for a share or ETF.
+             */
+            class_confirmed: boolean | null;
+            /**
              * Cost
              * @description What the open lots still carry of their cost.
              */
             cost: string;
+            /** @description The latest price against the one before. Null when nothing is held, or see day_change_missing. */
+            day_change: components["schemas"]["DayChangeOut"] | null;
+            /**
+             * Day Change Missing
+             * @description Why a held position has no day change.
+             */
+            day_change_missing: string | null;
             /**
              * Fees
              * @description What the open lots still carry of their buying fees.
@@ -4191,6 +4226,26 @@ export interface components {
         };
         /** HoldingTotalsOut */
         HoldingTotalsOut: {
+            /**
+             * Day Change
+             * @description The day change of the holdings that have one.
+             */
+            day_change: string | null;
+            /**
+             * Day Change Counted
+             * @description Held positions in the day change.
+             */
+            day_change_counted: number;
+            /**
+             * Day Change Left Out
+             * @description Held positions with no day change: no price, a stale one, or none before it.
+             */
+            day_change_left_out: number;
+            /**
+             * Day Change Percent
+             * @description The day change as a percent of those holdings' value at the previous price.
+             */
+            day_change_percent: string | null;
             /**
              * Gain
              * @description Value less the priced holdings' invested cost.
@@ -5183,6 +5238,11 @@ export interface components {
         /** NewsFollowedOut */
         NewsFollowedOut: {
             candidate_state: components["schemas"]["CandidateState"] | null;
+            /**
+             * Held
+             * @description Units left in an open lot now.
+             */
+            held: boolean;
             /** Isin */
             isin: string;
             /** Name */
@@ -5243,7 +5303,7 @@ export interface components {
         NewsPageOut: {
             /**
              * Followed
-             * @description Names on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.
+             * @description Names held, on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.
              */
             followed: components["schemas"]["NewsFollowedOut"][];
             /**

@@ -286,6 +286,7 @@ In v1. Official or licensed sources only; no scraping. Every figure shows its so
 | Regulatory and policy news | Official RSS from SEBI, RBI and PIB | Hourly |
 
 - **Today:** a macro strip (Nifty, Sensex, VIX, last FII/DII print, Nifty P/E against its own history, next RBI date) and the top headlines for his holdings.
+- **Built (21 Nov 2026): the Today screen.** The home page reads the built routes: the strip compacted to Nifty 50, Sensex, VIX and the last FII and DII print, with Nifty P/E and the next RBI date shown as not built; the book's value, day change (each held position's latest close or NAV against the one before), unrealised gain and XIRR; what needs Kushagra (failed jobs, the Upstox token, stale or missing prices, unentered splits and bonuses, unconfirmed scheme classes, tax rules needing review), each linking to where it is fixed; the watchlist's largest 1-day moves; the funnel's latest run, top sectors, shortlist and board; and the newest Upstox headlines for names held, watched or in research. Held shares and ETFs now join the news job's followed names. Open suggestions wait for items 21 and 22.
 - **Market screen:** full series and charts for each macro item.
 - **News feed:** grouped by holding, each item with headline, summary, source link and time. AlphaPulse stores headlines, summaries and links only, not article text.
 - **Grok Bot:** suggestions can include the last few headlines on that stock, so the routine has context.

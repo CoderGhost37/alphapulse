@@ -202,8 +202,8 @@ function DossierNews({ isin }: { isin: string }) {
       )}
       {first && !followed && (
         <p className={styles.hint}>
-          Upstox is asked only about names on the watchlist or in research, candidate or watchlist state. Start research
-          or watch this company to collect its news.
+          Upstox is asked only about names held, on the watchlist or in research, candidate or watchlist state. Start
+          research or watch this company to collect its news.
         </p>
       )}
       {first &&
