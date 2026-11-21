@@ -93,7 +93,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: docker compose build
       - name: Boot the dev stack
-        run: docker compose up --detach --wait api worker web
+        run: docker compose up --detach --wait api worker web feed
       - run: curl -fsS http://127.0.0.1:8000/healthz
       - run: curl -fsS -o /dev/null http://127.0.0.1:8080/
       - name: With no password set, the API stays locked
@@ -118,8 +118,6 @@ jobs:
         # 2 MiB is over nginx's 1 MiB default, so this shows the documents route takes it, the
         # API's PDFium child runs in its image, and 16 MiB is the limit through nginx.
         run: python3 scripts/smoke-documents http://127.0.0.1:8080
-      - name: Feed stub exits cleanly
-        run: docker compose run --rm feed
       - name: VPS overlay renders
         run: |
           secrets="$RUNNER_TEMP/secrets"
