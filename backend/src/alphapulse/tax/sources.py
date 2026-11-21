@@ -287,3 +287,108 @@ SEBI_2026_LISTED = Source(
     "[Liquidity] a) Units of Gold/ Silver ETFs shall be listed on the recognized Stock "
     "Exchange(s).",
 )
+
+# Set-off and carry forward of capital losses, read on 21 Nov 2026. Section 74 of the 1961 Act,
+# whose manner section 536(2)(n) of the 2025 Act keeps for losses brought from before
+# 1 Apr 2026, could not be read as in force: incometaxindia.gov.in answered 403 and India Code
+# holds only the Act as enacted in 1961. CBDT's instructions for the ITR-2 return state the
+# manner instead.
+ITR2_INSTRUCTIONS = (
+    "https://www.incometax.gov.in/iec/foportal/sites/default/files/2021-05/"
+    "Instructions_ITR2_AY2021_22.pdf"
+)
+ITR2_VALIDATION_2026 = (
+    "https://www.incometax.gov.in/iec/foportal/sites/default/files/2026-05/"
+    "CBDT__e-Filing_ITR%202_Validation%20Rules_AY%202026-27_V1.0.pdf"
+)
+
+ACT_2025_108 = Source(
+    INCOME_TAX_ACT_2025,
+    "[Income-tax Act, 2025] 108. [...] (2) Where the net result of computation of income made "
+    "for any tax year under sections 72 to 90 in respect of— (a) any short-term capital "
+    "asset is a loss, such loss shall be set off against the income, computed in respect of any "
+    "other capital asset for that year; (b) any long-term capital asset is a loss, such loss "
+    "shall be set off against the income computed in respect of any other long-term capital "
+    "asset for that year.",
+)
+ACT_2025_109 = Source(
+    INCOME_TAX_ACT_2025,
+    "109. [...] (2) For any tax year, the loss under the head “Capital gains” shall not "
+    "be set off against income under any other head.",
+)
+ACT_2025_111 = Source(
+    INCOME_TAX_ACT_2025,
+    "111.(1)(a) Where for any tax year, loss computed under the head “Capital gains” "
+    "cannot be wholly set off against the income under the head “Capital gains” as per "
+    "section 108, so much of the loss not so set off or the whole loss, as the case may be, shall "
+    "be carried forward to the following tax year and shall be set off in the following "
+    "manner— (i) if such loss relates to a short-term capital asset, it shall be set off only "
+    "against the income under the head “Capital gains”, if any, assessable for that tax "
+    "year in respect of any other capital asset; (ii) if such loss relates to a long-term capital "
+    "asset, it shall be set off only against the income under the head “Capital gains”, "
+    "if any, assessable for that tax year in respect of any other long-term capital asset; and "
+    "(b) if the loss cannot be wholly so set off under clause (a), the amount of loss not so set "
+    "off shall be carried forward to the following tax year and so on. (2) No loss shall be "
+    "carried forward under this section for more than eight tax years immediately succeeding the "
+    "tax year for which the loss was first computed.",
+)
+ACT_2025_121 = Source(
+    INCOME_TAX_ACT_2025,
+    "121. Irrespective of anything contained in this Chapter, no loss which has not been "
+    "determined in pursuance of a return filed under section 263(1), shall be carried forward "
+    "and set off under section 111(1) or 112(1) or 113(2) or 114(2) or 115(2).",
+)
+ACT_2025_198 = Source(
+    INCOME_TAX_ACT_2025,
+    "198.(1) Irrespective of anything contained in section 197, the tax payable by an assessee "
+    "on his total income shall be determined as per the provisions of sub-section (2), if— "
+    "(a) the total income includes any income chargeable under the head “Capital "
+    "gains”; [...] (2) The tax payable by the assessee on the total income referred to in "
+    "sub-section (1) shall be the aggregate of— (a) income-tax calculated on such long-term "
+    "capital gains exceeding ₹ 125000 at the rate of 12.5%;",
+)
+ACT_2025_536 = Source(
+    INCOME_TAX_ACT_2025,
+    "[Section 536(2)] (n) any amount of loss under the head capital gains, whether related to a "
+    "long-term capital asset or a short term capital asset, referred to in section 74 of the "
+    "repealed Income-tax Act, brought forward from the tax year beginning before the 1st April, "
+    "2026 had the Income-tax Act, 1961 not been repealed, shall be carried forward and set off, "
+    "in accordance with the manner provided in the repealed Income-tax Act, against the income "
+    "under the head “Capital gains” computed under this Act for any tax year beginning "
+    "on or after the 1st April, 2026 upto eight financial years immediately succeeding the "
+    "financial year in which such loss was first computed under the repealed Income-tax Act;",
+)
+ITR2_ANY_CATEGORY = Source(
+    ITR2_INSTRUCTIONS,
+    "[CBDT, Instructions to Form ITR-2 (AY 2021-22), Schedule CG, Part E: intra\u2010head set off "
+    "of current year capital losses with current year capital gains] The Schedule separates "
+    "different category of capital gains (long\u2010term and "
+    "short\u2010term) into different baskets according to rate at which the same is chargeable to "
+    "tax. [...] The assessee may set off the capital loss of row \u2018i' with any category of "
+    "capital gains in column \u20181\u2019 except that the long\u2010term capital loss can only be "
+    "adjusted with any long\u2010term capital gains only.",
+)
+ITR2_ORDER = Source(
+    ITR2_INSTRUCTIONS,
+    "Loss from any source should first be set off against income from any other source, under "
+    "the same head of income, for the current year (intra\u2010head set\u2010off). Thereafter, "
+    "remaining loss under various heads of income can be set off against income computed under "
+    "other heads, for the current year as provided for in the Schedule CYLA (inter\u2010head "
+    "set\u2010off). Losses brought forward from earlier years under certain heads can also be set "
+    "off from remaining income for the current year under other heads, as provided for in the "
+    "Schedule BFLA.",
+)
+ITR2_BROUGHT_FORWARD = Source(
+    ITR2_INSTRUCTIONS,
+    "[Schedule BFLA] The positive income remaining after set off of current year losses, as per "
+    "Schedule CYLA, under various heads of income for the current year should be mentioned in "
+    "column (1) [...] Brought forward short\u2010term capital loss can be set off against any "
+    "item of short\u2010term or long\u2010term capital gains. However, brought forward "
+    "long\u2010term capital loss can only be set off against an item of long\u2010term capital "
+    "gains.",
+)
+ITR2_ENTIRE_LOSS = Source(
+    ITR2_VALIDATION_2026,
+    "[CBDT, e-Filing ITR 2 Validation Rules, AY 2026-27] In Schedule CG, Table E, the entire "
+    "loss should be set off with gains available for set off.",
+)
