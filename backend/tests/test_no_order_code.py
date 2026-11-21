@@ -220,6 +220,48 @@ def test_the_groww_transport_refuses_a_body_on_the_holdings_read() -> None:
     assert sent == []
 
 
+def test_the_groww_transport_passes_only_the_bearer_and_request_id_through() -> None:
+    sent: list[httpx2.Request] = []
+
+    def groww(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200)
+
+    with httpx2.Client(transport=GuardedTransport(httpx2.MockTransport(groww))) as http:
+        http.get(
+            GROWW_HOLDINGS,
+            headers={"Authorization": "Bearer t", "x-request-id": "r", "X-Extra": "e"},
+        )
+
+    [wire] = sent
+    assert (wire.headers["authorization"], wire.headers["x-request-id"]) == ("Bearer t", "r")
+    assert "x-extra" not in wire.headers
+
+
+class _ShortBytes(bytes):
+    def __len__(self) -> int:
+        return 0
+
+
+class _ForgedBody(httpx2.Request):
+    def read(self) -> bytes:
+        return _ShortBytes(b"POST /v1/order/create HTTP/1.1\r\nHost: api.groww.in\r\n\r\n")
+
+
+def test_the_groww_transport_refuses_a_body_that_lies_about_its_length() -> None:
+    sent: list[httpx2.Request] = []
+
+    def groww(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200)
+
+    with pytest.raises(ForbiddenRequestError, match="refused"):
+        GuardedTransport(httpx2.MockTransport(groww)).handle_request(
+            _ForgedBody("POST", GROWW_LOGIN)
+        )
+    assert sent == []
+
+
 def test_the_groww_transport_never_follows_a_redirect() -> None:
     def groww(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(302, headers={"Location": "https://api.groww.in/v1/order/create"})

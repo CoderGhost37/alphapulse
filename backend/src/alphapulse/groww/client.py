@@ -77,7 +77,8 @@ def _outgoing(request: httpx2.Request) -> httpx2.Request:
         raise _refused(request)
     method, url = match[0]
     body = request.read()
-    if method == "GET" and body:
+    # A bytes subclass can report a length other than what it writes, so only plain bytes pass.
+    if type(body) is not bytes or (method == "GET" and body):
         raise _refused(request)
     headers = [
         (b"User-Agent", USER_AGENT.encode()),
