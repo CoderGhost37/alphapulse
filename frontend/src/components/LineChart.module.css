@@ -3,6 +3,30 @@
   margin: 0;
 }
 
+.series {
+  --line: var(--ap-chart-1);
+  --tag-fill: var(--ap-elevated);
+  --tag-border: var(--ap-chart-1);
+}
+
+.up {
+  --line: var(--ap-gain);
+  --tag-fill: var(--ap-gain-subtle);
+  --tag-border: transparent;
+}
+
+.down {
+  --line: var(--ap-loss);
+  --tag-fill: var(--ap-loss-subtle);
+  --tag-border: transparent;
+}
+
+.flat {
+  --line: var(--ap-text-muted);
+  --tag-fill: var(--ap-elevated);
+  --tag-border: var(--ap-text-muted);
+}
+
 .svg {
   display: block;
   max-width: 100%;
@@ -35,21 +59,37 @@
 
 .line {
   fill: none;
-  stroke: var(--ap-chart-1);
+  stroke: var(--line);
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
 }
 
+.areaTop {
+  stop-color: var(--line);
+  stop-opacity: 0.22;
+}
+
+.areaBottom {
+  stop-color: var(--line);
+  stop-opacity: 0;
+}
+
 .dot {
-  fill: var(--ap-chart-1);
+  fill: var(--line);
   stroke: var(--ap-surface);
   stroke-width: 2;
 }
 
-.endLabel {
-  fill: var(--ap-text);
+.tag {
+  fill: var(--tag-fill);
+  stroke: var(--tag-border);
+  stroke-width: 1;
+}
+
+.tagText {
+  fill: var(--line);
   font-family: var(--ap-font-mono);
   font-size: 12px;
   font-weight: 600;
@@ -86,7 +126,7 @@
   padding: var(--ap-space-2) var(--ap-space-3);
   background: var(--ap-elevated);
   border: 1px solid var(--ap-border);
-  border-radius: var(--ap-radius-md);
+  border-radius: var(--ap-radius-lg);
   box-shadow: var(--ap-shadow-popover);
   pointer-events: none;
   white-space: nowrap;
@@ -95,14 +135,21 @@
 .key {
   width: 12px;
   height: 2px;
-  background: var(--ap-chart-1);
+  background: var(--line);
   border-radius: 1px;
 }
 
 .value {
   font-family: var(--ap-font-mono);
-  font-size: 13px;
+  font-size: 15px;
   color: var(--ap-text);
+}
+
+.change {
+  grid-column: 2;
+  font-family: var(--ap-font-mono);
+  font-size: 13px;
+  color: var(--ap-text-secondary);
 }
 
 .label {

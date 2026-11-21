@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  changeBetween,
   formatAsOf,
   formatBytes,
   formatCrore,
@@ -151,6 +152,18 @@ describe('signOfDecimal', () => {
     expect(signOfDecimal('-0.01')).toBe('down')
     expect(signOfDecimal('-0.004')).toBe('flat')
     expect(signOfDecimal('0')).toBe('flat')
+  })
+})
+
+describe('changeBetween', () => {
+  it('keeps every digit of the difference and rounds the percent to 2 places', () => {
+    expect(changeBetween('9.19', '7.56666179284244')).toEqual({ diff: '-1.62333820715756', percent: '-17.66' })
+    expect(changeBetween('90', '96.1234')).toEqual({ diff: '6.1234', percent: '6.80' })
+    expect(changeBetween('0.0000001', '0.0000002')).toEqual({ diff: '0.0000001', percent: '100.00' })
+  })
+
+  it('has no percent from zero', () => {
+    expect(changeBetween('0', '5')).toEqual({ diff: '5', percent: null })
   })
 })
 

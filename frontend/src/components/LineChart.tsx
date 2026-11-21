@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { changeBetween, signOfDecimal } from '../lib/format'
 import { niceTicks } from '../lib/ticks'
 import { useWidth } from '../lib/useWidth'
+import { Change } from './Change'
 import styles from './LineChart.module.css'
 
 export interface LinePoint {
@@ -16,16 +18,22 @@ interface LineChartProps {
   /** Oldest first. */
   points: readonly LinePoint[]
   unit: string
+  /**
+   * `price` colours the line gain or loss by its change over the drawn points and adds that change
+   * to the tooltip. A `series` line keeps the brand series colour, never green or red.
+   */
+  tone?: 'series' | 'price'
 }
 
 const DEFAULT_WIDTH = 720
 const HEIGHT = 240
 const PAD = { top: 16, bottom: 28, left: 52, right: 12 }
 const TOP_LABEL = 24
-// Widths of one character of the mono axis text (11px) and end label (12px, bold), rounded up.
+// Widths of one character of the mono axis text (11px) and end tag (12px, bold), rounded up.
 const AXIS_CHAR = 6.7
 const END_CHAR = 7.4
 const LABEL_GAP = 12
+const TAG = { height: 20, padX: 6, gap: 8 }
 
 function tickText(value: number): string {
   return value.toLocaleString('en-IN', { maximumFractionDigits: 2 })
@@ -47,7 +55,8 @@ function layout(points: readonly LinePoint[], width: number) {
   const ticks = niceTicks(Math.min(...values), Math.max(...values))
   const left = Math.max(PAD.left, ...ticks.map((tick) => tickText(tick).length * AXIS_CHAR + 8))
   const endText = shortValue(points[last]?.value ?? '0')
-  const beside = endText.length * END_CHAR + 14
+  const tagWidth = endText.length * END_CHAR + 2 * TAG.padX
+  const beside = TAG.gap + tagWidth + 2
   const endBeside = width - left - beside >= width * 0.6
   const plotWidth = width - left - (endBeside ? beside : PAD.right)
   const top = endBeside ? PAD.top : TOP_LABEL + 6
@@ -59,6 +68,8 @@ function layout(points: readonly LinePoint[], width: number) {
   const path = values
     .map((value, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(value).toFixed(1)}`)
     .join('')
+  const bottom = (top + plotHeight).toFixed(1)
+  const area = `${path}L${x(last).toFixed(1)},${bottom}L${x(0).toFixed(1)},${bottom}Z`
 
   const slot = Math.max(...points.map((point) => point.label.length)) * AXIS_CHAR + LABEL_GAP
   const labelEvery = Math.max(1, Math.ceil(points.length / 6), Math.ceil((slot * last) / plotWidth))
@@ -68,13 +79,21 @@ function layout(points: readonly LinePoint[], width: number) {
 
   // On a narrow card the latest value sits above the plot, over its point, where no line can reach it.
   const end = endBeside
-    ? { text: endText, x: x(last) + 10, y: y(values[last]!), anchor: 'start' as const }
-    : { text: endText, x: x(last), y: TOP_LABEL / 2, anchor: 'end' as const }
-  return { width, values, ticks, x, y, path, xLabels, left, plotWidth, top, plotHeight, end }
+    ? { text: endText, x: x(last) + TAG.gap, y: y(values[last]!), width: tagWidth }
+    : { text: endText, x: x(last) - tagWidth, y: TOP_LABEL / 2, width: tagWidth }
+  return { width, values, ticks, x, y, path, area, xLabels, left, plotWidth, top, plotHeight, end }
 }
 
-export function LineChart({ summary, points, unit }: LineChartProps) {
+/** The one place a line's colour is chosen: `series`, or the sign of a price's change. */
+function lineTone(tone: 'series' | 'price', points: readonly LinePoint[]) {
+  if (tone === 'series' || points.length === 0) return 'series'
+  return signOfDecimal(changeBetween(points[0]!.value, points[points.length - 1]!.value).diff)
+}
+
+export function LineChart({ summary, points, unit, tone = 'series' }: LineChartProps) {
   const tooltipId = useId()
+  // A url(#id) fill reference is safest with plain characters, and useId adds punctuation.
+  const gradientId = `area${useId().replace(/[^\w-]/g, '')}`
   const figureRef = useRef<HTMLElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const width = useWidth(figureRef, DEFAULT_WIDTH)
@@ -95,6 +114,7 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
   if (points.length === 0) return null
   const last = points.length - 1
   const shown = hovered ?? selected
+  const change = tone === 'price' && shown !== null ? changeBetween(points[0]!.value, points[shown]!.value) : null
 
   function nearest(event: PointerEvent<SVGSVGElement>): number | null {
     const box = svgRef.current?.getBoundingClientRect()
@@ -118,7 +138,7 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
   }
 
   return (
-    <figure ref={figureRef} className={styles.figure}>
+    <figure ref={figureRef} className={`${styles.figure} ${styles[lineTone(tone, points)]}`}>
       <svg
         ref={svgRef}
         className={styles.svg}
@@ -139,6 +159,12 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
         }}
         onPointerLeave={() => setHovered(null)}
       >
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" className={styles.areaTop} />
+            <stop offset="1" className={styles.areaBottom} />
+          </linearGradient>
+        </defs>
         {geometry.ticks.map((tick) => (
           <g key={tick}>
             <line
@@ -158,14 +184,23 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
             {label}
           </text>
         ))}
+        <path d={geometry.area} fill={`url(#${gradientId})`} />
         <path className={styles.line} d={geometry.path} />
         <circle className={styles.dot} cx={geometry.x(last)} cy={geometry.y(geometry.values[last]!)} r={4} />
-        <text
-          className={styles.endLabel}
+        <rect
+          className={styles.tag}
           x={geometry.end.x}
+          y={geometry.end.y - TAG.height / 2}
+          width={geometry.end.width}
+          height={TAG.height}
+          rx={6}
+        />
+        <text
+          className={styles.tagText}
+          x={geometry.end.x + geometry.end.width / 2}
           y={geometry.end.y}
-          textAnchor={geometry.end.anchor}
-          dominantBaseline="middle"
+          textAnchor="middle"
+          dominantBaseline="central"
         >
           {geometry.end.text}
         </text>
@@ -178,7 +213,7 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
               y1={geometry.top}
               y2={geometry.top + geometry.plotHeight}
             />
-            <circle className={styles.dot} cx={geometry.x(shown)} cy={geometry.y(geometry.values[shown]!)} r={5} />
+            <circle className={styles.dot} cx={geometry.x(shown)} cy={geometry.y(geometry.values[shown]!)} r={6} />
           </g>
         )}
       </svg>
@@ -187,6 +222,17 @@ export function LineChart({ summary, points, unit }: LineChartProps) {
           <div className={styles.tooltip} style={tooltipPosition(geometry.x(shown) / geometry.width)}>
             <span className={styles.key} aria-hidden />
             <strong className={styles.value}>{points[shown]!.value}</strong>
+            {change && (
+              <span className={styles.change}>
+                <Change kind="inr" value={change.diff} />
+                {change.percent !== null && (
+                  <>
+                    {' ('}
+                    <Change kind="percent" value={change.percent} />)
+                  </>
+                )}
+              </span>
+            )}
             <span className={styles.label}>
               <span className={styles.period}>{points[shown]!.label}</span> · {unit}
             </span>

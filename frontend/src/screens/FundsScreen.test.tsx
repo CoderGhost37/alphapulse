@@ -109,8 +109,12 @@ const DETAIL: FundDetail = {
   latest_nav_date: '2026-11-13',
   newest_nav_date: '2026-11-13',
   navs: [
+    { nav_date: '2025-11-12', nav: '120' },
+    { nav_date: '2025-11-13', nav: '60' },
+    { nav_date: '2025-12-31', nav: '85' },
     { nav_date: '2026-09-30', nav: '90' },
-    { nav_date: '2026-10-30', nav: '93.5' },
+    { nav_date: '2026-10-30', nav: '101.25' },
+    { nav_date: '2026-11-12', nav: '97' },
     { nav_date: '2026-11-13', nav: '96.1234' },
   ],
   ter: {
@@ -230,7 +234,7 @@ describe('Funds', () => {
 
     const sheet = within(await screen.findByRole('dialog', { name: DETAIL.scheme.name }))
     expect(await sheet.findByRole('heading', { name: 'NAV' })).toBeInTheDocument()
-    expect(sheet.getByRole('img', { name: /NAV at the last NAV date of each month, 3 months/ })).toBeInTheDocument()
+    expect(sheet.getByRole('img', { name: /NAV at the last NAV date of each month, 5 months/ })).toBeInTheDocument()
     const horizons = within(sheet.getByRole('table', { name: 'Rolling returns by horizon' }))
     const three = horizons.getAllByRole('row')[2]!
     expect(three).toHaveTextContent('3 years')
@@ -240,6 +244,22 @@ describe('Funds', () => {
     expect(five).toHaveTextContent('5 years')
     expect(sheet.getByText(/Parag Parikh Flexi Cap Fund \(PPFA\/O\/E\/FCF\/13\/04\/0001\)/)).toBeInTheDocument()
     expect(within(sheet.getByRole('table', { name: 'TER by month' })).getAllByRole('row')[1]).toHaveTextContent('Nov 2026')
+  })
+
+  it('heads the NAV chart with the latest NAV, its change since the NAV before and the 52-week range', async () => {
+    stubApi()
+    renderApp('/funds/122639')
+
+    const sheet = within(await screen.findByRole('dialog', { name: DETAIL.scheme.name }))
+    const region = await sheet.findByRole('region', { name: 'NAV' })
+    const nav = within(region)
+    expect(nav.getByText('₹96.1234')).toBeInTheDocument()
+    expect(nav.getByText('AMFI NAV · 13 Nov 2026')).toBeInTheDocument()
+    expect(region).toHaveTextContent('Down ▼−₹0.88 (Down ▼−0.90%)')
+    expect(nav.getByText('since 12 Nov 2026')).toBeInTheDocument()
+    expect(nav.getByText('End of day')).toBeInTheDocument()
+    expect(nav.getByText(/52-week low/)).toHaveTextContent('52-week low ₹85 · high ₹101.25')
+    expect(sheet.queryByText(/NAV dated/)).not.toBeInTheDocument()
   })
 
   it("shows every figure's working in the drawer", async () => {
