@@ -6,6 +6,7 @@ from typing import Literal
 import uvicorn
 from fastapi import Depends, FastAPI, Response, status
 from pydantic import BaseModel
+from redis import Redis
 from sqlalchemy.exc import SQLAlchemyError
 
 from alphapulse.auth_api import require_csrf_header, require_session
@@ -20,6 +21,7 @@ from alphapulse.documents_api import router as documents_router
 from alphapulse.dossier_api import router as dossier_router
 from alphapulse.exit_loads_api import router as exit_loads_router
 from alphapulse.extraction_api import router as extraction_router
+from alphapulse.feed_api import router as feed_router
 from alphapulse.fund_api import router as fund_router
 from alphapulse.fund_explorer_api import router as fund_explorer_router
 from alphapulse.holdings_api import router as holdings_router
@@ -54,11 +56,13 @@ class Health(BaseModel):
 
 def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
     engine = create_db_engine(settings)
+    redis = Redis.from_url(settings.redis_url, socket_timeout=2, socket_connect_timeout=2)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         engine.dispose()
+        redis.close()
 
     app = FastAPI(
         title="AlphaPulse", lifespan=lifespan, dependencies=[Depends(require_csrf_header)]
@@ -75,6 +79,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         return Health(status="ok", database="ok")
 
     app.state.engine = engine
+    app.state.redis = redis
     app.state.clock = clock
     app.state.auth_cookie_secure = settings.auth_cookie_secure
     app.state.raw_store = RawStore(settings.raw_data_dir)
@@ -104,6 +109,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         tax_desk_router,
         watchlist_router,
         connections_router,
+        feed_router,
         instruments_router,
         news_router,
         market_router,
