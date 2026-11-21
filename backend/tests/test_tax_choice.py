@@ -71,9 +71,23 @@ def test_a_debt_fund_bought_from_1_april_2023_is_short_term_at_slab_however_long
     assert choice.long_term_from is None
 
 
-def test_a_debt_fund_bought_before_1_april_2023_is_refused_until_reviewed() -> None:
-    with pytest.raises(NoRuleError, match="needs review: A debt fund unit bought before"):
-        choose(DEBT, date(2023, 3, 31), date(2026, 6, 1))
+def test_a_debt_fund_unit_bought_before_1_april_2023_follows_the_unlisted_unit_rules() -> None:
+    bought = date(2023, 3, 31)
+
+    in_2024 = choose(DEBT, bought, date(2024, 7, 22))
+    later = choose(DEBT, bought, date(2025, 3, 31))
+    today = choose(DEBT, bought, date(2026, 6, 1))
+
+    # Before 23 Jul 2024: 36 months. From then: 24 months, 12.5% without indexation.
+    assert (in_2024.term, in_2024.rule.long_term_after_months) == (TaxTerm.SHORT, 36)
+    assert in_2024.rule.rate_kind is TaxRateKind.SLAB
+    assert (later.term, later.long_term_from) == (TaxTerm.SHORT, date(2025, 4, 1))
+    assert (today.term, rate(today), today.rule.indexation) == (
+        TaxTerm.LONG,
+        Decimal("12.5"),
+        False,
+    )
+    assert choose(DEBT, date(2020, 1, 1), date(2024, 7, 22)).rule.indexation
 
 
 def test_an_older_unlisted_fund_takes_the_holding_period_of_its_transfer_date() -> None:
@@ -92,11 +106,56 @@ def test_an_older_unlisted_fund_takes_the_holding_period_of_its_transfer_date() 
     assert choose(UNLISTED, date(2020, 1, 1), date(2024, 7, 22)).rule.indexation
 
 
-def test_gold_and_silver_etfs_are_refused_until_reviewed() -> None:
-    with pytest.raises(NoRuleError, match="needs review: The plan puts gold and silver ETFs"):
-        choose(GOLD, date(2025, 6, 1), date(2026, 11, 20))
-    with pytest.raises(NoRuleError, match="needs review: AMFI lists Gold ETFs"):
-        choose(GOLD, date(2024, 1, 1), date(2025, 3, 1))
+def test_a_gold_etf_unit_bought_from_april_2025_is_long_term_after_12_months() -> None:
+    bought = date(2025, 6, 10)
+
+    twelve_months = choose(GOLD, bought, date(2026, 6, 10))
+    day_after = choose(GOLD, bought, date(2026, 6, 11))
+
+    assert (twelve_months.term, twelve_months.rule.rate_kind) == (TaxTerm.SHORT, TaxRateKind.SLAB)
+    assert twelve_months.long_term_from == date(2026, 6, 11)
+    assert (day_after.term, rate(day_after), day_after.rule.exemption) == (
+        TaxTerm.LONG,
+        Decimal("12.5"),
+        None,
+    )
+    assert not day_after.rule.indexation
+
+
+def test_a_gold_etf_unit_bought_from_april_2023_and_sold_before_april_2025_was_specified() -> None:
+    choice = choose(GOLD, date(2023, 4, 1), date(2025, 3, 31))
+
+    assert (choice.term, choice.rule.rate_kind, choice.long_term_from) == (
+        TaxTerm.SHORT,
+        TaxRateKind.SLAB,
+        None,
+    )
+    # The same unit sold from 1 Apr 2025, under the new definition, is long-term.
+    assert choose(GOLD, date(2023, 4, 1), date(2025, 4, 1)).term is TaxTerm.LONG
+
+
+def test_an_older_gold_etf_unit_takes_the_holding_period_of_its_transfer_date() -> None:
+    bought = date(2023, 3, 31)
+
+    before = choose(GOLD, bought, date(2024, 7, 22))
+    after = choose(GOLD, bought, date(2024, 7, 23))
+
+    assert (before.term, before.rule.long_term_after_months) == (TaxTerm.SHORT, 36)
+    assert (after.term, after.rule.long_term_after_months, rate(after)) == (
+        TaxTerm.LONG,
+        12,
+        Decimal("12.5"),
+    )
+    assert choose(GOLD, date(2020, 1, 1), date(2024, 7, 22)).rule.indexation
+
+
+@pytest.mark.parametrize("asset_class", [UNLISTED, TaxAssetClass.OTHER_FUND_LISTED])
+def test_another_fund_bought_from_april_2023_and_sold_before_april_2025_is_refused(
+    asset_class: TaxAssetClass,
+) -> None:
+    with pytest.raises(NoRuleError, match="Missing: that annual average for the scheme"):
+        choose(asset_class, date(2023, 4, 1), date(2025, 3, 31))
+    assert choose(asset_class, date(2023, 4, 1), date(2025, 4, 2)).term is TaxTerm.LONG
 
 
 def test_a_transfer_before_the_rules_begin_is_refused() -> None:

@@ -1,9 +1,10 @@
 """The official pages the seeded tax rules cite, with each passage copied verbatim.
 
-Read by hand on 20 Nov 2026. The app never fetches them. The Income Tax Department's own
-capital-gains page answered 403 to the VPS that day, so the spec's reading of it on 13 Nov 2026
-is cited as that, and the department's rules are confirmed from the Ministry of Finance's
-releases, AMFI's note and the Finance Bill 2026 memorandum instead.
+Read by hand on 20 Nov 2026, and the Acts, the 2024 memorandum, SEBI's master circulars and the
+Securities Contracts (Regulation) Act on 21 Nov 2026. The app never fetches them. The Income
+Tax Department's own site answered 403 to the VPS both days, so the spec's reading of its
+capital-gains page on 13 Nov 2026 is cited as that, and the rules rest on the Acts as published
+in the Gazette of India, the Ministry of Finance's releases, AMFI's note and SEBI instead.
 """
 
 from dataclasses import dataclass
@@ -24,6 +25,17 @@ AMFI_NOTE = (
 MEMO_2026 = "https://www.indiabudget.gov.in/doc/memo.pdf"
 ACT_2025 = "https://www.pib.gov.in/PressNoteDetails.aspx?ModuleId=3&NoteId=155137&lang=2&reg=3"
 ITD_CAPITAL_GAIN = "https://www.incometaxindia.gov.in/w/capital-gain"
+# The Finance (No. 2) Act, 2024 (15 of 2024) and the Income-tax Act, 2025 (30 of 2025) as
+# published in the Gazette of India.
+FINANCE_ACT_2024 = "https://egazette.gov.in/WriteReadData/2024/256436.pdf"
+INCOME_TAX_ACT_2025 = "https://egazette.gov.in/WriteReadData/2025/265620.pdf"
+MEMO_2024 = "https://www.indiabudget.gov.in/budget2024-25/doc/memo.pdf"
+SEBI_MASTER_2024 = "https://www.sebi.gov.in/sebi_data/attachdocs/jun-2024/1719488538007.pdf"
+SEBI_MASTER_2026 = "https://www.sebi.gov.in/sebi_data/attachdocs/mar-2026/1774024028162.pdf"
+SCRA = (
+    "https://www.ifsca.gov.in/Document/Legal/"
+    "75-the-securities-contracts-regulation-act-195612092020035255.pdf"
+)
 
 FAQ_IN_FORCE = Source(
     CBDT_FAQ,
@@ -160,4 +172,118 @@ SPEC_ITD_SPECIFIED = Source(
     "[Not re-read: the page answered 403 on 20 Nov 2026. The spec's reading of 13 Nov 2026:] "
     "Taxed at the investor’s slab rate, regardless of holding period (ITD/AMFI/section 50AA "  # noqa: RUF001
     "framework [...]). No indexation.",
+)
+
+ACT_2024_HOLDING = Source(
+    FINANCE_ACT_2024,
+    "[Finance (No. 2) Act, 2024, section 3, amending section 2 of the Income-tax Act, 1961] "
+    "(b) in clause (42A), with effect from the 23rd day of July, 2024,\u2013\u2013 (i) in the "
+    "opening portion, for the words “thirty-six months”, the words “twenty-four months” shall be "
+    "substituted and shall be deemed to have been substituted; (ii) in the first "
+    "proviso,\u2013\u2013 (A) the brackets and words “(other than a unit)” shall be omitted and "
+    "shall be deemed to have been omitted;",
+)
+ACT_2024_50AA = Source(
+    FINANCE_ACT_2024,
+    "[Section 21, amending section 50AA:] “Notwithstanding anything contained in clause (42A) "
+    "of section 2 or section 48, where the capital asset— (a) is a unit of a Specified Mutual "
+    "Fund acquired on or after the 1st day of April, 2023 or a Market Linked Debenture;",
+)
+ACT_2024_NEW_DEFINITION = Source(
+    FINANCE_ACT_2024,
+    "(b) in the Explanation, for clause (ii), the following clause shall be substituted with "
+    "effect from the 1st day of April, 2026, namely:\u2013\u2013 \u2018(ii) “Specified Mutual "
+    "Fund” means,\u2013\u2013 (a) a Mutual Fund by whatever name called, which invests more than "
+    "sixty-five per cent. of its total proceeds in debt and money market instruments; or (b) a "
+    "fund which invests "
+    "sixty-five per cent. or more of its total proceeds in units of a fund referred to in "
+    "sub-clause (a):",
+)
+MEMO_2024_HOLDING = Source(
+    MEMO_2024,
+    "[Memorandum explaining the Finance (No. 2) Bill, 2024] For all listed securities, the "
+    "holding period is proposed to be 12 months and for all other assets, it shall be 24 months.",
+)
+MEMO_2024_GOLD = Source(
+    MEMO_2024,
+    "The requirement of investment of not more than 35% in equity shares has also impacted "
+    "other funds which are not debt-oriented funds, but invest below 35% in equity shares. Such "
+    "funds which are adversely impacted include Exchange Traded Funds (ETFs), Gold Mutual Funds "
+    "and Gold ETFs.",
+)
+MEMO_2024_FROM_AY = Source(
+    MEMO_2024,
+    "The above amendment under clause (ii) of Explanation of section 50AA is proposed to be "
+    "brought into effect from 1st day of April, 2026 and shall be applicable from AY 2026-27 "
+    "onwards.",
+)
+SCRA_UNITS = Source(
+    SCRA,
+    "[Securities Contracts (Regulation) Act, 1956, section 2] (h) “securities” include— [...] "
+    "(id) units or any other such instrument issued to the investors under any mutual fund "
+    "scheme;",
+)
+ACT_2025_HOLDING = Source(
+    INCOME_TAX_ACT_2025,
+    "[Income-tax Act, 2025, section 2] (101)(a) “short-term capital asset” means a capital "
+    "asset held by an assessee for not more than twenty-four months immediately preceding the "
+    "date of its transfer; and (b) where the capital asset is a\u2013\u2013 (i) security listed in "
+    "a recognised stock exchange in India; or [...] the provisions of sub-clause (a) shall have "
+    "effect, as if for the words “twenty-four months”, the words “twelve months” had been "
+    "substituted;",
+)
+ACT_2025_SECURITY = Source(
+    INCOME_TAX_ACT_2025,
+    "(B) “security” shall have the same meaning as assigned to it in section 2(h) of the "
+    "Securities Contracts (Regulation) Act, 1956;",
+)
+ACT_2025_76 = Source(
+    INCOME_TAX_ACT_2025,
+    "76. (1) Irrespective of anything contained in section 2(101) or section 72, the gains on "
+    "the transfer or redemption or maturity, of a capital asset as mentioned in sub-section (2) "
+    "shall be treated as short-term capital gains [...] (2) For the purposes of sub-section (1), "
+    "the capital asset shall be— (a) a unit of a Specified Mutual Fund acquired on or after the "
+    "1st April, 2023 or a Market Linked Debenture;",
+)
+ACT_2025_SPECIFIED = Source(
+    INCOME_TAX_ACT_2025,
+    "(b) “Specified Mutual Fund” means a Mutual Fund, by whatever name called, which invests "
+    "more than 65% of its total proceeds in debt and money market instruments or a fund which "
+    "invests 65% or more of its total proceeds in units of such Mutual Fund,",
+)
+ACT_2025_197 = Source(
+    INCOME_TAX_ACT_2025,
+    "197.(1) Where the total income of an assessee includes any income arising from the transfer "
+    "of a long-term capital asset which is chargeable under the head “Capital gains”, [...] (b) "
+    "income-tax calculated on such long-term capital gains at the rate of 12.5%.",
+)
+ACT_2025_EQUITY_FUND = Source(
+    INCOME_TAX_ACT_2025,
+    "[Section 198] (8) For the purposes of this section, the expression “equity oriented fund” "
+    "means a fund set up under a scheme of a mutual fund [...] (ii) in any other case, a minimum "
+    "of 65% of the total proceeds of such fund is invested in the equity shares of domestic "
+    "companies listed on a recognised stock exchange,",
+)
+SEBI_2024_GOLD = Source(
+    SEBI_MASTER_2024,
+    "[SEBI Master Circular for Mutual Funds, 27 Jun 2024] 3.2.1 A Gold Exchange Traded Fund "
+    "(GETF) Scheme shall invest primarily in: 3.2.1.1 Gold and [...] 3.2.1.2 Gold related "
+    "instruments.",
+)
+SEBI_2024_SILVER = Source(
+    SEBI_MASTER_2024,
+    "3.3.2 A Silver ETF scheme shall invest at least 95% of the net assets of the scheme in: "
+    "[...] 3.3.2.1 Silver and 3.3.2.2 Silver related instruments.",
+)
+SEBI_2026_ALLOCATION = Source(
+    SEBI_MASTER_2026,
+    "[SEBI Master Circular for Mutual Funds, 20 Mar 2026, 4.2.2, Asset Allocation] A Gold "
+    "Exchange Traded Fund (Gold ETF) Scheme shall invest at least 95% of the net assets of the "
+    "scheme in: a) Gold and b) Gold related instruments [...] A Silver ETF scheme shall invest at "
+    "least 95% of the net assets of the scheme in: a) Silver and b) Silver related instruments.",
+)
+SEBI_2026_LISTED = Source(
+    SEBI_MASTER_2026,
+    "[Liquidity] a) Units of Gold/ Silver ETFs shall be listed on the recognized Stock "
+    "Exchange(s).",
 )

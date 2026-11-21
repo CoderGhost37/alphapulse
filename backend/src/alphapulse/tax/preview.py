@@ -8,9 +8,9 @@ cumulative rounding, exactly as if the sale had been entered. Proceeds are the q
 the price, rounded half to even to 4 places, before any sale charges.
 
 Rule. Each lot's term and rule come from `choose_rule` for the holding's tax asset class and
-the two dates. A scheme's class counts only once Kushagra has confirmed it with an override in
-Settings: a class read from the SEBI category alone can be wrong (a fund investing abroad under
-an equity category), so it is unconfirmed and its lots cannot be estimated. A listed share lot
+the two dates. A scheme's class is Kushagra's override, else the class its SEBI category
+settles; a scheme whose category does not settle it needs review, and its lots cannot be
+estimated until he sets a class in Settings. A listed share lot
 without STT paid on its purchase is outside sections 111A and 112A, which no stored rule
 covers. An ELSS lot before its lock ends cannot be sold, so it is shown and left out.
 
@@ -60,8 +60,8 @@ from alphapulse.lots.engine import (
 )
 from alphapulse.lots.periods import months_held
 from alphapulse.lots.store import Holding, InstrumentHolding, SchemeHolding, stored_lots
-from alphapulse.models import Account, Instrument, Scheme, SchemeTaxClassification, Transaction
-from alphapulse.models.enums import SchemeTaxClass, TaxAssetClass, TaxTerm
+from alphapulse.models import Account, Instrument, Scheme, Transaction
+from alphapulse.models.enums import TaxAssetClass, TaxTerm
 from alphapulse.tax.estimate import Estimate, Taxed, estimate, indexation_reason
 from alphapulse.tax.exit_loads import Applied, Schedule, applied, load_amount, schedule_of
 from alphapulse.tax.profile import TaxProfile, tax_profile
@@ -89,26 +89,6 @@ def financial_year(day: date) -> int:
 
 def year_bounds(year: int) -> tuple[date, date]:
     return date(year, 4, 1), date(year + 1, 4, 1)
-
-
-def _class_name(value: SchemeTaxClass | TaxAssetClass) -> str:
-    return value.value.replace("_", " ")
-
-
-def confirmed_class(session: Session, target: Instrument | Scheme) -> TaxClass:
-    """The tax asset class to choose rules for, refusing a scheme class not yet confirmed."""
-    found = tax_class_of(session, target)
-    if not isinstance(target, Scheme) or found.asset_class is None:
-        return found
-    row = session.get_one(SchemeTaxClassification, target.id)
-    if row.override_class is None:
-        return TaxClass(
-            None,
-            f"The scheme's tax class, {_class_name(row.derived_class)}, comes from its SEBI "
-            f"category ({row.basis}) and is not confirmed. Confirm it with Set class in "
-            "Settings, Scheme tax classes.",
-        )
-    return found
 
 
 def stt_reason(acquired_on: date) -> str:
@@ -183,7 +163,7 @@ def realised_items(session: Session, rules: Sequence[Rule], year: int) -> list[R
         if not matches:
             continue
         target = _target_of(session, holding)
-        tax_class = confirmed_class(session, target)
+        tax_class = tax_class_of(session, target)
         names = origin_names(session, list(book.lots))
         rows = stored_lots(session, holding, book)
         account = session.get_one(Account, holding.account_id)
@@ -455,7 +435,7 @@ def preview(
 
     rules = stored_rules(session)
     profile, updated_at = tax_profile(session)
-    tax_class = confirmed_class(session, target)
+    tax_class = tax_class_of(session, target)
     names = origin_names(session, list(book.lots))
     stt = {origin: row.stt_paid for origin, row in stored_lots(session, holding, book).items()}
     schedule = schedule_of(session, target.id) if isinstance(target, Scheme) else None

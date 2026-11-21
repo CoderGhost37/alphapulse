@@ -53,7 +53,7 @@ export function SchemeClassesCard() {
       cell: (row) => (
         <span className={styles.wrap}>
           {SCHEME_CLASS_LABELS[row.tax_class]}
-          {row.override_class && ` (set by hand: ${row.override_reason})`}
+          {row.override_class && ` (override: ${row.override_reason})`}
           {row.lock_in_months != null && `. Locked in for ${row.lock_in_months} months after allotment.`}
           <span className={styles.hint}>{row.override_class ? `From the category: ${SCHEME_CLASS_LABELS[row.derived_class]}` : row.derived_reason}</span>
         </span>

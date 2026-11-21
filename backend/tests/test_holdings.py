@@ -213,18 +213,21 @@ def test_a_lot_turns_long_term_the_day_after_twelve_calendar_months(
 
 
 @pytest.mark.usefixtures("rules")
-def test_a_gold_etf_lot_shows_its_rule_needs_review(session: Session) -> None:
+def test_a_gold_etf_lot_takes_the_listed_unit_period(session: Session) -> None:
     gold = instrument(session, GOLDBEES, "GOLDBEES", AssetClass.GOLD)
     account = demat(session)
-    trade(session, account, GOLDBEES, entry(BUY, date(2025, 1, 10), "100", "60"))
+    trade(session, account, GOLDBEES, entry(BUY, date(2026, 1, 10), "100", "60"))
 
     sheet = lot_sheet(
         session, InstrumentHolding(account.id, gold.id), gold, stored_rules(session), TODAY
     )
 
     (lot,) = sheet.open_lots
-    assert lot.term.term is None and lot.days_to_long_term is None
-    assert lot.term.reason is not None and "needs review" in lot.term.reason
+    assert (lot.term.term, lot.term.rule_code, lot.term.long_term_from) == (
+        TaxTerm.SHORT,
+        "gold_silver_etf.from-2023.stcg.2025-04-01",
+        date(2027, 1, 11),
+    )
 
 
 @pytest.mark.usefixtures("rules")

@@ -284,7 +284,7 @@ function SchemeSheet({ fund, show }: { fund: FundDetail; show: (calculation: Cal
         <p className={styles.hint}>
           {scheme.category ?? 'No SEBI category'}.{' '}
           {fund.tax_class
-            ? `Tax class: ${SCHEME_CLASS_LABELS[fund.tax_class.tax_class]}${fund.tax_class.overridden ? ', set by hand' : ''}.`
+            ? `Tax class: ${SCHEME_CLASS_LABELS[fund.tax_class.tax_class]}${fund.tax_class.overridden ? ', overridden' : ''}.`
             : 'No tax class yet.'}
         </p>
         {scheme.latest_nav && (

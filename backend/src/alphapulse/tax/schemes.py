@@ -1,17 +1,24 @@
 """The tax class of each AMFI scheme, worked out from its SEBI category and never from its name,
 with Kushagra's override.
 
-AMFI's file states a category such as `Equity Scheme - Large Cap Fund`: a group, a hyphen, a
-sub-category. Equity schemes, ELSS, arbitrage funds and equity index funds and ETFs are
-equity-oriented; debt schemes, gilt funds and debt index funds and ETFs are specified debt
-funds. Hybrids, gold and silver, fund-of-funds, overseas funds, solution-oriented and life-cycle
-funds, other ETFs and AMFI's older unsplit categories (`Income`, `Growth`, `Other Scheme -
-Index Funds`) need review, because the category does not settle their equity share.
+AMFI's NAV file states a category such as `Equity Scheme - Large Cap Fund`: a group, a hyphen,
+a sub-category, from SEBI's categorisation (Master Circular for Mutual Funds, section 2.6). A
+class derived from a category that settles it counts without an override: equity schemes and
+ELSS, equity index funds and ETFs are equity-oriented (SEBI's equity categories hold at least
+65% in equity), debt schemes, gilt funds and debt index funds and ETFs are specified debt funds,
+and gold and silver ETFs are their own class. Hybrids (arbitrage funds too), fund-of-funds
+(domestic and overseas, gold ones included), overseas ETFs, solution-oriented and life-cycle
+funds, other ETFs and AMFI's older unsplit categories (`Income`, `Growth`, `Other Scheme - Index
+Funds`) need review, because the category does not settle their share in domestic equity.
+
+A few schemes sit in an equity category but invest abroad, so they are not equity-oriented.
+The name is never read, so they are `DECIDED` by AMFI code: each gets an override once, with
+the decision as its reason, audited, and Kushagra can change or clear it in Settings.
 """
 
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
@@ -23,6 +30,9 @@ from alphapulse.models.enums import SchemeTaxClass
 
 EQUITY = SchemeTaxClass.EQUITY_ORIENTED_FUND
 DEBT = SchemeTaxClass.SPECIFIED_DEBT_FUND
+GOLD_SILVER = SchemeTaxClass.GOLD_SILVER_ETF
+LISTED = SchemeTaxClass.OTHER_FUND_LISTED
+UNLISTED = SchemeTaxClass.OTHER_FUND_UNLISTED
 REVIEW = SchemeTaxClass.NEEDS_REVIEW
 
 EQUITY_GROUPS = frozenset({"Equity Scheme", "Equity Schemes"})
@@ -35,10 +45,21 @@ EXACT = {
     "Exchange Traded Funds (ETFs) - Equity ETF": (EQUITY, "An ETF tracking equity."),
     "Index Funds - Debt Funds": (DEBT, "An index fund tracking debt."),
     "Exchange Traded Funds (ETFs) - Debt ETF": (DEBT, "An ETF tracking debt."),
+    "Exchange Traded Funds (ETFs) - Gold ETF": (GOLD_SILVER, "A gold ETF."),
+    "Other Scheme - Gold ETF": (GOLD_SILVER, "A gold ETF."),
+    "Exchange Traded Funds (ETFs) - Silver ETF": (GOLD_SILVER, "A silver ETF."),
 }
 REVIEW_REASONS = (
-    ("Gold", "Gold: the plan leaves gold to review."),
-    ("Silver", "Silver: the plan leaves silver with gold, to review."),
+    (
+        "Gold",
+        "A gold fund that is not an ETF: its units are unlisted, so set it to other fund, "
+        "unlisted, once its holdings are known.",
+    ),
+    (
+        "Silver",
+        "A silver fund that is not an ETF: its units are unlisted, so set it to other fund, "
+        "unlisted, once its holdings are known.",
+    ),
     ("overseas", "Invests overseas, so not in domestic equity: to review."),
     ("Overseas", "Invests overseas, so not in domestic equity: to review."),
     ("Fund of Funds", "A fund of funds: its class depends on the funds it holds."),
@@ -50,6 +71,44 @@ REVIEW_REASONS = (
     ("Other ETF", "Another kind of ETF: the category does not say what it tracks."),
     ("Index Funds", "An index fund of AMFI's older category: may track equity or debt."),
 )
+
+
+DECIDED_ON = date(2026, 11, 21)
+DECIDER = "coordinator"
+DECIDE_ACTION = "decide_scheme_tax_class"
+ABROAD = (
+    "Decided on 21 Nov 2026 by the coordinator under Kushagra's delegation: the scheme invests "
+    "abroad, so it is not equity-oriented, which needs at least 65% of its proceeds in equity "
+    "shares of domestic listed companies (section 198(8) of the Income-tax Act, 2025)."
+)
+DECIDED: dict[int, tuple[SchemeTaxClass, str]] = {
+    **dict.fromkeys(
+        (
+            # Aditya Birla Sun Life International Equity Fund
+            106872, 106873, 119516, 119517,
+            # ICICI Prudential US Bluechip Equity Fund
+            117619, 117620, 120185, 120186,
+            # Nippon India Japan Equity Fund
+            130858, 130859, 130860, 130861, 130863, 130864,
+            # Nippon India Taiwan Equity Fund
+            149325, 149327, 149328, 149329,
+            # Nippon India US Equity Opportunities Fund
+            134922, 134923, 134924, 134925,
+        ),
+        (UNLISTED, f"{ABROAD} An open-ended scheme, so its units are unlisted."),
+    ),
+    # Mirae Asset S&P 500 Top 50 ETF
+    149169: (LISTED, f"{ABROAD} An ETF, so its units are listed."),
+    **dict.fromkeys(
+        # Franklin Asian Equity Fund
+        (106978, 106979, 118558, 118559),
+        (
+            UNLISTED,
+            f"{ABROAD} Its factsheet of 30 Sep 2026 benchmarks it 75% to MSCI Asia (Ex-Japan) "
+            "and 25% to the Nifty 500. An open-ended scheme, so its units are unlisted.",
+        ),
+    ),
+}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -74,7 +133,12 @@ def classify(category: str | None) -> Classification:
     if group in DEBT_GROUPS:
         return Classification(DEBT, "A debt scheme.", None)
     if group in HYBRID_GROUPS and sub.startswith("Arbitrage"):
-        return Classification(EQUITY, "An arbitrage fund.", None)
+        return Classification(
+            REVIEW,
+            "An arbitrage fund, a hybrid category: equity-oriented only with at least 65% of its "
+            "proceeds in domestic listed equity shares, which the category does not state.",
+            None,
+        )
     for marker, reason in REVIEW_REASONS:
         if marker in text:
             return Classification(REVIEW, reason, None)
@@ -123,7 +187,55 @@ def classify_schemes(session: Session, *, now: datetime) -> int:
                 | {"classified_at": statement.excluded.classified_at},
             )
         )
-    return len(rows)
+    return len(rows) + apply_decisions(session, now=now)
+
+
+def apply_decisions(session: Session, *, now: datetime) -> int:
+    """Set each `DECIDED` class as the scheme's override, once per scheme, audited, and return
+    the overrides set. A scheme Kushagra had already overridden keeps his class; the decision
+    is still audited, so it is never applied later, after he changes or clears an override.
+    """
+    decided_before = set(
+        session.scalars(
+            select(AuditLog.entity_id).where(
+                AuditLog.action == DECIDE_ACTION, AuditLog.entity_type == "scheme_tax_class"
+            )
+        )
+    )
+    pending = [code for code in DECIDED if str(code) not in decided_before]
+    if not pending:
+        return 0
+    found = session.execute(
+        select(Scheme.amfi_code, SchemeTaxClassification)
+        .join(SchemeTaxClassification, SchemeTaxClassification.scheme_id == Scheme.id)
+        .where(Scheme.amfi_code.in_(pending))
+        .with_for_update(of=SchemeTaxClassification)
+    )
+    applied = 0
+    for amfi_code, row in found:
+        tax_class, reason = DECIDED[amfi_code]
+        before = _audit_state(row)
+        apply = row.override_class is None
+        if apply:
+            row.override_class = tax_class
+            row.override_reason = reason
+            row.overridden_at = now
+            applied += 1
+        session.add(
+            AuditLog(
+                occurred_at=now,
+                actor=DECIDER,
+                action=DECIDE_ACTION,
+                entity_type="scheme_tax_class",
+                entity_id=str(amfi_code),
+                before=before,
+                after=_audit_state(row)
+                | {"decided_on": DECIDED_ON.isoformat(), "decided_class": tax_class.value}
+                | {"applied": apply},
+            )
+        )
+    session.flush()
+    return applied
 
 
 class SchemeNotFoundError(LookupError):

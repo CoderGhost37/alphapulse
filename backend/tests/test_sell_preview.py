@@ -3,8 +3,10 @@
 The clock is 20 Nov 2026 16:00 IST, so a sale today is in FY 2026-27. The seeded profile is
 slab 25%, no surcharge and 4% cess, for FY 2026-27 with nothing realised. Every rate below is
 the stored rule's: listed shares and equity-oriented funds 20% short-term and 12.5% long-term
-over a ₹1.25 lakh yearly exemption since 23 Jul 2024, and a specified debt fund bought from
-1 Apr 2023 at the slab rate whatever the holding period.
+over a ₹1.25 lakh yearly exemption since 23 Jul 2024, a specified debt fund bought from
+1 Apr 2023 at the slab rate whatever the holding period, and a gold or silver ETF unit bought
+from 1 Apr 2023 and sold from 1 Apr 2025 short-term at the slab rate and long-term after 12
+months at 12.5% with no exemption.
 """
 
 from dataclasses import replace
@@ -190,8 +192,8 @@ def test_case_3_a_lot_one_day_short_of_twelve_months(session: Session, shares: A
 
 
 def test_case_4_a_debt_fund_bought_after_1_april_2023(session: Session) -> None:
+    # The class comes from the SEBI category alone, which settles it: no override needed.
     debt_fund(session)
-    set_override(session, LIQUID_CODE, SchemeTaxClass.SPECIFIED_DEBT_FUND, CONFIRMED, now=NOW)
     units = folio(session)
     fund(session, units, LIQUID_CODE, entry(BUY, date(2024, 6, 3), "1000", "25.5", stt_paid=False))
 
@@ -221,7 +223,6 @@ def test_case_4_a_debt_fund_bought_after_1_april_2023(session: Session) -> None:
 def test_case_5_an_elss_lot_still_locked(session: Session) -> None:
     elss = scheme(session, ELSS_CODE, "Tax Saver Fund", SchemeTaxClass.EQUITY_ORIENTED_FUND, 36)
     nav(session, elss, date(2026, 11, 19), "62.5")
-    set_override(session, ELSS_CODE, SchemeTaxClass.EQUITY_ORIENTED_FUND, CONFIRMED, now=NOW)
     units = folio(session)
     fund(session, units, ELSS_CODE, entry(BUY, date(2023, 6, 1), "100", "40", stt_paid=False))
     fund(session, units, ELSS_CODE, entry(BUY, date(2024, 3, 15), "200", "50", stt_paid=False))
@@ -282,25 +283,109 @@ def test_a_sale_across_several_lots_takes_fifo_shares(
     assert figures.total == D("102.752")
 
 
-def test_a_rule_that_needs_review_cannot_be_estimated(session: Session, shares: Account) -> None:
-    gold = instrument(session, GOLDBEES, "GOLDBEES", AssetClass.GOLD)
-    close(session, gold, date(2026, 11, 19), "75")
-    trade(session, shares, GOLDBEES, entry(BUY, date(2025, 1, 10), "100", "60"))
+@pytest.fixture
+def gold(session: Session) -> Instrument:
+    row = instrument(session, GOLDBEES, "GOLDBEES", AssetClass.GOLD)
+    close(session, row, date(2026, 11, 19), "75")
+    return row
+
+
+def test_a_gold_etf_bought_after_april_2025_is_short_term_at_the_slab_rate(
+    session: Session, gold: Instrument, shares: Account
+) -> None:
+    trade(session, shares, GOLDBEES, entry(BUY, date(2025, 11, 20), "100", "60", stt_paid=False))
 
     found = sell(session, shares, GOLDBEES, "100")
 
+    # Bought 20 Nov 2025, sold 20 Nov 2026: not more than 12 months, short-term. Gain
+    # 100 x (75 - 60) = 1,500 at the 25% slab = 375, cess 15, total 390.
     (lot,) = found.worked.lots
-    # The quantity and gain show: 100 x (75 - 60) = 1,500. No term and no tax.
-    assert (lot.item.match.quantity, lot.item.gain, lot.item.term.term) == (D(100), D(1500), None)
-    assert lot.item.cannot_estimate is not None
-    assert lot.item.cannot_estimate.startswith("Rule gold_silver_etf.ltcg.2025-04-01 needs review")
-    figures = found.worked.estimate
-    assert not figures.complete and figures.buckets == ()
-    assert figures.cannot_estimate == (lot.item.cannot_estimate,)
+    assert (lot.item.gain, lot.item.term.term, lot.days_to_long_term) == (
+        D(1500),
+        TaxTerm.SHORT,
+        1,
+    )
+    (bucket,) = found.worked.estimate.buckets
+    assert (bucket.rule.code, bucket.rate_from, bucket.rate_percent, bucket.tax) == (
+        "gold_silver_etf.from-2023.stcg.2025-04-01",
+        "slab",
+        D(25),
+        D(375),
+    )
+    assert found.worked.estimate.total == D(390)
+    # On 21 Nov 2026 it is long-term: 1,500 at 12.5% = 187.50, cess 7.50, total 195.
+    (wait,) = found.waiting
+    assert (wait.on, wait.total_now, wait.total_then, wait.change) == (
+        date(2026, 11, 21),
+        D(390),
+        D(195),
+        D(-195),
+    )
 
 
-def test_an_unconfirmed_scheme_class_cannot_be_estimated(session: Session) -> None:
-    debt_fund(session)
+def test_a_gold_etf_held_over_12_months_is_long_term_at_12_5_percent(
+    session: Session, gold: Instrument, shares: Account
+) -> None:
+    trade(session, shares, GOLDBEES, entry(BUY, date(2025, 6, 10), "100", "60", stt_paid=False))
+    # A unit bought before 1 Apr 2023, outside section 50AA, is long-term after 12 months too.
+    trade(session, shares, GOLDBEES, entry(BUY, date(2022, 11, 15), "40", "43.5", stt_paid=False))
+
+    found = sell(session, shares, GOLDBEES, "140")
+
+    # FIFO takes the 2022 lot first: 40 x (75 - 43.5) = 1,260. Then 100 x 15 = 1,500. Both
+    # long-term at 12.5% with no exemption: 2,760 x 12.5% = 345, cess 13.80, total 358.80.
+    older, newer = found.worked.lots
+    assert (older.item.rule.code, older.item.gain) == (  # type: ignore[union-attr]
+        "gold_silver_etf.before-2023.ltcg.2024-07-23",
+        D(1260),
+    )
+    assert (newer.item.rule.code, newer.item.gain) == (  # type: ignore[union-attr]
+        "gold_silver_etf.from-2023.ltcg.2025-04-01",
+        D(1500),
+    )
+    assert [b.tax for b in found.worked.estimate.buckets] == [D("157.5"), D("187.5")]
+    assert all(b.exemption is None for b in found.worked.estimate.buckets)
+    assert found.worked.estimate.total == D("358.8")
+    assert found.waiting == ()
+
+
+def test_older_gold_etf_units_sold_in_the_past_stay_unresolved_where_still_true(
+    session: Session, gold: Instrument, shares: Account
+) -> None:
+    trade(session, shares, GOLDBEES, entry(BUY, date(2020, 5, 4), "10", "40", stt_paid=False))
+    trade(session, shares, GOLDBEES, entry(SELL, date(2024, 2, 1), "10", "55", stt_paid=False))
+    trade(session, shares, GOLDBEES, entry(BUY, date(2023, 6, 1), "10", "50", stt_paid=False))
+    trade(session, shares, GOLDBEES, entry(SELL, date(2024, 12, 2), "10", "65", stt_paid=False))
+
+    # A unit bought before 1 Apr 2023 and sold before 23 Jul 2024 after 36 months: 20% with
+    # indexation, and the cost inflation index is not stored, so no estimate.
+    (older,) = realised_year(session, 2023).items
+    assert older.item.rule is not None
+    assert older.item.rule.code == "gold_silver_etf.before-2023.ltcg.2023-04-01"
+    assert older.item.cannot_estimate is not None and "indexation" in older.item.cannot_estimate
+    # A unit bought from 1 Apr 2023 and sold before 1 Apr 2025 was a specified fund's: short-term
+    # at the slab rate, 10 x 15 = 150 at 25% = 37.50, cess 1.50, total 39.
+    year = realised_year(session, 2024)
+    (newer,) = year.items
+    assert (newer.item.rule.code, newer.item.term.term) == (  # type: ignore[union-attr]
+        "gold_silver_etf.from-2023.slab.2023-04-01",
+        TaxTerm.SHORT,
+    )
+    assert year.estimate.total == D(39)
+
+
+def test_a_scheme_whose_category_does_not_settle_its_class_cannot_be_estimated(
+    session: Session,
+) -> None:
+    hybrid = scheme(
+        session,
+        LIQUID_CODE,
+        "Balanced Advantage Fund",
+        SchemeTaxClass.NEEDS_REVIEW,
+        None,
+        category="Hybrid Scheme - Dynamic Asset Allocation or Balanced Advantage",
+    )
+    nav(session, hybrid, date(2026, 11, 19), "28.75")
     units = folio(session)
     fund(session, units, LIQUID_CODE, entry(BUY, date(2024, 6, 3), "1000", "25.5", stt_paid=False))
 
@@ -309,12 +394,18 @@ def test_an_unconfirmed_scheme_class_cannot_be_estimated(session: Session) -> No
     (lot,) = found.worked.lots
     assert lot.item.gain == D(3250) and lot.item.term.term is None
     assert found.tax_class.asset_class is None
-    assert lot.item.cannot_estimate == (
-        "The scheme's tax class, specified debt fund, comes from its SEBI category (Debt Scheme "
-        "- Liquid Fund) and is not confirmed. Confirm it with Set class in Settings, Scheme tax "
-        "classes."
-    )
+    assert lot.item.cannot_estimate == "The scheme's tax class needs review: Seeded for a test."
     assert not found.worked.estimate.complete
+
+    # Kushagra's override settles it.
+    set_override(session, LIQUID_CODE, SchemeTaxClass.OTHER_FUND_UNLISTED, CONFIRMED, now=NOW)
+    found = sell(session, units, str(LIQUID_CODE), "1000")
+    (lot,) = found.worked.lots
+    assert (lot.item.term.term, lot.item.rule.code) == (  # type: ignore[union-attr]
+        TaxTerm.LONG,
+        "other_fund_unlisted.from-2023.ltcg.2025-04-01",
+    )
+    assert found.worked.estimate.complete
 
 
 def test_a_share_lot_without_stt_on_its_purchase_cannot_be_estimated(

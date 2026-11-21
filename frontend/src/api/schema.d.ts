@@ -4580,7 +4580,7 @@ export interface components {
             asset_class: string;
             /**
              * Class Confirmed
-             * @description For a scheme, whether Kushagra confirmed its tax class with an override in Settings; the sell preview estimates only a confirmed class. Null for a share or ETF.
+             * @description For a scheme, whether its tax class is settled, by Kushagra's override or by a SEBI category that settles it; the sell preview estimates only a settled class. Null for a share or ETF.
              */
             class_confirmed: boolean | null;
             /**

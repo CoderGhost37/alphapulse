@@ -21,6 +21,25 @@ OFFICIAL_HOSTS = {
     "www.amfiindia.com",
     "www.indiabudget.gov.in",
     "www.incometaxindia.gov.in",
+    "egazette.gov.in",
+    "www.sebi.gov.in",
+    "www.ifsca.gov.in",
+}
+# The nine rules seeded needing review on 20 Nov 2026 and what became of each on 21 Nov 2026.
+VERIFIED_FROM_REVIEW = {
+    "specified_debt_fund.before-2023.stcg.2023-04-01",
+    "specified_debt_fund.before-2023.ltcg.2023-04-01",
+    "specified_debt_fund.before-2023.stcg.2024-07-23",
+    "specified_debt_fund.before-2023.ltcg.2024-07-23",
+}
+STILL_IN_REVIEW = {
+    "other_fund_listed.from-2023.2023-04-01",
+    "other_fund_unlisted.from-2023.2023-04-01",
+}
+GOLD_REPLACED = {
+    "gold_silver_etf.2023-04-01",
+    "gold_silver_etf.stcg.2025-04-01",
+    "gold_silver_etf.ltcg.2025-04-01",
 }
 
 
@@ -54,6 +73,58 @@ def test_every_seeded_rule_has_an_official_source_and_a_state() -> None:
             assert rule.term is not None and rule.rate_kind is not None, rule.code
         else:
             assert rule.verified_on is None and rule.review_reason, rule.code
+
+
+def test_the_reviewed_rules_are_verified_and_only_the_old_specified_test_stays_open() -> None:
+    by_code = {rule.code: rule for rule in SEEDED_RULES}
+
+    for code in VERIFIED_FROM_REVIEW:
+        assert by_code[code].status is TaxRuleStatus.VERIFIED, code
+        assert by_code[code].verified_on == date(2026, 11, 21), code
+    assert {r.code for r in SEEDED_RULES if r.status is TaxRuleStatus.NEEDS_REVIEW} == (
+        STILL_IN_REVIEW
+    )
+    for code in STILL_IN_REVIEW:
+        reason = by_code[code].review_reason
+        assert reason is not None and "Missing: that annual average for the scheme" in reason
+    gold = [rule for rule in SEEDED_RULES if rule.asset_class is TaxAssetClass.GOLD_SILVER_ETF]
+    assert not GOLD_REPLACED & set(by_code)
+    assert len(gold) == 7
+    assert all(r.status is TaxRuleStatus.VERIFIED and r.verified_on for r in gold)
+    for rule in gold:
+        assert any(source.url.startswith("https://www.sebi.gov.in/") for source in rule.sources)
+        assert any(source.url.startswith("https://egazette.gov.in/") for source in rule.sources)
+
+
+def test_reseeding_a_database_seeded_before_the_review_replaces_the_gold_rules(
+    session: Session,
+) -> None:
+    sync_tax_rules(session, now=NOW)
+    old_gold = TaxRule(
+        code="gold_silver_etf.ltcg.2025-04-01",
+        asset_class=TaxAssetClass.GOLD_SILVER_ETF,
+        indexation=False,
+        section="112",
+        sources=[{"url": "https://www.amfiindia.com/", "passage": "x"}],
+        status=TaxRuleStatus.NEEDS_REVIEW,
+        review_reason="The plan puts gold and silver ETFs in the other-fund bucket.",
+        updated_at=NOW,
+    )
+    session.add(old_gold)
+    debt = session.scalars(
+        select(TaxRule).where(TaxRule.code == "specified_debt_fund.before-2023.ltcg.2024-07-23")
+    ).one()
+    debt.status, debt.verified_on, debt.review_reason = TaxRuleStatus.NEEDS_REVIEW, None, "old"
+    session.flush()
+
+    assert sync_tax_rules(session, now=NOW + timedelta(days=1)) == 2
+
+    [removed] = audits(session, "tax_rule.remove")
+    assert removed.entity_id == "gold_silver_etf.ltcg.2025-04-01"
+    [reseed] = audits(session, "tax_rule.reseed")
+    assert reseed.before is not None and reseed.before["status"] == "needs_review"
+    assert reseed.after is not None and reseed.after["status"] == "verified"
+    assert reseed.after["verified_on"] == "2026-11-21"
 
 
 def test_a_changed_rule_is_put_back_and_audited(session: Session) -> None:

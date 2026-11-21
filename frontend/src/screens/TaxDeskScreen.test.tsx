@@ -145,16 +145,16 @@ const PREVIEW: Preview = {
   disclaimer: 'An estimate from the stored, verified rules and your tax profile, not tax advice.',
 }
 
-const GOLD_REASON = 'Rule gold_silver_etf.ltcg.2025-04-01 needs review: no official page read names gold or silver ETFs under these rules.'
+const REVIEW_REASON = 'Rule other_fund_unlisted.from-2023.2023-04-01 needs review: missing the scheme\'s annual average share in domestic equity for the year of the sale.'
 
 const CANNOT: Preview = {
   ...PREVIEW,
   symbol: 'GOLDBEES',
   name: 'Nippon India ETF Gold BeES',
   tax_asset_class: 'gold_silver_etf',
-  lots: [{ ...LOT, term: { term: null, rule_code: null, long_term_from: null, reason: GOLD_REASON, recheck_due: false }, tax: 'cannot_estimate', cannot_estimate: GOLD_REASON, days_to_long_term: null }],
+  lots: [{ ...LOT, term: { term: null, rule_code: null, long_term_from: null, reason: REVIEW_REASON, recheck_due: false }, tax: 'cannot_estimate', cannot_estimate: REVIEW_REASON, days_to_long_term: null }],
   totals: [{ term: null, quantity: '50', proceeds: '120000.0000', cost: '100000.0000', gain: '20000.0000', parts: 1 }],
-  estimate: { ...ESTIMATE, buckets: [], cannot_estimate: [GOLD_REASON], complete: false, tax: '0.0000', cess: '0.0000', covered_total: '0.0000', total: null },
+  estimate: { ...ESTIMATE, buckets: [], cannot_estimate: [REVIEW_REASON], complete: false, tax: '0.0000', cess: '0.0000', covered_total: '0.0000', total: null },
   waiting: [],
 }
 
@@ -260,9 +260,9 @@ describe('Tax lot desk', () => {
     const result = await runPreview(user)
 
     expect(result.getByRole('button', { name: 'Estimated tax, how was this calculated' })).toHaveTextContent('Cannot estimate')
-    expect(within(result.getByRole('region', { name: 'Cannot estimate' })).getByText(`Cannot estimate: ${GOLD_REASON}`)).toBeInTheDocument()
+    expect(within(result.getByRole('region', { name: 'Cannot estimate' })).getByText(`Cannot estimate: ${REVIEW_REASON}`)).toBeInTheDocument()
     const lots = within(result.getByRole('table', { name: 'Lots used' }))
-    expect(lots.getByText(`Cannot estimate: ${GOLD_REASON}`)).toBeInTheDocument()
+    expect(lots.getByText(`Cannot estimate: ${REVIEW_REASON}`)).toBeInTheDocument()
     expect(lots.getByText('+₹20,000.00')).toBeInTheDocument()
     expect(result.getByText('Gain with no term')).toBeInTheDocument()
     expect(result.queryByText('₹0.00')).not.toBeInTheDocument()

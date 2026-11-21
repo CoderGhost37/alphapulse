@@ -6,12 +6,20 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_amfi_nav import SCHEMES_IN_FIXTURE, FakeAmfi, Harness
 
-from alphapulse.models import Scheme, SchemeTaxClassification
+from alphapulse.models import AuditLog, Scheme, SchemeTaxClassification
 from alphapulse.models.enums import SchemeTaxClass
-from alphapulse.tax.schemes import classify, classify_schemes, scheme_class, set_override
+from alphapulse.tax.schemes import (
+    DECIDED,
+    classify,
+    classify_schemes,
+    clear_override,
+    scheme_class,
+    set_override,
+)
 
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
-# Every category in the 14,433 AMFI schemes stored on the VPS (NAVs to 16 Nov 2026).
+# Every category in the 14,433 AMFI schemes stored on the VPS (NAVs to 16 Nov 2026), each with
+# the class its SEBI category settles, or needs review.
 STORED_CATEGORIES = (
     (Path(__file__).parent / "fixtures" / "amfi" / "categories.txt").read_text().splitlines()
 )
@@ -44,9 +52,12 @@ EQUITY = {
     "Equity Schemes - Thematic Fund",
     "Equity Schemes - Value Fund",
     "Exchange Traded Funds (ETFs) - Equity ETF",
-    "Hybrid Scheme - Arbitrage Fund",
-    "Hybrid Schemes - Arbitrage Fund",
     "Index Funds - Equity Funds",
+}
+GOLD_SILVER = {
+    "Exchange Traded Funds (ETFs) - Gold ETF",
+    "Exchange Traded Funds (ETFs) - Silver ETF",
+    "Other Scheme - Gold ETF",
 }
 DEBT = {
     "Debt Scheme - Banking and PSU Fund",
@@ -88,19 +99,19 @@ DEBT = {
 REVIEW = {
     "Children’s Fund - Childrens' Fund",  # noqa: RUF001
     "Exchange Traded Funds (ETFs) - ETFs investing overseas",
-    "Exchange Traded Funds (ETFs) - Gold ETF",
     "Exchange Traded Funds (ETFs) - Hybrid ETF",
     "Exchange Traded Funds (ETFs) - Other ETF",
-    "Exchange Traded Funds (ETFs) - Silver ETF",
     "Fund of Funds Scheme (Domestic) - Fund of Funds Scheme (Domestic)",
     "Growth",
     "Hybrid Scheme - Aggressive Hybrid Fund",
+    "Hybrid Scheme - Arbitrage Fund",
     "Hybrid Scheme - Balanced Hybrid Fund",
     "Hybrid Scheme - Conservative Hybrid Fund",
     "Hybrid Scheme - Dynamic Asset Allocation or Balanced Advantage",
     "Hybrid Scheme - Equity Savings",
     "Hybrid Scheme - Multi Asset Allocation",
     "Hybrid Schemes - Aggressive Hybrid Fund",
+    "Hybrid Schemes - Arbitrage Fund",
     "Hybrid Schemes - Balanced Advantage Fund/ Dynamic Asset Allocation",
     "Hybrid Schemes - Balanced Hybrid Fund",
     "Hybrid Schemes - Conservative Hybrid Fund",
@@ -114,7 +125,6 @@ REVIEW = {
     "Life Cycle Funds - Life Cycle Fund with Maturity of 5 Years",
     "Other Scheme - FoF Domestic",
     "Other Scheme - FoF Overseas",
-    "Other Scheme - Gold ETF",
     "Other Scheme - Index Funds",
     "Other Scheme - Other ETFs",
     "Overseas Fund of Funds - Fund of Funds investing overseas",
@@ -125,7 +135,7 @@ REVIEW = {
 
 
 def test_every_stored_category_has_the_class_the_plan_gives_it() -> None:
-    assert set(STORED_CATEGORIES) == EQUITY | DEBT | REVIEW
+    assert set(STORED_CATEGORIES) == EQUITY | DEBT | GOLD_SILVER | REVIEW
     for category in STORED_CATEGORIES:
         found = classify(category)
         expected = (
@@ -133,6 +143,8 @@ def test_every_stored_category_has_the_class_the_plan_gives_it() -> None:
             if category in EQUITY
             else SchemeTaxClass.SPECIFIED_DEBT_FUND
             if category in DEBT
+            else SchemeTaxClass.GOLD_SILVER_ETF
+            if category in GOLD_SILVER
             else SchemeTaxClass.NEEDS_REVIEW
         )
         assert found.tax_class is expected, category
@@ -199,3 +211,98 @@ def test_the_amfi_nav_job_classifies_every_scheme_it_stores(
         for scheme in schemes:
             assert classes[scheme.id].basis == (scheme.category or "")
             assert classes[scheme.id].derived_class is classify(scheme.category).tax_class
+
+
+ABROAD_THEMATIC = "Equity Schemes - Thematic Fund"
+
+
+def decisions(session: Session) -> list[AuditLog]:
+    return list(
+        session.scalars(select(AuditLog).where(AuditLog.action == "decide_scheme_tax_class"))
+    )
+
+
+def test_the_decided_schemes_are_the_ones_that_invest_abroad_under_an_equity_category() -> None:
+    assert len(DECIDED) == 27
+    by_class = {code: tax_class for code, (tax_class, _) in DECIDED.items()}
+    assert by_class[149169] is SchemeTaxClass.OTHER_FUND_LISTED  # Mirae Asset S&P 500 Top 50 ETF
+    assert {by_class[code] for code in DECIDED if code != 149169} == {
+        SchemeTaxClass.OTHER_FUND_UNLISTED
+    }
+    for _, reason in DECIDED.values():
+        assert reason.startswith("Decided on 21 Nov 2026 by the coordinator")
+        assert len(reason) <= 500
+
+
+def test_a_decided_class_is_set_once_as_an_override_and_audited(session: Session) -> None:
+    japan = add(session, 130860, "Nippon India Japan Equity Fund", ABROAD_THEMATIC)
+    etf = add(
+        session,
+        149169,
+        "Mirae Asset S&P 500 Top 50 ETF",
+        "Exchange Traded Funds (ETFs) - Equity ETF",
+    )
+    local = add(session, 1, "A thematic fund", ABROAD_THEMATIC)
+
+    assert classify_schemes(session, now=NOW) == 3 + 2
+
+    found = scheme_class(session, 130860)
+    assert (found.derived_class, found.tax_class) == (
+        SchemeTaxClass.EQUITY_ORIENTED_FUND,
+        SchemeTaxClass.OTHER_FUND_UNLISTED,
+    )
+    assert found.override_reason is not None and "invests abroad" in found.override_reason
+    assert scheme_class(session, 149169).tax_class is SchemeTaxClass.OTHER_FUND_LISTED
+    assert stored(session, local).override_class is None
+    entries = {entry.entity_id: entry for entry in decisions(session)}
+    assert set(entries) == {"130860", "149169"}
+    entry = entries["130860"]
+    assert (entry.actor, entry.entity_type) == ("coordinator", "scheme_tax_class")
+    assert entry.before is not None and entry.before["override_class"] is None
+    assert entry.after is not None
+    assert (entry.after["override_class"], entry.after["decided_on"], entry.after["applied"]) == (
+        "other_fund_unlisted",
+        "2026-11-21",
+        True,
+    )
+    assert stored(session, japan).overridden_at == NOW and stored(session, etf).override_class
+
+    # Classifying again sets nothing more.
+    assert classify_schemes(session, now=NOW + timedelta(days=1)) == 0
+    assert len(decisions(session)) == 2
+
+
+def test_kushagra_can_clear_or_change_a_decided_class_and_it_stays_so(session: Session) -> None:
+    add(session, 130860, "Nippon India Japan Equity Fund", ABROAD_THEMATIC)
+    add(session, 134922, "Nippon India US Equity Opportunities Fund", ABROAD_THEMATIC)
+    classify_schemes(session, now=NOW)
+
+    clear_override(session, 130860, now=NOW)
+    set_override(session, 134922, SchemeTaxClass.OTHER_FUND_LISTED, "My own reading.", now=NOW)
+    assert classify_schemes(session, now=NOW + timedelta(days=1)) == 0
+
+    assert scheme_class(session, 130860).tax_class is SchemeTaxClass.EQUITY_ORIENTED_FUND
+    assert scheme_class(session, 134922).override_reason == "My own reading."
+
+
+def test_a_decision_never_replaces_an_override_kushagra_set_first(session: Session) -> None:
+    japan = add(session, 130860, "Nippon India Japan Equity Fund", ABROAD_THEMATIC)
+    session.add(
+        SchemeTaxClassification(
+            scheme_id=japan.id,
+            derived_class=SchemeTaxClass.EQUITY_ORIENTED_FUND,
+            basis=ABROAD_THEMATIC,
+            derived_reason="An equity scheme.",
+            classified_at=NOW,
+            override_class=SchemeTaxClass.OTHER_FUND_LISTED,
+            override_reason="Set before.",
+            overridden_at=NOW,
+        )
+    )
+    session.flush()
+
+    assert classify_schemes(session, now=NOW + timedelta(days=1)) == 0
+
+    assert scheme_class(session, 130860).override_reason == "Set before."
+    (entry,) = decisions(session)
+    assert entry.after is not None and entry.after["applied"] is False
