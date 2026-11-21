@@ -50,6 +50,23 @@ export function signOfDecimal(value: string, decimals = 2): Sign {
   return signOf(parse(value).round(decimals, Big.roundHalfUp))
 }
 
+export interface ChangeBetween {
+  /** `to` minus `from`, every digit kept. */
+  diff: string
+  /** The change as a percent of `from`, to 2 places, or null when `from` is zero. */
+  percent: string | null
+}
+
+/** The change from one decimal string to another, for `Change`. */
+export function changeBetween(from: string, to: string): ChangeBetween {
+  const start = parse(from)
+  const diff = parse(to).minus(start)
+  return {
+    diff: diff.toFixed(),
+    percent: start.eq(0) ? null : diff.div(start).times(100).round(2, Big.roundHalfUp).toFixed(2),
+  }
+}
+
 export interface InrOptions {
   /** Always show + for gains. Negatives always show the minus sign. */
   signed?: boolean

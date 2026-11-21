@@ -29,9 +29,9 @@ class FakeResizeObserver {
 }
 
 /** Draws the chart at `width` CSS pixels, as a card of that width would. */
-function renderAt(width: number, points = QUARTERS) {
+function renderAt(width: number, tone?: 'series' | 'price') {
   vi.stubGlobal('ResizeObserver', FakeResizeObserver)
-  const view = render(<LineChart summary="Real GVA" points={points} unit="₹ crore" />)
+  const view = render(<LineChart summary="Real GVA" points={QUARTERS} unit="₹ crore" tone={tone} />)
   act(() => resize?.(width))
   const chart = screen.getByRole('img', { name: 'Real GVA' })
   vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue({ left: 0, width } as DOMRect)
@@ -71,6 +71,31 @@ describe('LineChart', () => {
 
     await user.tab()
     expect(screen.getByRole('status')).toHaveTextContent('Tap the chart to read a value')
+  })
+
+  it('reads a price as its change since the first point, signed in rupees and percent', async () => {
+    const user = userEvent.setup()
+    render(<LineChart summary="NAV" points={POINTS} unit="NAV (₹)" tone="price" />)
+
+    await user.tab()
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('7.56666179284244')
+    expect(status).toHaveTextContent('Down ▼−₹1.62 (Down ▼−17.66%)')
+
+    await user.keyboard('{Home}')
+    expect(screen.getByRole('status')).toHaveTextContent('Unchanged ₹0.00 (Unchanged 0.00%)')
+  })
+
+  it('shows a price change on hover and none for a plain series', () => {
+    const { chart, unmount } = renderAt(400, 'price')
+    fireEvent.pointerMove(chart, { pointerType: 'mouse', clientX: 399 })
+    expect(screen.getByRole('status')).toHaveTextContent('Up ▲+₹24,00,000.00 (Up ▲+43.64%)')
+    unmount()
+
+    const { chart: plain } = renderAt(400)
+    fireEvent.pointerMove(plain, { pointerType: 'mouse', clientX: 399 })
+    expect(screen.getByRole('status')).toHaveTextContent('7900000Q1 FY 2026-27 · ₹ crore')
+    expect(screen.getByRole('status')).not.toHaveTextContent('₹24')
   })
 
   it('draws at the measured width and shows fewer period labels on a narrow card', () => {
