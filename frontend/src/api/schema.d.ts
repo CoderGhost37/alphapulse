@@ -3320,6 +3320,43 @@ export interface components {
              */
             wanted: string;
         };
+        /** ChargeLineOut */
+        ChargeLineOut: {
+            charge: components["schemas"]["ChargeOut"];
+            /** Exemption Used */
+            exemption_used: string;
+            /** Gains */
+            gains: string;
+            /** Remaining */
+            remaining: string;
+            /** Set Off */
+            set_off: string;
+            /**
+             * Tax
+             * @description Taxable times the rate, half to even to 4 places.
+             */
+            tax: string;
+            /** Taxable */
+            taxable: string;
+        };
+        /** ChargeOut */
+        ChargeOut: {
+            /**
+             * Exemption
+             * @description The yearly 112A exemption this charge shares.
+             */
+            exemption: string | null;
+            /**
+             * Rate From
+             * @enum {string}
+             */
+            rate_from: "rule" | "slab";
+            /** Rate Percent */
+            rate_percent: string;
+            /** Section */
+            section: string;
+            term: components["schemas"]["TaxTerm"];
+        };
         /** CheckResult */
         CheckResult: {
             /**
@@ -5777,6 +5814,25 @@ export interface components {
              */
             reason: "login_expiring";
         };
+        /**
+         * Loss
+         * @description A pool of capital losses: this year's or carried in, short-term or long-term.
+         * @enum {string}
+         */
+        Loss: "short_this_year" | "long_this_year" | "short_carried" | "long_carried";
+        /** LossOut */
+        LossOut: {
+            /**
+             * Amount
+             * @description This year's losses, or the profile's carried in.
+             */
+            amount: string;
+            /** Carried Forward */
+            carried_forward: string;
+            loss: components["schemas"]["Loss"];
+            /** Set Off */
+            set_off: string;
+        };
         /** LotLoadOut */
         LotLoadOut: {
             /**
@@ -6925,6 +6981,7 @@ export interface components {
             as_of: string;
             /** Disclaimer */
             disclaimer: string;
+            /** @description This sale alone, rule by rule, before set-off. */
             estimate: components["schemas"]["TaxEstimateOut"];
             exemption: components["schemas"]["ExemptionUsedOut"];
             /** @description The scheme's entered exit load schedule. */
@@ -7015,6 +7072,8 @@ export interface components {
              * @description Short-term lots turning long-term within 60 days.
              */
             waiting: components["schemas"]["WaitOut"][];
+            /** @description The sale's financial year after set-off, with the sale and without it. */
+            year: components["schemas"]["YearViewOut"];
         };
         /**
          * PriceCross
@@ -9322,6 +9381,34 @@ export interface components {
             /** @description Null for a Tier B KPI. */
             z_status: components["schemas"]["FactorRunStatus"] | null;
         };
+        /** SetOffRuleOut */
+        SetOffRuleOut: {
+            /** Code */
+            code: string;
+            /** Note */
+            note: string | null;
+            /** Says */
+            says: string;
+            /** Section */
+            section: string;
+            /** Sources */
+            sources: components["schemas"]["SourceOut"][];
+            status: components["schemas"]["TaxRuleStatus"];
+            /** Verified On */
+            verified_on: string | null;
+        };
+        /** SetOffStepOut */
+        SetOffStepOut: {
+            against: components["schemas"]["ChargeOut"];
+            /** Amount */
+            amount: string;
+            loss: components["schemas"]["Loss"];
+            /**
+             * Rule
+             * @description The code of the set-off rule that allows it.
+             */
+            rule: string;
+        };
         /**
          * Shortfall
          * @description Why part of the book is unallocated.
@@ -11129,6 +11216,26 @@ export interface components {
              */
             month: string;
         };
+        /** YearItemOut */
+        YearItemOut: {
+            /** Cannot Estimate */
+            cannot_estimate: string | null;
+            /** @description Null when its tax cannot be estimated. */
+            charge: components["schemas"]["ChargeOut"] | null;
+            /**
+             * Gain
+             * @description Signed: a loss is negative.
+             */
+            gain: string;
+            /**
+             * Source
+             * @description This sale, a stored sell this year, or the profile's realised gains.
+             * @enum {string}
+             */
+            source: "sale" | "sells" | "profile";
+            /** What */
+            what: string;
+        };
         /** YearOut */
         YearOut: {
             /**
@@ -11163,6 +11270,83 @@ export interface components {
              * @description The year the windows start in.
              */
             year: number;
+        };
+        /** YearTaxOut */
+        YearTaxOut: {
+            /** Cannot Estimate */
+            cannot_estimate: string[];
+            /** Cess */
+            cess: string;
+            /** Charges */
+            charges: components["schemas"]["ChargeLineOut"][];
+            /** Complete */
+            complete: boolean;
+            /** Long Carried Forward */
+            long_carried_forward: string;
+            /** Losses */
+            losses: components["schemas"]["LossOut"][];
+            /** Short Carried Forward */
+            short_carried_forward: string;
+            /**
+             * Steps
+             * @description Each loss set off against a charge, in order.
+             */
+            steps: components["schemas"]["SetOffStepOut"][];
+            /** Surcharge */
+            surcharge: string;
+            /** Tax */
+            tax: string;
+            /**
+             * Total
+             * @description Null while any item cannot be estimated.
+             */
+            total: string | null;
+        };
+        /** YearViewOut */
+        YearViewOut: {
+            /** Cannot Estimate */
+            cannot_estimate: string[];
+            /**
+             * Financial Year
+             * @description 2026 is FY 2026-27.
+             */
+            financial_year: number;
+            /**
+             * Items
+             * @description Every gain and loss of the year, sale last.
+             */
+            items: components["schemas"]["YearItemOut"][];
+            /** Long Carried In */
+            long_carried_in: string;
+            /** Long Carry Added */
+            long_carry_added: string;
+            /**
+             * Profile Note
+             * @description Why the profile's figures are left out.
+             */
+            profile_note: string | null;
+            /**
+             * Rules
+             * @description The set-off rules, with their passages.
+             */
+            rules: components["schemas"]["SetOffRuleOut"][];
+            /**
+             * Sale Tax
+             * @description With the sale less without it; negative when the sale lowers the year's tax. Null while anything cannot be estimated.
+             */
+            sale_tax: string | null;
+            /**
+             * Short Carried In
+             * @description The profile's short-term loss carried in.
+             */
+            short_carried_in: string;
+            /**
+             * Short Carry Added
+             * @description What the sale adds to the short-term loss carried forward; may be negative.
+             */
+            short_carry_added: string;
+            with_sale: components["schemas"]["YearTaxOut"];
+            without_sale: components["schemas"]["YearTaxOut"];
         };
         /**
          * ZKind

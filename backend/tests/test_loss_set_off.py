@@ -2,16 +2,24 @@
 
 The set-off tests use the seeded profile (slab 25%, no surcharge, 4% cess) and the charges a
 sale in FY 2026-27 meets: short-term at the slab, 20% under 111A, 12.5% under 112A over a
-₹1.25 lakh yearly exemption, and 12.5% under 112.
+₹1.25 lakh yearly exemption, and 12.5% under 112. The preview tests run at 20 Nov 2026 16:00
+IST against the stored rules.
 """
 
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
-from ledger_seed import D
+import pytest
+from ledger_seed import BUY, GOLDBEES, NOW, SELL, TCS, D, close, demat, entry, instrument, trade
+from sqlalchemy.orm import Session
 
-from alphapulse.models.enums import TaxTerm
-from alphapulse.tax.profile import SEEDED_PROFILE, TaxProfile
+from alphapulse.models import Account, Instrument
+from alphapulse.models.enums import AssetClass, TaxTerm
+from alphapulse.tax.preview import Preview, preview
+from alphapulse.tax.profile import SEEDED_PROFILE, TaxProfile, tax_profile
+from alphapulse.tax.profile import set_tax_profile as save_profile
+from alphapulse.tax.rules import sync_tax_rules
 from alphapulse.tax.setoff import Charge, Loss, YearItem, YearTax, year_tax
 
 SLAB = Charge(TaxTerm.SHORT, D(25), "slab", None, "slab")
@@ -151,3 +159,116 @@ def test_an_item_that_cannot_be_estimated_leaves_the_year_incomplete() -> None:
 
     assert result.cannot_estimate == ("Rule x needs review.",)
     assert not result.complete
+
+
+# Through the preview, with stored rules.
+
+
+@pytest.fixture(autouse=True)
+def rules(session: Session) -> None:
+    sync_tax_rules(session, now=NOW)
+
+
+@pytest.fixture
+def shares(session: Session) -> Account:
+    return demat(session)
+
+
+@pytest.fixture
+def gold(session: Session) -> Instrument:
+    row = instrument(session, GOLDBEES, "GOLDBEES", AssetClass.GOLD)
+    close(session, row, date(2026, 11, 19), "75")
+    return row
+
+
+def profile(session: Session, **changes: object) -> None:
+    current, _ = tax_profile(session)
+    save_profile(session, replace(current, **changes), now=NOW)  # type: ignore[arg-type]
+
+
+def sell(session: Session, account: Account, target: str, quantity: str) -> Preview:
+    return preview(
+        session,
+        account_id=account.id,
+        target_key=target,
+        quantity=D(quantity),
+        sale_date=None,
+        price=None,
+        now=NOW,
+    )
+
+
+def test_a_gold_etf_loss_is_worth_the_tax_it_saves_on_the_profiles_gains(
+    session: Session, gold: Instrument, shares: Account
+) -> None:
+    profile(session, realised_stcg_slab=D(3000), realised_ltcg_other=D(10000))
+    trade(session, shares, GOLDBEES, entry(BUY, date(2024, 10, 1), "100", "90", stt_paid=False))
+    trade(session, shares, GOLDBEES, entry(BUY, date(2026, 2, 2), "100", "80", stt_paid=False))
+
+    found = sell(session, shares, GOLDBEES, "200")
+
+    # Long-term lot: 100 x (75 - 90) = -1,500. Short-term lot: 100 x (75 - 80) = -500.
+    view = found.worked.year
+    assert [item.gain for item in view.items if item.source == "sale"] == [D(-1500), D(-500)]
+    # Without the sale: 3,000 at 25% = 750 and 10,000 at 12.5% = 1,250; 2,000, cess 80, 2,080.
+    assert view.without_sale.total == D(2080)
+    # With it: the short-term 500 takes the slab gain (25%), the long-term 1,500 the 112 gain.
+    # 2,500 at 25% = 625 and 8,500 at 12.5% = 1,062.5: 1,687.5, cess 67.5, total 1,755.
+    assert [(s.loss, s.charge.term, s.amount) for s in view.with_sale.steps] == [
+        (Loss.SHORT_THIS_YEAR, TaxTerm.SHORT, D(500)),
+        (Loss.LONG_THIS_YEAR, TaxTerm.LONG, D(1500)),
+    ]
+    assert view.with_sale.total == D(1755)
+    assert view.sale_tax == D(-325)
+    # The sale alone, rule by rule, shows only that its losses are taxed at nothing.
+    assert found.worked.estimate.total == D(0)
+
+
+def test_a_net_loss_sale_with_nothing_to_absorb_it_carries_forward(
+    session: Session, gold: Instrument, shares: Account
+) -> None:
+    trade(session, shares, GOLDBEES, entry(BUY, date(2024, 10, 1), "100", "90", stt_paid=False))
+
+    view = sell(session, shares, GOLDBEES, "100").worked.year
+
+    assert view.sale_tax == D(0)
+    assert view.with_sale.carried_forward(TaxTerm.LONG) == D(1500)
+    assert view.with_sale.steps == ()
+
+
+def test_the_profiles_carried_losses_absorb_the_sales_gain(
+    session: Session, shares: Account
+) -> None:
+    close(session, instrument(session, TCS, "TCS"), date(2026, 11, 19), "4000")
+    profile(session, short_term_loss_carried=D(30000), long_term_loss_carried=D(50000))
+    trade(session, shares, TCS, entry(BUY, date(2026, 5, 4), "100", "3000"))
+    trade(session, shares, TCS, entry(BUY, date(2026, 5, 5), "50", "3000"))
+    trade(session, shares, TCS, entry(SELL, date(2026, 6, 1), "50", "3500"))
+
+    view = sell(session, shares, TCS, "100").worked.year
+
+    # The June sell: 50 x 500 = 25,000 short-term at 20%. The sale: 100 x 1,000 = 100,000
+    # short-term at 20%. The carried long-term loss cannot touch short-term gains, so the
+    # 30,000 short-term loss is all that is used: without the sale it takes the 25,000 (no
+    # tax) and carries 5,000; with the sale it takes all 30,000, leaving 95,000 at 20% =
+    # 19,000, cess 760, total 19,760.
+    assert view.without_sale.total == D(0)
+    assert view.with_sale.total == D(19760)
+    assert view.sale_tax == D(19760)
+    assert view.with_sale.carried_forward(TaxTerm.SHORT) == D(0)
+    assert view.with_sale.carried_forward(TaxTerm.LONG) == D(50000)
+
+
+def test_a_profile_for_another_year_is_left_out_of_the_year_view(
+    session: Session, gold: Instrument, shares: Account
+) -> None:
+    profile(session, financial_year=2025, realised_stcg_slab=D(3000), short_term_loss_carried=D(9))
+    trade(session, shares, GOLDBEES, entry(BUY, date(2024, 10, 1), "100", "60", stt_paid=False))
+
+    view = sell(session, shares, GOLDBEES, "100").worked.year
+
+    assert view.profile_note is not None and "FY 2025-26" in view.profile_note
+    assert [item.source for item in view.items] == ["sale"]
+    assert view.short_carried_in == D(0)
+    # 100 x 15 = 1,500 at 12.5% = 187.5, cess 7.5.
+    assert view.sale_tax == D(195)

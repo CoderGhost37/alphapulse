@@ -1937,6 +1937,93 @@
         "title": "ChangeOut",
         "type": "object"
       },
+      "ChargeLineOut": {
+        "properties": {
+          "charge": {
+            "$ref": "#/components/schemas/ChargeOut"
+          },
+          "exemption_used": {
+            "title": "Exemption Used",
+            "type": "string"
+          },
+          "gains": {
+            "title": "Gains",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "string"
+          },
+          "set_off": {
+            "title": "Set Off",
+            "type": "string"
+          },
+          "tax": {
+            "description": "Taxable times the rate, half to even to 4 places.",
+            "title": "Tax",
+            "type": "string"
+          },
+          "taxable": {
+            "title": "Taxable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "charge",
+          "gains",
+          "set_off",
+          "remaining",
+          "exemption_used",
+          "taxable",
+          "tax"
+        ],
+        "title": "ChargeLineOut",
+        "type": "object"
+      },
+      "ChargeOut": {
+        "properties": {
+          "exemption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The yearly 112A exemption this charge shares.",
+            "title": "Exemption"
+          },
+          "rate_from": {
+            "enum": [
+              "rule",
+              "slab"
+            ],
+            "title": "Rate From",
+            "type": "string"
+          },
+          "rate_percent": {
+            "title": "Rate Percent",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "term": {
+            "$ref": "#/components/schemas/TaxTerm"
+          }
+        },
+        "required": [
+          "term",
+          "rate_percent",
+          "rate_from",
+          "exemption",
+          "section"
+        ],
+        "title": "ChargeOut",
+        "type": "object"
+      },
       "CheckResult": {
         "properties": {
           "details": {
@@ -7930,6 +8017,45 @@
         "title": "LoginExpiringOut",
         "type": "object"
       },
+      "Loss": {
+        "description": "A pool of capital losses: this year's or carried in, short-term or long-term.",
+        "enum": [
+          "short_this_year",
+          "long_this_year",
+          "short_carried",
+          "long_carried"
+        ],
+        "title": "Loss",
+        "type": "string"
+      },
+      "LossOut": {
+        "properties": {
+          "amount": {
+            "description": "This year's losses, or the profile's carried in.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "carried_forward": {
+            "title": "Carried Forward",
+            "type": "string"
+          },
+          "loss": {
+            "$ref": "#/components/schemas/Loss"
+          },
+          "set_off": {
+            "title": "Set Off",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loss",
+          "amount",
+          "set_off",
+          "carried_forward"
+        ],
+        "title": "LossOut",
+        "type": "object"
+      },
       "LotLoadOut": {
         "properties": {
           "amount": {
@@ -10455,7 +10581,8 @@
             "type": "string"
           },
           "estimate": {
-            "$ref": "#/components/schemas/TaxEstimateOut"
+            "$ref": "#/components/schemas/TaxEstimateOut",
+            "description": "This sale alone, rule by rule, before set-off."
           },
           "exemption": {
             "$ref": "#/components/schemas/ExemptionUsedOut"
@@ -10637,6 +10764,10 @@
             },
             "title": "Waiting",
             "type": "array"
+          },
+          "year": {
+            "$ref": "#/components/schemas/YearViewOut",
+            "description": "The sale's financial year after set-off, with the sale and without it."
           }
         },
         "required": [
@@ -10661,6 +10792,7 @@
           "locked_note",
           "estimate",
           "exemption",
+          "year",
           "waiting",
           "price_note",
           "exit_load",
@@ -16105,6 +16237,93 @@
         "title": "SetMetricOut",
         "type": "object"
       },
+      "SetOffRuleOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "says": {
+            "title": "Says",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaxRuleStatus"
+          },
+          "verified_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified On"
+          }
+        },
+        "required": [
+          "code",
+          "says",
+          "section",
+          "status",
+          "verified_on",
+          "note",
+          "sources"
+        ],
+        "title": "SetOffRuleOut",
+        "type": "object"
+      },
+      "SetOffStepOut": {
+        "properties": {
+          "against": {
+            "$ref": "#/components/schemas/ChargeOut"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "loss": {
+            "$ref": "#/components/schemas/Loss"
+          },
+          "rule": {
+            "description": "The code of the set-off rule that allows it.",
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loss",
+          "against",
+          "amount",
+          "rule"
+        ],
+        "title": "SetOffStepOut",
+        "type": "object"
+      },
       "Shortfall": {
         "description": "Why part of the book is unallocated.",
         "enum": [
@@ -20477,6 +20696,60 @@
         "title": "YearEndOut",
         "type": "object"
       },
+      "YearItemOut": {
+        "properties": {
+          "cannot_estimate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cannot Estimate"
+          },
+          "charge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChargeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when its tax cannot be estimated."
+          },
+          "gain": {
+            "description": "Signed: a loss is negative.",
+            "title": "Gain",
+            "type": "string"
+          },
+          "source": {
+            "description": "This sale, a stored sell this year, or the profile's realised gains.",
+            "enum": [
+              "sale",
+              "sells",
+              "profile"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "what",
+          "gain",
+          "charge",
+          "cannot_estimate"
+        ],
+        "title": "YearItemOut",
+        "type": "object"
+      },
       "YearOut": {
         "properties": {
           "hit_rate": {
@@ -20552,6 +20825,186 @@
           "year"
         ],
         "title": "YearOut",
+        "type": "object"
+      },
+      "YearTaxOut": {
+        "properties": {
+          "cannot_estimate": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cannot Estimate",
+            "type": "array"
+          },
+          "cess": {
+            "title": "Cess",
+            "type": "string"
+          },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/ChargeLineOut"
+            },
+            "title": "Charges",
+            "type": "array"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "long_carried_forward": {
+            "title": "Long Carried Forward",
+            "type": "string"
+          },
+          "losses": {
+            "items": {
+              "$ref": "#/components/schemas/LossOut"
+            },
+            "title": "Losses",
+            "type": "array"
+          },
+          "short_carried_forward": {
+            "title": "Short Carried Forward",
+            "type": "string"
+          },
+          "steps": {
+            "description": "Each loss set off against a charge, in order.",
+            "items": {
+              "$ref": "#/components/schemas/SetOffStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "surcharge": {
+            "title": "Surcharge",
+            "type": "string"
+          },
+          "tax": {
+            "title": "Tax",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while any item cannot be estimated.",
+            "title": "Total"
+          }
+        },
+        "required": [
+          "losses",
+          "steps",
+          "charges",
+          "cannot_estimate",
+          "complete",
+          "tax",
+          "surcharge",
+          "cess",
+          "total",
+          "short_carried_forward",
+          "long_carried_forward"
+        ],
+        "title": "YearTaxOut",
+        "type": "object"
+      },
+      "YearViewOut": {
+        "properties": {
+          "cannot_estimate": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cannot Estimate",
+            "type": "array"
+          },
+          "financial_year": {
+            "description": "2026 is FY 2026-27.",
+            "title": "Financial Year",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Every gain and loss of the year, sale last.",
+            "items": {
+              "$ref": "#/components/schemas/YearItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "long_carried_in": {
+            "title": "Long Carried In",
+            "type": "string"
+          },
+          "long_carry_added": {
+            "title": "Long Carry Added",
+            "type": "string"
+          },
+          "profile_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the profile's figures are left out.",
+            "title": "Profile Note"
+          },
+          "rules": {
+            "description": "The set-off rules, with their passages.",
+            "items": {
+              "$ref": "#/components/schemas/SetOffRuleOut"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "sale_tax": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With the sale less without it; negative when the sale lowers the year's tax. Null while anything cannot be estimated.",
+            "title": "Sale Tax"
+          },
+          "short_carried_in": {
+            "description": "The profile's short-term loss carried in.",
+            "title": "Short Carried In",
+            "type": "string"
+          },
+          "short_carry_added": {
+            "description": "What the sale adds to the short-term loss carried forward; may be negative.",
+            "title": "Short Carry Added",
+            "type": "string"
+          },
+          "with_sale": {
+            "$ref": "#/components/schemas/YearTaxOut"
+          },
+          "without_sale": {
+            "$ref": "#/components/schemas/YearTaxOut"
+          }
+        },
+        "required": [
+          "financial_year",
+          "profile_note",
+          "short_carried_in",
+          "long_carried_in",
+          "items",
+          "without_sale",
+          "with_sale",
+          "sale_tax",
+          "short_carry_added",
+          "long_carry_added",
+          "cannot_estimate",
+          "rules"
+        ],
+        "title": "YearViewOut",
         "type": "object"
       },
       "ZKind": {

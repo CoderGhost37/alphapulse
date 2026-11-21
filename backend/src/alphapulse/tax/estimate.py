@@ -2,8 +2,8 @@
 
 Gains are grouped by rule and netted within the rule, so a loss on one lot reduces a gain on
 another taxed the same way. A rule's net loss is taxed at nothing and is not set off against
-another rule's gain, nor are the profile's carried-forward losses used: set-off under sections
-70 to 74 is for the return, and this estimate leaves it out, which can only overstate the tax.
+another rule's gain, nor are the profile's carried-forward losses used. This is a sale taken
+alone; `setoff` works the whole year with every loss set off.
 
 Rate. A percent rule taxes at its own stored percent. A slab rule taxes at the profile's slab
 percent. A rule with indexation needs the cost inflation index, which is not stored, so its
