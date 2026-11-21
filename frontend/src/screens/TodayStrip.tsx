@@ -4,10 +4,11 @@ import { SOURCE_LABELS } from '../api/macro'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
 import { formatIstDate, formatQuantity } from '../lib/format'
+import { TodayValuationTile } from './NiftyValuation'
 import styles from './TodayScreen.module.css'
 
-// The plan's Today strip: Nifty, Sensex, VIX and the last FII and DII print. The Market screen
-// has the rest of the indices.
+// The plan's Today strip: Nifty, Sensex, VIX, the last FII and DII print and Nifty P/E against its
+// own history. The Market screen has the rest of the indices.
 const SHOWN = ['NIFTY 50', 'SENSEX'] as const
 
 function IndexTile({ index }: { index: StripIndex }) {
@@ -66,7 +67,7 @@ export function TodayStrip() {
   return (
     <Card
       title="Market"
-      description="End-of-day closes and the latest FII and DII net buying in the NSE cash market, in rupees crore."
+      description="End-of-day closes, the latest FII and DII net buying in the NSE cash market, in rupees crore, and Nifty 50 P/E against its own history."
       actions={
         <Link className={styles.link} to="/market">
           Full strip on Market
@@ -85,6 +86,7 @@ export function TodayStrip() {
             {strip.data.flows.map((flow) => (
               <FlowTile key={flow.participant} flow={flow} />
             ))}
+            <TodayValuationTile tileClass={styles.stripTile} />
           </ul>
           {strip.data.not_built.length > 0 && (
             <ul className={styles.notBuilt} aria-label="Not built yet">

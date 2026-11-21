@@ -104,7 +104,6 @@ const STRIP: MarketStrip = {
     },
   ],
   not_built: [
-    { name: 'Nifty P/E', reason: 'Waiting on niftyindices.com terms: its files are fetched only once its terms are read and allow it.' },
     { name: 'Next RBI policy date', reason: 'Needs the RBI decision: the source for the policy calendar is not chosen yet.' },
   ],
 }
@@ -227,8 +226,7 @@ describe('Market strip', () => {
     const bank = await tile('Indices', 'Nifty Bank')
     expect(bank.getByText(MISSING_BANK.missing!)).toBeInTheDocument()
     const notBuilt = within(screen.getByRole('region', { name: 'Not built yet' }))
-    expect(notBuilt.getByText('Nifty P/E:')).toBeInTheDocument()
-    expect(notBuilt.getByText(/Waiting on niftyindices.com terms/)).toBeInTheDocument()
+    expect(notBuilt.queryByText('Nifty P/E:')).not.toBeInTheDocument()
     expect(notBuilt.getByText('Next RBI policy date:')).toBeInTheDocument()
     expect(notBuilt.getByText(/Needs the RBI decision/)).toBeInTheDocument()
   })
