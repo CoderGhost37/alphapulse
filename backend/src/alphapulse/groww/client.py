@@ -1,0 +1,281 @@
+"""Groww, read only: one login and one holdings read, and nothing else.
+
+Kushagra places every order himself. The transport here sends exactly two requests, the login
+and the holdings read, and refuses any other method, URL or query before it leaves the process.
+Groww's Python SDK is not used, because it carries order methods.
+
+The access token Groww mints can place orders. It lives in memory for one sync and is never
+written to disk, the database or a log.
+"""
+
+import hashlib
+import json
+import re
+import uuid
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
+from decimal import Decimal
+
+import httpx2
+
+from alphapulse.clock import IST
+from alphapulse.logs import redact
+from alphapulse.models.enums import LoginStatus
+
+LOGIN_URL = "https://api.groww.in/v1/token/api/access"
+HOLDINGS_URL = "https://api.groww.in/v1/holdings/user"
+ALLOWED: frozenset[tuple[str, str]] = frozenset({("POST", LOGIN_URL), ("GET", HOLDINGS_URL)})
+USER_AGENT = "AlphaPulse/0.1 python-httpx"
+API_VERSION = "1.0"
+TIMEOUT_SECONDS = 30.0
+DETAIL_LENGTH = 400
+_ISIN = re.compile(r"IN[A-Z0-9]{10}")
+QUANTITY_PLACES = 6
+PRICE_PLACES = 8
+
+
+class GrowwError(Exception):
+    pass
+
+
+class ForbiddenRequestError(GrowwError):
+    pass
+
+
+class GrowwCallError(GrowwError):
+    """A login or holdings read that did not work, with the connection state it leaves."""
+
+    def __init__(self, status: LoginStatus, detail: str, http_status: int | None) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+        self.http_status = http_status
+
+
+class GuardedTransport(httpx2.BaseTransport):
+    def __init__(self, inner: httpx2.BaseTransport) -> None:
+        self._inner = inner
+
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+        # The URL as it goes on the wire, so an escape, a query or a port cannot slip past.
+        if (request.method, str(request.url)) not in ALLOWED:
+            raise ForbiddenRequestError(
+                f"{request.method} {request.url} is refused: AlphaPulse sends Groww only its "
+                "login and its holdings read"
+            )
+        response = self._inner.handle_request(request)
+        if 300 <= response.status_code < 400:
+            response.close()
+            raise ForbiddenRequestError(
+                f"Groww answered {response.status_code}; AlphaPulse never follows a redirect"
+            )
+        return response
+
+    def close(self) -> None:
+        self._inner.close()
+
+
+@dataclass(frozen=True)
+class Credentials:
+    api_key: str = field(repr=False)
+    secret: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Login:
+    token: str = field(repr=False)
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class GrowwHolding:
+    isin: str
+    symbol: str
+    # Every unit in the demat, T1 and locked units included.
+    quantity: Decimal
+    average_price: Decimal
+
+
+@dataclass(frozen=True, eq=False)
+class HoldingsRead:
+    content: bytes
+    holdings: tuple[GrowwHolding, ...]
+
+
+def checksum(secret: str, timestamp: int) -> str:
+    return hashlib.sha256(f"{secret}{timestamp}".encode()).hexdigest()
+
+
+def _body(response: httpx2.Response) -> object:
+    try:
+        return json.loads(response.content, parse_float=Decimal)
+    except ValueError:
+        return None
+
+
+def _message(body: object) -> str:
+    if isinstance(body, dict) and isinstance(error := body.get("error"), dict):
+        message = error.get("displayMessage") or error.get("message")
+        if isinstance(message, str):
+            return message.strip()
+    return ""
+
+
+def _failure(shown: str, response: httpx2.Response, *, login: bool) -> GrowwCallError:
+    status = response.status_code
+    message = _message(_body(response))
+    said = f": {message}" if message else ""
+    if login and status == 400:
+        state = LoginStatus.NEEDS_APPROVAL
+        detail = f"Groww refused the login{said}"
+    elif status in (401, 403):
+        state = LoginStatus.REJECTED
+        detail = f"{shown} was refused with HTTP {status}{said}"
+    else:
+        state = LoginStatus.UNCONFIRMED
+        detail = f"{shown} answered HTTP {status}{said}"
+    return GrowwCallError(state, redact(detail)[:DETAIL_LENGTH], status)
+
+
+def _expiry(value: object) -> datetime:
+    """Groww states the expiry as a naive IST time, such as `2026-11-22T06:00:00`."""
+    if not isinstance(value, str):
+        raise ValueError("no expiry")
+    stated = datetime.fromisoformat(value)
+    return stated.replace(tzinfo=IST) if stated.tzinfo is None else stated
+
+
+def _number(row: Mapping[str, object], name: str, places: int) -> Decimal:
+    value = row.get(name)
+    if isinstance(value, bool) or not isinstance(value, Decimal | int):
+        raise ValueError(f"{name} {value!r} is not a number")
+    number = Decimal(value)
+    if not number.is_finite() or number < 0:
+        raise ValueError(f"{name} {value!r} is not a quantity or price")
+    exponent = number.normalize().as_tuple().exponent
+    if isinstance(exponent, int) and -exponent > places:
+        raise ValueError(f"{name} {value!r} has more than {places} decimal places")
+    return number
+
+
+def _holding(row: object) -> GrowwHolding:
+    if not isinstance(row, dict):
+        raise ValueError(f"{row!r} is not a holding")
+    isin, symbol = row.get("isin"), row.get("trading_symbol")
+    if not isinstance(isin, str) or not _ISIN.fullmatch(isin):
+        raise ValueError(f"ISIN {isin!r} is not an Indian ISIN")
+    if not isinstance(symbol, str) or not symbol.strip():
+        raise ValueError(f"{isin} has no trading symbol")
+    return GrowwHolding(
+        isin=isin,
+        symbol=symbol.strip(),
+        quantity=_number(row, "quantity", QUANTITY_PLACES),
+        average_price=_number(row, "average_price", PRICE_PLACES),
+    )
+
+
+def parse_holdings(content: bytes) -> tuple[GrowwHolding, ...]:
+    body = json.loads(content, parse_float=Decimal)
+    if not isinstance(body, dict) or body.get("status") != "SUCCESS":
+        raise ValueError("the status is not SUCCESS")
+    payload = body.get("payload")
+    rows = payload.get("holdings") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("there is no holdings list")
+    holdings = tuple(_holding(row) for row in rows)
+    isins = [holding.isin for holding in holdings]
+    if len(set(isins)) != len(isins):
+        raise ValueError("an ISIN is listed twice")
+    return holdings
+
+
+class GrowwClient:
+    def __init__(self, http: httpx2.Client) -> None:
+        self._http = http
+
+    def _send(
+        self,
+        method: str,
+        url: str,
+        shown: str,
+        headers: Mapping[str, str],
+        body: Mapping[str, object] | None = None,
+    ) -> httpx2.Response:
+        try:
+            return self._http.request(method, url, headers=headers, json=body)
+        except httpx2.TransportError as error:
+            raise GrowwCallError(
+                LoginStatus.UNCONFIRMED,
+                redact(f"{shown} could not reach Groww: {type(error).__name__} {error}")[
+                    :DETAIL_LENGTH
+                ],
+                None,
+            ) from error
+
+    def login(self, credentials: Credentials, now: datetime) -> Login:
+        """Logs in with the approval key: the API key as bearer and a checksum of the secret."""
+        timestamp = int(now.timestamp())
+        shown = "POST /v1/token/api/access"
+        response = self._send(
+            "POST",
+            LOGIN_URL,
+            shown,
+            {
+                "Authorization": f"Bearer {credentials.api_key}",
+                "x-request-id": str(uuid.uuid4()),
+            },
+            {
+                "key_type": "approval",
+                "checksum": checksum(credentials.secret, timestamp),
+                "timestamp": timestamp,
+            },
+        )
+        if response.status_code != 200:
+            raise _failure(shown, response, login=True)
+        body = _body(response)
+        token = body.get("token") if isinstance(body, dict) else None
+        try:
+            if not isinstance(token, str) or not token or not isinstance(body, dict):
+                raise ValueError("no token")
+            expires_at = _expiry(body.get("expiry"))
+        except ValueError as error:
+            raise GrowwCallError(
+                LoginStatus.UNCONFIRMED,
+                f"{shown} answered HTTP 200 without a token and its expiry ({error})",
+                200,
+            ) from error
+        return Login(token, expires_at)
+
+    def holdings(self, login: Login) -> HoldingsRead:
+        shown = "GET /v1/holdings/user"
+        response = self._send(
+            "GET", HOLDINGS_URL, shown, {"Authorization": f"Bearer {login.token}"}
+        )
+        if response.status_code != 200:
+            raise _failure(shown, response, login=False)
+        try:
+            holdings = parse_holdings(response.content)
+        except ValueError as error:
+            raise GrowwCallError(
+                LoginStatus.UNCONFIRMED,
+                redact(f"{shown} sent holdings AlphaPulse cannot read: {error}")[:DETAIL_LENGTH],
+                200,
+            ) from error
+        return HoldingsRead(response.content, holdings)
+
+
+@contextmanager
+def open_client(transport: httpx2.BaseTransport | None = None) -> Iterator[GrowwClient]:
+    with httpx2.Client(
+        transport=GuardedTransport(transport or httpx2.HTTPTransport()),
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+            "x-api-version": API_VERSION,
+        },
+        timeout=TIMEOUT_SECONDS,
+        follow_redirects=False,
+    ) as http:
+        yield GrowwClient(http)

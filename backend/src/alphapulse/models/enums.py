@@ -62,6 +62,8 @@ class LoginStatus(StrEnum):
     EXPIRED = "expired"
     # The provider answered 401 or 403: replaced, revoked or never valid.
     REJECTED = "rejected"
+    # Groww refused to log in with the approval key, which may want a click on its keys page.
+    NEEDS_APPROVAL = "needs_approval"
     # No login file, or no setting naming one.
     MISSING = "missing"
     # The file cannot be read, or does not hold a JWT with an expiry.

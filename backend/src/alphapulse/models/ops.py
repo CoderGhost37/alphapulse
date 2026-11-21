@@ -41,19 +41,26 @@ class ProviderSession(Base):
 class ProviderStatus(Base):
     """The latest check of a provider's login, replaced by each check. It never holds the login
     or anything derived from it, which `provider_session` exists to hold.
+
+    For a broker whose holdings are synced, it also keeps the last good sync, which a failed
+    login leaves in place.
     """
 
     __tablename__ = "provider_status"
     __table_args__ = (
         CheckConstraint("http_status BETWEEN 100 AND 599", name="http_status_valid"),
+        # A refused login has no expiry to state; a login read as valid or expired always has.
         CheckConstraint(
-            "expires_at IS NOT NULL OR status IN ('missing', 'unreadable')",
-            name="expiry_unless_unread",
+            "expires_at IS NOT NULL OR status NOT IN ('ok', 'expiring', 'expired')",
+            name="expiry_when_valid",
         ),
         CheckConstraint(
-            "(http_status IS NOT NULL) OR status NOT IN ('ok', 'expiring', 'rejected')",
+            "(http_status IS NOT NULL) "
+            "OR status NOT IN ('ok', 'expiring', 'rejected', 'needs_approval')",
             name="answered_when_confirmed",
         ),
+        CheckConstraint("(synced_at IS NULL) = (holdings IS NULL)", name="synced_with_count"),
+        CheckConstraint("holdings >= 0", name="holdings_not_negative"),
     )
 
     provider: Mapped[Provider] = mapped_column(primary_key=True)
@@ -64,6 +71,9 @@ class ProviderStatus(Base):
     http_status: Mapped[int | None]
     # Why the status is not ok, redacted.
     detail: Mapped[str | None] = mapped_column(String(500))
+    synced_at: Mapped[datetime | None]
+    # How many holdings that sync read.
+    holdings: Mapped[int | None]
 
 
 class JobRun(Base):

@@ -1,12 +1,22 @@
-"""AlphaPulse never places, changes or cancels orders. This guard keeps it that way."""
+"""AlphaPulse never places, changes or cancels orders. This guard keeps it that way.
+
+Groww's access token can place orders, so Groww gets a stricter rule: the code names only its
+login and holdings URLs, never an order path, and never depends on the `growwapi` SDK. This is
+the one file that may spell a forbidden Groww URL, to prove the transport refuses it.
+"""
 
 import os
 import re
 from pathlib import Path
 
+import httpx2
 import pytest
 
+from alphapulse.groww.client import ALLOWED, ForbiddenRequestError, GuardedTransport
+
 REPO = Path(__file__).resolve().parents[2]
+GROWW_LOGIN = "https://api.groww.in/v1/token/api/access"
+GROWW_HOLDINGS = "https://api.groww.in/v1/holdings/user"
 
 FORBIDDEN: dict[str, re.Pattern[str]] = {
     "order method": re.compile(
@@ -18,8 +28,27 @@ FORBIDDEN: dict[str, re.Pattern[str]] = {
     "order REST path": re.compile(
         r"/order[\w-]*(?:/[\w-]+)*/(?:place|create|modify|cancel|exit)\b"
     ),
+    # Groww's API is v1, so any v1 order path is Groww's, read-only or not.
+    "Groww order path": re.compile(r"groww.*/order|/v1/order", re.IGNORECASE),
+    "Groww URL outside the allowlist": re.compile(
+        r"api\.groww\.in(?!(?:/v1/token/api/access|/v1/holdings/user)(?![\w/.%?#:-]))",
+        re.IGNORECASE,
+    ),
+    "Groww SDK": re.compile(r"\bgrowwapi\b", re.IGNORECASE),
 }
-SCANNED_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".mjs", ".sh", ".toml", ".yaml", ".yml", ".json"}
+SCANNED_SUFFIXES = {
+    ".py",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".mjs",
+    ".sh",
+    ".toml",
+    ".yaml",
+    ".yml",
+    ".json",
+    ".lock",
+}
 SKIPPED_DIRS = {
     ".git",
     ".claude",
@@ -63,8 +92,82 @@ def test_codebase_has_no_order_code() -> None:
         "api.place_gtt_order(request)",
         'httpx.post(f"{BASE}/v1/order/create", json=payload)',
         'session.delete("https://api.upstox.com/v2/order/cancel")',
+        'http.get("https://api.groww.in/v1/order/list?segment=CASH")',
+        'http.get(f"{GROWW_BASE}/v1/order/status/{order_id}")',
+        'GROWW_ORDERS = "/order/detail"',
+        'BASE = "https://api.groww.in"',
+        'http.get("https://api.groww.in/v1/positions/user")',
+        'http.get("https://api.groww.in/v1/holdings/user/extra")',
+        'http.get("https://api.groww.in/v1/holdings/user?segment=CASH")',
+        "import growwapi",
+        "from growwapi import GrowwAPI",
     ],
 )
 def test_guard_catches_order_calls(tmp_path: Path, snippet: str) -> None:
     (tmp_path / "broker.py").write_text(f"{snippet}\n")
     assert find_order_references(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("pyproject.toml", 'dependencies = ["httpx2>=2.16.2", "growwapi>=1.5.0"]'),
+        ("uv.lock", '[[package]]\nname = "growwapi"\nversion = "1.5.0"'),
+    ],
+)
+def test_guard_catches_the_groww_sdk_as_a_dependency(tmp_path: Path, name: str, text: str) -> None:
+    (tmp_path / name).write_text(f"{text}\n")
+    assert find_order_references(tmp_path)
+
+
+def test_guard_allows_the_two_groww_urls(tmp_path: Path) -> None:
+    (tmp_path / "client.py").write_text(f'LOGIN = "{GROWW_LOGIN}"\nHOLDINGS = "{GROWW_HOLDINGS}"\n')
+    assert find_order_references(tmp_path) == []
+
+
+def test_the_groww_allowlist_is_the_login_and_the_holdings_read() -> None:
+    assert {("POST", GROWW_LOGIN), ("GET", GROWW_HOLDINGS)} == ALLOWED
+
+
+@pytest.mark.parametrize(
+    ("method", "url"),
+    [
+        ("POST", "https://api.groww.in/v1/order/create"),
+        ("GET", "https://api.groww.in/v1/order/list?segment=CASH"),
+        ("POST", "https://api.groww.in/v1/order/cancel"),
+        ("POST", GROWW_HOLDINGS),
+        ("GET", GROWW_LOGIN),
+        ("DELETE", GROWW_HOLDINGS),
+        ("GET", f"{GROWW_HOLDINGS}?segment=CASH"),
+        ("GET", "https://api.groww.in/v1/holdings%2Fuser"),
+        ("GET", "https://api.groww.in/v1/holdings/user/"),
+        ("GET", "http://api.groww.in/v1/holdings/user"),
+        ("GET", "https://api.groww.in:8443/v1/holdings/user"),
+        ("GET", "https://groww.in/v1/holdings/user"),
+        ("GET", "https://api.groww.in/v1/positions/user"),
+    ],
+)
+def test_the_groww_transport_refuses_anything_else_before_sending(method: str, url: str) -> None:
+    sent: list[httpx2.Request] = []
+
+    def groww(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200)
+
+    with (
+        httpx2.Client(transport=GuardedTransport(httpx2.MockTransport(groww))) as http,
+        pytest.raises(ForbiddenRequestError, match="refused"),
+    ):
+        http.request(method, url)
+    assert sent == []
+
+
+def test_the_groww_transport_never_follows_a_redirect() -> None:
+    def groww(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(302, headers={"Location": "https://api.groww.in/v1/order/create"})
+
+    with (
+        httpx2.Client(transport=GuardedTransport(httpx2.MockTransport(groww))) as http,
+        pytest.raises(ForbiddenRequestError, match="never follows a redirect"),
+    ):
+        http.get(GROWW_HOLDINGS)
