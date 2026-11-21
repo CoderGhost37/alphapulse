@@ -6,6 +6,7 @@ import { ArrivesWith } from './ArrivesWith'
 import { AuditCard } from './AuditCard'
 import { CalendarCard } from './CalendarCard'
 import { ConnectionsCard } from './ConnectionsCard'
+import { FeedCard } from './FeedCard'
 import { JobsCard } from './JobsCard'
 import { RawDataCard } from './RawDataCard'
 import { SessionsCard } from './SessionsCard'
@@ -23,6 +24,7 @@ export function SystemScreen() {
       />
       <SystemHealth />
       <ConnectionsCard />
+      <FeedCard />
       <JobsCard />
       <SpendCard />
       <CalendarCard />
