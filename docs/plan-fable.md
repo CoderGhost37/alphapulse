@@ -176,7 +176,7 @@ If TOTP needs daily approval, the fallback is a morning Telegram message with an
 - **Holding period:** calendar months ("more than 12 months"), not a 365-day count.
 - **Rates as data:** `tax_rule` rows seeded from the spec's table. Section labels come from the row, since the Income-tax Act 2025 renumbered them. A reminder fires every 1 April to re-check.
 - **Tax profile:** stored in `tax_profile` and editable in Settings. Seeded with: resident individual, new regime, slab 25%, no surcharge, 4% cess. No gains realised so far this year and no carried-forward losses; from now on the app computes realised gains itself from Groww trades and the CAS. The same profile is recorded in Kushagra's Notion.
-- **Scheme tax class:** seeded from the SEBI category, never guessed from the name. Hybrids, gold and fund-of-funds start as "needs review".
+- **Scheme tax class:** seeded from the SEBI category, never guessed from the name. Hybrids and fund-of-funds start as "needs review"; gold and silver ETFs are their own class, and a class the category settles counts without an override (decided 21 Nov 2026).
 - **Gold and silver tax:** seeded as `tax_rule` rows and verified before use. Gold and silver ETFs fall in the "other" bucket in the spec's table: long-term after 12 months at 12.5%, short-term at slab.
 - **Sell preview:** lots used, gain per lot, short or long term, days to long-term, exit load, remaining ₹1.25 lakh exemption, estimated tax with cess, surcharge and slab, and "waiting N days changes tax by ₹X". Every line opens to show its working.
 - **Corporate actions:** Upstox's corporate-actions endpoint flags them; Kushagra confirms before lots are adjusted. Splits keep the original date; bonus lots get zero cost and the allotment date.
