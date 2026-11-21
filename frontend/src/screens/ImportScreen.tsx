@@ -31,6 +31,7 @@ import {
   type TransactionType,
 } from '../api/ledger'
 import { Button } from '../components/Button'
+import { ActionFileCard } from './ActionFileCard'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
 import { Page } from '../components/Page'
@@ -609,7 +610,8 @@ const ACTION_COLUMNS: readonly Column<LedgerAction>[] = [
         <span className={styles.codes}>
           Ex-date {formatIstDate(action.ex_date)}
           {action.confirmed_at ? ` · confirmed ${formatIstDateTime(action.confirmed_at)}` : ''}
-          {action.raw_artifact_id !== null ? ' · matches Upstox' : ''}
+          {action.matched_source === 'upstox' ? ' · matches Upstox' : ''}
+          {action.matched_source === 'nse_file' ? ' · matches an uploaded NSE file' : ''}
         </span>
       </div>
     ),
@@ -641,22 +643,24 @@ function CorporateActionsCard() {
   return (
     <Card
       title="Corporate actions"
-      description="Confirm a split or bonus, and the lots of every account that holds the share are rebuilt: a split keeps each lot's date and cost, a bonus adds zero-cost lots dated on the ex-date. What Upstox lists can fill the form; nothing changes until you confirm."
+      description="Confirm a split or bonus, and the lots of every account that holds the share are rebuilt: a split keeps each lot's date and cost, a bonus adds zero-cost lots dated on the ex-date. What Upstox or an uploaded NSE file lists can fill the form; nothing changes until you confirm."
     >
       <form className={styles.form} onSubmit={submit} aria-label="Confirm a corporate action">
         <InstrumentPicker label="Share" chosen={target} onChoose={(item) => setTarget({ isin: item.isin, label: item.symbol ?? item.name })} />
         {target && listed.data && (
-          <section aria-label={`Splits and bonuses Upstox lists for ${target.label}`} className={styles.reasons}>
-            <h3 className={styles.subhead}>What Upstox lists</h3>
+          <section aria-label={`Splits and bonuses listed for ${target.label}`} className={styles.reasons}>
+            <h3 className={styles.subhead}>What Upstox and uploaded files list</h3>
             {listed.data.length === 0 ? (
-              <p className={styles.hint}>Upstox lists no split or bonus for it in the stored responses.</p>
+              <p className={styles.hint}>Neither Upstox's stored responses nor an uploaded NSE file lists a split or bonus for it.</p>
             ) : (
               <ul className={styles.results}>
                 {listed.data.map((item) => (
-                  <li key={`${item.type}-${item.ex_date}-${item.announced_on}`} className={styles.note}>
+                  <li key={`${item.source}-${item.type}-${item.ex_date}-${item.announced_on}-${item.ratio_from}:${item.ratio_to}`} className={styles.note}>
                     <span>
-                      {item.type === 'split' ? 'Split' : 'Bonus'} {item.ratio_from}:{item.ratio_to}, ex-date {formatIstDate(item.ex_date)}
+                      {item.type === 'split' ? 'Split' : 'Bonus'} {item.ratio_from}:{item.ratio_to}, ex-date {formatIstDate(item.ex_date)}, from{' '}
+                      {item.source === 'upstox' ? 'Upstox' : 'an NSE file'}
                       {item.entered_id !== null ? ' (entered)' : ''}
+                      {item.dispute && <span className={styles.error}> {item.dispute}.</span>}
                     </span>
                     {item.entered_id === null && (
                       <Button
@@ -667,7 +671,7 @@ function CorporateActionsCard() {
                           setFrom(String(item.ratio_from))
                           setTo(String(item.ratio_to))
                         }}
-                        aria-label={`Use the ${item.type} with ex-date ${formatIstDate(item.ex_date)}`}
+                        aria-label={`Use the ${item.type} with ex-date ${formatIstDate(item.ex_date)} from ${item.source === 'upstox' ? 'Upstox' : 'an NSE file'}`}
                       >
                         Use this
                       </Button>
@@ -934,6 +938,7 @@ export function ImportScreen() {
           <PayoutCard accounts={accounts.data} />
           <PayoutsCard accounts={accounts.data} />
           <CorporateActionsCard />
+          <ActionFileCard />
         </>
       )}
       {FILES.map((file) => (

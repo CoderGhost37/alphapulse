@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Holdings } from '../api/holdings'
-import type { LedgerAccount, LedgerAction, LedgerTransaction, ListedSplitBonus, Payout } from '../api/ledger'
+import type { ImportedActionFile, LedgerAccount, LedgerAction, LedgerTransaction, ListedSplitBonus, Payout } from '../api/ledger'
 import { renderApp } from '../test/renderApp'
 import { amountOf } from './ledgerLabels'
 
@@ -62,7 +62,44 @@ const LISTED: ListedSplitBonus[] = [
     entered_id: null,
     dispute: null,
   },
+  {
+    type: 'bonus',
+    ex_date: '2024-10-28',
+    ratio_from: 1,
+    ratio_to: 1,
+    source: 'nse_file',
+    announced_on: null,
+    record_date: '2024-10-28',
+    details: 'Bonus 1:1',
+    known_from: '2026-11-21T10:00:00+05:30',
+    raw_artifact_id: 41,
+    entered_id: null,
+    dispute: null,
+  },
 ]
+
+const FILE: ImportedActionFile = {
+  id: 1,
+  file_name: 'CF-CA-equities.csv',
+  uploaded_at: '2026-11-21T10:00:00+05:30',
+  artifact: { id: 41, name: 'CF-CA-equities.csv', sha256: 'a'.repeat(64), fetched_at: '2026-11-21T10:00:00+05:30' },
+  lines: 3,
+  added: 1,
+  already_stored: 0,
+  listed_by_upstox: 0,
+  dividends: 1,
+  other: 0,
+  problems: [{ line: 4, symbol: 'OLDNAME', purpose: 'Bonus 1:2', ex_date: '01-Jan-2020', reason: 'no instrument AlphaPulse keeps has the NSE symbol OLDNAME' }],
+  disputes: [
+    {
+      isin: 'INE002A01018',
+      label: 'RELIANCE',
+      kind: 'split',
+      text: 'Upstox lists a 2-for-1 split, ex-date 2 Jun 2026; an NSE file lists a 5-for-1 split, ex-date 2 Jun 2026. They disagree, so none is used',
+      statements: [],
+    },
+  ],
+}
 
 const XIRR = { percent: null, reason: 'Not needed here.', flows: [], npv_residual: null }
 const TOTALS = { invested: '10010.0000', value: '12500.0000', priced_invested: '10010.0000', gain: '2490.0000', gain_percent: '24.8751', unpriced: 0, xirr: XIRR, income: '0.0000', income_tds: '0.0000', day_change: null, day_change_percent: null, day_change_counted: 0, day_change_left_out: 0 }
@@ -142,6 +179,12 @@ function stubApi(refusals: Record<string, string> = {}) {
       if (key === 'GET /api/corporate-actions/listed') return json(LISTED)
       if (key === 'GET /api/holdings') return json(HOLDINGS)
       if (key === 'GET /api/payouts') return json(PAYOUTS)
+      if (key === 'GET /api/corporate-actions/files') return json([])
+      if (key === 'GET /api/corporate-actions/disputes') return json([])
+      if (key === 'POST /api/corporate-actions/files') {
+        writes.push({ key: `${key}?${url.searchParams}`, body: [request.headers.get('content-type'), await request.text()] })
+        return json(FILE, 201)
+      }
       if (key === 'GET /api/ledger/instruments') {
         return json([{ isin: 'INE002A01018', symbol: 'RELIANCE', name: 'Reliance Industries Ltd', asset_class: 'equity', has_bars: true }])
       }
@@ -272,7 +315,7 @@ describe('Import', () => {
     const form = within(await screen.findByRole('form', { name: 'Confirm a corporate action' }))
     await user.type(form.getByLabelText('Share'), 'reli')
     await user.click(await form.findByRole('button', { name: /Reliance Industries Ltd/ }))
-    await user.click(await form.findByRole('button', { name: 'Use the split with ex-date 2 Jun 2026' }))
+    await user.click(await form.findByRole('button', { name: 'Use the split with ex-date 2 Jun 2026 from Upstox' }))
     expect(writes).toEqual([])
     expect(form.getByLabelText('Ex-date')).toHaveValue('2026-06-02')
     expect(form.getByText('Every 1 shares held become 2.')).toBeInTheDocument()
@@ -285,6 +328,38 @@ describe('Import', () => {
     )
     const entered = within(screen.getByRole('table', { name: 'Corporate actions entered' }))
     expect(entered.getByText(/matches Upstox/)).toBeInTheDocument()
+  })
+
+  it('lists a bonus from an uploaded NSE file beside what Upstox lists', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    renderApp('/import')
+
+    const form = within(await screen.findByRole('form', { name: 'Confirm a corporate action' }))
+    await user.type(form.getByLabelText('Share'), 'reli')
+    await user.click(await form.findByRole('button', { name: /Reliance Industries Ltd/ }))
+    expect(await form.findByText(/Bonus 1:1, ex-date 28 Oct 2024, from an NSE file/)).toBeInTheDocument()
+    await user.click(form.getByRole('button', { name: 'Use the bonus with ex-date 28 Oct 2024 from an NSE file' }))
+    expect(form.getByLabelText('Ex-date')).toHaveValue('2024-10-28')
+    expect(form.getByText('Every 1 shares held receive 1 new shares at no cost.')).toBeInTheDocument()
+  })
+
+  it('uploads an NSE file as raw CSV and shows the lines it could not use and the disagreements', async () => {
+    const writes = stubApi()
+    const user = userEvent.setup()
+    renderApp('/import')
+
+    const form = within(await screen.findByRole('form', { name: 'Upload an NSE corporate actions file' }))
+    const csv = '"SYMBOL","PURPOSE","EX-DATE"\n"RELIANCE","Bonus 1:1","28-Oct-2024"\n'
+    await user.upload(form.getByLabelText('NSE corporate actions CSV'), new File([csv], 'CF-CA-equities.csv', { type: 'text/csv' }))
+    await user.click(form.getByRole('button', { name: 'Upload' }))
+
+    await waitFor(() =>
+      expect(writes).toEqual([{ key: 'POST /api/corporate-actions/files?file_name=CF-CA-equities.csv', body: ['text/csv', csv] }]),
+    )
+    expect(await form.findByText('Loaded CF-CA-equities.csv: 1 split or bonus stored, 1 line not used.')).toBeInTheDocument()
+    const unused = within(screen.getByRole('table', { name: 'Lines of CF-CA-equities.csv not used' }))
+    expect(unused.getByText('no instrument AlphaPulse keeps has the NSE symbol OLDNAME')).toBeInTheDocument()
   })
 
   it('adds an IDCW payout to a held scheme with the amount and TDS as decimal strings', async () => {

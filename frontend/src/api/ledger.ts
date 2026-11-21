@@ -14,6 +14,9 @@ export type LedgerAction = components['schemas']['LedgerActionOut']
 export type ActionInput = components['schemas']['LedgerActionIn']
 export type ListedSplitBonus = components['schemas']['ListedSplitBonusOut']
 export type CorporateActionType = components['schemas']['CorporateActionType']
+export type ActionFile = components['schemas']['ActionFileOut']
+export type ImportedActionFile = components['schemas']['ImportedFileOut']
+export type ActionDispute = components['schemas']['DisputeOut']
 export type Payout = components['schemas']['PayoutOut']
 export type PayoutInput = components['schemas']['PayoutIn']
 export type PayoutFields = components['schemas']['PayoutFields']
@@ -78,9 +81,49 @@ export function useListedActions(isin: string | null) {
       const { data, error, response } = await api.GET('/api/corporate-actions/listed', {
         params: { query: { isin: isin ?? '' } },
       })
-      if (error || !response.ok) throw new Error('What Upstox lists could not be loaded.')
+      if (error || !response.ok) throw new Error('What Upstox and the uploaded files list could not be loaded.')
       return data
     },
+  })
+}
+
+// NSE's download for a few years of every equity is a few MB; the api refuses more than 8 MiB.
+export const MAX_ACTION_FILE_BYTES = 8 * 1024 * 1024
+
+export function useActionFiles() {
+  return useQuery({
+    queryKey: [...LEDGER, 'action-files'],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/corporate-actions/files')
+      if (error || !response.ok) throw new Error('The uploaded files could not be loaded.')
+      return data
+    },
+  })
+}
+
+export function useActionDisputes() {
+  return useQuery({
+    queryKey: [...LEDGER, 'action-disputes'],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/corporate-actions/disputes')
+      if (error || !response.ok) throw new Error('The disagreements could not be loaded.')
+      return data
+    },
+  })
+}
+
+export function useUploadActionFile() {
+  return useChange(async (file: File): Promise<ImportedActionFile> => {
+    if (file.size > MAX_ACTION_FILE_BYTES) throw new Error("The file is larger than 8 MiB. Choose NSE's corporate actions CSV for a shorter range.")
+    const { data, error, response } = await api.POST('/api/corporate-actions/files', {
+      params: { query: { file_name: file.name } },
+      // The file itself, as raw bytes, so the api reads it as NSE wrote it.
+      body: file as unknown as string,
+      bodySerializer: (body) => body,
+      headers: { 'content-type': 'text/csv' },
+    })
+    if (error || !response.ok) throw refusal(error, 'The file could not be loaded.')
+    return data
   })
 }
 
