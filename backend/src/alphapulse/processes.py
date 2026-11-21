@@ -26,8 +26,12 @@ PROCESSES: dict[str, Process] = {
     p.name: p
     for p in (
         Process("api", "HTTP API and UI. Holds no broker secrets.", api.run),
-        Process("worker", "Scheduler and jobs. The only process that reads secrets.", worker.run),
-        Process("feed", "Live market data feed for the watchlist.", feed.run),
+        Process("worker", "Scheduler and jobs. Reads broker secrets and API keys.", worker.run),
+        Process(
+            "feed",
+            "Live quotes for held and watched names. Reads only the Upstox token.",
+            feed.run,
+        ),
     )
 }
 

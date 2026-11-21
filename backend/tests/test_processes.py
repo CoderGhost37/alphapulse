@@ -55,15 +55,20 @@ def test_docs_list_the_command_for_each_process() -> None:
     assert [name for name in PROCESSES if f"uv run alphapulse {name}" not in docs] == []
 
 
-def test_only_the_worker_mounts_broker_secrets_and_api_keys() -> None:
+def test_only_the_worker_mounts_broker_secrets_and_api_keys_and_the_feed_only_upstox() -> None:
     services = compose_services("compose.vps.yaml")
     mounting = {
-        name
+        name: set(service.get("secrets", [])) - {"db_password"}
         for name, service in services.items()
         if set(service.get("secrets", [])) - {"db_password"}
     }
-    assert mounting == {"worker"}
-    assert {"broker", "upstox_analytics_token"} <= set(services["worker"]["secrets"])
+    assert mounting == {
+        "worker": {"broker", "fred_api_key", "openai_api_key", "upstox_analytics_token"},
+        "feed": {"upstox_analytics_token"},
+    }
+    assert services["feed"]["environment"]["UPSTOX_ANALYTICS_TOKEN_FILE"] == (
+        "/run/secrets/upstox_analytics_token"
+    )
 
 
 def test_the_login_cookie_needs_https_on_the_vps_only() -> None:

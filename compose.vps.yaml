@@ -45,7 +45,12 @@ services:
 
   feed:
     <<: *db-client
-    restart: on-failure
+    environment:
+      DATABASE_PASSWORD_FILE: /run/secrets/db_password
+      UPSTOX_ANALYTICS_TOKEN_FILE: /run/secrets/upstox_analytics_token
+    # Only the read-only Upstox token, which the market data socket needs and which cannot
+    # place orders.
+    secrets: [db_password, upstox_analytics_token]
 
   web:
     restart: unless-stopped
