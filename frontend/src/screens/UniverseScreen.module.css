@@ -241,3 +241,10 @@
   grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
   gap: var(--ap-space-3);
 }
+
+.marked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ap-space-1);
+}

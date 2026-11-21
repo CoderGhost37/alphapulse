@@ -17,12 +17,13 @@ import {
   type Step,
   type UniverseScreen as Screened,
 } from '../api/screen'
-import { useResearchRuns } from '../api/sectors'
+import { useResearchRuns, type AllocationMode } from '../api/sectors'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
+import { StatusBadge } from '../components/StatusBadge'
 import { formatCrore, formatIstDate, formatIstDateTime, formatPercent, formatZ } from '../lib/format'
 import { STATE_NAMES } from './candidateLabels'
 import styles from './UniverseScreen.module.css'
@@ -170,7 +171,7 @@ function Results({ screened }: { screened: Screened }) {
       <Card title="Funnel" description="How many names each step took in, dropped and passed on.">
         <Funnel steps={screened.steps} />
       </Card>
-      <SectorsCard sectors={screened.sectors} />
+      <SectorsCard sectors={screened.sectors} mode={screened.allocation.mode} />
       <GatesCard gates={screened.gates} concerns={screened.auditor_concerns} />
       <ShortlistCard
         names={screened.names}
@@ -209,16 +210,45 @@ function Funnel({ steps }: { steps: readonly ScreenStep[] }) {
   )
 }
 
-function SectorsCard({ sectors }: { sectors: readonly ScreenSector[] }) {
+function sentence(clause: string): string {
+  return `${clause.charAt(0).toUpperCase()}${clause.slice(1)}.`
+}
+
+// The mark sits under the sector's name so it shows at 320 px without scrolling the table.
+function SectorName({ sector, mode }: { sector: ScreenSector; mode: AllocationMode }) {
+  if (!sector.no_candidate) return sector.sector_name
+  return (
+    <span className={styles.marked}>
+      {sector.sector_name}
+      <StatusBadge status="warning" label={mode === 'concentrated' ? 'No weight' : 'Nothing to shortlist'} />
+    </span>
+  )
+}
+
+function HeldAs({ sector, mode }: { sector: ScreenSector; mode: AllocationMode }) {
+  if (!sector.held_as) return <span className={styles.reason}>{sector.detail}</span>
+  if (!sector.no_candidate) return HELD[sector.held_as]
+  return (
+    <span className={styles.stack}>
+      <span>{HELD[sector.held_as]}</span>
+      <span className={styles.reason}>
+        {mode === 'concentrated' ? '' : 'Keeps its weight, as benchmark tilt follows the index. '}
+        {sentence(sector.no_candidate.detail)}
+      </span>
+    </span>
+  )
+}
+
+function SectorsCard({ sectors, mode }: { sectors: readonly ScreenSector[]; mode: AllocationMode }) {
   const columns: readonly Column<ScreenSector>[] = [
-    { id: 'sector', header: 'Sector', cell: (sector) => sector.sector_name },
+    { id: 'sector', header: 'Sector', cell: (sector) => <SectorName sector={sector} mode={mode} /> },
     { id: 'composite', header: 'Composite', numeric: true, cell: (sector) => formatZ(sector.composite) },
     { id: 'rank', header: 'Rank', numeric: true, cell: (sector) => sector.rank ?? '–' },
     { id: 'weight', header: 'Weight', numeric: true, cell: (sector) => formatPercent(sector.weight) },
     {
       id: 'held',
       header: 'Held as',
-      cell: (sector) => (sector.held_as ? HELD[sector.held_as] : <span className={styles.reason}>{sector.detail}</span>),
+      cell: (sector) => <HeldAs sector={sector} mode={mode} />,
     },
     {
       id: 'small',
@@ -229,7 +259,7 @@ function SectorsCard({ sectors }: { sectors: readonly ScreenSector[] }) {
   return (
     <Card
       title="Sectors"
-      description="Step 2 keeps the sectors the run’s weights hold. Small caps pass step 3 only in the top N sectors by composite or an early one."
+      description="Step 2 keeps the sectors the run’s weights select. In concentrated mode a selected sector where no name reaches the shortlist gets no weight, and the other selected sectors share it. Small caps pass step 3 only in the top N sectors by composite or an early one."
     >
       <DataTable caption="Sectors" columns={columns} rows={sectors} rowKey={(sector) => sector.sector_code} />
     </Card>

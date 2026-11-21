@@ -421,11 +421,11 @@
                 "type": "null"
               }
             ],
-            "description": "Why there are no rows, when there are none.",
+            "description": "Why no sector has weight, when none has.",
             "title": "Detail"
           },
           "rows": {
-            "description": "Largest weight first.",
+            "description": "Largest weight first, then selected sectors that cannot field a candidate.",
             "items": {
               "$ref": "#/components/schemas/AllocationRowOut"
             },
@@ -505,6 +505,17 @@
             "title": "Exp Term",
             "type": "string"
           },
+          "no_candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoCandidateOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the screen shortlists no name in the sector. Concentrated gives it no weight and the other selected sectors share it; benchmark tilt keeps its weight."
+          },
           "sector_code": {
             "title": "Sector Code",
             "type": "string"
@@ -539,7 +550,8 @@
           "weight",
           "bound",
           "selected_as",
-          "detail"
+          "detail",
+          "no_candidate"
         ],
         "title": "AllocationRowOut",
         "type": "object"
@@ -8698,6 +8710,34 @@
         "title": "NewsSourceOut",
         "type": "object"
       },
+      "NoCandidate": {
+        "description": "Why a selected sector cannot field a candidate.",
+        "enum": [
+          "no_company_score",
+          "none_passed"
+        ],
+        "title": "NoCandidate",
+        "type": "string"
+      },
+      "NoCandidateOut": {
+        "properties": {
+          "detail": {
+            "description": "Why, a clause in lower case read after \"no weight: \".",
+            "title": "Detail",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/NoCandidate",
+            "description": "no_company_score: no member can have a company score; none_passed: no member passed every step of the screen in this run."
+          }
+        },
+        "required": [
+          "reason",
+          "detail"
+        ],
+        "title": "NoCandidateOut",
+        "type": "object"
+      },
       "NotBuiltOut": {
         "properties": {
           "name": {
@@ -14396,7 +14436,18 @@
                 "type": "null"
               }
             ],
-            "description": "Why the allocation holds it, or null when it gives the sector no weight."
+            "description": "Why the allocation selects it, or null when it does not."
+          },
+          "no_candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoCandidateOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the sector is held but no name in it reached the shortlist."
           },
           "rank": {
             "anyOf": [
@@ -14432,7 +14483,7 @@
                 "type": "null"
               }
             ],
-            "description": "The allocation's weight, percent, 2 places.",
+            "description": "The allocation's weight, percent, 2 places. 0.00 for a sector that cannot field a candidate in concentrated mode.",
             "title": "Weight"
           }
         },
@@ -14445,7 +14496,8 @@
           "held_as",
           "weight",
           "small_caps",
-          "detail"
+          "detail",
+          "no_candidate"
         ],
         "title": "ScreenSectorOut",
         "type": "object"

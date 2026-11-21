@@ -30,7 +30,9 @@ from alphapulse.scoring.allocation import (
     AllocationSettings,
     Bound,
     Candidate,
+    NoCandidate,
     Selection,
+    Unfielded,
     benchmark_tilt,
     benchmark_weights,
     concentrated,
@@ -146,6 +148,76 @@ def test_equal_weights_round_by_largest_remainder_to_exactly_100() -> None:
     )
 
     assert weights(found.rows) == {"s0": "33.34", "s1": "33.33", "s2": "33.33"}
+
+
+NO_SCORE = Unfielded(NoCandidate.NO_COMPANY_SCORE, "no company in Sector 0 can have a score")
+NONE_PASSED = Unfielded(NoCandidate.NONE_PASSED, "no company in Sector 1 passed the screen")
+
+
+def test_a_sector_that_cannot_field_a_candidate_gets_no_weight_and_the_rest_share_it() -> None:
+    # exp(0.5 z) for z 1, 0.5, 0 and -0.5 is 1.6487, 1.2840, 1 and 0.7788. Without s0 and s1
+    # the other two share 100 as 1 to 0.7788, 56.22 and 43.78, under a cap of 100.
+    found = concentrated(
+        AllocationSettings(top_n=4, sector_cap=100),
+        candidates(["1", "0.5", "0", "-0.5"]),
+        {"s0": NO_SCORE, "s1": NONE_PASSED},
+    )
+
+    assert weights(found.rows) == {"s2": "56.22", "s3": "43.78", "s0": "0.00", "s1": "0.00"}
+    by_code = {row.sector_code: row for row in found.rows}
+    assert by_code["s0"].detail == "No weight: no company in Sector 0 can have a score."
+    assert by_code["s1"].no_candidate == NONE_PASSED
+    assert (by_code["s0"].selected_as, by_code["s0"].bound) == (Selection.TOP_N, None)
+    assert by_code["s2"].no_candidate is None
+    assert found.unallocated == Decimal("0.00")
+    assert found.detail is None
+
+
+def test_the_rest_share_a_skipped_weight_under_the_same_cap() -> None:
+    # Five equal sectors give 20 each. Without two, three share 100 but the 30% cap holds each,
+    # so 10 is unallocated, from the cap, and no seventh sector is brought in.
+    found = concentrated(
+        AllocationSettings(top_n=5),
+        candidates(["0", "0", "0", "0", "0", "-1"]),
+        {"s0": NO_SCORE, "s1": NONE_PASSED},
+    )
+
+    assert weights(found.rows) == {
+        "s2": "30.00",
+        "s3": "30.00",
+        "s4": "30.00",
+        "s0": "0.00",
+        "s1": "0.00",
+    }
+    assert [row.bound for row in found.rows[:3]] == [Bound.HIGH] * 3
+    assert found.unallocated == Decimal("10.00")
+
+
+def test_when_no_selected_sector_can_field_a_candidate_the_book_is_unallocated() -> None:
+    found = concentrated(
+        AllocationSettings(top_n=1), candidates(["1", "0"]), {"s0": NO_SCORE, "s1": NONE_PASSED}
+    )
+
+    assert weights(found.rows) == {"s0": "0.00"}
+    assert found.unallocated == Decimal("100.00")
+    assert found.detail == (
+        "No selected sector can field a candidate, so the whole book is unallocated."
+    )
+
+
+def test_tilt_keeps_the_weight_of_a_sector_that_cannot_field_a_candidate() -> None:
+    benchmark = {"s0": Decimal(60), "s1": Decimal(40)}
+    plain = benchmark_tilt(TILT, candidates(["0", "0"]), benchmark)
+
+    found = benchmark_tilt(TILT, candidates(["0", "0"]), benchmark, {"s1": NONE_PASSED})
+
+    assert weights(found.rows) == weights(plain.rows) == {"s0": "60.00", "s1": "40.00"}
+    s1 = found.rows[1]
+    assert s1.no_candidate == NONE_PASSED
+    assert s1.detail == (
+        "Keeps its weight, as benchmark tilt follows the index, though nothing can be "
+        "shortlisted: no company in Sector 1 passed the screen."
+    )
 
 
 def test_tilt_holds_each_sector_between_half_and_twice_its_benchmark() -> None:

@@ -2527,12 +2527,12 @@ export interface components {
         AllocationOut: {
             /**
              * Detail
-             * @description Why there are no rows, when there are none.
+             * @description Why no sector has weight, when none has.
              */
             detail: string | null;
             /**
              * Rows
-             * @description Largest weight first.
+             * @description Largest weight first, then selected sectors that cannot field a candidate.
              */
             rows: components["schemas"]["AllocationRowOut"][];
             /** @description The settings in force when read. */
@@ -2567,6 +2567,8 @@ export interface components {
              * @description exp(lambda * z), 4 places. z is 0 without a composite.
              */
             exp_term: string;
+            /** @description Set when the screen shortlists no name in the sector. Concentrated gives it no weight and the other selected sectors share it; benchmark tilt keeps its weight. */
+            no_candidate: components["schemas"]["NoCandidateOut"] | null;
             /** Sector Code */
             sector_code: string;
             /** Sector Name */
@@ -5948,6 +5950,22 @@ export interface components {
              */
             url: string | null;
         };
+        /**
+         * NoCandidate
+         * @description Why a selected sector cannot field a candidate.
+         * @enum {string}
+         */
+        NoCandidate: "no_company_score" | "none_passed";
+        /** NoCandidateOut */
+        NoCandidateOut: {
+            /**
+             * Detail
+             * @description Why, a clause in lower case read after "no weight: ".
+             */
+            detail: string;
+            /** @description no_company_score: no member can have a company score; none_passed: no member passed every step of the screen in this run. */
+            reason: components["schemas"]["NoCandidate"];
+        };
         /** NotBuiltOut */
         NotBuiltOut: {
             /** Name */
@@ -8418,8 +8436,10 @@ export interface components {
             detail: string | null;
             /** Early */
             early: boolean;
-            /** @description Why the allocation holds it, or null when it gives the sector no weight. */
+            /** @description Why the allocation selects it, or null when it does not. */
             held_as: components["schemas"]["Held"] | null;
+            /** @description Set when the sector is held but no name in it reached the shortlist. */
+            no_candidate: components["schemas"]["NoCandidateOut"] | null;
             /**
              * Rank
              * @description By composite, 1 the highest. Null without one.
@@ -8436,7 +8456,7 @@ export interface components {
             small_caps: boolean;
             /**
              * Weight
-             * @description The allocation's weight, percent, 2 places.
+             * @description The allocation's weight, percent, 2 places. 0.00 for a sector that cannot field a candidate in concentrated mode.
              */
             weight: string | null;
         };

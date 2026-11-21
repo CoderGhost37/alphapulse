@@ -219,6 +219,7 @@ const ALLOCATION: Allocation = {
       bound: 'high',
       selected_as: 'top_n_and_early',
       detail: null,
+      no_candidate: null,
     },
     {
       sector_code: 'banks',
@@ -230,6 +231,22 @@ const ALLOCATION: Allocation = {
       bound: 'high',
       selected_as: 'top_n',
       detail: null,
+      no_candidate: null,
+    },
+    {
+      sector_code: 'media',
+      sector_name: 'Media and entertainment',
+      composite: '0.8800',
+      exp_term: '1.5527',
+      benchmark_weight: null,
+      weight: '0.00',
+      bound: null,
+      selected_as: 'top_n',
+      detail: 'No weight: no company in Media and entertainment can have a company score: it has 4 members, and a Z needs 5.',
+      no_candidate: {
+        reason: 'no_company_score',
+        detail: 'no company in Media and entertainment can have a company score: it has 4 members, and a Z needs 5',
+      },
     },
   ],
   unallocated: '40.00',
@@ -249,6 +266,7 @@ const TILTED: Allocation = {
       bound: null,
       selected_as: null,
       detail: 'No composite in this run, so its Z counts as 0.',
+      no_candidate: null,
     },
     {
       sector_code: 'capital_goods',
@@ -260,6 +278,23 @@ const TILTED: Allocation = {
       bound: 'high',
       selected_as: null,
       detail: null,
+      no_candidate: null,
+    },
+    {
+      sector_code: 'media',
+      sector_name: 'Media and entertainment',
+      composite: '0.8800',
+      exp_term: '2.4109',
+      benchmark_weight: '0.0000',
+      weight: '0.00',
+      bound: null,
+      selected_as: null,
+      detail:
+        'Keeps its weight, as benchmark tilt follows the index, though nothing can be shortlisted: no company in Media and entertainment passed the screen in this run (of its 4 members, 4 at liquidity).',
+      no_candidate: {
+        reason: 'none_passed',
+        detail: 'no company in Media and entertainment passed the screen in this run (of its 4 members, 4 at liquidity)',
+      },
     },
   ],
   unallocated: '0.00',
@@ -872,6 +907,12 @@ describe('Sector weights card', () => {
     expect(capitalGoods.getByText('30.00%')).toBeInTheDocument()
     expect(capitalGoods.getByText('Top 6 and early. Held at the 30% cap')).toBeInTheDocument()
     expect(within(table.getByRole('row', { name: /Banks/ })).getByText('Top 6. Held at the 30% cap')).toBeInTheDocument()
+    const media = within(table.getByRole('row', { name: /Media and entertainment/ }))
+    expect(media.getByText('0.00%')).toBeInTheDocument()
+    expect(media.getByText('No weight')).toBeInTheDocument()
+    expect(
+      media.getByText('Top 6. No company in Media and entertainment can have a company score: it has 4 members, and a Z needs 5.'),
+    ).toBeInTheDocument()
     expect(screen.getByText('Unallocated, held as cash: 40.00%')).toBeInTheDocument()
     expect(
       screen.getByText(
@@ -893,6 +934,10 @@ describe('Sector weights card', () => {
     const capitalGoods = within(table.getByRole('row', { name: /Capital goods/ }))
     expect(capitalGoods.getByText('20.00%')).toBeInTheDocument()
     expect(capitalGoods.getByText('Held at 2× the benchmark')).toBeInTheDocument()
+    const media = within(table.getByRole('row', { name: /Media and entertainment/ }))
+    expect(media.getByText('Nothing to shortlist')).toBeInTheDocument()
+    expect(media.queryByText('No weight')).not.toBeInTheDocument()
+    expect(media.getByText(/^Keeps its weight, as benchmark tilt follows the index, though nothing can be shortlisted/)).toBeInTheDocument()
     expect(screen.queryByText(/Unallocated/)).not.toBeInTheDocument()
     expect(screen.getByText('Benchmark tilt: every sector, λ 1, each between 0.5× and 2× its Nifty 500 weight.')).toBeInTheDocument()
   })

@@ -5,6 +5,10 @@ settings and the auditor concerns are those in force when read, so changing any 
 changes what is shown, never the run. Each Nifty 500 member walks the six steps in order and
 stops at the first it fails, with the reason in words. The names that pass all six are the
 shortlist: the top K per sector by company score among those that passed the quality gates.
+
+A sector held at step 2 with no name on the shortlist cannot field a candidate, so the weights
+are worked out again with that known (`allocation.Unfielded`): in concentrated mode it gets no
+weight and the other held sectors share it. Its names still show where they stopped.
 """
 
 import dataclasses
@@ -34,8 +38,15 @@ from alphapulse.models import (
     UserSettings,
 )
 from alphapulse.models.enums import CapCategory, Timeframe
-from alphapulse.scoring import allocation
-from alphapulse.scoring.allocation import AllocationMode, AllocationSettings, Candidate
+from alphapulse.scoring import allocation, zscore
+from alphapulse.scoring.allocation import (
+    Allocation,
+    AllocationMode,
+    AllocationSettings,
+    Candidate,
+    NoCandidate,
+    Unfielded,
+)
 from alphapulse.scoring.runs import RunNotFoundError
 from alphapulse.scoring.sector_index import PRECISION
 from alphapulse.screen import gates
@@ -311,14 +322,17 @@ class SectorRow:
     # 1 for the highest composite, ties in the funnel's order. None without a composite.
     rank: int | None
     early: bool
-    # None when the allocation gives the sector no weight.
+    # None when the allocation does not select the sector.
     held_as: Held | None
-    # Percent, 2 places, as the allocation shows it.
+    # Percent, 2 places, as the allocation shows it. 0.00 for a concentrated sector that
+    # cannot field a candidate.
     weight: Decimal | None
     # In the top N by composite or early, so its small caps can pass step 3.
     small_caps: bool
     # Why the sector is not held.
     detail: str | None
+    # Set when the sector is held but no name in it reached the shortlist.
+    no_candidate: Unfielded | None = None
 
 
 @dataclass(frozen=True)
@@ -367,6 +381,9 @@ class Screen:
     taken_at: datetime
     day: date
     allocation: AllocationSettings
+    # The run's sector weights with the sectors that cannot field a candidate known: the
+    # weights the Sectors screen and the proposal show.
+    weights: Allocation
     settings: ScreenSettings
     cap_list: Capture | None
     sectors: tuple[SectorRow, ...]
@@ -426,6 +443,7 @@ def _sectors(found: allocation.Allocation, candidates: Sequence[Candidate]) -> d
             weight=None if held_as is None or row is None else row.weight,
             small_caps=c.early or (rank is not None and rank <= settings.top_n),
             detail=detail,
+            no_candidate=None if held_as is None or row is None else row.no_candidate,
         )
     return sectors
 
@@ -594,6 +612,76 @@ def _shortlist(
     return found
 
 
+_STOPPED_AT: Mapping[ScreenStep, str] = {
+    ScreenStep.MARKET_CAP: "the market-cap bucket",
+    ScreenStep.LIQUIDITY: "liquidity",
+    ScreenStep.QUALITY: "the quality gates",
+    ScreenStep.WITHIN_SECTOR: "the company score",
+}
+
+
+def _no_score(scored: scores.SectorCompanies) -> str | None:
+    """Why no member of the sector can have a company score, or None when one can."""
+    if any(company.rank is not None for company in scored.companies):
+        return None
+    name, members = scored.sector_name, len(scored.companies)
+    weighed = [
+        found for found in scored.metrics if found.entry.weight > 0 and found.spread is not None
+    ]
+    if not weighed:
+        return f"the metric set for {name} weighs no metric that can score a company yet"
+    most = max(found.with_value for found in weighed)
+    if members < zscore.MIN_VALUES:
+        return (
+            f"no company in {name} can have a company score: it has {members} "
+            f"{'member' if members == 1 else 'members'}, and a Z needs {zscore.MIN_VALUES}"
+        )
+    if most == 0:
+        return (
+            f"no company in {name} can have a company score: none of its {members} members has "
+            "a value for any metric weighed"
+        )
+    if most < zscore.MIN_VALUES:
+        return (
+            f"no company in {name} can have a company score: at most {most} of its {members} "
+            f"members have a value for any metric weighed, and a Z needs {zscore.MIN_VALUES}"
+        )
+    return (
+        f"no company in {name} can have a company score: no metric weighed has a Z across its "
+        f"{members} members"
+    )
+
+
+def _unfielded(
+    sectors: Mapping[str, SectorRow],
+    names: Sequence[NameRow],
+    scored: Mapping[str, scores.SectorCompanies],
+) -> dict[str, Unfielded]:
+    """The held sectors with no name on the shortlist, each with why."""
+    found = {}
+    for code, sector in sectors.items():
+        if sector.held_as is None:
+            continue
+        held = [name for name in names if name.sector_code == code]
+        if any(name.dropped_at is None for name in held):
+            continue
+        no_score = _no_score(scored[code]) if code in scored else None
+        if no_score is not None:
+            found[code] = Unfielded(NoCandidate.NO_COMPANY_SCORE, no_score)
+            continue
+        stops = [
+            f"{count} at {words}"
+            for step, words in _STOPPED_AT.items()
+            if (count := sum(1 for name in held if name.dropped_at == step))
+        ]
+        found[code] = Unfielded(
+            NoCandidate.NONE_PASSED,
+            f"no company in {sector.sector_name} passed the screen in this run"
+            + (f" (of its {len(held)} members, {', '.join(stops)})" if stops else ""),
+        )
+    return found
+
+
 def screen_run(session: Session, run_id: int) -> Screen:
     """All six steps for every Nifty 500 member on the run's IST date, in its current sector."""
     run = session.get(ResearchRun, run_id)
@@ -658,12 +746,14 @@ def screen_run(session: Session, run_id: int) -> Screen:
             )
         )
 
-    # Steps 5 and 6 read the company data of every member of a sector a name reached step 5
-    # in, since step 6 scores each name against its whole sector.
+    # Steps 5 and 6 read the company data of every member of a held sector, since step 6
+    # scores each name against its whole sector, and a held sector no member of which can be
+    # scored cannot field a candidate.
     reached = {row.instrument_id: row for row in names if row.dropped_at is None}
     sector_members: dict[str, list[tuple[int, str | None, str]]] = {}
     for instrument_id, _, symbol, name, sector_code, _ in members:
-        if any(row.sector_code == sector_code for row in reached.values()):
+        sector = sectors.get(sector_code)
+        if sector is not None and sector.held_as is not None:
             sector_members.setdefault(sector_code, []).append((instrument_id, symbol, name))
     companies = {
         company.instrument_id: company
@@ -677,30 +767,37 @@ def screen_run(session: Session, run_id: int) -> Screen:
     for instrument_id, row in reached.items():
         checks = _gate_checks(row, companies[instrument_id], settings, concerns.get(instrument_id))
         reached[instrument_id] = _gated(row, checks)
+    scored = {}
     for sector_code, held in sector_members.items():
+        scored[sector_code] = scores.score_sector(
+            sector_code,
+            sectors[sector_code].sector_name,
+            run.taken_at,
+            [companies[instrument_id] for instrument_id, _, _ in held],
+            {instrument_id: (symbol, name) for instrument_id, symbol, name in held},
+        )
         passed = [
             row
             for row in reached.values()
             if row.sector_code == sector_code and row.dropped_at is None
         ]
-        if not passed:
-            continue
-        scored = scores.score_sector(
-            sector_code,
-            passed[0].sector_name,
-            run.taken_at,
-            [companies[instrument_id] for instrument_id, _, _ in held],
-            {instrument_id: (symbol, name) for instrument_id, symbol, name in held},
-        )
-        for row in _shortlist(passed, scored, companies, settings.top_k):
-            reached[row.instrument_id] = row
+        if passed:
+            for row in _shortlist(passed, scored[sector_code], companies, settings.top_k):
+                reached[row.instrument_id] = row
     names = [reached.get(row.instrument_id, row) for row in names]
+    unfielded = _unfielded(sectors, names, scored)
+    if unfielded:
+        weights = allocation.allocate(
+            session, taken_at=run.taken_at, candidates=candidates, unfielded=unfielded
+        )
+        sectors = _sectors(weights, candidates)
 
     return Screen(
         run_id=run.id,
         taken_at=run.taken_at,
         day=day,
         allocation=weights.settings,
+        weights=weights,
         settings=settings,
         cap_list=classes.in_use,
         sectors=tuple(sectors.values()),

@@ -1,7 +1,8 @@
 """The portfolio proposal (the plan's optional final step), computed when read and never stored.
 
-A research run's sector weights, under the allocation settings in force, are split over the
-names chosen in each held sector: Kushagra's candidate and watchlist names, or the run's
+A research run's sector weights, under the allocation settings in force and with the sectors
+that cannot field a candidate known (the screen's weights), are split over the names chosen in
+each held sector: Kushagra's candidate and watchlist names, or the run's
 shortlist as a preview before he decides. Within a sector each name weighs equally or in
 proportion to exp(company composite), and a name over the stock cap is held at it with the
 excess spread over the rest of its sector by the same weighting. A sector is held at the sector
@@ -470,16 +471,19 @@ def propose(
             sectors.append(sector)
         shortfalls.extend(parts)
     codes = {row.sector_code for row in held}
+    why = {row.sector_code: row.no_candidate for row in weights.rows}
     outside = tuple(
         Outside(
             name,
-            f"{name.sector_name} has no weight in this run, so {name.label} gets none.",
+            f"{name.sector_name} has no weight in this run"
+            + (f" ({missing.detail})" if (missing := why.get(name.sector_code)) is not None else "")
+            + f", so {name.label} gets none.",
         )
         for name in names
         if name.sector_code not in codes
     )
-    unallocated = sum((part.weight for part in shortfalls), Decimal(0))
-    invested = sum((sector.weight for sector in sectors), Decimal(0))
+    unallocated = sum((part.weight for part in shortfalls), Decimal("0.00"))
+    invested = sum((sector.weight for sector in sectors), Decimal("0.00"))
     return Proposal(
         run=run,
         source=source,
@@ -526,7 +530,7 @@ def _candidate_names(session: Session, at: datetime, held: set[str]) -> list[Nam
     ]
 
 
-def _shortlist_names(session: Session, run_id: int) -> list[Name]:
+def _shortlist_names(screen: funnel.Screen) -> list[Name]:
     return [
         Name(
             name.instrument_id,
@@ -538,7 +542,7 @@ def _shortlist_names(session: Session, run_id: int) -> list[Name]:
             None if name.company is None else name.company.composite,
             name.bucket,
         )
-        for name in funnel.screen_run(session, run_id).names
+        for name in screen.names
         if name.dropped_at is None
     ]
 
@@ -566,11 +570,10 @@ def proposal(session: Session, run_id: int | None, source: ProposalSource) -> Pr
     run = session.get(ResearchRun, chosen)
     if run is None:
         raise RunNotFoundError(f"no research run {chosen}")
-    weights = allocation.allocate(
-        session, taken_at=run.taken_at, candidates=allocation.run_candidates(session, run.id)
-    )
+    screen = funnel.screen_run(session, run.id)
+    weights = screen.weights
     if source == ProposalSource.SHORTLIST:
-        names = _shortlist_names(session, run.id)
+        names = _shortlist_names(screen)
     else:
         held = {row.sector_code for row in weights.rows if row.weight > 0}
         names = _candidate_names(session, run.taken_at, held)

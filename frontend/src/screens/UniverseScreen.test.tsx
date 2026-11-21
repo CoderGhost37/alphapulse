@@ -172,6 +172,22 @@ function screened(runId: number, settings: ScreenSettings, concerns: AuditorConc
         weight: '30.00',
         small_caps: true,
         detail: null,
+        no_candidate: null,
+      },
+      {
+        sector_code: 'media',
+        sector_name: 'Media and entertainment',
+        composite: '0.9',
+        rank: 3,
+        early: false,
+        held_as: 'top_n',
+        weight: '0.00',
+        small_caps: true,
+        detail: null,
+        no_candidate: {
+          reason: 'no_company_score',
+          detail: 'no company in Media and entertainment can have a company score: it has 4 members, and a Z needs 5',
+        },
       },
       {
         sector_code: 'power',
@@ -183,6 +199,7 @@ function screened(runId: number, settings: ScreenSettings, concerns: AuditorConc
         weight: null,
         small_caps: false,
         detail: 'Power is 7th by composite (+0.30), outside the top 6, and not early, so it has no weight.',
+        no_candidate: null,
       },
     ],
     steps: STEPS,
@@ -291,6 +308,20 @@ describe('Screen', () => {
     expect(reads).toContain('/api/screen/runs/2')
     expect(screen.getByText(/Market caps from AMFI’s list for the six months ended 30 Jun 2026/)).toBeInTheDocument()
     expect(screen.getByText(/The top 5 per sector by company score make the shortlist/)).toBeInTheDocument()
+  })
+
+  it('marks a held sector where no name can be shortlisted as having no weight, and says why', async () => {
+    stubApi()
+    renderApp('/screen')
+
+    const sectors = within(await screen.findByRole('table', { name: 'Sectors' }))
+    const media = within(sectors.getByRole('row', { name: /Media and entertainment/ }))
+    expect(media.getByText('0.00%')).toBeInTheDocument()
+    expect(media.getByText('No weight')).toBeInTheDocument()
+    expect(
+      media.getByText('No company in Media and entertainment can have a company score: it has 4 members, and a Z needs 5.'),
+    ).toBeInTheDocument()
+    expect(within(sectors.getByRole('row', { name: /Capital goods/ })).queryByText('No weight')).not.toBeInTheDocument()
   })
 
   it('lists the shortlist with its sector rank, company score and gate notes', async () => {

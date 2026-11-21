@@ -61,6 +61,8 @@ from alphapulse.scoring.factors import (
     ValuationInputs,
 )
 from alphapulse.scoring.runs import InvalidWeightsError, RunNotFoundError, TakeOutcome
+from alphapulse.screen import funnel
+from alphapulse.screen_api import NoCandidateOut, no_candidate_out
 from alphapulse.system_api import Db, IstDatetime, Now
 
 router = APIRouter(prefix="/api/sectors", tags=["sectors"])
@@ -606,15 +608,21 @@ class AllocationRowOut(BaseModel):
         description="Concentrated: in the top N, early with a composite above 0, or both."
     )
     detail: str | None = Field(description="A note on the row, such as no composite.")
+    no_candidate: NoCandidateOut | None = Field(
+        description="Set when the screen shortlists no name in the sector. Concentrated gives "
+        "it no weight and the other selected sectors share it; benchmark tilt keeps its weight."
+    )
 
 
 class AllocationOut(BaseModel):
     settings: AllocationSettingsOut = Field(description="The settings in force when read.")
-    rows: list[AllocationRowOut] = Field(description="Largest weight first.")
+    rows: list[AllocationRowOut] = Field(
+        description="Largest weight first, then selected sectors that cannot field a candidate."
+    )
     unallocated: Rate = Field(
         description="Percent left as cash when the selected sectors at the cap fall short of 100."
     )
-    detail: str | None = Field(description="Why there are no rows, when there are none.")
+    detail: str | None = Field(description="Why no sector has weight, when none has.")
 
 
 class ResearchRunOut(BaseModel):
@@ -865,6 +873,7 @@ def _allocation_out(found: allocation.Allocation) -> AllocationOut:
                 bound=row.bound,
                 selected_as=row.selected_as,
                 detail=row.detail,
+                no_candidate=no_candidate_out(row.no_candidate),
             )
             for row in found.rows
         ],
@@ -874,11 +883,7 @@ def _allocation_out(found: allocation.Allocation) -> AllocationOut:
 
 
 def _run_out(db: Session, view: runs.RunView) -> ResearchRunOut:
-    candidates = [
-        allocation.Candidate(found.sector_code, found.sector_name, found.composite, found.early)
-        for found in view.sectors
-    ]
-    weights = allocation.allocate(db, taken_at=view.summary.taken_at, candidates=candidates)
+    weights = funnel.screen_run(db, view.summary.id).weights
     return ResearchRunOut(
         run=_summary_out(view.summary),
         against=None if view.against is None else _summary_out(view.against),
