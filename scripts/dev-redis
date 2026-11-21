@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# A private Redis on a unix socket in .data/redis, so each worktree has its own and no port clashes.
+#   eval "$(scripts/dev-redis)"    start it (idempotent) and export REDIS_URL
+#   scripts/dev-redis stop         stop it; nothing is saved
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+dir="$root/.data/redis"
+sock="$dir/redis.sock"
+pidfile="$dir/redis.pid"
+
+case "${1:-start}" in
+start)
+  mkdir -p "$dir"
+  if ! redis-cli -s "$sock" ping >/dev/null 2>&1; then
+    redis-server --port 0 --unixsocket "$sock" --unixsocketperm 700 --save "" --appendonly no \
+      --daemonize yes --pidfile "$pidfile" --logfile "$dir/redis.log" --dir "$dir"
+    for _ in $(seq 50); do
+      redis-cli -s "$sock" ping >/dev/null 2>&1 && break
+      sleep 0.1
+    done
+    redis-cli -s "$sock" ping >/dev/null
+  fi
+  echo "export REDIS_URL='unix://$sock'"
+  ;;
+stop)
+  if redis-cli -s "$sock" ping >/dev/null 2>&1; then
+    redis-cli -s "$sock" shutdown nosave >/dev/null 2>&1 || true
+  fi
+  echo "dev redis stopped" >&2
+  ;;
+*)
+  echo "unknown action ${1}; use start or stop" >&2
+  exit 1
+  ;;
+esac
