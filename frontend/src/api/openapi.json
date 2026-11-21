@@ -57,11 +57,20 @@
           },
           "totals": {
             "$ref": "#/components/schemas/HoldingTotalsOut"
+          },
+          "without_lots": {
+            "description": "Groww's holdings in this demat with no transaction yet, by name.",
+            "items": {
+              "$ref": "#/components/schemas/WithoutLotsOut"
+            },
+            "title": "Without Lots",
+            "type": "array"
           }
         },
         "required": [
           "account",
           "holdings",
+          "without_lots",
           "totals"
         ],
         "title": "AccountHoldingsOut",
@@ -2349,16 +2358,9 @@
       "ConnectionOut": {
         "properties": {
           "check_job": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "description": "The job that checks this login, to run it now.",
-            "title": "Check Job"
+            "title": "Check Job",
+            "type": "string"
           },
           "checked_at": {
             "anyOf": [
@@ -2393,7 +2395,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why the state is not ok.",
+            "description": "Why the state is not ok, or what a sync left out.",
             "title": "Detail"
           },
           "expires_at": {
@@ -2406,7 +2408,20 @@
                 "type": "null"
               }
             ],
+            "description": "When the login expires, as the provider states it. For Groww, the access token the latest sync minted and dropped.",
             "title": "Expires At"
+          },
+          "holdings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many holdings that sync read.",
+            "title": "Holdings"
           },
           "http_status": {
             "anyOf": [
@@ -2426,17 +2441,18 @@
           "state": {
             "$ref": "#/components/schemas/ConnectionState"
           },
-          "waits_for": {
+          "synced_at": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "What a connection that is not built waits for.",
-            "title": "Waits For"
+            "description": "The last sync that read the holdings. Null for Upstox, or before one.",
+            "title": "Synced At"
           }
         },
         "required": [
@@ -2448,7 +2464,8 @@
           "http_status",
           "detail",
           "check_job",
-          "waits_for"
+          "synced_at",
+          "holdings"
         ],
         "title": "ConnectionOut",
         "type": "object"
@@ -2460,11 +2477,11 @@
           "expiring",
           "expired",
           "rejected",
+          "needs_approval",
           "missing",
           "unreadable",
           "unconfirmed",
-          "never_checked",
-          "not_built"
+          "never_checked"
         ],
         "title": "ConnectionState",
         "type": "string"
@@ -5675,6 +5692,17 @@
             "title": "Realised Gain",
             "type": "string"
           },
+          "reconciliation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconciliationOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lots against Groww's latest sync, for a share or ETF in the Groww demat. A sell preview is off while it is unreconciled. Null elsewhere."
+          },
           "symbol": {
             "anyOf": [
               {
@@ -5741,7 +5769,8 @@
           "day_change",
           "day_change_missing",
           "class_confirmed",
-          "pending_actions"
+          "pending_actions",
+          "reconciliation"
         ],
         "title": "HoldingOut",
         "type": "object"
@@ -5879,6 +5908,21 @@
             "description": "Value of the priced holdings.",
             "title": "Value"
           },
+          "without_lots": {
+            "description": "Groww holdings with no lots, left out of every figure.",
+            "title": "Without Lots",
+            "type": "integer"
+          },
+          "without_lots_unpriced": {
+            "description": "Groww holdings with no lots and no price.",
+            "title": "Without Lots Unpriced",
+            "type": "integer"
+          },
+          "without_lots_value": {
+            "description": "The value of the priced Groww holdings with no lots, at Groww's quantity.",
+            "title": "Without Lots Value",
+            "type": "string"
+          },
           "xirr": {
             "$ref": "#/components/schemas/XirrOut"
           }
@@ -5896,7 +5940,10 @@
           "day_change_counted",
           "day_change_left_out",
           "income",
-          "income_tds"
+          "income_tds",
+          "without_lots",
+          "without_lots_value",
+          "without_lots_unpriced"
         ],
         "title": "HoldingTotalsOut",
         "type": "object"
@@ -11562,6 +11609,54 @@
         ],
         "title": "Reason",
         "type": "string"
+      },
+      "Reconciliation": {
+        "enum": [
+          "reconciled",
+          "unreconciled",
+          "no_lots"
+        ],
+        "title": "Reconciliation",
+        "type": "string"
+      },
+      "ReconciliationOut": {
+        "properties": {
+          "as_of": {
+            "description": "The IST date of Groww's latest sync.",
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "broker_quantity": {
+            "description": "Groww's quantity at its latest sync, 0 when Groww no longer lists it.",
+            "title": "Broker Quantity",
+            "type": "string"
+          },
+          "lots_quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the open lots held on the sync's date. Null with no lots.",
+            "title": "Lots Quantity"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Reconciliation",
+            "description": "`reconciled` when the open lots hold Groww's quantity, `unreconciled` when they do not, and `no_lots` when the Groww demat has no transaction in it yet."
+          }
+        },
+        "required": [
+          "status",
+          "broker_quantity",
+          "lots_quantity",
+          "as_of"
+        ],
+        "title": "ReconciliationOut",
+        "type": "object"
       },
       "RedFlagOut": {
         "properties": {
@@ -19749,6 +19844,109 @@
         "title": "WindowOut",
         "type": "object"
       },
+      "WithoutLotsOut": {
+        "description": "A holding Groww lists with no transaction in the Groww demat: its lots wait for the\nGroww trade export, so it has no cost, gain or tax preview.",
+        "properties": {
+          "asset_class": {
+            "description": "`equity`, `gold` or `silver`.",
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "average_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Groww's average buying price, as Groww states it. Not a tax cost.",
+            "title": "Average Price"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "key": {
+            "description": "The ISIN.",
+            "title": "Key",
+            "type": "string"
+          },
+          "missing_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no price, when something is held.",
+            "title": "Missing Price"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldingPriceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "description": "Groww's quantity, T1 and locked units included.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reconciliation": {
+            "$ref": "#/components/schemas/ReconciliationOut"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Groww's quantity times the price, 4 places.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "isin",
+          "symbol",
+          "name",
+          "asset_class",
+          "quantity",
+          "average_price",
+          "price",
+          "missing_price",
+          "value",
+          "reconciliation"
+        ],
+        "title": "WithoutLotsOut",
+        "type": "object"
+      },
       "WorkingOut": {
         "properties": {
           "first_day": {
@@ -23186,7 +23384,7 @@
     },
     "/api/holdings": {
       "get": {
-        "description": "Every holding with a transaction, by account and in total, valued at the latest stored\nclose or NAV up to today, with its unrealised gain, weight and XIRR, each with its working.",
+        "description": "Every holding with a transaction, by account and in total, valued at the latest stored\nclose or NAV up to today, with its unrealised gain, weight and XIRR, each with its working,\nand Groww's holdings with no lots yet.",
         "operationId": "get_holdings_api_holdings_get",
         "responses": {
           "200": {

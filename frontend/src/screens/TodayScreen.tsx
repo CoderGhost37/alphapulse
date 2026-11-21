@@ -123,6 +123,7 @@ function BookFigures({ book }: { book: Holdings }) {
 function BookCard() {
   const holdings = useHoldings()
   const held = holdings.data?.accounts.flatMap((group) => group.holdings).filter(isHeld) ?? []
+  const unlotted = holdings.data?.totals.without_lots ?? 0
   return (
     <Card
       title="Your book"
@@ -139,7 +140,7 @@ function BookCard() {
     >
       {holdings.isPending && <p role="status">Loading the book.</p>}
       {holdings.isError && <p role="alert">{holdings.error.message}</p>}
-      {holdings.data && held.length === 0 && (
+      {holdings.data && held.length === 0 && unlotted === 0 && (
         <EmptyState icon={Briefcase} title="Nothing held" compact>
           <p>
             No holdings yet: enter them on{' '}
@@ -151,6 +152,13 @@ function BookCard() {
         </EmptyState>
       )}
       {holdings.data && held.length > 0 && <BookFigures book={holdings.data} />}
+      {holdings.data && unlotted > 0 && (
+        <p className={styles.muted}>
+          Groww lists {unlotted} {unlotted === 1 ? 'holding' : 'holdings'} with no lots yet, worth{' '}
+          <span className="tabular">{formatInr(holdings.data.totals.without_lots_value)}</span> at the latest stored closes. They are left out of the
+          book&apos;s figures until the Groww trade export is imported.
+        </p>
+      )}
     </Card>
   )
 }

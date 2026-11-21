@@ -1,16 +1,19 @@
-"""The Groww holdings sync, reconciliation against the lots, and the sell preview it gates.
-Groww is a MockTransport and every holding is made up.
+"""The Groww holdings sync, reconciliation against the lots, and what Holdings, the sell preview
+and Connections show of it. Groww is a MockTransport and every holding is made up.
 """
 
 import logging
 import stat
+from collections.abc import Iterator
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import httpx2
 import pytest
+from api_client import api_client
 from conftest import FakeClock
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_groww_client import (
@@ -25,6 +28,7 @@ from test_groww_client import (
 )
 from upstox_listing import list_on_upstox
 
+from alphapulse.api import create_app
 from alphapulse.clock import IST
 from alphapulse.groww.client import HOLDINGS_URL, LOGIN_URL
 from alphapulse.groww.sync import run_sync
@@ -410,3 +414,96 @@ def test_a_sell_preview_is_off_for_an_unreconciled_holding(harness: Harness) -> 
         assert sell(ALPHA[0])
         with pytest.raises(PreviewRefusedError, match="Groww reported 7 units on 20 Nov 2026"):
             sell(BETA[0])
+
+
+@pytest.fixture
+def client(harness: Harness) -> Iterator[TestClient]:
+    with api_client(create_app(Settings(), clock=lambda: SLOT + timedelta(hours=1))) as client:
+        yield client
+
+
+def test_holdings_show_groww_holdings_without_lots_and_reconcile_the_rest(
+    harness: Harness, client: TestClient
+) -> None:
+    harness.trade(ALPHA[0], "10")
+    harness.answer(
+        holding_row(*ALPHA, 9.0, 100.0),
+        holding_row(*BETA, 4.0, 2500.5),
+        holding_row(*GAMMA, 2.0, 30.0),
+    )
+    harness.run()
+    harness.close(BETA[0], "2600")
+
+    response = client.get("/api/holdings")
+    assert response.status_code == 200
+    (group,) = response.json()["accounts"]
+    (alpha,) = group["holdings"]
+    assert alpha["reconciliation"] == {
+        "status": "unreconciled",
+        "broker_quantity": "9",
+        "lots_quantity": "10",
+        "as_of": "2026-11-20",
+    }
+    beta, gamma = group["without_lots"]
+    assert beta == {
+        "key": BETA[0],
+        "isin": BETA[0],
+        "symbol": "BETA",
+        "name": "BETA Test Ltd",
+        "asset_class": "equity",
+        "quantity": "4",
+        "average_price": "2500.50000000",
+        "price": {"kind": "close", "value": "2600.00000000", "day": "2026-11-19", "stale": None},
+        "missing_price": None,
+        "value": "10400.0000",
+        "reconciliation": {
+            "status": "no_lots",
+            "broker_quantity": "4",
+            "lots_quantity": None,
+            "as_of": "2026-11-20",
+        },
+    }
+    assert (gamma["symbol"], gamma["value"]) == ("GAMMA", None)
+    assert gamma["missing_price"].startswith("No daily bar is stored for GAMMA.")
+    totals = response.json()["totals"]
+    assert (
+        totals["without_lots"],
+        totals["without_lots_value"],
+        totals["without_lots_unpriced"],
+    ) == (2, "10400.0000", 1)
+
+
+def test_holdings_before_any_sync_carry_no_reconciliation(
+    harness: Harness, client: TestClient
+) -> None:
+    harness.trade(ALPHA[0], "10")
+    (group,) = client.get("/api/holdings").json()["accounts"]
+    assert group["holdings"][0]["reconciliation"] is None
+    assert group["without_lots"] == []
+
+
+def test_connections_show_groww_from_its_latest_sync(harness: Harness, client: TestClient) -> None:
+    def groww() -> dict[str, object]:
+        listed = client.get("/api/connections").json()["connections"]
+        return next(entry for entry in listed if entry["provider"] == "groww")
+
+    assert (groww()["state"], groww()["check_job"]) == ("never_checked", "groww_holdings")
+    harness.answer(holding_row(*ALPHA, 1.0, 10.0), holding_row(*BETA, 1.0, 10.0))
+    harness.run()
+    assert groww() == {
+        "provider": "groww",
+        "state": "ok",
+        "checked_at": "2026-11-20T08:50:00+05:30",
+        "expires_at": "2026-11-21T06:00:00+05:30",
+        "days_left": 1,
+        "http_status": 200,
+        "detail": None,
+        "check_job": "groww_holdings",
+        "synced_at": "2026-11-20T08:50:00+05:30",
+        "holdings": 2,
+    }
+    harness.groww.login = lambda _: httpx2.Response(403, content=b"no")
+    harness.run(SLOT + timedelta(hours=8))
+    after = groww()
+    assert (after["state"], after["http_status"], after["holdings"]) == ("rejected", 403, 2)
+    assert after["synced_at"] == "2026-11-20T08:50:00+05:30"

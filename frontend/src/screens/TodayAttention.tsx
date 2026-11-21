@@ -1,14 +1,14 @@
 import { CircleCheck } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { useHoldings, type Holding } from '../api/holdings'
+import { useHoldings, type Holding, type Holdings } from '../api/holdings'
 import { useConnections, useJobs } from '../api/system'
 import { useTaxRules } from '../api/tax'
 import { Card } from '../components/Card'
 import { EmptyState } from '../components/EmptyState'
 import { StatusBadge, type Status } from '../components/StatusBadge'
 import { formatIstDate } from '../lib/format'
-import { STATES, UPSTOX_TODO } from './connectionLabels'
+import { STATES, TODO } from './connectionLabels'
 import styles from './TodayScreen.module.css'
 import { holdingLabel, isHeld } from './todayHoldings'
 
@@ -81,6 +81,20 @@ function holdingItems(rows: readonly Holding[]): Item[] {
       where: 'Import',
     })
   }
+  const unreconciled = rows.filter((row) => row.reconciliation?.status === 'unreconciled')
+  if (unreconciled.length > 0) {
+    items.push({
+      key: 'unreconciled',
+      status: 'unreconciled',
+      title: `${plural(unreconciled.length, 'holding does', 'holdings do')} not match Groww, so the sell preview is off for ${unreconciled.length === 1 ? 'it' : 'them'}`,
+      detail: names(
+        unreconciled,
+        (row) => `${holdingLabel(row)}, Groww ${row.reconciliation?.broker_quantity} against lots ${row.reconciliation?.lots_quantity}`,
+      ),
+      to: '/import',
+      where: 'Import',
+    })
+  }
   const unsettled = held.filter((row) => row.class_confirmed === false)
   if (unsettled.length > 0) {
     items.push({
@@ -93,6 +107,19 @@ function holdingItems(rows: readonly Holding[]): Item[] {
     })
   }
   return items
+}
+
+function withoutLotsItem(book: Holdings): Item | null {
+  const count = book.totals.without_lots
+  if (count === 0) return null
+  return {
+    key: 'without-lots',
+    status: 'estimated',
+    title: `${plural(count, 'Groww holding has', 'Groww holdings have')} no lots yet`,
+    detail: 'Holdings shows their quantity and value, but no cost, gain or tax preview until the Groww trade export is imported.',
+    to: '/holdings',
+    where: 'Holdings',
+  }
 }
 
 function Failed({ what, error }: { what: string; error: Error }) {
@@ -132,12 +159,27 @@ export function AttentionCard() {
       key: 'upstox',
       status: STATES[upstox.state].status,
       title: `Upstox token: ${STATES[upstox.state].label.toLowerCase()}`,
-      detail: `${upstox.detail ? `${upstox.detail} ` : ''}${daysLeft(upstox.days_left).trim()} ${UPSTOX_TODO[upstox.state] ?? ''}`.trim(),
+      detail: `${upstox.detail ? `${upstox.detail} ` : ''}${daysLeft(upstox.days_left).trim()} ${TODO.upstox[upstox.state] ?? ''}`.trim(),
       to: '/system',
       where: 'System, Connections',
     })
   }
-  if (holdings.data) items.push(...holdingItems(holdings.data.accounts.flatMap((group) => group.holdings)))
+  const groww = connections.data?.find((connection) => connection.provider === 'groww')
+  if (groww && groww.state !== 'ok' && groww.state !== 'never_checked') {
+    items.push({
+      key: 'groww',
+      status: STATES[groww.state].status,
+      title: `Groww sync: ${STATES[groww.state].label.toLowerCase()}`,
+      detail: `${groww.detail ? `${groww.detail} ` : ''}${TODO.groww[groww.state] ?? ''}`.trim(),
+      to: '/system',
+      where: 'System, Connections',
+    })
+  }
+  if (holdings.data) {
+    items.push(...holdingItems(holdings.data.accounts.flatMap((group) => group.holdings)))
+    const unlotted = withoutLotsItem(holdings.data)
+    if (unlotted) items.push(unlotted)
+  }
   const review = rules.data?.rules.filter((rule) => rule.status === 'needs_review') ?? []
   if (rules.data && review.length > 0) {
     items.push({
@@ -154,7 +196,7 @@ export function AttentionCard() {
   const pending = sources.some((query) => query.isPending)
   const errors = [
     { what: 'Jobs', query: jobs },
-    { what: 'The Upstox token', query: connections },
+    { what: 'Connections', query: connections },
     { what: 'Holdings', query: holdings },
     { what: 'Tax rules', query: rules },
   ].filter(({ query }) => query.isError)
@@ -162,7 +204,7 @@ export function AttentionCard() {
   return (
     <Card
       title="Needs attention"
-      description="Failed jobs, the Upstox token, stale prices, unconfirmed corporate actions, tax classes to review on holdings, and tax rules that need review. Each links to where it is fixed."
+      description="Failed jobs, the Upstox token, the Groww sync, holdings that do not match Groww, stale prices, unconfirmed corporate actions, tax classes to review on holdings, and tax rules that need review. Each links to where it is fixed."
     >
       {pending && <p role="status">Checking.</p>}
       {items.length + errors.length > 0 && (

@@ -19,6 +19,10 @@ positive: a sell or switch out brings its amount less fees, and an IDCW payout o
 dividend its gross amount, before TDS, since TDS is tax paid on Kushagra's behalf and every
 other flow is before tax. A dividend reinvestment moves no money, so it is not a flow.
 
+Groww. A holding in the Groww demat carries its reconciliation against Groww's latest sync. A
+holding Groww lists with no transaction in that account has no lots yet, so it is valued apart
+from the ledger at Groww's quantity and left out of the totals, weights and XIRR.
+
 Income. A holding's income received is the gross of its dividends and IDCW payouts, with the
 TDS deducted from them alongside. The value today closes the flows on
 today's date. Totals take every flow of every holding in the group.
@@ -26,7 +30,7 @@ today's date. Totals take every flow of every holding in the group.
 
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from enum import StrEnum
@@ -36,6 +40,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
+from alphapulse.holdings.broker import BrokerBook, Check, broker_book, check
 from alphapulse.ledger.actions import listed
 from alphapulse.ledger.rebuild import book_of, day_text, describe
 from alphapulse.lots.engine import LotBook
@@ -126,6 +131,8 @@ class HoldingValue:
     issues: tuple[str, ...]
     pending_actions: tuple[str, ...]
     weight: Decimal | None = None
+    # Against Groww's latest sync, for a share or ETF in the Groww demat.
+    reconciliation: Check | None = None
 
     @property
     def invested(self) -> Decimal:
@@ -154,6 +161,24 @@ class HoldingValue:
 
 
 @dataclass(frozen=True)
+class WithoutLots:
+    """A holding Groww lists that has no transaction in the Groww demat."""
+
+    account: Account
+    target: Instrument
+    quantity: Decimal
+    average_price: Decimal | None
+    price: Price | None
+    missing_price: str | None
+    value: Decimal | None
+    reconciliation: Check
+
+    @property
+    def label(self) -> str:
+        return self.target.symbol or self.target.name
+
+
+@dataclass(frozen=True)
 class Totals:
     invested: Decimal
     value: Decimal | None
@@ -178,6 +203,7 @@ class AccountHoldings:
     account: Account
     holdings: list[HoldingValue]
     totals: Totals
+    without_lots: list[WithoutLots] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -185,6 +211,11 @@ class Portfolio:
     as_of: date
     accounts: list[AccountHoldings]
     totals: Totals
+    broker: BrokerBook | None = None
+
+    @property
+    def without_lots(self) -> list[WithoutLots]:
+        return [row for group in self.accounts for row in group.without_lots]
 
 
 def _percent(part: Decimal | None, whole: Decimal) -> Decimal | None:
@@ -474,21 +505,53 @@ def _totals(rows: Sequence[HoldingValue], flows: Sequence[Flow], today: date) ->
     )
 
 
+def _without_lots(
+    broker: BrokerBook,
+    instruments: dict[int, Instrument],
+    closes: dict[int, Price],
+    traded: set[int],
+) -> list[WithoutLots]:
+    rows = []
+    for instrument_id, snapshot in broker.snapshots.items():
+        if instrument_id in traded:
+            continue
+        instrument = instruments[instrument_id]
+        price = closes.get(instrument_id)
+        held = snapshot.quantity > 0
+        rows.append(
+            WithoutLots(
+                account=broker.account,
+                target=instrument,
+                quantity=snapshot.quantity,
+                average_price=snapshot.average_price,
+                price=price,
+                missing_price=_missing_price(instrument) if held and price is None else None,
+                value=money(snapshot.quantity * price.value) if price is not None else None,
+                reconciliation=check(broker, instrument_id, None),
+            )
+        )
+    return sorted(rows, key=lambda row: row.label.lower())
+
+
 def portfolio(session: Session, now: datetime) -> Portfolio:
-    """Every holding by account, with totals per account and for the whole book."""
+    """Every holding by account, with totals per account and for the whole book, and Groww's
+    holdings that have no lots yet.
+    """
     today = now.astimezone(IST).date()
     found = holdings(session)
+    broker = broker_book(session)
     accounts = {row.id: row for row in session.scalars(select(Account))}
     instrument_ids = [h.instrument_id for h in found if isinstance(h, InstrumentHolding)]
     scheme_ids = [h.scheme_id for h in found if isinstance(h, SchemeHolding)]
+    listed_ids = set(instrument_ids) | set(broker.snapshots if broker else ())
     instruments = {
         row.id: row
-        for row in session.scalars(select(Instrument).where(Instrument.id.in_(instrument_ids)))
+        for row in session.scalars(select(Instrument).where(Instrument.id.in_(listed_ids)))
     }
     schemes = {
         row.id: row for row in session.scalars(select(Scheme).where(Scheme.id.in_(scheme_ids)))
     }
-    closes = latest_closes(session, instrument_ids, today)
+    closes = latest_closes(session, listed_ids, today)
     navs = latest_navs(session, scheme_ids, today)
     classes = _scheme_classes(session, scheme_ids)
 
@@ -497,17 +560,18 @@ def portfolio(session: Session, now: datetime) -> Portfolio:
         account = accounts[holding.account_id]
         if isinstance(holding, InstrumentHolding):
             instrument = instruments[holding.instrument_id]
-            rows.append(
-                _value(
-                    session,
-                    holding,
-                    account,
-                    instrument,
-                    instrument.asset_class.value,
-                    closes.get(instrument.id),
-                    today,
-                )
+            row = _value(
+                session,
+                holding,
+                account,
+                instrument,
+                instrument.asset_class.value,
+                closes.get(instrument.id),
+                today,
             )
+            if broker is not None and account.id == broker.account.id:
+                row = replace(row, reconciliation=check(broker, instrument.id, row.book))
+            rows.append(row)
         else:
             scheme = schemes[holding.scheme_id]
             asset_class = classes.get(scheme.id, "unclassified")
@@ -521,15 +585,26 @@ def portfolio(session: Session, now: datetime) -> Portfolio:
     by_account: dict[int, list[HoldingValue]] = defaultdict(list)
     for row in rows:
         by_account[row.account.id].append(row)
+    unlotted: list[WithoutLots] = []
+    if broker is not None:
+        traded = {
+            h.instrument_id
+            for h in found
+            if isinstance(h, InstrumentHolding) and h.account_id == broker.account.id
+        }
+        unlotted = _without_lots(broker, instruments, closes, traded)
+        if unlotted:
+            by_account.setdefault(broker.account.id, [])
     groups = [
         AccountHoldings(
             account=accounts[account_id],
             holdings=sorted(members, key=lambda row: (row.quantity == 0, row.label.lower())),
             totals=_totals(members, [flow for row in members for flow in row.flows], today),
+            without_lots=[row for row in unlotted if row.account.id == account_id],
         )
         for account_id, members in sorted(by_account.items())
     ]
-    return Portfolio(as_of=today, accounts=groups, totals=whole)
+    return Portfolio(as_of=today, accounts=groups, totals=whole, broker=broker)
 
 
 def _weighted(row: HoldingValue, total: Decimal) -> HoldingValue:
