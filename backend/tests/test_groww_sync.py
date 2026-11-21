@@ -342,6 +342,19 @@ def test_a_redirect_at_login_fails_the_run_and_is_recorded(harness: Harness) -> 
     assert "never follows a redirect" in row.detail
 
 
+def test_a_token_groww_sends_that_cannot_be_a_header_fails_and_is_recorded(
+    harness: Harness,
+) -> None:
+    body = b'{"token": "t\\u00f6ken", "expiry": "2026-11-21T06:00:00", "active": true}'
+    harness.groww.login = lambda _: httpx2.Response(200, content=body, headers=JSON)
+    result = harness.run()
+
+    assert result.status is JobStatus.FAILED
+    assert harness.groww.sent() == [("POST", LOGIN_URL)]
+    row = harness.status()
+    assert (row.status, row.http_status) == (LoginStatus.UNCONFIRMED, None)
+
+
 def test_groww_off_records_why_and_sends_nothing(harness: Harness) -> None:
     result = harness.run(settings=Settings(raw_data_dir=harness.raw))
 

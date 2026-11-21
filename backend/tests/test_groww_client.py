@@ -202,6 +202,20 @@ def test_a_refusal_that_echoes_a_token_is_redacted(groww: FakeGroww) -> None:
     assert API_KEY not in raised.value.detail
 
 
+def test_a_cookie_from_the_login_never_reaches_groww(groww: FakeGroww) -> None:
+    groww.login = lambda _: httpx2.Response(
+        200,
+        content=login_body(),
+        headers={**JSON, "Set-Cookie": "__cf_bm=abc; path=/; domain=.groww.in; Secure"},
+    )
+    with open_client(httpx2.MockTransport(groww)) as client:
+        read = client.holdings(client.login(CREDENTIALS, AT))
+
+    assert groww.sent() == [("POST", LOGIN_URL), ("GET", HOLDINGS_URL)]
+    assert all("cookie" not in request.headers for request in groww.requests)
+    assert len(read.holdings) == 1
+
+
 def test_holdings_are_read_with_the_access_token_as_sent(groww: FakeGroww) -> None:
     groww.holdings = lambda _: httpx2.Response(
         200,

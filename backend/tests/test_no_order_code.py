@@ -169,15 +169,43 @@ def test_the_groww_transport_refuses_anything_else_before_sending(method: str, u
         {"extensions": {"target": b"/v1/order/create"}},
         {"extensions": {"sni_hostname": "groww.in"}},
         {"headers": {"Host": "groww.in"}},
+        {"headers": [(b"Host", b"+AGE-pi.groww.in")]},
         {"headers": {"X-HTTP-Method-Override": "DELETE"}},
         {"headers": {"X-Original-URL": "/v1/order/create"}},
         {"headers": {"Transfer-Encoding": "chunked"}},
+        {"headers": {"Connection": "content-length"}},
+        {"headers": {"Cookie": "__cf_bm=abc"}},
     ],
 )
 @pytest.mark.parametrize(("method", "url"), [("POST", GROWW_LOGIN), ("GET", GROWW_HOLDINGS)])
-def test_the_groww_transport_refuses_a_request_rewritten_on_the_wire(
+def test_the_groww_transport_sends_only_its_own_request(
     method: str, url: str, rewrite: dict[str, Any]
 ) -> None:
+    sent: list[httpx2.Request] = []
+
+    def groww(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200)
+
+    with httpx2.Client(transport=GuardedTransport(httpx2.MockTransport(groww))) as http:
+        http.request(method, url, json={} if method == "POST" else None, **rewrite)
+
+    [wire] = sent
+    assert (wire.method, str(wire.url)) == (method, url)
+    assert set(wire.extensions) <= {"timeout"}
+    names = {name.lower() for name, _ in wire.headers.raw}
+    assert names <= {
+        b"host",
+        b"user-agent",
+        b"accept",
+        b"x-api-version",
+        b"content-type",
+        b"content-length",
+    }
+    assert wire.headers.raw[0] == (b"Host", b"api.groww.in")
+
+
+def test_the_groww_transport_refuses_a_body_on_the_holdings_read() -> None:
     sent: list[httpx2.Request] = []
 
     def groww(request: httpx2.Request) -> httpx2.Response:
@@ -188,7 +216,7 @@ def test_the_groww_transport_refuses_a_request_rewritten_on_the_wire(
         httpx2.Client(transport=GuardedTransport(httpx2.MockTransport(groww))) as http,
         pytest.raises(ForbiddenRequestError, match="refused"),
     ):
-        http.request(method, url, **rewrite)
+        http.request("GET", GROWW_HOLDINGS, content=b"POST /v1/order/create")
     assert sent == []
 
 

@@ -54,34 +54,48 @@ class GrowwCallError(GrowwError):
         self.http_status = http_status
 
 
-GROWW_HOST = httpx2.URL(LOGIN_URL).host
-ALLOWED_HEADERS = frozenset(
-    {
-        "host",
-        "accept",
-        "accept-encoding",
-        "connection",
-        "user-agent",
-        "x-api-version",
-        "authorization",
-        "x-request-id",
-        "content-length",
-        "content-type",
-    }
-)
+PASSED_HEADERS = (b"authorization", b"x-request-id")
 
 
-def _allowed(request: httpx2.Request) -> bool:
-    """Judged on what goes on the wire. The URL as sent, so an escape, query or port cannot slip
-    past; only the timeout extension, since `target` rewrites the path; only the headers this
-    client sends, since `Host`, method overrides or `Transfer-Encoding` would change the request.
+def _refused(request: httpx2.Request) -> ForbiddenRequestError:
+    return ForbiddenRequestError(
+        f"{request.method} {request.url} is refused: AlphaPulse sends Groww only its login and "
+        "its holdings read"
+    )
+
+
+def _outgoing(request: httpx2.Request) -> httpx2.Request:
+    """The request that goes on the wire, built here rather than trusted from the caller.
+
+    Its method and URL are the allowlist's own strings, its headers this client's fixed ones plus
+    the caller's bearer and request id as raw bytes, its only extension the timeout, and a body
+    only on the login. Whatever else the caller set (Host, override headers, framing, cookies, a
+    `target` extension) never reaches Groww.
     """
-    names = [name.lower() for name, _ in request.headers.multi_items()]
-    return (
-        (request.method, str(request.url)) in ALLOWED
-        and set(request.extensions) <= {"timeout"}
-        and set(names) <= ALLOWED_HEADERS
-        and request.headers.get_list("host") == [GROWW_HOST]
+    match = [pair for pair in ALLOWED if pair == (request.method, str(request.url))]
+    if not match:
+        raise _refused(request)
+    method, url = match[0]
+    body = request.read()
+    if method == "GET" and body:
+        raise _refused(request)
+    headers = [
+        (b"User-Agent", USER_AGENT.encode()),
+        (b"Accept", b"application/json"),
+        (b"x-api-version", API_VERSION.encode()),
+    ]
+    for name in PASSED_HEADERS:
+        values = [value for key, value in request.headers.raw if key.lower() == name]
+        headers += [(name, values[0])] if len(values) == 1 else []
+    if method == "POST":
+        headers.append((b"Content-Type", b"application/json"))
+    timeout = request.extensions.get("timeout")
+    return httpx2.Request(
+        method,
+        url,
+        headers=headers,
+        content=body if method == "POST" else None,
+        extensions={"timeout": timeout} if timeout is not None else {},
     )
 
 
@@ -90,11 +104,7 @@ class GuardedTransport(httpx2.BaseTransport):
         self._inner = inner
 
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:
-        if not _allowed(request):
-            raise ForbiddenRequestError(
-                f"{request.method} {request.url} is refused: AlphaPulse sends Groww only its "
-                "login and its holdings read"
-            )
+        request = _outgoing(request)
         response = self._inner.handle_request(request)
         if 300 <= response.status_code < 400:
             response.close()
