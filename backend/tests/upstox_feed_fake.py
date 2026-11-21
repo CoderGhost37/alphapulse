@@ -8,6 +8,7 @@ import threading
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from http import HTTPStatus
+from typing import Any
 
 from upstox_feed_frames import LIVE_KIND, MARKET_INFO, SNAPSHOT_KIND, Tick, frame
 from websockets.datastructures import Headers
@@ -23,13 +24,13 @@ class FakeUpstox:
         self.prices: dict[str, Tick] = {}
         self.market_info = MARKET_INFO
         self.handshakes: list[tuple[str, Headers]] = []
-        self.requests: list[dict[str, object]] = []
+        self.requests: list[dict[str, Any]] = []
         self.subscribed: set[str] = set()
         self.refuse_with: int | None = None
         self.redirect_to = FEEDER_PATH
         self.snapshots = True
+        self.closed = 0
         self._connection: ServerConnection | None = None
-        self._lock = threading.Lock()
         self._server: Server | None = None
 
     @property
@@ -61,21 +62,23 @@ class FakeUpstox:
         return response
 
     def _handle(self, connection: ServerConnection) -> None:
-        with self._lock:
-            self._connection = connection
-            self.subscribed = set()
-        connection.send(self.market_info)
-        for message in connection:
-            request = json.loads(message)
-            self.requests.append(request)
-            keys = request["data"]["instrumentKeys"]
-            if request["method"] == "unsub":
-                self.subscribed -= set(keys)
-                continue
-            self.subscribed |= set(keys)
-            if self.snapshots:
-                known = {key: self.prices[key] for key in keys if key in self.prices}
-                connection.send(frame(SNAPSHOT_KIND, known))
+        self._connection = connection
+        self.subscribed = set()
+        try:
+            connection.send(self.market_info)
+            for message in connection:
+                request = json.loads(message)
+                self.requests.append(request)
+                keys = request["data"]["instrumentKeys"]
+                if request["method"] == "unsub":
+                    self.subscribed -= set(keys)
+                    continue
+                self.subscribed |= set(keys)
+                if self.snapshots:
+                    known = {key: self.prices[key] for key in keys if key in self.prices}
+                    connection.send(frame(SNAPSHOT_KIND, known))
+        finally:
+            self.closed += 1
 
     @contextmanager
     def running(self) -> Iterator["FakeUpstox"]:
