@@ -1,0 +1,436 @@
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from conftest import FakeClock
+from redis import Redis
+from sqlalchemy import Engine, select, update
+from sqlalchemy.orm import Session
+from test_upstox_client import fake_jwt
+from upstox_feed_fake import FakeUpstox
+from upstox_feed_frames import Tick
+
+from alphapulse.clock import IST
+from alphapulse.feed import Feed, feed_window, load_watch
+from alphapulse.live import Backoff, FeedStatus, Idle, LiveReader, LiveWriter, Quote, Symbol
+from alphapulse.market_calendar import Calendar, SpecialSession
+from alphapulse.models import Account, Instrument, Lot, Transaction, WatchlistEntry
+from alphapulse.models.enums import (
+    AccountKind,
+    AssetClass,
+    Source,
+    TransactionType,
+    WatchlistBook,
+    WatchlistOrigin,
+)
+from alphapulse.upstox.market_indices import MARKET_INDICES
+
+MONDAY = date(2026, 11, 23)
+SATURDAY = date(2026, 11, 21)
+RELIANCE, HDFCBANK, INFY = "INE002A01018", "INE040A01034", "INE009A01021"
+INDEX_KEYS = {index.key.wire() for index in MARKET_INDICES}
+INDEX_SYMBOLS = {Symbol("index", index.code) for index in MARKET_INDICES}
+
+
+def ist(day: date, hour: int, minute: int, second: int = 0) -> datetime:
+    return datetime(day.year, day.month, day.day, hour, minute, second, tzinfo=IST)
+
+
+def key(isin: str) -> str:
+    return f"NSE_EQ|{isin}"
+
+
+def add_instrument(session: Session, isin: str) -> Instrument:
+    instrument = Instrument(isin=isin, symbol=isin[-4:], name=isin, asset_class=AssetClass.EQUITY)
+    session.add(instrument)
+    session.flush()
+    return instrument
+
+
+def hold(session: Session, isin: str) -> None:
+    instrument = add_instrument(session, isin)
+    account = Account(kind=AccountKind.DEMAT, institution="Groww", number=isin)
+    session.add(account)
+    session.flush()
+    buy = Transaction(
+        account_id=account.id,
+        instrument_id=instrument.id,
+        type=TransactionType.BUY,
+        source=Source.MANUAL,
+        source_ref=isin,
+        trade_date=date(2026, 1, 5),
+        quantity=Decimal(10),
+        price=Decimal(100),
+        amount=Decimal(1000),
+    )
+    session.add(buy)
+    session.flush()
+    session.add(
+        Lot(
+            account_id=account.id,
+            instrument_id=instrument.id,
+            acquired_on=date(2026, 1, 5),
+            original_quantity=Decimal(10),
+            remaining_quantity=Decimal(10),
+            unit_cost=Decimal(100),
+            transaction_id=buy.id,
+        )
+    )
+
+
+def watch(session: Session, instrument: Instrument, added_at: datetime) -> None:
+    session.add(
+        WatchlistEntry(
+            instrument_id=instrument.id,
+            book=WatchlistBook.SHORT_TERM,
+            origin=WatchlistOrigin.MANUAL,
+            added_at=added_at,
+        )
+    )
+
+
+@dataclass
+class Rig:
+    feed: Feed
+    clock: FakeClock
+    upstox: FakeUpstox
+    redis: Redis
+    engine: Engine
+
+    def status(self) -> FeedStatus:
+        status = LiveReader(self.redis).status()
+        assert status is not None
+        return status
+
+    def phase(self) -> str:
+        return self.status().phase.phase
+
+    def prices(self) -> dict[Symbol, Decimal]:
+        return {s: q.price for s, q in LiveReader(self.redis).quotes().items()}
+
+    def step_until(self, done: Callable[[], bool], limit: int = 100) -> None:
+        for _ in range(limit):
+            self.feed.step()
+            if done():
+                return
+        raise AssertionError(f"still {self.phase()} after {limit} steps")
+
+    def until_phase(self, phase: str) -> None:
+        self.step_until(lambda: self.phase() == phase)
+
+    def advance(self, **delta: float) -> None:
+        self.clock.now += timedelta(**delta)
+
+
+@pytest.fixture
+def upstox() -> Iterator[FakeUpstox]:
+    with FakeUpstox().running() as fake:
+        fake.prices = {k: Tick(100.5) for k in INDEX_KEYS} | {
+            key(RELIANCE): Tick(1377.5, quantity=25, previous_close=1375.6),
+            key(HDFCBANK): Tick(990.25, quantity=5),
+        }
+        yield fake
+
+
+@pytest.fixture
+def login_file(tmp_path: Path) -> Path:
+    path = tmp_path / "upstox_analytics_token"
+    path.write_text(fake_jwt(datetime(2027, 6, 1, tzinfo=UTC)))
+    return path
+
+
+@pytest.fixture
+def make_rig(
+    clean_ops: Engine, redis: Redis, upstox: FakeUpstox, login_file: Path
+) -> Callable[..., Rig]:
+    with Session(clean_ops) as session:
+        hold(session, RELIANCE)
+        watch(session, add_instrument(session, HDFCBANK), ist(MONDAY, 8, 0) - timedelta(days=7))
+        session.commit()
+
+    def make(at: datetime, login: Path | None = login_file) -> Rig:
+        clock = FakeClock(at, step=timedelta(0))
+        feed = Feed(
+            clean_ops, redis, login, clock, wait=lambda _: False, url=upstox.url, read_timeout=0.05
+        )
+        return Rig(feed, clock, upstox, redis, clean_ops)
+
+    return make
+
+
+def wait_for(done: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 5
+    while not done():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+FOLLOWED = INDEX_SYMBOLS | {Symbol("isin", RELIANCE), Symbol("isin", HDFCBANK)}
+
+
+def test_at_09_00_it_subscribes_every_followed_name_and_stores_the_snapshot(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 9, 0))
+    rig.until_phase("live")
+
+    assert rig.upstox.subscribed == INDEX_KEYS | {key(RELIANCE), key(HDFCBANK)}
+    prices = rig.prices()
+    assert set(prices) == FOLLOWED
+    assert prices[Symbol("isin", RELIANCE)] == Decimal("1377.5")
+    assert prices[Symbol("index", "NIFTY 50")] == Decimal("100.5")
+    status = rig.status()
+    assert (status.indices, status.held, status.watched, status.left_out) == (6, 1, 1, 0)
+    assert status.nse == "CLOSING_END"
+    assert status.since == ist(MONDAY, 9, 0)
+    assert status.quotes_last_minute == 8
+    assert [h.get("Authorization") for _, h in rig.upstox.handshakes][1] is None
+
+
+def test_live_frames_replace_quotes_and_count_toward_the_rate(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 10, 0))
+    rig.until_phase("live")
+
+    rig.upstox.push({key(RELIANCE): Tick(1380.05, quantity=3), "NSE_EQ|INE000000000": Tick(1)})
+    rig.step_until(lambda: rig.prices()[Symbol("isin", RELIANCE)] == Decimal("1380.05"))
+    rig.advance(seconds=5)
+    rig.feed.step()
+
+    assert Symbol("isin", "INE000000000") not in rig.prices()
+    assert rig.status().quotes_last_minute == 9
+    assert rig.status().last_frame_at == ist(MONDAY, 10, 0)
+
+
+def test_before_the_window_with_every_quote_stored_it_idles_until_09_00(
+    make_rig: Callable[..., Rig], redis: Redis
+) -> None:
+    stored = Quote(price=Decimal(1), previous_close=None, traded_at=None, quantity=None)
+    LiveWriter(redis).write_quotes(dict.fromkeys(FOLLOWED, stored), snapshot=True)
+    rig = make_rig(ist(MONDAY, 8, 44))
+    for _ in range(3):
+        rig.feed.step()
+
+    assert rig.status().phase == Idle(next_at=ist(MONDAY, 9, 0))
+    assert rig.upstox.handshakes == []
+
+
+def test_after_16_05_it_closes_the_socket_and_idles_until_the_next_session(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 16, 4))
+    rig.until_phase("live")
+    rig.advance(minutes=1)
+    rig.feed.step()
+
+    assert rig.status().phase == Idle(next_at=ist(MONDAY + timedelta(days=1), 9, 0))
+    wait_for(lambda: rig.upstox.closed == 1)
+    assert set(rig.prices()) == FOLLOWED
+
+
+def test_outside_the_window_it_primes_missing_quotes_once(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(SATURDAY, 23, 30))
+    rig.upstox.prices.pop(key(HDFCBANK))
+    rig.step_until(lambda: rig.phase() == "idle" and rig.upstox.connections == 1)
+    for _ in range(3):
+        rig.advance(seconds=31)
+        rig.feed.step()
+
+    assert set(rig.prices()) == FOLLOWED - {Symbol("isin", HDFCBANK)}
+    assert rig.status().phase == Idle(next_at=ist(MONDAY, 9, 0))
+    assert rig.upstox.connections == 1
+    wait_for(lambda: rig.upstox.closed == 1)
+
+
+def test_a_watchlist_change_is_reconciled_on_the_open_socket(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 15, 40))
+    rig.until_phase("live")
+    with Session(rig.engine) as session:
+        session.execute(update(WatchlistEntry).values(removed_at=ist(MONDAY, 15, 40)))
+        watch(session, add_instrument(session, INFY), ist(MONDAY, 15, 40))
+        session.commit()
+    rig.upstox.prices[key(INFY)] = Tick(1510.4)
+    rig.advance(seconds=30)
+    rig.step_until(lambda: Symbol("isin", INFY) in rig.prices())
+    requests = len(rig.upstox.requests)
+    rig.advance(seconds=30)
+    rig.feed.step()
+
+    assert [(r["method"], r["data"]["instrumentKeys"]) for r in rig.upstox.requests[1:]] == [
+        ("unsub", [key(HDFCBANK)]),
+        ("sub", [key(INFY)]),
+    ]
+    assert len(rig.upstox.requests) == requests
+    assert set(rig.prices()) == INDEX_SYMBOLS | {Symbol("isin", RELIANCE), Symbol("isin", INFY)}
+    assert rig.upstox.subscribed == INDEX_KEYS | {key(RELIANCE), key(INFY)}
+    assert rig.upstox.connections == 1
+
+
+def test_silence_while_the_market_is_open_drops_the_socket_and_reconnects(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 10, 0))
+    rig.until_phase("live")
+    rig.advance(seconds=29)
+    rig.feed.step()
+    assert rig.phase() == "live"
+
+    rig.advance(seconds=1)
+    rig.feed.step()
+    assert rig.status().phase.model_dump() == {
+        "phase": "backoff",
+        "retry_at": ist(MONDAY, 10, 0, 31),
+        "detail": "no frame for 30 s while the market is open",
+    }
+    rig.feed.step()
+    assert rig.upstox.connections == 1
+
+    rig.advance(seconds=1)
+    rig.until_phase("live")
+    assert rig.upstox.connections == 2
+    assert rig.status().reconnects == 1
+
+
+def test_drops_back_off_1_2_then_5_seconds_and_reset_after_a_minute_live(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 15, 40))
+    rig.until_phase("live")
+    rig.upstox.drop()
+    rig.until_phase("backoff")
+    retries = []
+    rig.upstox.refuse_with = 503
+    for _ in range(3):
+        status = rig.status()
+        assert isinstance(status.phase, Backoff)
+        retries.append(status.phase.retry_at - rig.clock.now)
+        rig.clock.now = status.phase.retry_at
+        rig.feed.step()
+    rig.upstox.refuse_with = None
+    rig.advance(seconds=10)
+    rig.until_phase("live")
+    rig.advance(seconds=60)
+    rig.feed.step()
+    rig.upstox.drop()
+    rig.until_phase("backoff")
+    status = rig.status()
+    assert isinstance(status.phase, Backoff)
+
+    assert retries == [timedelta(seconds=s) for s in (1, 2, 5)]
+    assert status.phase.retry_at - rig.clock.now == timedelta(seconds=1)
+    assert status.reconnects == 5
+
+
+def test_a_subscribe_left_unanswered_for_10_seconds_is_a_drop(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 15, 40))
+    rig.upstox.snapshots = False
+    rig.step_until(lambda: rig.upstox.subscribed != set())
+    rig.advance(seconds=9)
+    rig.feed.step()
+    assert rig.phase() == "connecting"
+
+    rig.advance(seconds=1)
+    rig.feed.step()
+    assert rig.status().phase.model_dump()["detail"] == "no snapshot within 10 s of a subscribe"
+    assert rig.prices() == {}
+
+
+def test_without_a_login_file_the_feed_halts_and_never_dials(
+    make_rig: Callable[..., Rig], tmp_path: Path
+) -> None:
+    unset = make_rig(ist(MONDAY, 10, 0), login=None)
+    unset.feed.step()
+    assert unset.status().phase.model_dump() == {
+        "phase": "halted",
+        "retry_at": ist(MONDAY, 10, 5),
+        "detail": "UPSTOX_ANALYTICS_TOKEN_FILE is not set",
+    }
+    missing = make_rig(ist(MONDAY, 10, 0), login=tmp_path / "absent")
+    missing.feed.step()
+    assert "cannot be read" in missing.status().phase.model_dump()["detail"]
+    expired_file = tmp_path / "expired"
+    expired_file.write_text(fake_jwt(datetime(2026, 11, 1, tzinfo=UTC)))
+    expired = make_rig(ist(MONDAY, 10, 0), login=expired_file)
+    expired.feed.step()
+    assert "expired" in expired.status().phase.model_dump()["detail"]
+    assert unset.upstox.handshakes == []
+
+
+def test_a_refused_login_halts_and_is_tried_again_after_5_minutes(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 10, 0))
+    rig.upstox.refuse_with = 401
+    rig.feed.step()
+    assert rig.status().phase.model_dump() == {
+        "phase": "halted",
+        "retry_at": ist(MONDAY, 10, 5),
+        "detail": "Upstox refused the feed login: HTTP 401",
+    }
+    rig.upstox.refuse_with = None
+    rig.advance(minutes=4, seconds=59)
+    rig.feed.step()
+    assert len(rig.upstox.handshakes) == 1
+
+    rig.advance(seconds=1)
+    rig.until_phase("live")
+
+
+def test_a_clean_stop_reads_as_not_running(make_rig: Callable[..., Rig], redis: Redis) -> None:
+    rig = make_rig(ist(MONDAY, 10, 0))
+    rig.until_phase("live")
+    rig.feed.close()
+
+    assert LiveReader(redis).status() is None
+    wait_for(lambda: rig.upstox.closed == 1)
+
+
+def test_holdings_and_watchlist_names_are_capped_at_50_each(clean_ops: Engine) -> None:
+    with Session(clean_ops) as session:
+        for n in range(52):
+            hold(session, f"INE{n:03d}H01010")
+        for n in range(51):
+            instrument = add_instrument(session, f"INE{n:03d}W01010")
+            watch(session, instrument, ist(MONDAY, 8, 0) + timedelta(minutes=n))
+        watch(
+            session,
+            session.scalars(select(Instrument).filter_by(isin="INE000H01010")).one(),
+            ist(MONDAY, 7, 0),
+        )
+        session.commit()
+        followed = load_watch(session)
+
+    assert (followed.indices, followed.held, followed.watched, followed.left_out) == (6, 50, 50, 3)
+    assert key("INE049H01010") in followed.keys
+    assert key("INE050H01010") not in followed.keys
+    assert key("INE049W01010") in followed.keys
+    assert key("INE050W01010") not in followed.keys
+    assert len(followed.keys) == 106
+
+
+def test_a_special_session_moves_the_window_with_its_own_times() -> None:
+    muhurat = date(2026, 11, 8)
+    calendar = Calendar.of(
+        [SpecialSession(muhurat, "Muhurat trading", ist(muhurat, 18, 0), ist(muhurat, 19, 0))]
+    )
+
+    assert feed_window(calendar, ist(muhurat, 12, 0)) == (
+        ist(muhurat, 17, 45),
+        ist(muhurat, 19, 35),
+    )
+    assert feed_window(calendar, ist(muhurat, 19, 34)) == (
+        ist(muhurat, 17, 45),
+        ist(muhurat, 19, 35),
+    )
+    assert feed_window(calendar, ist(muhurat, 19, 35))[0] == ist(muhurat + timedelta(days=1), 9, 0)

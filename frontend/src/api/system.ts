@@ -12,6 +12,9 @@ export type Source = components['schemas']['Source']
 export type AuditEntry = components['schemas']['AuditEntryOut']
 export type Connection = components['schemas']['ConnectionOut']
 export type ConnectionState = components['schemas']['ConnectionState']
+export type Feed = components['schemas']['FeedOut']
+export type FeedHealth = components['schemas']['FeedHealth']
+export type SegmentStatus = components['schemas']['SegmentStatus']
 
 const JOBS = ['jobs'] as const
 const PAGE = 20
@@ -155,5 +158,18 @@ export function useConnections(live: boolean) {
       return data.connections
     },
     refetchInterval: live ? LIVE_POLL_MS : IDLE_POLL_MS,
+  })
+}
+
+/** The live feed's state. The feed rewrites it every 5 s, so it is read as often. */
+export function useFeed() {
+  return useQuery({
+    queryKey: ['feed'],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/feed')
+      if (error || !response.ok) throw new Error('The feed status could not be loaded.')
+      return data
+    },
+    refetchInterval: LIVE_POLL_MS,
   })
 }

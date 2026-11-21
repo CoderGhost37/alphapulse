@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from redis import Redis
 from sqlalchemy import Engine, func, text, update
 from sqlalchemy.orm import Session
 
@@ -21,6 +22,8 @@ BACKEND = Path(__file__).resolve().parents[1]
 def pytest_configure(config: pytest.Config) -> None:
     if "DATABASE_URL" not in os.environ:
         pytest.exit('DATABASE_URL is not set. Run: eval "$(../scripts/dev-db)"', returncode=2)
+    if "REDIS_URL" not in os.environ:
+        pytest.exit('REDIS_URL is not set. Run: eval "$(../scripts/dev-redis)"', returncode=2)
 
 
 @pytest.fixture
@@ -34,6 +37,16 @@ def engine(alembic_config: Config) -> Iterator[Engine]:
     engine = create_db_engine(Settings())
     yield engine
     engine.dispose()
+
+
+@pytest.fixture
+def redis() -> Iterator[Redis]:
+    """A client on the test Redis, emptied before and after the test."""
+    client = Redis.from_url(os.environ["REDIS_URL"])
+    client.flushdb()
+    yield client
+    client.flushdb()
+    client.close()
 
 
 @pytest.fixture

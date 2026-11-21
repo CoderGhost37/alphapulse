@@ -8,10 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from redis import Redis
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from alphapulse.jobs.ledger import request_run
+from alphapulse.live import LiveReader
 from alphapulse.models import JobRun
 from alphapulse.models.enums import JobStatus
 from alphapulse.processes import PROCESSES
@@ -53,15 +55,20 @@ def test_docs_list_the_command_for_each_process() -> None:
     assert [name for name in PROCESSES if f"uv run alphapulse {name}" not in docs] == []
 
 
-def test_only_the_worker_mounts_broker_secrets_and_api_keys() -> None:
+def test_only_the_worker_mounts_broker_secrets_and_api_keys_and_the_feed_only_upstox() -> None:
     services = compose_services("compose.vps.yaml")
     mounting = {
-        name
+        name: set(service.get("secrets", [])) - {"db_password"}
         for name, service in services.items()
         if set(service.get("secrets", [])) - {"db_password"}
     }
-    assert mounting == {"worker"}
-    assert {"broker", "upstox_analytics_token"} <= set(services["worker"]["secrets"])
+    assert mounting == {
+        "worker": {"broker", "fred_api_key", "openai_api_key", "upstox_analytics_token"},
+        "feed": {"upstox_analytics_token"},
+    }
+    assert services["feed"]["environment"]["UPSTOX_ANALYTICS_TOKEN_FILE"] == (
+        "/run/secrets/upstox_analytics_token"
+    )
 
 
 def test_the_login_cookie_needs_https_on_the_vps_only() -> None:
@@ -72,10 +79,23 @@ def test_the_login_cookie_needs_https_on_the_vps_only() -> None:
     assert vps["DATABASE_PASSWORD_FILE"] == "/run/secrets/db_password"
 
 
-def test_feed_stub_exits_cleanly() -> None:
-    result = subprocess.run([CLI, "feed"], capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0
-    assert "feed is not built yet" in result.stderr
+def test_feed_without_a_login_halts_and_clears_its_status_on_sigterm(
+    engine: Engine, redis: Redis
+) -> None:
+    env = {k: v for k, v in os.environ.items() if k != "UPSTOX_ANALYTICS_TOKEN_FILE"}
+    with subprocess.Popen([CLI, "feed"], stderr=subprocess.PIPE, text=True, env=env) as feed:
+        assert feed.stderr is not None
+        assert "feed started" in feed.stderr.readline()
+        deadline = time.monotonic() + 10
+        while (status := LiveReader(redis).status()) is None:
+            assert time.monotonic() < deadline, "no feed status"
+            time.sleep(0.1)
+        assert status.phase.model_dump()["phase"] == "halted"
+
+        feed.send_signal(signal.SIGTERM)
+        assert feed.wait(timeout=10) == 0
+        assert "feed stopped" in feed.stderr.read()
+    assert LiveReader(redis).status() is None
 
 
 def test_worker_runs_a_requested_job_and_stops_on_sigterm(clean_ops: Engine) -> None:

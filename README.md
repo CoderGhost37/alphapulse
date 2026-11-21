@@ -27,8 +27,8 @@ You need [uv](https://docs.astral.sh/uv/) and [bun](https://bun.sh/).
 | Process | Does |
 |---|---|
 | `api` | HTTP API and UI. Holds no broker secrets. |
-| `worker` | Scheduler and jobs. The only process that reads secrets. |
-| `feed` | Live market data feed for the watchlist. A stub until build-order item 26. |
+| `worker` | Scheduler and jobs. Reads broker secrets and API keys. |
+| `feed` | Live quotes for held and watched names. Reads only the Upstox token. |
 
 ## Deploy to the VPS
 

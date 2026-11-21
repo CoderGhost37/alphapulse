@@ -40,12 +40,17 @@ services:
       FRED_API_KEY_FILE: /run/secrets/fred_api_key
       OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
       UPSTOX_ANALYTICS_TOKEN_FILE: /run/secrets/upstox_analytics_token
-    # The only service that sees broker credentials and API keys.
+    # The only service that sees broker credentials and the FRED and OpenAI keys.
     secrets: [db_password, broker, fred_api_key, openai_api_key, upstox_analytics_token]
 
   feed:
     <<: *db-client
-    restart: on-failure
+    environment:
+      DATABASE_PASSWORD_FILE: /run/secrets/db_password
+      UPSTOX_ANALYTICS_TOKEN_FILE: /run/secrets/upstox_analytics_token
+    # Only the read-only Upstox token, which the market data socket needs and which cannot
+    # place orders.
+    secrets: [db_password, upstox_analytics_token]
 
   web:
     restart: unless-stopped

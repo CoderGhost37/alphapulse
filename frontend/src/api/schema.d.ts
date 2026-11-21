@@ -873,6 +873,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Feed */
+        get: operations["get_feed_api_feed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/funds": {
         parameters: {
             query?: never;
@@ -4225,6 +4242,62 @@ export interface components {
              * @description All seven factors, in plan order.
              */
             factors: components["schemas"]["FactorWeightOut"][];
+        };
+        /**
+         * FeedHealth
+         * @enum {string}
+         */
+        FeedHealth: "not_running" | "redis_unreachable" | "idle" | "connecting" | "live" | "backoff" | "halted";
+        /** FeedOut */
+        FeedOut: {
+            /**
+             * Detail
+             * @description Why the feed is backing off or halted.
+             */
+            detail: string | null;
+            health: components["schemas"]["FeedHealth"];
+            /**
+             * Next At
+             * @description When the feed window opens, or when the feed tries again.
+             */
+            next_at: string | null;
+            status: components["schemas"]["FeedStatusOut"] | null;
+        };
+        /** FeedStatusOut */
+        FeedStatusOut: {
+            /** Held */
+            held: number;
+            /** Indices */
+            indices: number;
+            /** Last Frame At */
+            last_frame_at: string | null;
+            /**
+             * Left Out
+             * @description Held or watched names over the cap of 50 each.
+             */
+            left_out: number;
+            /** @description NSE_EQ in Upstox's latest market_info. */
+            nse: components["schemas"]["SegmentStatus"] | null;
+            /** Quotes Last Minute */
+            quotes_last_minute: number;
+            /**
+             * Reconnects
+             * @description Drops since the feed process started.
+             */
+            reconnects: number;
+            /**
+             * Since
+             * Format: date-time
+             * @description When the feed entered its current phase.
+             */
+            since: string;
+            /** Watched */
+            watched: number;
+            /**
+             * Written At
+             * Format: date-time
+             */
+            written_at: string;
         };
         /** FileProblemOut */
         FileProblemOut: {
@@ -8851,6 +8924,12 @@ export interface components {
             last_day: string;
         };
         /**
+         * SegmentStatus
+         * @description Upstox's MarketStatus, in the proto's order, since the wire sends the position.
+         * @enum {string}
+         */
+        SegmentStatus: "PRE_OPEN_START" | "PRE_OPEN_END" | "NORMAL_OPEN" | "NORMAL_CLOSE" | "CLOSING_START" | "CLOSING_END";
+        /**
          * Selection
          * @enum {string}
          */
@@ -12890,6 +12969,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpendOut"];
+                };
+            };
+        };
+    };
+    get_feed_api_feed_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedOut"];
                 };
             };
         };

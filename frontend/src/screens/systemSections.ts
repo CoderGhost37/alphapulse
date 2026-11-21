@@ -1,4 +1,4 @@
-import { Bell, Gauge, Radio, Scale, type LucideIcon } from 'lucide-react'
+import { Bell, Gauge, Scale, type LucideIcon } from 'lucide-react'
 import type { Plan } from './types'
 
 /**
@@ -21,13 +21,6 @@ export const SYSTEM_SECTIONS: readonly SystemSection[] = [
     icon: Gauge,
     shows: 'Use of each provider bucket against its limit, live.',
     arrives: [{ item: 13, what: 'rate buckets' }],
-  },
-  {
-    id: 'websocket',
-    title: 'WebSocket',
-    icon: Radio,
-    shows: 'Connected or not, subscribed symbols, ticks per minute and the last tick time.',
-    arrives: [{ item: 26, what: 'the feed process' }],
   },
   {
     id: 'reconciliation',

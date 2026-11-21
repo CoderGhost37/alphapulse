@@ -4435,6 +4435,147 @@
         "title": "FactorWeightsOut",
         "type": "object"
       },
+      "FeedHealth": {
+        "enum": [
+          "not_running",
+          "redis_unreachable",
+          "idle",
+          "connecting",
+          "live",
+          "backoff",
+          "halted"
+        ],
+        "title": "FeedHealth",
+        "type": "string"
+      },
+      "FeedOut": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the feed is backing off or halted.",
+            "title": "Detail"
+          },
+          "health": {
+            "$ref": "#/components/schemas/FeedHealth"
+          },
+          "next_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the feed window opens, or when the feed tries again.",
+            "title": "Next At"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "health",
+          "detail",
+          "next_at",
+          "status"
+        ],
+        "title": "FeedOut",
+        "type": "object"
+      },
+      "FeedStatusOut": {
+        "properties": {
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "indices": {
+            "title": "Indices",
+            "type": "integer"
+          },
+          "last_frame_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Frame At"
+          },
+          "left_out": {
+            "description": "Held or watched names over the cap of 50 each.",
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "nse": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SegmentStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "NSE_EQ in Upstox's latest market_info."
+          },
+          "quotes_last_minute": {
+            "title": "Quotes Last Minute",
+            "type": "integer"
+          },
+          "reconnects": {
+            "description": "Drops since the feed process started.",
+            "title": "Reconnects",
+            "type": "integer"
+          },
+          "since": {
+            "description": "When the feed entered its current phase.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "integer"
+          },
+          "written_at": {
+            "format": "date-time",
+            "title": "Written At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "written_at",
+          "indices",
+          "held",
+          "watched",
+          "left_out",
+          "nse",
+          "last_frame_at",
+          "quotes_last_minute",
+          "reconnects"
+        ],
+        "title": "FeedStatusOut",
+        "type": "object"
+      },
       "FileProblemOut": {
         "properties": {
           "ex_date": {
@@ -15271,6 +15412,19 @@
         "title": "SeedOut",
         "type": "object"
       },
+      "SegmentStatus": {
+        "description": "Upstox's MarketStatus, in the proto's order, since the wire sends the position.",
+        "enum": [
+          "PRE_OPEN_START",
+          "PRE_OPEN_END",
+          "NORMAL_OPEN",
+          "NORMAL_CLOSE",
+          "CLOSING_START",
+          "CLOSING_END"
+        ],
+        "title": "SegmentStatus",
+        "type": "string"
+      },
       "Selection": {
         "enum": [
           "top_n",
@@ -22845,6 +22999,27 @@
         "summary": "Get Spend",
         "tags": [
           "extraction"
+        ]
+      }
+    },
+    "/api/feed": {
+      "get": {
+        "operationId": "get_feed_api_feed_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Feed",
+        "tags": [
+          "feed"
         ]
       }
     },

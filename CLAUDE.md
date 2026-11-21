@@ -12,13 +12,15 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 - `backend/src/alphapulse/settings.py` holds every setting in one typed `Settings` model, read from env vars of the same name.
 - `backend/migrations/` holds Alembic migrations. Models subclass `alphapulse.db.Base` and live in `backend/src/alphapulse/models/`, one module per plan group, with every enum in `models/enums.py`.
 - `backend/src/alphapulse/companies/` compares companies within a sector: `metrics.METRICS` is every Tier A metric, `sets/` has one YAML metric set per sector plus `default.yaml`, and `tests/test_company_sets.py` checks them.
+- `backend/src/alphapulse/live.py` names every Redis key: each followed name's latest quote, its channel and the feed's status. Only `feed` writes them; read them through `LiveReader`.
+- `backend/src/alphapulse/feed.py` is the feed process, one state machine advanced by `Feed.step()`. `upstox/market_feed.py` opens the Upstox socket and `upstox/feed_wire.py` decodes its frames.
 - `backend/src/alphapulse/documents/` is the Sources library. Only `_pdfium_child.py` imports pypdfium2, which Ruff enforces. Read PDFs with `pdf_text.read_pdf`.
 - `frontend/` is Vite, React and TypeScript, managed with bun. It imports `docs/brand/tokens.css` directly. Do not copy the tokens.
 - `frontend/src/screens/registry.ts` lists every screen once, and the router and nav both read it. Add a screen there.
 - Show money, quantities, percentages and IST times only through `frontend/src/lib/format.ts`. Show gains and losses only through the `Change` component. Money stays a string in the frontend and never goes through a JS number.
 - `frontend/src/api/schema.d.ts` and `openapi.json` are generated. After a backend route change run `bun run gen:api` and commit the result.
 - `compose.yaml` is the dev stack for the Mac. `compose.vps.yaml` overlays it for the VPS.
-- `scripts/dev-db` runs a local Postgres from a pip package, with no Docker.
+- `scripts/dev-db` runs a local Postgres from a pip package, with no Docker. `scripts/dev-redis` runs a local Redis on a socket in `.data/redis`.
 - `deploy/systemd/` holds the user units that run the app on the VPS (Postgres, api, worker, web) and their env templates. PROGRESS says how to update them.
 
 ## Commands
@@ -26,9 +28,10 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 Run backend commands in `backend/` and frontend commands in `frontend/`.
 
 - Local database: `eval "$(../scripts/dev-db)"` starts Postgres in `.data/postgres` and exports `DATABASE_URL`. `../scripts/dev-db stop` stops it.
+- Local Redis: `eval "$(../scripts/dev-redis)"` starts `redis-server` in `.data/redis` and exports `REDIS_URL`. `../scripts/dev-redis stop` stops it.
 - Lint: `uv run ruff check . && uv run ruff format --check .`
 - Typecheck: `uv run mypy`
-- Test: `uv run pytest`. Tests need `DATABASE_URL` and run against real Postgres.
+- Test: `uv run pytest`. Tests need `DATABASE_URL` and `REDIS_URL` and run against real Postgres and Redis.
 - Run: `uv run alphapulse api`, `uv run alphapulse worker`, `uv run alphapulse feed`
 - One job now, in this process: `uv run alphapulse job run heartbeat`. Holidays: `uv run alphapulse calendar import --year 2027 holidays.csv`.
 - Migrate: `uv run alembic upgrade head`. Create the next one with `uv run alembic revision --autogenerate --rev-id 0002 -m "add instrument"`, using the next four-digit id.
@@ -47,7 +50,7 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 - Add a job: write `def my_job(context: JobContext) -> int` that returns rows changed and is safe to rerun, then add a `Job(...)` to `JOBS`. Its schedule is a crontab line in IST.
 - Never type holiday dates from memory. Load them from a source with `import_holiday_list` or `alphapulse calendar import`.
 - No scraping. Use only broker APIs under their terms, AMFI's public files, official RSS feeds, files Kushagra uploads, and the monthly portfolio files each AMC publishes on its own website (Kushagra, 21 Nov 2026; fetched once a month into a store, see `spikes/mf-consensus/README.md`).
-- Secrets never go in the repo, `.env` or logs. On the VPS only `worker` mounts broker secrets and API keys (FRED, OpenAI), and `api` holds none.
+- Secrets never go in the repo, `.env` or logs. On the VPS only `worker` mounts broker secrets and API keys (FRED, OpenAI), `feed` mounts only the read-only Upstox token, and `api` holds none.
 - OpenAI is the only AI provider. Only `alphapulse/extraction/` calls it, only for documents Kushagra marked as safe to send, and only under the monthly cap.
 - Log with the standard `logging` module. `alphapulse.logs` redacts known secret shapes. For a new shape, add a row to `REDACTION_RULES` and a case to `tests/test_logs.py`.
 - Read configuration only through `Settings`. Add a field there for a new setting.
