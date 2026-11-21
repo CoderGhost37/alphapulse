@@ -1,0 +1,90 @@
+"""A stand-in for Upstox's market data feed on a loopback port. It answers the first handshake
+with a redirect to a second path, as Upstox does, sends market_info, and answers each `sub` with
+a snapshot of the keys just subscribed.
+"""
+
+import json
+import threading
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from http import HTTPStatus
+
+from upstox_feed_frames import LIVE_KIND, MARKET_INFO, SNAPSHOT_KIND, Tick, frame
+from websockets.datastructures import Headers
+from websockets.http11 import Request, Response
+from websockets.sync.server import Server, ServerConnection, serve
+
+FIRST_PATH = "/v3/feed/market-data-feed"
+FEEDER_PATH = "/market-data-feeder/v3/session?requestId=r1&code=one-time"
+
+
+class FakeUpstox:
+    def __init__(self) -> None:
+        self.prices: dict[str, Tick] = {}
+        self.market_info = MARKET_INFO
+        self.handshakes: list[tuple[str, Headers]] = []
+        self.requests: list[dict[str, object]] = []
+        self.subscribed: set[str] = set()
+        self.refuse_with: int | None = None
+        self.redirect_to = FEEDER_PATH
+        self.snapshots = True
+        self._connection: ServerConnection | None = None
+        self._lock = threading.Lock()
+        self._server: Server | None = None
+
+    @property
+    def url(self) -> str:
+        assert self._server is not None
+        host, port = self._server.socket.getsockname()
+        return f"ws://{host}:{port}{FIRST_PATH}"
+
+    @property
+    def connections(self) -> int:
+        return sum(1 for path, _ in self.handshakes if path != FIRST_PATH)
+
+    def push(self, ticks: Mapping[str, Tick]) -> None:
+        assert self._connection is not None
+        self._connection.send(frame(LIVE_KIND, ticks))
+
+    def drop(self) -> None:
+        assert self._connection is not None
+        self._connection.close()
+
+    def _process_request(self, connection: ServerConnection, request: Request) -> Response | None:
+        self.handshakes.append((request.path, request.headers))
+        if request.path != FIRST_PATH:
+            return None
+        if self.refuse_with is not None:
+            return connection.respond(HTTPStatus(self.refuse_with), "refused\n")
+        response = connection.respond(HTTPStatus.FOUND, "")
+        response.headers["Location"] = self.redirect_to
+        return response
+
+    def _handle(self, connection: ServerConnection) -> None:
+        with self._lock:
+            self._connection = connection
+            self.subscribed = set()
+        connection.send(self.market_info)
+        for message in connection:
+            request = json.loads(message)
+            self.requests.append(request)
+            keys = request["data"]["instrumentKeys"]
+            if request["method"] == "unsub":
+                self.subscribed -= set(keys)
+                continue
+            self.subscribed |= set(keys)
+            if self.snapshots:
+                known = {key: self.prices[key] for key in keys if key in self.prices}
+                connection.send(frame(SNAPSHOT_KIND, known))
+
+    @contextmanager
+    def running(self) -> Iterator["FakeUpstox"]:
+        with serve(self._handle, "127.0.0.1", 0, process_request=self._process_request) as server:
+            self._server = server
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                yield self
+            finally:
+                server.shutdown()
+                thread.join(5)
