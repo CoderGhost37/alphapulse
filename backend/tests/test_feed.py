@@ -330,6 +330,22 @@ def test_drops_back_off_1_2_then_5_seconds_and_reset_after_a_minute_live(
     assert status.reconnects == 5
 
 
+def test_a_subscribe_left_unanswered_for_10_seconds_is_a_drop(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 15, 40))
+    rig.upstox.snapshots = False
+    rig.step_until(lambda: rig.upstox.subscribed != set())
+    rig.advance(seconds=9)
+    rig.feed.step()
+    assert rig.phase() == "connecting"
+
+    rig.advance(seconds=1)
+    rig.feed.step()
+    assert rig.status().phase.model_dump()["detail"] == "no snapshot within 10 s of a subscribe"
+    assert rig.prices() == {}
+
+
 def test_without_a_login_file_the_feed_halts_and_never_dials(
     make_rig: Callable[..., Rig], tmp_path: Path
 ) -> None:

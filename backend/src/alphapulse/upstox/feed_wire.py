@@ -31,6 +31,8 @@ class FrameKind(Enum):
 
 
 class SegmentStatus(StrEnum):
+    """Upstox's MarketStatus, in the proto's order, since the wire sends the position."""
+
     PRE_OPEN_START = "PRE_OPEN_START"
     PRE_OPEN_END = "PRE_OPEN_END"
     NORMAL_OPEN = "NORMAL_OPEN"
