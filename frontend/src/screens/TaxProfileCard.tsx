@@ -71,7 +71,7 @@ export function TaxProfileCard() {
   return (
     <Card
       title="Tax profile"
-      description="What the sell preview will use to estimate tax. Gains realised this financial year count against the yearly ₹1.25 lakh exemption on equity gains."
+      description="What the sell preview uses to estimate tax. Gains and losses realised this financial year outside this ledger, and losses carried into it, are set off with each sale’s gains and losses before the yearly ₹1.25 lakh exemption on equity gains."
     >
       {profile.isPending && <p className={styles.hint}>Loading the tax profile.</p>}
       {profile.isError && (
@@ -160,7 +160,8 @@ function ProfileForm({ saved }: { saved: TaxProfile }) {
         </fieldset>
         <p className={`${styles.hint} ${styles.full}`}>
           Percents from 0 to 100 with at most 2 decimal places. Rupees with at most 2 decimal places; a net loss in the
-          year is negative, a loss carried forward is not.
+          year is negative, a loss carried forward is not. Enter only losses from returns filed by the due date and
+          within their eight years: the preview counts every rupee entered here.
         </p>
         <div className={styles.actions}>
           <Button type="submit" variant="primary" disabled={save.isPending}>

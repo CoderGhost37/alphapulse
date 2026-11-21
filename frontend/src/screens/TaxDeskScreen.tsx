@@ -1,5 +1,5 @@
 import { Receipt } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useHoldings, type LotTerm } from '../api/holdings'
 import {
@@ -30,20 +30,15 @@ import styles from './Ledger.module.css'
 import { accountName } from './ledgerLabels'
 import { ASSET_CLASS_LABELS, financialYear } from './taxLabels'
 import desk from './TaxDeskScreen.module.css'
+import { Figure } from './TaxFigure'
+import { saleTaxCalculation, saleTaxText } from './taxYear'
+import { YearSection } from './TaxYearView'
 
 const LEDGER = 'Ledger, replayed into FIFO lots with this sale added'
 const PROFILE = 'Your tax profile, Settings'
 const DISCLAIMER = 'An estimate from the stored, verified rules and your tax profile, not tax advice. Confirm with a chartered accountant before you act. Nothing here sells, delays a sale or suggests one.'
 
 type Open = (calculation: Calculation) => void
-
-function Figure({ open, name, children, inline = false }: { open: () => void; name: string; children: ReactNode; inline?: boolean }) {
-  return (
-    <button type="button" className={inline ? `${styles.figure} ${desk.inline}` : styles.figure} onClick={open} aria-label={name}>
-      {children}
-    </button>
-  )
-}
 
 function termText(term: LotTerm): string {
   if (term.term === null) return 'No term'
@@ -281,9 +276,9 @@ function totalCalculation(estimate: Estimate, profileAsOf: string, name: string)
     steps.push({ description: `Cannot estimate: ${reason}`, expression: '', result: 'Left out' })
   }
   return {
-    title: 'Estimated tax',
+    title: 'This sale alone, before set-off',
     result: { label: name, value: estimate.total === null ? 'Cannot estimate' : formatInr(estimate.total) },
-    formula: 'Σ tax per rule; surcharge = tax × surcharge %; cess = (tax + surcharge) × cess %. A rule’s net loss is not set off against another rule’s gain, and carried-forward losses are not used, which can only overstate the tax.',
+    formula: 'Σ tax per rule; surcharge = tax × surcharge %; cess = (tax + surcharge) × cess %. Taken alone: a rule’s net loss is not set off against another rule’s gain or the year’s, and no carried-forward loss is used. The estimated tax is the year after set-off.',
     inputs: [
       ...estimate.buckets.map((bucket) => ({
         name: `Rule ${bucket.rule.code}`,
@@ -572,7 +567,15 @@ function PreviewResult({ preview, show }: { preview: Preview; show: Open }) {
         <div>
           <dt>Estimated tax</dt>
           <dd>
-            <Figure open={() => show(totalCalculation(estimate, profileAsOf, name))} name="Estimated tax, how was this calculated">
+            <Figure open={() => show(saleTaxCalculation(preview.year, name, profileAsOf))} name="Estimated tax, how was this calculated">
+              {!sellable ? 'Nothing sellable' : saleTaxText(preview.year)}
+            </Figure>
+          </dd>
+        </div>
+        <div>
+          <dt>Alone, before set-off</dt>
+          <dd>
+            <Figure open={() => show(totalCalculation(estimate, profileAsOf, name))} name="This sale alone, how was this calculated">
               {!sellable ? 'Nothing sellable' : estimate.total === null ? 'Cannot estimate' : formatInr(estimate.total)}
             </Figure>
           </dd>
@@ -592,6 +595,8 @@ function PreviewResult({ preview, show }: { preview: Preview; show: Open }) {
       </dl>
 
       <EstimateNotes estimate={estimate} />
+
+      {sellable && <YearSection year={preview.year} name={name} profileAsOf={profileAsOf} show={show} />}
 
       {preview.waiting.length > 0 && (
         <section className={styles.reasons} aria-label="Waiting">
@@ -657,9 +662,9 @@ function PreviewResult({ preview, show }: { preview: Preview; show: Open }) {
 
       <h3 className={styles.subhead}>Lots used</h3>
       <DataTable caption="Lots used" columns={lotColumns(show, preview)} rows={preview.lots} rowKey={(lot) => lot.origin} stacked />
-      <h3 className={styles.subhead}>Tax by rule</h3>
+      <h3 className={styles.subhead}>This sale alone, by rule, before set-off</h3>
       <DataTable
-        caption="Tax by rule"
+        caption="Tax by rule, this sale alone"
         columns={bucketColumns(show, profileAsOf)}
         rows={estimate.buckets}
         rowKey={(bucket) => bucket.rule.code}
