@@ -29,8 +29,15 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U alphapulse -d alphapulse"
           --health-interval 2s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:8.10-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       DATABASE_URL: postgresql://alphapulse@localhost:5432/alphapulse
+      REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
