@@ -50,8 +50,8 @@ The end-of-day plane is the system of record. The live plane runs in v1 for the 
 | Process | Runs | Does |
 |---|---|---|
 | `api` | always | FastAPI. Serves the UI, JSON and a server-sent events stream. Holds no broker secrets. |
-| `worker` | always | Scheduler, all ingestion jobs, token checks, rule evaluation, suggestions, notifications. The only process that can read secrets. |
-| `feed` | trading days, about 09:00 to 15:35 | One Upstox WebSocket connection for the watchlist. Writes ticks to Redis and builds intraday bars. |
+| `worker` | always | Scheduler, all ingestion jobs, token checks, rule evaluation, suggestions, notifications. The only process that can read broker secrets and API keys. |
+| `feed` | trading days, 09:00 to 16:05 IST | One Upstox WebSocket connection for the market strip's indices and the held and watched names. Writes the latest quotes to Redis, and later builds intraday bars (item 28). Reads only the read-only Upstox token, which the socket needs. |
 | `postgres` | always | All durable data. |
 | `redis` | always | Last-tick cache and pub/sub. |
 
@@ -351,9 +351,10 @@ AlphaPulse calls Upstox with plain `httpx2`, not the official `upstox-python-sdk
 
 ## Live watchlist (v1)
 
-- **Feed process:** trading days only, 09:00 to 15:35. One Upstox WebSocket connection. Cap of 100 symbols (up to 50 holdings plus up to 50 watchlist names), in LTP mode, with full mode only for names on screen. Well inside the free plan's 5,000.
+- **Feed process:** trading days only, from 15 minutes before the session opens to 35 minutes after it closes (09:00 to 16:05 IST on a regular day; a special session moves the window). The tail covers the post-close session: the snapshot captured on 21 Nov 2026 had trades stamped 15:59:39 and 16:00:00 IST. One Upstox WebSocket connection. Cap of 100 symbols (up to 50 holdings plus up to 50 watchlist names) plus the six market strip indices, in LTP mode, with full mode only for names on screen. Well inside the free plan's 5,000.
+- **Built (22 Nov 2026): the feed and Redis (item 26).** Latest quotes in a Redis hash and channel, the feed's status for the System screen, healing from the subscribe snapshot. See PROGRESS for the keys and the known behaviour.
 - **Flow:** ticks go to a Redis hash and pub/sub. `api` relays them to the browser over server-sent events, at most one update per symbol per second. The browser never calls Upstox directly.
-- **Recovery:** reconnect with backoff, then one REST quote snapshot to fill the gap. If ticks stop, tiles show "stale since hh:mm:ss" and the System screen shows the outage.
+- **Recovery:** reconnect with backoff (1, 2, 5, 10, 30 and 60 s). Upstox answers every subscribe, including one added to an open socket, with a snapshot of the latest values of its keys (observed 21 Nov 2026), so the reconnect itself fills the gap and no REST quote call is needed. Outside the window the feed connects once to fill a name Redis has no quote for. If ticks stop, tiles show "stale since hh:mm:ss" and the System screen shows the outage.
 - **Rules:** tick rules and intraday bar-close rules run from the same stream. Bars are built in `feed` and written on close.
 - **Budget:** a token bucket per Upstox rate-limit bucket, set to half the documented limit, shown live on the System screen.
 
