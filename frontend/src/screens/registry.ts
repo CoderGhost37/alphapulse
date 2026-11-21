@@ -29,6 +29,7 @@ import { JournalScreen } from './JournalScreen'
 import { MarketScreen } from './MarketScreen'
 import { NewsScreen } from './NewsScreen'
 import { ReviewScreen } from './ReviewScreen'
+import { RulesScreen } from './RulesScreen'
 import { SectorsScreen } from './SectorsScreen'
 import { SettingsScreen } from './SettingsScreen'
 import { SourcesScreen } from './SourcesScreen'
@@ -123,19 +124,8 @@ export const SCREENS = [
     label: 'Rules',
     icon: SlidersHorizontal,
     group: 'signals',
-    status: 'planned',
-    plan: {
-      summary: 'The rules behind every suggestion, editable and labelled.',
-      will: [
-        { label: 'Rule editor', detail: 'Parameters you can change, with the effect shown before you save.' },
-        { label: 'Presets', detail: 'Labelled starting points such as an EMA cross. Nothing is on until you switch it on.' },
-      ],
-      arrives: [
-        { item: 19, what: 'indicator module' },
-        { item: 20, what: 'rule schema and engine' },
-        { item: 22, what: 'rule editor with presets' },
-      ],
-    },
+    status: 'live',
+    component: RulesScreen,
   },
   {
     id: 'dossier',
