@@ -31,6 +31,8 @@ CHANGE_2024 = date(2024, 7, 23)
 FY_2024_25 = date(2024, 4, 1)
 FY_2025_26 = date(2025, 4, 1)
 VERIFIED_ON = date(2026, 11, 20)
+# The needs-review rules settled from the Acts as published in the Gazette.
+REVIEWED_ON = date(2026, 11, 21)
 
 ACTOR = "tax_rules_seed"
 RECHECK_JOB = "tax_rules_recheck"
@@ -73,8 +75,8 @@ SECTION_111A = "111A of the Income-tax Act, 1961; 196 of the Income-tax Act, 202
 SECTION_112A = "112A of the Income-tax Act, 1961; 198 of the Income-tax Act, 2025 from 1 Apr 2026"
 SECTION_112 = "112 of the Income-tax Act, 1961; 197 of the Income-tax Act, 2025 from 1 Apr 2026"
 SECTION_50AA = (
-    "50AA of the Income-tax Act, 1961 (deemed short-term, slab rates); its number in the "
-    "Income-tax Act, 2025 is not confirmed"
+    "50AA of the Income-tax Act, 1961 (deemed short-term, slab rates); 76 of the Income-tax "
+    "Act, 2025 from 1 Apr 2026"
 )
 SECTION_SLAB = "Slab rates (no special rate)"
 NEW_ACT_NOTE = (
@@ -171,29 +173,34 @@ def _equity_rules(asset_class: TaxAssetClass, prefix: str) -> list[Rule]:
     ]
 
 
-PRE_2023_DEBT_REASON = (
-    "A debt fund unit bought before 1 Apr 2023 is outside section 50AA. AMFI's note gives the "
-    "rule for schemes that are neither equity-oriented nor specified, but does not say an older "
-    "unit of a specified fund follows it, and the spec says to confirm lot-level treatment with a "
-    "tax adviser. The 24 months are for unlisted units, such as an open-ended fund's; a listed "
-    "debt ETF's would be 12."
-)
 OLD_DEFINITION_REASON = (
-    "Before FY 2025-26 a specified fund was one with not more than 35% of its proceeds in "
-    "domestic equity (AMFI). A unit bought from 1 Apr 2023 and sold before 1 Apr 2025 was deemed "
-    "short-term at slab rates if the scheme met that test then, and otherwise followed the "
-    "other-fund rules. Which applies depends on the scheme's equity share at the time."
+    "For a sale before 1 Apr 2025 of a unit bought from 1 Apr 2023, section 50AA's first "
+    "definition decides: a fund with not more than 35% of its total proceeds in equity shares of "
+    "domestic companies, by the annual average of daily closing figures, was specified, and its "
+    "gain short-term at slab rates whatever the holding period; any other fund followed the "
+    "other-fund periods and rates. Missing: that annual average for the scheme in the year of "
+    "the sale, which no stored data gives. A sale from 1 Apr 2025 is not affected."
 )
-GOLD_BEFORE_REASON = (
-    "AMFI lists Gold ETFs among specified funds for FY 2024-25, so a unit bought from 1 Apr 2023 "
-    "and sold before 1 Apr 2025 was deemed short-term at slab rates, while an older unit followed "
-    "the other-fund rules. AMFI's note does not mention silver ETFs."
+# Section 50AA reaches only units acquired from 1 Apr 2023, in its 2023, 2024 and 2025 texts.
+OUTSIDE_50AA = (s.AMFI_50AA, s.ACT_2024_50AA, s.ACT_2025_76)
+# A listed unit is a security, so 12 months from 23 Jul 2024; before, "(other than a unit)"
+# kept every unit at 36 months.
+LISTED_UNIT_HOLDING = (
+    s.ACT_2024_HOLDING,
+    s.MEMO_2024_HOLDING,
+    s.SCRA_UNITS,
+    s.ACT_2025_HOLDING,
+    s.ACT_2025_SECURITY,
 )
-GOLD_AFTER_REASON = (
-    "The plan puts gold and silver ETFs in the other-fund bucket: long-term after 12 months at "
-    "12.5%, short-term at slab rates. AMFI's note says only debt-oriented schemes are specified "
-    "funds from FY 2025-26, which implies this for gold ETFs, but no official page read names "
-    "gold or silver ETFs under these rules, and none mentions silver ETFs."
+UNLISTED_DEBT_NOTE = (
+    "For units of an open-ended debt scheme, which are not listed. A listed debt ETF unit bought "
+    "before 1 Apr 2023 is long-term after 12 months from 23 Jul 2024; the two periods differ only "
+    "for a unit bought from 23 Jul 2022 and sold before 1 Apr 2025."
+)
+GOLD_NOTE = (
+    "For gold and silver ETF units, which SEBI requires to be listed and to hold at least 95% "
+    "in the metal, so nearly nothing in equity or debt. A gold or silver fund of funds holds "
+    "unlisted units: set its class to other fund, unlisted."
 )
 
 
@@ -203,8 +210,9 @@ def _debt_rules() -> list[Rule]:
         Rule,
         asset_class=klass,
         acquired_before=COVERED_FROM,
-        status=TaxRuleStatus.NEEDS_REVIEW,
-        review_reason=PRE_2023_DEBT_REASON,
+        status=TaxRuleStatus.VERIFIED,
+        verified_on=REVIEWED_ON,
+        note=UNLISTED_DEBT_NOTE,
     )
     return [
         Rule(
@@ -224,11 +232,14 @@ def _debt_rules() -> list[Rule]:
                 s.AMFI_NEW_DEFINITION,
                 s.BUDGET_DEBT_FUNDS,
                 s.SPEC_ITD_SPECIFIED,
+                s.ACT_2024_NEW_DEFINITION,
+                s.ACT_2025_76,
+                s.ACT_2025_SPECIFIED,
                 s.MEMO_NO_RATE_CHANGE,
                 s.ACT_IN_FORCE,
             ),
             status=TaxRuleStatus.VERIFIED,
-            verified_on=VERIFIED_ON,
+            verified_on=REVIEWED_ON,
         ),
         older(
             code="specified_debt_fund.before-2023.stcg.2023-04-01",
@@ -239,7 +250,7 @@ def _debt_rules() -> list[Rule]:
             section=SECTION_SLAB,
             transfer_from=COVERED_FROM,
             transfer_before=CHANGE_2024,
-            sources=(s.AMFI_OTHER_HOLDING, s.AMFI_OTHER_TABLE),
+            sources=(*OUTSIDE_50AA, s.AMFI_OTHER_HOLDING, s.AMFI_OTHER_TABLE, s.ACT_2024_HOLDING),
         ),
         older(
             code="specified_debt_fund.before-2023.ltcg.2023-04-01",
@@ -251,7 +262,13 @@ def _debt_rules() -> list[Rule]:
             section="112 of the Income-tax Act, 1961",
             transfer_from=COVERED_FROM,
             transfer_before=CHANGE_2024,
-            sources=(s.AMFI_OTHER_HOLDING, s.AMFI_112),
+            sources=(
+                *OUTSIDE_50AA,
+                s.AMFI_OTHER_HOLDING,
+                s.AMFI_112,
+                s.FAQ_OTHER_LTCG,
+                s.ACT_2024_HOLDING,
+            ),
         ),
         older(
             code="specified_debt_fund.before-2023.stcg.2024-07-23",
@@ -261,7 +278,15 @@ def _debt_rules() -> list[Rule]:
             rate_percent=None,
             section=SECTION_SLAB,
             transfer_from=CHANGE_2024,
-            sources=(s.AMFI_OTHER_HOLDING, s.AMFI_OTHER_TABLE),
+            sources=(
+                *OUTSIDE_50AA,
+                s.AMFI_OTHER_HOLDING,
+                s.AMFI_OTHER_TABLE,
+                s.ACT_2024_HOLDING,
+                s.MEMO_2024_HOLDING,
+                s.ACT_2025_HOLDING,
+                *_CONTINUITY,
+            ),
         ),
         older(
             code="specified_debt_fund.before-2023.ltcg.2024-07-23",
@@ -271,7 +296,17 @@ def _debt_rules() -> list[Rule]:
             rate_percent=Decimal("12.5"),
             section=SECTION_112,
             transfer_from=CHANGE_2024,
-            sources=(s.AMFI_OTHER_HOLDING, s.AMFI_112, s.FAQ_OTHER_LTCG),
+            sources=(
+                *OUTSIDE_50AA,
+                s.AMFI_OTHER_HOLDING,
+                s.AMFI_112,
+                s.FAQ_OTHER_LTCG,
+                s.ACT_2024_HOLDING,
+                s.MEMO_2024_HOLDING,
+                s.ACT_2025_HOLDING,
+                s.ACT_2025_197,
+                *_CONTINUITY,
+            ),
         ),
     ]
 
@@ -344,7 +379,7 @@ def _other_fund_rules(asset_class: TaxAssetClass, months_after_2024: int) -> lis
             transfer_from=COVERED_FROM,
             transfer_before=FY_2025_26,
             acquired_from=COVERED_FROM,
-            sources=(s.AMFI_OLD_DEFINITION, s.AMFI_50AA, s.AMFI_OTHER_HOLDING),
+            sources=(s.AMFI_OLD_DEFINITION, s.AMFI_50AA, s.AMFI_OTHER_HOLDING, s.MEMO_2024_GOLD),
             status=TaxRuleStatus.NEEDS_REVIEW,
             review_reason=OLD_DEFINITION_REASON,
         ),
@@ -375,51 +410,134 @@ def _other_fund_rules(asset_class: TaxAssetClass, months_after_2024: int) -> lis
 
 
 def _gold_silver_rules() -> list[Rule]:
+    """Gold and silver ETF units, by when they were bought and sold. A unit bought from 1 Apr
+    2023 and sold before 1 Apr 2025 was a specified fund's under section 50AA's first
+    definition, since a gold or silver ETF holds next to no domestic equity. From FY 2025-26
+    only a fund over 65% in debt is specified, so every unit follows the listed-unit rules.
+    """
     klass = TaxAssetClass.GOLD_SILVER_ETF
-    after = partial(
-        Rule,
-        asset_class=klass,
-        long_term_after_months=12,
-        transfer_from=FY_2025_26,
-        status=TaxRuleStatus.NEEDS_REVIEW,
-        review_reason=GOLD_AFTER_REASON,
-    )
-    after_sources = (
+    rule = partial(Rule, asset_class=klass, status=TaxRuleStatus.VERIFIED, verified_on=REVIEWED_ON)
+    older = partial(rule, acquired_before=COVERED_FROM)
+    newer = partial(rule, acquired_from=COVERED_FROM)
+    sebi_now = (s.SEBI_2026_ALLOCATION, s.SEBI_2026_LISTED)
+    sebi_then = (s.SEBI_2024_GOLD, s.SEBI_2024_SILVER)
+    not_specified = (
+        s.ACT_2024_NEW_DEFINITION,
+        s.MEMO_2024_FROM_AY,
+        s.MEMO_2024_GOLD,
         s.AMFI_NEW_DEFINITION,
+        s.ACT_2025_SPECIFIED,
+    )
+    short_now = (*LISTED_UNIT_HOLDING, s.AMFI_OTHER_HOLDING, s.AMFI_OTHER_TABLE)
+    long_now = (
+        *LISTED_UNIT_HOLDING,
         s.AMFI_OTHER_HOLDING,
         s.AMFI_112,
-        s.AMFI_GOLD_SPECIFIED,
+        s.FAQ_OTHER_LTCG,
+        s.ACT_2025_197,
     )
     return [
-        Rule(
-            code="gold_silver_etf.2023-04-01",
-            asset_class=klass,
-            term=None,
-            long_term_after_months=None,
-            rate_kind=None,
-            rate_percent=None,
-            section=f"{SECTION_50AA}, or {SECTION_112}",
-            transfer_from=COVERED_FROM,
-            transfer_before=FY_2025_26,
-            sources=(s.AMFI_GOLD_SPECIFIED, s.AMFI_50AA, s.AMFI_OTHER_HOLDING),
-            status=TaxRuleStatus.NEEDS_REVIEW,
-            review_reason=GOLD_BEFORE_REASON,
-        ),
-        after(
-            code="gold_silver_etf.stcg.2025-04-01",
+        older(
+            code="gold_silver_etf.before-2023.stcg.2023-04-01",
             term=TaxTerm.SHORT,
+            long_term_after_months=36,
             rate_kind=TaxRateKind.SLAB,
             rate_percent=None,
             section=SECTION_SLAB,
-            sources=after_sources,
+            transfer_from=COVERED_FROM,
+            transfer_before=CHANGE_2024,
+            note=GOLD_NOTE,
+            sources=(
+                *OUTSIDE_50AA,
+                s.AMFI_OTHER_HOLDING,
+                s.AMFI_OTHER_TABLE,
+                s.ACT_2024_HOLDING,
+                *sebi_then,
+            ),
         ),
-        after(
-            code="gold_silver_etf.ltcg.2025-04-01",
+        older(
+            code="gold_silver_etf.before-2023.ltcg.2023-04-01",
             term=TaxTerm.LONG,
+            long_term_after_months=36,
+            rate_kind=TaxRateKind.PERCENT,
+            rate_percent=Decimal("20"),
+            indexation=True,
+            section="112 of the Income-tax Act, 1961",
+            transfer_from=COVERED_FROM,
+            transfer_before=CHANGE_2024,
+            note=GOLD_NOTE,
+            sources=(
+                *OUTSIDE_50AA,
+                s.AMFI_OTHER_HOLDING,
+                s.AMFI_112,
+                s.FAQ_OTHER_LTCG,
+                s.ACT_2024_HOLDING,
+                *sebi_then,
+            ),
+        ),
+        older(
+            code="gold_silver_etf.before-2023.stcg.2024-07-23",
+            term=TaxTerm.SHORT,
+            long_term_after_months=12,
+            rate_kind=TaxRateKind.SLAB,
+            rate_percent=None,
+            section=SECTION_SLAB,
+            transfer_from=CHANGE_2024,
+            note=GOLD_NOTE,
+            sources=(*OUTSIDE_50AA, *short_now, *sebi_now, *_CONTINUITY),
+        ),
+        older(
+            code="gold_silver_etf.before-2023.ltcg.2024-07-23",
+            term=TaxTerm.LONG,
+            long_term_after_months=12,
             rate_kind=TaxRateKind.PERCENT,
             rate_percent=Decimal("12.5"),
             section=SECTION_112,
-            sources=after_sources,
+            transfer_from=CHANGE_2024,
+            note=GOLD_NOTE,
+            sources=(*OUTSIDE_50AA, *long_now, *sebi_now, *_CONTINUITY),
+        ),
+        newer(
+            code="gold_silver_etf.from-2023.slab.2023-04-01",
+            term=TaxTerm.SHORT,
+            long_term_after_months=None,
+            rate_kind=TaxRateKind.SLAB,
+            rate_percent=None,
+            section=SECTION_50AA,
+            transfer_from=COVERED_FROM,
+            transfer_before=FY_2025_26,
+            note=f"Short-term whatever the holding period. No indexation. {GOLD_NOTE}",
+            sources=(
+                s.AMFI_50AA,
+                s.AMFI_OLD_DEFINITION,
+                s.AMFI_GOLD_SPECIFIED,
+                s.MEMO_2024_GOLD,
+                s.ACT_2024_50AA,
+                *sebi_then,
+                s.AMFI_SPECIFIED_TABLE,
+            ),
+        ),
+        newer(
+            code="gold_silver_etf.from-2023.stcg.2025-04-01",
+            term=TaxTerm.SHORT,
+            long_term_after_months=12,
+            rate_kind=TaxRateKind.SLAB,
+            rate_percent=None,
+            section=SECTION_SLAB,
+            transfer_from=FY_2025_26,
+            note=GOLD_NOTE,
+            sources=(*not_specified, *short_now, *sebi_now, *_CONTINUITY),
+        ),
+        newer(
+            code="gold_silver_etf.from-2023.ltcg.2025-04-01",
+            term=TaxTerm.LONG,
+            long_term_after_months=12,
+            rate_kind=TaxRateKind.PERCENT,
+            rate_percent=Decimal("12.5"),
+            section=SECTION_112,
+            transfer_from=FY_2025_26,
+            note=GOLD_NOTE,
+            sources=(*not_specified, *long_now, *sebi_now, *_CONTINUITY),
         ),
     ]
 
