@@ -32,6 +32,7 @@ from alphapulse.news_api import router as news_router
 from alphapulse.proposal_api import router as proposal_router
 from alphapulse.raw_store import RawStore
 from alphapulse.reports_api import router as reports_router
+from alphapulse.rules_api import router as rules_router
 from alphapulse.screen_api import router as screen_router
 from alphapulse.sectors_api import router as sectors_router
 from alphapulse.settings import Settings
@@ -109,6 +110,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         corporate_actions_router,
         holdings_router,
         exit_loads_router,
+        rules_router,
     ):
         app.include_router(router, dependencies=[Depends(require_session)])
     return app

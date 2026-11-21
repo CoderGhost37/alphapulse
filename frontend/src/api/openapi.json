@@ -2206,6 +2206,134 @@
         "title": "CompanyScoreOut",
         "type": "object"
       },
+      "ConditionParameterKind": {
+        "enum": [
+          "integer",
+          "decimal",
+          "choice"
+        ],
+        "title": "ConditionParameterKind",
+        "type": "string"
+      },
+      "ConditionParameterOut": {
+        "properties": {
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value used when none is sent.",
+            "title": "Default"
+          },
+          "exclusive_maximum": {
+            "title": "Exclusive Maximum",
+            "type": "boolean"
+          },
+          "exclusive_minimum": {
+            "title": "Exclusive Minimum",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConditionParameterKind"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How a decimal parameter reads. Null otherwise."
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "kind",
+          "unit",
+          "default",
+          "minimum",
+          "maximum",
+          "exclusive_minimum",
+          "exclusive_maximum",
+          "choices"
+        ],
+        "title": "ConditionParameterOut",
+        "type": "object"
+      },
+      "ConditionSpecOut": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RuleCondition"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "parameters": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionParameterOut"
+            },
+            "title": "Parameters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "description",
+          "parameters"
+        ],
+        "title": "ConditionSpecOut",
+        "type": "object"
+      },
       "ConnectionOut": {
         "properties": {
           "check_job": {
@@ -2522,6 +2650,14 @@
         ],
         "title": "DecisionOut",
         "type": "object"
+      },
+      "Direction": {
+        "enum": [
+          "up",
+          "down"
+        ],
+        "title": "Direction",
+        "type": "string"
       },
       "DisputeOut": {
         "properties": {
@@ -3042,6 +3178,43 @@
         "title": "DossierValuationOut",
         "type": "object"
       },
+      "Drawdown": {
+        "additionalProperties": false,
+        "description": "The close is at least a threshold below its peak: the highest close of the latest\n`lookback_sessions`, today's included. Quiet until that many sessions are stored. Re-arms\nwhen the close recovers to less than the threshold below.",
+        "properties": {
+          "kind": {
+            "const": "drawdown",
+            "default": "drawdown",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lookback_sessions": {
+            "default": 252,
+            "maximum": 2500.0,
+            "minimum": 2.0,
+            "title": "Peak over the latest sessions",
+            "type": "integer"
+          },
+          "threshold_percent": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Below the peak, percent"
+          }
+        },
+        "required": [
+          "threshold_percent"
+        ],
+        "title": "Drawdown",
+        "type": "object"
+      },
       "EarningsInputsOut": {
         "properties": {
           "kind": {
@@ -3145,6 +3318,40 @@
           "profit_growth"
         ],
         "title": "EarningsInputsOut",
+        "type": "object"
+      },
+      "EmaCross": {
+        "additionalProperties": false,
+        "description": "EMA(fast) crosses EMA(slow) in a direction, on daily closes. Re-arms on the opposite\ncross.",
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "fast": {
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Fast EMA period",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "ema_cross",
+            "default": "ema_cross",
+            "title": "Kind",
+            "type": "string"
+          },
+          "slow": {
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Slow EMA period",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fast",
+          "slow",
+          "direction"
+        ],
+        "title": "EmaCross",
         "type": "object"
       },
       "EntryFields": {
@@ -3913,6 +4120,14 @@
           "failed"
         ],
         "title": "ExtractionStatus",
+        "type": "string"
+      },
+      "Extreme": {
+        "enum": [
+          "high",
+          "low"
+        ],
+        "title": "Extreme",
         "type": "string"
       },
       "Factor": {
@@ -7467,6 +7682,47 @@
         "title": "LotTermOut",
         "type": "object"
       },
+      "MacdCross": {
+        "additionalProperties": false,
+        "description": "The MACD line (EMA(fast) - EMA(slow) of closes) crosses its signal line (an EMA of the\nMACD line). Re-arms on the opposite cross.",
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "fast": {
+            "default": 12,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Fast EMA period",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "macd_cross",
+            "default": "macd_cross",
+            "title": "Kind",
+            "type": "string"
+          },
+          "signal": {
+            "default": 9,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Signal EMA period",
+            "type": "integer"
+          },
+          "slow": {
+            "default": 26,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Slow EMA period",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "direction"
+        ],
+        "title": "MacdCross",
+        "type": "object"
+      },
       "MacroFrequency": {
         "description": "How often a macro series has a value. A period is named by its first day. Years and\nquarters count from the series' `year_start_month`.",
         "enum": [
@@ -8110,6 +8366,41 @@
           "artifacts"
         ],
         "title": "NavSeries",
+        "type": "object"
+      },
+      "Near52w": {
+        "additionalProperties": false,
+        "description": "The close is within a band of the 52-week high or low: the highest high or lowest low of\nthe latest 252 sessions, today's included. Quiet until 252 sessions are stored. Re-arms when\nthe close moves outside the band.",
+        "properties": {
+          "extreme": {
+            "$ref": "#/components/schemas/Extreme",
+            "title": "52-week high or low"
+          },
+          "kind": {
+            "const": "near_52w",
+            "default": "near_52w",
+            "title": "Kind",
+            "type": "string"
+          },
+          "within_percent": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Within, percent"
+          }
+        },
+        "required": [
+          "extreme",
+          "within_percent"
+        ],
+        "title": "Near52w",
         "type": "object"
       },
       "NewReportIn": {
@@ -9884,6 +10175,39 @@
         "title": "PreviewOut",
         "type": "object"
       },
+      "PriceCross": {
+        "additionalProperties": false,
+        "description": "The close crosses a price level. Re-arms when it crosses back.",
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "kind": {
+            "const": "price_cross",
+            "default": "price_cross",
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Price level"
+          }
+        },
+        "required": [
+          "direction",
+          "level"
+        ],
+        "title": "PriceCross",
+        "type": "object"
+      },
       "PriceKind": {
         "enum": [
           "close",
@@ -11105,6 +11429,20 @@
         "title": "RedFlagOut",
         "type": "object"
       },
+      "Relation": {
+        "enum": [
+          "crossed above",
+          "crossed below",
+          "above",
+          "below",
+          "at or above",
+          "at or below",
+          "within",
+          "outside"
+        ],
+        "title": "Relation",
+        "type": "string"
+      },
       "RelativeStrengthInputsOut": {
         "properties": {
           "cap_list_period_end": {
@@ -11918,6 +12256,693 @@
           "beat"
         ],
         "title": "RollingWindowOut",
+        "type": "object"
+      },
+      "RsiReentry": {
+        "additionalProperties": false,
+        "description": "Wilder's RSI comes back across a level after at least `min_sessions` sessions in a row\nbeyond it: strictly below it for oversold, strictly above for overbought. A session exactly\non the level neither extends nor ends the stay. Re-arms on every session beyond the level.",
+        "properties": {
+          "kind": {
+            "const": "rsi_reentry",
+            "default": "rsi_reentry",
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Level"
+          },
+          "min_sessions": {
+            "maximum": 250.0,
+            "minimum": 1.0,
+            "title": "Sessions beyond, at least",
+            "type": "integer"
+          },
+          "period": {
+            "default": 14,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "RSI period",
+            "type": "integer"
+          },
+          "zone": {
+            "$ref": "#/components/schemas/RsiZone",
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "zone",
+          "level",
+          "min_sessions"
+        ],
+        "title": "RsiReentry",
+        "type": "object"
+      },
+      "RsiZone": {
+        "enum": [
+          "oversold",
+          "overbought"
+        ],
+        "title": "RsiZone",
+        "type": "string"
+      },
+      "RuleCadence": {
+        "description": "When a rule is evaluated. Live rules wait for the feed (main plan items 26 and 28).",
+        "enum": [
+          "end_of_day"
+        ],
+        "title": "RuleCadence",
+        "type": "string"
+      },
+      "RuleComparisonOut": {
+        "properties": {
+          "left": {
+            "$ref": "#/components/schemas/RuleFigureOut"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          },
+          "right": {
+            "$ref": "#/components/schemas/RuleFigureOut"
+          }
+        },
+        "required": [
+          "left",
+          "relation",
+          "right"
+        ],
+        "title": "RuleComparisonOut",
+        "type": "object"
+      },
+      "RuleCondition": {
+        "description": "What a rule looks for in a name's daily bars. The parameters are in `rules.conditions`.",
+        "enum": [
+          "price_cross",
+          "near_52w",
+          "drawdown",
+          "ema_cross",
+          "rsi_reentry",
+          "macd_cross",
+          "volume_spike"
+        ],
+        "title": "RuleCondition",
+        "type": "string"
+      },
+      "RuleEventOut": {
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/RuleEvidenceOut"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/RuleSnapshotOut"
+          },
+          "session": {
+            "description": "The IST session it fired on.",
+            "format": "date",
+            "title": "Session",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "id",
+          "session",
+          "recorded_at",
+          "isin",
+          "symbol",
+          "name",
+          "rule",
+          "evidence"
+        ],
+        "title": "RuleEventOut",
+        "type": "object"
+      },
+      "RuleEvidenceOut": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "string"
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/RuleComparisonOut"
+          },
+          "day": {
+            "description": "The IST session the condition was read on.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "formula": {
+            "title": "Formula",
+            "type": "string"
+          },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/RuleReadingOut"
+            },
+            "title": "Readings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "close",
+          "formula",
+          "readings",
+          "comparison"
+        ],
+        "title": "RuleEvidenceOut",
+        "type": "object"
+      },
+      "RuleFigureOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/Unit"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "unit"
+        ],
+        "title": "RuleFigureOut",
+        "type": "object"
+      },
+      "RuleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/WatchlistBook"
+          },
+          "condition": {
+            "discriminator": {
+              "mapping": {
+                "drawdown": "#/components/schemas/Drawdown",
+                "ema_cross": "#/components/schemas/EmaCross",
+                "macd_cross": "#/components/schemas/MacdCross",
+                "near_52w": "#/components/schemas/Near52w",
+                "price_cross": "#/components/schemas/PriceCross",
+                "rsi_reentry": "#/components/schemas/RsiReentry",
+                "volume_spike": "#/components/schemas/VolumeSpike"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceCross"
+              },
+              {
+                "$ref": "#/components/schemas/Near52w"
+              },
+              {
+                "$ref": "#/components/schemas/Drawdown"
+              },
+              {
+                "$ref": "#/components/schemas/EmaCross"
+              },
+              {
+                "$ref": "#/components/schemas/RsiReentry"
+              },
+              {
+                "$ref": "#/components/schemas/MacdCross"
+              },
+              {
+                "$ref": "#/components/schemas/VolumeSpike"
+              }
+            ],
+            "title": "Condition"
+          },
+          "cooldown_sessions": {
+            "default": 0,
+            "description": "Sessions the rule stays silent after it fires, 0 to 250.",
+            "title": "Cooldown Sessions",
+            "type": "integer"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The instrument, for an instrument scope.",
+            "title": "Isin"
+          },
+          "name": {
+            "maxLength": 4000,
+            "title": "Name",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/RuleScope"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "pattern": "^\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Needed to switch on a short-term rule, on one instrument.",
+            "title": "Stop"
+          }
+        },
+        "required": [
+          "name",
+          "condition",
+          "scope",
+          "book"
+        ],
+        "title": "RuleIn",
+        "type": "object"
+      },
+      "RuleOut": {
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/WatchlistBook"
+          },
+          "cadence": {
+            "$ref": "#/components/schemas/RuleCadence"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/RuleCondition"
+          },
+          "cooldown_sessions": {
+            "title": "Cooldown Sessions",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "instrument_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Name"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "description": "Every parameter, decimals as text.",
+            "title": "Parameters",
+            "type": "object"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/RuleScope"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop"
+          },
+          "subjects": {
+            "description": "Where the rule stood for each name after the last run. Empty when it is off or has not run since it was saved.",
+            "items": {
+              "$ref": "#/components/schemas/RuleSubjectOut"
+            },
+            "title": "Subjects",
+            "type": "array"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "version_from": {
+            "description": "When this version was saved.",
+            "format": "date-time",
+            "title": "Version From",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "condition",
+          "parameters",
+          "scope",
+          "isin",
+          "symbol",
+          "instrument_name",
+          "book",
+          "cadence",
+          "cooldown_sessions",
+          "stop",
+          "enabled",
+          "version",
+          "version_from",
+          "created_at",
+          "subjects"
+        ],
+        "title": "RuleOut",
+        "type": "object"
+      },
+      "RulePhase": {
+        "description": "Where a rule stands for one name: armed to fire, fired and waiting for its condition to\nclear, or cleared but inside its cooldown.",
+        "enum": [
+          "armed",
+          "fired",
+          "cooling_down"
+        ],
+        "title": "RulePhase",
+        "type": "string"
+      },
+      "RuleReadingOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Every quantity the maths used, by name.",
+            "title": "Inputs",
+            "type": "object"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/Unit"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "day",
+          "value",
+          "unit",
+          "inputs"
+        ],
+        "title": "RuleReadingOut",
+        "type": "object"
+      },
+      "RuleScope": {
+        "description": "The names a rule watches: one instrument, or each name on the watchlist (in the rule's\nbook), held in an open lot, or in research or candidate state on the candidate board.",
+        "enum": [
+          "instrument",
+          "watchlist",
+          "holdings",
+          "candidates"
+        ],
+        "title": "RuleScope",
+        "type": "string"
+      },
+      "RuleSnapshotOut": {
+        "description": "The rule as it was when the event fired.",
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/WatchlistBook"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/RuleCondition"
+          },
+          "cooldown_sessions": {
+            "title": "Cooldown Sessions",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "title": "Parameters",
+            "type": "object"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/RuleScope"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "name",
+          "condition",
+          "parameters",
+          "scope",
+          "book",
+          "cooldown_sessions",
+          "stop"
+        ],
+        "title": "RuleSnapshotOut",
+        "type": "object"
+      },
+      "RuleSubjectOut": {
+        "properties": {
+          "evaluated_through": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest session evaluated.",
+            "title": "Evaluated Through"
+          },
+          "fired_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session it last fired on.",
+            "title": "Fired On"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleEvidenceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The condition on the latest stored session."
+          },
+          "latest_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no latest reading.",
+            "title": "Latest Reason"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/RulePhase"
+          },
+          "starts_on": {
+            "description": "The first session the rule may fire on for this name.",
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          },
+          "suppressed": {
+            "description": "Times the condition occurred inside the cooldown.",
+            "title": "Suppressed",
+            "type": "integer"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "phase",
+          "starts_on",
+          "evaluated_through",
+          "fired_on",
+          "suppressed",
+          "latest",
+          "latest_reason"
+        ],
+        "title": "RuleSubjectOut",
+        "type": "object"
+      },
+      "RulesOut": {
+        "properties": {
+          "as_of": {
+            "description": "Today in IST.",
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionSpecOut"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleOut"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "conditions",
+          "rules"
+        ],
+        "title": "RulesOut",
         "type": "object"
       },
       "RunFactorOut": {
@@ -16873,6 +17898,18 @@
         "title": "TrendOut",
         "type": "object"
       },
+      "Unit": {
+        "enum": [
+          "rupees",
+          "percent",
+          "number",
+          "multiple",
+          "shares",
+          "sessions"
+        ],
+        "title": "Unit",
+        "type": "string"
+      },
       "UniverseMemberOut": {
         "properties": {
           "basis": {
@@ -17283,6 +18320,43 @@
         "title": "ValueStatus",
         "type": "string"
       },
+      "VolumeSpike": {
+        "additionalProperties": false,
+        "description": "The session's volume is at least a multiple of the average of the `window` sessions\nbefore it. Re-arms when a session's volume is below the multiple.",
+        "properties": {
+          "kind": {
+            "const": "volume_spike",
+            "default": "volume_spike",
+            "title": "Kind",
+            "type": "string"
+          },
+          "multiple": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 1.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "At least this many times the average"
+          },
+          "window": {
+            "default": 20,
+            "maximum": 250.0,
+            "minimum": 2.0,
+            "title": "Average over sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "multiple"
+        ],
+        "title": "VolumeSpike",
+        "type": "object"
+      },
       "WaitOut": {
         "properties": {
           "change": {
@@ -17477,7 +18551,7 @@
         "type": "object"
       },
       "WatchlistBook": {
-        "description": "The book a watched name would be bought into, which decides the rules it is offered.",
+        "description": "The book a watched name would be bought into, which decides the rules it is offered. A\nrule names the book it is for too.",
         "enum": [
           "long_term",
           "short_term"
@@ -22727,6 +23801,260 @@
         "summary": "Raw Artifact Content",
         "tags": [
           "raw data"
+        ]
+      }
+    },
+    "/api/rules": {
+      "get": {
+        "description": "Every rule not deleted, oldest first, with where it stood for each name it watches after\nthe last run of the `rules` job, and the conditions a rule can use.",
+        "operationId": "get_rules_api_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Rules",
+        "tags": [
+          "rules"
+        ]
+      },
+      "post": {
+        "description": "Store a rule, audited as `rule_create`. It is evaluated from the session of the day it is\nsaved, after the evening's daily bars.",
+        "operationId": "create_rule_api_rules_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Create Rule",
+        "tags": [
+          "rules"
+        ]
+      }
+    },
+    "/api/rules/events": {
+      "get": {
+        "description": "The latest events, newest session first, each with the rule as it was and every input.",
+        "operationId": "get_events_api_rules_events_get",
+        "parameters": [
+          {
+            "description": "Only this rule's events.",
+            "in": "query",
+            "name": "rule_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this rule's events.",
+              "title": "Rule Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RuleEventOut"
+                  },
+                  "title": "Response Get Events Api Rules Events Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Events",
+        "tags": [
+          "rules"
+        ]
+      }
+    },
+    "/api/rules/{rule_id}": {
+      "delete": {
+        "description": "Switch the rule off and remove it from the list, audited as `rule_delete`. The events it\nfired stay, each with the rule as it was.",
+        "operationId": "delete_rule_api_rules__rule_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Rule",
+        "tags": [
+          "rules"
+        ]
+      },
+      "put": {
+        "description": "Store the rule as sent, audited as `rule_edit`. A change, switching it on or off\nincluded, starts it again from that day; the values already stored change nothing.",
+        "operationId": "replace_rule_api_rules__rule_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Replace Rule",
+        "tags": [
+          "rules"
         ]
       }
     },
