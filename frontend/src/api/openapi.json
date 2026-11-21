@@ -3641,6 +3641,86 @@
         "title": "ExemptionUsedOut",
         "type": "object"
       },
+      "ExitLoadOut": {
+        "properties": {
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "amfi_code": {
+            "title": "Amfi Code",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "not_entered": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is none, when none is entered.",
+            "title": "Not Entered"
+          },
+          "option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchemePlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when none is entered."
+          }
+        },
+        "required": [
+          "amfi_code",
+          "name",
+          "amc",
+          "plan",
+          "option",
+          "schedule",
+          "not_entered"
+        ],
+        "title": "ExitLoadOut",
+        "type": "object"
+      },
+      "ExitLoadUnit": {
+        "description": "How a scheme document states an exit load's holding period.",
+        "enum": [
+          "days",
+          "months"
+        ],
+        "title": "ExitLoadUnit",
+        "type": "string"
+      },
       "ExposureIn": {
         "additionalProperties": false,
         "properties": {
@@ -4995,6 +5075,16 @@
             "description": "Gain as a percent of invested.",
             "title": "Gain Percent"
           },
+          "income": {
+            "description": "Gross dividends and IDCW payouts received, before TDS.",
+            "title": "Income",
+            "type": "string"
+          },
+          "income_tds": {
+            "description": "TDS deducted from those payouts.",
+            "title": "Income Tds",
+            "type": "string"
+          },
           "invested": {
             "description": "Cost plus fees.",
             "title": "Invested",
@@ -5042,6 +5132,11 @@
           },
           "open_lots": {
             "title": "Open Lots",
+            "type": "integer"
+          },
+          "payouts": {
+            "description": "Dividends and IDCW payouts entered for the holding.",
+            "title": "Payouts",
             "type": "integer"
           },
           "pending_actions": {
@@ -5128,6 +5223,9 @@
           "gain_percent",
           "weight",
           "realised_gain",
+          "income",
+          "income_tds",
+          "payouts",
           "open_lots",
           "xirr",
           "issues",
@@ -5236,6 +5334,15 @@
             ],
             "title": "Gain Percent"
           },
+          "income": {
+            "description": "Gross dividends and IDCW payouts of every holding.",
+            "title": "Income",
+            "type": "string"
+          },
+          "income_tds": {
+            "title": "Income Tds",
+            "type": "string"
+          },
           "invested": {
             "description": "Invested cost of every holding with units.",
             "title": "Invested",
@@ -5278,7 +5385,9 @@
           "day_change",
           "day_change_percent",
           "day_change_counted",
-          "day_change_left_out"
+          "day_change_left_out",
+          "income",
+          "income_tds"
         ],
         "title": "HoldingTotalsOut",
         "type": "object"
@@ -6850,6 +6959,172 @@
         "title": "ListedSplitBonusOut",
         "type": "object"
       },
+      "LoadSourceOut": {
+        "properties": {
+          "passage": {
+            "description": "Verbatim from the page.",
+            "title": "Passage",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "title",
+          "passage"
+        ],
+        "title": "LoadSourceOut",
+        "type": "object"
+      },
+      "LoadWaitOut": {
+        "properties": {
+          "change": {
+            "description": "Load then less load now; negative saves the difference.",
+            "title": "Change",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "load_now": {
+            "title": "Load Now",
+            "type": "string"
+          },
+          "load_then": {
+            "title": "Load Then",
+            "type": "string"
+          },
+          "lots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lots",
+            "type": "array"
+          },
+          "on": {
+            "description": "The day the named lots' exit load changes.",
+            "format": "date",
+            "title": "On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "days",
+          "lots",
+          "load_now",
+          "load_then",
+          "change"
+        ],
+        "title": "LoadWaitOut",
+        "type": "object"
+      },
+      "LotLoadOut": {
+        "properties": {
+          "amount": {
+            "description": "Percent of this part's proceeds, half to even, 4 places.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "changes_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first day of the next tier, or nil load.",
+            "title": "Changes On"
+          },
+          "days_to_change": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days To Change"
+          },
+          "next_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The load from that day, at the same price.",
+            "title": "Next Amount"
+          },
+          "next_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Percent"
+          },
+          "percent": {
+            "description": "The tier's load on the sale date; 0 past the last tier.",
+            "title": "Percent",
+            "type": "string"
+          },
+          "tier_ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last redemption date in the tier.",
+            "title": "Tier Ends On"
+          },
+          "tier_within": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tier's period; null past the last tier.",
+            "title": "Tier Within"
+          }
+        },
+        "required": [
+          "percent",
+          "tier_within",
+          "tier_ends_on",
+          "amount",
+          "changes_on",
+          "days_to_change",
+          "next_percent",
+          "next_amount"
+        ],
+        "title": "LotLoadOut",
+        "type": "object"
+      },
       "LotTermOut": {
         "properties": {
           "long_term_from": {
@@ -8171,6 +8446,181 @@
         "title": "ParseOut",
         "type": "object"
       },
+      "PayoutFields": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "The gross payout declared on the units or shares held, at most 4 places.",
+            "maxLength": 40,
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "paid_on": {
+            "description": "The day the payout was paid.",
+            "format": "date",
+            "title": "Paid On",
+            "type": "string"
+          },
+          "tds": {
+            "default": "0",
+            "description": "Tax deducted at source from it, at most 4 places.",
+            "maxLength": 40,
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Tds",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paid_on",
+          "amount"
+        ],
+        "title": "PayoutFields",
+        "type": "object"
+      },
+      "PayoutIn": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "integer"
+          },
+          "amfi_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A mutual fund scheme.",
+            "title": "Amfi Code"
+          },
+          "amount": {
+            "description": "The gross payout declared on the units or shares held, at most 4 places.",
+            "maxLength": 40,
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "pattern": "^IN[A-Z0-9]{10}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A share or ETF. Give this or amfi_code.",
+            "title": "Isin"
+          },
+          "paid_on": {
+            "description": "The day the payout was paid.",
+            "format": "date",
+            "title": "Paid On",
+            "type": "string"
+          },
+          "tds": {
+            "default": "0",
+            "description": "Tax deducted at source from it, at most 4 places.",
+            "maxLength": 40,
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Tds",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paid_on",
+          "amount",
+          "account_id"
+        ],
+        "title": "PayoutIn",
+        "type": "object"
+      },
+      "PayoutOut": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "integer"
+          },
+          "amfi_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amfi Code"
+          },
+          "amount": {
+            "description": "Gross, before TDS.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "editable": {
+            "description": "Entered by hand, so it can be edited or deleted here.",
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "label": {
+            "description": "The symbol of a share or ETF, the name of a scheme.",
+            "title": "Label",
+            "type": "string"
+          },
+          "paid_on": {
+            "format": "date",
+            "title": "Paid On",
+            "type": "string"
+          },
+          "received": {
+            "description": "The amount less the TDS.",
+            "title": "Received",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "tds": {
+            "title": "Tds",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "account_id",
+          "isin",
+          "amfi_code",
+          "label",
+          "paid_on",
+          "amount",
+          "tds",
+          "received",
+          "source",
+          "editable"
+        ],
+        "title": "PayoutOut",
+        "type": "object"
+      },
       "PeerMetricOut": {
         "properties": {
           "direction": {
@@ -8797,10 +9247,26 @@
             "description": "From the sale date; 0 once long-term.",
             "title": "Days To Long Term"
           },
+          "exit_load": {
+            "description": "The exit load on this part, which comes off the consideration received.",
+            "title": "Exit Load",
+            "type": "string"
+          },
           "gain": {
-            "description": "Proceeds less sale fees, cost and buying fees.",
+            "description": "Proceeds less sale fees, exit load, cost and buying fees.",
             "title": "Gain",
             "type": "string"
+          },
+          "load": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LotLoadOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no exit load schedule applies."
           },
           "locked": {
             "description": "Locked on the sale date, so it cannot be sold.",
@@ -8876,6 +9342,7 @@
           "sale_fees",
           "cost",
           "acquisition_fees",
+          "exit_load",
           "gain",
           "stt_paid",
           "term",
@@ -8885,7 +9352,8 @@
           "days_held",
           "days_to_long_term",
           "locked_until",
-          "locked"
+          "locked",
+          "load"
         ],
         "title": "PreviewLotOut",
         "type": "object"
@@ -8925,14 +9393,43 @@
           "exit_load": {
             "anyOf": [
               {
+                "$ref": "#/components/schemas/ScheduleOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The scheme's entered exit load schedule."
+          },
+          "exit_load_note": {
+            "anyOf": [
+              {
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "For a scheme: exit loads are not entered yet.",
-            "title": "Exit Load"
+            "description": "For a scheme with no schedule entered: says so. Null for a share or ETF.",
+            "title": "Exit Load Note"
+          },
+          "exit_load_sources": {
+            "description": "Why the load comes off the consideration and so off the gain.",
+            "items": {
+              "$ref": "#/components/schemas/LoadSourceOut"
+            },
+            "title": "Exit Load Sources",
+            "type": "array"
+          },
+          "exit_load_sources_read_on": {
+            "format": "date",
+            "title": "Exit Load Sources Read On",
+            "type": "string"
+          },
+          "exit_load_total": {
+            "description": "The exit load on the sellable lots.",
+            "title": "Exit Load Total",
+            "type": "string"
           },
           "financial_year": {
             "title": "Financial Year",
@@ -8957,6 +9454,14 @@
           "key": {
             "title": "Key",
             "type": "string"
+          },
+          "load_waiting": {
+            "description": "Lots whose exit load changes on a later day, at the same price.",
+            "items": {
+              "$ref": "#/components/schemas/LoadWaitOut"
+            },
+            "title": "Load Waiting",
+            "type": "array"
           },
           "locked_note": {
             "anyOf": [
@@ -8995,6 +9500,11 @@
           "proceeds": {
             "description": "Quantity times price, half to even to 4 places.",
             "title": "Proceeds",
+            "type": "string"
+          },
+          "proceeds_after_load": {
+            "description": "Proceeds of the sellable lots less sale fees and exit load.",
+            "title": "Proceeds After Load",
             "type": "string"
           },
           "profile": {
@@ -9084,6 +9594,12 @@
           "waiting",
           "price_note",
           "exit_load",
+          "exit_load_note",
+          "exit_load_total",
+          "exit_load_sources",
+          "exit_load_sources_read_on",
+          "proceeds_after_load",
+          "load_waiting",
           "profile",
           "disclaimer"
         ],
@@ -10142,8 +10658,13 @@
             "title": "Cost",
             "type": "string"
           },
+          "exit_load": {
+            "description": "The exit load on this part, which comes off the consideration received.",
+            "title": "Exit Load",
+            "type": "string"
+          },
           "gain": {
-            "description": "Proceeds less sale fees, cost and buying fees.",
+            "description": "Proceeds less sale fees, exit load, cost and buying fees.",
             "title": "Gain",
             "type": "string"
           },
@@ -10231,6 +10752,7 @@
           "sale_fees",
           "cost",
           "acquisition_fees",
+          "exit_load",
           "gain",
           "stt_paid",
           "term",
@@ -11718,6 +12240,119 @@
         ],
         "title": "ScaleRule",
         "type": "string"
+      },
+      "ScheduleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "checked_on": {
+            "description": "The day it was entered or checked against the document.",
+            "format": "date",
+            "title": "Checked On",
+            "type": "string"
+          },
+          "document_url": {
+            "description": "The scheme document the schedule was read from.",
+            "maxLength": 2000,
+            "title": "Document Url",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Up to 500 characters, such as a free-units rule, which is shown and not computed.",
+            "title": "Note"
+          },
+          "tiers": {
+            "description": "Shortest period first, each load below the one before. Nil after the last.",
+            "items": {
+              "$ref": "#/components/schemas/TierIn"
+            },
+            "maxItems": 12,
+            "title": "Tiers",
+            "type": "array"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/ExitLoadUnit",
+            "description": "Days or calendar months, as the document states."
+          }
+        },
+        "required": [
+          "unit",
+          "tiers",
+          "document_url",
+          "checked_on"
+        ],
+        "title": "ScheduleIn",
+        "type": "object"
+      },
+      "ScheduleOut": {
+        "properties": {
+          "checked_on": {
+            "format": "date",
+            "title": "Checked On",
+            "type": "string"
+          },
+          "document_url": {
+            "title": "Document Url",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "summary": {
+            "description": "The schedule in words.",
+            "title": "Summary",
+            "type": "string"
+          },
+          "tiers": {
+            "items": {
+              "$ref": "#/components/schemas/TierOut"
+            },
+            "title": "Tiers",
+            "type": "array"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/ExitLoadUnit"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "unit",
+          "tiers",
+          "document_url",
+          "checked_on",
+          "note",
+          "summary",
+          "updated_at"
+        ],
+        "title": "ScheduleOut",
+        "type": "object"
       },
       "SchemeClassOut": {
         "properties": {
@@ -15288,6 +15923,7 @@
             "type": "integer"
           },
           "proceeds": {
+            "description": "Proceeds less sale fees and exit load.",
             "title": "Proceeds",
             "type": "string"
           },
@@ -15773,6 +16409,47 @@
         ],
         "title": "ThesisSource",
         "type": "string"
+      },
+      "TierIn": {
+        "additionalProperties": false,
+        "properties": {
+          "load_percent": {
+            "description": "Percent of the redemption value, 4 places.",
+            "maxLength": 20,
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Load Percent",
+            "type": "string"
+          },
+          "within": {
+            "description": "Redeemed within this many days or months of allotment.",
+            "title": "Within",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "within",
+          "load_percent"
+        ],
+        "title": "TierIn",
+        "type": "object"
+      },
+      "TierOut": {
+        "properties": {
+          "load_percent": {
+            "title": "Load Percent",
+            "type": "string"
+          },
+          "within": {
+            "title": "Within",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "within",
+          "load_percent"
+        ],
+        "title": "TierOut",
+        "type": "object"
       },
       "TrackIn": {
         "additionalProperties": false,
@@ -19483,6 +20160,190 @@
         ]
       }
     },
+    "/api/exit-loads": {
+      "get": {
+        "description": "Every scheme with an exit load entered, by name.",
+        "operationId": "list_exit_loads_api_exit_loads_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExitLoadOut"
+                  },
+                  "title": "Response List Exit Loads Api Exit Loads Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Exit Loads",
+        "tags": [
+          "exit loads"
+        ]
+      }
+    },
+    "/api/exit-loads/{amfi_code}": {
+      "delete": {
+        "description": "Clear a scheme's exit load, so the sell preview says none is entered. Audited as\n`exit_load_clear`.",
+        "operationId": "clear_exit_load_api_exit_loads__amfi_code__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "amfi_code",
+            "required": true,
+            "schema": {
+              "title": "Amfi Code",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Exit Load",
+        "tags": [
+          "exit loads"
+        ]
+      },
+      "get": {
+        "description": "One scheme's exit load, or why there is none.",
+        "operationId": "get_exit_load_api_exit_loads__amfi_code__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "amfi_code",
+            "required": true,
+            "schema": {
+              "title": "Amfi Code",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitLoadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Exit Load",
+        "tags": [
+          "exit loads"
+        ]
+      },
+      "put": {
+        "description": "Enter or replace a scheme's exit load from its scheme document: the tiers, the\ndocument's link and the day it was checked. Audited as `exit_load_set` with before and\nafter; the same values again change nothing.",
+        "operationId": "set_exit_load_api_exit_loads__amfi_code__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "amfi_code",
+            "required": true,
+            "schema": {
+              "title": "Amfi Code",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitLoadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Exit Load",
+        "tags": [
+          "exit loads"
+        ]
+      }
+    },
     "/api/extraction/cap": {
       "put": {
         "description": "Set the monthly cap in US dollars. A run is sent only if its reservation fits.",
@@ -20850,6 +21711,247 @@
         "summary": "List News",
         "tags": [
           "news"
+        ]
+      }
+    },
+    "/api/payouts": {
+      "get": {
+        "description": "Every dividend and IDCW payout, or one account's, newest payment first.",
+        "operationId": "list_payouts_api_payouts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PayoutOut"
+                  },
+                  "title": "Response List Payouts Api Payouts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Payouts",
+        "tags": [
+          "ledger"
+        ]
+      },
+      "post": {
+        "description": "Enter an IDCW payout on a scheme in a folio, or a dividend on a share or ETF in a demat:\nthe date, the gross amount and the TDS deducted. The holding needs a transaction on or before\nthe date. XIRR counts the gross amount as money out. Audited as `payout_add`.",
+        "operationId": "add_payout_api_payouts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Add Payout",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/payouts/{payout_id}": {
+      "delete": {
+        "description": "Delete a manual payout. Audited as `payout_delete`.",
+        "operationId": "delete_payout_api_payouts__payout_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payout_id",
+            "required": true,
+            "schema": {
+              "title": "Payout Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Payout",
+        "tags": [
+          "ledger"
+        ]
+      },
+      "put": {
+        "description": "Replace a manual payout's date, amount and TDS. Its account and holding stay. Audited as\n`payout_edit`; the same values again change nothing.",
+        "operationId": "edit_payout_api_payouts__payout_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payout_id",
+            "required": true,
+            "schema": {
+              "title": "Payout Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Edit Payout",
+        "tags": [
+          "ledger"
         ]
       }
     },

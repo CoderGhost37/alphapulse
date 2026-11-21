@@ -18,9 +18,16 @@ Exemption. The 112A exemption left for the sale's financial year is the year's a
 the long-term gains already taxed under an exemption rule that year: the profile's
 `realised_ltcg_equity` when the profile is for that year, plus every stored sell that year.
 
+Exit load. For a scheme with an exit load schedule entered, each lot's part pays the tier that
+applies on the sale date by the lot's own allotment date, as a percent of its share of the
+proceeds. SEBI's repurchase price is the NAV less the load, so the consideration received is
+net of it, and the load comes off that part's gain (`exit_loads.SOURCES`). Each lot also shows
+when its load changes to the next tier, and lots changing on one day are grouped into a line
+of what waiting would save in load at the same price. A scheme with no schedule has no load.
+
 Waiting. For each short-term lot that turns long-term within 60 days, the same sale at the
 same price is worked again on its first long-term date, and the difference in total tax is
-shown. The price is held constant; prices move.
+shown, with the exit load of that date. The price is held constant; prices move.
 """
 
 from collections.abc import Callable, Sequence
@@ -56,6 +63,7 @@ from alphapulse.lots.store import Holding, InstrumentHolding, SchemeHolding, sto
 from alphapulse.models import Account, Instrument, Scheme, SchemeTaxClassification, Transaction
 from alphapulse.models.enums import SchemeTaxClass, TaxAssetClass, TaxTerm
 from alphapulse.tax.estimate import Estimate, Taxed, estimate, indexation_reason
+from alphapulse.tax.exit_loads import Applied, Schedule, applied, load_amount, schedule_of
 from alphapulse.tax.profile import TaxProfile, tax_profile
 from alphapulse.tax.rules import Rule, stored_rules
 
@@ -120,11 +128,13 @@ class Classified:
     term: Term
     rule: Rule | None
     cannot_estimate: str | None
+    # The exit load this part pays, which comes off the consideration received.
+    exit_load: Decimal = Decimal(0)
 
     @property
     def gain(self) -> Decimal:
         m = self.match
-        return m.proceeds - m.sale_fees - m.cost - m.acquisition_fees
+        return m.proceeds - m.sale_fees - self.exit_load - m.cost - m.acquisition_fees
 
     def taxed(self) -> Taxed:
         return Taxed(self.gain, self.rule, self.cannot_estimate)
@@ -136,6 +146,7 @@ def classify(
     stt_paid: bool,
     tax_class: TaxClass,
     rules: Sequence[Rule],
+    exit_load: Decimal = Decimal(0),
 ) -> Classified:
     term = term_of(list(rules), tax_class, match.acquired_on, match.sold_on)
     rule = next((rule for rule in rules if rule.code == term.rule_code), None)
@@ -145,7 +156,7 @@ def classify(
             reason = stt_reason(match.acquired_on)
         elif rule.indexation:
             reason = indexation_reason(rule)
-    return Classified(match, origin, stt_paid, term, rule, reason)
+    return Classified(match, origin, stt_paid, term, rule, reason, exit_load)
 
 
 @dataclass(frozen=True)
@@ -241,6 +252,17 @@ def exemption_used(profile: TaxProfile, year: int, items: Sequence[RealisedItem]
 
 
 @dataclass(frozen=True)
+class LotLoad:
+    """The exit load on one lot's part of the sale, from the scheme's schedule."""
+
+    applied: Applied
+    amount: Decimal
+    # From the day after the tier ends, at the same price.
+    next_amount: Decimal | None
+    days_to_change: int | None
+
+
+@dataclass(frozen=True)
 class PreviewLot:
     item: Classified
     months_held: int
@@ -248,6 +270,7 @@ class PreviewLot:
     days_to_long_term: int | None
     locked_until: date | None
     locked: bool
+    load: LotLoad | None = None
 
 
 @dataclass(frozen=True)
@@ -263,6 +286,10 @@ class Worked:
     def sellable(self) -> list[PreviewLot]:
         return [lot for lot in self.lots if not lot.locked]
 
+    @property
+    def exit_load(self) -> Decimal:
+        return sum((lot.item.exit_load for lot in self.sellable), Decimal(0))
+
 
 @dataclass(frozen=True)
 class WaitLine:
@@ -273,6 +300,21 @@ class WaitLine:
     total_then: Decimal | None
     change: Decimal | None
     reason: str | None
+
+
+@dataclass(frozen=True)
+class LoadWait:
+    """Lots whose exit load changes on one day, and what that saves at the same price."""
+
+    on: date
+    days: int
+    lots: tuple[str, ...]
+    load_now: Decimal
+    load_then: Decimal
+
+    @property
+    def change(self) -> Decimal:
+        return self.load_then - self.load_now
 
 
 @dataclass(frozen=True)
@@ -299,6 +341,9 @@ class Preview:
     profile_updated_at: datetime
     worked: Worked
     waiting: tuple[WaitLine, ...] = field(default=())
+    # A scheme's exit load schedule; None for a share or ETF, or when none is entered.
+    exit_load: Schedule | None = None
+    load_waiting: tuple[LoadWait, ...] = field(default=())
 
 
 def _find_target(session: Session, key: str) -> Instrument | Scheme:
@@ -413,6 +458,7 @@ def preview(
     tax_class = confirmed_class(session, target)
     names = origin_names(session, list(book.lots))
     stt = {origin: row.stt_paid for origin, row in stored_lots(session, holding, book).items()}
+    schedule = schedule_of(session, target.id) if isinstance(target, Scheme) else None
     years: dict[int, ExemptionUsed] = {}
 
     def used_in(year: int) -> ExemptionUsed:
@@ -423,7 +469,7 @@ def preview(
     def work(day: date) -> Worked:
         sale = Disposal(PREVIEW_SALE, day, quantity, proceeds)
         replayed = book_of(session, holding, extra=[sale])
-        return _work(replayed, day, names, stt, tax_class, rules, profile, used_in)
+        return _work(replayed, day, names, stt, tax_class, rules, profile, used_in, schedule)
 
     now_worked = work(on)
     return Preview(
@@ -440,6 +486,8 @@ def preview(
         profile_updated_at=updated_at,
         worked=now_worked,
         waiting=_waiting(now_worked, work),
+        exit_load=schedule,
+        load_waiting=_load_waiting(now_worked),
     )
 
 
@@ -452,13 +500,22 @@ def _work(
     rules: Sequence[Rule],
     profile: TaxProfile,
     used_in: Callable[[int], ExemptionUsed],
+    schedule: Schedule | None,
 ) -> Worked:
     locks = {lot.origin: lot.locked_until for lot in book.lots}
     lots = []
     for m in book.matches:
         if m.sale != PREVIEW_SALE:
             continue
-        item = classify(m, names[m.lot], stt.get(m.lot, False), tax_class, rules)
+        load = None if schedule is None else _load(schedule, m)
+        item = classify(
+            m,
+            names[m.lot],
+            stt.get(m.lot, False),
+            tax_class,
+            rules,
+            Decimal(0) if load is None else load.amount,
+        )
         locked_until = locks.get(m.lot)
         days_to_long = None
         if item.term.long_term_from is not None:
@@ -471,6 +528,7 @@ def _work(
                 days_to_long_term=days_to_long,
                 locked_until=locked_until,
                 locked=locked_until is not None and day < locked_until,
+                load=load,
             )
         )
     used = used_in(financial_year(day))
@@ -478,6 +536,40 @@ def _work(
         [lot.item.taxed() for lot in lots if not lot.locked], profile, used.used, used.unknown
     )
     return Worked(day, tuple(lots), figures, used)
+
+
+def _load(schedule: Schedule, m: Match) -> LotLoad:
+    """The load on a lot's share of the redemption value, by its own allotment date."""
+    found = applied(schedule, m.acquired_on, m.sold_on)
+    next_amount = None
+    days = None
+    if found.changes_on is not None and found.next_percent is not None:
+        next_amount = load_amount(m.proceeds, found.next_percent)
+        days = (found.changes_on - m.sold_on).days
+    return LotLoad(found, load_amount(m.proceeds, found.percent), next_amount, days)
+
+
+def _load_waiting(now: Worked) -> tuple[LoadWait, ...]:
+    by_day: dict[date, list[PreviewLot]] = {}
+    for lot in now.sellable:
+        load = lot.load
+        if load is None or load.applied.changes_on is None:
+            continue
+        by_day.setdefault(load.applied.changes_on, []).append(lot)
+    lines = []
+    for day, lots in sorted(by_day.items()):
+        lines.append(
+            LoadWait(
+                on=day,
+                days=(day - now.on).days,
+                lots=tuple(lot.item.origin for lot in lots),
+                load_now=sum((lot.load.amount for lot in lots if lot.load), Decimal(0)),
+                load_then=sum(
+                    (lot.load.next_amount or Decimal(0) for lot in lots if lot.load), Decimal(0)
+                ),
+            )
+        )
+    return tuple(lines)
 
 
 def _waiting(now: Worked, work: Callable[[date], Worked]) -> tuple[WaitLine, ...]:

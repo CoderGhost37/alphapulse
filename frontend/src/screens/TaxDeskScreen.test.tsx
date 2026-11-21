@@ -6,7 +6,7 @@ import type { Bucket, Preview, PreviewLot, Realised } from '../api/taxDesk'
 import { renderApp } from '../test/renderApp'
 
 const XIRR = { percent: null, reason: 'Not needed here.', flows: [], npv_residual: null }
-const TOTALS = { invested: '10000.0000', value: '12500.0000', priced_invested: '10000.0000', gain: '2500.0000', gain_percent: '25.0000', unpriced: 0, xirr: XIRR, day_change: null, day_change_percent: null, day_change_counted: 0, day_change_left_out: 0 }
+const TOTALS = { invested: '10000.0000', value: '12500.0000', priced_invested: '10000.0000', gain: '2500.0000', gain_percent: '25.0000', unpriced: 0, xirr: XIRR, day_change: null, day_change_percent: null, day_change_counted: 0, day_change_left_out: 0, income: '0.0000', income_tds: '0.0000' }
 
 const HOLDINGS: Holdings = {
   as_of: '2026-11-20',
@@ -34,6 +34,9 @@ const HOLDINGS: Holdings = {
           gain_percent: '20.0000',
           weight: '100.0000',
           realised_gain: '0.0000',
+          income: '0.0000',
+          income_tds: '0.0000',
+          payouts: 0,
           open_lots: 1,
           xirr: XIRR,
           issues: [],
@@ -78,6 +81,7 @@ const LOT: PreviewLot = {
   sale_fees: '0.0000',
   cost: '100000.0000',
   acquisition_fees: '0.0000',
+  exit_load: '0',
   gain: '20000.0000',
   stt_paid: true,
   term: { term: 'short', rule_code: RULE.code, long_term_from: '2026-11-21', reason: null, recheck_due: false },
@@ -88,6 +92,7 @@ const LOT: PreviewLot = {
   days_to_long_term: 1,
   locked_until: null,
   locked: false,
+  load: null,
 }
 
 const ESTIMATE: Preview['estimate'] = {
@@ -130,6 +135,12 @@ const PREVIEW: Preview = {
   waiting: [{ on: '2026-11-21', days: 1, lots: [LOT.origin], total_now: '4160.0000', total_then: '0.0000', change: '-4160.0000', reason: null }],
   price_note: 'The price is held constant; prices move.',
   exit_load: null,
+  exit_load_note: null,
+  exit_load_total: '0',
+  exit_load_sources: [],
+  exit_load_sources_read_on: '2026-11-21',
+  proceeds_after_load: '120000.0000',
+  load_waiting: [],
   profile: { financial_year: 2026, slab_percent: '25', surcharge_percent: '0', cess_percent: '4', realised_ltcg_equity: '0.0000', updated_at: '2026-11-20T10:00:00+05:30' },
   disclaimer: 'An estimate from the stored, verified rules and your tax profile, not tax advice.',
 }
@@ -271,7 +282,7 @@ describe('Tax lot desk', () => {
       locked_note: '50 of the units asked are in ELSS lots still locked, the last until 15 Mar 2027.',
       estimate: { ...ESTIMATE, buckets: [], tax: '0.0000', cess: '0.0000', covered_total: '0.0000', total: '0.0000' },
       waiting: [],
-      exit_load: 'Exit load: not entered for this scheme.',
+      exit_load_note: 'Exit load: not entered for this scheme, so the proceeds have none.',
     }
     stubApi(locked)
     const user = userEvent.setup()
@@ -281,7 +292,7 @@ describe('Tax lot desk', () => {
     expect(result.getByText(/still locked, the last until 15 Mar 2027/)).toBeInTheDocument()
     expect(result.getByText('Locked until 15 Mar 2027: cannot be sold before then')).toBeInTheDocument()
     expect(result.getByRole('button', { name: 'Estimated tax, how was this calculated' })).toHaveTextContent('Nothing sellable')
-    expect(result.getByText(/Exit load: not entered for this scheme\./)).toBeInTheDocument()
+    expect(result.getByText(/Exit load: not entered for this scheme/)).toBeInTheDocument()
     expect(result.getByRole('link', { name: 'Open the scheme' })).toHaveAttribute('href', '/funds/120503')
   })
 

@@ -34,6 +34,9 @@ function holding(overrides: Partial<Holding> = {}): Holding {
     gain_percent: '24.8751',
     weight: '60.0000',
     realised_gain: '1192.0000',
+    income: '0.0000',
+    income_tds: '0.0000',
+    payouts: 0,
     open_lots: 1,
     xirr: XIRR,
     issues: [],
@@ -60,6 +63,8 @@ function totals(overrides: Partial<HoldingTotals> = {}): HoldingTotals {
     day_change_percent: null,
     day_change_counted: 0,
     day_change_left_out: 0,
+    income: '0.0000',
+    income_tds: '0.0000',
     ...overrides,
   }
 }

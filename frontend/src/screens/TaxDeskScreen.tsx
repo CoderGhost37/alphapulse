@@ -471,9 +471,9 @@ function PreviewResult({ preview, show }: { preview: Preview; show: Open }) {
         </section>
       )}
 
-      {preview.exit_load && (
+      {preview.exit_load_note && (
         <p className={styles.hint}>
-          {preview.exit_load}{' '}
+          {preview.exit_load_note}{' '}
           {preview.amfi_code !== null && (
             <Link to={`/funds/${preview.amfi_code}`} className={styles.link}>
               Open the scheme
