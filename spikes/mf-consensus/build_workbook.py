@@ -448,10 +448,10 @@ def write_shortlist(out: Book, month: str, rows: list[dict[str, object]], scored
     columns = [
         "Stock", "Symbol", "Sector", "Verdict", "In draft 20", "Combined score", "Ownership score", "Fundamentals score",
         "Categories where top 25", "Schemes holding", "% of schemes", "Average weightage when held %", "Net buyers",
-        "Z in sector on the metrics on file", "Rank in sector on the metrics on file", "Metrics on file",
+        "Fundamentals Z in sector", "Rank in sector", "Metrics on file",
     ] + [label for _, label in METRIC_COLUMNS] + ["Missing metrics and why"]
     sheet.write(0, 0, f"Shortlist: the base list scored on ownership and fundamentals, {month_label(month)}", out.title)
-    sheet.write(1, 0, "Scores run 0 to 100 within this list. Ownership averages how widely the stock is held, how large the average position is, and the share of holders who bought more this month. Fundamentals is the app's Tier A company score against the stock's own sector, given only to a stock with every metric its sector's set weighs. Combined is the average of the two.", out.note)
+    sheet.write(1, 0, "Scores run 0 to 100 within this list. Ownership averages how widely the stock is held, how large the average position is, and the share of holders who bought more this month. Fundamentals is the app's Tier A company score against the stock's own sector. A stock gets a score, a Z and a sector rank only with every metric its sector's set weighs. Combined is the average of the two. Until then the rows are in order of ownership, which is complete.", out.note)
     sheet.set_row(3, 75)
     sheet.write_row(3, 0, columns, out.header)
     sheet.set_column(0, 0, 38)
@@ -480,8 +480,9 @@ def write_shortlist(out: Book, month: str, rows: list[dict[str, object]], scored
         sheet.write_number(r, 11, s.candidate.average_weight, out.pct)
         if s.candidate.net_buyer_share is not None:
             sheet.write_number(r, 12, counts.get(ADDED, 0) + counts.get(INCREASED, 0) - counts.get(REDUCED, 0) - counts.get(REMOVED, 0))
-        out.number(sheet, r, 13, s.candidate.composite_z, out.signed)
-        if facts.get("sector_rank"):
+        # A Z or a rank on some of the metrics would read as a verdict on the company.
+        if s.candidate.complete:
+            out.number(sheet, r, 13, s.candidate.composite_z, out.signed)
             sheet.write(r, 14, f"{facts['sector_rank']} of {facts['sector_ranked']}")
         if facts:
             sheet.write(r, 15, f"{s.candidate.required - len(s.candidate.missing)} of {s.candidate.required}")
@@ -567,10 +568,8 @@ def write_waiting(out: Book, sheet, month: str, rule: str, scored: list[Scored],
     sheet.write(top, 0, "What is missing", out.bold)
     sheet.write_row(top + 1, 0, ["Metric", "Stocks missing it", "", "", "", "Why, in the app's words (numbers and dates blanked)"], out.header)
     by_metric: dict[str, Counter[str]] = defaultdict(Counter)
-    without_fundamentals = 0
+    without_fundamentals = sum(1 for s in waiting if s.candidate.required == 0)
     for s in waiting:
-        if s.candidate.composite_z is None and not s.candidate.missing:
-            without_fundamentals += 1
         for item in s.candidate.missing:
             metric, _, reason = item.partition(": ")
             by_metric[metric][reason_shape(reason)] += 1
@@ -583,7 +582,7 @@ def write_waiting(out: Book, sheet, month: str, rule: str, scored: list[Scored],
     if without_fundamentals:
         sheet.write(r, 0, "Every metric")
         sheet.write_number(r, 1, without_fundamentals)
-        sheet.write(r, 5, "the app has no fundamentals for the stock: it is outside the Nifty 500 list the app scores")
+        sheet.write(r, 5, "not the app's words: the fundamentals export has no row for the stock, and the app scores only its Nifty 500 list")
         r += 1
     r += 1
     sheet.write(r, 0, "Stocks waiting for data, most widely held first", out.bold)
@@ -634,6 +633,8 @@ def main() -> int:
     write_top_stocks(out, args.month, rows, stocks, ranked_schemes, bool(changes))
     write_top_by_category(out, args.month, top_lists, stocks)
     fundamentals = {row["isin"]: row for row in load(args.data / "parsed" / args.month / "fundamentals.csv")}
+    if fundamentals and "missing" not in next(iter(fundamentals.values())):
+        raise SystemExit("fundamentals.csv does not say which metrics are missing; run fundamentals.py again before building")
     result = Draft([], [])
     if fundamentals:
         scored = score(candidates(rows, stocks, fundamentals, ranked_schemes, bool(changes)))

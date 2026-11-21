@@ -6,19 +6,24 @@
 
     uv run fetch_month.py --data ../../.data/mf-consensus --month 2026-11
     uv run fetch_month.py --data ../../.data/mf-consensus --month 2026-10 --check
+    uv run fetch_month.py --data ../../.data/mf-consensus --record
     uv run fetch_month.py --data ../../.data/mf-consensus --verify
 
 The store is raw/<amc_slug>/<month>/ under --data, with raw/<amc_slug>/manifest.json
 recording each file's address, size and SHA-256. Every other script reads the store and
-never the network, and a file already stored is never fetched again.
+never the network, and a file already stored is never fetched again or overwritten.
 
-For a new month this reads only what each AMC's manifest already holds: the address of
-its portfolio page, and last month's file addresses. A file is found either because its
-address follows from the month, or because the portfolio page links to it and names the
-month. An AMC it cannot reach this way is listed with its page, for one visit by hand.
+A new month's file is fetched only as the successor of a file stored for the month
+before: same name once dates, counters and ids are taken out, and an address that states
+the new month. Its address is found either because it follows from the month, or because
+the AMC's portfolio page links to it. An AMC with a file that has no successor is listed
+with its page, for one visit by hand. A scheme launched this month has no file to
+succeed, so it shows as Missing on the workbook's Coverage tab until it is saved by hand.
 
---check fetches no file. For a month already stored it says which AMCs these two ways
-would have reached, by comparing with the stored addresses.
+--check fetches no file. For a month already stored it says which AMCs would have been
+reached, by comparing the addresses found with the stored ones.
+--record adds files saved by hand to their AMC's manifest. --verify fails when a stored
+file is missing, changed, or in no manifest.
 """
 
 import argparse
@@ -26,20 +31,26 @@ import calendar
 import datetime
 import hashlib
 import html
+import io
 import json
 import pathlib
 import re
 import subprocess
 import sys
+import time
 import urllib.parse
 import zipfile
+from collections import defaultdict
 
 AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+SUFFIXES = (".xlsx", ".xlsb", ".xls", ".zip")
 # A quoted link, also when the page holds it inside escaped text (\\"...\\").
 FILE_LINK = re.compile(r"""["']([^"'<>\\]+?\.(?:xlsx|xlsb|xls|zip)(?:\?[^"'<>\\]*)?)\\?["']""", re.IGNORECASE)
-# Spreadsheets and zips start with one of these.
-MAGIC = (b"PK", b"\xd0\xcf\x11\xe0")
 SEPARATORS = {"dot": ".", "dash": "-", "under": "_", "space": " ", "encoded": "%20", "none": "", "slash": "/"}
+MONTH_WORDS = {name.lower() for name in (*calendar.month_name[1:], *calendar.month_abbr[1:], "sept")}
+MONTH_FOLDER = re.compile(r"\d{4}-\d{2}")
+# Seconds between downloads, so a run is a slow visitor.
+PAUSE = 1.0
 
 
 def shift(month: str, by: int) -> str:
@@ -65,6 +76,7 @@ def renderings(month: str, role: str) -> dict[str, str]:
                 out[f"{day}{sep}{cased}{sep}{short}"] = f"{{{role}.dmy2.{tag}}}"
                 out[f"{cased}{sep}{year}"] = f"{{{role}.my.{tag}}}"
                 out[f"{cased}{sep}{short}"] = f"{{{role}.my2.{tag}}}"
+                out[f"{year}{sep}{cased}"] = f"{{{role}.ym.{tag}}}"
         out[f"{day}{sep}{number}{sep}{year}"] = f"{{{role}.num_dmy.{sep_name}}}"
         out[f"{day}{sep}{number}{sep}{short}"] = f"{{{role}.num_dmy2.{sep_name}}}"
         out[f"{year}{sep}{number}{sep}{day}"] = f"{{{role}.num_ymd.{sep_name}}}"
@@ -88,83 +100,221 @@ def predict(address: str, known_month: str, wanted_month: str) -> str:
     return address
 
 
+def page_for(page: str, known_month: str, wanted_month: str) -> str:
+    """The AMC's page address for another month, also when it takes the month alone, as month=October."""
+    page = predict(page, known_month, wanted_month)
+    words: dict[str, str] = {}
+    for by in (0, 1):
+        old, new = month_end(shift(known_month, by)), month_end(shift(wanted_month, by))
+        for form in ("%B", "%b"):
+            words.setdefault(old.strftime(form).lower(), new.strftime(form))
+
+    def swap(match: re.Match[str]) -> str:
+        found, word = match.group(1), words[match.group(1).lower()]
+        return word.upper() if found.isupper() else word.lower() if found.islower() else word
+
+    # One pass, so a month just written is not taken for the next one.
+    return re.sub(rf"(?<==)({'|'.join(sorted(words, key=len, reverse=True))})(?=&|$)", swap, page, flags=re.IGNORECASE)
+
+
 def names_month(address: str, month: str) -> bool:
-    """Whether a link's own text states this as-of month, as "31 October 2026" or "31102026"."""
+    """Whether a link's own text states this month's end, as "31 October 2026" or "31102026".
+
+    A day before the 28th beside the month marks a fortnightly file, which does not count.
+    """
     end = month_end(month)
     text = " ".join(re.sub(r"[^a-z0-9]+", " ", urllib.parse.unquote(address).lower()).split())
     year = f"(?:{end.year}|{end.year % 100:02d})"
     names = {end.strftime("%B").lower(), end.strftime("%b").lower()} | ({"sept"} if end.month == 9 else set())
-    named = rf"(?<![a-z])(?:{'|'.join(sorted(names, key=len, reverse=True))}) ?(?:\d{{1,2}}(?:st|nd|rd|th)? )?{year}(?!\d)"
+    day = r"(\d{1,2})(?:st|nd|rd|th)? "
+    named = rf"(?<![a-z0-9])(?:{day})?(?:{'|'.join(sorted(names, key=len, reverse=True))}) ?(?:{day})?{year}(?!\d)"
+    for match in re.finditer(named, text):
+        if not any(found and int(found) < 28 for found in match.groups()):
+            return True
     numbered = rf"(?<!\d)(?:2[89]|3[01]) ?{end.month:02d} ?{year}(?!\d)|(?<!\d){end.year} ?{end.month:02d} ?(?:2[89]|3[01])(?!\d)"
-    return bool(re.search(f"{named}|{numbered}", text))
-
-
-def get(address: str) -> bytes:
-    done = subprocess.run(["curl", "-sL", "--max-time", "60", "-A", AGENT, address], capture_output=True, check=False)
-    return done.stdout
-
-
-def page_links(page_address: str) -> set[str]:
-    """Every spreadsheet and zip link on the AMC's page."""
-    text = html.unescape(get(page_address).decode("utf-8", "replace")).replace("\\/", "/")
-    return {urllib.parse.urljoin(page_address, found.strip()) for found in FILE_LINK.findall(text)}
+    return bool(re.search(numbered, text))
 
 
 def file_name(address: str) -> str:
-    return urllib.parse.unquote(urllib.parse.urlsplit(address).path.rsplit("/", 1)[-1])
+    """The file's own name: the last part of the path, or a query value when the path names a script."""
+    parts = urllib.parse.urlsplit(address)
+    options = [urllib.parse.unquote(parts.path.rsplit("/", 1)[-1])]
+    options += [value for values in urllib.parse.parse_qs(parts.query).values() for value in values]
+    chosen = next((option for option in options if option.lower().endswith(SUFFIXES)), options[0])
+    # A decoded %2F must not move the file out of its month folder.
+    return chosen.replace("\\", "/").rsplit("/", 1)[-1].lstrip(".") or "file"
 
 
-def sha256(path: pathlib.Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def shape(address: str) -> str:
+    """What stays the same in a file's name from month to month: its words, without dates, counters and ids."""
+    name = file_name(address).lower()
+    for suffix in SUFFIXES:
+        name = name.removesuffix(suffix)
+    words = re.split(r"[^a-z0-9]+", name)
+    return " ".join(word for word in words if word and word not in MONTH_WORDS and not any(c.isdigit() for c in word))
 
 
-def candidates(manifest: dict, month: str) -> set[str]:
-    stored = [f for f in manifest["files"] if str(f.get("url", "")).startswith("http")]
-    earlier = sorted({f["month"] for f in stored if f["month"] < month})
-    found: set[str] = set()
-    if earlier:
-        found |= {predict(f["url"], earlier[-1], month) for f in stored if f["month"] == earlier[-1]}
+def identity(address: str) -> tuple[str, str, str]:
+    parts = urllib.parse.urlsplit(address)
+    return parts.netloc.lower(), urllib.parse.unquote(parts.path), file_name(address)
+
+
+def get(address: str) -> bytes:
+    """A page's text. An empty answer is fine: the AMC then needs a visit."""
+    return subprocess.run(["curl", "-sL", "--max-time", "60", "-A", AGENT, address], capture_output=True, check=False).stdout
+
+
+def download(address: str) -> bytes | None:
+    """A whole file, or None when the server refused it or the transfer was cut short."""
+    done = subprocess.run(["curl", "-sSLf", "--retry", "2", "--max-time", "900", "-A", AGENT, address], capture_output=True, check=False)
+    time.sleep(PAUSE)
+    return done.stdout if done.returncode == 0 else None
+
+
+def content_suffix(body: bytes) -> str | None:
+    """The file type its bytes show, or None for anything that is not a whole spreadsheet or zip."""
+    if body.startswith(b"\xd0\xcf\x11\xe0"):
+        return ".xls"
+    if not body.startswith(b"PK"):
+        return None
+    try:
+        with zipfile.ZipFile(io.BytesIO(body)) as archive:
+            if archive.testzip() is not None:
+                return None
+            members = archive.namelist()
+    except zipfile.BadZipFile:
+        return None
+    if "[Content_Types].xml" not in members:
+        return ".zip"
+    return ".xlsb" if "xl/workbook.bin" in members else ".xlsx"
+
+
+def http_files(manifest: dict, month: str) -> list[str]:
+    return [f["url"] for f in manifest["files"] if f["month"] == month and str(f.get("url", "")).startswith("http")]
+
+
+def known_month(manifest: dict, before: str) -> str | None:
+    months = sorted({f["month"] for f in manifest["files"] if f["month"] < before and str(f.get("url", "")).startswith("http")})
+    return months[-1] if months else None
+
+
+def needed(manifest: dict, month: str) -> dict[str, str]:
+    """The files this month must have, as shape to the address of the file it succeeds."""
+    earlier = known_month(manifest, month)
+    return {shape(address): address for address in http_files(manifest, earlier)} if earlier else {}
+
+
+def candidates(manifest: dict, month: str) -> dict[str, list[str]]:
+    """Addresses that state the month and succeed one of last month's files, by shape."""
+    wanted = needed(manifest, month)
+    earlier = known_month(manifest, month)
+    found = {predict(address, earlier, month) for address in wanted.values()} if earlier else set()
+    newest = max((f["month"] for f in manifest["files"]), default=month)
     for page in re.findall(r"https?://[^\s,;()]+", manifest.get("listing_url") or "")[:2]:
-        found |= page_links(page)
-    # An address that does not state the month could be last month's file under a new query string.
-    return {address for address in found if names_month(address, month) and not names_month(address, shift(month, -1))}
+        text = html.unescape(get(page_for(page, newest, month)).decode("utf-8", "replace")).replace("\\/", "/")
+        found |= {urllib.parse.urljoin(page, link.strip()) for link in FILE_LINK.findall(text)}
+    out: dict[str, list[str]] = defaultdict(list)
+    for address in sorted(found):
+        # An address that does not state the month could be last month's file under a new query string.
+        if shape(address) and shape(address) in wanted and names_month(address, month) and not names_month(address, shift(month, -1)):
+            out[shape(address)].append(address)
+    return out
+
+
+def month_files(data: pathlib.Path, slug: str, month: str) -> list[pathlib.Path]:
+    folder = data / "raw" / slug / month
+    return sorted(path for path in folder.rglob("*") if path.is_file()) if folder.is_dir() else []
+
+
+def present(data: pathlib.Path, manifest: dict, month: str) -> set[str]:
+    """Shapes of the files this month already has, fetched or saved by hand."""
+    return {shape(address) for address in http_files(manifest, month)} | {shape(path.name) for path in month_files(data, manifest["slug"], month)}
+
+
+def free_path(folder: pathlib.Path, name: str, digest: str) -> pathlib.Path:
+    """A path in the folder that overwrites nothing."""
+    path = folder / name
+    return path if not path.exists() else folder / f"{path.stem}-{digest[:8]}{path.suffix}"
+
+
+def entry(month: str, path: pathlib.Path, address: str, digest: str) -> dict:
+    return {"month": month, "path": f"{month}/{path.name}", "url": address, "sha256": digest, "bytes": path.stat().st_size}
 
 
 def store(data: pathlib.Path, manifest: dict, month: str, address: str) -> bool:
-    """Download one file into the store and record it. False when the address has no spreadsheet."""
-    body = get(address)
-    if not body.startswith(MAGIC):
+    """Download one file into the store and record it. False when the address gives no whole, new spreadsheet."""
+    body = download(address)
+    suffix = content_suffix(body) if body else None
+    if body is None or suffix is None:
         return False
-    if hashlib.sha256(body).hexdigest() in {f.get("sha256") for f in manifest["files"]}:
+    digest = hashlib.sha256(body).hexdigest()
+    if digest in {f.get("sha256") for f in manifest["files"]}:
         # The same bytes as a stored file: an earlier month served again.
         return False
     folder = data / "raw" / manifest["slug"] / month
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / file_name(address)
+    name = file_name(address)
+    path = free_path(folder, name if name.lower().endswith(SUFFIXES) else name + suffix, digest)
     path.write_bytes(body)
-    manifest["files"].append({"month": month, "path": f"{month}/{path.name}", "url": address, "sha256": sha256(path), "bytes": len(body)})
-    if zipfile.is_zipfile(path) and path.suffix.lower() == ".zip":
+    manifest["files"].append(entry(month, path, address, digest))
+    if suffix == ".zip":
         with zipfile.ZipFile(path) as archive:
-            for member in archive.namelist():
-                inner = folder / pathlib.PurePosixPath(member).name
-                if member.endswith("/") or not inner.name:
+            for member in archive.infolist():
+                inner_name = pathlib.PurePosixPath(member.filename).name
+                if member.is_dir() or not inner_name:
                     continue
-                inner.write_bytes(archive.read(member))
-                manifest["files"].append({"month": month, "path": f"{month}/{inner.name}", "url": f"extracted from {month}/{path.name}", "sha256": sha256(inner), "bytes": inner.stat().st_size})
+                inner_body = archive.read(member)
+                inner_digest = hashlib.sha256(inner_body).hexdigest()
+                inner = free_path(folder, inner_name, inner_digest)
+                inner.write_bytes(inner_body)
+                manifest["files"].append(entry(month, inner, f"extracted from {month}/{path.name}", inner_digest))
     return True
 
 
+def unlisted(data: pathlib.Path, manifest_path: pathlib.Path, manifest: dict) -> list[pathlib.Path]:
+    """Files in a month folder that the manifest does not record."""
+    listed = {item["path"] for item in manifest["files"]}
+    months = [folder.name for folder in manifest_path.parent.iterdir() if folder.is_dir() and MONTH_FOLDER.fullmatch(folder.name)]
+    return [path for month in sorted(months) for path in month_files(data, manifest["slug"], month) if str(path.relative_to(manifest_path.parent)) not in listed]
+
+
+def record(data: pathlib.Path, manifests: list[tuple[pathlib.Path, dict]]) -> int:
+    added = 0
+    for manifest_path, manifest in manifests:
+        new = unlisted(data, manifest_path, manifest)
+        for path in new:
+            relative = path.relative_to(manifest_path.parent)
+            manifest["files"].append(
+                {"month": relative.parts[0], "path": str(relative), "url": f"saved by hand or unzipped, recorded {datetime.date.today()}", "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "bytes": path.stat().st_size}
+            )
+        if new:
+            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+            added += len(new)
+    print(f"recorded {added} files that no manifest listed")
+    return 0
+
+
 def verify(data: pathlib.Path, manifests: list[tuple[pathlib.Path, dict]]) -> int:
-    files = wrong = 0
-    for path, manifest in manifests:
-        for entry in manifest["files"]:
+    files = wrong = loose = 0
+    for manifest_path, manifest in manifests:
+        paths = [item["path"] for item in manifest["files"]]
+        if len(paths) != len(set(paths)):
+            wrong += 1
+            print(f"  {manifest['slug']}: the manifest records one path more than once")
+        for item in manifest["files"]:
             files += 1
-            stored = path.parent / entry["path"]
-            if not stored.exists() or (entry.get("sha256") and sha256(stored) != entry["sha256"]):
+            stored = manifest_path.parent / item["path"]
+            if not stored.exists() or (item.get("sha256") and hashlib.sha256(stored.read_bytes()).hexdigest() != item["sha256"]):
                 wrong += 1
-                print(f"  {manifest['slug']}: {entry['path']} is missing or differs from its manifest")
-    print(f"store: {files} files recorded in {len(manifests)} manifests, {wrong} missing or changed")
-    return 1 if wrong else 0
+                print(f"  {manifest['slug']}: {item['path']} is missing or differs from its manifest")
+        extra = unlisted(data, manifest_path, manifest)
+        if extra:
+            loose += len(extra)
+            print(f"  {manifest['slug']}: {len(extra)} files are in no manifest, such as {extra[0].name}")
+    print(f"store: {files} files recorded in {len(manifests)} manifests, {wrong} missing or changed, {loose} on disk but unrecorded")
+    if loose:
+        print("  run with --record to add the unrecorded files")
+    return 1 if wrong or loose else 0
 
 
 def main() -> int:
@@ -172,6 +322,7 @@ def main() -> int:
     parser.add_argument("--data", type=pathlib.Path, required=True)
     parser.add_argument("--month")
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--record", action="store_true")
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--only", help="one AMC slug")
     args = parser.parse_args()
@@ -179,34 +330,42 @@ def main() -> int:
     manifests = [(path, json.loads(path.read_text())) for path in sorted((args.data / "raw").glob("*/manifest.json"))]
     if args.only:
         manifests = [(path, manifest) for path, manifest in manifests if manifest["slug"] == args.only]
+    if args.record:
+        return record(args.data, manifests)
     if args.verify:
         return verify(args.data, manifests)
     if not args.month:
-        parser.error("--month is required unless --verify is given")
+        parser.error("--month is required unless --record or --verify is given")
 
     reached, visit = [], []
     for path, manifest in manifests:
         slug = manifest["slug"]
-        have = {f["url"] for f in manifest["files"] if f["month"] == args.month and str(f.get("url", "")).startswith("http")}
-        last_count = sum(1 for f in manifest["files"] if f["month"] == shift(args.month, -1) and str(f.get("url", "")).startswith("http"))
         page = manifest.get("listing_url") or "no page on file"
         if args.check:
+            have = set(http_files(manifest, args.month))
             if not have:
                 continue
-            found = {file_name(address) for address in candidates(manifest, args.month)}
-            hit = sum(1 for address in have if file_name(address) in found)
+            found = {identity(address) for addresses in candidates(manifest, args.month).values() for address in addresses}
+            hit = sum(1 for address in have if identity(address) in found)
             (reached if hit == len(have) else visit).append(f"{slug} ({hit} of {len(have)} files)")
             continue
-        if have:
-            reached.append(f"{slug} (stored, {len(have)} files)")
+        wanted = needed(manifest, args.month)
+        if not wanted:
+            if not present(args.data, manifest, args.month):
+                visit.append(f"{slug} (no earlier month to follow): {page}")
             continue
-        fetched = sum(1 for address in sorted(candidates(manifest, args.month)) if store(args.data, manifest, args.month, address))
-        if fetched:
-            path.write_text(json.dumps(manifest, indent=2) + "\n")
-        if fetched and fetched >= last_count:
-            reached.append(f"{slug} ({fetched} files)")
+        missing = wanted.keys() - present(args.data, manifest, args.month)
+        if missing:
+            found = candidates(manifest, args.month)
+            fetched = [name for name in sorted(missing) if any(store(args.data, manifest, args.month, address) for address in found.get(name, []))]
+            if fetched:
+                path.write_text(json.dumps(manifest, indent=2) + "\n")
+            missing = wanted.keys() - present(args.data, manifest, args.month)
+        line = f"{slug} ({len(wanted) - len(missing)} of {len(wanted)} of last month's files have a successor)"
+        if missing:
+            visit.append(f"{line}: {page}")
         else:
-            visit.append(f"{slug} ({fetched} files, {last_count} last month): {page}")
+            reached.append(line)
     verb = "would be reached" if args.check else "in the store"
     print(f"{args.month}: {len(reached)} AMCs {verb}, {len(visit)} need a visit")
     for line in reached:

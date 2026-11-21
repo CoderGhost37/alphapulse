@@ -24,7 +24,7 @@ It prints the AMCs it could not reach, each with its portfolio page. Visit those
 
 The script checks both months' parsed holdings and the finished workbook.
 
-The workbook lands in `.data/mf-consensus/out/mf-consensus-2026-11.xlsx`. Parsing caches each AMC's result, so a rerun only reads files that changed. `check_workbook.py` exits 1 when a hard check fails.
+The workbook lands in `.data/mf-consensus/out/mf-consensus-2026-11.xlsx`. Parsing caches each AMC's result, so a rerun only reads files that changed. `check_workbook.py` exits 1 when a hard check fails, and one of its checks is that no scheme repeats the previous month to the rupee.
 
 4. For the Shortlist and Draft 20 tabs, export the app's company scores first and build again:
 
@@ -45,11 +45,13 @@ Only two sources feed the holdings:
 
 No aggregator site is read, and no fetcher runs on a schedule. Kushagra allowed AMC sites as a source on 21 Nov 2026 ("You can visit the AMC's website, directly"), and asked that the files be stored so a run does not need a browser.
 
-**The store** is `.data/mf-consensus/raw/<amc_slug>/<month>/`, with `raw/<amc_slug>/manifest.json` recording each file's address, size and SHA-256 and the AMC's portfolio page. Parsing, building and checking read only the store. `fetch_month.py --verify` confirms every stored file still matches its manifest.
+**The store** is `.data/mf-consensus/raw/<amc_slug>/<month>/`, with `raw/<amc_slug>/manifest.json` recording each file's address, size and SHA-256 and the AMC's portfolio page. Parsing, building and checking read only the store. `fetch_month.py --record` adds files saved by hand or unzipped to the manifests, and `--verify` fails when a stored file is missing, changed or in no manifest. `run_month.sh` runs both first.
 
-**A new month** is fetched once by `fetch_month.py`, with plain HTTP and no browser. It finds a file in two ways, both from what the manifest already holds: the address follows from the month (as HDFC's and Canara Robeco's do), or the AMC's portfolio page links to it and the link states the month. It skips a link that does not state the month, and a download whose bytes match a stored file, so last month's file cannot land in this month's folder. It takes every file the page names for the month, including debt schemes and factsheets, and the parser leaves those out. `check_workbook.py` also fails when a scheme repeats the previous month to the rupee.
+**A new month** is fetched once by `fetch_month.py`, with plain HTTP and no browser. It fetches a file only as the successor of one stored for the month before: the same name once dates, counters and ids are taken out, at an address that states the new month's end. It finds the address in two ways, both from what the manifest already holds: the address follows from the month (as HDFC's and Canara Robeco's do), or the AMC's portfolio page links to it. So it leaves alone the fortnightly files, factsheets and debt schemes a page also lists. It keeps a download only when it is a whole spreadsheet or zip whose bytes match no stored file, names it by its own name, and overwrites nothing. An AMC is reported reached only when every one of last month's files has a successor, and a rerun fetches only what is still missing.
 
-Run against October 2026 with only September known, these two ways reached every file of 27 of the 41 AMCs (`--check`). The other 14 need one visit a month, because their pages list files through a form, a script or a browser: Axis, Bank of India, Invesco, ITI, Jio BlackRock, JM Financial, Mahindra Manulife, Mirae, Quant, Quantum, SBI, Sundaram, The Wealth Company and Trust. Each `manifest.json` says how October's file was reached. In October that meant decoding the file list with the site's own script for Mahindra Manulife and JM Financial, and pressing the page's download button in a headless browser for Axis and ITI.
+Two limits follow from that rule. A scheme launched this month has no file to succeed, so it shows as Missing on the Coverage tab until its file is saved by hand. And an AMC that renames its file needs a visit that month.
+
+Tested by fetching October 2026 into an empty store that knew only September: 20 of the 41 AMCs were reached, and every October file the store holds for those 20 came back byte for byte, with no other file fetched. `--check` repeats the address part of that test without downloading. The other 21 need one visit a month. Some renamed a file between the two months (Abakkus, AlphaGrep, Franklin Templeton, UTI) or added or dropped one (Aditya Birla Sun Life, Bandhan, NJ). The rest list files through a form, a script or a browser: Axis, Bank of India, Invesco, ITI, Jio BlackRock, JM Financial, Mahindra Manulife, Mirae, Quant, Quantum, SBI, Sundaram, The Wealth Company and Trust. Each `manifest.json` says how October's file was reached. In October that meant decoding the file list with the site's own script for Mahindra Manulife and JM Financial, and pressing the page's download button in a headless browser for Axis and ITI.
 
 Some AMC sites refuse a server's address even in a real browser. On 21 Nov 2026 these were Kotak, Edelweiss, Bajaj Finserv, WhiteOak, Groww, Navi and LIC. Their files have to be saved from a home connection into the same `raw/<amc_slug>/<month>/` folders. The spike does not work around a site's block.
 
@@ -57,7 +59,7 @@ Some AMC sites refuse a server's address even in a real browser. On 21 Nov 2026 
 
 | File | What it does |
 |---|---|
-| `fetch_month.py` | Fetches a new month's files into the store over plain HTTP, verifies the store, and lists the AMCs that need a visit. |
+| `fetch_month.py` | Fetches a new month's files into the store over plain HTTP, records and verifies the store, and lists the AMCs that need a visit. |
 | `scheme_master.py` | Reads AMFI's NAV file into one row per scheme with its category tab. |
 | `sheets.py` | Reads xlsx, xls, xlsb, csv and HTML-table files as plain rows, one sheet at a time. |
 | `portfolio.py` | Finds each portfolio statement on a sheet by its ISIN header row and keeps the equity rows. |
@@ -90,7 +92,7 @@ The draft takes stocks held by at least 10% of schemes that sit at or above thei
 
 **No recommendation on partial data.** Kushagra's rule of 21 Nov 2026: a recommendation is given only once the data has all the metrics for an informed decision. So a stock gets a fundamentals score only when it has every Tier A metric its sector's set weighs, and the draft is withheld altogether while any stock that clears the ownership screen lacks one. A ranking that drops the stocks it cannot measure would leave them out for lack of data and not on merit. While withheld, the Draft 20 tab shows what is missing, for which stocks, with the app's own reason for each, and no `draft-20-<month>.csv` is written.
 
-On 21 Nov 2026 the draft is withheld. All 93 stocks in the running lack a metric, and 59 of them lack only the promoter holding change, which no company has until the December 2026 shareholding pattern is stored in January 2027. 32 lack EPS growth, 18 of them because a bonus, split or merger older than Upstox's 12-month feed is not on file. An NSE corporate actions file uploaded to the app states the older bonuses and splits.
+On 21 Nov 2026 the draft is withheld. All 93 stocks in the running lack a metric, and 59 of them lack only the promoter holding change, which no company has until the December 2026 shareholding pattern is stored in January 2027. 32 lack EPS growth, 20 of them because their share count rises in a way no stored bonus or split explains (an older bonus or split, or a merger). An NSE corporate actions file uploaded to the app states the older bonuses and splits.
 
 The rule counts Tier A metrics only. It does not count valuation or the Tier B sector KPIs (net interest margin and NPAs for banks, for example), which the app has no value for yet. The tab lists them beside each stock.
 

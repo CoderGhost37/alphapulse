@@ -32,7 +32,8 @@ class Candidate:
 
     @property
     def complete(self) -> bool:
-        return self.composite_z is not None and not self.missing
+        # Zero required metrics means the app said nothing about the stock, which is not completeness.
+        return self.composite_z is not None and self.required > 0 and not self.missing
 
 
 @dataclasses.dataclass(frozen=True)
@@ -74,9 +75,9 @@ def score(candidates: list[Candidate]) -> list[Scored]:
             verdict = "Not eligible: listed abroad"
         elif c.schemes_pct < MIN_SCHEMES_PCT:
             verdict = f"Screened out: held by under {MIN_SCHEMES_PCT:.0f}% of schemes"
-        elif c.composite_z is None:
+        elif c.required == 0:
             verdict = f"{WAITING}: no fundamentals on file"
-        elif c.missing:
+        elif not c.complete:
             verdict = f"{WAITING}: {len(c.missing)} of {c.required} metrics missing"
         elif c.composite_z < 0:
             verdict = "Screened out: below its sector's median on fundamentals"

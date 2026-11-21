@@ -5,6 +5,9 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 data="$1" month="$2" previous="$3"
 cd "$here"
+# Files saved by hand join the manifests, then every stored file must match its record.
+uv run -q fetch_month.py --data "$data" --record
+uv run -q fetch_month.py --data "$data" --verify
 uv run -q parse_portfolios.py --data "$data" --month "$previous"
 uv run -q parse_portfolios.py --data "$data" --month "$month"
 uv run -q build_workbook.py --data "$data" --month "$month" --previous "$previous"

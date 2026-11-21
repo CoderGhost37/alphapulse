@@ -1,7 +1,7 @@
 """Run with: uv run --with pytest pytest test_mf_consensus.py"""
 
 from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, classify, corporate_action_ratios, renamed_isins, scheme_changes, stock_table
-from fetch_month import names_month, predict
+from fetch_month import content_suffix, file_name, names_month, page_for, predict, shape
 from matching import match_scheme
 from portfolio import parse_blocks
 from scheme_master import Scheme
@@ -139,7 +139,7 @@ def test_the_draft_skips_weak_fundamentals_and_caps_an_industry_group() -> None:
 def test_no_draft_is_given_while_a_widely_held_stock_lacks_a_metric() -> None:
     complete = [candidate(i, f"Group {i}", 1.0) for i in range(30)]
     partial = candidate(300, "Banks", 2.5, missing=("Promoter holding change, 4 quarters: no shareholding pattern 12 months before Sep 2026",))
-    unknown = candidate(301, "Unknown", None)
+    unknown = Candidate("ISIN301", 50.0, 2.0, 0.0, None, 0, (), "Unknown", False)
     scored = score([*complete, partial, unknown])
     by_isin = {s.candidate.isin: s for s in scored}
     assert by_isin["ISIN300"].verdict == "Waiting for data: 1 of 9 metrics missing"
@@ -150,6 +150,20 @@ def test_no_draft_is_given_while_a_widely_held_stock_lacks_a_metric() -> None:
     assert result.picks == []
     assert {s.candidate.isin for s in result.waiting} == {"ISIN300", "ISIN301"}
     assert len(draft(score(complete)).picks) == 20
+
+
+def test_a_stock_the_app_said_nothing_about_is_not_complete() -> None:
+    # An export without the missing-metric columns reads as zero required and nothing missing.
+    silent = Candidate("ISIN400", 50.0, 2.0, 0.0, 1.5, 0, (), "Banks", False)
+    (scored,) = score([silent])
+    assert scored.verdict == "Waiting for data: no fundamentals on file"
+    assert scored.fundamentals is None
+    assert draft([scored]).picks == []
+
+
+def test_a_stock_with_a_row_but_no_score_says_how_many_metrics_it_lacks() -> None:
+    unscored = Candidate("ISIN401", 50.0, 2.0, 0.0, None, 5, ("a: x", "b: x", "c: x", "d: x", "e: x"), "Insurance", False)
+    assert score([unscored])[0].verdict == "Waiting for data: 5 of 5 metrics missing"
 
 
 def test_a_file_address_that_only_changes_its_dates_is_predicted_for_the_next_month() -> None:
@@ -163,3 +177,44 @@ def test_a_link_counts_for_a_month_only_when_it_states_that_month() -> None:
     # Uploaded in October, as of September. And September's file under a query string that predicts to November.
     for link in ("uploads/2026/10/a-fund-as-on-30th-september-2026.xls", "Report_September_30_2026.xls?07112026", "Monthly_Portfolio_Ethical_ea2e8a333c.xlsx"):
         assert not names_month(link, "2026-10"), link
+    # A fortnightly file states the month but not its end.
+    for link in ("a-fund-fortnightly-portfolio-as-on-15th-october-2026.xls", "PORTFOLIO-15-Oct-26.xls", "Portfolio_October_15_2026.xlsx"):
+        assert not names_month(link, "2026-10"), link
+
+
+def test_a_file_is_named_by_its_own_name_and_stays_in_its_folder() -> None:
+    assert file_name("https://d.example.com/viewfile.php?file=NJ-Portfolio-October-2026-20261109050735.XLS") == "NJ-Portfolio-October-2026-20261109050735.XLS"
+    assert file_name("https://example.com/docs/a%2F..%2F..%2Fescape.xlsx") == "escape.xlsx"
+    assert file_name("https://example.com/docs/portfolio-31-october-2026") == "portfolio-31-october-2026"
+
+
+def test_a_file_succeeds_last_months_when_only_dates_and_ids_differ() -> None:
+    september = "https://x.example.com/IN_MF_MONTHLY_PORTFOLIO_Sep2026_Final_fc91906e39.xls"
+    october = "https://x.example.com/IN_MF_MONTHLY_PORTFOLIO_Oct2026_Final_fd3f005584.xlsx"
+    assert shape(september) == shape(october) == "in mf monthly portfolio final"
+    assert shape("a-flexi-cap-fund-as-on-30th-september-2026.xls") != shape("a-mid-cap-fund-as-on-31st-october-2026.xlsx")
+    assert shape("a-fund-fortnightly-portfolio-31-october-2026.xls") != shape("a-fund-monthly-portfolio-30-september-2026.xls")
+
+
+def test_a_page_that_takes_the_month_alone_is_asked_for_the_new_month() -> None:
+    assert page_for("https://a.example.com/api?year=2026&month=October", "2026-10", "2026-11") == "https://a.example.com/api?year=2026&month=November"
+    assert page_for("https://a.example.com/search.json?category=portfolio&month=nov&type=mf", "2026-10", "2026-11") == "https://a.example.com/search.json?category=portfolio&month=dec&type=mf"
+
+
+def test_a_cut_off_download_is_not_a_spreadsheet() -> None:
+    import io
+    import zipfile
+
+    whole = io.BytesIO()
+    with zipfile.ZipFile(whole, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("xl/workbook.xml", "<workbook/>" * 200)
+    assert content_suffix(whole.getvalue()) == ".xlsx"
+    assert content_suffix(whole.getvalue()[:300]) is None
+    assert content_suffix(b"<html>Access Denied</html>") is None
+
+
+def test_a_month_folder_in_the_address_moves_with_the_month() -> None:
+    september = "https://a.example.com/Files/2026/Sep/Monthly-Portfolio-Disclosure-September-2026.zip"
+    assert predict(september, "2026-09", "2026-10") == "https://a.example.com/Files/2026/Oct/Monthly-Portfolio-Disclosure-October-2026.zip"
+    assert predict("https://a.example.com/2026-12/A Fund - 30 November 2026.xlsx", "2026-11", "2026-12") == "https://a.example.com/2027-01/A Fund - 31 December 2026.xlsx"
