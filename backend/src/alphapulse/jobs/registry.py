@@ -11,6 +11,7 @@ from alphapulse.amfi.nav_job import amfi_nav
 from alphapulse.amfi.ter_job import amfi_ter
 from alphapulse.extraction.job import extract_documents
 from alphapulse.funds.metrics import fund_metrics
+from alphapulse.groww.sync import groww_holdings
 from alphapulse.jobs.housekeeping import heartbeat, stale_run_sweep
 from alphapulse.jobs.job import Job
 from alphapulse.macro.jobs import (
@@ -177,6 +178,18 @@ JOBS: Mapping[str, Job] = {
             schedule="0 7 * * *",
             run=upstox_token_check,
             catch_up=timedelta(hours=12),
+        ),
+        Job(
+            name="groww_holdings",
+            description="Logs in to Groww with the approval key, reads the demat's holdings and "
+            "writes Groww's quantity and average price for each ISIN for the day, replacing an "
+            "earlier sync that day. Sends Groww only its login and its holdings read, never an "
+            "order. Fails when Groww refuses the login or does not answer.",
+            # The plan's holdings sync: before the open, and after the close and the 16:00 bars.
+            schedule="50 8 * * *; 30 16 * * *",
+            run=groww_holdings,
+            trading_days_only=True,
+            catch_up=timedelta(hours=3),
         ),
         Job(
             name="upstox_instruments",

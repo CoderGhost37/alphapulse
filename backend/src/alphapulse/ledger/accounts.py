@@ -53,7 +53,13 @@ def _unique(session: Session, kind: AccountKind, institution: str, number: str, 
 
 
 def create_account(
-    session: Session, kind: AccountKind, institution: str, number: str, *, now: datetime
+    session: Session,
+    kind: AccountKind,
+    institution: str,
+    number: str,
+    *,
+    now: datetime,
+    actor: str = "user",
 ) -> Account:
     first, second = _FIELDS[kind]
     institution, number = _text(institution, first), _text(number, second)
@@ -69,6 +75,7 @@ def create_account(
         before=None,
         after=_state(row),
         now=now,
+        actor=actor,
     )
     return row
 

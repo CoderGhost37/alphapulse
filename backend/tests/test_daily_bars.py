@@ -24,9 +24,11 @@ from alphapulse.market_calendar import Holiday
 from alphapulse.market_calendar_store import import_holiday_list
 from alphapulse.models import (
     Account,
+    HoldingSnapshot,
     IndexBar,
     Instrument,
     PriceBar,
+    ProviderStatus,
     RawArtifact,
     UpstoxInstrument,
 )
@@ -34,6 +36,8 @@ from alphapulse.models.enums import (
     AccountKind,
     AssetClass,
     JobStatus,
+    LoginStatus,
+    Provider,
     Source,
     Timeframe,
     TransactionType,
@@ -168,6 +172,36 @@ class Harness:
                     ),
                     now=AFTER_CLOSE,
                 )
+
+    def in_groww(self, isin: str, synced_on: date) -> None:
+        """Groww's sync on `synced_on` lists the ISIN, with no lots in it."""
+        with Session(self.engine) as session, session.begin():
+            account = session.scalar(select(Account)) or accounts.create_account(
+                session, AccountKind.DEMAT, "Groww", "Main", now=AFTER_CLOSE
+            )
+            instrument = ledger.resolve_instrument(session, isin)
+            synced_at = datetime.combine(synced_on, time(8, 50), IST)
+            session.add(
+                ProviderStatus(
+                    provider=Provider.GROWW,
+                    status=LoginStatus.OK,
+                    checked_at=synced_at,
+                    expires_at=synced_at + timedelta(hours=21),
+                    http_status=200,
+                    synced_at=synced_at,
+                    holdings=1,
+                )
+            )
+            session.add(
+                HoldingSnapshot(
+                    source=Source.GROWW,
+                    account_id=account.id,
+                    instrument_id=instrument.id,
+                    as_of=synced_on,
+                    quantity=Decimal(4),
+                    average_price=Decimal(390),
+                )
+            )
 
     def run(self, at: datetime) -> RunResult:
         def body(context: JobContext) -> int:
@@ -501,6 +535,19 @@ def test_a_name_held_in_an_open_lot_is_a_target_and_a_sold_out_one_is_not(
     assert (logged["from_nifty_500"], logged["from_tracked"], logged["from_held"]) == (2, 1, 1)
     assert outside.closes(WATCHED) == outside_closes(eq(WATCHED))
     assert outside.closes(SILVER) == {}
+
+
+def test_a_name_in_groww_latest_holdings_is_a_target_without_lots(
+    outside: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    outside.in_groww(WATCHED, THURSDAY)
+
+    with caplog.at_level(logging.INFO, logger="alphapulse.upstox.bars"):
+        result = outside.run(AFTER_CLOSE)
+
+    assert result.status is JobStatus.SUCCEEDED
+    assert summary(caplog)["from_held"] == 1
+    assert outside.closes(WATCHED) == outside_closes(eq(WATCHED))
 
 
 def test_a_watched_name_outside_the_index_is_backfilled_and_kept_fresh(outside: Harness) -> None:

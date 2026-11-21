@@ -39,6 +39,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
+from alphapulse.holdings.broker import Reconciliation, broker_book, check
 from alphapulse.holdings.lots import TaxClass, Term, origin_names, tax_class_of, term_of
 from alphapulse.holdings.valuation import (
     Price,
@@ -396,6 +397,22 @@ def _check_quantity(target: Instrument | Scheme, quantity: Decimal, held: Decima
         )
 
 
+def _check_broker(
+    session: Session, account: Account, target: Instrument | Scheme, book: LotBook
+) -> None:
+    broker = broker_book(session)
+    if broker is None or broker.account.id != account.id or not isinstance(target, Instrument):
+        return
+    found = check(broker, target.id, book)
+    if found.status is Reconciliation.UNRECONCILED:
+        raise PreviewRefusedError(
+            f"Groww reported {_units(found.reported)} units on {day_text(broker.as_of)} and the "
+            f"lots hold {_units(found.held or Decimal(0))}, so the holding is unreconciled and "
+            "its tax preview is off until they agree. Enter the missing trades on the Import "
+            "screen."
+        )
+
+
 def preview(
     session: Session,
     *,
@@ -428,6 +445,7 @@ def preview(
             "The holding's lots do not add up, so its tax preview is off until the ledger is "
             f"fixed. {' '.join(issues)}"
         )
+    _check_broker(session, account, target, book)
     held = sum((lot.remaining_quantity for lot in book.lots if lot.acquired_on <= on), Decimal(0))
     _check_quantity(target, quantity, held)
     picked = _price(session, target, price, today)
