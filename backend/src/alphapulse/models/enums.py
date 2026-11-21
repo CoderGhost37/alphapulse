@@ -42,6 +42,8 @@ class Source(StrEnum):
     SEBI = "sebi"
     RBI = "rbi"
     PIB = "pib"
+    # A corporate actions file Kushagra downloaded from nseindia.com and uploaded.
+    NSE_FILE = "nse_file"
 
 
 class Provider(StrEnum):

@@ -402,6 +402,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/corporate-actions/disputes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Disputes
+         * @description Every bonus or split whose sources disagree on its ex-date or ratio, by instrument. A
+         *     disputed action adjusts no EPS.
+         */
+        get: operations["list_disputes_api_corporate_actions_disputes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/corporate-actions/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Files
+         * @description The files uploaded, newest first, each with what it held and its problem lines.
+         */
+        get: operations["list_files_api_corporate_actions_files_get"];
+        put?: never;
+        /**
+         * Upload File
+         * @description Load NSE's corporate actions CSV for equities as downloaded. Each bonus and split for an
+         *     instrument AlphaPulse keeps is stored unless Upstox or an earlier file already states it
+         *     with the same ratio; dividends and other purposes are counted. All of it loads or none of
+         *     it does.
+         */
+        post: operations["upload_file_api_corporate_actions_files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/corporate-actions/listed": {
         parameters: {
             query?: never;
@@ -412,7 +460,8 @@ export interface paths {
         /**
          * Listed Actions
          * @description The splits and bonuses Upstox has listed for an instrument (ex-dates in the 12 months
-         *     before each read), each as last known, to prefill an entry Kushagra then confirms.
+         *     before each read) or an uploaded NSE file states, each as last known, to prefill an entry
+         *     Kushagra then confirms. A file's statement Upstox also makes is left out.
          */
         get: operations["listed_actions_api_corporate_actions_listed_get"];
         put?: never;
@@ -2272,6 +2321,48 @@ export interface components {
             /** Open Lots */
             open_lots: components["schemas"]["OpenLotOut"][];
         };
+        /** ActionFileOut */
+        ActionFileOut: {
+            /**
+             * Added
+             * @description Bonuses and splits stored from it; a line can state two.
+             */
+            added: number;
+            /**
+             * Already Stored
+             * @description The same action and ratio from an earlier file.
+             */
+            already_stored: number;
+            artifact: components["schemas"]["ArtifactRef"];
+            /** Dividends */
+            dividends: number;
+            /** File Name */
+            file_name: string;
+            /** Id */
+            id: number;
+            /** Lines */
+            lines: number;
+            /**
+             * Listed By Upstox
+             * @description The same action and ratio in Upstox's feed.
+             */
+            listed_by_upstox: number;
+            /**
+             * Other
+             * @description Lines with any other purpose, only counted.
+             */
+            other: number;
+            /**
+             * Problems
+             * @description Each line naming a bonus or split that could not be read or matched.
+             */
+            problems: components["schemas"]["FileProblemOut"][];
+            /**
+             * Uploaded At
+             * Format: date-time
+             */
+            uploaded_at: string;
+        };
         /** ActivityInputsOut */
         ActivityInputsOut: {
             activity_status: components["schemas"]["ActivityStatus"];
@@ -3259,6 +3350,18 @@ export interface components {
             /** Theme Id */
             theme_id: number | null;
         };
+        /** DisputeOut */
+        DisputeOut: {
+            /** Isin */
+            isin: string;
+            kind: components["schemas"]["ListedAction"];
+            /** Label */
+            label: string;
+            /** Statements */
+            statements: components["schemas"]["StatementOut"][];
+            /** Text */
+            text: string;
+        };
         /** DocumentDetails */
         DocumentDetails: {
             /**
@@ -3915,6 +4018,25 @@ export interface components {
              */
             factors: components["schemas"]["FactorWeightOut"][];
         };
+        /** FileProblemOut */
+        FileProblemOut: {
+            /**
+             * Ex Date
+             * @description The ex-date as the file states it.
+             */
+            ex_date: string;
+            /**
+             * Line
+             * @description The line of the file, counting the header as line 1.
+             */
+            line: number;
+            /** Purpose */
+            purpose: string;
+            /** Reason */
+            reason: string;
+            /** Symbol */
+            symbol: string;
+        };
         /**
          * FlagStatus
          * @enum {string}
@@ -4486,6 +4608,53 @@ export interface components {
              */
             skipped: number;
         };
+        /** ImportedFileOut */
+        ImportedFileOut: {
+            /**
+             * Added
+             * @description Bonuses and splits stored from it; a line can state two.
+             */
+            added: number;
+            /**
+             * Already Stored
+             * @description The same action and ratio from an earlier file.
+             */
+            already_stored: number;
+            artifact: components["schemas"]["ArtifactRef"];
+            /**
+             * Disputes
+             * @description Every disagreement on the instruments the file names, after it loaded.
+             */
+            disputes: components["schemas"]["DisputeOut"][];
+            /** Dividends */
+            dividends: number;
+            /** File Name */
+            file_name: string;
+            /** Id */
+            id: number;
+            /** Lines */
+            lines: number;
+            /**
+             * Listed By Upstox
+             * @description The same action and ratio in Upstox's feed.
+             */
+            listed_by_upstox: number;
+            /**
+             * Other
+             * @description Lines with any other purpose, only counted.
+             */
+            other: number;
+            /**
+             * Problems
+             * @description Each line naming a bonus or split that could not be read or matched.
+             */
+            problems: components["schemas"]["FileProblemOut"][];
+            /**
+             * Uploaded At
+             * Format: date-time
+             */
+            uploaded_at: string;
+        };
         /** ImportedOut */
         ImportedOut: {
             /** Added */
@@ -4862,13 +5031,15 @@ export interface components {
             isin: string;
             /** Label */
             label: string;
+            /** @description Where `raw_artifact_id` came from. */
+            matched_source: components["schemas"]["Source"] | null;
             /** Ratio From */
             ratio_from: number;
             /** Ratio To */
             ratio_to: number;
             /**
              * Raw Artifact Id
-             * @description The Upstox response that listed the same action, when it matched one.
+             * @description The Upstox response or uploaded NSE file that stated the same action, when it matched one.
              */
             raw_artifact_id: number | null;
             source: components["schemas"]["Source"];
@@ -5016,6 +5187,14 @@ export interface components {
             /** Sector Name */
             sector_name: string;
         };
+        /**
+         * ListedAction
+         * @description A corporate action as Upstox's feed names it, for any listed company. Only bonuses and
+         *     splits change the share count EPS is stated on; the ledger's `CorporateActionType` is the
+         *     subset Kushagra confirms against his own lots.
+         * @enum {string}
+         */
+        ListedAction: "dividend" | "bonus" | "split" | "rights";
         /** ListedCap */
         ListedCap: {
             /**
@@ -5036,11 +5215,19 @@ export interface components {
         ListedSplitBonusOut: {
             /**
              * Announced On
-             * Format: date
+             * @description Upstox's announcement date; a file has none.
              */
-            announced_on: string;
-            /** Details */
+            announced_on: string | null;
+            /**
+             * Details
+             * @description Upstox's details, or the purpose as the file states it.
+             */
             details: string;
+            /**
+             * Dispute
+             * @description How its sources disagree, when they do.
+             */
+            dispute: string | null;
             /**
              * Entered Id
              * @description The ledger action that matches it, if any.
@@ -5062,11 +5249,10 @@ export interface components {
             ratio_to: number;
             /** Raw Artifact Id */
             raw_artifact_id: number;
-            /**
-             * Record Date
-             * Format: date
-             */
-            record_date: string;
+            /** Record Date */
+            record_date: string | null;
+            /** @description `upstox` for Upstox's feed, `nse_file` for an upload. */
+            source: components["schemas"]["Source"];
             type: components["schemas"]["CorporateActionType"];
         };
         /** LoadSourceOut */
@@ -8271,7 +8457,7 @@ export interface components {
          * @description Who asserted a ledger or price fact.
          * @enum {string}
          */
-        Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices" | "fred" | "sebi" | "rbi" | "pib";
+        Source: "amfi" | "upstox" | "groww" | "cas" | "manual" | "sip_estimate" | "world_bank" | "imf" | "mospi" | "nse_indices" | "fred" | "sebi" | "rbi" | "pib" | "nse_file";
         /** SourceOut */
         SourceOut: {
             /**
@@ -8366,6 +8552,24 @@ export interface components {
          * @enum {string}
          */
         StatementBasis: "consolidated" | "standalone";
+        /** StatementOut */
+        StatementOut: {
+            /** Details */
+            details: string;
+            /**
+             * Ex Date
+             * Format: date
+             */
+            ex_date: string;
+            kind: components["schemas"]["ListedAction"];
+            /** Ratio From */
+            ratio_from: number;
+            /** Ratio To */
+            ratio_to: number;
+            /** Raw Artifact Id */
+            raw_artifact_id: number;
+            source: components["schemas"]["Source"];
+        };
         /** StatsOut */
         StatsOut: {
             /**
@@ -10690,6 +10894,110 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_disputes_api_corporate_actions_disputes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisputeOut"][];
+                };
+            };
+        };
+    };
+    list_files_api_corporate_actions_files_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionFileOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_file_api_corporate_actions_files_post: {
+        parameters: {
+            query: {
+                file_name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportedFileOut"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

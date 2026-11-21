@@ -123,6 +123,77 @@
         "title": "AccountLotsOut",
         "type": "object"
       },
+      "ActionFileOut": {
+        "properties": {
+          "added": {
+            "description": "Bonuses and splits stored from it; a line can state two.",
+            "title": "Added",
+            "type": "integer"
+          },
+          "already_stored": {
+            "description": "The same action and ratio from an earlier file.",
+            "title": "Already Stored",
+            "type": "integer"
+          },
+          "artifact": {
+            "$ref": "#/components/schemas/ArtifactRef"
+          },
+          "dividends": {
+            "title": "Dividends",
+            "type": "integer"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "listed_by_upstox": {
+            "description": "The same action and ratio in Upstox's feed.",
+            "title": "Listed By Upstox",
+            "type": "integer"
+          },
+          "other": {
+            "description": "Lines with any other purpose, only counted.",
+            "title": "Other",
+            "type": "integer"
+          },
+          "problems": {
+            "description": "Each line naming a bonus or split that could not be read or matched.",
+            "items": {
+              "$ref": "#/components/schemas/FileProblemOut"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "uploaded_at": {
+            "format": "date-time",
+            "title": "Uploaded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "file_name",
+          "uploaded_at",
+          "artifact",
+          "lines",
+          "added",
+          "already_stored",
+          "listed_by_upstox",
+          "dividends",
+          "other",
+          "problems"
+        ],
+        "title": "ActionFileOut",
+        "type": "object"
+      },
       "ActivityInputsOut": {
         "properties": {
           "activity_status": {
@@ -2452,6 +2523,41 @@
         "title": "DecisionOut",
         "type": "object"
       },
+      "DisputeOut": {
+        "properties": {
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ListedAction"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/StatementOut"
+            },
+            "title": "Statements",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "label",
+          "kind",
+          "text",
+          "statements"
+        ],
+        "title": "DisputeOut",
+        "type": "object"
+      },
       "DocumentDetails": {
         "properties": {
           "published_on": {
@@ -4102,6 +4208,41 @@
         "title": "FactorWeightsOut",
         "type": "object"
       },
+      "FileProblemOut": {
+        "properties": {
+          "ex_date": {
+            "description": "The ex-date as the file states it.",
+            "title": "Ex Date",
+            "type": "string"
+          },
+          "line": {
+            "description": "The line of the file, counting the header as line 1.",
+            "title": "Line",
+            "type": "integer"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "symbol",
+          "purpose",
+          "ex_date",
+          "reason"
+        ],
+        "title": "FileProblemOut",
+        "type": "object"
+      },
       "FlagStatus": {
         "enum": [
           "raised",
@@ -5542,6 +5683,86 @@
         "title": "ImportOut",
         "type": "object"
       },
+      "ImportedFileOut": {
+        "properties": {
+          "added": {
+            "description": "Bonuses and splits stored from it; a line can state two.",
+            "title": "Added",
+            "type": "integer"
+          },
+          "already_stored": {
+            "description": "The same action and ratio from an earlier file.",
+            "title": "Already Stored",
+            "type": "integer"
+          },
+          "artifact": {
+            "$ref": "#/components/schemas/ArtifactRef"
+          },
+          "disputes": {
+            "description": "Every disagreement on the instruments the file names, after it loaded.",
+            "items": {
+              "$ref": "#/components/schemas/DisputeOut"
+            },
+            "title": "Disputes",
+            "type": "array"
+          },
+          "dividends": {
+            "title": "Dividends",
+            "type": "integer"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "listed_by_upstox": {
+            "description": "The same action and ratio in Upstox's feed.",
+            "title": "Listed By Upstox",
+            "type": "integer"
+          },
+          "other": {
+            "description": "Lines with any other purpose, only counted.",
+            "title": "Other",
+            "type": "integer"
+          },
+          "problems": {
+            "description": "Each line naming a bonus or split that could not be read or matched.",
+            "items": {
+              "$ref": "#/components/schemas/FileProblemOut"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "uploaded_at": {
+            "format": "date-time",
+            "title": "Uploaded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "file_name",
+          "uploaded_at",
+          "artifact",
+          "lines",
+          "added",
+          "already_stored",
+          "listed_by_upstox",
+          "dividends",
+          "other",
+          "problems",
+          "disputes"
+        ],
+        "title": "ImportedFileOut",
+        "type": "object"
+      },
       "ImportedOut": {
         "properties": {
           "added": {
@@ -6465,6 +6686,17 @@
             "title": "Label",
             "type": "string"
           },
+          "matched_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Source"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where `raw_artifact_id` came from."
+          },
           "ratio_from": {
             "title": "Ratio From",
             "type": "integer"
@@ -6482,7 +6714,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Upstox response that listed the same action, when it matched one.",
+            "description": "The Upstox response or uploaded NSE file that stated the same action, when it matched one.",
             "title": "Raw Artifact Id"
           },
           "source": {
@@ -6502,7 +6734,8 @@
           "ratio_to",
           "confirmed_at",
           "source",
-          "raw_artifact_id"
+          "raw_artifact_id",
+          "matched_source"
         ],
         "title": "LedgerActionOut",
         "type": "object"
@@ -6861,6 +7094,17 @@
         "title": "LeverageLimitOut",
         "type": "object"
       },
+      "ListedAction": {
+        "description": "A corporate action as Upstox's feed names it, for any listed company. Only bonuses and\nsplits change the share count EPS is stated on; the ledger's `CorporateActionType` is the\nsubset Kushagra confirms against his own lots.",
+        "enum": [
+          "dividend",
+          "bonus",
+          "split",
+          "rights"
+        ],
+        "title": "ListedAction",
+        "type": "string"
+      },
       "ListedCap": {
         "properties": {
           "average_crore": {
@@ -6893,13 +7137,34 @@
       "ListedSplitBonusOut": {
         "properties": {
           "announced_on": {
-            "format": "date",
-            "title": "Announced On",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Upstox's announcement date; a file has none.",
+            "title": "Announced On"
           },
           "details": {
+            "description": "Upstox's details, or the purpose as the file states it.",
             "title": "Details",
             "type": "string"
+          },
+          "dispute": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How its sources disagree, when they do.",
+            "title": "Dispute"
           },
           "entered_id": {
             "anyOf": [
@@ -6936,9 +7201,20 @@
             "type": "integer"
           },
           "record_date": {
-            "format": "date",
-            "title": "Record Date",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Date"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "`upstox` for Upstox's feed, `nse_file` for an upload."
           },
           "type": {
             "$ref": "#/components/schemas/CorporateActionType"
@@ -6949,12 +7225,14 @@
           "ex_date",
           "ratio_from",
           "ratio_to",
+          "source",
           "announced_on",
           "record_date",
           "details",
           "known_from",
           "raw_artifact_id",
-          "entered_id"
+          "entered_id",
+          "dispute"
         ],
         "title": "ListedSplitBonusOut",
         "type": "object"
@@ -14340,7 +14618,8 @@
           "fred",
           "sebi",
           "rbi",
-          "pib"
+          "pib",
+          "nse_file"
         ],
         "title": "Source",
         "type": "string"
@@ -14554,6 +14833,48 @@
         ],
         "title": "StatementBasis",
         "type": "string"
+      },
+      "StatementOut": {
+        "properties": {
+          "details": {
+            "title": "Details",
+            "type": "string"
+          },
+          "ex_date": {
+            "format": "date",
+            "title": "Ex Date",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ListedAction"
+          },
+          "ratio_from": {
+            "title": "Ratio From",
+            "type": "integer"
+          },
+          "ratio_to": {
+            "title": "Ratio To",
+            "type": "integer"
+          },
+          "raw_artifact_id": {
+            "title": "Raw Artifact Id",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        },
+        "required": [
+          "source",
+          "kind",
+          "ex_date",
+          "ratio_from",
+          "ratio_to",
+          "details",
+          "raw_artifact_id"
+        ],
+        "title": "StatementOut",
+        "type": "object"
       },
       "StatsOut": {
         "properties": {
@@ -19181,9 +19502,159 @@
         ]
       }
     },
+    "/api/corporate-actions/disputes": {
+      "get": {
+        "description": "Every bonus or split whose sources disagree on its ex-date or ratio, by instrument. A\ndisputed action adjusts no EPS.",
+        "operationId": "list_disputes_api_corporate_actions_disputes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DisputeOut"
+                  },
+                  "title": "Response List Disputes Api Corporate Actions Disputes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Disputes",
+        "tags": [
+          "corporate actions"
+        ]
+      }
+    },
+    "/api/corporate-actions/files": {
+      "get": {
+        "description": "The files uploaded, newest first, each with what it held and its problem lines.",
+        "operationId": "list_files_api_corporate_actions_files_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ActionFileOut"
+                  },
+                  "title": "Response List Files Api Corporate Actions Files Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Files",
+        "tags": [
+          "corporate actions"
+        ]
+      },
+      "post": {
+        "description": "Load NSE's corporate actions CSV for equities as downloaded. Each bonus and split for an\ninstrument AlphaPulse keeps is stored unless Upstox or an earlier file already states it\nwith the same ratio; dividends and other purposes are counted. All of it loads or none of\nit does.",
+        "operationId": "upload_file_api_corporate_actions_files_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "file_name",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "File Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportedFileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Upload File",
+        "tags": [
+          "corporate actions"
+        ]
+      }
+    },
     "/api/corporate-actions/listed": {
       "get": {
-        "description": "The splits and bonuses Upstox has listed for an instrument (ex-dates in the 12 months\nbefore each read), each as last known, to prefill an entry Kushagra then confirms.",
+        "description": "The splits and bonuses Upstox has listed for an instrument (ex-dates in the 12 months\nbefore each read) or an uploaded NSE file states, each as last known, to prefill an entry\nKushagra then confirms. A file's statement Upstox also makes is left out.",
         "operationId": "listed_actions_api_corporate_actions_listed_get",
         "parameters": [
           {

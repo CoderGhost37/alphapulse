@@ -94,6 +94,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     universe_caps.add_argument("file", type=Path)
 
+    corporate_actions = subcommands.add_parser(
+        "corporate-actions", help="Work with bonuses and splits older than Upstox's feed."
+    )
+    actions_import = corporate_actions.add_subparsers(dest="action", required=True).add_parser(
+        "import",
+        help="Load NSE's corporate actions CSV for equities, as downloaded from nseindia.com. "
+        "Stores each bonus and split for an instrument AlphaPulse keeps, unless Upstox or an "
+        "earlier file already states it, and prints every line it could not read or match.",
+    )
+    actions_import.add_argument("file", type=Path)
+
     backtest = subcommands.add_parser("backtest", help="Check the funnel's models on the past.")
     backtest.add_subparsers(dest="action", required=True).add_parser(
         "sectors",
@@ -187,6 +198,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(commands.untrack_etf(settings, args.isin))
     elif args.command == "upstox":
         sys.exit(commands.upstox_check(settings))
+    elif args.command == "corporate-actions":
+        try:
+            sys.exit(commands.import_corporate_actions(settings, args.file))
+        except (OSError, ValueError) as error:
+            parser.error(f"{args.file}: {error}")
     elif args.command == "universe":
         try:
             if args.action == "caps":

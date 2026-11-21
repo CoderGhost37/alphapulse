@@ -26,6 +26,7 @@ from alphapulse.models import (
     CorporateAction,
     Instrument,
     PriceBar,
+    RawArtifact,
     Scheme,
     SchemeTaxClassification,
     Transaction,
@@ -217,8 +218,10 @@ class LedgerActionOut(BaseModel):
     confirmed_at: IstDatetime | None
     source: Source
     raw_artifact_id: int | None = Field(
-        description="The Upstox response that listed the same action, when it matched one."
+        description="The Upstox response or uploaded NSE file that stated the same action, when "
+        "it matched one."
     )
+    matched_source: Source | None = Field(description="Where `raw_artifact_id` came from.")
 
 
 class LedgerActionIn(BaseModel):
@@ -238,12 +241,14 @@ class ListedSplitBonusOut(BaseModel):
     ex_date: date
     ratio_from: int
     ratio_to: int
-    announced_on: date
-    record_date: date
-    details: str
+    source: Source = Field(description="`upstox` for Upstox's feed, `nse_file` for an upload.")
+    announced_on: date | None = Field(description="Upstox's announcement date; a file has none.")
+    record_date: date | None
+    details: str = Field(description="Upstox's details, or the purpose as the file states it.")
     known_from: IstDatetime
     raw_artifact_id: int
     entered_id: int | None = Field(description="The ledger action that matches it, if any.")
+    dispute: str | None = Field(description="How its sources disagree, when they do.")
 
 
 def _account_out(db: Db, row: Account) -> LedgerAccountOut:
@@ -294,6 +299,9 @@ def _action_out(db: Db, row: CorporateAction) -> LedgerActionOut:
         confirmed_at=row.confirmed_at,
         source=row.source,
         raw_artifact_id=row.raw_artifact_id,
+        matched_source=None
+        if row.raw_artifact_id is None
+        else db.get_one(RawArtifact, row.raw_artifact_id).source,
     )
 
 
@@ -562,7 +570,8 @@ def list_actions(
 @router.get("/corporate-actions/listed", responses=problems(404))
 def listed_actions(db: Db, isin: Annotated[str, Query(max_length=12)]) -> list[ListedSplitBonusOut]:
     """The splits and bonuses Upstox has listed for an instrument (ex-dates in the 12 months
-    before each read), each as last known, to prefill an entry Kushagra then confirms.
+    before each read) or an uploaded NSE file states, each as last known, to prefill an entry
+    Kushagra then confirms. A file's statement Upstox also makes is left out.
     """
     return [
         ListedSplitBonusOut(
@@ -570,12 +579,14 @@ def listed_actions(db: Db, isin: Annotated[str, Query(max_length=12)]) -> list[L
             ex_date=item.ex_date,
             ratio_from=item.ratio_from,
             ratio_to=item.ratio_to,
+            source=item.source,
             announced_on=item.announced_on,
             record_date=item.record_date,
             details=item.details,
             known_from=item.known_from,
             raw_artifact_id=item.raw_artifact_id,
             entered_id=item.entered_id,
+            dispute=item.dispute,
         )
         for item in actions.listed(db, _instrument(db, isin).id)
     ]

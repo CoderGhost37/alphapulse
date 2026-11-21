@@ -52,8 +52,10 @@ from alphapulse.models.reference import (
     UpstoxInstrument,
 )
 from alphapulse.models.research import (
+    ActionFile,
     AuditorConcern,
     Candidate,
+    FiledAction,
     FundamentalSnapshot,
     ListedActionSnapshot,
     NewsItem,
@@ -94,6 +96,7 @@ from alphapulse.models.universe import (
 
 __all__ = [
     "Account",
+    "ActionFile",
     "AmfiHistoryWindow",
     "AmfiNavFetch",
     "AmfiTer",
@@ -119,6 +122,7 @@ __all__ = [
     "ExtractionQuote",
     "ExtractionRun",
     "ExtractionSector",
+    "FiledAction",
     "FundMetricSnapshot",
     "FundamentalSnapshot",
     "HoldingSnapshot",
