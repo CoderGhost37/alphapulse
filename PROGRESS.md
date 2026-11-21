@@ -183,10 +183,12 @@ A second, bottom-up way to a 20-stock portfolio, beside the funnel: start from w
 - **October 2026 run.** 492 of AMFI's 589 equity schemes from 41 AMCs, compared with September. The workbook is `.data/mf-consensus/out/mf-consensus-2026-10.xlsx` on the VPS, and `.data/mf-consensus/decisions.tsv` is the decision trail.
 - **Data.** Files sit in `.data/mf-consensus/raw/<amc_slug>/<month>/`, each AMC with a `manifest.json` of the exact URLs. The fundamentals came from `mf_consensus_fund`, a migrated copy of `tier_a_verify`.
 - **Missing AMCs.** Kotak, Edelweiss, Bajaj Finserv, WhiteOak, Groww, Navi and LIC refuse the VPS's address, even in a real browser. Their files need a download from a home connection (see Needs Kushagra).
-- **Open.** The draft has no valuation check. The Draft 20 rule in `selection.py` is a first cut for Kushagra to change.
+- **Open.** The draft has no valuation check, and it cannot score 16 widely held stocks (HDFC Bank, Kotak Bank, Bajaj Finance and most insurers among them) because the fundamentals copy has too few metrics for them. The Draft 20 rule in `selection.py` is a first cut for Kushagra to change.
+- **Sourcing, not yet ruled on.** The no-scraping rule does not name AMC sites as a source. An assistant session downloaded the October and September files once. The spike's README lists the four cases that went past a plain download (Mahindra Manulife, JM Financial, HDFC, and Axis and ITI through a headless browser).
 
 ### Needs Kushagra
 
+- **Mutual fund consensus: say whether AMC sites are an allowed source**, and how far a download may go (see "Sourcing, not yet ruled on" above). Until then no new month is fetched.
 - **Mutual fund consensus: seven AMCs' portfolio files.** Save the October and September 2026 monthly portfolio files of Kotak, LIC, WhiteOak, Edelweiss, Bajaj Finserv, Groww and Navi from their own sites into `.data/mf-consensus/raw/<amc_slug>/2026-10/` and `/2026-09/` on the VPS, then run `spikes/mf-consensus/run_month.sh`. `.data/mf-consensus/amcs.json` has each AMC's slug and AMFI's link to its disclosure page.
 
 - **AMFI's TER job and the NAV history backfill: on in the deployed app** (`AMFI_TER_ENABLED=true`; a ten-year backfill of every AMC on AMFI's form started on 21 Nov 2026 from `.data/app-backfill/`), coordinator's decision under Kushagra's delegation: personal, non-commercial use by one reader, at AMFI's polite delay, nothing redistributed. AMFI's terms still say "You shall not store electronically any significant portion of any part of the Site"; turning either off again is one setting. The code default stays off.
