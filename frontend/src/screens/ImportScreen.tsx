@@ -1,7 +1,13 @@
+import Big from 'big.js'
 import { useId, useState, type FormEvent } from 'react'
+import { useHoldings } from '../api/holdings'
 import {
   useAccounts,
   useAddCorporateAction,
+  useAddPayout,
+  useDeletePayout,
+  useEditPayout,
+  usePayouts,
   useAddTransaction,
   useCorporateActions,
   useCreateAccount,
@@ -21,6 +27,7 @@ import {
   type LedgerInstrument,
   type LedgerScheme,
   type LedgerTransaction,
+  type Payout,
   type TransactionType,
 } from '../api/ledger'
 import { Button } from '../components/Button'
@@ -712,6 +719,190 @@ function CorporateActionsCard() {
   )
 }
 
+const DECIMAL = /^\d+(\.\d+)?$/
+
+/** The amount less the TDS, or null until both are plain decimals. */
+function receivedOf(amount: string, tds: string): string | null {
+  const gross = amount.trim()
+  const deducted = tds.trim() || '0'
+  if (!DECIMAL.test(gross) || !DECIMAL.test(deducted)) return null
+  return new Big(gross).minus(new Big(deducted)).toFixed(4)
+}
+
+interface PayoutDraft {
+  paid_on: string
+  amount: string
+  tds: string
+}
+
+function PayoutFieldsForm({ draft, onChange }: { draft: PayoutDraft; onChange: (draft: PayoutDraft) => void }) {
+  const set = (patch: Partial<PayoutDraft>) => onChange({ ...draft, ...patch })
+  const received = receivedOf(draft.amount, draft.tds)
+  return (
+    <>
+      <div className={styles.row}>
+        <TextField label="Paid on" type="date" value={draft.paid_on} onChange={(paid_on) => set({ paid_on })} />
+        <TextField label="Amount (₹, gross)" inputMode="decimal" value={draft.amount} onChange={(amount) => set({ amount })} grow />
+        <TextField label="TDS (₹)" inputMode="decimal" value={draft.tds} onChange={(tds) => set({ tds })} grow />
+      </div>
+      <p className={styles.hint}>
+        The gross payout declared on the units or shares held, as the statement or the payout advice shows it, and the tax deducted at source
+        from it. XIRR counts the gross amount, since TDS is tax paid for you and every other flow is before tax.
+      </p>
+      <p className={styles.amount} aria-live="polite">
+        Received: {received === null ? 'enter the amount' : `${formatInr(received)} (amount − TDS)`}
+      </p>
+    </>
+  )
+}
+
+function payoutBody(draft: PayoutDraft) {
+  return { paid_on: draft.paid_on, amount: draft.amount.trim(), tds: draft.tds.trim() || '0' }
+}
+
+function PayoutCard({ accounts }: { accounts: readonly LedgerAccount[] }) {
+  const add = useAddPayout()
+  const holdings = useHoldings()
+  const [picked, setPicked] = useState('')
+  const [draft, setDraft] = useState<PayoutDraft>({ paid_on: today(), amount: '', tds: '0' })
+  const [saved, setSaved] = useState('')
+  const holdingId = useId()
+  const names = new Map(accounts.map((account) => [account.id, accountName(account)]))
+  const choices = (holdings.data?.accounts ?? []).flatMap((group) =>
+    group.holdings.map((holding) => ({
+      value: `${group.account.id}|${holding.key}`,
+      accountId: group.account.id,
+      isin: holding.isin,
+      amfiCode: holding.amfi_code,
+      label: `${holding.symbol ?? holding.name} · ${names.get(group.account.id) ?? accountName(group.account)}`,
+    })),
+  )
+  const choice = choices.find((item) => item.value === picked) ?? null
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (choice === null) return
+    add.mutate(
+      { account_id: choice.accountId, isin: choice.isin, amfi_code: choice.amfiCode, ...payoutBody(draft) },
+      {
+        onSuccess: (row) => {
+          setSaved(`${formatInr(row.amount)} paid on ${formatIstDate(row.paid_on)} on ${row.label} is in the ledger.`)
+          setDraft({ ...draft, amount: '', tds: '0' })
+        },
+      },
+    )
+  }
+
+  return (
+    <Card
+      title="Add a dividend or IDCW payout"
+      description="Money a holding paid out without units moving: an IDCW payout on a scheme in a folio, or a dividend on a share or ETF in a demat. It counts in the holding's XIRR and its income received. Reinvested dividends are a transaction instead."
+    >
+      {holdings.isError && <Message error={holdings.error} />}
+      {holdings.data && choices.length === 0 && <p className={styles.hint}>Enter a holding's purchase first; a payout belongs to a holding.</p>}
+      {choices.length > 0 && (
+        <form className={styles.form} onSubmit={submit} aria-label="Add a payout">
+          <div className={styles.field}>
+            <label htmlFor={holdingId} className={styles.label}>
+              Holding
+            </label>
+            <select id={holdingId} className={styles.select} value={picked} onChange={(event) => setPicked(event.target.value)}>
+              <option value="">Choose a holding</option>
+              {choices.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <PayoutFieldsForm draft={draft} onChange={setDraft} />
+          <div className={styles.actions}>
+            <Button type="submit" variant="primary" disabled={add.isPending || choice === null || receivedOf(draft.amount, draft.tds) === null}>
+              {add.isPending ? 'Adding…' : 'Add payout'}
+            </Button>
+          </div>
+          <Message error={add.error} saved={saved} />
+        </form>
+      )}
+    </Card>
+  )
+}
+
+function EditPayoutSheet({ row, onClose }: { row: Payout; onClose: () => void }) {
+  const edit = useEditPayout()
+  const [draft, setDraft] = useState<PayoutDraft>({ paid_on: row.paid_on, amount: row.amount, tds: row.tds })
+  return (
+    <Sheet open onClose={onClose} title={`Edit payout ${row.id}`}>
+      <form
+        className={styles.form}
+        onSubmit={(event) => {
+          event.preventDefault()
+          edit.mutate({ id: row.id, body: payoutBody(draft) }, { onSuccess: onClose })
+        }}
+      >
+        <p className={styles.hint}>{row.label}. The account and holding stay; to move it, delete it and add it again.</p>
+        <PayoutFieldsForm draft={draft} onChange={setDraft} />
+        <div className={styles.actions}>
+          <Button type="submit" variant="primary" disabled={edit.isPending}>
+            Save
+          </Button>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+        </div>
+        <Message error={edit.error} />
+      </form>
+    </Sheet>
+  )
+}
+
+function PayoutActions({ row, onEdit }: { row: Payout; onEdit: () => void }) {
+  const remove = useDeletePayout()
+  if (!row.editable) return <span className={styles.muted}>From {row.source}</span>
+  const name = `payout ${row.id}`
+  return (
+    <div className={styles.stack}>
+      <Button variant="ghost" onClick={onEdit} aria-label={`Edit ${name}`}>
+        Edit
+      </Button>
+      <DeleteButton name={name} remove={{ mutate: () => remove.mutate(row.id), isPending: remove.isPending, error: remove.error }} />
+    </div>
+  )
+}
+
+function PayoutsCard({ accounts }: { accounts: readonly LedgerAccount[] }) {
+  const rows = usePayouts()
+  const [editing, setEditing] = useState<Payout | null>(null)
+  const names = new Map(accounts.map((account) => [account.id, accountName(account)]))
+  const columns: readonly Column<Payout>[] = [
+    {
+      id: 'what',
+      header: 'Payout',
+      cell: (row) => (
+        <div className={styles.holding}>
+          <span>{row.label}</span>
+          <span className={styles.codes}>
+            {formatIstDate(row.paid_on)} · {names.get(row.account_id) ?? `Account ${row.account_id}`} · #{row.id}
+          </span>
+        </div>
+      ),
+    },
+    { id: 'amount', header: 'Amount', numeric: true, cell: (row) => formatInr(row.amount) },
+    { id: 'tds', header: 'TDS', numeric: true, cell: (row) => formatInr(row.tds) },
+    { id: 'received', header: 'Received', numeric: true, cell: (row) => formatInr(row.received) },
+    { id: 'actions', header: 'Change', cell: (row) => <PayoutActions row={row} onEdit={() => setEditing(row)} /> },
+  ]
+  return (
+    <Card title="Payouts" description="Dividends and IDCW payouts, newest first. Only entries made by hand can be edited here.">
+      <Message error={rows.error} />
+      {rows.data && (
+        <DataTable caption="Payouts" columns={columns} rows={rows.data} rowKey={(row) => String(row.id)} stacked empty={<p className={styles.hint}>No payout yet.</p>} />
+      )}
+      {editing && <EditPayoutSheet row={editing} onClose={() => setEditing(null)} />}
+    </Card>
+  )
+}
+
 const FILES = [
   {
     title: 'CAS statement',
@@ -731,7 +922,7 @@ export function ImportScreen() {
     <Page>
       <PageHeader
         title="Import"
-        description="Bring in what no API gives you. Until the statement imports are built, enter accounts, transactions and corporate actions by hand; each is audited and rebuilds the lots at once."
+        description="Bring in what no API gives you. Until the statement imports are built, enter accounts, transactions, payouts and corporate actions by hand; each is audited, and a transaction or action rebuilds the lots at once."
       />
       {accounts.isPending && <p className={styles.hint}>Loading the accounts.</p>}
       <Message error={accounts.error} />
@@ -740,6 +931,8 @@ export function ImportScreen() {
           <AccountsCard accounts={accounts.data} />
           <TransactionCard key={accounts.data.map((account) => account.id).join(',')} accounts={accounts.data} />
           <TransactionsCard accounts={accounts.data} />
+          <PayoutCard accounts={accounts.data} />
+          <PayoutsCard accounts={accounts.data} />
           <CorporateActionsCard />
         </>
       )}

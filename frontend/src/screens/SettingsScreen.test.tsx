@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Etf } from '../api/instruments'
 import type { SchemeClass, SchemeClassPage, TaxProfile, TaxRule } from '../api/tax'
+import type { ExitLoad } from '../api/exitLoads'
 import { renderApp } from '../test/renderApp'
 
 function json(body: unknown, status = 200) {
@@ -150,6 +151,29 @@ const ETFS: Etf[] = [
   etf({ isin: 'INF204KB14I2', symbol: 'NIFTYBEES', name: 'NIP IND ETF NIFTY BEES' }),
 ]
 
+const EXIT_LOADS: ExitLoad[] = [
+  {
+    amfi_code: 122639,
+    name: 'Parag Parikh Flexi Cap Fund - Direct Plan - Growth',
+    amc: 'PPFAS Mutual Fund',
+    plan: 'direct',
+    option: 'Growth',
+    not_entered: null,
+    schedule: {
+      unit: 'days',
+      tiers: [
+        { within: 365, load_percent: '2.0000' },
+        { within: 730, load_percent: '1.0000' },
+      ],
+      document_url: 'https://amc.ppfas.com/sid.pdf',
+      checked_on: '2026-11-21',
+      note: '10% of units free',
+      summary: '2% within 365 days; 1% within 730 days; nil after 730 days.',
+      updated_at: '2026-11-21T05:00:00+05:30',
+    },
+  },
+]
+
 type Handler = (request: Request) => Response | Promise<Response>
 
 function fakeApi(overrides: Record<string, Handler> = {}) {
@@ -158,6 +182,7 @@ function fakeApi(overrides: Record<string, Handler> = {}) {
     'GET /api/tax/rules': () => json({ rules: RULES, seeded: 32 }),
     'GET /api/tax/schemes': () => json(SCHEMES),
     'GET /api/instruments/etfs': () => json(ETFS),
+    'GET /api/exit-loads': () => json(EXIT_LOADS),
     ...overrides,
   }
   const fetchMock = vi.fn(async (request: Request) => {
@@ -381,5 +406,28 @@ describe('Settings gold and silver ETFs', () => {
         'DELETE /api/instruments/INF204KB17I5/tracking',
       ),
     )
+  })
+})
+
+describe('Settings exit loads', () => {
+  it('lists each exit load entered with its document, linking to the scheme sheet', async () => {
+    fakeApi()
+    renderApp('/settings')
+
+    const loads = await card('Exit loads')
+    const table = within(await loads.findByRole('table', { name: 'Exit loads entered' }))
+    expect(table.getByRole('link', { name: EXIT_LOADS[0]!.name })).toHaveAttribute('href', '/funds/122639')
+    expect(table.getByText('2% within 365 days; 1% within 730 days; nil after 730 days.')).toBeInTheDocument()
+    expect(table.getByText('Note, not computed: 10% of units free')).toBeInTheDocument()
+    expect(table.getByRole('link', { name: 'Scheme document' })).toHaveAttribute('href', 'https://amc.ppfas.com/sid.pdf')
+  })
+
+  it('says how to enter one when none is entered', async () => {
+    fakeApi({ 'GET /api/exit-loads': () => json([]) })
+    renderApp('/settings')
+
+    const loads = await card('Exit loads')
+    expect(await loads.findByText(/No exit load is entered yet/)).toBeInTheDocument()
+    expect(loads.getByRole('link', { name: 'Funds' })).toHaveAttribute('href', '/funds')
   })
 })

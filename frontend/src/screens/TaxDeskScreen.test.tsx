@@ -293,7 +293,91 @@ describe('Tax lot desk', () => {
     expect(result.getByText('Locked until 15 Mar 2027: cannot be sold before then')).toBeInTheDocument()
     expect(result.getByRole('button', { name: 'Estimated tax, how was this calculated' })).toHaveTextContent('Nothing sellable')
     expect(result.getByText(/Exit load: not entered for this scheme/)).toBeInTheDocument()
-    expect(result.getByRole('link', { name: 'Open the scheme' })).toHaveAttribute('href', '/funds/120503')
+    expect(result.getByRole('link', { name: 'Enter the exit load' })).toHaveAttribute('href', '/funds/120503')
+  })
+
+  it('shows each lot’s exit load, the total, proceeds after it and when it falls', async () => {
+    const lot = (origin: string, acquired: string, load: PreviewLot['load'], amount: string, gain: string): PreviewLot => ({
+      ...LOT,
+      origin,
+      acquired_on: acquired,
+      quantity: '100.000000',
+      proceeds: '1200.0000',
+      cost: '1000.0000',
+      exit_load: amount,
+      gain,
+      load,
+    })
+    const funded: Preview = {
+      ...PREVIEW,
+      key: '140000',
+      isin: null,
+      amfi_code: 140000,
+      symbol: null,
+      name: 'Flexi Cap Fund',
+      proceeds: '2400.0000',
+      lots: [
+        lot('Buy on 19 Nov 2025 (transaction 1)', '2025-11-19', { percent: '0.5000', tier_within: 24, tier_ends_on: '2027-11-19', amount: '6.0000', changes_on: '2027-11-20', days_to_change: 365, next_percent: '0', next_amount: '0.0000' }, '6.0000', '194.0000'),
+        lot('Buy on 20 Nov 2025 (transaction 2)', '2025-11-20', { percent: '1.0000', tier_within: 12, tier_ends_on: '2026-11-20', amount: '12.0000', changes_on: '2026-11-21', days_to_change: 1, next_percent: '0.5000', next_amount: '6.0000' }, '12.0000', '188.0000'),
+      ],
+      exit_load: {
+        unit: 'months',
+        tiers: [
+          { within: 12, load_percent: '1.0000' },
+          { within: 24, load_percent: '0.5000' },
+        ],
+        document_url: 'https://example.com/sid.pdf',
+        checked_on: '2026-11-20',
+        note: '10% of units free each year',
+        summary: '1% within 12 months; 0.5% within 24 months; nil after 24 months.',
+        updated_at: '2026-11-20T10:00:00+05:30',
+      },
+      exit_load_total: '18.0000',
+      proceeds_after_load: '2382.0000',
+      exit_load_sources: [{ url: 'https://www.sebi.gov.in/sebi_data/attachdocs/mar-2026/1774024028162.pdf', title: 'SEBI Master Circular for Mutual Funds, 20 Mar 2026, para 9.2', passage: '(b) Repurchase Price = Applicable NAV × (1 – Exit Load, if any)' }],
+      load_waiting: [
+        { on: '2026-11-21', days: 1, lots: ['Buy on 20 Nov 2025 (transaction 2)'], load_now: '12.0000', load_then: '6.0000', change: '-6.0000' },
+        { on: '2027-11-20', days: 365, lots: ['Buy on 19 Nov 2025 (transaction 1)'], load_now: '6.0000', load_then: '0.0000', change: '-6.0000' },
+      ],
+    }
+    stubApi(funded)
+    const user = userEvent.setup()
+    renderApp('/tax-lots')
+    const result = await runPreview(user)
+
+    expect(result.getByRole('button', { name: 'Exit load, how was this calculated' })).toHaveTextContent('₹18.00')
+    expect(result.getByText('₹2,382.00')).toBeInTheDocument()
+    const lots = within(result.getByRole('table', { name: 'Lots used' }))
+    expect(lots.getByText('₹12.00')).toBeInTheDocument()
+    expect(lots.getByText('1%, 0.5% from 21 Nov 2026 (1 day)')).toBeInTheDocument()
+    expect(lots.getByText('0.5%, 0% from 20 Nov 2027 (365 days)')).toBeInTheDocument()
+    const waiting = within(result.getByRole('region', { name: 'Exit load waiting' }))
+    expect(waiting.getByText('Waiting 1 day changes exit load by −₹6.00')).toBeInTheDocument()
+    expect(result.getByText(/Not applied: 10% of units free each year/)).toBeInTheDocument()
+    expect(result.getByRole('link', { name: 'Scheme document' })).toHaveAttribute('href', 'https://example.com/sid.pdf')
+
+    await user.click(lots.getByRole('button', { name: 'Gain on the lot Buy on 20 Nov 2025 (transaction 2), how was this calculated' }))
+    const gain = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
+    expect(gain.getByText('₹1,200.00 − ₹0.00 − ₹12.00 − ₹1,000.00 − ₹0.00')).toBeInTheDocument()
+    expect(gain.getByRole('link', { name: 'SEBI Master Circular for Mutual Funds, 20 Mar 2026, para 9.2' })).toBeInTheDocument()
+    await user.click(gain.getByRole('button', { name: 'Close' }))
+
+    await user.click(lots.getByRole('button', { name: 'Exit load on the lot Buy on 20 Nov 2025 (transaction 2), how was this calculated' }))
+    const load = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
+    expect(load.getByText('₹1,200.00 × 1%')).toBeInTheDocument()
+    expect(load.getByText(/Within 12 months of allotment on 20 Nov 2025, which runs to 20 Nov 2026/)).toBeInTheDocument()
+    expect(load.getByText('Not applied: 10% of units free each year')).toBeInTheDocument()
+  })
+
+  it('reads at 320 px: the lots table stacks, so the exit load reads on its own', async () => {
+    stubApi()
+    window.innerWidth = 320
+    window.dispatchEvent(new Event('resize'))
+    const user = userEvent.setup()
+    renderApp('/tax-lots')
+    const result = await runPreview(user)
+
+    expect(result.getByRole('table', { name: 'Lots used' })).toHaveAttribute('role', 'table')
   })
 
   it('shows a refusal in words', async () => {

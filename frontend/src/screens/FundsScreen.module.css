@@ -172,3 +172,12 @@
     color: var(--ap-text-secondary);
   }
 }
+
+.tiers {
+  margin: 0;
+  padding-left: var(--ap-space-4);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--ap-text);
+  overflow-wrap: anywhere;
+}

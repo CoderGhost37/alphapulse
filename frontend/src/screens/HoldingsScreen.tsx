@@ -21,7 +21,7 @@ import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { Sheet } from '../components/Sheet'
 import { StatusBadge } from '../components/StatusBadge'
-import { formatInr, formatIstDate, formatPercent, formatQuantity } from '../lib/format'
+import { formatInr, formatIstDate, formatPercent, formatQuantity, signOfDecimal } from '../lib/format'
 import styles from './Ledger.module.css'
 import { accountName } from './ledgerLabels'
 import { ASSET_CLASS_LABELS, SCHEME_CLASS_LABELS } from './taxLabels'
@@ -162,7 +162,7 @@ function xirrCalculation(xirr: Xirr, name: string): Calculation {
     asOf: flow.on,
   }))
   const formula =
-    'The annual rate r with Σ amount ÷ (1 + r)^(days since the first flow ÷ 365) = 0. Money in is negative, money out and the value today positive; a reinvested dividend moves no money.'
+    'The annual rate r with Σ amount ÷ (1 + r)^(days since the first flow ÷ 365) = 0. Money in is negative, money out and the value today positive; a dividend or IDCW payout counts gross, before TDS, and a reinvested dividend moves no money.'
   if (xirr.percent === null) {
     return { title: 'XIRR', result: { label: name, value: 'No value' }, formula, inputs, steps: [{ description: xirr.reason ?? 'No rate.', result: 'No value' }] }
   }
@@ -180,6 +180,20 @@ function xirrCalculation(xirr: Xirr, name: string): Calculation {
         description: 'The flows discounted at that rate, which should be next to zero',
         result: xirr.npv_residual === null ? '–' : formatInr(xirr.npv_residual, { signed: true }),
       },
+    ],
+  }
+}
+
+function incomeCalculation(holding: Pick<Holding, 'income' | 'income_tds' | 'xirr'>, name: string): Calculation {
+  const paid = holding.xirr.flows.filter((flow) => flow.what.startsWith('Dividend'))
+  return {
+    title: 'Income received',
+    result: { label: name, value: formatInr(holding.income) },
+    formula: 'Σ gross dividends and IDCW payouts entered on the Import screen. TDS is deducted from them and shown apart.',
+    inputs: paid.map((flow, index) => ({ name: `${index + 1}. ${flow.what}`, value: formatInr(flow.amount), source: 'Payouts entered on the Import screen', asOf: flow.on })),
+    steps: [
+      { description: 'Gross payouts, added', expression: paid.length ? paid.map((flow) => formatInr(flow.amount)).join(' + ') : 'None entered', result: formatInr(holding.income) },
+      { description: 'Tax deducted at source from them', result: formatInr(holding.income_tds) },
     ],
   }
 }
@@ -291,9 +305,16 @@ function columns(show: Open, total: string | null, asOf: string, openLots: (hold
       header: 'XIRR',
       numeric: true,
       cell: (holding) => (
-        <Figure open={() => show(xirrCalculation(holding.xirr, label(holding)))} name={`XIRR of ${label(holding)}, how was this calculated`}>
-          {holding.xirr.percent === null ? <span className={styles.muted}>–</span> : <Change kind="percent" value={holding.xirr.percent} />}
-        </Figure>
+        <div className={styles.close}>
+          <Figure open={() => show(xirrCalculation(holding.xirr, label(holding)))} name={`XIRR of ${label(holding)}, how was this calculated`}>
+            {holding.xirr.percent === null ? <span className={styles.muted}>–</span> : <Change kind="percent" value={holding.xirr.percent} />}
+          </Figure>
+          {holding.payouts > 0 && (
+            <Figure open={() => show(incomeCalculation(holding, label(holding)))} name={`Income received from ${label(holding)}, how was this calculated`}>
+              <span className={styles.day}>Income {formatInr(holding.income)}</span>
+            </Figure>
+          )}
+        </div>
       ),
     },
   ]
@@ -321,6 +342,13 @@ function TotalsList({ totals, name, show }: { totals: HoldingTotals; name: strin
               {totals.gain_percent !== null && <Change kind="percent" value={totals.gain_percent} />}
             </span>
           )}
+        </dd>
+      </div>
+      <div>
+        <dt>Income received</dt>
+        <dd className="tabular">
+          {formatInr(totals.income)}
+          {signOfDecimal(totals.income_tds, 4) === 'up' && <span className={styles.day}> TDS {formatInr(totals.income_tds)}</span>}
         </dd>
       </div>
       <div>

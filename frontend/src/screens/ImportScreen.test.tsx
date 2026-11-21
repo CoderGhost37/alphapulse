@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { LedgerAccount, LedgerAction, LedgerTransaction, ListedSplitBonus } from '../api/ledger'
+import type { Holdings } from '../api/holdings'
+import type { LedgerAccount, LedgerAction, LedgerTransaction, ListedSplitBonus, Payout } from '../api/ledger'
 import { renderApp } from '../test/renderApp'
 import { amountOf } from './ledgerLabels'
 
@@ -60,6 +61,67 @@ const LISTED: ListedSplitBonus[] = [
   },
 ]
 
+const XIRR = { percent: null, reason: 'Not needed here.', flows: [], npv_residual: null }
+const TOTALS = { invested: '10010.0000', value: '12500.0000', priced_invested: '10010.0000', gain: '2490.0000', gain_percent: '24.8751', unpriced: 0, xirr: XIRR, income: '0.0000', income_tds: '0.0000', day_change: null, day_change_percent: null, day_change_counted: 0, day_change_left_out: 0 }
+
+const HOLDINGS: Holdings = {
+  as_of: '2026-11-20',
+  totals: TOTALS,
+  accounts: [
+    {
+      account: { id: 2, kind: 'folio', institution: 'Test AMC', number: '123/45' },
+      totals: TOTALS,
+      holdings: [
+        {
+          key: '140000',
+          isin: null,
+          amfi_code: 140000,
+          symbol: null,
+          name: 'Equity Fund IDCW',
+          asset_class: 'equity_oriented_fund',
+          quantity: '1000.000000',
+          cost: '10000.0000',
+          fees: '0.0000',
+          invested: '10000.0000',
+          price: { kind: 'nav', value: '10.00000000', day: '2026-11-20', stale: null },
+          missing_price: null,
+          value: '10000.0000',
+          gain: '0.0000',
+          gain_percent: '0.0000',
+          weight: '100.0000',
+          realised_gain: '0.0000',
+          income: '0.0000',
+          income_tds: '0.0000',
+          payouts: 0,
+          open_lots: 1,
+          xirr: XIRR,
+          issues: [],
+          pending_actions: [],
+          day_change: null,
+          day_change_missing: 'Only one NAV is stored.',
+          class_confirmed: true,
+        },
+      ],
+    },
+  ],
+}
+
+const PAYOUTS: Payout[] = [
+  {
+    id: 5,
+    account_id: 2,
+    isin: null,
+    amfi_code: 140000,
+    label: 'Equity Fund IDCW',
+    paid_on: '2025-11-20',
+    amount: '1000.0000',
+    tds: '100.0000',
+    received: '900.0000',
+    source: 'manual',
+    editable: true,
+  },
+]
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
@@ -75,6 +137,8 @@ function stubApi(refusals: Record<string, string> = {}) {
       if (key === 'GET /api/transactions') return json(TRANSACTIONS)
       if (key === 'GET /api/corporate-actions') return json(ACTIONS)
       if (key === 'GET /api/corporate-actions/listed') return json(LISTED)
+      if (key === 'GET /api/holdings') return json(HOLDINGS)
+      if (key === 'GET /api/payouts') return json(PAYOUTS)
       if (key === 'GET /api/ledger/instruments') {
         return json([{ isin: 'INE002A01018', symbol: 'RELIANCE', name: 'Reliance Industries Ltd', asset_class: 'equity', has_bars: true }])
       }
@@ -87,6 +151,8 @@ function stubApi(refusals: Record<string, string> = {}) {
       if (key === 'POST /api/accounts') return json({ id: 9, transactions: 0, ...(body as object) })
       if (key === 'POST /api/transactions') return json({ ...TRANSACTIONS[0], id: 8, ...(body as object), amount: '12345.5000' })
       if (key === 'POST /api/corporate-actions') return json({ ...ACTIONS[0], id: 4, ...(body as object) })
+      if (key === 'POST /api/payouts') return json({ ...PAYOUTS[0], id: 6, ...(body as object) })
+      if (key === 'PUT /api/payouts/5') return json({ ...PAYOUTS[0], ...(body as object) })
       if (request.method === 'DELETE') return new Response(null, { status: 204 })
       return json({})
     }),
@@ -216,6 +282,49 @@ describe('Import', () => {
     )
     const entered = within(screen.getByRole('table', { name: 'Corporate actions entered' }))
     expect(entered.getByText(/matches Upstox/)).toBeInTheDocument()
+  })
+
+  it('adds an IDCW payout to a held scheme with the amount and TDS as decimal strings', async () => {
+    const writes = stubApi()
+    const user = userEvent.setup()
+    renderApp('/import')
+
+    const form = within(await screen.findByRole('form', { name: 'Add a payout' }))
+    await user.selectOptions(form.getByLabelText('Holding'), '2|140000')
+    await user.clear(form.getByLabelText('Paid on'))
+    await user.type(form.getByLabelText('Paid on'), '2025-11-20')
+    await user.type(form.getByLabelText('Amount (₹, gross)'), '1000')
+    await user.clear(form.getByLabelText('TDS (₹)'))
+    await user.type(form.getByLabelText('TDS (₹)'), '100')
+    expect(form.getByText('Received: ₹900.00 (amount − TDS)')).toBeInTheDocument()
+    await user.click(form.getByRole('button', { name: 'Add payout' }))
+
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]).toEqual({
+      key: 'POST /api/payouts',
+      body: { account_id: 2, isin: null, amfi_code: 140000, paid_on: '2025-11-20', amount: '1000', tds: '100' },
+    })
+    expect(await form.findByText(/is in the ledger\./)).toBeInTheDocument()
+  })
+
+  it('lists payouts and edits or deletes one only after asking', async () => {
+    const writes = stubApi({ 'DELETE /api/payouts/5': 'Payout 5 came from cas, so only a new statement or import changes it.' })
+    const user = userEvent.setup()
+    renderApp('/import')
+
+    const table = within(await screen.findByRole('table', { name: 'Payouts' }))
+    expect(table.getByText('Equity Fund IDCW')).toBeInTheDocument()
+    expect(table.getByText('₹900.00')).toBeInTheDocument()
+    await user.click(table.getByRole('button', { name: 'Edit payout 5' }))
+    const sheet = within(await screen.findByRole('dialog'))
+    await user.clear(sheet.getByLabelText('TDS (₹)'))
+    await user.type(sheet.getByLabelText('TDS (₹)'), '0')
+    await user.click(sheet.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(writes).toContainEqual({ key: 'PUT /api/payouts/5', body: { paid_on: '2025-11-20', amount: '1000.0000', tds: '0' } }))
+
+    await user.click(table.getByRole('button', { name: 'Delete payout 5' }))
+    await user.click(table.getByRole('button', { name: 'Confirm delete payout 5' }))
+    expect(await table.findByRole('alert')).toHaveTextContent('only a new statement or import changes it')
   })
 
   it('says the statement imports need a real file', async () => {
