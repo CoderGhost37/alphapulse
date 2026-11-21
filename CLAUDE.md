@@ -46,11 +46,11 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 - Autogenerate misses a CHECK added to or changed on an existing table, so write that migration step by hand. `tests/test_db.py` fails if models and migrations build different columns, constraints or indexes.
 - Store timestamps as UTC `timestamptz`. Market dates, sessions and schedules are IST: use `alphapulse.clock.IST`. Ruff's DTZ rules reject naive datetimes.
 - Code that reads the time takes an `alphapulse.clock.Clock`. Tests pass a fixed one. Never patch time or sleep long.
-- No order code. The app sends suggestions and Kushagra places every order himself. `tests/test_no_order_code.py` fails on any broker order method, SDK class or REST path. Do not weaken it.
+- No order code. The app sends suggestions and Kushagra places every order himself. `tests/test_no_order_code.py` fails on any broker order method, SDK class or REST path. Do not weaken it. Groww is reached only through `alphapulse/groww/client.py`, whose transport sends its login and holdings read and nothing else; never add the Groww SDK or another Groww URL.
 - Add a job: write `def my_job(context: JobContext) -> int` that returns rows changed and is safe to rerun, then add a `Job(...)` to `JOBS`. Its schedule is a crontab line in IST.
 - Never type holiday dates from memory. Load them from a source with `import_holiday_list` or `alphapulse calendar import`.
 - No scraping. Use only broker APIs under their terms, AMFI's public files, official RSS feeds, files Kushagra uploads, and the monthly portfolio files each AMC publishes on its own website (Kushagra, 21 Nov 2026; fetched once a month into a store, see `spikes/mf-consensus/README.md`).
-- Secrets never go in the repo, `.env` or logs. On the VPS only `worker` mounts broker secrets and API keys (FRED, OpenAI), `feed` mounts only the read-only Upstox token, and `api` holds none.
+- Secrets never go in the repo, `.env` or logs. On the VPS only `worker` mounts broker secrets and API keys (FRED, OpenAI, the Groww key and secret), `feed` mounts only the read-only Upstox token, and `api` holds none.
 - OpenAI is the only AI provider. Only `alphapulse/extraction/` calls it, only for documents Kushagra marked as safe to send, and only under the monthly cap.
 - Log with the standard `logging` module. `alphapulse.logs` redacts known secret shapes. For a new shape, add a row to `REDACTION_RULES` and a case to `tests/test_logs.py`.
 - Read configuration only through `Settings`. Add a field there for a new setting.
