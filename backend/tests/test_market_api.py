@@ -212,8 +212,7 @@ def test_the_strip_names_what_is_not_built_and_why(client: TestClient) -> None:
     not_built = {
         item["name"]: item["reason"] for item in client.get("/api/market/strip").json()["not_built"]
     }
-    assert set(not_built) == {"Nifty P/E", "Next RBI policy date"}
-    assert "niftyindices.com" in not_built["Nifty P/E"]
+    assert set(not_built) == {"Next RBI policy date"}
     assert "RBI decision" in not_built["Next RBI policy date"]
 
 

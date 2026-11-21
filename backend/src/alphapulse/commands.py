@@ -37,6 +37,8 @@ from alphapulse.universe.caps import CapImport, CaptureOutcome, import_cap_file
 from alphapulse.universe.importer import NIFTY_500, import_constituents
 from alphapulse.upstox import UpstoxError, UpstoxLoginMissingError, open_client
 from alphapulse.upstox.catalogue import equity_keys, listed_counts
+from alphapulse.valuation.importer import import_valuations
+from alphapulse.valuation.parsing import ValuationFileError
 
 
 def run_job(settings: Settings, name: str) -> int:
@@ -191,6 +193,44 @@ def import_corporate_actions(settings: Settings, path: Path) -> int:
     finally:
         engine.dispose()
     return 0
+
+
+def import_nifty_pe(settings: Settings, index_code: str, paths: list[Path]) -> int:
+    """Load P/E, P/B and dividend yield CSVs Kushagra downloaded from niftyindices.com, each in
+    its own transaction. Exits 1 when any file could not be read or loaded nothing.
+    """
+    failed = 0
+    engine = create_db_engine(settings)
+    store = RawStore(settings.raw_data_dir)
+    try:
+        for path in paths:
+            try:
+                content = path.read_bytes()
+                with Session(engine) as session:
+                    result = import_valuations(
+                        session,
+                        store,
+                        file_name=path.name,
+                        content=content,
+                        now=utc_now(),
+                        index_code=index_code,
+                    )
+                    session.commit()
+            except (OSError, ValuationFileError) as error:
+                failed += 1
+                print(f"{path}: not loaded: {error}")
+                continue
+            days = [row.day for row in result.parsed.rows]
+            print(
+                f"{path}: {index_code} {min(days):%d %b %Y} to {max(days):%d %b %Y}. Days added "
+                f"{result.added}, revised {result.revised}, unchanged {result.unchanged}. "
+                f"Lines rejected {len(result.parsed.rejected)}."
+            )
+            for line in result.parsed.rejected:
+                print(f"  line {line.line} {line.reason}: {line.text}")
+    finally:
+        engine.dispose()
+    return 1 if failed else 0
 
 
 def _cap_sentences(result: CapImport) -> list[str]:

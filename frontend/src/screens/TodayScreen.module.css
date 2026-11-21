@@ -65,6 +65,10 @@
   .stripTile[data-kind="flow"] {
     grid-column: span 3;
   }
+
+  .stripTile[data-kind="valuation"] {
+    grid-column: span 6;
+  }
 }
 
 .stripName {

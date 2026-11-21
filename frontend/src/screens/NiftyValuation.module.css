@@ -1,0 +1,253 @@
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--ap-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  min-width: 0;
+  padding: var(--ap-space-3);
+  background: var(--ap-elevated);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+}
+
+.name {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ap-text-secondary);
+}
+
+.level {
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  color: var(--ap-text);
+}
+
+/* A value that opens its working: plain text with a dotted underline, a real button underneath. */
+.working {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-bottom: 1px dotted var(--ap-text-muted);
+  cursor: pointer;
+}
+
+.working:hover {
+  border-bottom-color: var(--ap-text);
+}
+
+.working:focus-visible {
+  outline: 2px solid var(--ap-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--ap-radius-sm);
+}
+
+.windows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  margin: 0;
+}
+
+.windows dt {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--ap-text-muted);
+}
+
+.windows dd {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ap-text);
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--ap-text-muted);
+}
+
+.windows dd.muted {
+  color: var(--ap-text-muted);
+}
+
+.asOf,
+.missing,
+.hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.missing {
+  color: var(--ap-text-secondary);
+}
+
+.stale {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-warning);
+  overflow-wrap: anywhere;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--ap-space-1) 0 0;
+  padding-left: var(--ap-space-5);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ap-text-secondary);
+  text-align: left;
+  list-style: decimal;
+  overflow-wrap: anywhere;
+}
+
+.howTo summary,
+.rejected summary {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-secondary);
+  cursor: pointer;
+}
+
+.upload {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-2);
+  padding-top: var(--ap-space-3);
+  border-top: 1px solid var(--ap-border);
+}
+
+.form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ap-space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  min-width: 0;
+  max-width: 100%;
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.field input {
+  max-width: 100%;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ap-text);
+}
+
+.outcomes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.loaded {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ap-text);
+  overflow-wrap: anywhere;
+}
+
+.error {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ap-loss);
+  overflow-wrap: anywhere;
+}
+
+.rejected ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--ap-space-1) 0 0;
+  padding-left: var(--ap-space-5);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.rejected code {
+  font-family: var(--ap-font-mono);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.last {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+}
+
+.last a,
+.link {
+  color: var(--ap-brand-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.link {
+  font-size: 12px;
+}
+
+.todayTile {
+  gap: 2px;
+}
+
+.todayLevel {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ap-text);
+}
+
+.todayLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--ap-space-3);
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-secondary);
+}
+
+.todayStat {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-text-secondary);
+}
+
+.beside {
+  white-space: nowrap;
+}

@@ -105,6 +105,19 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     actions_import.add_argument("file", type=Path)
 
+    market = subcommands.add_parser("market", help="Work with market-wide data.")
+    nifty_pe = market.add_subparsers(dest="dataset", required=True).add_parser(
+        "nifty-pe", help="Work with an index's P/E, P/B and dividend yield history."
+    )
+    nifty_pe_import = nifty_pe.add_subparsers(dest="action", required=True).add_parser(
+        "import",
+        help="Load P/E, P/B and Div Yield CSVs downloaded by hand from niftyindices.com "
+        "(Reports, Historical Data), one year per file. Overlapping files are fine; a day "
+        "stored with other values takes the later file's. Lines that cannot be read are listed.",
+    )
+    nifty_pe_import.add_argument("--index", default="NIFTY 50", help="Defaults to NIFTY 50.")
+    nifty_pe_import.add_argument("files", type=Path, nargs="+")
+
     backtest = subcommands.add_parser("backtest", help="Check the funnel's models on the past.")
     backtest.add_subparsers(dest="action", required=True).add_parser(
         "sectors",
@@ -203,6 +216,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             sys.exit(commands.import_corporate_actions(settings, args.file))
         except (OSError, ValueError) as error:
             parser.error(f"{args.file}: {error}")
+    elif args.command == "market":
+        sys.exit(commands.import_nifty_pe(settings, args.index.strip().upper(), args.files))
     elif args.command == "universe":
         try:
             if args.action == "caps":

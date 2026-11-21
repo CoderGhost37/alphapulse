@@ -122,11 +122,6 @@ class FlowsOut(BaseModel):
 
 NOT_BUILT = [
     NotBuiltOut(
-        name="Nifty P/E",
-        reason="Waiting on niftyindices.com terms: its files are fetched only once its terms "
-        "are read and allow it.",
-    ),
-    NotBuiltOut(
         name="Next RBI policy date",
         reason="Needs the RBI decision: the source for the policy calendar is not chosen yet.",
     ),

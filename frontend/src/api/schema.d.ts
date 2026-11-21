@@ -1202,6 +1202,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/market/valuation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Valuation
+         * @description The latest stored P/E, P/B and dividend yield, each with its percentile and median over
+         *     the whole stored history and over 10 and 5 years where the history reaches that far.
+         */
+        get: operations["get_valuation_api_market_valuation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/market/valuation/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Uploads
+         * @description Files uploaded for the index, newest first.
+         */
+        get: operations["list_uploads_api_market_valuation_uploads_get"];
+        put?: never;
+        /**
+         * Upload Valuations
+         * @description Load one P/E, P/B and dividend yield CSV as downloaded from niftyindices.com. Lines that
+         *     cannot be read are refused and listed; the rest load. A file with no readable line loads
+         *     nothing.
+         */
+        post: operations["upload_valuations_api_market_valuation_uploads_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/news": {
         parameters: {
             query?: never;
@@ -10006,6 +10053,34 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /**
+         * ValuationFigure
+         * @description Which of the three stored figures.
+         * @enum {string}
+         */
+        ValuationFigure: "pe" | "pb" | "div_yield";
+        /** ValuationFigureOut */
+        ValuationFigureOut: {
+            /**
+             * Day
+             * @description The latest stored day: the value's as-of.
+             */
+            day: string | null;
+            figure: components["schemas"]["ValuationFigure"];
+            /** Missing */
+            missing: string | null;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: string | null;
+            /**
+             * Windows
+             * @description The whole history, then 10 and 5 years.
+             */
+            windows: components["schemas"]["ValuationWindowOut"][];
+        };
         /** ValuationInputsOut */
         ValuationInputsOut: {
             /**
@@ -10099,6 +10174,201 @@ export interface components {
              * @description Null when EPS is not positive.
              */
             pe: string | null;
+        };
+        /** ValuationOut */
+        ValuationOut: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When this was read.
+             */
+            as_of: string;
+            /**
+             * Day
+             * @description The latest stored day.
+             */
+            day: string | null;
+            /**
+             * Figures
+             * @description P/E, then P/B, then dividend yield.
+             */
+            figures: components["schemas"]["ValuationFigureOut"][];
+            /** First Day */
+            first_day: string | null;
+            /**
+             * How To Download
+             * @description The steps for getting a file by hand.
+             */
+            how_to_download: string[];
+            /** Index Code */
+            index_code: string;
+            /** @description The uploaded file the latest day's values come from. */
+            latest_file: components["schemas"]["ArtifactRef"] | null;
+            latest_upload: components["schemas"]["ValuationUploadOut"] | null;
+            source: components["schemas"]["Source"];
+            /**
+             * Stale
+             * @description Set when the latest day is over 7 days old.
+             */
+            stale: string | null;
+            /** Stored Days */
+            stored_days: number;
+        };
+        /** ValuationRejectedLineOut */
+        ValuationRejectedLineOut: {
+            /**
+             * Line
+             * @description The line number in the file, the header's line counted.
+             */
+            line: number;
+            /** Reason */
+            reason: string;
+            /** Text */
+            text: string;
+        };
+        /** ValuationUploadOut */
+        ValuationUploadOut: {
+            /**
+             * Added
+             * @description Days stored for the first time.
+             */
+            added: number;
+            /** @description The file as uploaded, unchanged, in the raw store. */
+            file: components["schemas"]["ArtifactRef"];
+            /** First Day */
+            first_day: string | null;
+            /** Id */
+            id: number;
+            /** Index Code */
+            index_code: string;
+            /** Last Day */
+            last_day: string | null;
+            /**
+             * Rejected
+             * @description Lines refused. The first 200 are listed.
+             */
+            rejected: number;
+            /** Rejected Lines */
+            rejected_lines: components["schemas"]["ValuationRejectedLineOut"][];
+            /**
+             * Revised
+             * @description Days stored before with other values, now replaced.
+             */
+            revised: number;
+            /**
+             * Unchanged
+             * @description Days stored before with the same values.
+             */
+            unchanged: number;
+            /**
+             * Uploaded At
+             * Format: date-time
+             */
+            uploaded_at: string;
+        };
+        /** ValuationUploadedOut */
+        ValuationUploadedOut: {
+            /**
+             * Added
+             * @description Days stored for the first time.
+             */
+            added: number;
+            /** @description The file as uploaded, unchanged, in the raw store. */
+            file: components["schemas"]["ArtifactRef"];
+            /** First Day */
+            first_day: string | null;
+            /**
+             * Header
+             * @description The header row the file was read by.
+             */
+            header: string[];
+            /** Id */
+            id: number;
+            /** Index Code */
+            index_code: string;
+            /** Last Day */
+            last_day: string | null;
+            /**
+             * Rejected
+             * @description Lines refused. The first 200 are listed.
+             */
+            rejected: number;
+            /** Rejected Lines */
+            rejected_lines: components["schemas"]["ValuationRejectedLineOut"][];
+            /**
+             * Revised
+             * @description Days stored before with other values, now replaced.
+             */
+            revised: number;
+            /**
+             * Unchanged
+             * @description Days stored before with the same values.
+             */
+            unchanged: number;
+            /**
+             * Uploaded At
+             * Format: date-time
+             */
+            uploaded_at: string;
+        };
+        /** ValuationWindowOut */
+        ValuationWindowOut: {
+            /**
+             * Below
+             * @description Days in the window with a lower value.
+             */
+            below: number | null;
+            /**
+             * Days
+             * @description Stored days in the window with this figure.
+             */
+            days: number | null;
+            /**
+             * Equal
+             * @description Days with the same value, the latest day included.
+             */
+            equal: number | null;
+            /**
+             * First
+             * @description The first stored day inside the window.
+             */
+            first: string | null;
+            /** High */
+            high: string | null;
+            /**
+             * Key
+             * @description `all` for the whole stored history, `10y` or `5y`.
+             */
+            key: string;
+            /** Last */
+            last: string | null;
+            /** Low */
+            low: string | null;
+            /** Median */
+            median: string | null;
+            /**
+             * Middle
+             * @description The one or two middle values of the window.
+             */
+            middle: string[];
+            /**
+             * Missing
+             * @description Why the window is not read.
+             */
+            missing: string | null;
+            /**
+             * Percentile
+             * @description (below + equal / 2) / days * 100, to 2 places, half to even.
+             */
+            percentile: string | null;
+            /**
+             * Start
+             * Format: date
+             * @description The window's first day: the history's own, or N years back.
+             */
+            start: string;
+            /** Years */
+            years: number | null;
         };
         /**
          * ValueStatus
@@ -13166,6 +13436,126 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StripOut"];
+                };
+            };
+        };
+    };
+    get_valuation_api_market_valuation_get: {
+        parameters: {
+            query?: {
+                /** @description Defaults to NIFTY 50. */
+                index?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValuationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_uploads_api_market_valuation_uploads_get: {
+        parameters: {
+            query?: {
+                /** @description Defaults to NIFTY 50. */
+                index?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValuationUploadOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_valuations_api_market_valuation_uploads_post: {
+        parameters: {
+            query: {
+                file_name: string;
+                /** @description Defaults to NIFTY 50. */
+                index?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValuationUploadedOut"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

@@ -23,11 +23,13 @@ from alphapulse.models.ledger import (
     Transaction,
 )
 from alphapulse.models.macro import (
+    IndexValuation,
     MacroObservation,
     MacroPublication,
     MacroSeries,
     MacroSeriesEdition,
     MarketFlow,
+    ValuationUpload,
 )
 from alphapulse.models.ops import (
     AmfiHistoryWindow,
@@ -132,6 +134,7 @@ __all__ = [
     "IndexBar",
     "IndexImport",
     "IndexMembership",
+    "IndexValuation",
     "Instrument",
     "InstrumentSector",
     "JobRun",
@@ -176,5 +179,6 @@ __all__ = [
     "Transaction",
     "UpstoxInstrument",
     "UserSettings",
+    "ValuationUpload",
     "WatchlistEntry",
 ]

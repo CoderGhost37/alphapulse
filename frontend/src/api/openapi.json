@@ -18153,6 +18153,85 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "ValuationFigure": {
+        "description": "Which of the three stored figures.",
+        "enum": [
+          "pe",
+          "pb",
+          "div_yield"
+        ],
+        "title": "ValuationFigure",
+        "type": "string"
+      },
+      "ValuationFigureOut": {
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest stored day: the value's as-of.",
+            "title": "Day"
+          },
+          "figure": {
+            "$ref": "#/components/schemas/ValuationFigure"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "windows": {
+            "description": "The whole history, then 10 and 5 years.",
+            "items": {
+              "$ref": "#/components/schemas/ValuationWindowOut"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "figure",
+          "name",
+          "unit",
+          "day",
+          "value",
+          "windows",
+          "missing"
+        ],
+        "title": "ValuationFigureOut",
+        "type": "object"
+      },
       "ValuationInputsOut": {
         "properties": {
           "center": {
@@ -18359,6 +18438,493 @@
           "earnings_yield"
         ],
         "title": "ValuationMonthOut",
+        "type": "object"
+      },
+      "ValuationOut": {
+        "properties": {
+          "as_of": {
+            "description": "When this was read.",
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest stored day.",
+            "title": "Day"
+          },
+          "figures": {
+            "description": "P/E, then P/B, then dividend yield.",
+            "items": {
+              "$ref": "#/components/schemas/ValuationFigureOut"
+            },
+            "title": "Figures",
+            "type": "array"
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "how_to_download": {
+            "description": "The steps for getting a file by hand.",
+            "items": {
+              "type": "string"
+            },
+            "title": "How To Download",
+            "type": "array"
+          },
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "latest_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The uploaded file the latest day's values come from."
+          },
+          "latest_upload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValuationUploadOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "stale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the latest day is over 7 days old.",
+            "title": "Stale"
+          },
+          "stored_days": {
+            "title": "Stored Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index_code",
+          "as_of",
+          "source",
+          "day",
+          "stale",
+          "stored_days",
+          "first_day",
+          "figures",
+          "latest_file",
+          "latest_upload",
+          "how_to_download"
+        ],
+        "title": "ValuationOut",
+        "type": "object"
+      },
+      "ValuationRejectedLineOut": {
+        "properties": {
+          "line": {
+            "description": "The line number in the file, the header's line counted.",
+            "title": "Line",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "text",
+          "reason"
+        ],
+        "title": "ValuationRejectedLineOut",
+        "type": "object"
+      },
+      "ValuationUploadOut": {
+        "properties": {
+          "added": {
+            "description": "Days stored for the first time.",
+            "title": "Added",
+            "type": "integer"
+          },
+          "file": {
+            "$ref": "#/components/schemas/ArtifactRef",
+            "description": "The file as uploaded, unchanged, in the raw store."
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "rejected": {
+            "description": "Lines refused. The first 200 are listed.",
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "rejected_lines": {
+            "items": {
+              "$ref": "#/components/schemas/ValuationRejectedLineOut"
+            },
+            "title": "Rejected Lines",
+            "type": "array"
+          },
+          "revised": {
+            "description": "Days stored before with other values, now replaced.",
+            "title": "Revised",
+            "type": "integer"
+          },
+          "unchanged": {
+            "description": "Days stored before with the same values.",
+            "title": "Unchanged",
+            "type": "integer"
+          },
+          "uploaded_at": {
+            "format": "date-time",
+            "title": "Uploaded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "index_code",
+          "uploaded_at",
+          "file",
+          "first_day",
+          "last_day",
+          "added",
+          "revised",
+          "unchanged",
+          "rejected",
+          "rejected_lines"
+        ],
+        "title": "ValuationUploadOut",
+        "type": "object"
+      },
+      "ValuationUploadedOut": {
+        "properties": {
+          "added": {
+            "description": "Days stored for the first time.",
+            "title": "Added",
+            "type": "integer"
+          },
+          "file": {
+            "$ref": "#/components/schemas/ArtifactRef",
+            "description": "The file as uploaded, unchanged, in the raw store."
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "header": {
+            "description": "The header row the file was read by.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Header",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "rejected": {
+            "description": "Lines refused. The first 200 are listed.",
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "rejected_lines": {
+            "items": {
+              "$ref": "#/components/schemas/ValuationRejectedLineOut"
+            },
+            "title": "Rejected Lines",
+            "type": "array"
+          },
+          "revised": {
+            "description": "Days stored before with other values, now replaced.",
+            "title": "Revised",
+            "type": "integer"
+          },
+          "unchanged": {
+            "description": "Days stored before with the same values.",
+            "title": "Unchanged",
+            "type": "integer"
+          },
+          "uploaded_at": {
+            "format": "date-time",
+            "title": "Uploaded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "index_code",
+          "uploaded_at",
+          "file",
+          "first_day",
+          "last_day",
+          "added",
+          "revised",
+          "unchanged",
+          "rejected",
+          "rejected_lines",
+          "header"
+        ],
+        "title": "ValuationUploadedOut",
+        "type": "object"
+      },
+      "ValuationWindowOut": {
+        "properties": {
+          "below": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Days in the window with a lower value.",
+            "title": "Below"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stored days in the window with this figure.",
+            "title": "Days"
+          },
+          "equal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Days with the same value, the latest day included.",
+            "title": "Equal"
+          },
+          "first": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first stored day inside the window.",
+            "title": "First"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "key": {
+            "description": "`all` for the whole stored history, `10y` or `5y`.",
+            "title": "Key",
+            "type": "string"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median"
+          },
+          "middle": {
+            "description": "The one or two middle values of the window.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Middle",
+            "type": "array"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the window is not read.",
+            "title": "Missing"
+          },
+          "percentile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "(below + equal / 2) / days * 100, to 2 places, half to even.",
+            "title": "Percentile"
+          },
+          "start": {
+            "description": "The window's first day: the history's own, or N years back.",
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "years": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Years"
+          }
+        },
+        "required": [
+          "key",
+          "years",
+          "start",
+          "days",
+          "first",
+          "last",
+          "below",
+          "equal",
+          "percentile",
+          "median",
+          "middle",
+          "low",
+          "high",
+          "missing"
+        ],
+        "title": "ValuationWindowOut",
         "type": "object"
       },
       "ValueStatus": {
@@ -23204,6 +23770,206 @@
           }
         },
         "summary": "Get Strip",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/market/valuation": {
+      "get": {
+        "description": "The latest stored P/E, P/B and dividend yield, each with its percentile and median over\nthe whole stored history and over 10 and 5 years where the history reaches that far.",
+        "operationId": "get_valuation_api_market_valuation_get",
+        "parameters": [
+          {
+            "description": "Defaults to NIFTY 50.",
+            "in": "query",
+            "name": "index",
+            "required": false,
+            "schema": {
+              "default": "NIFTY 50",
+              "description": "Defaults to NIFTY 50.",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Index",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValuationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Valuation",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/market/valuation/uploads": {
+      "get": {
+        "description": "Files uploaded for the index, newest first.",
+        "operationId": "list_uploads_api_market_valuation_uploads_get",
+        "parameters": [
+          {
+            "description": "Defaults to NIFTY 50.",
+            "in": "query",
+            "name": "index",
+            "required": false,
+            "schema": {
+              "default": "NIFTY 50",
+              "description": "Defaults to NIFTY 50.",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Index",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ValuationUploadOut"
+                  },
+                  "title": "Response List Uploads Api Market Valuation Uploads Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Uploads",
+        "tags": [
+          "market"
+        ]
+      },
+      "post": {
+        "description": "Load one P/E, P/B and dividend yield CSV as downloaded from niftyindices.com. Lines that\ncannot be read are refused and listed; the rest load. A file with no readable line loads\nnothing.",
+        "operationId": "upload_valuations_api_market_valuation_uploads_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "file_name",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "File Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Defaults to NIFTY 50.",
+            "in": "query",
+            "name": "index",
+            "required": false,
+            "schema": {
+              "default": "NIFTY 50",
+              "description": "Defaults to NIFTY 50.",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Index",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValuationUploadedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Upload Valuations",
         "tags": [
           "market"
         ]

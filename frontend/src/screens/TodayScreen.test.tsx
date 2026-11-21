@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CandidateBoard } from '../api/candidates'
 import type { Holding, Holdings, HoldingTotals } from '../api/holdings'
@@ -7,8 +8,10 @@ import type { NewsItem, NewsPage } from '../api/news'
 import type { ResearchRun, ResearchRunSummary, SectorScore } from '../api/sectors'
 import type { Connection, Job } from '../api/system'
 import type { TaxRule } from '../api/tax'
+import type { Valuation } from '../api/valuation'
 import type { Prices, Watchlist, WatchlistRow } from '../api/watchlist'
 import { renderApp } from '../test/renderApp'
+import { EMPTY_VALUATION, SHORT_VALUATION, VALUATION } from '../test/valuation'
 
 function change(percent: string | null) {
   return { percent, wanted: '2026-11-19', base_day: percent === null ? null : '2026-11-19', base_close: null, reason: percent === null ? 'No close is stored on 19 Nov 2026.' : null }
@@ -67,10 +70,7 @@ const STRIP: MarketStrip = {
       missing: 'No DII figure is stored yet. The market flows job reads it at 19:00 IST.',
     },
   ],
-  not_built: [
-    { name: 'Nifty P/E', reason: 'Waiting on niftyindices.com terms.' },
-    { name: 'Next RBI policy date', reason: 'Needs the RBI decision.' },
-  ],
+  not_built: [{ name: 'Next RBI policy date', reason: 'Needs the RBI decision.' }],
 }
 
 const XIRR = { percent: '18.5000', reason: null, flows: [], npv_residual: '0' }
@@ -318,6 +318,7 @@ interface Api {
   run: ResearchRun
   board: CandidateBoard
   news: NewsPage
+  valuation: Valuation
 }
 
 const FULL: Api = {
@@ -331,6 +332,7 @@ const FULL: Api = {
   run: RUN,
   board: BOARD,
   news: news(Array.from({ length: 10 }, (_, n) => story(n + 1))),
+  valuation: VALUATION,
 }
 
 const EMPTY: Api = {
@@ -349,6 +351,7 @@ const EMPTY: Api = {
   run: RUN,
   board: { run: null, groups: BOARD.groups.map((group) => ({ ...group, rows: [] })) },
   news: news([], 0),
+  valuation: EMPTY_VALUATION,
 }
 
 const ROUTES: Record<string, keyof Api> = {
@@ -362,6 +365,7 @@ const ROUTES: Record<string, keyof Api> = {
   '/api/sectors/runs/9': 'run',
   '/api/candidates': 'board',
   '/api/news': 'news',
+  '/api/market/valuation': 'valuation',
 }
 
 function json(body: unknown, status = 200) {
@@ -407,6 +411,7 @@ describe('Today', () => {
       'India VIX',
       'FII net, cash',
       'DII net, cash',
+      'Nifty 50 P/E',
     ])
     expect(tiles[0]).toHaveTextContent('26,068.15')
     expect(tiles[0]).toHaveTextContent('Up ▲+0.45%')
@@ -414,9 +419,36 @@ describe('Today', () => {
     expect(tiles[3]).toHaveTextContent('Session of 20 Nov 2026')
     expect(tiles[4]).toHaveTextContent('No DII figure is stored yet.')
     const notBuilt = within(screen.getByRole('list', { name: 'Not built yet' }))
-    expect(notBuilt.getByText(/Nifty P\/E, not built:/).closest('li')).toHaveTextContent('Waiting on niftyindices.com terms.')
+    expect(notBuilt.getAllByRole('listitem')).toHaveLength(1)
     expect(notBuilt.getByText(/Next RBI policy date, not built:/)).toBeInTheDocument()
     expect((await card('Market')).getByRole('link', { name: 'Full strip on Market' })).toHaveAttribute('href', '/market')
+  })
+
+  it('shows Nifty 50 P/E against its whole stored history, with P/B and yield, each opening its working', async () => {
+    const user = userEvent.setup()
+    stubApi(FULL)
+    renderApp('/')
+
+    const strip = within(await screen.findByRole('list', { name: 'Market strip' }))
+    const pe = within((await strip.findByRole('heading', { name: 'Nifty 50 P/E' })).closest('li') as HTMLElement)
+    expect(await pe.findByRole('button', { name: 'NIFTY 50 P/E 22.45: how was this calculated' })).toBeInTheDocument()
+    expect(pe.getByText(/^Percentile/)).toHaveTextContent('Percentile 62.0 of 3712 days, median 21.40')
+    expect(pe.getByRole('button', { name: /P\/B 3.61/ })).toHaveTextContent('3.61')
+    expect(pe.getByRole('button', { name: /Dividend yield 1.28%/ })).toHaveTextContent('1.28%')
+    expect(pe.getByText('Day of 20 Nov 2026 · NSE Indices')).toBeInTheDocument()
+
+    await user.click(pe.getByRole('button', { name: /Dividend yield/ }))
+    const drawer = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
+    expect(drawer.getByText('NIFTY 50 Dividend yield against its own history')).toBeInTheDocument()
+  })
+
+  it('says the P/E is stale with its date', async () => {
+    stubApi({ ...FULL, valuation: SHORT_VALUATION })
+    renderApp('/')
+
+    const strip = within(await screen.findByRole('list', { name: 'Market strip' }))
+    const pe = within((await strip.findByRole('heading', { name: 'Nifty 50 P/E' })).closest('li') as HTMLElement)
+    expect(await pe.findByText(/^Stale: The latest stored day is 13 Nov 2026/)).toBeInTheDocument()
   })
 
   it('shows the book with its day change, gain and XIRR, each with its as-of', async () => {
@@ -542,6 +574,10 @@ describe('Today', () => {
 
     const strip = within(await screen.findByRole('list', { name: 'Market strip' }))
     expect(strip.getAllByText('No daily bars are stored yet.')).toHaveLength(3)
+    const pe = within(strip.getByRole('heading', { name: 'Nifty 50 P/E' }).closest('li') as HTMLElement)
+    expect(await pe.findByText('Upload the Nifty 50 P/E history from niftyindices.com.')).toBeInTheDocument()
+    expect(pe.getByText('Download the table as CSV.')).toBeInTheDocument()
+    expect(pe.getByRole('link', { name: 'Upload on Market' })).toHaveAttribute('href', '/market')
     const book = await card('Your book')
     expect(await book.findByText(/No holdings yet: enter them on/)).toBeInTheDocument()
     expect(book.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/import')
