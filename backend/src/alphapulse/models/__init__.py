@@ -68,7 +68,14 @@ from alphapulse.models.research import (
     ShareholdingSnapshot,
     Thesis,
 )
-from alphapulse.models.rules import AlertEvent, AlertRule, AlertRuleState, WatchlistEntry
+from alphapulse.models.rules import (
+    AlertEvent,
+    AlertRule,
+    AlertRuleState,
+    Notification,
+    Suggestion,
+    WatchlistEntry,
+)
 from alphapulse.models.scoring import (
     ResearchRun,
     ResearchRunFactor,
@@ -151,6 +158,7 @@ __all__ = [
     "NavSnapshot",
     "NewsItem",
     "NewsItemInstrument",
+    "Notification",
     "PerShareSnapshot",
     "PriceBar",
     "ProviderSession",
@@ -170,6 +178,7 @@ __all__ = [
     "SectorScore",
     "ShareholdingSnapshot",
     "SourceDocument",
+    "Suggestion",
     "TaxProfile",
     "TaxRule",
     "Theme",

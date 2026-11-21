@@ -6,10 +6,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base, Price
 from alphapulse.models.enums import (
+    NotificationChannel,
+    NotificationStatus,
     RuleCadence,
     RuleCondition,
     RulePhase,
     RuleScope,
+    SuggestionKind,
+    SuggestionState,
     WatchlistBook,
     WatchlistOrigin,
 )
@@ -20,6 +24,9 @@ WATCHLIST_NOTE_LENGTH = 500
 RULE_NAME_LENGTH = 120
 # About a year of sessions. A longer silence is a rule switched off.
 MAX_COOLDOWN_SESSIONS = 250
+SUGGESTION_KEY_LENGTH = 120
+SUGGESTION_TEXT_LENGTH = 500
+SUGGESTION_NOTE_LENGTH = 1000
 
 
 class WatchlistEntry(Base):
@@ -142,3 +149,64 @@ class AlertEvent(Base):
     rule: Mapped[dict[str, Any]]
     # Every reading the condition used and the comparison that held (`rules.evidence`).
     evidence: Mapped[dict[str, Any]]
+
+
+class Suggestion(Base):
+    """What Kushagra is asked to consider, built once from one rule event or one data-health
+    finding. `key` names that source, so building again adds nothing. The words carry no figures:
+    the screen shows them, formatted, from the event or from `detail`. Each move Kushagra makes
+    is in `audit_log` with before and after.
+    """
+
+    __tablename__ = "suggestion"
+    __table_args__ = (
+        CheckConstraint("(kind = 'rule') = (alert_event_id IS NOT NULL)", name="rule_has_event"),
+        CheckConstraint("(kind = 'data_health') = (detail IS NOT NULL)", name="health_has_detail"),
+        CheckConstraint(
+            "(state = 'snoozed') = (snoozed_until IS NOT NULL)", name="snoozed_has_until"
+        ),
+        CheckConstraint("note IS NULL OR state = 'acted'", name="note_when_acted"),
+        CheckConstraint("note <> '' AND note = btrim(note)", name="note_trimmed"),
+        CheckConstraint("state_changed_at >= created_at", name="changed_after_created"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[SuggestionKind]
+    # The source it was built from, such as `alert_event:12` or `job_run:345`.
+    key: Mapped[str] = mapped_column(String(SUGGESTION_KEY_LENGTH), unique=True)
+    alert_event_id: Mapped[int | None] = mapped_column(ForeignKey("alert_event.id"), unique=True)
+    # A data-health finding, as `alphapulse.suggestions.build` stores it.
+    detail: Mapped[dict[str, Any] | None]
+    headline: Mapped[str] = mapped_column(String(SUGGESTION_TEXT_LENGTH))
+    # What to consider doing, in words. Never an order: Kushagra places every order himself.
+    action: Mapped[str] = mapped_column(String(SUGGESTION_TEXT_LENGTH))
+    created_at: Mapped[datetime]
+    state: Mapped[SuggestionState]
+    state_changed_at: Mapped[datetime]
+    snoozed_until: Mapped[datetime | None]
+    # What Kushagra did, when he marks it acted.
+    note: Mapped[str | None] = mapped_column(String(SUGGESTION_NOTE_LENGTH))
+
+
+class Notification(Base):
+    """One suggestion sent on one channel, and whether it arrived. The in-app channel delivers it
+    as the suggestion is written.
+    """
+
+    __tablename__ = "notification"
+    __table_args__ = (
+        UniqueConstraint("suggestion_id", "channel"),
+        CheckConstraint(
+            "(status = 'delivered') = (delivered_at IS NOT NULL)", name="delivered_has_time"
+        ),
+        CheckConstraint("status <> 'failed' OR detail IS NOT NULL", name="failure_has_reason"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    suggestion_id: Mapped[int] = mapped_column(ForeignKey("suggestion.id", ondelete="CASCADE"))
+    channel: Mapped[NotificationChannel]
+    status: Mapped[NotificationStatus]
+    attempted_at: Mapped[datetime]
+    delivered_at: Mapped[datetime | None]
+    # Why it failed, redacted.
+    detail: Mapped[str | None] = mapped_column(String(SUGGESTION_TEXT_LENGTH))
