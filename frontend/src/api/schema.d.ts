@@ -8925,6 +8925,7 @@ export interface components {
         };
         /**
          * SegmentStatus
+         * @description Upstox's MarketStatus, in the proto's order, since the wire sends the position.
          * @enum {string}
          */
         SegmentStatus: "PRE_OPEN_START" | "PRE_OPEN_END" | "NORMAL_OPEN" | "NORMAL_CLOSE" | "CLOSING_START" | "CLOSING_END";
