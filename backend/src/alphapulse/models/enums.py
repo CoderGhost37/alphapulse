@@ -475,6 +475,13 @@ class TaxTerm(StrEnum):
     LONG = "long"
 
 
+class ExitLoadUnit(StrEnum):
+    """How a scheme document states an exit load's holding period."""
+
+    DAYS = "days"
+    MONTHS = "months"
+
+
 class TaxRateKind(StrEnum):
     PERCENT = "percent"
     # The investor's own income-tax slab rate.
