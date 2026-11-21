@@ -74,14 +74,25 @@ def ingest_world_bank(context: JobContext, client: httpx2.Client, store: RawStor
 
 
 def ingest_imf(context: JobContext, client: httpx2.Client, store: RawStore) -> int:
-    rows = 0
-    for indicator in catalogue.IMF_INDICATORS:
-        download = fetch_imf(client, indicator.code)
-        artifact_id = _keep(context, store, Source.IMF, download)
-        for country, spec in catalogue.imf_series(indicator):
-            points = parse.imf(download.content, indicator.code, country)
-            rows += _write(context, spec, points, artifact_id)
-    return rows
+    """One request for every IMF series. WEO projections are stored like any other year, so a
+    new WEO that revises a projection adds a row for it.
+    """
+    wanted = {
+        (country, indicator.code): spec
+        for indicator in catalogue.IMF_INDICATORS
+        for country, spec in catalogue.imf_series(indicator)
+    }
+    download = fetch_imf(
+        client, catalogue.IMF_COUNTRIES, [indicator.code for indicator in catalogue.IMF_INDICATORS]
+    )
+    artifact_id = _keep(context, store, Source.IMF, download)
+    sent = parse.imf(download.content)
+    unasked = sorted(f"{indicator} for {country}" for country, indicator in sent.keys() - wanted)
+    if unasked:
+        raise parse.MacroParseError(f"the IMF sent series it was not asked for: {unasked}")
+    return sum(
+        _write(context, spec, sent.get(key, []), artifact_id) for key, spec in wanted.items()
+    )
 
 
 # A MOSPI headline is one row a month, so ten pages hold decades. More means a filter was

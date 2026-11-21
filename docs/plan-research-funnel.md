@@ -56,7 +56,7 @@ Two kinds of input, handled differently.
 | Source | What | Access | Cadence |
 |---|---|---|---|
 | World Bank WDI and Pink Sheet | Global growth, trade; monthly commodity prices (crude, metals, fertiliser, food) | WDI REST API (no key); Pink Sheet monthly XLSX | Monthly / annual |
-| IMF | WEO growth and inflation projections by country; primary commodity prices | DataMapper / SDMX API | Apr and Oct (+ Jan, Jul updates) |
+| IMF | WEO growth and inflation projections by country; primary commodity prices | IMF Data API (SDMX 3.0), no key | Apr and Oct (+ Jan, Jul updates) |
 | FRED (St. Louis Fed) | US policy rate, US 10-year yield, dollar index, Brent | REST API, free key | Daily |
 | RBI DBIE | Repo rate, **sectoral deployment of bank credit**, money supply, forex reserves, USD/INR reference rate, services exports | DBIE downloads / API (verify) | Monthly |
 | MOSPI | CPI, **IIP by industry and use-based class**, GDP and **GVA by sector** | eSankhyiki API (verify) or official release files | Monthly / quarterly |
@@ -66,6 +66,8 @@ Two kinds of input, handled differently.
 | NSDL | FPI net investment by sector | Fortnightly file (automated only if terms allow; else manual upload) | Fortnightly |
 
 Stored in `macro_series` and `macro_observation`, as the existing `macro_snapshot` is. Each observation keeps its **release date** as well as its period, so later backtests only use what was known at the time.
+
+**Built (21 Nov 2026): the IMF WEO through the IMF Data API.** The weekly `macro_imf` job reads real GDP growth, CPI inflation and the current account balance for India, the US, China and the world from the public WEO dataset (IMF.RES:WEO) in one SDMX request, because DataMapper's API stopped answering. Projected years are stored like past ones, and a new WEO that changes a value adds a row, so a backtest reads the projection known at the time. IMF.RES:WEO changes only at the April and October WEO; the January and July updates are not in it.
 
 ### Documents (text, read by the extraction step)
 

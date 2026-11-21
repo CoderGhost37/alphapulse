@@ -1,9 +1,12 @@
 """The macro parsers on responses saved from each source on 17 Nov 2026."""
 
 import json
+import re
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -37,18 +40,76 @@ def test_a_world_bank_answer_with_no_rows_is_an_empty_series() -> None:
     assert parse.world_bank(b'[{"page": 1, "pages": 0, "total": 0}, null]') == []
 
 
-def test_imf_points_include_projections_for_the_one_country() -> None:
-    points = parse.imf(fixture("imf-ngdp-rpch.json"), "NGDP_RPCH", "IND")
-
-    by_year = {point.period_start.year: point.value for point in points}
-    assert by_year[2026] == Decimal("7")
-    assert max(by_year) >= 2030
-    assert parse.imf(fixture("imf-ngdp-rpch.json"), "NGDP_RPCH", "XXX") == []
+# The IMF Data API's answer to the macro_imf job's one request, saved on 21 Nov 2026: the
+# September 2026 WEO, every catalogue indicator for India, the US, China and the world.
+IMF_WEO = "imf-weo-sdmx.json"
 
 
-def test_imf_without_the_indicator_is_an_error() -> None:
-    with pytest.raises(parse.MacroParseError, match="PCPIPCH"):
-        parse.imf(fixture("imf-ngdp-rpch.json"), "PCPIPCH", "IND")
+def imf_body(change: Callable[[dict[str, Any]], None]) -> bytes:
+    data = json.loads(fixture(IMF_WEO))
+    change(data["data"])
+    return json.dumps(data).encode()
+
+
+def test_imf_points_are_exact_decimals_by_year_with_projections() -> None:
+    series = parse.imf(fixture(IMF_WEO))
+
+    india = series["IND", "NGDP_RPCH"]
+    by_year = {point.period_start: point.value for point in india}
+    assert (min(by_year), max(by_year), len(by_year)) == (date(1980, 1, 1), date(2031, 1, 1), 52)
+    assert by_year[date(2025, 1, 1)] == Decimal("7.818816")
+    assert india == sorted(india, key=lambda point: point.period_start)
+    assert len(series["G001", "PCPIPCH"]) == 52
+    # The IMF sends no world current account balance for this key.
+    assert ("G001", "BCA_NGDPD") not in series
+    assert len(series) == 11
+
+
+def test_imf_series_without_values_are_left_out() -> None:
+    def blank_india_growth(data: dict[str, Any]) -> None:
+        for observation in data["dataSets"][0]["series"]["2:1:0"]["observations"].values():
+            observation[0] = None
+
+    assert ("IND", "NGDP_RPCH") not in parse.imf(imf_body(blank_india_growth))
+
+
+def reorder_dimensions(data: dict[str, Any]) -> None:
+    dimensions = data["structures"][0]["dimensions"]["series"]
+    dimensions[0]["keyPosition"], dimensions[1]["keyPosition"] = 1, 0
+
+
+def quarterly(data: dict[str, Any]) -> None:
+    data["structures"][0]["dimensions"]["series"][2]["values"][0]["id"] = "Q"
+
+
+def scaled(data: dict[str, Any]) -> None:
+    (scale,) = (a for a in data["structures"][0]["attributes"]["series"] if a["id"] == "SCALE")
+    scale["values"][0]["id"] = "6"
+
+
+def quarter_period(data: dict[str, Any]) -> None:
+    data["structures"][0]["dimensions"]["observation"][0]["values"][0]["value"] = "1997-Q1"
+
+
+def two_data_sets(data: dict[str, Any]) -> None:
+    data["dataSets"].append(data["dataSets"][0])
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        pytest.param(reorder_dimensions, "expected series keyed COUNTRY.INDICATOR.FREQUENCY"),
+        pytest.param(quarterly, "has frequency 'Q', not annual"),
+        pytest.param(scaled, "is scaled, and AlphaPulse never converts units"),
+        pytest.param(quarter_period, "has period '1997-Q1', not a year"),
+        pytest.param(two_data_sets, "expected one SDMX-JSON data set and structure"),
+    ],
+)
+def test_an_imf_answer_of_another_shape_is_an_error(
+    change: Callable[[dict[str, Any]], None], reason: str
+) -> None:
+    with pytest.raises(parse.MacroParseError, match=re.escape(reason)):
+        parse.imf(imf_body(change))
 
 
 def test_mospi_rows_carry_their_month_category_and_string_numbers_as_decimals() -> None:
