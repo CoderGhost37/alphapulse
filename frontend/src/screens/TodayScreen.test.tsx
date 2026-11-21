@@ -6,6 +6,7 @@ import type { Holding, Holdings, HoldingTotals } from '../api/holdings'
 import type { MarketStrip, StripIndex } from '../api/market'
 import type { NewsItem, NewsPage } from '../api/news'
 import type { ResearchRun, ResearchRunSummary, SectorScore } from '../api/sectors'
+import type { Suggestions } from '../api/suggestions'
 import type { Connection, Job } from '../api/system'
 import type { TaxRule } from '../api/tax'
 import type { Valuation } from '../api/valuation'
@@ -324,6 +325,26 @@ interface Api {
   board: CandidateBoard
   news: NewsPage
   valuation: Valuation
+  suggestions: Suggestions
+}
+
+const OPEN_SUGGESTIONS: Suggestions = {
+  as_of: '2026-11-21T09:00:00+05:30',
+  counts: { open: 4, snoozed: 1, acted: 2, dismissed: 0 },
+  suggestions: [1, 2, 3].map((n) => ({
+    id: n,
+    kind: 'data_health',
+    state: 'open',
+    snoozed_until: null,
+    headline: `The job_${n} job failed`,
+    action: 'Open the job on System, read the error and fix what it names, then run the job again.',
+    created_at: '2026-11-21T08:00:00+05:30',
+    state_changed_at: '2026-11-21T08:00:00+05:30',
+    note: null,
+    event: null,
+    health: { reason: 'job_failed', job: `job_${n}`, run_id: n, error: 'RuntimeError: boom', failed_at: '2026-11-21T07:59:00+05:30' },
+    notifications: [],
+  })),
 }
 
 const FULL: Api = {
@@ -338,6 +359,7 @@ const FULL: Api = {
   board: BOARD,
   news: news(Array.from({ length: 10 }, (_, n) => story(n + 1))),
   valuation: VALUATION,
+  suggestions: OPEN_SUGGESTIONS,
 }
 
 const EMPTY: Api = {
@@ -357,6 +379,7 @@ const EMPTY: Api = {
   board: { run: null, groups: BOARD.groups.map((group) => ({ ...group, rows: [] })) },
   news: news([], 0),
   valuation: EMPTY_VALUATION,
+  suggestions: { ...OPEN_SUGGESTIONS, counts: { open: 0, snoozed: 0, acted: 0, dismissed: 0 }, suggestions: [] },
 }
 
 const ROUTES: Record<string, keyof Api> = {
@@ -371,6 +394,7 @@ const ROUTES: Record<string, keyof Api> = {
   '/api/candidates': 'board',
   '/api/news': 'news',
   '/api/market/valuation': 'valuation',
+  '/api/suggestions': 'suggestions',
 }
 
 function json(body: unknown, status = 200) {
@@ -555,6 +579,22 @@ describe('Today', () => {
     expect(yourBook.getByText(/Groww lists 3 holdings with no lots yet/)).toBeInTheDocument()
   })
 
+  it('shows the open suggestions count and the newest three, linked to the inbox', async () => {
+    const asked = stubApi(FULL)
+    renderApp('/')
+
+    const suggestions = await card('Suggestions')
+    expect(await suggestions.findByText('open')).toHaveTextContent('4 open')
+    const newest = within(suggestions.getByRole('list', { name: 'Newest open suggestions' }))
+    expect(newest.getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent)).toEqual([
+      'The job_1 job failed',
+      'The job_2 job failed',
+      'The job_3 job failed',
+    ])
+    expect(suggestions.getByRole('link', { name: 'Inbox' })).toHaveAttribute('href', '/suggestions')
+    expect(asked).toContain('/api/suggestions?state=open&limit=3')
+  })
+
   it('shows the watchlist movers, up to five each way, largest first', async () => {
     stubApi(FULL)
     renderApp('/')
@@ -619,6 +659,7 @@ describe('Today', () => {
     expect(await book.findByText(/No holdings yet: enter them on/)).toBeInTheDocument()
     expect(book.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/import')
     expect(await (await card('Needs attention')).findByText('Nothing needs you')).toBeInTheDocument()
+    expect(await (await card('Suggestions')).findByText('Nothing open')).toBeInTheDocument()
     expect(await (await card('Watchlist movers')).findByText('Nothing is on the watchlist')).toBeInTheDocument()
     const funnel = await card('Funnel')
     expect(await funnel.findByText('No research run yet')).toBeInTheDocument()
@@ -637,9 +678,10 @@ describe('Today', () => {
   })
 
   it('shows a failed section on its own and still renders the others', async () => {
-    stubApi(FULL, ['strip', 'holdings', 'watchlist', 'runs', 'board', 'news'])
+    stubApi(FULL, ['strip', 'holdings', 'watchlist', 'runs', 'board', 'news', 'suggestions'])
     renderApp('/')
 
+    expect(await (await card('Suggestions')).findByRole('alert')).toHaveTextContent('The suggestions could not be loaded.')
     expect(await (await card('Market')).findByRole('alert')).toHaveTextContent('The market strip could not be loaded.')
     expect(await (await card('Your book')).findByRole('alert')).toHaveTextContent('The holdings could not be loaded.')
     expect(await (await card('Watchlist movers')).findByRole('alert')).toHaveTextContent('The watchlist could not be loaded.')

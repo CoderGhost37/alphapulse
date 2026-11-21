@@ -1,11 +1,12 @@
 import Big from 'big.js'
-import { Briefcase, Eye, Funnel, Newspaper } from 'lucide-react'
+import { Briefcase, Eye, Funnel, Inbox, Newspaper } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useCandidateBoard } from '../api/candidates'
 import { useHoldings, type Holding, type Holdings } from '../api/holdings'
 import { NEWS_DAYS, useHeadlines } from '../api/news'
 import { useResearchRun, useResearchRuns, type SectorScore } from '../api/sectors'
+import { useSuggestions } from '../api/suggestions'
 import { useWatchlist, type WatchlistRow } from '../api/watchlist'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -24,6 +25,7 @@ import { TodayStrip } from './TodayStrip'
 const MOVERS = 5
 const TOP_SECTORS = 5
 const HEADLINES = 10
+const TOP_SUGGESTIONS = 3
 
 function Figure({ label, value, children }: { label: string; value: ReactNode; children: ReactNode }) {
   return (
@@ -158,6 +160,45 @@ function BookCard() {
           <span className="tabular">{formatInr(holdings.data.totals.without_lots_value)}</span> at the latest stored closes. They are left out of the
           book&apos;s figures until the Groww trade export is imported.
         </p>
+      )}
+    </Card>
+  )
+}
+
+function SuggestionsCard() {
+  const suggestions = useSuggestions({ state: 'open', limit: TOP_SUGGESTIONS })
+  const open = suggestions.data?.counts.open ?? 0
+  return (
+    <Card
+      title="Suggestions"
+      description={`What your rules and the data health checks ask you to consider, the newest ${TOP_SUGGESTIONS} open first.`}
+      actions={
+        <Link className={styles.link} to="/suggestions">
+          Inbox
+        </Link>
+      }
+    >
+      {suggestions.isPending && <p role="status">Loading the suggestions.</p>}
+      {suggestions.isError && <p role="alert">{suggestions.error.message}</p>}
+      {suggestions.data && open === 0 && (
+        <EmptyState icon={Inbox} title="Nothing open" compact>
+          <p>A suggestion arrives when one of your rules fires, a job fails or the Upstox token nears its expiry.</p>
+        </EmptyState>
+      )}
+      {suggestions.data && open > 0 && (
+        <>
+          <p className={styles.funnelLine}>
+            <strong className="tabular">{formatQuantity(String(open))}</strong> open
+          </p>
+          <ol className={styles.suggestionList} aria-label="Newest open suggestions">
+            {suggestions.data.suggestions.map((suggestion) => (
+              <li key={suggestion.id} className={styles.suggestion}>
+                <strong>{suggestion.headline}</strong>
+                <span className={styles.muted}>{suggestion.action}</span>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </Card>
   )
@@ -369,11 +410,12 @@ export function TodayScreen() {
     <Page>
       <PageHeader
         title="Today"
-        description="Where the market is, what the book is worth, what changed and what needs you. Everything is end of day, read from the stored data when shown."
+        description="Where the market is, what the book is worth, what changed, what your rules suggest and what needs you. Everything is end of day, read from the stored data when shown."
       />
       <TodayStrip />
       <div className={styles.grid}>
         <BookCard />
+        <SuggestionsCard />
         <AttentionCard />
         <MoversCard />
         <FunnelCard />

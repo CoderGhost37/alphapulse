@@ -1,0 +1,343 @@
+import { Inbox } from 'lucide-react'
+import { useId, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
+import { useRules, type ConditionSpec } from '../api/rules'
+import {
+  useMoveSuggestion,
+  useSuggestions,
+  type Suggestion,
+  type SuggestionKind,
+  type SuggestionState,
+} from '../api/suggestions'
+import { Button } from '../components/Button'
+import { type Calculation, CalculationDrawer } from '../components/CalculationDrawer'
+import { Card } from '../components/Card'
+import { EmptyState } from '../components/EmptyState'
+import { Page } from '../components/Page'
+import { PageHeader } from '../components/PageHeader'
+import { formatInr, formatIstDate, formatIstDateTime } from '../lib/format'
+import { BOOK_NAMES, comparisonText, describeCondition, evidenceCalculation } from './ruleLabels'
+import styles from './SuggestionsScreen.module.css'
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const STATES: readonly SuggestionState[] = ['open', 'snoozed', 'acted', 'dismissed']
+const KINDS: readonly SuggestionKind[] = ['rule', 'data_health']
+
+const STATE_NAMES: Record<SuggestionState, string> = {
+  open: 'Open',
+  snoozed: 'Snoozed',
+  acted: 'Acted',
+  dismissed: 'Dismissed',
+}
+
+const KIND_NAMES: Record<SuggestionKind, string> = {
+  rule: 'Rules',
+  data_health: 'Data health',
+}
+
+const CHANNEL_NAMES = { in_app: 'in app' } as const
+
+type Show = (calculation: Calculation) => void
+
+function isLive(suggestion: Suggestion): boolean {
+  return suggestion.state === 'open' || suggestion.state === 'snoozed'
+}
+
+function StateLine({ suggestion }: { suggestion: Suggestion }) {
+  switch (suggestion.state) {
+    case 'open':
+      return null
+    case 'snoozed':
+      return <p className={styles.stateLine}>Snoozed until {formatIstDateTime(suggestion.snoozed_until)}.</p>
+    case 'dismissed':
+      return <p className={styles.stateLine}>Dismissed {formatIstDateTime(suggestion.state_changed_at)}.</p>
+    case 'acted':
+      return (
+        <p className={styles.stateLine}>
+          You acted on it, marked {formatIstDateTime(suggestion.state_changed_at)}
+          {suggestion.note ? `: ${suggestion.note}` : '.'}
+        </p>
+      )
+  }
+}
+
+function RuleWorking({ suggestion, specs, show }: { suggestion: Suggestion; specs: readonly ConditionSpec[]; show: Show }) {
+  const event = suggestion.event
+  if (!event) return null
+  const subject = event.symbol ?? event.name
+  const spec = specs.find((item) => item.kind === event.rule.condition)
+  return (
+    <dl className={styles.facts}>
+      <div>
+        <dt>Rule</dt>
+        <dd>
+          {event.rule.name}, version {event.rule.version}
+        </dd>
+      </div>
+      <div>
+        <dt>Condition</dt>
+        <dd>{spec ? describeCondition(spec, event.rule.parameters) : event.rule.condition}</dd>
+      </div>
+      <div>
+        <dt>Book</dt>
+        <dd>{BOOK_NAMES[event.rule.book]}</dd>
+      </div>
+      {event.rule.stop && (
+        <div>
+          <dt>Stop</dt>
+          <dd>{formatInr(event.rule.stop)}</dd>
+        </div>
+      )}
+      <div>
+        <dt>Fired</dt>
+        <dd>
+          Session of {formatIstDate(event.session)}, recorded {formatIstDateTime(event.recorded_at)}
+        </dd>
+      </div>
+      <div className={styles.wide}>
+        <dt>What it saw</dt>
+        <dd>
+          <button
+            type="button"
+            className={styles.figure}
+            onClick={() => show(evidenceCalculation(event.evidence, event.rule.name, subject))}
+            aria-label={`${event.rule.name} for ${subject} on ${formatIstDate(event.session)}, how was this calculated`}
+          >
+            {comparisonText(event.evidence)}
+          </button>
+        </dd>
+      </div>
+      <div>
+        <dt>Name</dt>
+        <dd>
+          <Link to={`/dossier/${event.isin}`} className={styles.link}>
+            {event.name}
+          </Link>
+        </dd>
+      </div>
+    </dl>
+  )
+}
+
+function HealthWorking({ suggestion }: { suggestion: Suggestion }) {
+  const health = suggestion.health
+  if (!health) return null
+  if (health.reason === 'job_failed') {
+    return (
+      <dl className={styles.facts}>
+        <div>
+          <dt>Job</dt>
+          <dd>
+            {health.job}, run {health.run_id}
+          </dd>
+        </div>
+        <div>
+          <dt>Failed</dt>
+          <dd>{formatIstDateTime(health.failed_at)}</dd>
+        </div>
+        <div className={styles.wide}>
+          <dt>Error</dt>
+          <dd>
+            <code className={styles.error}>{health.error}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Fix it on</dt>
+          <dd>
+            <Link to="/system" className={styles.link}>
+              System
+            </Link>
+          </dd>
+        </div>
+      </dl>
+    )
+  }
+  return (
+    <dl className={styles.facts}>
+      <div>
+        <dt>Expires</dt>
+        <dd>{formatIstDateTime(health.expires_at)}</dd>
+      </div>
+      <div>
+        <dt>Days left when reminded</dt>
+        <dd className="tabular">{health.days_left}</dd>
+      </div>
+      <div>
+        <dt>Token checked</dt>
+        <dd>{formatIstDateTime(health.checked_at)}</dd>
+      </div>
+      <div>
+        <dt>Fix it on</dt>
+        <dd>
+          <Link to="/system" className={styles.link}>
+            System
+          </Link>
+        </dd>
+      </div>
+    </dl>
+  )
+}
+
+function Moves({ suggestion }: { suggestion: Suggestion }) {
+  const move = useMoveSuggestion()
+  const [acting, setActing] = useState(false)
+  const [note, setNote] = useState('')
+  const noteId = useId()
+  const id = suggestion.id
+  const snooze = (days: number) => move.mutate({ kind: 'snooze', id, until: new Date(Date.now() + days * DAY_MS).toISOString() })
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    move.mutate({ kind: 'act', id, note: note.trim() === '' ? null : note.trim() })
+  }
+
+  return (
+    <>
+      {acting ? (
+        <form className={styles.actForm} onSubmit={submit} aria-label={`Mark ${suggestion.headline} acted`}>
+          <label htmlFor={noteId} className={styles.label}>
+            What you did (optional)
+          </label>
+          <textarea id={noteId} className={styles.note} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+          <div className={styles.moves}>
+            <Button type="submit" variant="primary" disabled={move.isPending}>
+              Save as acted
+            </Button>
+            <Button variant="ghost" onClick={() => setActing(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className={styles.moves} role="group" aria-label={`Moves for ${suggestion.headline}`}>
+          <Button variant="ghost" disabled={move.isPending} onClick={() => snooze(1)}>
+            Snooze 1 day
+          </Button>
+          <Button variant="ghost" disabled={move.isPending} onClick={() => snooze(7)}>
+            Snooze 1 week
+          </Button>
+          <Button variant="ghost" disabled={move.isPending} onClick={() => move.mutate({ kind: 'dismiss', id })}>
+            Dismiss
+          </Button>
+          <Button variant="ghost" onClick={() => setActing(true)}>
+            Mark acted
+          </Button>
+        </div>
+      )}
+      {move.isError && (
+        <p role="alert" className={styles.error}>
+          {move.error.message}
+        </p>
+      )}
+    </>
+  )
+}
+
+function SuggestionItem({ suggestion, specs, show }: { suggestion: Suggestion; specs: readonly ConditionSpec[]; show: Show }) {
+  const headingId = useId()
+  const delivered = suggestion.notifications
+    .filter((n) => n.status === 'delivered')
+    .map((n) => `${CHANNEL_NAMES[n.channel]} ${formatIstDateTime(n.delivered_at)}`)
+  return (
+    <li className={styles.item} aria-labelledby={headingId} data-state={suggestion.state}>
+      <div className={styles.itemHead}>
+        <h3 id={headingId} className={styles.headline}>
+          {suggestion.headline}
+        </h3>
+        <span className={styles.tags}>
+          <span className={styles.tag}>{KIND_NAMES[suggestion.kind]}</span>
+          <span className={styles.tag} data-state={suggestion.state}>
+            {STATE_NAMES[suggestion.state]}
+          </span>
+        </span>
+      </div>
+      <p className={styles.action}>{suggestion.action}</p>
+      <RuleWorking suggestion={suggestion} specs={specs} show={show} />
+      <HealthWorking suggestion={suggestion} />
+      <StateLine suggestion={suggestion} />
+      <p className={styles.delivery}>
+        Built {formatIstDateTime(suggestion.created_at)}
+        {delivered.length > 0 ? `; delivered ${delivered.join(', ')}.` : '.'}
+      </p>
+      {isLive(suggestion) && <Moves suggestion={suggestion} />}
+    </li>
+  )
+}
+
+function Filter<Value extends string>({
+  label,
+  values,
+  chosen,
+  names,
+  counts,
+  onChoose,
+}: {
+  label: string
+  values: readonly Value[]
+  chosen: Value | undefined
+  names: Record<Value, string>
+  counts?: Record<Value, number>
+  onChoose: (value: Value | undefined) => void
+}) {
+  return (
+    <div role="group" aria-label={label} className={styles.filter}>
+      <button type="button" className={styles.chip} aria-pressed={chosen === undefined} onClick={() => onChoose(undefined)}>
+        All
+      </button>
+      {values.map((value) => (
+        <button key={value} type="button" className={styles.chip} aria-pressed={chosen === value} onClick={() => onChoose(value)}>
+          {names[value]}
+          {counts && <> <span className="tabular">{counts[value]}</span></>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function SuggestionsScreen() {
+  const [state, setState] = useState<SuggestionState | undefined>(undefined)
+  const [kind, setKind] = useState<SuggestionKind | undefined>(undefined)
+  const suggestions = useSuggestions({ state, kind })
+  const rules = useRules()
+  const [calculation, setCalculation] = useState<Calculation | null>(null)
+  const data = suggestions.data
+  const specs = rules.data?.conditions ?? []
+
+  return (
+    <Page>
+      <PageHeader
+        title="Suggestions"
+        description="What your rules and the data health checks ask you to consider, open first and newest first. Each opens the rule and the numbers behind it. You place every order yourself."
+      />
+      <Card title="Inbox" description="Snooze one to put it away for a while, dismiss it, or mark that you acted on it yourself.">
+        <Filter label="State" values={STATES} chosen={state} names={STATE_NAMES} counts={data?.counts} onChoose={setState} />
+        <Filter label="Kind" values={KINDS} chosen={kind} names={KIND_NAMES} onChoose={setKind} />
+        {suggestions.isPending && <p className={styles.hint}>Loading the suggestions.</p>}
+        {suggestions.isError && (
+          <p role="alert" className={styles.error}>
+            {suggestions.error.message}
+          </p>
+        )}
+        {data && data.suggestions.length === 0 && (
+          <EmptyState icon={Inbox} title={state ? `Nothing ${STATE_NAMES[state].toLowerCase()}` : 'No suggestions yet'} compact>
+            <p>
+              A suggestion arrives when one of your{' '}
+              <Link to="/rules" className={styles.link}>
+                rules
+              </Link>{' '}
+              fires, a job fails or the Upstox token nears its expiry.
+            </p>
+          </EmptyState>
+        )}
+        {data && data.suggestions.length > 0 && (
+          <ul className={styles.list} aria-label="Suggestions">
+            {data.suggestions.map((suggestion) => (
+              <SuggestionItem key={suggestion.id} suggestion={suggestion} specs={specs} show={setCalculation} />
+            ))}
+          </ul>
+        )}
+      </Card>
+      {calculation && <CalculationDrawer calculation={calculation} open onClose={() => setCalculation(null)} />}
+    </Page>
+  )
+}

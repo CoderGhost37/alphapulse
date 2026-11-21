@@ -349,3 +349,23 @@
   font-weight: 600;
   color: var(--ap-text);
 }
+
+/* Today's newest open suggestions: the headline, then the action under it. */
+.suggestionList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-3);
+  margin: var(--ap-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}

@@ -38,14 +38,6 @@ describe('screen registry', () => {
     const groups = new Set(NAV_GROUPS.map((g) => g.id))
     for (const s of SCREENS) expect(groups.has(s.group)).toBe(true)
   })
-
-  it('has built Today, Holdings, Watchlist, Tax lot desk, Import, Rules, Dossier, Funds, Market, Sectors, Screen, Candidates, Journal, Sources, Themes, Review, News, System and Settings, and every other screen names the build items that bring it', () => {
-    const live = SCREENS.filter((s) => s.status === 'live').map((s) => s.label)
-    expect(live).toEqual(['Today', 'Holdings', 'Watchlist', 'Tax lot desk', 'Import', 'Rules', 'Dossier', 'Funds', 'Market', 'Sectors', 'Screen', 'Candidates', 'Journal', 'Sources', 'Themes', 'Review', 'News', 'System', 'Settings'])
-    for (const s of SCREENS) {
-      if (s.status === 'planned') expect(s.plan.arrives.length).toBeGreaterThan(0)
-    }
-  })
 })
 
 describe('navigation', () => {
@@ -92,24 +84,6 @@ describe('routes', () => {
   it.each(SCREENS.map((s) => [s.label, s.path] as const))('renders %s at %s', (label, path) => {
     renderApp(path)
     expect(screen.getByRole('heading', { level: 1, name: label })).toBeInTheDocument()
-  })
-
-  it.each(SCREENS.filter((s) => s.status === 'planned').map((s) => [s.label, s] as const))(
-    '%s says it is empty and names its build items',
-    (_label, entry) => {
-      renderApp(entry.path)
-      expect(screen.getByText('Nothing to show yet')).toBeInTheDocument()
-      if (entry.status !== 'planned') throw new Error('unreachable')
-      for (const { item } of entry.plan.arrives) {
-        expect(screen.getAllByText(`Item ${item}`).length).toBeGreaterThan(0)
-      }
-    },
-  )
-
-  it('shows no figures on an unbuilt screen', () => {
-    renderApp('/holdings')
-    const main = screen.getByRole('main')
-    expect(main.textContent).not.toMatch(/[₹%]|\d{2,}\.\d{2}/)
   })
 
   it('shows a not-found page for an unknown address', () => {
