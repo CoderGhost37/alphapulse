@@ -1,6 +1,6 @@
-"""A stand-in for Upstox's market data feed on a loopback port. It answers the first handshake
-with a redirect to a second path, as Upstox does, sends market_info, and answers each `sub` with
-a snapshot of the keys just subscribed.
+"""A stand-in for Upstox's market data feed on two loopback ports. The first answers the
+handshake with a redirect to the second, another origin as Upstox's feeder host is. The second
+sends market_info and answers each `sub` with a snapshot of the keys just subscribed.
 """
 
 import json
@@ -27,11 +27,11 @@ class FakeUpstox:
         self.requests: list[dict[str, Any]] = []
         self.subscribed: set[str] = set()
         self.refuse_with: int | None = None
-        self.redirect_to = FEEDER_PATH
         self.snapshots = True
         self.closed = 0
         self._connection: ServerConnection | None = None
         self._server: Server | None = None
+        self._feeder: Server | None = None
 
     @property
     def url(self) -> str:
@@ -58,7 +58,9 @@ class FakeUpstox:
         if self.refuse_with is not None:
             return connection.respond(HTTPStatus(self.refuse_with), "refused\n")
         response = connection.respond(HTTPStatus.FOUND, "")
-        response.headers["Location"] = self.redirect_to
+        assert self._feeder is not None
+        host, port = self._feeder.socket.getsockname()
+        response.headers["Location"] = f"ws://{host}:{port}{FEEDER_PATH}"
         return response
 
     def _handle(self, connection: ServerConnection) -> None:
@@ -82,12 +84,19 @@ class FakeUpstox:
 
     @contextmanager
     def running(self) -> Iterator["FakeUpstox"]:
-        with serve(self._handle, "127.0.0.1", 0, process_request=self._process_request) as server:
-            self._server = server
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
+        with (
+            serve(self._handle, "127.0.0.1", 0, process_request=self._process_request) as server,
+            serve(self._handle, "127.0.0.1", 0, process_request=self._process_request) as feeder,
+        ):
+            self._server, self._feeder = server, feeder
+            threads = [
+                threading.Thread(target=s.serve_forever, daemon=True) for s in (server, feeder)
+            ]
+            for thread in threads:
+                thread.start()
             try:
                 yield self
             finally:
-                server.shutdown()
-                thread.join(5)
+                for s, thread in zip((server, feeder), threads, strict=True):
+                    s.shutdown()
+                    thread.join(5)

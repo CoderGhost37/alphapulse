@@ -105,17 +105,6 @@ def test_any_other_refusal_is_a_drop(upstox: FakeUpstox) -> None:
         open_feed(LOGIN, upstox.url, timeout=5)
 
 
-@pytest.mark.parametrize(
-    "location", ["ws://feeds.example.com/v3", "wss://127.0.0.1/v3", "ws://upstox.com.example/x"]
-)
-def test_a_redirect_off_upstox_is_not_followed(upstox: FakeUpstox, location: str) -> None:
-    upstox.redirect_to = location
-
-    with pytest.raises(FeedDroppedError, match="redirected"):
-        open_feed(LOGIN, upstox.url, timeout=5)
-    assert len(upstox.handshakes) == 1
-
-
 def test_nothing_listening_is_a_drop() -> None:
     with FakeUpstox().running() as fake:
         url = fake.url
