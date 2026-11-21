@@ -1,0 +1,15 @@
+[Unit]
+Description=AlphaPulse worker (scheduler and jobs; the only process with secrets)
+After=alphapulse-postgres.service
+Requires=alphapulse-postgres.service
+
+[Service]
+WorkingDirectory=%h/code/alphapulse/backend
+EnvironmentFile=%h/.config/alphapulse/app.env
+EnvironmentFile=%h/.config/alphapulse/worker.env
+ExecStart=%h/.local/bin/uv run --frozen alphapulse worker
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
