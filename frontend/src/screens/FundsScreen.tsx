@@ -1,3 +1,4 @@
+import Big from 'big.js'
 import { useId, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
@@ -21,7 +22,15 @@ import { LineChart } from '../components/LineChart'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { Sheet } from '../components/Sheet'
-import { formatIstDate, formatIstDateTime, formatIstMonth, formatNav, formatPercent, formatQuantity } from '../lib/format'
+import {
+  changeBetween,
+  formatIstDate,
+  formatIstDateTime,
+  formatIstMonth,
+  formatNav,
+  formatPercent,
+  formatQuantity,
+} from '../lib/format'
 import { ExitLoadSection } from './ExitLoadSection'
 import styles from './FundsScreen.module.css'
 import { SCHEME_CLASSES, SCHEME_CLASS_LABELS } from './taxLabels'
@@ -287,7 +296,7 @@ function SchemeSheet({ fund, show }: { fund: FundDetail; show: (calculation: Cal
             ? `Tax class: ${SCHEME_CLASS_LABELS[fund.tax_class.tax_class]}${fund.tax_class.overridden ? ', overridden' : ''}.`
             : 'No tax class yet.'}
         </p>
-        {scheme.latest_nav && (
+        {scheme.latest_nav && fund.navs.length < 2 && (
           <p className={styles.nav}>
             {formatNav(scheme.latest_nav.nav)}{' '}
             <span className={styles.hint}>
@@ -332,16 +341,50 @@ function NavChart({ fund }: { fund: FundDetail }) {
   // The last NAV of each month keeps the line readable over ten years of days.
   const monthly = navs.filter((point, index) => index === navs.length - 1 || navs[index + 1]!.nav_date.slice(0, 7) !== point.nav_date.slice(0, 7))
   const first = navs[0]!
+  const previous = navs[navs.length - 2]!
   const last = navs[navs.length - 1]!
+  const change = changeBetween(previous.nav, last.nav)
+  const yearBefore = `${Number(last.nav_date.slice(0, 4)) - 1}${last.nav_date.slice(4)}`
+  const year = navs.filter((point) => point.nav_date > yearBefore).map((point) => point.nav)
+  const low = year.reduce((min, nav) => (new Big(nav).lt(min) ? nav : min))
+  const high = year.reduce((max, nav) => (new Big(nav).gt(max) ? nav : max))
   return (
     <section aria-labelledby="fund-nav" className={styles.section}>
-      <h3 id="fund-nav" className={styles.heading}>
-        NAV
-      </h3>
+      <div className={styles.navHeader}>
+        <h3 id="fund-nav" className={styles.heading}>
+          NAV
+        </h3>
+        <div className={styles.navLatest}>
+          <p className={styles.navValue}>{formatNav(last.nav)}</p>
+          <p className={styles.hint}>
+            {NAV_SOURCE} · {formatIstDate(last.nav_date)}
+          </p>
+        </div>
+      </div>
+      <div className={styles.navRow}>
+        <p className={styles.navChange}>
+          <span>
+            <Change kind="inr" value={change.diff} />
+            {change.percent !== null && (
+              <>
+                {' ('}
+                <Change kind="percent" value={change.percent} />)
+              </>
+            )}
+          </span>
+          <span className={styles.muted}>since {formatIstDate(previous.nav_date)}</span>
+          <span className={styles.pill}>End of day</span>
+        </p>
+        <p className={styles.navRange}>
+          52-week low <span className="tabular">{formatNav(low)}</span> · high{' '}
+          <span className="tabular">{formatNav(high)}</span>
+        </p>
+      </div>
       <LineChart
         summary={`NAV at the last NAV date of each month, ${monthly.length} months from ${formatIstDate(first.nav_date)} to ${formatIstDate(last.nav_date)}, from ${formatNav(first.nav)} to ${formatNav(last.nav)}.`}
         points={monthly.map((point) => ({ label: formatIstMonth(point.nav_date), value: point.nav }))}
         unit="NAV (₹)"
+        tone="price"
       />
       <p className={styles.hint}>
         {formatQuantity(String(navs.length))} NAVs stored from {formatIstDate(first.nav_date)}; the line shows each month's last.
