@@ -523,7 +523,9 @@ class TaxRegime(StrEnum):
 
 
 class WatchlistBook(StrEnum):
-    """The book a watched name would be bought into, which decides the rules it is offered."""
+    """The book a watched name would be bought into, which decides the rules it is offered. A
+    rule names the book it is for too.
+    """
 
     LONG_TERM = "long_term"
     SHORT_TERM = "short_term"
@@ -551,3 +553,42 @@ class FlowParticipant(StrEnum):
 
     FII = "fii"
     DII = "dii"
+
+
+class RuleCondition(StrEnum):
+    """What a rule looks for in a name's daily bars. The parameters are in `rules.conditions`."""
+
+    PRICE_CROSS = "price_cross"
+    NEAR_52W = "near_52w"
+    DRAWDOWN = "drawdown"
+    EMA_CROSS = "ema_cross"
+    RSI_REENTRY = "rsi_reentry"
+    MACD_CROSS = "macd_cross"
+    VOLUME_SPIKE = "volume_spike"
+
+
+class RuleScope(StrEnum):
+    """The names a rule watches: one instrument, or each name on the watchlist (in the rule's
+    book), held in an open lot, or in research or candidate state on the candidate board.
+    """
+
+    INSTRUMENT = "instrument"
+    WATCHLIST = "watchlist"
+    HOLDINGS = "holdings"
+    CANDIDATES = "candidates"
+
+
+class RuleCadence(StrEnum):
+    """When a rule is evaluated. Live rules wait for the feed (main plan items 26 and 28)."""
+
+    END_OF_DAY = "end_of_day"
+
+
+class RulePhase(StrEnum):
+    """Where a rule stands for one name: armed to fire, fired and waiting for its condition to
+    clear, or cleared but inside its cooldown.
+    """
+
+    ARMED = "armed"
+    FIRED = "fired"
+    COOLING_DOWN = "cooling_down"
