@@ -162,6 +162,22 @@ def test_the_groww_transport_refuses_anything_else_before_sending(method: str, u
     assert sent == []
 
 
+@pytest.mark.parametrize(("method", "url"), [("POST", GROWW_LOGIN), ("GET", GROWW_HOLDINGS)])
+def test_the_groww_transport_refuses_a_path_rewritten_on_the_wire(method: str, url: str) -> None:
+    sent: list[httpx2.Request] = []
+
+    def groww(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200)
+
+    with (
+        httpx2.Client(transport=GuardedTransport(httpx2.MockTransport(groww))) as http,
+        pytest.raises(ForbiddenRequestError, match="refused"),
+    ):
+        http.request(method, url, extensions={"target": b"/v1/order/create"})
+    assert sent == []
+
+
 def test_the_groww_transport_never_follows_a_redirect() -> None:
     def groww(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(302, headers={"Location": "https://api.groww.in/v1/order/create"})

@@ -22,6 +22,7 @@ from alphapulse.clock import IST
 from alphapulse.groww.client import (
     Credentials,
     GrowwCallError,
+    GrowwError,
     GrowwHolding,
     HoldingsRead,
     open_client,
@@ -31,6 +32,7 @@ from alphapulse.jobs.job import JobContext
 from alphapulse.ledger.accounts import create_account
 from alphapulse.ledger.errors import InvalidEntryError, NotFoundError
 from alphapulse.ledger.transactions import resolve_instrument
+from alphapulse.logs import redact
 from alphapulse.models import Account, HoldingSnapshot, ProviderStatus
 from alphapulse.models.enums import AccountKind, LoginStatus, Provider, Source
 from alphapulse.raw_store import RawStore
@@ -80,6 +82,8 @@ def _text(path: Path) -> str:
         raise _UnreadError(LoginStatus.UNREADABLE, f"{path} cannot be read: {reason}.") from error
     if not text:
         raise _UnreadError(LoginStatus.UNREADABLE, f"{path} is empty.")
+    if any(character.isspace() for character in text):
+        raise _UnreadError(LoginStatus.UNREADABLE, f"{path} holds more than one value.")
     return text
 
 
@@ -186,6 +190,9 @@ def _fetch(
             return expires_at, client.holdings(login)
         except GrowwCallError as error:
             return LoginResult(error.status, at, error.detail, expires_at, error.http_status)
+        except (GrowwError, httpx2.HTTPError) as error:
+            detail = redact(f"Groww could not be read: {error}")[:DETAIL_LENGTH]
+            return LoginResult(LoginStatus.UNCONFIRMED, at, detail, expires_at, None)
 
 
 def _sync(context: JobContext, settings: Settings, expires_at: datetime, read: HoldingsRead) -> int:

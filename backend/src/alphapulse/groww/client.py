@@ -60,7 +60,10 @@ class GuardedTransport(httpx2.BaseTransport):
 
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:
         # The URL as it goes on the wire, so an escape, a query or a port cannot slip past.
-        if (request.method, str(request.url)) not in ALLOWED:
+        # An extension such as `target` rewrites the path on the wire, so only the timeout passes.
+        if (request.method, str(request.url)) not in ALLOWED or set(request.extensions) - {
+            "timeout"
+        }:
             raise ForbiddenRequestError(
                 f"{request.method} {request.url} is refused: AlphaPulse sends Groww only its "
                 "login and its holdings read"

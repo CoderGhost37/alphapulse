@@ -331,6 +331,17 @@ def test_a_refused_login_needs_approval_fails_the_run_and_keeps_the_last_sync(
     assert list(harness.snapshots()) == [(SLOT.date(), ALPHA[0])]
 
 
+def test_a_redirect_at_login_fails_the_run_and_is_recorded(harness: Harness) -> None:
+    harness.groww.login = lambda _: httpx2.Response(302, headers={"Location": "https://x.test/"})
+    result = harness.run()
+
+    assert result.status is JobStatus.FAILED
+    row = harness.status()
+    assert (row.status, row.http_status) == (LoginStatus.UNCONFIRMED, None)
+    assert row.detail is not None
+    assert "never follows a redirect" in row.detail
+
+
 def test_groww_off_records_why_and_sends_nothing(harness: Harness) -> None:
     result = harness.run(settings=Settings(raw_data_dir=harness.raw))
 
@@ -348,6 +359,11 @@ def test_groww_off_records_why_and_sends_nothing(harness: Harness) -> None:
     [
         (lambda path: path.unlink(), LoginStatus.MISSING, "There is no file at"),
         (lambda path: path.write_text("\n"), LoginStatus.UNREADABLE, "is empty."),
+        (
+            lambda path: path.write_text("KEY\nSECOND LINE\n"),
+            LoginStatus.UNREADABLE,
+            "holds more than one value.",
+        ),
     ],
 )
 def test_a_missing_or_empty_key_file_fails_without_a_request(
