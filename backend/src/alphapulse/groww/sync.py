@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.groww.client import (
+    VISIBLE,
     Credentials,
     GrowwCallError,
     GrowwError,
@@ -82,7 +83,7 @@ def _text(path: Path) -> str:
         raise _UnreadError(LoginStatus.UNREADABLE, f"{path} cannot be read: {reason}.") from error
     if not text:
         raise _UnreadError(LoginStatus.UNREADABLE, f"{path} is empty.")
-    if any(character.isspace() or not character.isascii() for character in text):
+    if not VISIBLE.fullmatch(text):
         raise _UnreadError(LoginStatus.UNREADABLE, f"{path} must hold one ASCII value.")
     return text
 

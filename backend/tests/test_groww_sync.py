@@ -342,17 +342,17 @@ def test_a_redirect_at_login_fails_the_run_and_is_recorded(harness: Harness) -> 
     assert "never follows a redirect" in row.detail
 
 
-def test_a_token_groww_sends_that_cannot_be_a_header_fails_and_is_recorded(
-    harness: Harness,
-) -> None:
-    body = b'{"token": "t\\u00f6ken", "expiry": "2026-11-21T06:00:00", "active": true}'
+def test_a_token_with_a_control_character_is_never_kept_or_sent(harness: Harness) -> None:
+    body = b'{"token": "\\u0000' + TOKEN.encode() + b'", "expiry": "2026-11-21T06:00:00"}'
     harness.groww.login = lambda _: httpx2.Response(200, content=body, headers=JSON)
     result = harness.run()
 
     assert result.status is JobStatus.FAILED
     assert harness.groww.sent() == [("POST", LOGIN_URL)]
     row = harness.status()
-    assert (row.status, row.http_status) == (LoginStatus.UNCONFIRMED, None)
+    assert row.status is LoginStatus.UNCONFIRMED
+    assert TOKEN not in (row.detail or "")
+    assert TOKEN not in (result.error or "")
 
 
 def test_groww_off_records_why_and_sends_nothing(harness: Harness) -> None:
@@ -374,6 +374,11 @@ def test_groww_off_records_why_and_sends_nothing(harness: Harness) -> None:
         (lambda path: path.write_text("\n"), LoginStatus.UNREADABLE, "is empty."),
         (
             lambda path: path.write_text("KEY\nSECOND LINE\n"),
+            LoginStatus.UNREADABLE,
+            "must hold one ASCII value.",
+        ),
+        (
+            lambda path: path.write_bytes(b"\x00KEY\n"),
             LoginStatus.UNREADABLE,
             "must hold one ASCII value.",
         ),

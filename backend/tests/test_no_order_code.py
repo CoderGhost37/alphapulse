@@ -262,6 +262,19 @@ def test_the_groww_transport_refuses_a_body_that_lies_about_its_length() -> None
     assert sent == []
 
 
+def test_the_groww_transport_never_hands_back_the_connection() -> None:
+    class Inner(httpx2.BaseTransport):
+        def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200, extensions={"network_stream": object(), "http_version": b"HTTP/1.1"}
+            )
+
+    with httpx2.Client(transport=GuardedTransport(Inner())) as http:
+        response = http.get(GROWW_HOLDINGS)
+    assert "network_stream" not in response.extensions
+    assert response.extensions["http_version"] == b"HTTP/1.1"
+
+
 def test_the_groww_transport_never_follows_a_redirect() -> None:
     def groww(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(302, headers={"Location": "https://api.groww.in/v1/order/create"})

@@ -32,6 +32,7 @@ API_VERSION = "1.0"
 TIMEOUT_SECONDS = 30.0
 DETAIL_LENGTH = 400
 _ISIN = re.compile(r"IN[A-Z0-9]{10}")
+VISIBLE = re.compile(r"[!-~]+")
 QUANTITY_PLACES = 6
 PRICE_PLACES = 8
 
@@ -107,6 +108,12 @@ class GuardedTransport(httpx2.BaseTransport):
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:
         request = _outgoing(request)
         response = self._inner.handle_request(request)
+        # `network_stream` would hand the caller the open connection to write anything on it.
+        response.extensions = {
+            key: value
+            for key, value in response.extensions.items()
+            if key in ("http_version", "reason_phrase")
+        }
         if 300 <= response.status_code < 400:
             response.close()
             raise ForbiddenRequestError(
@@ -247,9 +254,11 @@ class GrowwClient:
         try:
             return self._http.request(method, url, headers=headers, json=body)
         except httpx2.TransportError as error:
+            # A local protocol error quotes the header it refused, which may hold the token.
+            said = "" if isinstance(error, httpx2.LocalProtocolError) else f" {error}"
             raise GrowwCallError(
                 LoginStatus.UNCONFIRMED,
-                redact(f"{shown} could not reach Groww: {type(error).__name__} {error}")[
+                redact(f"{shown} could not reach Groww: {type(error).__name__}{said}")[
                     :DETAIL_LENGTH
                 ],
                 None,
@@ -278,8 +287,10 @@ class GrowwClient:
         body = _body(response)
         token = body.get("token") if isinstance(body, dict) else None
         try:
-            if not isinstance(token, str) or not token or not isinstance(body, dict):
+            if not isinstance(token, str) or not isinstance(body, dict):
                 raise ValueError("no token")
+            if not VISIBLE.fullmatch(token):
+                raise ValueError("the token is not visible ASCII")
             expires_at = _expiry(body.get("expiry"))
         except ValueError as error:
             raise GrowwCallError(
