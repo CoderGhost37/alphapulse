@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from datetime import date, datetime
@@ -67,4 +68,43 @@ def test_calendar_import_reports_a_bad_file_without_a_traceback(
 
     assert result.returncode == 2
     assert "days outside 2026: 2027-01-26" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_corporate_actions_import_loads_an_nse_file_and_prints_its_problem_lines(
+    clean_ops: Engine, tmp_path: Path
+) -> None:
+    listing = tmp_path / "CF-CA-equities.csv"
+    listing.write_text(
+        '"SYMBOL","PURPOSE","EX-DATE"\n'
+        '"NOSUCH","Bonus 1:1","28-Oct-2024"\n'
+        '"NOSUCH","Final Dividend - Rs 10 Per Share","19-Aug-2024"\n'
+    )
+
+    result = subprocess.run(
+        [CLI, "corporate-actions", "import", str(listing)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={**os.environ, "RAW_DATA_DIR": str(tmp_path / "raw")},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        "CF-CA-equities.csv: 2 lines. Bonuses and splits: 0 stored, 0 already stored from an "
+        "earlier file, 0 already listed by Upstox. 1 dividends and 0 other lines counted and not "
+        "stored.\n"
+        "Line 2 (NOSUCH, 'Bonus 1:1'): no instrument AlphaPulse keeps has the NSE symbol NOSUCH; "
+        "a renamed company is listed under its old symbol\n"
+    )
+
+
+def test_corporate_actions_import_reports_a_file_that_is_not_nses(tmp_path: Path) -> None:
+    listing = tmp_path / "other.csv"
+    listing.write_text("Symbol,Name\nABC,Abc\n")
+
+    result = alphapulse("corporate-actions", "import", str(listing))
+
+    assert result.returncode == 2
+    assert "needs SYMBOL, PURPOSE and EX-DATE columns" in result.stderr
     assert "Traceback" not in result.stderr

@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -13,6 +13,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base, Crore, Price
@@ -136,6 +137,74 @@ class ListedActionSnapshot(Base):
     rupees: Mapped[Price | None]
     details: Mapped[str] = mapped_column(Text)
     raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
+
+
+class ActionFile(Base):
+    """A corporate actions file Kushagra downloaded from nseindia.com and uploaded, what it held
+    and what it added. Upstox lists only the last 12 months of actions, so an older bonus or
+    split comes from such a file.
+    """
+
+    __tablename__ = "action_file"
+    __table_args__ = (
+        CheckConstraint(
+            "lines >= 0 AND added >= 0 AND already_stored >= 0"
+            " AND listed_by_upstox >= 0 AND dividends >= 0 AND other >= 0",
+            name="counts_not_negative",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    uploaded_at: Mapped[datetime]
+    raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
+    # Data lines, header and blank lines left out.
+    lines: Mapped[int]
+    added: Mapped[int]
+    # The same action, with the same ratio, from an earlier file.
+    already_stored: Mapped[int]
+    # The same action, with the same ratio, in Upstox's feed, so not stored again.
+    listed_by_upstox: Mapped[int]
+    dividends: Mapped[int]
+    # Lines with any other purpose, such as rights, AGMs or buybacks.
+    other: Mapped[int]
+    # Each line not read or not matched: {"line", "symbol", "purpose", "ex_date", "reason"}.
+    problems: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+
+
+class FiledAction(Base):
+    """A bonus or split as an uploaded file states it, matched to an instrument by symbol. For
+    every `ratio_from` shares held, a bonus adds `ratio_to` new shares and a split leaves
+    `ratio_to` in their place, as in `ListedActionSnapshot`. A file stating the same action with
+    another ratio adds a row, so the disagreement is kept and shown.
+    """
+
+    __tablename__ = "filed_action"
+    __table_args__ = (
+        UniqueConstraint(
+            "instrument_id",
+            "kind",
+            "ex_date",
+            "ratio_from",
+            "ratio_to",
+            name="uq_filed_action_instrument_kind_ex_date_ratio",
+        ),
+        CheckConstraint("ratio_from > 0 AND ratio_to > 0", name="ratio_positive"),
+        CheckConstraint("kind IN ('bonus', 'split')", name="share_action"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"))
+    kind: Mapped[ListedAction]
+    ex_date: Mapped[date]
+    ratio_from: Mapped[int]
+    ratio_to: Mapped[int]
+    record_date: Mapped[date | None]
+    # The purpose as the file states it.
+    purpose: Mapped[str] = mapped_column(Text)
+    action_file_id: Mapped[int] = mapped_column(ForeignKey("action_file.id"))
+    # The line of the file, counting the header as line 1.
+    line: Mapped[int]
 
 
 class AuditorConcern(Base):

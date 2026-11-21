@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0040"
+HEAD = "0041"
 
 CATALOG = text(
     """
@@ -1187,3 +1188,53 @@ def test_a_news_item_is_trimmed_and_links_to_the_web(
             ),
             values,
         )
+
+
+NSE_FILE_ARTIFACT = (
+    "INSERT INTO raw_artifact (source, name, sha256, content_type, size_bytes, fetched_at) "
+    "VALUES ('nse_file', 'CF-CA-equities.csv', repeat('e', 64), 'text/csv', 2, now())"
+)
+
+
+def test_0041_downgrade_refuses_while_an_uploaded_actions_file_is_held(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(text(NSE_FILE_ARTIFACT))
+        connection.execute(
+            text(
+                "INSERT INTO action_file (file_name, uploaded_at, raw_artifact_id, lines, "
+                "added, already_stored, listed_by_upstox, dividends, other, "
+                "problems) SELECT 'CF-CA-equities.csv', now(), id, 0, 0, 0, 0, 0, 0, '[]' "
+                "FROM raw_artifact"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="1 uploaded corporate actions files"):
+        command.downgrade(alembic_config, "0040")
+
+
+def test_0041_downgrade_forgets_a_files_raw_copy_and_keeps_the_ledger_action_it_matched(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(text(HELD_INSTRUMENT_AND_ARTIFACT[0]))
+        connection.execute(text(NSE_FILE_ARTIFACT))
+        connection.execute(
+            text(
+                "INSERT INTO corporate_action (instrument_id, type, ex_date, ratio_from, "
+                "ratio_to, confirmed_at, source, raw_artifact_id) SELECT i.id, 'bonus', "
+                "'2024-10-28', 1, 1, now(), 'manual', a.id FROM instrument i, raw_artifact a"
+            )
+        )
+
+    command.downgrade(alembic_config, "0040")
+
+    with at_head.connect() as connection:
+        artifacts = connection.scalar(text("SELECT count(*) FROM raw_artifact"))
+        action = connection.execute(
+            text("SELECT ex_date, raw_artifact_id FROM corporate_action")
+        ).one()
+    assert (artifacts, tuple(action)) == (0, (date(2024, 10, 28), None))
+    with pytest.raises(IntegrityError), at_head.begin() as connection:
+        connection.execute(text(NSE_FILE_ARTIFACT))

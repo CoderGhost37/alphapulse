@@ -2,7 +2,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 
-from alphapulse.companies.eps_basis import EpsBasis, ShareAction, one_basis
+from alphapulse.companies.eps_basis import Disputed, EpsBasis, ShareAction, one_basis
 from alphapulse.models.enums import ListedAction, PerShareLine
 
 BASIC, DILUTED = PerShareLine.EPS_BASIC, PerShareLine.EPS_DILUTED
@@ -154,3 +154,32 @@ def test_a_year_without_positive_profit_cannot_be_checked() -> None:
         "not positive"
     )
     assert found.problem(Y2, Y0) is None
+
+
+def test_a_disputed_action_is_a_break_where_it_could_fall() -> None:
+    dispute = Disputed((date(2025, 11, 26),), "Upstox and a file disagree")
+
+    found = one_basis(
+        {
+            (month, line): Decimal(value)
+            for month, value in zip(YEARS, HDFCAMC_EPS, strict=True)
+            for line in (BASIC, DILUTED)
+        },
+        dict(zip(YEARS, map(Decimal, HDFCAMC_PROFIT), strict=True)),
+        [],
+        [dispute],
+    )
+
+    # Its ex-date is after Mar 2024 ended and before the Mar 2025 and Mar 2026 filings.
+    assert found.problem(Y3, Y0) == "Upstox and a file disagree"
+    assert found.problem(Y1, Y0) == "Upstox and a file disagree"
+    assert found.problem(Y3, Y2) is None
+
+
+def test_a_disputed_action_before_every_stored_year_changes_nothing() -> None:
+    dispute = Disputed((date(2019, 6, 1),), "Upstox and a file disagree")
+    per_share = {(month, BASIC): Decimal(10) for month in YEARS}
+
+    found = one_basis(per_share, dict.fromkeys(YEARS, Decimal(100)), [], [dispute])
+
+    assert found.problem(Y3, Y0) is None

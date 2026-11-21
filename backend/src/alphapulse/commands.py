@@ -14,6 +14,7 @@ from alphapulse import auth
 from alphapulse.amfi.backfill import BackfillBusyError, Scope, WindowOutcome, backfill
 from alphapulse.amfi.http import amfi_client
 from alphapulse.clock import IST, Clock, utc_now
+from alphapulse.corporate_actions.importer import import_nse_file
 from alphapulse.db import create_db_engine
 from alphapulse.instruments import tracking
 from alphapulse.jobs.registry import JOBS
@@ -156,6 +157,39 @@ def import_universe(settings: Settings, index_code: str, as_of: date, path: Path
         f"{result.removed} removed, {result.skipped} placeholder rows skipped, "
         f"{result.to_review} sector placements to review"
     )
+    return 0
+
+
+def import_corporate_actions(settings: Settings, path: Path) -> int:
+    """Load NSE's corporate actions CSV for equities as Kushagra downloaded it."""
+    content = path.read_bytes()
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            imported = import_nse_file(
+                session,
+                RawStore(settings.raw_data_dir),
+                file_name=path.name,
+                content=content,
+                now=utc_now(),
+            )
+            session.commit()
+            upload = imported.file
+            print(
+                f"{path.name}: {upload.lines} lines. Bonuses and splits: {upload.added} stored, "
+                f"{upload.already_stored} already stored from an earlier file, "
+                f"{upload.listed_by_upstox} already listed by Upstox. {upload.dividends} "
+                f"dividends and {upload.other} other lines counted and not stored."
+            )
+            for problem in upload.problems:
+                print(
+                    f"Line {problem['line']} ({problem['symbol'] or 'no symbol'}, "
+                    f"{problem['purpose']!r}): {problem['reason']}"
+                )
+            for dispute in imported.disputes:
+                print(f"Disagreement: {dispute.text()}.")
+    finally:
+        engine.dispose()
     return 0
 
 

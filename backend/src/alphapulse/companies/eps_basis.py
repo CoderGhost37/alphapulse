@@ -20,7 +20,9 @@ fall within the stored years (its ex-date is after the oldest year's filing and 
 year) where no rise shows its ratio, marks a break, and so do implied shares that still rise by
 `JUMP` or more between two years with no stored action to explain it: EPS before and after a
 break is not compared. Upstox lists only the last 12 months of actions, so an older bonus whose
-unadjusted year is still stored is such a break until that year leaves the metrics' window.
+unadjusted year is still stored is such a break until an uploaded NSE file states it or that
+year leaves the metrics' window. A bonus or split whose sources disagree is a break at every pair
+of years it could fall between.
 """
 
 import calendar
@@ -85,6 +87,16 @@ class ShareAction:
 
 
 @dataclass(frozen=True)
+class Disputed:
+    """A bonus or split whose sources disagree on its ex-date or ratio, so it is not used, and
+    why.
+    """
+
+    ex_dates: tuple[date, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
 class Adjustment:
     """`action` divided the EPS of every stored year up to and including `through`."""
 
@@ -146,9 +158,9 @@ def _rises(
     return [(a, b, sb / sa) for (a, sa), (b, sb) in itertools.pairwise(shares)]
 
 
-def _could_fall(rise: Rise, action: ShareAction, newest: date) -> bool:
+def _could_fall(rise: Rise, ex_date: date, newest: date) -> bool:
     before, after, _ = rise
-    return _year_end(before) < action.ex_date <= _filed_by(after, newest)
+    return _year_end(before) < ex_date <= _filed_by(after, newest)
 
 
 def _placements(
@@ -159,7 +171,7 @@ def _placements(
     rise must match their combined ratio within `TOLERANCE`.
     """
     options = [
-        [None, *(i for i, rise in enumerate(rises) if _could_fall(rise, action, newest))]
+        [None, *(i for i, rise in enumerate(rises) if _could_fall(rise, action.ex_date, newest))]
         for action in actions
     ]
     best: list[tuple[int | None, ...]] = []
@@ -191,9 +203,11 @@ def one_basis(
     per_share: Mapping[tuple[date, PerShareLine], Decimal],
     profit: Mapping[date, Decimal],
     actions: Sequence[ShareAction],
+    disputed: Sequence[Disputed] = (),
 ) -> EpsBasis:
     """`per_share` (rupees by year month and line) on the newest year's share basis, given
-    each year's profit after tax and the company's bonuses and splits.
+    each year's profit after tax and the company's bonuses and splits. A disputed action is a
+    break at every pair of years it could fall between.
     """
     actions = sorted(actions, key=lambda action: action.ex_date)
     adjusted = dict(per_share)
@@ -202,6 +216,10 @@ def one_basis(
     newest = max((month for month, _ in per_share), default=None)
     with decimal.localcontext(prec=_PRECISION):
         rises = _rises(per_share, profit)
+        for dispute in disputed:
+            for rise in rises:
+                if newest and any(_could_fall(rise, day, newest) for day in dispute.ex_dates):
+                    breaks.setdefault(rise[1], dispute.reason)
         placements = _placements(rises, actions, newest) if newest else [(None,) * len(actions)]
         for n, action in enumerate(actions):
             found = {placement[n] for placement in placements}
@@ -218,7 +236,7 @@ def one_basis(
                 if newest and rises and _must_fall(rises, action, newest):
                     first, last = rises[0][0], rises[-1][1]
                     for before, after, _ in rises:
-                        if _could_fall((before, after, Decimal(1)), action, newest):
+                        if _could_fall((before, after, Decimal(1)), action.ex_date, newest):
                             breaks.setdefault(
                                 after,
                                 f"the {action.text()} falls between {month_text(first)} and "
