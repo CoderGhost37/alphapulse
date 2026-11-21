@@ -147,7 +147,7 @@ const YEAR: YearView = {
   without_sale: NO_TAX,
   with_sale: {
     ...NO_TAX,
-    charges: [{ charge: STCG_111A, gains: '20000.0000', set_off: '0', remaining: '20000.0000', exemption_used: '0', taxable: '20000.0000', tax: '4000.0000' }],
+    charges: [{ charge: STCG_111A, gains: '20000.0000', netted: '0', set_off: '0', remaining: '20000.0000', exemption_used: '0', taxable: '20000.0000', tax: '4000.0000' }],
     tax: '4000.0000',
     cess: '160.0000',
     total: '4160.0000',
@@ -323,12 +323,12 @@ describe('Tax lot desk', () => {
           { source: 'profile', what: 'Profile: Short-term at slab', gain: '8000.0000', charge: SLAB, cannot_estimate: null },
           { source: 'sale', what: 'INFY: Buy on 1 Jun 2026 (transaction 1)', gain: '-5000.0000', charge: STCG_111A, cannot_estimate: null },
         ],
-        without_sale: { ...NO_TAX, charges: [{ charge: SLAB, gains: '8000.0000', set_off: '0', remaining: '8000.0000', exemption_used: '0', taxable: '8000.0000', tax: '2000.0000' }], tax: '2000.0000', cess: '80.0000', total: '2080.0000' },
+        without_sale: { ...NO_TAX, charges: [{ charge: SLAB, gains: '8000.0000', netted: '0', set_off: '0', remaining: '8000.0000', exemption_used: '0', taxable: '8000.0000', tax: '2000.0000' }], tax: '2000.0000', cess: '80.0000', total: '2080.0000' },
         with_sale: {
           ...NO_TAX,
           losses: [{ loss: 'short_this_year', amount: '5000.0000', set_off: '5000.0000', carried_forward: '0.0000' }],
           steps: [{ loss: 'short_this_year', against: SLAB, amount: '5000.0000', rule: 'set_off.short_term' }],
-          charges: [{ charge: SLAB, gains: '8000.0000', set_off: '5000.0000', remaining: '3000.0000', exemption_used: '0', taxable: '3000.0000', tax: '750.0000' }],
+          charges: [{ charge: SLAB, gains: '8000.0000', netted: '0', set_off: '5000.0000', remaining: '3000.0000', exemption_used: '0', taxable: '3000.0000', tax: '750.0000' }],
           tax: '750.0000',
           cess: '30.0000',
           total: '780.0000',
@@ -344,12 +344,13 @@ describe('Tax lot desk', () => {
     expect(result.getByRole('button', { name: 'Estimated tax, how was this calculated' })).toHaveTextContent('₹0.00')
     const year = within(result.getByRole('region', { name: 'The year after set-off' }))
     expect(year.getByText('This sale’s tax is ₹0.00. Its loss lowers the year’s tax by ₹1,300.00.')).toBeInTheDocument()
-    expect(year.getByText(/This year’s short-term loss of ₹5,000.00 set off against short-term at 25.00% \(your slab\)/)).toBeInTheDocument()
+    expect(year.getByText(/This year’s net short-term loss of ₹5,000.00 set off against short-term at 25.00% \(your slab\)/)).toBeInTheDocument()
     expect(within(year.getByRole('table', { name: 'Gains of FY 2026-27, with the sale' })).getByText('₹750.00')).toBeInTheDocument()
 
     await user.click(year.getByRole('button', { name: 'The year after set-off, how was this calculated' }))
     const drawer = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
     expect(drawer.getByText('₹780.00 − ₹2,080.00')).toBeInTheDocument()
+    expect(drawer.getByText('(₹8,000.00 − ₹0.00 − ₹5,000.00 − ₹0.00) × 25.00%')).toBeInTheDocument()
     expect(drawer.getByText(SET_OFF_RULE.sources[0]!.passage)).toBeInTheDocument()
   })
 

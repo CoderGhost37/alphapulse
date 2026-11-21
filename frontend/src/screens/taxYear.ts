@@ -6,8 +6,8 @@ import { financialYear } from './taxLabels'
 type Charge = ChargeLine['charge']
 
 const LOSS_LABELS: Record<SetOffStep['loss'], string> = {
-  short_this_year: 'This year’s short-term loss',
-  long_this_year: 'This year’s long-term loss',
+  short_this_year: 'This year’s net short-term loss',
+  long_this_year: 'This year’s net long-term loss',
   short_carried: 'Short-term loss carried in',
   long_carried: 'Long-term loss carried in',
 }
@@ -51,8 +51,8 @@ function yearTaxSteps(label: string, tax: YearTax) {
   return [
     ...tax.steps.map((step) => ({ description: `${label}: ${stepText(step)}`, expression: `rule ${step.rule}`, result: formatInr(step.amount) })),
     ...tax.charges.map((line) => ({
-      description: `${label}: ${chargeLabel(line.charge)}, after set-off${line.charge.exemption === null ? '' : ' and the exemption'}`,
-      expression: `(${formatInr(line.gains)} − ${formatInr(line.set_off)} − ${formatInr(line.exemption_used)}) × ${formatPercent(line.charge.rate_percent)}`,
+      description: `${label}: ${chargeLabel(line.charge)}, gains less its own losses, then other losses set off${line.charge.exemption === null ? '' : ' and the exemption'}`,
+      expression: `(${formatInr(line.gains)} − ${formatInr(line.netted)} − ${formatInr(line.set_off)} − ${formatInr(line.exemption_used)}) × ${formatPercent(line.charge.rate_percent)}`,
       result: formatInr(line.tax),
     })),
     {
@@ -87,7 +87,7 @@ export function saleTaxCalculation(year: YearView, name: string, profileAsOf: st
     title: `Estimated tax, ${fy} after set-off`,
     result: { label: name, value: saleTaxText(year) },
     formula:
-      'tax of the year with the sale − tax of the year without it. Each year sets this year’s losses off first, then the losses carried in, each where it saves the most tax; a long-term loss only against long-term gains; the ₹1.25 lakh exemption after set-off.',
+      'tax of the year with the sale − tax of the year without it. Each year nets gains and losses taxed alike first. A net loss is then set off, this year’s before the losses carried in, each where it saves the most tax; a long-term loss only against long-term gains; the ₹1.25 lakh exemption after set-off.',
     inputs: [
       ...year.items.map((item) => ({
         name: `${SOURCE_LABELS[item.source]}: ${item.what}`,

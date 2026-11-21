@@ -215,16 +215,17 @@ def test_a_preview_sends_the_year_after_set_off_as_exact_text(client: TestClient
     ]
     # Without the sale: 10,000 less the 2,000 carried in = 8,000 at 20% = 1,600, cess 64.
     assert year["without_sale"]["total"] == "1664.0000"
-    # With it: this year's 510 first, then the 2,000 carried in. 7,490 at 20% = 1,498,
-    # cess 59.92, total 1,557.92, so the sale lowers the year's tax by 106.08.
+    # With it: the sale's 510 nets inside the 111A gain, then the 2,000 carried in is set off.
+    # 7,490 at 20% = 1,498, cess 59.92, total 1,557.92, so the sale lowers the year's tax by
+    # 106.08.
     with_sale = year["with_sale"]
     assert [(step["loss"], step["amount"], step["rule"]) for step in with_sale["steps"]] == [
-        ("short_this_year", "510.0000", "set_off.short_term"),
         ("short_carried", "2000.0000", "carry_forward.before_2026"),
     ]
     (line,) = with_sale["charges"]
-    assert (line["charge"]["section"], line["taxable"], line["tax"]) == (
+    assert (line["charge"]["section"], line["netted"], line["taxable"], line["tax"]) == (
         "111A of the Income-tax Act, 1961; 196 of the Income-tax Act, 2025 from 1 Apr 2026",
+        "510.0000",
         "7490.0000",
         "1498.0000",
     )

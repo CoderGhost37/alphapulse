@@ -1950,11 +1950,17 @@
             "title": "Gains",
             "type": "string"
           },
+          "netted": {
+            "description": "Losses taxed the same way, netted against these gains before any set-off.",
+            "title": "Netted",
+            "type": "string"
+          },
           "remaining": {
             "title": "Remaining",
             "type": "string"
           },
           "set_off": {
+            "description": "Net losses of other charges or carried in.",
             "title": "Set Off",
             "type": "string"
           },
@@ -1971,6 +1977,7 @@
         "required": [
           "charge",
           "gains",
+          "netted",
           "set_off",
           "remaining",
           "exemption_used",
@@ -8031,7 +8038,7 @@
       "LossOut": {
         "properties": {
           "amount": {
-            "description": "This year's losses, or the profile's carried in.",
+            "description": "This year's net losses, what each charge's losses leave after its own gains; or the profile's losses carried in.",
             "title": "Amount",
             "type": "string"
           },

@@ -392,3 +392,44 @@ ITR2_ENTIRE_LOSS = Source(
     "[CBDT, e-Filing ITR 2 Validation Rules, AY 2026-27] In Schedule CG, Table E, the entire "
     "loss should be set off with gains available for set off.",
 )
+ITR2_TABLE_E = Source(
+    ITR2_INSTRUCTIONS,
+    "[CBDT, Instructions to Form ITR-2 (AY 2021-22), page 18, Schedule CG, Part E] The figures "
+    "in column 1 list out the categories of capital gains against which capital losses of the "
+    "current year can be set off. Similarly figures in row \u2018i' provides for different "
+    "categories of capital losses of the current year which can be set off against capital "
+    "gains in column 1. The figures in row \u2018i' and column \u20181\u2019 are derived from "
+    "addition of figures computed at relevant items of Schedule CG as indicated. Thus, "
+    "(A2e*+A3a*+A7a*) is addition of short\u2010term capital gains reported at items Nos. A2e, "
+    "A3a and A7a [...] Further, if (A2e* + A3a* + A7a*) represents a negative figure it should "
+    "be filled in cell \u20182i\u2019 and if it is a positive figure it should be filled in cell "
+    "\u20181ii\u2019.",
+)
+ITR2_112A_NET = Source(
+    ITR2_INSTRUCTIONS,
+    "[CBDT, Instructions to Form ITR-2 (AY 2021-22), page 16, Schedule CG] Please note that "
+    "separate computation of capital gains should be made for scrip or units of mutual fund "
+    "sold during the year as per Schedule 112A and 115AD(1)(b)(iii) proviso. [...] The net "
+    "capital gains should be aggregated and will be auto populated to B4a and B7a of Schedule "
+    "CG. Thereafter, tax shall be charged at a flat rate of 10% in Schedule SI on the aggregate "
+    "LTCG, as reduced by Rupees One lakh, for the purpose of tax computation after giving "
+    "benefit of Rs. 1 Lakh each u/s 112A and 115AD(1)(b)(iii).",
+)
+ITR2_SCHEDULE_SI = Source(
+    ITR2_INSTRUCTIONS,
+    "[CBDT, Instructions to Form ITR-2 (AY 2021-22), page 39] Schedule\u2010SI \u2013 Income "
+    "chargeable to tax at special rates [...] The amount under various types of incomes has to "
+    "be taken from the amounts mentioned in the relevant Schedules i.e. Schedule OS or Schedule "
+    "BFLA, as indicated against each type of income.",
+)
+ITR2_BASKETS_2026 = Source(
+    ITR2_VALIDATION_2026,
+    "[CBDT, e-Filing ITR 2 Validation Rules, AY 2026-27, rules 551 to 561] In Table E of "
+    "Schedule CG, Sum of amount of set off claimed cannot exceed the income available for set "
+    "off- STCG 20%. [...] In Table E of Schedule CG, Sum of amount of set off claimed cannot "
+    "exceed the income available for set off- STCG Applicable rates%. [...] In Table E of "
+    "Schedule CG, Sum of amount of set off claimed cannot exceed the income available for set "
+    "off- LTCG 12.5%. [...] In Table E of Schedule CG, Sum of amount of set off claimed cannot "
+    "exceed the losses available for set off- STCL20%. [...] In Table E of Schedule CG, Sum of "
+    "amount of set off claimed cannot exceed the losses available for set off- LTCL 12.5%",
+)

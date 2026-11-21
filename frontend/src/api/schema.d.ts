@@ -3327,9 +3327,17 @@ export interface components {
             exemption_used: string;
             /** Gains */
             gains: string;
+            /**
+             * Netted
+             * @description Losses taxed the same way, netted against these gains before any set-off.
+             */
+            netted: string;
             /** Remaining */
             remaining: string;
-            /** Set Off */
+            /**
+             * Set Off
+             * @description Net losses of other charges or carried in.
+             */
             set_off: string;
             /**
              * Tax
@@ -5824,7 +5832,7 @@ export interface components {
         LossOut: {
             /**
              * Amount
-             * @description This year's losses, or the profile's carried in.
+             * @description This year's net losses, what each charge's losses leave after its own gains; or the profile's losses carried in.
              */
             amount: string;
             /** Carried Forward */

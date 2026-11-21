@@ -279,7 +279,10 @@ class SetOffStepOut(BaseModel):
 
 class LossOut(BaseModel):
     loss: Loss
-    amount: Exact = Field(description="This year's losses, or the profile's carried in.")
+    amount: Exact = Field(
+        description="This year's net losses, what each charge's losses leave after its own "
+        "gains; or the profile's losses carried in."
+    )
     set_off: Exact
     carried_forward: Exact
 
@@ -287,7 +290,10 @@ class LossOut(BaseModel):
 class ChargeLineOut(BaseModel):
     charge: ChargeOut
     gains: Exact
-    set_off: Exact
+    netted: Exact = Field(
+        description="Losses taxed the same way, netted against these gains before any set-off."
+    )
+    set_off: Exact = Field(description="Net losses of other charges or carried in.")
     remaining: Exact
     exemption_used: Exact
     taxable: Exact
@@ -329,6 +335,7 @@ def _year_tax(year: YearTax) -> YearTaxOut:
             ChargeLineOut(
                 charge=_charge(line.charge),
                 gains=line.gains,
+                netted=line.netted,
                 set_off=line.set_off,
                 remaining=line.remaining,
                 exemption_used=line.exemption_used,

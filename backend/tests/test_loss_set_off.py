@@ -46,23 +46,57 @@ def carried(result: YearTax) -> tuple[Decimal, Decimal]:
     return result.carried_forward(TaxTerm.SHORT), result.carried_forward(TaxTerm.LONG)
 
 
-def test_a_short_term_loss_goes_first_against_the_slab_gain_at_25_percent() -> None:
+def test_a_loss_is_netted_against_gains_at_its_own_rate_before_any_set_off() -> None:
     result = year(("-10000", STCG_111A), ("10000", SLAB), ("10000", STCG_111A))
 
-    # Against the slab gain it saves 25%, against the 111A gain 20%. So the slab gain is
-    # wiped and the 111A gain of 10,000 pays 2,000, cess 80, total 2,080.
-    assert steps(result) == [(Loss.SHORT_THIS_YEAR, "slab", D(10000))]
-    assert (result.tax, result.total) == (D(2000), D(2080))
+    # Table E nets the 111A basket first: 10,000 - 10,000 = 0, so no 111A loss is left to
+    # set off, though the slab gain would save more (25% against 20%). The slab gain of
+    # 10,000 pays 2,500, cess 100, total 2,600.
+    assert steps(result) == []
+    assert [(line.charge.section, line.netted, line.taxable) for line in result.charges] == [
+        ("slab", D(0), D(10000)),
+        ("111A", D(10000), D(0)),
+    ]
+    assert (result.tax, result.total) == (D(2500), D(2600))
     assert carried(result) == (D(0), D(0))
 
 
-def test_a_short_term_loss_goes_against_111a_when_the_slab_is_lower() -> None:
+def test_a_basket_whose_losses_exceed_its_gains_sets_off_only_its_net_loss() -> None:
+    result = year(("-15000", STCG_111A), ("5000", STCG_111A), ("20000", SLAB))
+
+    # The 111A basket nets to a loss of 10,000, which then goes against the slab gain:
+    # 20,000 - 10,000 = 10,000 at 25% = 2,500, cess 100, total 2,600.
+    assert [(line.loss, line.amount) for line in result.losses] == [
+        (Loss.SHORT_THIS_YEAR, D(10000))
+    ]
+    assert steps(result) == [(Loss.SHORT_THIS_YEAR, "slab", D(10000))]
+    stcg = next(line for line in result.charges if line.charge.section == "111A")
+    assert (stcg.gains, stcg.netted, stcg.set_off, stcg.taxable) == (D(5000), D(5000), D(0), D(0))
+    assert result.total == D(2600)
+
+
+def test_charges_taxed_alike_under_different_sections_are_one_basket() -> None:
+    debt_fund = Charge(TaxTerm.SHORT, D(25), "slab", None, "50AA")
+
+    result = year(("10000", SLAB), ("-3000", debt_fund), ("10000", STCG_111A))
+
+    # A 50AA loss is taxed at the slab like the slab gain, so it nets there, though the 111A
+    # gain is a different basket. 7,000 at 25% = 1,750 and 2,000: 3,750, cess 150, total 3,900.
+    assert steps(result) == []
+    slab = next(line for line in result.charges if line.charge.rate_from == "slab")
+    assert (slab.charge.section, slab.netted, slab.taxable) == ("slab; 50AA", D(3000), D(7000))
+    assert result.total == D(3900)
+
+
+def test_a_net_short_term_loss_goes_against_111a_when_the_slab_is_lower() -> None:
     low = replace(SEEDED_PROFILE, slab_percent=D(5))
     slab = replace(SLAB, rate_percent=D(5))
+    stcg_30 = Charge(TaxTerm.SHORT, D(30), "rule", None, "30% rule")
 
-    result = year(("-10000", slab), ("10000", slab), ("10000", STCG_111A), profile=low)
+    result = year(("-10000", stcg_30), ("10000", slab), ("10000", STCG_111A), profile=low)
 
-    # The 111A gain saves 20% and the slab gain 5%: 10,000 at 5% = 500, cess 20, total 520.
+    # A basket with no gains leaves its whole loss to set off. The 111A gain saves 20% and the
+    # slab gain 5%: 10,000 at 5% = 500, cess 20, total 520.
     assert steps(result) == [(Loss.SHORT_THIS_YEAR, "111A", D(10000))]
     assert result.total == D(520)
 
@@ -99,17 +133,38 @@ def test_the_112a_exemption_applies_after_set_off() -> None:
     assert result.total == D(650)
 
 
-def test_a_long_term_loss_goes_against_a_112_gain_before_an_exempt_112a_gain() -> None:
+def test_a_112a_loss_nets_inside_112a_though_the_112_gain_would_save_more() -> None:
     result = year(("-20000", LTCG_112A), ("100000", LTCG_112A), ("20000", LTCG_112))
+
+    # Schedule 112A's net total is 100,000 - 20,000 = 80,000, inside the exemption. No loss is
+    # left for the 112 gain, which pays 12.5% of 20,000 = 2,500, cess 100, total 2,600.
+    assert steps(result) == []
+    assert result.total == D(2600)
+
+
+def test_a_long_term_loss_goes_against_a_112_gain_before_an_exempt_112a_gain() -> None:
+    result = year(("100000", LTCG_112A), ("20000", LTCG_112), long_carried="20000")
 
     # The 112A gain sits inside the exemption, so a loss there saves nothing. Against the 112
     # gain it saves 12.5%, and the tax is nil.
-    assert steps(result) == [(Loss.LONG_THIS_YEAR, "112", D(20000))]
+    assert steps(result) == [(Loss.LONG_CARRIED, "112", D(20000))]
     assert result.total == D(0)
 
 
+def test_the_112a_exemption_is_on_the_baskets_net_gain() -> None:
+    result = year(("140000", LTCG_112A), ("-20000", LTCG_112A), ("10000", LTCG_112))
+
+    # 140,000 - 20,000 = 120,000, all exempt; the 5,000 of exemption left does not reach the
+    # 112 gain, which pays 12.5% of 10,000 = 1,250, cess 50, total 1,300.
+    assert [
+        (line.charge.section, line.netted, line.exemption_used, line.taxable)
+        for line in result.charges
+    ] == [("112", D(0), D(0), D(10000)), ("112A", D(20000), D(120000), D(0))]
+    assert result.total == D(1300)
+
+
 def test_this_years_losses_are_set_off_before_the_losses_carried_in() -> None:
-    result = year(("-5000", SLAB), ("8000", SLAB), short_carried="10000")
+    result = year(("-5000", STCG_111A), ("8000", SLAB), short_carried="10000")
 
     # This year's 5,000 first, then 3,000 of the 10,000 carried in; 7,000 carries on.
     assert steps(result) == [
@@ -125,7 +180,11 @@ def test_this_years_short_term_loss_leaves_long_term_gains_to_a_carried_long_ter
     slab = replace(SLAB, rate_percent=D(5))
 
     result = year(
-        ("-10000", slab), ("10000", slab), ("10000", LTCG_112), profile=low, long_carried="10000"
+        ("-10000", STCG_111A),
+        ("10000", slab),
+        ("10000", LTCG_112),
+        profile=low,
+        long_carried="10000",
     )
 
     # Taken alone, this year's loss would save most against the 12.5% gain. But then the
@@ -140,7 +199,7 @@ def test_this_years_short_term_loss_leaves_long_term_gains_to_a_carried_long_ter
 
 
 def test_a_long_term_loss_is_used_before_a_short_term_one_when_the_tax_is_the_same() -> None:
-    result = year(("-10000", SLAB), ("-10000", LTCG_112), ("10000", LTCG_112))
+    result = year(("-10000", SLAB), ("-10000", LTCG_112A), ("10000", LTCG_112))
 
     # Either loss wipes the gain. The short-term one carries forward, since it can later
     # absorb any gain.
@@ -212,16 +271,36 @@ def test_a_gold_etf_loss_is_worth_the_tax_it_saves_on_the_profiles_gains(
     assert [item.gain for item in view.items if item.source == "sale"] == [D(-1500), D(-500)]
     # Without the sale: 3,000 at 25% = 750 and 10,000 at 12.5% = 1,250; 2,000, cess 80, 2,080.
     assert view.without_sale.total == D(2080)
-    # With it: the short-term 500 takes the slab gain (25%), the long-term 1,500 the 112 gain.
+    # With it: the short-term 500 nets inside the slab gain, the long-term 1,500 inside the 112
+    # gain, each taxed the same way, so nothing is left to set off across charges.
     # 2,500 at 25% = 625 and 8,500 at 12.5% = 1,062.5: 1,687.5, cess 67.5, total 1,755.
-    assert [(s.loss, s.charge.term, s.amount) for s in view.with_sale.steps] == [
-        (Loss.SHORT_THIS_YEAR, TaxTerm.SHORT, D(500)),
-        (Loss.LONG_THIS_YEAR, TaxTerm.LONG, D(1500)),
+    assert view.with_sale.steps == ()
+    assert [(line.charge.term, line.netted) for line in view.with_sale.charges] == [
+        (TaxTerm.SHORT, D(500)),
+        (TaxTerm.LONG, D(1500)),
     ]
     assert view.with_sale.total == D(1755)
     assert view.sale_tax == D(-325)
     # The sale alone, rule by rule, shows only that its losses are taxed at nothing.
     assert found.worked.estimate.total == D(0)
+
+
+def test_two_lots_taxed_alike_net_before_a_loss_reaches_a_higher_rate(
+    session: Session, gold: Instrument, shares: Account
+) -> None:
+    profile(session, slab_percent=D(5), realised_stcg_equity=D(10000))
+    trade(session, shares, GOLDBEES, entry(BUY, date(2026, 2, 2), "100", "70", stt_paid=False))
+    trade(session, shares, GOLDBEES, entry(BUY, date(2026, 3, 2), "100", "80", stt_paid=False))
+
+    view = sell(session, shares, GOLDBEES, "200").worked.year
+
+    # Both lots are short-term at the 5% slab: 100 x 5 = 500 and 100 x -5 = -500, net nil.
+    # The loss would save 20% against the profile's 111A gain, but it nets inside its own
+    # charge first. 10,000 at 20% = 2,000, cess 80, total 2,080, the same as without the sale.
+    assert [item.gain for item in view.items if item.source == "sale"] == [D(500), D(-500)]
+    assert view.with_sale.steps == ()
+    assert view.with_sale.total == D(2080)
+    assert view.sale_tax == D(0)
 
 
 def test_a_net_loss_sale_with_nothing_to_absorb_it_carries_forward(

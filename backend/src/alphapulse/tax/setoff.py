@@ -9,11 +9,13 @@ eight tax years and used the same way (111); a loss brought from before 1 Apr 20
 the 1961 Act's manner (536(2)(n)), which CBDT's instructions state in the same terms. The 112A
 exemption (section 198) is on the long-term equity gains in total income, so after set-off.
 
-Order. Neither the Act nor CBDT names an order among the categories of gains, and CBDT's
-instructions let the assessee set a loss off against any category. So each loss goes where it
-saves the most tax, under three conditions taken in turn: this year's losses are set off as far
-as the gains allow; then the losses carried in, as far as what remains allows; and only then
-the tax, the least. Where the tax comes out the same, a long-term loss is used before a
+Order. CBDT's Schedule CG nets each rate's gains and losses into one figure, and only a net loss
+is set off against another rate's gains (Table E). So each charge's losses are netted against
+its own gains first. Among the charges a net loss may reach, neither the Act nor CBDT names an
+order, and the instructions leave the choice to the assessee. So each net loss goes where it
+saves the most tax, under three conditions taken in turn: this year's net losses are set off
+as far as the gains allow; then the losses carried in, as far as what remains allows; and only
+then the tax, the least. Where the tax comes out the same, a long-term loss is used before a
 short-term one, since the short-term loss carried forward can absorb more kinds of gain.
 
 Rounding. Gains and losses are exact; each charge's tax, the surcharge and the cess are rounded
@@ -21,7 +23,7 @@ half to even to 4 places, as `estimate` does.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
@@ -77,16 +79,29 @@ SET_OFF_RULES: tuple[SetOffRule, ...] = (
     ),
     SetOffRule(
         ORDER,
-        "The year's losses are set off first and the losses carried in after, each as far as "
-        "the gains allow. Among the categories of gain the Act and CBDT name no order, so each "
-        "loss goes where it saves the most tax; at equal tax a long-term loss is used first.",
-        "108 and 111 of the Income-tax Act, 2025; CBDT's ITR-2 instructions",
-        (s.ITR2_ORDER, s.ITR2_ANY_CATEGORY, s.ITR2_BROUGHT_FORWARD, s.ITR2_ENTIRE_LOSS),
+        "Gains and losses taxed alike are netted first, one figure per rate, as Schedule CG's "
+        "Table E does. Only a net loss is set off against gains taxed another way: the year's "
+        "net losses first and the losses carried in after, each as far as the gains allow. "
+        "Among the gains a net loss may reach the Act and CBDT name no order, so it goes where "
+        "it saves the most tax; at equal tax a long-term loss is used first.",
+        "108 and 111 of the Income-tax Act, 2025; CBDT's ITR-2 instructions, Schedule CG Table E",
+        (
+            s.ITR2_TABLE_E,
+            s.ITR2_ANY_CATEGORY,
+            s.ITR2_112A_NET,
+            s.ITR2_BASKETS_2026,
+            s.ITR2_ORDER,
+            s.ITR2_BROUGHT_FORWARD,
+            s.ITR2_ENTIRE_LOSS,
+        ),
         TaxRuleStatus.VERIFIED,
         READ_ON,
         note=(
-            "Choosing the order that saves the most tax is a reading of the assessee's choice "
-            "the instructions give, not a passage that says so."
+            "Two parts are readings, not passages. Choosing, among the gains a net loss may "
+            "reach, the one that saves the most tax reads the choice the instructions leave to "
+            "the assessee. And 112A gains are netted apart from other 12.5% gains, as Schedule "
+            "112A's net total is, though AY 2026-27's Table E has one 12.5% long-term basket; "
+            "the AY 2026-27 instructions for Table E were not read."
         ),
     ),
     SetOffRule(
@@ -130,13 +145,17 @@ SET_OFF_RULES: tuple[SetOffRule, ...] = (
         (s.ACT_2025_121, s.ACT_2025_111),
         TaxRuleStatus.VERIFIED,
         READ_ON,
+        note=(
+            "For a loss brought from before 1 Apr 2026 the condition is section 80 of the "
+            "Income-tax Act, 1961, which 536(2)(n) keeps; its text was not read."
+        ),
     ),
     SetOffRule(
         EXEMPTION,
         "The ₹1.25 lakh exemption is on the long-term equity gains in total income, so it "
-        "applies after losses are set off.",
+        "applies to their net figure after losses are set off.",
         "198 of the Income-tax Act, 2025",
-        (s.ACT_2025_198,),
+        (s.ACT_2025_198, s.ITR2_112A_NET, s.ITR2_SCHEDULE_SI),
         TaxRuleStatus.VERIFIED,
         READ_ON,
     ),
@@ -168,14 +187,16 @@ class Loss(StrEnum):
 
 @dataclass(frozen=True)
 class Charge:
-    """How a gain is taxed: its term, rate and the yearly exemption it shares, if any."""
+    """How a gain is taxed: its term, rate and the yearly exemption it shares, if any. Two
+    charges that tax alike are one basket, whatever section names them.
+    """
 
     term: TaxTerm
     rate_percent: Decimal
     # `rule` when a rule states the percent, `slab` when it is the profile's slab.
     rate_from: str
     exemption: Decimal | None
-    section: str
+    section: str = field(compare=False)
 
 
 @dataclass(frozen=True)
@@ -215,13 +236,15 @@ class LossLine:
 class ChargeLine:
     charge: Charge
     gains: Decimal
+    # The charge's own losses netted against its gains, before any set-off.
+    netted: Decimal
     set_off: Decimal
     exemption_used: Decimal
     tax: Decimal
 
     @property
     def remaining(self) -> Decimal:
-        return self.gains - self.set_off
+        return self.gains - self.netted - self.set_off
 
     @property
     def taxable(self) -> Decimal:
@@ -262,9 +285,8 @@ def year_tax(
     """The year's tax on capital gains after setting off its losses and those carried in."""
     reasons: list[str] = []
     gains: dict[Charge, Decimal] = {}
-    pools = {loss: ZERO for loss in Loss}
-    pools[Loss.SHORT_CARRIED] = short_carried
-    pools[Loss.LONG_CARRIED] = long_carried
+    losses: dict[Charge, Decimal] = {}
+    sections: dict[Charge, list[str]] = {}
     for item in items:
         if item.charge is None:
             reason = item.cannot_estimate or f"{item.what} has no rate."
@@ -274,11 +296,23 @@ def year_tax(
         if item.gain > 0:
             gains[item.charge] = gains.get(item.charge, ZERO) + item.gain
         elif item.gain < 0:
-            short = item.charge.term is TaxTerm.SHORT
-            pools[Loss.SHORT_THIS_YEAR if short else Loss.LONG_THIS_YEAR] -= item.gain
+            losses[item.charge] = losses.get(item.charge, ZERO) - item.gain
+        named = sections.setdefault(item.charge, [])
+        if item.charge.section not in named:
+            named.append(item.charge.section)
+    shown = {charge: replace(charge, section="; ".join(sections[charge])) for charge in sections}
+
+    netted = {charge: min(gains.get(charge, ZERO), lost) for charge, lost in losses.items()}
+    pools = {loss: ZERO for loss in Loss}
+    pools[Loss.SHORT_CARRIED] = short_carried
+    pools[Loss.LONG_CARRIED] = long_carried
+    for charge, lost in losses.items():
+        short = charge.term is TaxTerm.SHORT
+        pools[Loss.SHORT_THIS_YEAR if short else Loss.LONG_THIS_YEAR] += lost - netted[charge]
+    net = {charge: gain - netted.get(charge, ZERO) for charge, gain in gains.items()}
 
     charges = sorted(gains, key=_charge_order)
-    slices = _slices(charges, gains)
+    slices = _slices(charges, net)
     flows = _allocate(pools, slices)
 
     set_off = {charge: ZERO for charge in charges}
@@ -293,7 +327,7 @@ def year_tax(
     lines = []
     left = None
     for charge in charges:
-        remaining = gains[charge] - set_off[charge]
+        remaining = net[charge] - set_off[charge]
         exempt = ZERO
         if charge.exemption is not None:
             left = charge.exemption if left is None else left
@@ -302,8 +336,9 @@ def year_tax(
         taxable = remaining - exempt
         lines.append(
             ChargeLine(
-                charge=charge,
+                charge=shown[charge],
                 gains=gains[charge],
+                netted=netted.get(charge, ZERO),
                 set_off=set_off[charge],
                 exemption_used=exempt,
                 tax=money(taxable * charge.rate_percent / HUNDRED),
@@ -315,7 +350,7 @@ def year_tax(
     return YearTax(
         losses=tuple(LossLine(loss, pools[loss], used[loss]) for loss in Loss if pools[loss] > 0),
         steps=tuple(
-            Step(loss, charge, amount)
+            Step(loss, shown[charge], amount)
             for loss in Loss
             for charge in charges
             if (amount := by_step.get((loss, charge), ZERO)) > 0
@@ -344,13 +379,13 @@ class _Slice:
     size: Decimal
 
 
-def _slices(charges: Sequence[Charge], gains: dict[Charge, Decimal]) -> list[_Slice]:
+def _slices(charges: Sequence[Charge], net: dict[Charge, Decimal]) -> list[_Slice]:
     # A charge with the exemption is two slices: what lies above the exemption saves the rate,
     # what it covers saves nothing but must still absorb a loss before any is carried.
     out = []
     left: Decimal | None = None
     for charge in charges:
-        amount = gains[charge]
+        amount = net[charge]
         if charge.exemption is None:
             out.append(_Slice(charge, charge.rate_percent, amount))
             continue
