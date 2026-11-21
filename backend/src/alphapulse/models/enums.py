@@ -606,7 +606,7 @@ class SuggestionKind(StrEnum):
 
 
 class SuggestionState(StrEnum):
-    """Where Kushagra left a suggestion. `alphapulse.suggestions.store.MOVES` lists the moves."""
+    """Where Kushagra left a suggestion. Only an open or snoozed one moves (`suggestions.store`)."""
 
     OPEN = "open"
     # Out of the way until `snoozed_until`, then shown as open again.

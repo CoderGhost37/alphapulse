@@ -9700,7 +9700,7 @@ export interface components {
         };
         /**
          * SuggestionState
-         * @description Where Kushagra left a suggestion. `alphapulse.suggestions.store.MOVES` lists the moves.
+         * @description Where Kushagra left a suggestion. Only an open or snoozed one moves (`suggestions.store`).
          * @enum {string}
          */
         SuggestionState: "open" | "snoozed" | "dismissed" | "acted";
