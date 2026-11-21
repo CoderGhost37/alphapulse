@@ -14,6 +14,7 @@ from alphapulse.backtest_api import router as backtest_router
 from alphapulse.candidates_api import router as candidates_router
 from alphapulse.clock import Clock, utc_now
 from alphapulse.connections_api import router as connections_router
+from alphapulse.corporate_actions_api import router as corporate_actions_router
 from alphapulse.db import check_database, create_db_engine
 from alphapulse.documents_api import router as documents_router
 from alphapulse.dossier_api import router as dossier_router
@@ -105,6 +106,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         news_router,
         market_router,
         ledger_router,
+        corporate_actions_router,
         holdings_router,
         exit_loads_router,
     ):

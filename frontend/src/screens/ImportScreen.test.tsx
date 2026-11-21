@@ -43,6 +43,7 @@ const ACTIONS: LedgerAction[] = [
     confirmed_at: '2026-11-20T10:30:00+05:30',
     source: 'manual',
     raw_artifact_id: 12,
+    matched_source: 'upstox',
   },
 ]
 
@@ -56,8 +57,10 @@ const LISTED: ListedSplitBonus[] = [
     record_date: '2026-06-02',
     details: 'Split from 10 to 5',
     known_from: '2026-11-20T00:00:00+05:30',
+    source: 'upstox',
     raw_artifact_id: 40,
     entered_id: null,
+    dispute: null,
   },
 ]
 
