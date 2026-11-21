@@ -1,10 +1,11 @@
 """Run with: uv run --with pytest pytest test_mf_consensus.py"""
 
 from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, classify, corporate_action_ratios, renamed_isins, scheme_changes, stock_table
+from fetch_month import names_month, predict
 from matching import match_scheme
 from portfolio import parse_blocks
 from scheme_master import Scheme
-from selection import MAX_PER_INDUSTRY_GROUP, Candidate, pick, score
+from selection import MAX_PER_INDUSTRY_GROUP, Candidate, draft, score
 
 HEADER = ["Name of the Instrument", "ISIN", "Industry / Rating", "Quantity", "Market value (Rs. in Lakhs)", "% to NAV"]
 SCHEMES = [
@@ -115,21 +116,50 @@ def test_a_company_whose_isin_changed_is_one_stock() -> None:
     assert renamed_isins(before, after) == {"INE000A01010": "INE000A01028"}
 
 
-def test_the_draft_skips_weak_fundamentals_and_caps_an_industry_group() -> None:
-    def candidate(i: int, group: str, z: float | None, schemes_pct: float = 50.0) -> Candidate:
-        return Candidate(f"ISIN{i:03d}", schemes_pct + i / 100, 2.0, 0.0, z, 8, group, False)
+def candidate(i: int, group: str, z: float | None, schemes_pct: float = 50.0, missing: tuple[str, ...] = ()) -> Candidate:
+    return Candidate(f"ISIN{i:03d}", schemes_pct + i / 100, 2.0, 0.0, z, 9, missing, group, False)
 
+
+def test_the_draft_skips_weak_fundamentals_and_caps_an_industry_group() -> None:
     banks = [candidate(i, "Financial Services", 1.0) for i in range(10)]
     others = [candidate(100 + i, f"Group {i}", 0.5) for i in range(20)]
     weak = candidate(200, "Weak", -0.5)
-    thin = candidate(201, "Thin", 2.0, schemes_pct=3.0)
-    unknown = candidate(202, "Unknown", None)
-    scored = score([*banks, *others, weak, thin, unknown])
+    thin = candidate(201, "Thin", 2.0, schemes_pct=3.0, missing=("EPS growth: no value",))
+    scored = score([*banks, *others, weak, thin])
     verdicts = {s.candidate.isin: s.verdict for s in scored}
     assert verdicts["ISIN200"].startswith("Screened out: below")
     assert verdicts["ISIN201"].startswith("Screened out: held by under")
-    assert verdicts["ISIN202"].startswith("Not scored")
-    picked = pick(scored)
-    assert len(picked) == 20
-    assert sum(1 for s in picked if s.candidate.industry_group == "Financial Services") == MAX_PER_INDUSTRY_GROUP
-    assert not {"ISIN200", "ISIN201", "ISIN202"} & {s.candidate.isin for s in picked}
+    result = draft(scored)
+    assert result.waiting == []
+    assert len(result.picks) == 20
+    assert sum(1 for s in result.picks if s.candidate.industry_group == "Financial Services") == MAX_PER_INDUSTRY_GROUP
+    assert not {"ISIN200", "ISIN201"} & {s.candidate.isin for s in result.picks}
+
+
+def test_no_draft_is_given_while_a_widely_held_stock_lacks_a_metric() -> None:
+    complete = [candidate(i, f"Group {i}", 1.0) for i in range(30)]
+    partial = candidate(300, "Banks", 2.5, missing=("Promoter holding change, 4 quarters: no shareholding pattern 12 months before Sep 2026",))
+    unknown = candidate(301, "Unknown", None)
+    scored = score([*complete, partial, unknown])
+    by_isin = {s.candidate.isin: s for s in scored}
+    assert by_isin["ISIN300"].verdict == "Waiting for data: 1 of 9 metrics missing"
+    assert by_isin["ISIN301"].verdict == "Waiting for data: no fundamentals on file"
+    # A stock that is not fully measured gets no fundamentals score, however high its partial Z.
+    assert by_isin["ISIN300"].fundamentals is None and by_isin["ISIN300"].combined is None
+    result = draft(scored)
+    assert result.picks == []
+    assert {s.candidate.isin for s in result.waiting} == {"ISIN300", "ISIN301"}
+    assert len(draft(score(complete)).picks) == 20
+
+
+def test_a_file_address_that_only_changes_its_dates_is_predicted_for_the_next_month() -> None:
+    september = "https://files.example.com/s3fs-public/2026-10/Monthly A Flexi Cap Fund - 30 September 2026.xlsx"
+    assert predict(september, "2026-09", "2026-10") == "https://files.example.com/s3fs-public/2026-11/Monthly A Flexi Cap Fund - 31 October 2026.xlsx"
+
+
+def test_a_link_counts_for_a_month_only_when_it_states_that_month() -> None:
+    for link in ("a-fund-as-on-31st-october-2026.xlsx", "PORTFOLIO_Oct2026_Final_fd3f.xlsx", "MP-A-Fund-31102026.xlsx", "Monthly-Portfolio-ISIN-30-Oct-2026.xls", "Report_October_31_2026.xls?09112026"):
+        assert names_month(link, "2026-10"), link
+    # Uploaded in October, as of September. And September's file under a query string that predicts to November.
+    for link in ("uploads/2026/10/a-fund-as-on-30th-september-2026.xls", "Report_September_30_2026.xls?07112026", "Monthly_Portfolio_Ethical_ea2e8a333c.xlsx"):
+        assert not names_month(link, "2026-10"), link
