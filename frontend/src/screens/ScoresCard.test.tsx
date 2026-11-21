@@ -219,6 +219,7 @@ const ALLOCATION: Allocation = {
       bound: 'high',
       selected_as: 'top_n_and_early',
       detail: null,
+      no_candidate: null,
     },
     {
       sector_code: 'banks',
@@ -230,6 +231,7 @@ const ALLOCATION: Allocation = {
       bound: 'high',
       selected_as: 'top_n',
       detail: null,
+      no_candidate: null,
     },
   ],
   unallocated: '40.00',
@@ -249,6 +251,7 @@ const TILTED: Allocation = {
       bound: null,
       selected_as: null,
       detail: 'No composite in this run, so its Z counts as 0.',
+      no_candidate: null,
     },
     {
       sector_code: 'capital_goods',
@@ -260,6 +263,7 @@ const TILTED: Allocation = {
       bound: 'high',
       selected_as: null,
       detail: null,
+      no_candidate: null,
     },
   ],
   unallocated: '0.00',

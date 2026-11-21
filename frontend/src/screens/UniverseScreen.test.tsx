@@ -172,6 +172,7 @@ function screened(runId: number, settings: ScreenSettings, concerns: AuditorConc
         weight: '30.00',
         small_caps: true,
         detail: null,
+        no_candidate: null,
       },
       {
         sector_code: 'power',
@@ -183,6 +184,7 @@ function screened(runId: number, settings: ScreenSettings, concerns: AuditorConc
         weight: null,
         small_caps: false,
         detail: 'Power is 7th by composite (+0.30), outside the top 6, and not early, so it has no weight.',
+        no_candidate: null,
       },
     ],
     steps: STEPS,

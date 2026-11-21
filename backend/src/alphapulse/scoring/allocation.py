@@ -3,12 +3,14 @@ weights"). Computed when a run is read, with the settings in force then, and nev
 change of settings changes the weights shown, not the run.
 
 Concentrated selects the top N sectors by composite, plus every early sector with a composite
-above 0, weighs each by exp(lambda * z) and caps each at the sector cap. Benchmark tilt weighs
+above 0, weighs each by exp(lambda * z) and caps each at the sector cap. A selected sector that
+cannot field a candidate (the screen shortlists no name in it) gets no weight, and the others
+share its weight under the same cap; no other sector takes its place. Benchmark tilt weighs
 every sector by its share of the Nifty 500's market cap times exp(lambda * z), kept between
-half and twice that share. In both, a bounded weight is w = clip(t * raw, low, high) with the
-one t that makes the weights sum to 100: the fixed point of setting each sector outside its
-bound at the bound and spreading the rest over the free sectors in proportion to their raw
-weights.
+half and twice that share, and keeps that weight for a sector that cannot field a candidate.
+In both, a bounded weight is w = clip(t * raw, low, high) with the one t that makes the weights
+sum to 100: the fixed point of setting each sector outside its bound at the bound and spreading
+the rest over the free sectors in proportion to their raw weights.
 """
 
 import decimal
@@ -55,6 +57,22 @@ class Selection(StrEnum):
 class Bound(StrEnum):
     LOW = "low"
     HIGH = "high"
+
+
+class NoCandidate(StrEnum):
+    """Why a selected sector cannot field a candidate."""
+
+    # No member can have a company score, so no name can pass the screen's last step.
+    NO_COMPANY_SCORE = "no_company_score"
+    # Members can be scored, but none passed every step of the screen in this run.
+    NONE_PASSED = "none_passed"
+
+
+@dataclass(frozen=True)
+class Unfielded:
+    reason: NoCandidate
+    # A clause in lower case, read after "no weight: ".
+    detail: str
 
 
 class InvalidAllocationError(ValueError):
@@ -164,6 +182,8 @@ class Row:
     # Why a concentrated book holds the sector. None in benchmark tilt.
     selected_as: Selection | None
     detail: str | None
+    # Set when the sector cannot field a candidate: in concentrated mode its weight is then 0.
+    no_candidate: Unfielded | None = None
 
 
 @dataclass(frozen=True)
@@ -172,7 +192,7 @@ class Allocation:
     rows: tuple[Row, ...]
     # Percent, 2 places: what the cap leaves uninvested, held as cash, never forced.
     unallocated: Decimal
-    # Why there are no rows, when there are none.
+    # Why no sector has weight, when none has.
     detail: str | None
 
 
@@ -236,15 +256,19 @@ def largest_remainder(weights: Sequence[Decimal], total: Decimal = _HUNDRED) -> 
 
 
 def _finish(
-    settings: AllocationSettings, rows: Sequence[tuple[Row, Decimal]], unallocated: Decimal
+    settings: AllocationSettings,
+    rows: Sequence[tuple[Row, Decimal]],
+    unallocated: Decimal,
+    skipped: Sequence[Row] = (),
+    detail: str | None = None,
 ) -> Allocation:
     shown = largest_remainder([weight for _, weight in rows] + [unallocated])
-    return Allocation(
-        settings,
-        tuple(replace(row, weight=weight) for (row, _), weight in zip(rows, shown, strict=False)),
-        shown[-1],
-        None,
+    weighed = tuple(
+        replace(row, weight=weight) for (row, _), weight in zip(rows, shown, strict=False)
     )
+    nothing = Decimal(0).quantize(_CENT)
+    listed = weighed + tuple(replace(row, weight=nothing) for row in skipped)
+    return Allocation(settings, listed, shown[-1], detail)
 
 
 def _bound(weight: Decimal, low: Decimal, high: Decimal) -> Bound | None:
@@ -262,20 +286,28 @@ def by_composite(candidates: Sequence[Candidate]) -> list[Candidate]:
     )
 
 
-def concentrated(settings: AllocationSettings, candidates: Sequence[Candidate]) -> Allocation:
+def concentrated(
+    settings: AllocationSettings,
+    candidates: Sequence[Candidate],
+    unfielded: Mapping[str, Unfielded] | None = None,
+) -> Allocation:
     """The top N sectors by composite, ties in the funnel's order, plus every early sector with
-    a composite above 0. A sector without a composite is never selected.
+    a composite above 0. A sector without a composite is never selected. A selected sector in
+    `unfielded` is listed with no weight, after the others.
     """
+    unfielded = unfielded or {}
     ranked = by_composite(candidates)
     top = {c.sector_code for c in ranked[: settings.top_n]}
     chosen = [c for c in ranked if c.sector_code in top or (c.early and (c.composite or 0) > 0)]
     if not chosen:
         return Allocation(settings, (), _HUNDRED.quantize(_CENT), "No sector has a composite.")
     terms = {c.sector_code: _exp(settings.lam, c.composite or Decimal(0)) for c in chosen}
+    fielded = {code: term for code, term in terms.items() if code not in unfielded}
     cap = Decimal(settings.sector_cap)
-    weights = bounded(terms, dict.fromkeys(terms, Decimal(0)), dict.fromkeys(terms, cap))
-    unallocated = max(Decimal(0), _HUNDRED - cap * len(chosen))
+    weights = bounded(fielded, dict.fromkeys(fielded, Decimal(0)), dict.fromkeys(fielded, cap))
+    unallocated = max(Decimal(0), _HUNDRED - cap * len(fielded))
     rows = []
+    skipped = []
     for c in chosen:
         in_top = c.sector_code in top
         early = c.early and (c.composite or 0) > 0
@@ -286,7 +318,8 @@ def concentrated(settings: AllocationSettings, candidates: Sequence[Candidate]) 
             if in_top
             else Selection.EARLY
         )
-        weight = weights[c.sector_code]
+        missing = unfielded.get(c.sector_code)
+        weight = Decimal(0) if missing else weights[c.sector_code]
         row = Row(
             sector_code=c.sector_code,
             sector_name=c.sector_name,
@@ -294,24 +327,36 @@ def concentrated(settings: AllocationSettings, candidates: Sequence[Candidate]) 
             exp_term=terms[c.sector_code].quantize(_SHOWN),
             benchmark_weight=None,
             weight=Decimal(0),
-            bound=_bound(weight, Decimal(0), cap),
+            bound=None if missing else _bound(weight, Decimal(0), cap),
             selected_as=selection,
-            detail=None,
+            detail=None if missing is None else f"No weight: {missing.detail}.",
+            no_candidate=missing,
         )
-        rows.append((row, weight))
+        if missing:
+            skipped.append(row)
+        else:
+            rows.append((row, weight))
     rows.sort(key=lambda pair: -pair[1])
-    return _finish(settings, rows, unallocated)
+    detail = (
+        None
+        if rows
+        else "No selected sector can field a candidate, so the whole book is unallocated."
+    )
+    return _finish(settings, rows, unallocated, skipped, detail)
 
 
 def benchmark_tilt(
     settings: AllocationSettings,
     candidates: Sequence[Candidate],
     benchmark: Mapping[str, Decimal],
+    unfielded: Mapping[str, Unfielded] | None = None,
 ) -> Allocation:
     """Every sector, weighed by its benchmark percent times exp(lambda * z) and kept between
     `TILT_LOW` and `TILT_HIGH` times the benchmark. A sector without a composite counts its Z as
-    0. The sector cap does not apply.
+    0. The sector cap does not apply. A sector in `unfielded` keeps its weight, since the book
+    follows the index, and says why nothing can fill it.
     """
+    unfielded = unfielded or {}
     if not benchmark:
         return Allocation(
             settings,
@@ -333,12 +378,17 @@ def benchmark_tilt(
     for c in candidates:
         share = benchmark.get(c.sector_code, zero)
         weight = weights.get(c.sector_code, zero)
+        missing = unfielded.get(c.sector_code) if share > 0 else None
+        notes = []
         if share == 0:
-            detail: str | None = "No member with a weight and a close on the run's date."
+            notes.append("No member with a weight and a close on the run's date.")
         elif c.composite is None:
-            detail = "No composite in this run, so its Z counts as 0."
-        else:
-            detail = None
+            notes.append("No composite in this run, so its Z counts as 0.")
+        if missing is not None:
+            notes.append(
+                f"Keeps its weight, as benchmark tilt follows the index, though nothing can be "
+                f"shortlisted: {missing.detail}."
+            )
         row = Row(
             sector_code=c.sector_code,
             sector_name=c.sector_name,
@@ -348,7 +398,8 @@ def benchmark_tilt(
             weight=zero,
             bound=None if share == 0 else _bound(weight, share * TILT_LOW, share * TILT_HIGH),
             selected_as=None,
-            detail=detail,
+            detail=" ".join(notes) or None,
+            no_candidate=missing,
         )
         rows.append((row, weight))
     rows.sort(key=lambda pair: -pair[1])
@@ -379,12 +430,17 @@ def benchmark_weights(session: Session, at: datetime) -> dict[str, Decimal]:
 
 
 def allocate(
-    session: Session, *, taken_at: datetime, candidates: Sequence[Candidate]
+    session: Session,
+    *,
+    taken_at: datetime,
+    candidates: Sequence[Candidate],
+    unfielded: Mapping[str, Unfielded] | None = None,
 ) -> Allocation:
     """A run's weights under the settings in force now. Benchmark tilt reads the members' closes
-    on the run's IST date, so a close stored after the run can move it.
+    on the run's IST date, so a close stored after the run can move it. The screen says which
+    sectors are `unfielded`; `screen.funnel.screen_run` gives the weights with them applied.
     """
     settings = allocation_settings(session)
     if settings.mode == AllocationMode.CONCENTRATED:
-        return concentrated(settings, candidates)
-    return benchmark_tilt(settings, candidates, benchmark_weights(session, taken_at))
+        return concentrated(settings, candidates, unfielded)
+    return benchmark_tilt(settings, candidates, benchmark_weights(session, taken_at), unfielded)

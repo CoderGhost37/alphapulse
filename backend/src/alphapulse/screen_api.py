@@ -13,7 +13,7 @@ from sqlalchemy import select
 from alphapulse.http_body import problems
 from alphapulse.models import Candidate, Instrument
 from alphapulse.models.enums import CandidateState
-from alphapulse.scoring.allocation import AllocationMode
+from alphapulse.scoring.allocation import AllocationMode, NoCandidate, Unfielded
 from alphapulse.scoring.runs import RunNotFoundError
 from alphapulse.screen import funnel, gates
 from alphapulse.screen.funnel import Bucket, Held, InvalidScreenSettingsError, ScreenStep
@@ -89,6 +89,18 @@ class ScreenCapListOut(BaseModel):
     captured_at: IstDatetime
 
 
+class NoCandidateOut(BaseModel):
+    reason: NoCandidate = Field(
+        description="no_company_score: no member can have a company score; none_passed: no "
+        "member passed every step of the screen in this run."
+    )
+    detail: str = Field(description='Why, a clause in lower case read after "no weight: ".')
+
+
+def no_candidate_out(found: Unfielded | None) -> NoCandidateOut | None:
+    return None if found is None else NoCandidateOut(reason=found.reason, detail=found.detail)
+
+
 class ScreenSectorOut(BaseModel):
     sector_code: str
     sector_name: str
@@ -96,13 +108,19 @@ class ScreenSectorOut(BaseModel):
     rank: int | None = Field(description="By composite, 1 the highest. Null without one.")
     early: bool
     held_as: Held | None = Field(
-        description="Why the allocation holds it, or null when it gives the sector no weight."
+        description="Why the allocation selects it, or null when it does not."
     )
-    weight: Exact | None = Field(description="The allocation's weight, percent, 2 places.")
+    weight: Exact | None = Field(
+        description="The allocation's weight, percent, 2 places. 0.00 for a sector that "
+        "cannot field a candidate in concentrated mode."
+    )
     small_caps: bool = Field(
         description="In the top N by composite or early, so its small caps can pass step 3."
     )
     detail: str | None = Field(description="Why the sector is not held.")
+    no_candidate: NoCandidateOut | None = Field(
+        description="Set when the sector is held but no name in it reached the shortlist."
+    )
 
 
 class ScreenStepOut(BaseModel):
@@ -281,6 +299,7 @@ def get_screen(run_id: int, db: Db) -> ScreenOut:
                 weight=sector.weight,
                 small_caps=sector.small_caps,
                 detail=sector.detail,
+                no_candidate=no_candidate_out(sector.no_candidate),
             )
             for sector in found.sectors
         ],

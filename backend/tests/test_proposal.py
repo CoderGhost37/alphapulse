@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -28,7 +29,14 @@ from alphapulse.candidates.proposal import (
 from alphapulse.models import AuditLog
 from alphapulse.models.enums import CandidateState
 from alphapulse.raw_store import RawStore
-from alphapulse.scoring.allocation import Allocation, AllocationSettings, Row
+from alphapulse.scoring.allocation import (
+    Allocation,
+    AllocationMode,
+    AllocationSettings,
+    NoCandidate,
+    Row,
+    Unfielded,
+)
 from alphapulse.screen.funnel import Bucket
 from alphapulse.settings import Settings
 
@@ -249,6 +257,56 @@ def test_a_chosen_name_in_a_sector_without_weight_gets_none_and_says_why() -> No
     assert weights(found) == {"TCS": "8.00"}
 
 
+def test_a_sector_that_cannot_field_a_candidate_leaves_nothing_unallocated() -> None:
+    missing = Unfielded(NoCandidate.NONE_PASSED, "no company in Media passed the screen")
+    sectors = run_weights({"it": "30.00", "autos": "30.00", "fmcg": "30.00", "banks": "10.00"})
+    skipped = Row("media", "Media", None, Decimal(1), None, Decimal("0.00"), None, None, None)
+    found = propose(
+        ProposalSettings(),
+        SHORTLIST,
+        Allocation(
+            sectors.settings,
+            (*sectors.rows, replace(skipped, no_candidate=missing)),
+            Decimal("0.00"),
+            None,
+        ),
+        [name(f"{code}{n}", code) for code in ("it", "autos", "fmcg", "banks") for n in range(4)]
+        + [name("TV", "media")],
+        run=None,
+    )
+
+    assert (found.invested, found.unallocated, found.shortfalls) == (
+        Decimal("100.00"),
+        Decimal("0.00"),
+        (),
+    )
+    assert [(item.name.symbol, item.detail) for item in found.outside] == [
+        (
+            "TV",
+            "Media has no weight in this run (no company in Media passed the screen), so TV "
+            "gets none.",
+        )
+    ]
+
+
+def test_in_benchmark_tilt_a_sector_with_nothing_shortlisted_keeps_its_weight_as_cash() -> None:
+    missing = Unfielded(NoCandidate.NO_COMPANY_SCORE, "no company in Media can have a score")
+    rows = run_weights({"it": "99.74", "media": "0.26"}).rows
+    tilted = Allocation(
+        AllocationSettings(AllocationMode.BENCHMARK_TILT),
+        (rows[0], replace(rows[1], no_candidate=missing)),
+        Decimal("0.00"),
+        None,
+    )
+
+    found = propose(OPEN, SHORTLIST, tilted, [name("TCS", "it")], run=None)
+
+    assert shortfalls(found) == [
+        (Shortfall.NO_NAME, "media", "0.26", "No shortlisted name in Media: 0.26% unallocated.")
+    ]
+    assert (found.invested, found.unallocated) == (Decimal("99.74"), Decimal("0.26"))
+
+
 def test_weights_and_unallocated_sum_to_exactly_100() -> None:
     sectors = {"a": "33.34", "b": "33.33", "c": "21.11", "d": "12.22"}
     found = propose(
@@ -328,26 +386,25 @@ def summary(body: dict[str, Any]) -> tuple[dict[str, str], list[tuple[str, str |
 def test_candidates_take_the_runs_weights_and_the_shortlist_previews_them(
     client: TestClient,
 ) -> None:
-    # The run holds capital goods and banks at the 30% cap each, leaving 40% as cash.
+    # The run selects capital goods and banks, but no bank can have a company score, so banks
+    # gets no weight and capital goods alone is held, at the 30% cap: 70% is cash.
     candidates = client.get("/api/proposal").json()
     shortlist = client.get("/api/proposal", params={"run_id": 1, "source": "shortlist"}).json()
 
     assert candidates["run"] == {"id": 1, "taken_at": "2026-11-20T10:00:00+05:30"}
     assert summary(candidates) == (
-        {"S2": "8.00", "S3": "8.00", "S9": "8.00"},
-        [
-            ("run", None, "40.00"),
-            ("stock_cap", "capital_goods", "14.00"),
-            ("stock_cap", "banks", "22.00"),
-        ],
+        {"S2": "8.00", "S3": "8.00"},
+        [("run", None, "70.00"), ("stock_cap", "capital_goods", "14.00")],
+    )
+    assert [item["symbol"] for item in candidates["outside"]] == ["S9"]
+    assert candidates["outside"][0]["detail"].startswith(
+        "Banks has no weight in this run (no company in Banks can have a company score"
     )
     assert summary(shortlist) == (
         {"S2": "6.00", "S3": "6.00", "S5": "6.00", "S6": "6.00", "S7": "6.00"},
-        [("run", None, "40.00"), ("no_name", "banks", "30.00")],
+        [("run", None, "70.00")],
     )
-    assert shortlist["shortfalls"][1]["detail"] == (
-        "No shortlisted name in Banks: 30.00% unallocated."
-    )
+    assert (shortlist["invested"], shortlist["unallocated"]) == ("30.00", "70.00")
     assert [row["bucket"] for row in candidates["mix"]] == ["large", "mid", "small"]
     assert candidates["mix"][0]["share"] == "100.00"
     assert [item["item"] for item in candidates["waiting"]] == ["drift", "review_thesis"]
