@@ -36,6 +36,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
+from alphapulse.ledger.actions import listed
 from alphapulse.ledger.rebuild import book_of, day_text, describe
 from alphapulse.lots.engine import LotBook
 from alphapulse.lots.store import Holding, InstrumentHolding, SchemeHolding
@@ -51,9 +52,7 @@ from alphapulse.maths.xirr import (
 )
 from alphapulse.models import (
     Account,
-    CorporateAction,
     Instrument,
-    ListedActionSnapshot,
     NavSnapshot,
     PriceBar,
     Scheme,
@@ -61,7 +60,7 @@ from alphapulse.models import (
     Transaction,
 )
 from alphapulse.models import CashFlow as CashFlowRow
-from alphapulse.models.enums import CashFlowKind, ListedAction, Timeframe, TransactionType
+from alphapulse.models.enums import CashFlowKind, Source, Timeframe, TransactionType
 from alphapulse.scoring.sector_index import STALE_DAYS
 
 MONEY = Decimal("0.0001")
@@ -377,39 +376,24 @@ def solve(flows: Sequence[Flow], value: Decimal | None, today: date, missing: st
 def _pending_actions(
     session: Session, holding: InstrumentHolding, first_trade: date, today: date
 ) -> list[str]:
-    """Splits and bonuses Upstox lists after the holding's first trade that are not entered.
-    Stored closes are adjusted for them, so the quantity and the close are on different bases.
+    """Splits and bonuses Upstox lists or an uploaded file states after the holding's first
+    trade that are not entered. Stored closes are adjusted for them, so the quantity and the
+    close are on different bases.
     """
-    listed = session.execute(
-        select(
-            ListedActionSnapshot.kind,
-            ListedActionSnapshot.ex_date,
-            ListedActionSnapshot.ratio_from,
-            ListedActionSnapshot.ratio_to,
+    pending: dict[tuple[str, date, int, int], str] = {}
+    for item in sorted(listed(session, holding.instrument_id), key=lambda item: item.ex_date):
+        if item.entered_id is not None or not first_trade < item.ex_date <= today:
+            continue
+        who = "Upstox lists" if item.source is Source.UPSTOX else "An uploaded NSE file states"
+        disputed = f" {item.dispute}." if item.dispute else ""
+        pending.setdefault(
+            (item.type.value, item.ex_date, item.ratio_from, item.ratio_to),
+            f"{who} a {item.ratio_from}:{item.ratio_to} {item.type.value} with ex-date "
+            f"{day_text(item.ex_date)} that is not entered.{disputed} Stored closes are adjusted "
+            "for it, so until it is confirmed on the Import screen the quantity and the close are "
+            "on different bases and the value is wrong.",
         )
-        .where(
-            ListedActionSnapshot.instrument_id == holding.instrument_id,
-            ListedActionSnapshot.kind.in_([ListedAction.SPLIT, ListedAction.BONUS]),
-            ListedActionSnapshot.ex_date > first_trade,
-            ListedActionSnapshot.ex_date <= today,
-        )
-        .distinct()
-        .order_by(ListedActionSnapshot.ex_date)
-    ).all()
-    entered = {
-        (row.type.value, row.ex_date)
-        for row in session.scalars(
-            select(CorporateAction).where(CorporateAction.instrument_id == holding.instrument_id)
-        )
-    }
-    return [
-        f"Upstox lists a {ratio_from}:{ratio_to} {kind.value} with ex-date {day_text(ex_date)} "
-        "that is not entered. Stored closes are adjusted for it, so until it is confirmed on "
-        "the Import screen the quantity and the close are on different bases and the value is "
-        "wrong."
-        for kind, ex_date, ratio_from, ratio_to in listed
-        if (kind.value, ex_date) not in entered
-    ]
+    return list(pending.values())
 
 
 def _value(

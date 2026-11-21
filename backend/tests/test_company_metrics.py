@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from company_seed import (
+    EARLY,
     LATER,
     NET_PROFIT,
     NOW,
@@ -36,6 +37,7 @@ from alphapulse.companies.metrics import (
     Missing,
     Reading,
 )
+from alphapulse.corporate_actions.importer import import_nse_file
 from alphapulse.models.enums import PerShareLine, StatementBasis
 from alphapulse.raw_store import RawStore
 
@@ -338,5 +340,49 @@ def test_a_stored_bonus_puts_older_eps_on_the_newest_years_share_basis(
 def test_a_bonus_known_only_after_the_moment_is_ignored(session: Session, store: RawStore) -> None:
     instrument_id = seed_one(session, store, BONUS_YEAR, BONUS_EPS)
     add_bonus(session, artifact(session, store), instrument_id, EX_DATE, known_from=LATER)
+
+    assert isinstance(eps_readings(session, instrument_id)["eps_cagr_3y"], Missing)
+
+
+def upload(session: Session, store: RawStore, purpose: str, ex_date: str) -> None:
+    content = (
+        '"SYMBOL","SERIES","PURPOSE","EX-DATE","RECORD DATE"\n'
+        f'"S1","EQ","{purpose}","{ex_date}","{ex_date}"\n'
+    ).encode()
+    import_nse_file(session, store, file_name="CF-CA.csv", content=content, now=EARLY)
+
+
+def test_a_bonus_from_an_uploaded_nse_file_reconciles_eps_as_upstoxs_would(
+    session: Session, store: RawStore
+) -> None:
+    instrument_id = seed_one(session, store, BONUS_YEAR, BONUS_EPS)
+    upload(session, store, "Bonus 1:1", "26-Nov-2025")
+
+    found = eps_readings(session, instrument_id)
+
+    assert found["eps_cagr_3y"] == Decimal("26.0236")
+    assert found["share_dilution_3y"] == Decimal("0.3225")
+    assert found["eps_cagr_3y note"] == "Adjusted for 1:1 bonus, ex-date 26 Nov 2025"
+
+
+def test_a_bonus_upstox_and_a_file_disagree_on_leaves_eps_without_a_value(
+    session: Session, store: RawStore
+) -> None:
+    instrument_id = seed_one(session, store, BONUS_YEAR, BONUS_EPS)
+    add_bonus(session, artifact(session, store), instrument_id, EX_DATE)
+    upload(session, store, "Bonus 2:1", "26-Nov-2025")
+
+    found = eps_readings(session, instrument_id)
+
+    assert reason(found["eps_cagr_3y"]) == (  # type: ignore[arg-type]
+        "Upstox lists a 1:1 bonus, ex-date 26 Nov 2025; an NSE file lists a 2:1 bonus, ex-date "
+        "26 Nov 2025. They disagree, so none is used"
+    )
+
+
+def test_a_file_uploaded_after_the_moment_is_ignored(session: Session, store: RawStore) -> None:
+    instrument_id = seed_one(session, store, BONUS_YEAR, BONUS_EPS)
+    content = b'"SYMBOL","PURPOSE","EX-DATE"\n"S1","Bonus 1:1","26-Nov-2025"\n'
+    import_nse_file(session, store, file_name="late.csv", content=content, now=LATER)
 
     assert isinstance(eps_readings(session, instrument_id)["eps_cagr_3y"], Missing)

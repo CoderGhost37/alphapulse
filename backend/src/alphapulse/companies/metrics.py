@@ -6,7 +6,8 @@ ignored. A company's basis and latest year Y are the ones earnings momentum (fun
 uses: each basis offers its newest year with revenue and net profit for it and the year before,
 the newer wins, consolidated on a tie, and every metric reads that one basis. A Y that ended
 more than 18 months before the moment makes every statement metric missing. EPS is put on the
-share basis of Y across the bonuses and splits stored by then (`eps_basis`), and an EPS metric
+share basis of Y across the bonuses and splits stored by then, from Upstox and from uploaded NSE
+files (`eps_basis`, `corporate_actions.share_actions`), and an EPS metric
 whose years straddle a rise in implied shares that no stored action explains has no value.
 
 Upstox sends no borrowings, interest, depreciation, capex, cash balance or share count, so some
@@ -15,7 +16,7 @@ to 4 places.
 """
 
 import decimal
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -24,18 +25,17 @@ from enum import StrEnum
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from alphapulse.clock import IST
-from alphapulse.companies.eps_basis import EpsBasis, ShareAction, one_basis
+from alphapulse.companies.eps_basis import EpsBasis, one_basis
+from alphapulse.corporate_actions import share_actions
+from alphapulse.corporate_actions.share_actions import CompanyActions
 from alphapulse.models import (
     FundamentalSnapshot,
-    ListedActionSnapshot,
     PerShareSnapshot,
     ShareholdingSnapshot,
 )
 from alphapulse.models.enums import (
     FundamentalLine,
     Holder,
-    ListedAction,
     PeriodKind,
     PerShareLine,
     Statement,
@@ -476,7 +476,7 @@ METRICS: Mapping[str, Metric] = {
 def _statements(
     lines: Mapping[tuple[Statement, StatementBasis, date, FundamentalLine], Decimal],
     per_share: Mapping[tuple[StatementBasis, date, PerShareLine], Decimal],
-    actions: Sequence[ShareAction],
+    actions: CompanyActions | None,
     at: datetime,
 ) -> Statements | Missing:
     income = {
@@ -515,7 +515,12 @@ def _statements(
         year=pair.year,
         history=history,
         lines=on_basis,
-        eps_basis=one_basis(eps, profit, actions),
+        eps_basis=one_basis(
+            eps,
+            profit,
+            actions.agreed if actions else (),
+            [dispute.disputed() for dispute in actions.disputes] if actions else (),
+        ),
     )
 
 
@@ -573,29 +578,8 @@ def companies(session: Session, instrument_ids: Collection[int], at: datetime) -
     ):
         per_share.setdefault(instrument_id, {})[basis, month, per_share_line] = rupees
 
-    # Bonuses and splits with an ex-date by the moment, the latest terms of each.
-    held: dict[int, dict[tuple[ListedAction, date, date], ShareAction]] = {}
-    for instrument_id, kind, ex_date, announced_on, ratio_from, ratio_to in session.execute(
-        select(
-            ListedActionSnapshot.instrument_id,
-            ListedActionSnapshot.kind,
-            ListedActionSnapshot.ex_date,
-            ListedActionSnapshot.announced_on,
-            ListedActionSnapshot.ratio_from,
-            ListedActionSnapshot.ratio_to,
-        )
-        .where(
-            ListedActionSnapshot.instrument_id.in_(instrument_ids),
-            ListedActionSnapshot.kind.in_((ListedAction.BONUS, ListedAction.SPLIT)),
-            ListedActionSnapshot.ex_date <= at.astimezone(IST).date(),
-            ListedActionSnapshot.known_from <= at,
-        )
-        .order_by(ListedActionSnapshot.known_from)
-    ):
-        if ratio_from is not None and ratio_to is not None:
-            held.setdefault(instrument_id, {})[kind, ex_date, announced_on] = ShareAction(
-                kind, ex_date, ratio_from, ratio_to
-            )
+    # Bonuses and splits with an ex-date by the moment, from Upstox and uploaded files.
+    actions = share_actions.read(session, instrument_ids, at)
 
     promoters: dict[int, dict[date, Decimal]] = {}
     for instrument_id, month, percent in session.execute(
@@ -619,7 +603,7 @@ def companies(session: Session, instrument_ids: Collection[int], at: datetime) -
             _statements(
                 lines.get(instrument_id, {}),
                 per_share.get(instrument_id, {}),
-                list(held.get(instrument_id, {}).values()),
+                actions.get(instrument_id),
                 at,
             ),
             _holding(promoters.get(instrument_id, {}), at),
