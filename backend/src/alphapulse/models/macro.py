@@ -1,7 +1,9 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Annotated, Any
 
 from sqlalchemy import CheckConstraint, ForeignKey, Numeric, SmallInteger, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base, Crore
@@ -107,3 +109,58 @@ class MarketFlow(Base):
     sell: Mapped[Crore]
     net: Mapped[Crore]
     raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
+
+
+# A ratio or percent as niftyindices.com prints it, usually to 2 places. The importer refuses
+# more places than this keeps, since Postgres would round them silently.
+VALUATION_SCALE = 6
+Valuation = Annotated[Decimal, mapped_column(Numeric(18, VALUATION_SCALE))]
+
+
+class ValuationUpload(Base):
+    """One file of an index's daily P/E, P/B and dividend yield that Kushagra downloaded from
+    niftyindices.com and uploaded, with what it changed and the lines it refused.
+    """
+
+    __tablename__ = "valuation_upload"
+    __table_args__ = (
+        CheckConstraint(
+            "added >= 0 AND revised >= 0 AND unchanged >= 0 AND rejected >= 0",
+            name="counts_not_negative",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    index_code: Mapped[str]
+    raw_artifact_id: Mapped[int] = mapped_column(ForeignKey("raw_artifact.id"))
+    uploaded_at: Mapped[datetime]
+    first_day: Mapped[date | None]
+    last_day: Mapped[date | None]
+    added: Mapped[int]
+    revised: Mapped[int]
+    unchanged: Mapped[int]
+    rejected: Mapped[int]
+    # Each refused line as {"line": n, "text": ..., "reason": ...}, the first 200 of them.
+    rejected_lines: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+
+
+class IndexValuation(Base):
+    """An index's P/E, P/B and dividend yield (in percent) on one day, as the latest uploaded
+    file that lists the day states them. A later file with other values replaces them and the
+    audit log keeps the old ones.
+    """
+
+    __tablename__ = "index_valuation"
+    __table_args__ = (
+        CheckConstraint("pe > 0", name="pe_above_0"),
+        CheckConstraint("pb > 0", name="pb_above_0"),
+        CheckConstraint("div_yield >= 0", name="div_yield_not_negative"),
+    )
+
+    index_code: Mapped[str] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    pe: Mapped[Valuation]
+    pb: Mapped[Valuation | None]
+    div_yield: Mapped[Valuation | None]
+    upload_id: Mapped[int] = mapped_column(ForeignKey("valuation_upload.id"))
+    updated_at: Mapped[datetime]

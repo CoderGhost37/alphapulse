@@ -17,7 +17,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0042"
+HEAD = "0043"
 
 CATALOG = text(
     """
