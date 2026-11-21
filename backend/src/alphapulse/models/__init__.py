@@ -66,7 +66,7 @@ from alphapulse.models.research import (
     ShareholdingSnapshot,
     Thesis,
 )
-from alphapulse.models.rules import WatchlistEntry
+from alphapulse.models.rules import AlertEvent, AlertRule, AlertRuleState, WatchlistEntry
 from alphapulse.models.scoring import (
     ResearchRun,
     ResearchRunFactor,
@@ -97,6 +97,9 @@ from alphapulse.models.universe import (
 __all__ = [
     "Account",
     "ActionFile",
+    "AlertEvent",
+    "AlertRule",
+    "AlertRuleState",
     "AmfiHistoryWindow",
     "AmfiNavFetch",
     "AmfiTer",

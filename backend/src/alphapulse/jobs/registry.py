@@ -24,6 +24,7 @@ from alphapulse.macro.jobs import (
     macro_world_bank,
 )
 from alphapulse.news.jobs import news_rss, news_upstox
+from alphapulse.rules.evaluate import evaluate_rules
 from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
 from alphapulse.tax.rules import tax_rules_recheck
@@ -209,6 +210,20 @@ JOBS: Mapping[str, Job] = {
             run=daily_bars,
             trading_days_only=True,
             # Covers a long weekend, such as a Friday holiday.
+            catch_up=timedelta(days=4),
+        ),
+        Job(
+            name="rules",
+            description="Evaluates every enabled rule on the stored daily bars of each name in "
+            "its scope, from the later of the day the rule was saved and the day the name came "
+            "into scope, and stores an event with every input for each session a rule fires "
+            "on. Fires once per condition, then waits for the condition to clear and for the "
+            "rule's cooldown.",
+            # Half an hour after each daily bars run. The 17:30 run picks up bars the 17:00
+            # retry brought; a session already evaluated never fires again.
+            schedule="30 16,17 * * mon-fri",
+            run=evaluate_rules,
+            trading_days_only=True,
             catch_up=timedelta(days=4),
         ),
         Job(

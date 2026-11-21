@@ -1372,6 +1372,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Rules
+         * @description Every rule not deleted, oldest first, with where it stood for each name it watches after
+         *     the last run of the `rules` job, and the conditions a rule can use.
+         */
+        get: operations["get_rules_api_rules_get"];
+        put?: never;
+        /**
+         * Create Rule
+         * @description Store a rule, audited as `rule_create`. It is evaluated from the session of the day it is
+         *     saved, after the evening's daily bars.
+         */
+        post: operations["create_rule_api_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rules/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Events
+         * @description The latest events, newest session first, each with the rule as it was and every input.
+         */
+        get: operations["get_events_api_rules_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace Rule
+         * @description Store the rule as sent, audited as `rule_edit`. A change, switching it on or off
+         *     included, starts it again from that day; the values already stored change nothing.
+         */
+        put: operations["replace_rule_api_rules__rule_id__put"];
+        post?: never;
+        /**
+         * Delete Rule
+         * @description Switch the rule off and remove it from the list, audited as `rule_delete`. The events it
+         *     fired stay, each with the rule as it was.
+         */
+        delete: operations["delete_rule_api_rules__rule_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/schemes": {
         parameters: {
             query?: never;
@@ -3221,6 +3293,46 @@ export interface components {
              */
             ranked: number;
         };
+        /**
+         * ConditionParameterKind
+         * @enum {string}
+         */
+        ConditionParameterKind: "integer" | "decimal" | "choice";
+        /** ConditionParameterOut */
+        ConditionParameterOut: {
+            /** Choices */
+            choices: string[];
+            /**
+             * Default
+             * @description The value used when none is sent.
+             */
+            default: string | null;
+            /** Exclusive Maximum */
+            exclusive_maximum: boolean;
+            /** Exclusive Minimum */
+            exclusive_minimum: boolean;
+            kind: components["schemas"]["ConditionParameterKind"];
+            /** Maximum */
+            maximum: string | null;
+            /** Minimum */
+            minimum: string | null;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string;
+            /** @description How a decimal parameter reads. Null otherwise. */
+            unit: components["schemas"]["Unit"] | null;
+        };
+        /** ConditionSpecOut */
+        ConditionSpecOut: {
+            /** Description */
+            description: string;
+            kind: components["schemas"]["RuleCondition"];
+            /** Label */
+            label: string;
+            /** Parameters */
+            parameters: components["schemas"]["ConditionParameterOut"][];
+        };
         /** ConnectionOut */
         ConnectionOut: {
             /**
@@ -3350,6 +3462,11 @@ export interface components {
             /** Theme Id */
             theme_id: number | null;
         };
+        /**
+         * Direction
+         * @enum {string}
+         */
+        Direction: "up" | "down";
         /** DisputeOut */
         DisputeOut: {
             /** Isin */
@@ -3529,6 +3646,26 @@ export interface components {
             pe_standing: components["schemas"]["StandingOut"] | null;
             reverse_dcf: components["schemas"]["ReverseDcfOut"];
         };
+        /**
+         * Drawdown
+         * @description The close is at least a threshold below its peak: the highest close of the latest
+         *     `lookback_sessions`, today's included. Quiet until that many sessions are stored. Re-arms
+         *     when the close recovers to less than the threshold below.
+         */
+        Drawdown: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "drawdown";
+            /**
+             * Peak over the latest sessions
+             * @default 252
+             */
+            lookback_sessions: number;
+            /** Below the peak, percent */
+            threshold_percent: number | string;
+        };
         /** EarningsInputsOut */
         EarningsInputsOut: {
             /**
@@ -3589,6 +3726,23 @@ export interface components {
              * @description Counted members read from standalone accounts.
              */
             standalone_used: number;
+        };
+        /**
+         * EmaCross
+         * @description EMA(fast) crosses EMA(slow) in a direction, on daily closes. Re-arms on the opposite
+         *     cross.
+         */
+        EmaCross: {
+            direction: components["schemas"]["Direction"];
+            /** Fast EMA period */
+            fast: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "ema_cross";
+            /** Slow EMA period */
+            slow: number;
         };
         /** EntryFields */
         EntryFields: {
@@ -3915,6 +4069,11 @@ export interface components {
          * @enum {string}
          */
         ExtractionStatus: "queued" | "sending" | "done" | "failed";
+        /**
+         * Extreme
+         * @enum {string}
+         */
+        Extreme: "high" | "low";
         /**
          * Factor
          * @description The funnel's seven sector factors in plan order, built or not. Every scoring table's
@@ -5346,6 +5505,34 @@ export interface components {
             term: components["schemas"]["TaxTerm"] | null;
         };
         /**
+         * MacdCross
+         * @description The MACD line (EMA(fast) - EMA(slow) of closes) crosses its signal line (an EMA of the
+         *     MACD line). Re-arms on the opposite cross.
+         */
+        MacdCross: {
+            direction: components["schemas"]["Direction"];
+            /**
+             * Fast EMA period
+             * @default 12
+             */
+            fast: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "macd_cross";
+            /**
+             * Signal EMA period
+             * @default 9
+             */
+            signal: number;
+            /**
+             * Slow EMA period
+             * @default 26
+             */
+            slow: number;
+        };
+        /**
          * MacroFrequency
          * @description How often a macro series has a value. A period is named by its first day. Years and
          *     quarters count from the series' `year_start_month`.
@@ -5617,6 +5804,23 @@ export interface components {
              */
             points: components["schemas"]["NavPoint"][];
             scheme: components["schemas"]["SchemeOut"];
+        };
+        /**
+         * Near52w
+         * @description The close is within a band of the 52-week high or low: the highest high or lowest low of
+         *     the latest 252 sessions, today's included. Quiet until 252 sessions are stored. Re-arms when
+         *     the close moves outside the band.
+         */
+        Near52w: {
+            /** 52-week high or low */
+            extreme: components["schemas"]["Extreme"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "near_52w";
+            /** Within, percent */
+            within_percent: number | string;
         };
         /** NewReportIn */
         NewReportIn: {
@@ -6443,6 +6647,20 @@ export interface components {
             waiting: components["schemas"]["WaitOut"][];
         };
         /**
+         * PriceCross
+         * @description The close crosses a price level. Re-arms when it crosses back.
+         */
+        PriceCross: {
+            direction: components["schemas"]["Direction"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "price_cross";
+            /** Price level */
+            level: number | string;
+        };
+        /**
          * PriceKind
          * @enum {string}
          */
@@ -7007,6 +7225,11 @@ export interface components {
             stand_in: string | null;
             status: components["schemas"]["FlagStatus"];
         };
+        /**
+         * Relation
+         * @enum {string}
+         */
+        Relation: "crossed above" | "crossed below" | "above" | "below" | "at or above" | "at or below" | "within" | "outside";
         /** RelativeStrengthInputsOut */
         RelativeStrengthInputsOut: {
             /**
@@ -7370,6 +7593,287 @@ export interface components {
             start: string;
             /** Start Nav */
             start_nav: string;
+        };
+        /**
+         * RsiReentry
+         * @description Wilder's RSI comes back across a level after at least `min_sessions` sessions in a row
+         *     beyond it: strictly below it for oversold, strictly above for overbought. A session exactly
+         *     on the level neither extends nor ends the stay. Re-arms on every session beyond the level.
+         */
+        RsiReentry: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rsi_reentry";
+            /** Level */
+            level: number | string;
+            /** Sessions beyond, at least */
+            min_sessions: number;
+            /**
+             * RSI period
+             * @default 14
+             */
+            period: number;
+            /** Zone */
+            zone: components["schemas"]["RsiZone"];
+        };
+        /**
+         * RsiZone
+         * @enum {string}
+         */
+        RsiZone: "oversold" | "overbought";
+        /**
+         * RuleCadence
+         * @description When a rule is evaluated. Live rules wait for the feed (main plan items 26 and 28).
+         * @enum {string}
+         */
+        RuleCadence: "end_of_day";
+        /** RuleComparisonOut */
+        RuleComparisonOut: {
+            left: components["schemas"]["RuleFigureOut"];
+            relation: components["schemas"]["Relation"];
+            right: components["schemas"]["RuleFigureOut"];
+        };
+        /**
+         * RuleCondition
+         * @description What a rule looks for in a name's daily bars. The parameters are in `rules.conditions`.
+         * @enum {string}
+         */
+        RuleCondition: "price_cross" | "near_52w" | "drawdown" | "ema_cross" | "rsi_reentry" | "macd_cross" | "volume_spike";
+        /** RuleEventOut */
+        RuleEventOut: {
+            evidence: components["schemas"]["RuleEvidenceOut"];
+            /** Id */
+            id: number;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            rule: components["schemas"]["RuleSnapshotOut"];
+            /**
+             * Session
+             * Format: date
+             * @description The IST session it fired on.
+             */
+            session: string;
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** RuleEvidenceOut */
+        RuleEvidenceOut: {
+            /** Close */
+            close: string;
+            comparison: components["schemas"]["RuleComparisonOut"];
+            /**
+             * Day
+             * Format: date
+             * @description The IST session the condition was read on.
+             */
+            day: string;
+            /** Formula */
+            formula: string;
+            /** Readings */
+            readings: components["schemas"]["RuleReadingOut"][];
+        };
+        /** RuleFigureOut */
+        RuleFigureOut: {
+            /** Label */
+            label: string;
+            unit: components["schemas"]["Unit"];
+            /** Value */
+            value: string;
+        };
+        /** RuleIn */
+        RuleIn: {
+            book: components["schemas"]["WatchlistBook"];
+            /** Condition */
+            condition: components["schemas"]["PriceCross"] | components["schemas"]["Near52w"] | components["schemas"]["Drawdown"] | components["schemas"]["EmaCross"] | components["schemas"]["RsiReentry"] | components["schemas"]["MacdCross"] | components["schemas"]["VolumeSpike"];
+            /**
+             * Cooldown Sessions
+             * @description Sessions the rule stays silent after it fires, 0 to 250.
+             * @default 0
+             */
+            cooldown_sessions: number;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Isin
+             * @description The instrument, for an instrument scope.
+             */
+            isin?: string | null;
+            /** Name */
+            name: string;
+            scope: components["schemas"]["RuleScope"];
+            /**
+             * Stop
+             * @description Needed to switch on a short-term rule, on one instrument.
+             */
+            stop?: string | null;
+        };
+        /** RuleOut */
+        RuleOut: {
+            book: components["schemas"]["WatchlistBook"];
+            cadence: components["schemas"]["RuleCadence"];
+            condition: components["schemas"]["RuleCondition"];
+            /** Cooldown Sessions */
+            cooldown_sessions: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: number;
+            /** Instrument Name */
+            instrument_name: string | null;
+            /** Isin */
+            isin: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Parameters
+             * @description Every parameter, decimals as text.
+             */
+            parameters: {
+                [key: string]: unknown;
+            };
+            scope: components["schemas"]["RuleScope"];
+            /** Stop */
+            stop: string | null;
+            /**
+             * Subjects
+             * @description Where the rule stood for each name after the last run. Empty when it is off or has not run since it was saved.
+             */
+            subjects: components["schemas"]["RuleSubjectOut"][];
+            /** Symbol */
+            symbol: string | null;
+            /** Version */
+            version: number;
+            /**
+             * Version From
+             * Format: date-time
+             * @description When this version was saved.
+             */
+            version_from: string;
+        };
+        /**
+         * RulePhase
+         * @description Where a rule stands for one name: armed to fire, fired and waiting for its condition to
+         *     clear, or cleared but inside its cooldown.
+         * @enum {string}
+         */
+        RulePhase: "armed" | "fired" | "cooling_down";
+        /** RuleReadingOut */
+        RuleReadingOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Inputs
+             * @description Every quantity the maths used, by name.
+             */
+            inputs: {
+                [key: string]: string;
+            };
+            /** Label */
+            label: string;
+            unit: components["schemas"]["Unit"];
+            /** Value */
+            value: string;
+        };
+        /**
+         * RuleScope
+         * @description The names a rule watches: one instrument, or each name on the watchlist (in the rule's
+         *     book), held in an open lot, or in research or candidate state on the candidate board.
+         * @enum {string}
+         */
+        RuleScope: "instrument" | "watchlist" | "holdings" | "candidates";
+        /**
+         * RuleSnapshotOut
+         * @description The rule as it was when the event fired.
+         */
+        RuleSnapshotOut: {
+            book: components["schemas"]["WatchlistBook"];
+            condition: components["schemas"]["RuleCondition"];
+            /** Cooldown Sessions */
+            cooldown_sessions: number;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Parameters */
+            parameters: {
+                [key: string]: unknown;
+            };
+            scope: components["schemas"]["RuleScope"];
+            /** Stop */
+            stop: string | null;
+            /** Version */
+            version: number;
+        };
+        /** RuleSubjectOut */
+        RuleSubjectOut: {
+            /**
+             * Evaluated Through
+             * @description The latest session evaluated.
+             */
+            evaluated_through: string | null;
+            /**
+             * Fired On
+             * @description The session it last fired on.
+             */
+            fired_on: string | null;
+            /** Isin */
+            isin: string;
+            /** @description The condition on the latest stored session. */
+            latest: components["schemas"]["RuleEvidenceOut"] | null;
+            /**
+             * Latest Reason
+             * @description Why there is no latest reading.
+             */
+            latest_reason: string | null;
+            /** Name */
+            name: string;
+            phase: components["schemas"]["RulePhase"];
+            /**
+             * Starts On
+             * Format: date
+             * @description The first session the rule may fire on for this name.
+             */
+            starts_on: string;
+            /**
+             * Suppressed
+             * @description Times the condition occurred inside the cooldown.
+             */
+            suppressed: number;
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** RulesOut */
+        RulesOut: {
+            /**
+             * As Of
+             * Format: date
+             * @description Today in IST.
+             */
+            as_of: string;
+            /** Conditions */
+            conditions: components["schemas"]["ConditionSpecOut"][];
+            /** Rules */
+            rules: components["schemas"]["RuleOut"][];
         };
         /** RunFactorOut */
         RunFactorOut: {
@@ -9413,6 +9917,11 @@ export interface components {
              */
             value: string | null;
         };
+        /**
+         * Unit
+         * @enum {string}
+         */
+        Unit: "rupees" | "percent" | "number" | "multiple" | "shares" | "sessions";
         /** UniverseMemberOut */
         UniverseMemberOut: {
             basis: components["schemas"]["SectorBasis"];
@@ -9577,6 +10086,25 @@ export interface components {
          * @enum {string}
          */
         ValueStatus: "scored" | "unscored" | "skipped" | "missing";
+        /**
+         * VolumeSpike
+         * @description The session's volume is at least a multiple of the average of the `window` sessions
+         *     before it. Re-arms when a session's volume is below the multiple.
+         */
+        VolumeSpike: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "volume_spike";
+            /** At least this many times the average */
+            multiple: number | string;
+            /**
+             * Average over sessions
+             * @default 20
+             */
+            window: number;
+        };
         /** WaitOut */
         WaitOut: {
             /**
@@ -9648,7 +10176,8 @@ export interface components {
         };
         /**
          * WatchlistBook
-         * @description The book a watched name would be bought into, which decides the rules it is offered.
+         * @description The book a watched name would be bought into, which decides the rules it is offered. A
+         *     rule names the book it is for too.
          * @enum {string}
          */
         WatchlistBook: "long_term" | "short_term";
@@ -13018,6 +13547,185 @@ export interface operations {
                 content: {
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_rules_api_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesOut"];
+                };
+            };
+        };
+    };
+    create_rule_api_rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_events_api_rules_events_get: {
+        parameters: {
+            query?: {
+                /** @description Only this rule's events. */
+                rule_id?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleEventOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_rule_api_rules__rule_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_rule_api_rules__rule_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Validation Error */
