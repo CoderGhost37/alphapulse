@@ -11,6 +11,7 @@ import {
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
+import { StatusBadge } from '../components/StatusBadge'
 import { formatExact, formatIstDateTime, formatPercent, formatRatio, formatZ } from '../lib/format'
 import styles from './ScoresCard.module.css'
 
@@ -30,9 +31,9 @@ function settingsText(settings: AllocationSettings): string {
 
 function formulaText(settings: AllocationSettings): string {
   if (settings.mode === 'concentrated') {
-    return 'w = 100% × exp(λ·z) ÷ the sum of exp(λ·z) over the selected sectors, z being the composite. A sector above the cap is held at it and the excess spread over the others in proportion to exp(λ·z), until none is above. What the cap leaves is unallocated.'
+    return 'w = 100% × exp(λ·z) ÷ the sum of exp(λ·z) over the selected sectors, z being the composite. A selected sector where the screen can shortlist no name gets no weight, and the others share it. A sector above the cap is held at it and the excess spread over the others in proportion to exp(λ·z), until none is above. What the cap leaves is unallocated.'
   }
-  return 'w = 100% × b·exp(λ·z) ÷ the sum of b·exp(λ·z) over every sector, b being the sector’s share of the Nifty 500’s market cap on the run’s date and z its composite. A sector outside its bounds is held at the bound and the rest spread over the others in proportion to b·exp(λ·z).'
+  return 'w = 100% × b·exp(λ·z) ÷ the sum of b·exp(λ·z) over every sector, b being the sector’s share of the Nifty 500’s market cap on the run’s date and z its composite. A sector outside its bounds is held at the bound and the rest spread over the others in proportion to b·exp(λ·z). A sector where the screen can shortlist no name keeps its weight.'
 }
 
 function reason(row: AllocationRow, settings: AllocationSettings): string {
@@ -62,15 +63,32 @@ function reason(row: AllocationRow, settings: AllocationSettings): string {
     )
   }
   if (row.bound === 'low') parts.push(`Held at ${formatExact(settings.tilt_low)}× the benchmark`)
-  if (row.detail) parts.push(row.detail)
+  // The badge says "No weight", so the row gives only why.
+  if (row.no_candidate && settings.mode === 'concentrated') parts.push(sentence(row.no_candidate.detail))
+  else if (row.detail) parts.push(row.detail)
   return parts.join('. ') || '–'
+}
+
+function sentence(clause: string): string {
+  return `${clause.charAt(0).toUpperCase()}${clause.slice(1)}.`
+}
+
+// The mark sits under the sector's name so it shows at 320 px without scrolling the table.
+function SectorName({ row, settings }: { row: AllocationRow; settings: AllocationSettings }) {
+  if (!row.no_candidate) return row.sector_name
+  return (
+    <span className={styles.marked}>
+      {row.sector_name}
+      <StatusBadge status="warning" label={settings.mode === 'concentrated' ? 'No weight' : 'Nothing to shortlist'} />
+    </span>
+  )
 }
 
 function WeightsTable({ allocation }: { allocation: Allocation }) {
   const settings = allocation.settings
   const tilt = settings.mode === 'benchmark_tilt'
   const columns: readonly Column<AllocationRow>[] = [
-    { id: 'sector', header: 'Sector', cell: (row) => row.sector_name },
+    { id: 'sector', header: 'Sector', cell: (row) => <SectorName row={row} settings={settings} /> },
     { id: 'composite', header: 'Composite (z)', numeric: true, cell: (row) => formatZ(row.composite, 4) },
     { id: 'exp', header: 'exp(λ·z)', numeric: true, cell: (row) => formatRatio(row.exp_term) },
     ...(tilt

@@ -77,3 +77,10 @@
   color: var(--ap-loss);
   overflow-wrap: anywhere;
 }
+
+.marked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ap-space-1);
+}
