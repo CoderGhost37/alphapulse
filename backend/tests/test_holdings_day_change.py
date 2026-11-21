@@ -24,10 +24,11 @@ from ledger_seed import (
     scheme,
     trade,
 )
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from alphapulse.api import create_app
+from alphapulse.models import Scheme, SchemeTaxClassification
 from alphapulse.models.enums import SchemeTaxClass
 from alphapulse.settings import Settings
 
@@ -118,18 +119,28 @@ def test_the_totals_add_the_counted_holdings_against_their_value_before(
     assert (units["day_change"], units["day_change_left_out"]) == ("200.0000", 1)
 
 
-def test_a_scheme_class_is_confirmed_only_by_an_override(client: TestClient) -> None:
+def test_a_scheme_class_is_settled_by_its_category_or_an_override(
+    client: TestClient, clean_ops: Engine
+) -> None:
     rows = by_key(ok(client.get("/api/holdings")))
     assert rows[RELIANCE]["class_confirmed"] is None
-    assert rows[str(ELSS_CODE)]["class_confirmed"] is False
+    assert rows[str(ELSS_CODE)]["class_confirmed"] is True
+    assert rows[str(LIQUID_CODE)]["class_confirmed"] is True
+
+    with Session(clean_ops) as session, session.begin():
+        liquid = session.scalars(select(Scheme).where(Scheme.amfi_code == LIQUID_CODE)).one()
+        session.get_one(
+            SchemeTaxClassification, liquid.id
+        ).derived_class = SchemeTaxClass.NEEDS_REVIEW
+    rows = by_key(ok(client.get("/api/holdings")))
+    assert rows[str(LIQUID_CODE)]["class_confirmed"] is False
 
     ok(
         client.put(
-            f"/api/tax/schemes/{ELSS_CODE}/class",
-            json={"tax_class": "equity_oriented_fund", "reason": "Checked the scheme document."},
+            f"/api/tax/schemes/{LIQUID_CODE}/class",
+            json={"tax_class": "specified_debt_fund", "reason": "Checked the scheme document."},
         )
     )
 
     rows = by_key(ok(client.get("/api/holdings")))
-    assert rows[str(ELSS_CODE)]["class_confirmed"] is True
-    assert rows[str(LIQUID_CODE)]["class_confirmed"] is False
+    assert rows[str(LIQUID_CODE)]["class_confirmed"] is True

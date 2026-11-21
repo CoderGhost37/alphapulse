@@ -8,7 +8,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from alphapulse.clock import IST
 from alphapulse.holdings.day_change import DayChange, DayChangeTotal, day_changes, total
@@ -26,7 +26,7 @@ from alphapulse.http_body import problems
 from alphapulse.ledger.rebuild import lock_months
 from alphapulse.lots.store import InstrumentHolding, SchemeHolding
 from alphapulse.models import Account, Instrument, Scheme, SchemeTaxClassification
-from alphapulse.models.enums import AccountKind, TaxTerm
+from alphapulse.models.enums import AccountKind, SchemeTaxClass, TaxTerm
 from alphapulse.screen_api import Exact
 from alphapulse.system_api import Db, Now
 from alphapulse.tax.rules import stored_rules
@@ -103,8 +103,9 @@ class HoldingOut(BaseModel):
     )
     day_change_missing: str | None = Field(description="Why a held position has no day change.")
     class_confirmed: bool | None = Field(
-        description="For a scheme, whether Kushagra confirmed its tax class with an override in "
-        "Settings; the sell preview estimates only a confirmed class. Null for a share or ETF."
+        description="For a scheme, whether its tax class is settled, by Kushagra's override or "
+        "by a SEBI category that settles it; the sell preview estimates only a settled class. "
+        "Null for a share or ETF."
     )
     pending_actions: list[str] = Field(
         description="Splits and bonuses Upstox lists that are not entered, which make the "
@@ -252,7 +253,7 @@ def _day_change(change: DayChange | str | None) -> DayChangeOut | None:
     )
 
 
-def _holding(row: HoldingValue, change: DayChange | str | None, confirmed: set[int]) -> HoldingOut:
+def _holding(row: HoldingValue, change: DayChange | str | None, settled: set[int]) -> HoldingOut:
     target = row.target
     is_share = isinstance(target, Instrument)
     return HoldingOut(
@@ -281,7 +282,7 @@ def _holding(row: HoldingValue, change: DayChange | str | None, confirmed: set[i
         issues=list(row.issues),
         day_change=_day_change(change),
         day_change_missing=change if isinstance(change, str) else None,
-        class_confirmed=None if is_share else target.id in confirmed,
+        class_confirmed=None if is_share else target.id in settled,
         pending_actions=list(row.pending_actions),
     )
 
@@ -294,13 +295,16 @@ def get_holdings(db: Db, now: Now) -> HoldingsOut:
     book = portfolio(db, now)
     rows = [row for group in book.accounts for row in group.holdings]
     changes = day_changes(db, rows)
-    confirmed = set(
+    settled = set(
         db.scalars(
             select(SchemeTaxClassification.scheme_id).where(
                 SchemeTaxClassification.scheme_id.in_(
                     [row.target.id for row in rows if isinstance(row.target, Scheme)]
                 ),
-                SchemeTaxClassification.override_class.is_not(None),
+                func.coalesce(
+                    SchemeTaxClassification.override_class, SchemeTaxClassification.derived_class
+                )
+                != SchemeTaxClass.NEEDS_REVIEW,
             )
         )
     )
@@ -309,7 +313,7 @@ def get_holdings(db: Db, now: Now) -> HoldingsOut:
         accounts=[
             AccountHoldingsOut(
                 account=_account(group.account),
-                holdings=[_holding(row, changes.get(id(row)), confirmed) for row in group.holdings],
+                holdings=[_holding(row, changes.get(id(row)), settled) for row in group.holdings],
                 totals=_totals(group.totals, total(group.holdings, changes)),
             )
             for group in book.accounts

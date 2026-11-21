@@ -192,8 +192,8 @@ def test_case_3_a_lot_one_day_short_of_twelve_months(session: Session, shares: A
 
 
 def test_case_4_a_debt_fund_bought_after_1_april_2023(session: Session) -> None:
+    # The class comes from the SEBI category alone, which settles it: no override needed.
     debt_fund(session)
-    set_override(session, LIQUID_CODE, SchemeTaxClass.SPECIFIED_DEBT_FUND, CONFIRMED, now=NOW)
     units = folio(session)
     fund(session, units, LIQUID_CODE, entry(BUY, date(2024, 6, 3), "1000", "25.5", stt_paid=False))
 
@@ -223,7 +223,6 @@ def test_case_4_a_debt_fund_bought_after_1_april_2023(session: Session) -> None:
 def test_case_5_an_elss_lot_still_locked(session: Session) -> None:
     elss = scheme(session, ELSS_CODE, "Tax Saver Fund", SchemeTaxClass.EQUITY_ORIENTED_FUND, 36)
     nav(session, elss, date(2026, 11, 19), "62.5")
-    set_override(session, ELSS_CODE, SchemeTaxClass.EQUITY_ORIENTED_FUND, CONFIRMED, now=NOW)
     units = folio(session)
     fund(session, units, ELSS_CODE, entry(BUY, date(2023, 6, 1), "100", "40", stt_paid=False))
     fund(session, units, ELSS_CODE, entry(BUY, date(2024, 3, 15), "200", "50", stt_paid=False))
@@ -375,8 +374,18 @@ def test_older_gold_etf_units_sold_in_the_past_stay_unresolved_where_still_true(
     assert year.estimate.total == D(39)
 
 
-def test_an_unconfirmed_scheme_class_cannot_be_estimated(session: Session) -> None:
-    debt_fund(session)
+def test_a_scheme_whose_category_does_not_settle_its_class_cannot_be_estimated(
+    session: Session,
+) -> None:
+    hybrid = scheme(
+        session,
+        LIQUID_CODE,
+        "Balanced Advantage Fund",
+        SchemeTaxClass.NEEDS_REVIEW,
+        None,
+        category="Hybrid Scheme - Dynamic Asset Allocation or Balanced Advantage",
+    )
+    nav(session, hybrid, date(2026, 11, 19), "28.75")
     units = folio(session)
     fund(session, units, LIQUID_CODE, entry(BUY, date(2024, 6, 3), "1000", "25.5", stt_paid=False))
 
@@ -385,12 +394,18 @@ def test_an_unconfirmed_scheme_class_cannot_be_estimated(session: Session) -> No
     (lot,) = found.worked.lots
     assert lot.item.gain == D(3250) and lot.item.term.term is None
     assert found.tax_class.asset_class is None
-    assert lot.item.cannot_estimate == (
-        "The scheme's tax class, specified debt fund, comes from its SEBI category (Debt Scheme "
-        "- Liquid Fund) and is not confirmed. Confirm it with Set class in Settings, Scheme tax "
-        "classes."
-    )
+    assert lot.item.cannot_estimate == "The scheme's tax class needs review: Seeded for a test."
     assert not found.worked.estimate.complete
+
+    # Kushagra's override settles it.
+    set_override(session, LIQUID_CODE, SchemeTaxClass.OTHER_FUND_UNLISTED, CONFIRMED, now=NOW)
+    found = sell(session, units, str(LIQUID_CODE), "1000")
+    (lot,) = found.worked.lots
+    assert (lot.item.term.term, lot.item.rule.code) == (  # type: ignore[union-attr]
+        TaxTerm.LONG,
+        "other_fund_unlisted.from-2023.ltcg.2025-04-01",
+    )
+    assert found.worked.estimate.complete
 
 
 def test_a_share_lot_without_stt_on_its_purchase_cannot_be_estimated(

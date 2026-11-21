@@ -171,7 +171,8 @@ def schemes(clean_ops: Engine) -> None:
             102: "Equity Scheme - ELSS",
             103: "Debt Scheme - Liquid Fund",
             104: "Hybrid Scheme - Aggressive Hybrid Fund",
-            105: "Exchange Traded Funds (ETFs) - Gold ETF",
+            105: "Other Scheme - FoF Domestic",
+            106: "Exchange Traded Funds (ETFs) - Gold ETF",
         },
     )
 
@@ -189,11 +190,11 @@ def test_schemes_are_listed_by_class_with_counts(client: TestClient) -> None:
         "specified_debt_fund": 1,
         "other_fund_listed": 0,
         "other_fund_unlisted": 0,
-        "gold_silver_etf": 0,
+        "gold_silver_etf": 1,
         "needs_review": 2,
     }
     assert body["unclassified"] == 1
-    assert [scheme["amfi_code"] for scheme in body["schemes"]] == [101, 102, 103, 104, 105]
+    assert [scheme["amfi_code"] for scheme in body["schemes"]] == [101, 102, 103, 104, 105, 106]
     elss = body["schemes"][1]
     assert (elss["basis"], elss["tax_class"], elss["lock_in_months"]) == (
         "Equity Scheme - ELSS",
@@ -213,22 +214,22 @@ def test_schemes_are_listed_by_class_with_counts(client: TestClient) -> None:
 def test_an_override_with_a_reason_sets_the_class_and_is_audited(
     client: TestClient, clean_ops: Engine
 ) -> None:
-    body = {"tax_class": "gold_silver_etf", "reason": "A gold ETF held in demat."}
+    body = {"tax_class": "other_fund_unlisted", "reason": "A gold fund of funds."}
 
     saved = client.put("/api/tax/schemes/105/class", json=body)
 
     assert saved.status_code == 200
     scheme = saved.json()
     assert (scheme["tax_class"], scheme["derived_class"], scheme["override_reason"]) == (
-        "gold_silver_etf",
+        "other_fund_unlisted",
         "needs_review",
-        "A gold ETF held in demat.",
+        "A gold fund of funds.",
     )
     assert client.put("/api/tax/schemes/105/class", json=body).status_code == 200
     [entry] = audits(clean_ops, "set_scheme_tax_class")
     assert entry.entity_id == "105"
-    assert entry.after is not None and entry.after["override_class"] == "gold_silver_etf"
-    listing = client.get("/api/tax/schemes", params={"class": "gold_silver_etf"}).json()
+    assert entry.after is not None and entry.after["override_class"] == "other_fund_unlisted"
+    listing = client.get("/api/tax/schemes", params={"class": "other_fund_unlisted"}).json()
     assert [row["amfi_code"] for row in listing["schemes"]] == [105]
     assert counts(listing)["needs_review"] == 1
     assert (
