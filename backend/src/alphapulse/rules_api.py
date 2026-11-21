@@ -261,6 +261,19 @@ def _evidence(stored: dict[str, Any]) -> RuleEvidenceOut:
     return RuleEvidenceOut.model_validate(evidence.model_dump())
 
 
+def event_out(event: AlertEvent, instrument: Instrument) -> RuleEventOut:
+    return RuleEventOut(
+        id=event.id,
+        session=event.session,
+        recorded_at=event.recorded_at,
+        isin=instrument.isin,
+        symbol=instrument.symbol,
+        name=instrument.name,
+        rule=RuleSnapshotOut.model_validate(event.rule, from_attributes=False),
+        evidence=_evidence(event.evidence),
+    )
+
+
 def _rule_out(db: Db, rule: AlertRule, states: list[RuleSubjectOut]) -> RuleOut:
     instrument = None if rule.instrument_id is None else db.get_one(Instrument, rule.instrument_id)
     return RuleOut(
@@ -401,16 +414,4 @@ def get_events(
     )
     if rule_id is not None:
         query = query.where(AlertEvent.rule_id == rule_id)
-    return [
-        RuleEventOut(
-            id=event.id,
-            session=event.session,
-            recorded_at=event.recorded_at,
-            isin=instrument.isin,
-            symbol=instrument.symbol,
-            name=instrument.name,
-            rule=RuleSnapshotOut.model_validate(event.rule, from_attributes=False),
-            evidence=_evidence(event.evidence),
-        )
-        for event, instrument in db.execute(query).all()
-    ]
+    return [event_out(event, instrument) for event, instrument in db.execute(query).all()]
