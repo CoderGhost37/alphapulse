@@ -36,7 +36,9 @@ from alphapulse.raw_store import RawStore
 
 FIXTURES = Path(__file__).parent / "fixtures" / "macro"
 WORLD_BANK = (FIXTURES / "wb-gdp-ind.json").read_bytes()
-IMF = (FIXTURES / "imf-ngdp-rpch.json").read_bytes()
+# The IMF Data API's answer to the job's request on 21 Nov 2026, from the September 2026 WEO.
+IMF = (FIXTURES / "imf-weo-sdmx.json").read_bytes()
+IMF_KEY = "IND+USA+CHN+G001.NGDP_RPCH+PCPIPCH+BCA_NGDPD.A"
 FRED = (FIXTURES / "fred-dgs10-monthly.json").read_bytes()
 FRED_KEY = "fred-test-key"
 MOSPI = json.loads((FIXTURES / "mospi-iip-2026.json").read_bytes())
@@ -65,13 +67,6 @@ MONDAY = datetime(2026, 11, 16, 6, 15, tzinfo=IST)
 JSON = {"Content-Type": "application/json;charset=utf-8"}
 
 Ingest = Callable[[JobContext, httpx2.Client, RawStore], int]
-
-
-def imf_body(indicator: str, values: dict[str, dict[str, float]] | None = None) -> bytes:
-    data = json.loads(IMF)
-    series = data["values"].pop("NGDP_RPCH")
-    data["values"][indicator] = values if values is not None else series
-    return json.dumps(data).encode()
 
 
 def cpi_page(
@@ -131,9 +126,7 @@ class FakeSources:
 
     def __init__(self) -> None:
         self.world_bank = WORLD_BANK
-        self.imf = {
-            indicator.code: imf_body(indicator.code) for indicator in catalogue.IMF_INDICATORS
-        }
+        self.imf = IMF
         # MOSPI pages by (year, page); a year with no entry answers an empty page.
         self.mospi: dict[tuple[int, int], dict[str, object]] = {}
         # MOSPI CPI pages by (year filter, page); anything else answers the empty 2024 page.
@@ -156,8 +149,10 @@ class FakeSources:
             return httpx2.Response(200, content=self.world_bank, headers=JSON)
         if host in ("www.worldbank.org", "thedocs.worldbank.org"):
             return self.pink_sheet(request)
-        if host == "www.imf.org":
-            return httpx2.Response(200, content=self.imf[path.rsplit("/", 1)[1]], headers=JSON)
+        if host == "api.imf.org" and path.endswith(f"/{IMF_KEY}"):
+            return httpx2.Response(
+                200, content=self.imf, headers={"Content-Type": "application/json"}
+            )
         if host == "api.stlouisfed.org":
             if request.url.params.get("api_key") != FRED_KEY:
                 body = {"error_code": 400, "error_message": "Bad Request.  The api_key is invalid."}
@@ -317,14 +312,83 @@ def test_imf_keeps_projections_per_country_and_names_the_world_wld(harness: Harn
     result = harness.run("macro_imf", ingest_imf)
 
     assert result.status is JobStatus.SUCCEEDED, result.error
+    # 11 series in the answer: 35 years of China's current account, 51 of its inflation and 52
+    # of every other.
+    assert result.rows_changed == 35 + 51 + 9 * 52
     india = harness.series(Source.IMF, "NGDP_RPCH:IND")
-    (point,) = harness.observations(india.id, date(2026, 1, 1))
-    assert point.value == Decimal("7")
-    assert harness.series(Source.IMF, "NGDP_RPCH:WEOWORLD").geography == "WLD"
-    # China is in the catalogue but not in the fixture, so its series exists and stays empty.
-    china = harness.series(Source.IMF, "NGDP_RPCH:CHN")
-    assert harness.observations(china.id, date(2026, 1, 1)) == []
-    assert len(harness.sources.requests) == len(catalogue.IMF_INDICATORS)
+    (point,) = harness.observations(india.id, date(2025, 1, 1))
+    assert point.value == Decimal("7.818816")
+    (projection,) = harness.observations(india.id, date(2031, 1, 1))
+    assert projection.value == Decimal("6.814271")
+    world = harness.series(Source.IMF, "NGDP_RPCH:WEOWORLD")
+    assert (world.geography, world.unit) == ("WLD", "% a year")
+    # The IMF sends no world current account balance, so its series exists and stays empty.
+    world_balance = harness.series(Source.IMF, "BCA_NGDPD:WEOWORLD")
+    assert harness.observations(world_balance.id, date(2025, 1, 1)) == []
+    assert harness.count(MacroSeries) == len(catalogue.IMF_COUNTRIES) * len(
+        catalogue.IMF_INDICATORS
+    )
+    (request,) = harness.sources.requests
+    assert request.headers["Accept"] == "application/json"
+    with Session(harness.engine) as session:
+        artifact = session.get_one(RawArtifact, point.raw_artifact_id)
+    assert (artifact.source, artifact.name) == (
+        Source.IMF,
+        f"https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.RES/WEO/+/{IMF_KEY}"
+        "?dimensionAtObservation=TIME_PERIOD",
+    )
+
+
+def test_a_new_weo_adds_a_row_on_the_same_series_for_each_revised_year(harness: Harness) -> None:
+    harness.sources.imf = IMF.replace(b'"7.818816"', b'"7.8"').replace(b'"6.814271"', b'"6.8"')
+    harness.run("macro_imf", ingest_imf)
+    india = harness.series(Source.IMF, "NGDP_RPCH:IND")
+    harness.sources.imf = IMF
+
+    again = harness.run("macro_imf", ingest_imf)
+
+    assert again.status is JobStatus.SUCCEEDED, again.error
+    assert again.rows_changed == 2
+    assert harness.series(Source.IMF, "NGDP_RPCH:IND").id == india.id
+    for period, old, new in (
+        (date(2025, 1, 1), "7.8", "7.818816"),
+        (date(2031, 1, 1), "6.8", "6.814271"),
+    ):
+        first, second = harness.observations(india.id, period)
+        assert (first.value, second.value) == (Decimal(old), Decimal(new))
+        assert first.known_from < second.known_from
+
+
+def test_a_rate_limited_imf_request_fails_the_run_saying_it_can_be_retried(
+    harness: Harness,
+) -> None:
+    body = b'{"errorSource":"apim","statusCode":429,"message":"Rate limit is exceeded"}'
+    harness.sources.fail_with = httpx2.Response(
+        429, content=body, headers={"Content-Type": "application/json", "Retry-After": "30"}
+    )
+
+    result = harness.run("macro_imf", ingest_imf)
+
+    assert result.status is JobStatus.FAILED
+    assert result.error is not None
+    assert "answered HTTP 429 (rate limited, retry after 30 s)" in result.error
+    assert "a later run can retry" in result.error
+    assert len(harness.sources.requests) == 1
+    assert (harness.count(MacroSeries), harness.count(RawArtifact)) == (0, 0)
+
+
+def test_an_imf_series_nobody_asked_for_fails_the_run(harness: Harness) -> None:
+    harness.sources.imf = IMF.replace(b'{"id":"G001"}', b'{"id":"JPN"}')
+
+    result = harness.run("macro_imf", ingest_imf)
+
+    assert result.status is JobStatus.FAILED
+    assert result.error is not None
+    assert (
+        "the IMF sent series it was not asked for: ['NGDP_RPCH for JPN', 'PCPIPCH for JPN']"
+        in result.error
+    )
+    assert harness.count(MacroObservation) == 0
 
 
 def test_mospi_reads_every_page_of_every_year_on_the_first_run(harness: Harness) -> None:

@@ -139,18 +139,64 @@ def world_bank(content: bytes) -> list[Point]:
     return sorted(points, key=lambda point: point.period_start)
 
 
-def imf(content: bytes, indicator: str, country: str) -> list[Point]:
-    """Annual points for one country, projections included. A missing country gives none."""
+# The WEO dataflow's series key, in order, and its one observation dimension.
+_IMF_SERIES_DIMENSIONS = ["COUNTRY", "INDICATOR", "FREQUENCY"]
+_IMF_YEAR = re.compile(r"\d{4}")
+
+
+def _ids(dimensions: list[dict[str, Any]]) -> list[str]:
+    return [dimension["id"] for dimension in sorted(dimensions, key=lambda d: d["keyPosition"])]
+
+
+def imf(content: bytes) -> dict[tuple[str, str], list[Point]]:
+    """Annual points, projections included, for each (country, indicator) in an IMF Data API
+    SDMX-JSON answer. A series with no values is left out.
+    """
     data = _load(content)
     try:
-        by_country = data["values"][indicator]
-    except (KeyError, TypeError) as error:
-        raise MacroParseError(f"no values for {indicator}") from error
-    years = by_country.get(country, {})
-    return sorted(
-        (Point(date(int(year), 1, 1), Decimal(value)) for year, value in years.items()),
-        key=lambda point: point.period_start,
-    )
+        (dataset,) = data["data"]["dataSets"]
+        (structure,) = data["data"]["structures"]
+        series_dimensions = structure["dimensions"]["series"]
+        observation_dimensions = structure["dimensions"]["observation"]
+        series_attributes = structure["attributes"]["series"]
+        all_series = dataset["series"]
+    except (KeyError, TypeError, ValueError) as error:
+        raise MacroParseError("expected one SDMX-JSON data set and structure") from error
+    if _ids(series_dimensions) != _IMF_SERIES_DIMENSIONS or _ids(observation_dimensions) != [
+        "TIME_PERIOD"
+    ]:
+        raise MacroParseError(
+            f"expected series keyed {'.'.join(_IMF_SERIES_DIMENSIONS)} with yearly observations"
+        )
+    keys = [
+        [value["id"] for value in dimension["values"]]
+        for dimension in sorted(series_dimensions, key=lambda d: d["keyPosition"])
+    ]
+    years = [value["value"] for value in observation_dimensions[0]["values"]]
+    scale = next((i for i, a in enumerate(series_attributes) if a["id"] == "SCALE"), None)
+    result: dict[tuple[str, str], list[Point]] = {}
+    for key, series in all_series.items():
+        country, indicator, frequency = (
+            keys[position][int(index)] for position, index in enumerate(key.split(":"))
+        )
+        name = f"{indicator} for {country}"
+        if frequency != "A":
+            raise MacroParseError(f"{name} has frequency {frequency!r}, not annual")
+        if scale is not None:
+            index = series.get("attributes", [])[scale]
+            if index is not None and series_attributes[scale]["values"][int(index)]["id"] != "0":
+                raise MacroParseError(f"{name} is scaled, and AlphaPulse never converts units")
+        points = []
+        for position, observation in series.get("observations", {}).items():
+            year = years[int(position)]
+            if not _IMF_YEAR.fullmatch(year):
+                raise MacroParseError(f"{name} has period {year!r}, not a year")
+            value = _number(observation[0])
+            if value is not None:
+                points.append(Point(date(int(year), 1, 1), value))
+        if points:
+            result[country, indicator] = sorted(points, key=lambda point: point.period_start)
+    return result
 
 
 def _number(raw: object) -> Decimal | None:

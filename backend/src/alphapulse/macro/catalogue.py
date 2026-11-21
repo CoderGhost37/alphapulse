@@ -10,7 +10,11 @@ from alphapulse.models.enums import MacroFrequency, Source
 # India, the US, China and the world: India's own path and its two biggest outside drivers.
 COUNTRIES = ("IND", "USA", "CHN")
 WORLD_BANK_WORLD = "WLD"
-IMF_WORLD = "WEOWORLD"
+# The IMF Data API's code for the world. Series codes keep DataMapper's `WEOWORLD`, so the
+# history stored from DataMapper continues on the same rows.
+IMF_WORLD = "G001"
+IMF_WORLD_CODE = "WEOWORLD"
+IMF_COUNTRIES = (*COUNTRIES, IMF_WORLD)
 
 # The IIP base year AlphaPulse reads. MOSPI has no rows on it before 2023 (17 Nov 2026).
 IIP_BASE_YEAR = "2022-23"
@@ -201,20 +205,20 @@ def world_bank_series() -> list[tuple[Indicator, SeriesSpec]]:
 
 
 def imf_series(indicator: Indicator) -> list[tuple[str, SeriesSpec]]:
-    """Each country code as DataMapper keys it, with the series stored for it."""
+    """Each country code as the IMF Data API keys it, with the series stored for it."""
     return [
         (
             country,
             SeriesSpec(
                 source=Source.IMF,
-                code=f"{indicator.code}:{country}",
+                code=f"{indicator.code}:{IMF_WORLD_CODE if country == IMF_WORLD else country}",
                 name=indicator.name,
                 unit=indicator.unit,
                 frequency=MacroFrequency.ANNUAL,
                 geography=WORLD_BANK_WORLD if country == IMF_WORLD else country,
             ),
         )
-        for country in (*COUNTRIES, IMF_WORLD)
+        for country in IMF_COUNTRIES
     ]
 
 

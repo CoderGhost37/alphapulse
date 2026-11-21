@@ -2,13 +2,16 @@
 tests pass a mock transport and nothing here reaches the network on its own.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import httpx2
 
 WORLD_BANK_URL = "https://api.worldbank.org/v2/country/{country}/indicator/{indicator}"
-IMF_URL = "https://www.imf.org/external/datamapper/api/v1/{indicator}"
+# IMF Data API (SDMX 3.0). `+` asks for the latest stable version of the WEO dataflow, and the
+# key is COUNTRY.INDICATOR.FREQUENCY with `+` joining values. DataMapper's API, the old route,
+# answered 404 "Blob not found" to every path on 21 Nov 2026.
+IMF_URL = "https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.RES/WEO/+/{key}"
 MOSPI_IIP_URL = "https://api.mospi.gov.in/api/iip/getIIPMonthly"
 MOSPI_CPI_URL = "https://api.mospi.gov.in/api/cpi/getCPIData"
 MOSPI_WPI_URL = "https://api.mospi.gov.in/api/wpi/getWpiRecords"
@@ -16,7 +19,7 @@ MOSPI_NAS_URL = "https://api.mospi.gov.in/api/nas/getNASData"
 FRED_URL = "https://api.stlouisfed.org/fred/series/observations"
 # FRED's own monthly averages, which it gives only for finished months.
 FRED_FIRST_MONTH = "2000-01-01"
-# The IMF's CDN refuses an agent that names no known HTTP client (spike, 17 Nov 2026).
+# imf.org's CDN refused an agent that named no known HTTP client (spike, 17 Nov 2026).
 USER_AGENT = "AlphaPulse/0.1 python-httpx"
 # The largest page MOSPI serves; it rejects a bigger `limit`.
 MOSPI_PAGE_SIZE = 200
@@ -26,6 +29,10 @@ MOSPI_CPI_PAGE_SIZE = 100
 
 class MacroResponseError(Exception):
     """A source answered with something other than its JSON data."""
+
+
+class MacroRateLimitedError(MacroResponseError):
+    """A source refused the request for coming too often. A later run can simply try again."""
 
 
 @dataclass(frozen=True)
@@ -50,6 +57,13 @@ def _json(client: httpx2.Client, url: str) -> Download:
 
 def _checked(url: str, response: httpx2.Response) -> Download:
     content_type = response.headers.get("Content-Type", "")
+    if response.status_code == 429:
+        wait = response.headers.get("Retry-After")
+        after = f", retry after {wait} s" if wait else ""
+        raise MacroRateLimitedError(
+            f"{url} answered HTTP 429 (rate limited{after}); nothing was stored and a later run "
+            "can retry"
+        )
     if response.status_code != 200:
         raise MacroResponseError(f"{url} answered HTTP {response.status_code}")
     if "json" not in content_type.lower():
@@ -63,9 +77,16 @@ def fetch_world_bank(client: httpx2.Client, indicator: str, country: str) -> Dow
     return _json(client, str(httpx2.URL(base, params={"format": "json", "per_page": "20000"})))
 
 
-def fetch_imf(client: httpx2.Client, indicator: str) -> Download:
-    """Every country in one response. DataMapper ignores a country in the path anyway."""
-    return _json(client, IMF_URL.format(indicator=indicator))
+def fetch_imf(
+    client: httpx2.Client, countries: Sequence[str], indicators: Sequence[str]
+) -> Download:
+    """Every annual series for these countries and indicators in one request, the only one a
+    run makes: IMF's terms forbid bulk automated download.
+    """
+    key = f"{'+'.join(countries)}.{'+'.join(indicators)}.A"
+    url = str(httpx2.URL(IMF_URL.format(key=key), params={"dimensionAtObservation": "TIME_PERIOD"}))
+    # Without the Accept header the API answers SDMX-ML.
+    return _checked(url, client.get(url, headers={"Accept": "application/json"}))
 
 
 def fetch_mospi_iip(client: httpx2.Client, base_year: str, year: int, page: int) -> Download:
