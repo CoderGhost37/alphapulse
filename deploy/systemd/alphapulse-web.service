@@ -1,0 +1,12 @@
+[Unit]
+Description=AlphaPulse web (built frontend, proxies /api to the api)
+After=alphapulse-api.service
+
+[Service]
+WorkingDirectory=%h/code/alphapulse/frontend
+ExecStart=%h/.bun/bin/bun x vite preview --host 127.0.0.1 --port 8080 --strictPort
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=AlphaPulse Postgres (pgserver binaries, data in ~/code/alphapulse/.data/postgres)
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/alphapulse
+ExecStart=%h/code/alphapulse/backend/.venv/lib/python3.12/site-packages/pgserver/pginstall/bin/postgres -D %h/code/alphapulse/.data/postgres -h "" -k %h/code/alphapulse/.data/postgres
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

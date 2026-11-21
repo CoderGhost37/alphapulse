@@ -19,6 +19,7 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 - `frontend/src/api/schema.d.ts` and `openapi.json` are generated. After a backend route change run `bun run gen:api` and commit the result.
 - `compose.yaml` is the dev stack for the Mac. `compose.vps.yaml` overlays it for the VPS.
 - `scripts/dev-db` runs a local Postgres from a pip package, with no Docker.
+- `deploy/systemd/` holds the user units that run the app on the VPS (Postgres, api, worker, web) and their env templates. PROGRESS says how to update them.
 
 ## Commands
 
