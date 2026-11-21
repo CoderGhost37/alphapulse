@@ -54,16 +54,43 @@ class GrowwCallError(GrowwError):
         self.http_status = http_status
 
 
+GROWW_HOST = httpx2.URL(LOGIN_URL).host
+ALLOWED_HEADERS = frozenset(
+    {
+        "host",
+        "accept",
+        "accept-encoding",
+        "connection",
+        "user-agent",
+        "x-api-version",
+        "authorization",
+        "x-request-id",
+        "content-length",
+        "content-type",
+    }
+)
+
+
+def _allowed(request: httpx2.Request) -> bool:
+    """Judged on what goes on the wire. The URL as sent, so an escape, query or port cannot slip
+    past; only the timeout extension, since `target` rewrites the path; only the headers this
+    client sends, since `Host`, method overrides or `Transfer-Encoding` would change the request.
+    """
+    names = [name.lower() for name, _ in request.headers.multi_items()]
+    return (
+        (request.method, str(request.url)) in ALLOWED
+        and set(request.extensions) <= {"timeout"}
+        and set(names) <= ALLOWED_HEADERS
+        and request.headers.get_list("host") == [GROWW_HOST]
+    )
+
+
 class GuardedTransport(httpx2.BaseTransport):
     def __init__(self, inner: httpx2.BaseTransport) -> None:
         self._inner = inner
 
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:
-        # The URL as it goes on the wire, so an escape, a query or a port cannot slip past.
-        # An extension such as `target` rewrites the path on the wire, so only the timeout passes.
-        if (request.method, str(request.url)) not in ALLOWED or set(request.extensions) - {
-            "timeout"
-        }:
+        if not _allowed(request):
             raise ForbiddenRequestError(
                 f"{request.method} {request.url} is refused: AlphaPulse sends Groww only its "
                 "login and its holdings read"

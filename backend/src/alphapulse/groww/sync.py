@@ -82,8 +82,8 @@ def _text(path: Path) -> str:
         raise _UnreadError(LoginStatus.UNREADABLE, f"{path} cannot be read: {reason}.") from error
     if not text:
         raise _UnreadError(LoginStatus.UNREADABLE, f"{path} is empty.")
-    if any(character.isspace() for character in text):
-        raise _UnreadError(LoginStatus.UNREADABLE, f"{path} holds more than one value.")
+    if any(character.isspace() or not character.isascii() for character in text):
+        raise _UnreadError(LoginStatus.UNREADABLE, f"{path} must hold one ASCII value.")
     return text
 
 
@@ -190,7 +190,7 @@ def _fetch(
             return expires_at, client.holdings(login)
         except GrowwCallError as error:
             return LoginResult(error.status, at, error.detail, expires_at, error.http_status)
-        except (GrowwError, httpx2.HTTPError) as error:
+        except (GrowwError, httpx2.HTTPError, ValueError) as error:
             detail = redact(f"Groww could not be read: {error}")[:DETAIL_LENGTH]
             return LoginResult(LoginStatus.UNCONFIRMED, at, detail, expires_at, None)
 

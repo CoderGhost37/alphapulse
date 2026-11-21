@@ -362,7 +362,12 @@ def test_groww_off_records_why_and_sends_nothing(harness: Harness) -> None:
         (
             lambda path: path.write_text("KEY\nSECOND LINE\n"),
             LoginStatus.UNREADABLE,
-            "holds more than one value.",
+            "must hold one ASCII value.",
+        ),
+        (
+            lambda path: path.write_bytes(b"\xef\xbb\xbfKEY\n"),
+            LoginStatus.UNREADABLE,
+            "must hold one ASCII value.",
         ),
     ],
 )

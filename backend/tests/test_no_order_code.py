@@ -8,6 +8,7 @@ the one file that may spell a forbidden Groww URL, to prove the transport refuse
 import os
 import re
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
@@ -162,8 +163,21 @@ def test_the_groww_transport_refuses_anything_else_before_sending(method: str, u
     assert sent == []
 
 
+@pytest.mark.parametrize(
+    "rewrite",
+    [
+        {"extensions": {"target": b"/v1/order/create"}},
+        {"extensions": {"sni_hostname": "groww.in"}},
+        {"headers": {"Host": "groww.in"}},
+        {"headers": {"X-HTTP-Method-Override": "DELETE"}},
+        {"headers": {"X-Original-URL": "/v1/order/create"}},
+        {"headers": {"Transfer-Encoding": "chunked"}},
+    ],
+)
 @pytest.mark.parametrize(("method", "url"), [("POST", GROWW_LOGIN), ("GET", GROWW_HOLDINGS)])
-def test_the_groww_transport_refuses_a_path_rewritten_on_the_wire(method: str, url: str) -> None:
+def test_the_groww_transport_refuses_a_request_rewritten_on_the_wire(
+    method: str, url: str, rewrite: dict[str, Any]
+) -> None:
     sent: list[httpx2.Request] = []
 
     def groww(request: httpx2.Request) -> httpx2.Response:
@@ -174,7 +188,7 @@ def test_the_groww_transport_refuses_a_path_rewritten_on_the_wire(method: str, u
         httpx2.Client(transport=GuardedTransport(httpx2.MockTransport(groww))) as http,
         pytest.raises(ForbiddenRequestError, match="refused"),
     ):
-        http.request(method, url, extensions={"target": b"/v1/order/create"})
+        http.request(method, url, **rewrite)
     assert sent == []
 
 
