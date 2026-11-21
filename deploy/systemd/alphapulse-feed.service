@@ -1,0 +1,15 @@
+[Unit]
+Description=AlphaPulse feed (one Upstox market data socket; holds only the Upstox token)
+After=alphapulse-postgres.service alphapulse-redis.service
+Requires=alphapulse-postgres.service alphapulse-redis.service
+
+[Service]
+WorkingDirectory=%h/code/alphapulse/backend
+EnvironmentFile=%h/.config/alphapulse/app.env
+EnvironmentFile=%h/.config/alphapulse/feed.env
+ExecStart=%h/.local/bin/uv run --frozen alphapulse feed
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

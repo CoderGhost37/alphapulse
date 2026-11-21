@@ -1,0 +1,13 @@
+[Unit]
+Description=AlphaPulse Redis (latest quotes and the feed's status; nothing saved, socket in ~/code/alphapulse/.data/redis)
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/alphapulse
+ExecStartPre=/usr/bin/mkdir -p %h/code/alphapulse/.data/redis
+ExecStart=%h/.local/bin/redis-server --port 0 --unixsocket %h/code/alphapulse/.data/redis/redis.sock --unixsocketperm 700 --save "" --appendonly no --dir %h/code/alphapulse/.data/redis
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

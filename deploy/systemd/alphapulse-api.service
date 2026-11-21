@@ -1,7 +1,8 @@
 [Unit]
 Description=AlphaPulse api (holds no secrets)
-After=alphapulse-postgres.service
+After=alphapulse-postgres.service alphapulse-redis.service
 Requires=alphapulse-postgres.service
+Wants=alphapulse-redis.service
 
 [Service]
 WorkingDirectory=%h/code/alphapulse/backend
