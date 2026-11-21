@@ -383,6 +383,8 @@ def write_readme(out: Book, month: str, previous_month: str | None, parsed: int,
         (f"Each scheme's holdings are compared with {month_label(previous_month)}." if previous_month else "There is no earlier month on file yet, so the change columns are empty.", out.wrap),
         ("Added means the scheme did not hold the stock last month. Removed means it sold out. Increased and Reduced compare the number of shares, so a price move alone changes nothing. A change under 1% of the shares counts as Held.", out.wrap),
         ("When an AMC gives no share count, the weightage decides, and only a move above 0.25 percentage points counts.", out.wrap),
+        ("A fund that takes in new money buys more of most of its stocks, so Increased also reflects inflows, and a new fund's first purchases all show as Added.", out.wrap),
+        ("Total weightage counts every scheme equally, large or small. Share of category equity % is the money-weighted view.", out.wrap),
         ("", None),
         ("Limits", out.bold),
         ("Disclosures are month-end snapshots published about ten days later. A fund can buy and sell within the month without it showing.", out.wrap),
@@ -483,7 +485,7 @@ def write_shortlist(out: Book, month: str, rows: list[dict[str, object]], scored
     sheet.autofilter(3, 0, 3 + len(ordered), len(columns) - 1)
 
 
-def write_draft(out: Book, month: str, rows: list[dict[str, object]], picked: list[Scored], stocks: dict[str, Stock], fundamentals: dict[str, dict[str, str]], scheme_count: int) -> None:
+def write_draft(out: Book, month: str, rows: list[dict[str, object]], scored: list[Scored], picked: list[Scored], stocks: dict[str, Stock], fundamentals: dict[str, dict[str, str]], scheme_count: int) -> None:
     sheet = out.book.add_worksheet("Draft 20")
     by_isin = {row["isin"]: row for row in rows}
     sheet.set_column(0, 0, 5)
@@ -498,11 +500,17 @@ def write_draft(out: Book, month: str, rows: list[dict[str, object]], picked: li
         f"Rule: take the base list, keep stocks held by at least {MIN_SCHEMES_PCT:.0f}% of schemes that sit at or above their sector's median on fundamentals with at least {MIN_METRICS} metrics, rank by combined score, and allow at most {MAX_PER_INDUSTRY_GROUP} names from one industry group. Equal weights.",
         "Not checked: valuation. The fundamentals on file have no price history, so a good company at a bad price can appear here.",
     ]
+    unscored = sorted((s for s in scored if s.verdict.startswith("Not scored") and s.candidate.schemes_pct >= MIN_SCHEMES_PCT), key=lambda s: -s.candidate.schemes_pct)
+    if unscored:
+        names = ", ".join(stocks[s.candidate.isin].name for s in unscored[:8])
+        notes.append(f"Left out for lack of data, not on merit: {len(unscored)} widely held stocks have too few fundamentals on file to score, such as {names}. Most are banks, lenders and insurers. The Shortlist tab lists them as Not scored.")
+    notes.append("A stock that scores here can still lack an EPS growth figure. The Shortlist tab shows how many metrics each score rests on.")
     for i, text in enumerate(notes):
         sheet.write(1 + i, 0, text, out.note)
-    sheet.write_row(5, 0, ["#", "Stock", "Symbol", "Sector", "Weight %", "Combined score", "Ownership score", "Fundamentals score", "Schemes holding", "Why it is here"], out.header)
+    top = 2 + len(notes)
+    sheet.write_row(top, 0, ["#", "Stock", "Symbol", "Sector", "Weight %", "Combined score", "Ownership score", "Fundamentals score", "Schemes holding", "Why it is here"], out.header)
     for i, s in enumerate(picked):
-        r = 6 + i
+        r = top + 1 + i
         isin = s.candidate.isin
         row, facts = by_isin[isin], fundamentals[isin]
         counts = row["counts"]
@@ -521,7 +529,7 @@ def write_draft(out: Book, month: str, rows: list[dict[str, object]], picked: li
         sheet.write_number(r, 8, row["schemes"])
         sheet.write(r, 9, why)
     if len(picked) < PORTFOLIO_SIZE:
-        sheet.write(7 + len(picked), 1, f"Only {len(picked)} stocks passed the rule.", out.note)
+        sheet.write(top + 2 + len(picked), 1, f"Only {len(picked)} stocks passed the rule.", out.note)
 
 
 def main() -> int:
@@ -561,7 +569,7 @@ def main() -> int:
         scored = score(candidates(rows, stocks, fundamentals, ranked_schemes, bool(changes)))
         picked = pick(scored)
         write_shortlist(out, args.month, rows, scored, picked, stocks, fundamentals)
-        write_draft(out, args.month, rows, picked, stocks, fundamentals, ranked_schemes)
+        write_draft(out, args.month, rows, scored, picked, stocks, fundamentals, ranked_schemes)
     for tab in TAB_ORDER:
         write_category(out, tab, args.month, previous_month, current, previous, changes, stocks, expected[tab])
     write_coverage(out, master, current, previous, load(args.data / "parsed" / args.month / "sheets.csv"), args.month, previous_month)

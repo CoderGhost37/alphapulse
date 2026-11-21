@@ -8,4 +8,5 @@ cd "$here"
 uv run -q parse_portfolios.py --data "$data" --month "$previous"
 uv run -q parse_portfolios.py --data "$data" --month "$month"
 uv run -q build_workbook.py --data "$data" --month "$month" --previous "$previous"
-uv run -q check_workbook.py --data "$data" --month "$month"
+uv run -q check_workbook.py --data "$data" --month "$previous" --holdings-only
+uv run -q check_workbook.py --data "$data" --month "$month" --previous "$previous"

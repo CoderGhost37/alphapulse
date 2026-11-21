@@ -16,6 +16,8 @@ AMCs publish each month's portfolios by about the 10th of the next month. For a 
 ./run_month.sh ../../.data/mf-consensus 2026-11 2026-10
 ```
 
+The script checks both months' parsed holdings and the finished workbook.
+
 The workbook lands in `.data/mf-consensus/out/mf-consensus-2026-11.xlsx`. Parsing caches each AMC's result, so a rerun only reads files that changed. `check_workbook.py` exits 1 when a hard check fails.
 
 4. For the Shortlist and Draft 20 tabs, export the app's company scores first and build again:
@@ -35,7 +37,13 @@ Only two sources feed the holdings:
 - Each AMC's own monthly portfolio disclosure, the statement SEBI requires it to publish. AMFI's portfolio disclosure page links to every AMC's copy.
 - AMFI's `NAVAll.txt`, which names every scheme and its SEBI category.
 
-No aggregator site is read. The files are downloaded once a month by hand or by an assistant session, and no fetcher runs on a schedule.
+No aggregator site is read, and no fetcher runs on a schedule. The spike itself downloads nothing. It reads whatever is in `raw/`.
+
+For the October 2026 run an assistant session downloaded the files, once, from each AMC's own site. Most came from the page's links or the document list the page itself calls. Each `manifest.json` says how. Four cases went further than a plain download, and Kushagra should decide whether to keep doing them:
+
+- Mahindra Manulife and JM Financial return their file lists encrypted, and the session decoded them with the key in the site's own script. JM's page shows the same files as ordinary links in a browser. Mahindra Manulife's list was not confirmed that way.
+- HDFC's page refuses a server, so the session requested files from HDFC's public file host by their published name pattern.
+- Axis and ITI were read by opening the page in a headless browser and pressing its download buttons.
 
 Some AMC sites refuse a server's address even in a real browser. In November 2026 these were Kotak, Edelweiss, Bajaj Finserv, WhiteOak, Groww, Navi and LIC. Their files have to be saved from a home connection into the same `raw/<amc_slug>/<month>/` folders.
 

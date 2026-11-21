@@ -13,7 +13,11 @@ does not rely on, so a wrong column or a wrong unit shows up here:
 - weights: each scheme's equity adds up to a believable percent of net assets
 - implied scheme size: market value / weightage is the same for every row of a scheme
 - implied price: market value / quantity for a stock agrees across AMCs
-- workbook: totals in the finished file match totals recomputed from holdings.csv
+- workbook: totals and the Added and Removed counts in the finished file match
+  what holdings.csv gives, on every category tab
+
+It does not prove a statement was filed under the right scheme. For that, read the
+"matched_by" column of sheets.csv and open a few source files.
 """
 
 import argparse
@@ -23,6 +27,7 @@ import statistics
 import sys
 from collections import Counter, defaultdict
 
+from consensus import renamed_isins
 from scheme_master import RANKED_TABS, TAB_ORDER
 
 PRICE_TOLERANCE = 0.03
@@ -39,6 +44,8 @@ def main() -> int:
     parser.add_argument("--data", type=pathlib.Path, required=True)
     parser.add_argument("--month", required=True)
     parser.add_argument("--workbook", type=pathlib.Path)
+    parser.add_argument("--previous", help="the month the workbook compares with, to check its change counts")
+    parser.add_argument("--holdings-only", action="store_true", help="check the parsed holdings and skip the workbook")
     args = parser.parse_args()
 
     holdings = load(args.data / "parsed" / args.month / "holdings.csv")
@@ -91,9 +98,11 @@ def main() -> int:
         if off / len(sizes) > 0.1:
             uneven.append((off / len(sizes), scheme))
     print(f"  {len(by_scheme) - without_value - len(uneven)} schemes agree, {len(uneven)} disagree on more than 10% of rows, {without_value} have no market values")
+    if without_value:
+        failures.append(f"{without_value} schemes have no market values, so a value column was not read")
     for share, scheme in sorted(uneven, reverse=True)[:15]:
         print(f"  {100 * share:5.1f}% of rows off: {scheme}")
-    if len(uneven) > 0.05 * len(by_scheme):
+    if uneven:
         failures.append(f"{len(uneven)} schemes have inconsistent value and weight columns")
 
     print("== Implied price (value / quantity, the same stock should agree across AMCs)")
@@ -120,6 +129,8 @@ def main() -> int:
             failures.append(f"{amc}: {100 * share:.0f}% of implied prices disagree with other AMCs")
 
     workbook = args.workbook or args.data / "out" / f"mf-consensus-{args.month}.xlsx"
+    if args.holdings_only:
+        return report(failures)
     print(f"== Workbook {workbook.name}")
     if not workbook.exists():
         failures.append("the workbook does not exist")
@@ -130,23 +141,42 @@ def main() -> int:
         for tab in TAB_ORDER:
             if tab not in book.sheetnames:
                 failures.append(f"tab {tab!r} is missing")
-        for tab in ["Large Cap", "Flexi Cap", "Small Cap"]:
+        before = load(args.data / "parsed" / args.previous / "holdings.csv") if args.previous else []
+        renamed = renamed_isins(before, holdings)
+        held_before: dict[tuple[str, str], set[str]] = defaultdict(set)
+        for row in before:
+            held_before[(row["category"], row["scheme"])].add(renamed.get(row["isin"], row["isin"]))
+        held_now: dict[tuple[str, str], set[str]] = defaultdict(set)
+        for row in holdings:
+            held_now[(row["category"], row["scheme"])].add(row["isin"])
+        wrong_tabs = 0
+        for tab in TAB_ORDER:
+            if tab not in book.sheetnames:
+                continue
             recomputed: dict[str, float] = defaultdict(float)
             for row in holdings:
                 if row["category"] == tab:
                     recomputed[row["isin"]] += float(row["weight_pct"])
             in_matrix = False
             shown: dict[str, float] = {}
-            for cells in book[tab].iter_rows(max_col=4, values_only=True):
+            added = removed = 0
+            for cells in book[tab].iter_rows(max_col=14, values_only=True):
                 if cells[0] and str(cells[0]).startswith("Change matrix"):
                     in_matrix = True
                 elif in_matrix and isinstance(cells[1], (int, float)) and cells[3]:
                     shown[str(cells[3])] = float(cells[1])
-            current = {isin: total for isin, total in recomputed.items()}
-            wrong = [isin for isin, total in current.items() if abs(shown.get(isin, -1) - total) > 0.005]
-            print(f"  {tab}: {len(current)} stocks in the change matrix, {len(wrong)} totals differ from holdings.csv")
+                    added += int(cells[10] or 0)
+                    removed += int(cells[13] or 0)
+            wrong = [isin for isin, total in recomputed.items() if abs(shown.get(isin, -1) - total) > 0.005]
+            both = [key for key in held_now if key[0] == tab and key in held_before]
+            expect_added = sum(len(held_now[key] - held_before[key]) for key in both)
+            expect_removed = sum(len(held_before[key] - held_now[key]) for key in both)
             if wrong:
                 failures.append(f"{tab}: {len(wrong)} change matrix totals differ, such as {wrong[:3]}")
+            if before and (added, removed) != (expect_added, expect_removed):
+                failures.append(f"{tab}: the matrix counts {added} Added and {removed} Removed, the holdings give {expect_added} and {expect_removed}")
+            wrong_tabs += bool(wrong) or (bool(before) and (added, removed) != (expect_added, expect_removed))
+        print(f"  {len(TAB_ORDER)} category tabs: {wrong_tabs} with totals or Added and Removed counts that differ from holdings.csv")
         ranked: dict[str, float] = defaultdict(float)
         for row in holdings:
             if row["category"] in RANKED_TABS:
@@ -158,10 +188,14 @@ def main() -> int:
             failures.append(f"Top Stocks: {len(wrong)} totals differ")
         book.close()
 
+    return report(failures)
+
+
+def report(failures: list[str]) -> int:
     print("== Result")
+    for failure in failures:
+        print(f"  FAIL {failure}")
     if failures:
-        for failure in failures:
-            print(f"  FAIL {failure}")
         return 1
     print("  every hard check passed")
     return 0
