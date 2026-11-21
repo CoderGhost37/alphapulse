@@ -128,6 +128,17 @@ def main() -> int:
             print(f"  {100 * share:5.1f}% of rows off: {amc}")
             failures.append(f"{amc}: {100 * share:.0f}% of implied prices disagree with other AMCs")
 
+    if args.previous:
+        print(f"== Fresh files (no scheme should repeat {args.previous} to the rupee)")
+        earlier: dict[tuple[str, str, str], dict[str, tuple[str, str]]] = defaultdict(dict)
+        for row in load(args.data / "parsed" / args.previous / "holdings.csv"):
+            earlier[(row["category"], row["amc"], row["scheme"])][row["isin"]] = (row["quantity"], row["value_lakh"])
+        # A fund that did not trade keeps its share counts, but prices move its values.
+        repeated = sorted(key[2] for key, rows in by_scheme.items() if earlier.get(key) == {row["isin"]: (row["quantity"], row["value_lakh"]) for row in rows})
+        print(f"  {len(by_scheme)} schemes, {len(repeated)} with every share count and market value unchanged")
+        if repeated:
+            failures.append(f"{len(repeated)} schemes repeat last month's file, such as {repeated[:3]}")
+
     workbook = args.workbook or args.data / "out" / f"mf-consensus-{args.month}.xlsx"
     if args.holdings_only:
         return report(failures)
