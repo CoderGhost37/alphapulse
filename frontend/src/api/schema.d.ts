@@ -658,6 +658,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/exit-loads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Exit Loads
+         * @description Every scheme with an exit load entered, by name.
+         */
+        get: operations["list_exit_loads_api_exit_loads_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exit-loads/{amfi_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Exit Load
+         * @description One scheme's exit load, or why there is none.
+         */
+        get: operations["get_exit_load_api_exit_loads__amfi_code__get"];
+        /**
+         * Set Exit Load
+         * @description Enter or replace a scheme's exit load from its scheme document: the tiers, the
+         *     document's link and the day it was checked. Audited as `exit_load_set` with before and
+         *     after; the same values again change nothing.
+         */
+        put: operations["set_exit_load_api_exit_loads__amfi_code__put"];
+        post?: never;
+        /**
+         * Clear Exit Load
+         * @description Clear a scheme's exit load, so the sell preview says none is entered. Audited as
+         *     `exit_load_clear`.
+         */
+        delete: operations["clear_exit_load_api_exit_loads__amfi_code__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/extraction/cap": {
         parameters: {
             query?: never;
@@ -1118,6 +1169,57 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Payouts
+         * @description Every dividend and IDCW payout, or one account's, newest payment first.
+         */
+        get: operations["list_payouts_api_payouts_get"];
+        put?: never;
+        /**
+         * Add Payout
+         * @description Enter an IDCW payout on a scheme in a folio, or a dividend on a share or ETF in a demat:
+         *     the date, the gross amount and the TDS deducted. The holding needs a transaction on or before
+         *     the date. XIRR counts the gross amount as money out. Audited as `payout_add`.
+         */
+        post: operations["add_payout_api_payouts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payouts/{payout_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit Payout
+         * @description Replace a manual payout's date, amount and TDS. Its account and holding stay. Audited as
+         *     `payout_edit`; the same values again change nothing.
+         */
+        put: operations["edit_payout_api_payouts__payout_id__put"];
+        post?: never;
+        /**
+         * Delete Payout
+         * @description Delete a manual payout. Audited as `payout_delete`.
+         */
+        delete: operations["delete_payout_api_payouts__payout_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3646,6 +3748,31 @@ export interface components {
              */
             used: string;
         };
+        /** ExitLoadOut */
+        ExitLoadOut: {
+            /** Amc */
+            amc: string;
+            /** Amfi Code */
+            amfi_code: number;
+            /** Name */
+            name: string;
+            /**
+             * Not Entered
+             * @description Why there is none, when none is entered.
+             */
+            not_entered: string | null;
+            /** Option */
+            option: string | null;
+            plan: components["schemas"]["SchemePlan"] | null;
+            /** @description Null when none is entered. */
+            schedule: components["schemas"]["ScheduleOut"] | null;
+        };
+        /**
+         * ExitLoadUnit
+         * @description How a scheme document states an exit load's holding period.
+         * @enum {string}
+         */
+        ExitLoadUnit: "days" | "months";
         /** ExposureIn */
         ExposureIn: {
             /**
@@ -4154,6 +4281,16 @@ export interface components {
              */
             gain_percent: string | null;
             /**
+             * Income
+             * @description Gross dividends and IDCW payouts received, before TDS.
+             */
+            income: string;
+            /**
+             * Income Tds
+             * @description TDS deducted from those payouts.
+             */
+            income_tds: string;
+            /**
              * Invested
              * @description Cost plus fees.
              */
@@ -4179,6 +4316,11 @@ export interface components {
             name: string;
             /** Open Lots */
             open_lots: number;
+            /**
+             * Payouts
+             * @description Dividends and IDCW payouts entered for the holding.
+             */
+            payouts: number;
             /**
              * Pending Actions
              * @description Splits and bonuses Upstox lists that are not entered, which make the value wrong until confirmed.
@@ -4253,6 +4395,13 @@ export interface components {
             gain: string | null;
             /** Gain Percent */
             gain_percent: string | null;
+            /**
+             * Income
+             * @description Gross dividends and IDCW payouts of every holding.
+             */
+            income: string;
+            /** Income Tds */
+            income_tds: string;
             /**
              * Invested
              * @description Invested cost of every holding with units.
@@ -4920,6 +5069,77 @@ export interface components {
             record_date: string;
             type: components["schemas"]["CorporateActionType"];
         };
+        /** LoadSourceOut */
+        LoadSourceOut: {
+            /**
+             * Passage
+             * @description Verbatim from the page.
+             */
+            passage: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** LoadWaitOut */
+        LoadWaitOut: {
+            /**
+             * Change
+             * @description Load then less load now; negative saves the difference.
+             */
+            change: string;
+            /** Days */
+            days: number;
+            /** Load Now */
+            load_now: string;
+            /** Load Then */
+            load_then: string;
+            /** Lots */
+            lots: string[];
+            /**
+             * On
+             * Format: date
+             * @description The day the named lots' exit load changes.
+             */
+            on: string;
+        };
+        /** LotLoadOut */
+        LotLoadOut: {
+            /**
+             * Amount
+             * @description Percent of this part's proceeds, half to even, 4 places.
+             */
+            amount: string;
+            /**
+             * Changes On
+             * @description The first day of the next tier, or nil load.
+             */
+            changes_on: string | null;
+            /** Days To Change */
+            days_to_change: number | null;
+            /**
+             * Next Amount
+             * @description The load from that day, at the same price.
+             */
+            next_amount: string | null;
+            /** Next Percent */
+            next_percent: string | null;
+            /**
+             * Percent
+             * @description The tier's load on the sale date; 0 past the last tier.
+             */
+            percent: string;
+            /**
+             * Tier Ends On
+             * @description The last redemption date in the tier.
+             */
+            tier_ends_on: string | null;
+            /**
+             * Tier Within
+             * @description The tier's period; null past the last tier.
+             */
+            tier_within: number | null;
+        };
         /** LotTermOut */
         LotTermOut: {
             /**
@@ -5500,6 +5720,97 @@ export interface components {
              */
             parser: string;
         };
+        /** PayoutFields */
+        PayoutFields: {
+            /**
+             * Amount
+             * @description The gross payout declared on the units or shares held, at most 4 places.
+             */
+            amount: string;
+            /**
+             * Paid On
+             * Format: date
+             * @description The day the payout was paid.
+             */
+            paid_on: string;
+            /**
+             * Tds
+             * @description Tax deducted at source from it, at most 4 places.
+             * @default 0
+             */
+            tds: string;
+        };
+        /** PayoutIn */
+        PayoutIn: {
+            /** Account Id */
+            account_id: number;
+            /**
+             * Amfi Code
+             * @description A mutual fund scheme.
+             */
+            amfi_code?: number | null;
+            /**
+             * Amount
+             * @description The gross payout declared on the units or shares held, at most 4 places.
+             */
+            amount: string;
+            /**
+             * Isin
+             * @description A share or ETF. Give this or amfi_code.
+             */
+            isin?: string | null;
+            /**
+             * Paid On
+             * Format: date
+             * @description The day the payout was paid.
+             */
+            paid_on: string;
+            /**
+             * Tds
+             * @description Tax deducted at source from it, at most 4 places.
+             * @default 0
+             */
+            tds: string;
+        };
+        /** PayoutOut */
+        PayoutOut: {
+            /** Account Id */
+            account_id: number;
+            /** Amfi Code */
+            amfi_code: number | null;
+            /**
+             * Amount
+             * @description Gross, before TDS.
+             */
+            amount: string;
+            /**
+             * Editable
+             * @description Entered by hand, so it can be edited or deleted here.
+             */
+            editable: boolean;
+            /** Id */
+            id: number;
+            /** Isin */
+            isin: string | null;
+            /**
+             * Label
+             * @description The symbol of a share or ETF, the name of a scheme.
+             */
+            label: string;
+            /**
+             * Paid On
+             * Format: date
+             */
+            paid_on: string;
+            /**
+             * Received
+             * @description The amount less the TDS.
+             */
+            received: string;
+            source: components["schemas"]["Source"];
+            /** Tds */
+            tds: string;
+        };
         /** PeerMetricOut */
         PeerMetricOut: {
             /** @description Null for a Tier B KPI. */
@@ -5783,10 +6094,17 @@ export interface components {
              */
             days_to_long_term: number | null;
             /**
+             * Exit Load
+             * @description The exit load on this part, which comes off the consideration received.
+             */
+            exit_load: string;
+            /**
              * Gain
-             * @description Proceeds less sale fees, cost and buying fees.
+             * @description Proceeds less sale fees, exit load, cost and buying fees.
              */
             gain: string;
+            /** @description Null when no exit load schedule applies. */
+            load: components["schemas"]["LotLoadOut"] | null;
             /**
              * Locked
              * @description Locked on the sale date, so it cannot be sold.
@@ -5849,11 +6167,28 @@ export interface components {
             disclaimer: string;
             estimate: components["schemas"]["TaxEstimateOut"];
             exemption: components["schemas"]["ExemptionUsedOut"];
+            /** @description The scheme's entered exit load schedule. */
+            exit_load: components["schemas"]["ScheduleOut"] | null;
             /**
-             * Exit Load
-             * @description For a scheme: exit loads are not entered yet.
+             * Exit Load Note
+             * @description For a scheme with no schedule entered: says so. Null for a share or ETF.
              */
-            exit_load: string | null;
+            exit_load_note: string | null;
+            /**
+             * Exit Load Sources
+             * @description Why the load comes off the consideration and so off the gain.
+             */
+            exit_load_sources: components["schemas"]["LoadSourceOut"][];
+            /**
+             * Exit Load Sources Read On
+             * Format: date
+             */
+            exit_load_sources_read_on: string;
+            /**
+             * Exit Load Total
+             * @description The exit load on the sellable lots.
+             */
+            exit_load_total: string;
             /** Financial Year */
             financial_year: number;
             /**
@@ -5865,6 +6200,11 @@ export interface components {
             isin: string | null;
             /** Key */
             key: string;
+            /**
+             * Load Waiting
+             * @description Lots whose exit load changes on a later day, at the same price.
+             */
+            load_waiting: components["schemas"]["LoadWaitOut"][];
             /** Locked Note */
             locked_note: string | null;
             /** Locked Quantity */
@@ -5884,6 +6224,11 @@ export interface components {
              * @description Quantity times price, half to even to 4 places.
              */
             proceeds: string;
+            /**
+             * Proceeds After Load
+             * @description Proceeds of the sellable lots less sale fees and exit load.
+             */
+            proceeds_after_load: string;
             profile: components["schemas"]["ProfileUsedOut"];
             /** Quantity */
             quantity: string;
@@ -6398,8 +6743,13 @@ export interface components {
              */
             cost: string;
             /**
+             * Exit Load
+             * @description The exit load on this part, which comes off the consideration received.
+             */
+            exit_load: string;
+            /**
              * Gain
-             * @description Proceeds less sale fees, cost and buying fees.
+             * @description Proceeds less sale fees, exit load, cost and buying fees.
              */
             gain: string;
             /** Key */
@@ -7053,6 +7403,54 @@ export interface components {
          * @enum {string}
          */
         ScaleRule: "mad" | "mean_ad" | "per_sector";
+        /** ScheduleIn */
+        ScheduleIn: {
+            /**
+             * Checked On
+             * Format: date
+             * @description The day it was entered or checked against the document.
+             */
+            checked_on: string;
+            /**
+             * Document Url
+             * @description The scheme document the schedule was read from.
+             */
+            document_url: string;
+            /**
+             * Note
+             * @description Up to 500 characters, such as a free-units rule, which is shown and not computed.
+             */
+            note?: string | null;
+            /**
+             * Tiers
+             * @description Shortest period first, each load below the one before. Nil after the last.
+             */
+            tiers: components["schemas"]["TierIn"][];
+            /** @description Days or calendar months, as the document states. */
+            unit: components["schemas"]["ExitLoadUnit"];
+        };
+        /** ScheduleOut */
+        ScheduleOut: {
+            /**
+             * Checked On
+             * Format: date
+             */
+            checked_on: string;
+            /** Document Url */
+            document_url: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Summary
+             * @description The schedule in words.
+             */
+            summary: string;
+            /** Tiers */
+            tiers: components["schemas"]["TierOut"][];
+            unit: components["schemas"]["ExitLoadUnit"];
+            /** Updated At */
+            updated_at: string | null;
+        };
         /** SchemeClassOut */
         SchemeClassOut: {
             /** Amc */
@@ -8554,7 +8952,10 @@ export interface components {
             gain: string;
             /** Parts */
             parts: number;
-            /** Proceeds */
+            /**
+             * Proceeds
+             * @description Proceeds less sale fees and exit load.
+             */
             proceeds: string;
             /** Quantity */
             quantity: string;
@@ -8750,6 +9151,26 @@ export interface components {
          * @enum {string}
          */
         ThesisSource: "history" | "current";
+        /** TierIn */
+        TierIn: {
+            /**
+             * Load Percent
+             * @description Percent of the redemption value, 4 places.
+             */
+            load_percent: string;
+            /**
+             * Within
+             * @description Redeemed within this many days or months of allotment.
+             */
+            within: number;
+        };
+        /** TierOut */
+        TierOut: {
+            /** Load Percent */
+            load_percent: string;
+            /** Within */
+            within: number;
+        };
         /** TrackIn */
         TrackIn: {
             /**
@@ -10962,6 +11383,148 @@ export interface operations {
             };
         };
     };
+    list_exit_loads_api_exit_loads_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitLoadOut"][];
+                };
+            };
+        };
+    };
+    get_exit_load_api_exit_loads__amfi_code__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                amfi_code: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitLoadOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_exit_load_api_exit_loads__amfi_code__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                amfi_code: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitLoadOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    clear_exit_load_api_exit_loads__amfi_code__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                amfi_code: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_cap_api_extraction_cap_put: {
         parameters: {
             query?: never;
@@ -11772,6 +12335,188 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NewsPageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_payouts_api_payouts_get: {
+        parameters: {
+            query?: {
+                account_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_payout_api_payouts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayoutIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    edit_payout_api_payouts__payout_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payout_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayoutFields"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_payout_api_payouts__payout_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payout_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Validation Error */

@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import type { ExitLoad, ExitLoadInput } from '../api/exitLoads'
 import type { Fund, FundDetail, FundList, RollingHorizon, RollingWindow } from '../api/funds'
 import { renderApp } from '../test/renderApp'
 
@@ -142,8 +143,19 @@ const DETAIL: FundDetail = {
   rolling_reason: null,
 }
 
-function stubApi(detail: FundDetail = DETAIL) {
+const NO_LOAD: ExitLoad = {
+  amfi_code: 122639,
+  name: 'Parag Parikh Flexi Cap Fund - Direct Plan - Growth',
+  amc: 'PPFAS Mutual Fund',
+  plan: 'direct',
+  option: 'Growth',
+  schedule: null,
+  not_entered: 'No exit load is entered for this scheme. AMFI’s files do not carry exit loads, so enter it from the scheme document; until then the sell preview shows none.',
+}
+
+function stubApi(detail: FundDetail = DETAIL, load: ExitLoad = NO_LOAD) {
   const lists: URLSearchParams[] = []
+  const writes: ExitLoadInput[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: Request) => {
@@ -153,10 +165,18 @@ function stubApi(detail: FundDetail = DETAIL) {
         return json(LIST)
       }
       if (url.pathname === `/api/funds/${detail.scheme.amfi_code}`) return json(detail)
+      if (url.pathname === `/api/exit-loads/${detail.scheme.amfi_code}`) {
+        if (request.method === 'PUT') {
+          const body = (await request.json()) as ExitLoadInput
+          writes.push(body)
+          return json({ ...NO_LOAD, schedule: { ...body, tiers: body.tiers.map((tier) => ({ ...tier, load_percent: `${tier.load_percent}.0000` })), note: body.note ?? null, summary: '1% within 365 days; nil after 365 days.', updated_at: '2026-11-21T05:00:00+05:30' }, not_entered: null })
+        }
+        return json(load)
+      }
       return json({ detail: 'no scheme with AMFI code 1' }, 404)
     }),
   )
-  return { lists }
+  return { lists, writes }
 }
 
 describe('Funds', () => {
@@ -262,6 +282,65 @@ describe('Funds', () => {
     expect(await screen.findByText(/Its NAV stopped on 2026-08-31/)).toBeInTheDocument()
     expect(screen.getByText(/No NAV since 31 Aug 2026/)).toBeInTheDocument()
     expect(screen.getByText(/AMFI's TER file has no line matched to this scheme/)).toBeInTheDocument()
+  })
+
+  it('enters an exit load from the scheme document on the scheme sheet', async () => {
+    const { writes } = stubApi()
+    const user = userEvent.setup()
+    renderApp('/funds/122639')
+
+    const section = within(await screen.findByRole('region', { name: 'Exit load' }))
+    expect(await section.findByText(/No exit load is entered for this scheme/)).toBeInTheDocument()
+    await user.click(section.getByRole('button', { name: 'Enter exit load' }))
+    const form = within(section.getByRole('form', { name: 'Exit load schedule' }))
+    expect(form.getByRole('button', { name: 'Save exit load' })).toBeDisabled()
+    await user.type(form.getByLabelText('Tier 1: within (days)'), '365')
+    await user.type(form.getByLabelText('Tier 1: load (%)'), '1')
+    await user.type(form.getByLabelText('Scheme document link'), 'https://amc.ppfas.com/sid.pdf')
+    await user.click(form.getByRole('button', { name: 'Add tier' }))
+    expect(form.getByLabelText('Tier 2: within (days)')).toBeInTheDocument()
+    await user.click(form.getByRole('button', { name: 'Remove tier 2' }))
+    await user.type(form.getByLabelText('Note (optional)'), '10% of units free each year')
+    await user.click(form.getByRole('button', { name: 'Save exit load' }))
+
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]).toMatchObject({
+      unit: 'days',
+      tiers: [{ within: 365, load_percent: '1' }],
+      document_url: 'https://amc.ppfas.com/sid.pdf',
+      note: '10% of units free each year',
+    })
+  })
+
+  it('shows an entered exit load with its tiers, note and document', async () => {
+    stubApi(DETAIL, {
+      ...NO_LOAD,
+      not_entered: null,
+      schedule: {
+        unit: 'months',
+        tiers: [
+          { within: 12, load_percent: '1.0000' },
+          { within: 24, load_percent: '0.5000' },
+        ],
+        document_url: 'https://amc.ppfas.com/sid.pdf',
+        checked_on: '2026-11-21',
+        note: '10% of units free each year.',
+        summary: '1% within 12 months; 0.5% within 24 months; nil after 24 months.',
+        updated_at: '2026-11-21T05:00:00+05:30',
+      },
+    })
+    renderApp('/funds/122639')
+
+    const section = within(await screen.findByRole('region', { name: 'Exit load' }))
+    const tiers = within(await section.findByRole('list', { name: 'Exit load tiers' }))
+    expect(tiers.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '1% if redeemed within 12 months of allotment',
+      '0.5% if redeemed within 24 months of allotment',
+      'Nil after 24 months',
+    ])
+    expect(section.getByText(/Shown, not computed/)).toBeInTheDocument()
+    expect(section.getByRole('link', { name: 'the scheme document' })).toHaveAttribute('href', 'https://amc.ppfas.com/sid.pdf')
+    expect(section.getByText(/checked on 21 Nov 2026/)).toBeInTheDocument()
   })
 
   it('reads at 320 px with no figure hidden behind a sideways scroll', async () => {

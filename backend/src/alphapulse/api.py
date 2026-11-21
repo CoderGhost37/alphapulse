@@ -17,6 +17,7 @@ from alphapulse.connections_api import router as connections_router
 from alphapulse.db import check_database, create_db_engine
 from alphapulse.documents_api import router as documents_router
 from alphapulse.dossier_api import router as dossier_router
+from alphapulse.exit_loads_api import router as exit_loads_router
 from alphapulse.extraction_api import router as extraction_router
 from alphapulse.fund_api import router as fund_router
 from alphapulse.fund_explorer_api import router as fund_explorer_router
@@ -105,6 +106,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         market_router,
         ledger_router,
         holdings_router,
+        exit_loads_router,
     ):
         app.include_router(router, dependencies=[Depends(require_session)])
     return app

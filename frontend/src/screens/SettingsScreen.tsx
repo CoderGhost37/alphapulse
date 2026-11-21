@@ -5,6 +5,7 @@ import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { ArrivesWith } from './ArrivesWith'
 import { EtfsCard } from './EtfsCard'
+import { ExitLoadsCard } from './ExitLoadsCard'
 import { SchemeClassesCard } from './SchemeClassesCard'
 import styles from './Settings.module.css'
 import { TaxProfileCard } from './TaxProfileCard'
@@ -37,11 +38,12 @@ export function SettingsScreen() {
     <Page>
       <PageHeader
         title="Settings"
-        description="Your tax profile, the tax rules the app uses, each fund's tax class and the gold and silver ETFs you track. Parts that are not built yet say so."
+        description="Your tax profile, the tax rules the app uses, each fund's tax class, the exit loads you entered and the gold and silver ETFs you track. Parts that are not built yet say so."
       />
       <TaxProfileCard />
       <TaxRulesCard />
       <SchemeClassesCard />
+      <ExitLoadsCard />
       <EtfsCard />
       <div className={styles.grid}>
         {PLANNED.map((section) => (

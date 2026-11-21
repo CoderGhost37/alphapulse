@@ -8,6 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base, Money
 from alphapulse.models.enums import (
+    ExitLoadUnit,
     SchemeTaxClass,
     TaxAssetClass,
     TaxRateKind,
@@ -158,3 +159,53 @@ class SchemeTaxClassification(Base):
     override_reason: Mapped[str | None]
     overridden_at: Mapped[datetime | None]
     classified_at: Mapped[datetime]
+
+
+# A load percent to four places, as liquid funds state theirs (0.0070%).
+LoadPercent = Numeric(7, 4)
+
+
+class ExitLoadSchedule(Base):
+    """A scheme's exit load as Kushagra typed it from the scheme document. Never seeded or
+    guessed: AMFI's files do not carry exit loads.
+
+    The tiers say what is charged on units redeemed within each holding period of their
+    allotment; after the last tier there is no load.
+    """
+
+    __tablename__ = "exit_load_schedule"
+    __table_args__ = (
+        CheckConstraint("document_url ~ '^https?://'", name="document_url_is_web"),
+        CheckConstraint("char_length(document_url) <= 1000", name="document_url_length"),
+        CheckConstraint("char_length(note) <= 500", name="note_length"),
+    )
+
+    scheme_id: Mapped[int] = mapped_column(
+        ForeignKey("scheme.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Days or calendar months, as the document states the periods. Every tier uses it.
+    unit: Mapped[ExitLoadUnit]
+    document_url: Mapped[str]
+    # The day Kushagra entered the schedule or last checked it against the document.
+    checked_on: Mapped[date]
+    # Such as a free-units rule ("10% of units free each year"), shown and never computed.
+    note: Mapped[str | None]
+    updated_at: Mapped[datetime]
+
+
+class ExitLoadTier(Base):
+    """Units redeemed within `within` days or months of allotment pay `load_percent` of their
+    redemption value, unless an earlier tier of the same schedule covers them.
+    """
+
+    __tablename__ = "exit_load_tier"
+    __table_args__ = (
+        CheckConstraint("within > 0", name="within_positive"),
+        CheckConstraint("load_percent >= 0 AND load_percent < 100", name="load_in_range"),
+    )
+
+    scheme_id: Mapped[int] = mapped_column(
+        ForeignKey("exit_load_schedule.scheme_id", ondelete="CASCADE"), primary_key=True
+    )
+    within: Mapped[int] = mapped_column(primary_key=True)
+    load_percent: Mapped[Decimal] = mapped_column(LoadPercent)

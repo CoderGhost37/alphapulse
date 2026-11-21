@@ -6,7 +6,7 @@ import type { Bucket, Preview, PreviewLot, Realised } from '../api/taxDesk'
 import { renderApp } from '../test/renderApp'
 
 const XIRR = { percent: null, reason: 'Not needed here.', flows: [], npv_residual: null }
-const TOTALS = { invested: '10000.0000', value: '12500.0000', priced_invested: '10000.0000', gain: '2500.0000', gain_percent: '25.0000', unpriced: 0, xirr: XIRR, day_change: null, day_change_percent: null, day_change_counted: 0, day_change_left_out: 0 }
+const TOTALS = { invested: '10000.0000', value: '12500.0000', priced_invested: '10000.0000', gain: '2500.0000', gain_percent: '25.0000', unpriced: 0, xirr: XIRR, day_change: null, day_change_percent: null, day_change_counted: 0, day_change_left_out: 0, income: '0.0000', income_tds: '0.0000' }
 
 const HOLDINGS: Holdings = {
   as_of: '2026-11-20',
@@ -34,6 +34,9 @@ const HOLDINGS: Holdings = {
           gain_percent: '20.0000',
           weight: '100.0000',
           realised_gain: '0.0000',
+          income: '0.0000',
+          income_tds: '0.0000',
+          payouts: 0,
           open_lots: 1,
           xirr: XIRR,
           issues: [],
@@ -78,6 +81,7 @@ const LOT: PreviewLot = {
   sale_fees: '0.0000',
   cost: '100000.0000',
   acquisition_fees: '0.0000',
+  exit_load: '0',
   gain: '20000.0000',
   stt_paid: true,
   term: { term: 'short', rule_code: RULE.code, long_term_from: '2026-11-21', reason: null, recheck_due: false },
@@ -88,6 +92,7 @@ const LOT: PreviewLot = {
   days_to_long_term: 1,
   locked_until: null,
   locked: false,
+  load: null,
 }
 
 const ESTIMATE: Preview['estimate'] = {
@@ -130,6 +135,12 @@ const PREVIEW: Preview = {
   waiting: [{ on: '2026-11-21', days: 1, lots: [LOT.origin], total_now: '4160.0000', total_then: '0.0000', change: '-4160.0000', reason: null }],
   price_note: 'The price is held constant; prices move.',
   exit_load: null,
+  exit_load_note: null,
+  exit_load_total: '0',
+  exit_load_sources: [],
+  exit_load_sources_read_on: '2026-11-21',
+  proceeds_after_load: '120000.0000',
+  load_waiting: [],
   profile: { financial_year: 2026, slab_percent: '25', surcharge_percent: '0', cess_percent: '4', realised_ltcg_equity: '0.0000', updated_at: '2026-11-20T10:00:00+05:30' },
   disclaimer: 'An estimate from the stored, verified rules and your tax profile, not tax advice.',
 }
@@ -271,7 +282,7 @@ describe('Tax lot desk', () => {
       locked_note: '50 of the units asked are in ELSS lots still locked, the last until 15 Mar 2027.',
       estimate: { ...ESTIMATE, buckets: [], tax: '0.0000', cess: '0.0000', covered_total: '0.0000', total: '0.0000' },
       waiting: [],
-      exit_load: 'Exit load: not entered for this scheme.',
+      exit_load_note: 'Exit load: not entered for this scheme, so the proceeds have none.',
     }
     stubApi(locked)
     const user = userEvent.setup()
@@ -281,8 +292,92 @@ describe('Tax lot desk', () => {
     expect(result.getByText(/still locked, the last until 15 Mar 2027/)).toBeInTheDocument()
     expect(result.getByText('Locked until 15 Mar 2027: cannot be sold before then')).toBeInTheDocument()
     expect(result.getByRole('button', { name: 'Estimated tax, how was this calculated' })).toHaveTextContent('Nothing sellable')
-    expect(result.getByText(/Exit load: not entered for this scheme\./)).toBeInTheDocument()
-    expect(result.getByRole('link', { name: 'Open the scheme' })).toHaveAttribute('href', '/funds/120503')
+    expect(result.getByText(/Exit load: not entered for this scheme/)).toBeInTheDocument()
+    expect(result.getByRole('link', { name: 'Enter the exit load' })).toHaveAttribute('href', '/funds/120503')
+  })
+
+  it('shows each lot’s exit load, the total, proceeds after it and when it falls', async () => {
+    const lot = (origin: string, acquired: string, load: PreviewLot['load'], amount: string, gain: string): PreviewLot => ({
+      ...LOT,
+      origin,
+      acquired_on: acquired,
+      quantity: '100.000000',
+      proceeds: '1200.0000',
+      cost: '1000.0000',
+      exit_load: amount,
+      gain,
+      load,
+    })
+    const funded: Preview = {
+      ...PREVIEW,
+      key: '140000',
+      isin: null,
+      amfi_code: 140000,
+      symbol: null,
+      name: 'Flexi Cap Fund',
+      proceeds: '2400.0000',
+      lots: [
+        lot('Buy on 19 Nov 2025 (transaction 1)', '2025-11-19', { percent: '0.5000', tier_within: 24, tier_ends_on: '2027-11-19', amount: '6.0000', changes_on: '2027-11-20', days_to_change: 365, next_percent: '0', next_amount: '0.0000' }, '6.0000', '194.0000'),
+        lot('Buy on 20 Nov 2025 (transaction 2)', '2025-11-20', { percent: '1.0000', tier_within: 12, tier_ends_on: '2026-11-20', amount: '12.0000', changes_on: '2026-11-21', days_to_change: 1, next_percent: '0.5000', next_amount: '6.0000' }, '12.0000', '188.0000'),
+      ],
+      exit_load: {
+        unit: 'months',
+        tiers: [
+          { within: 12, load_percent: '1.0000' },
+          { within: 24, load_percent: '0.5000' },
+        ],
+        document_url: 'https://example.com/sid.pdf',
+        checked_on: '2026-11-20',
+        note: '10% of units free each year',
+        summary: '1% within 12 months; 0.5% within 24 months; nil after 24 months.',
+        updated_at: '2026-11-20T10:00:00+05:30',
+      },
+      exit_load_total: '18.0000',
+      proceeds_after_load: '2382.0000',
+      exit_load_sources: [{ url: 'https://www.sebi.gov.in/sebi_data/attachdocs/mar-2026/1774024028162.pdf', title: 'SEBI Master Circular for Mutual Funds, 20 Mar 2026, para 9.2', passage: '(b) Repurchase Price = Applicable NAV × (1 – Exit Load, if any)' }],
+      load_waiting: [
+        { on: '2026-11-21', days: 1, lots: ['Buy on 20 Nov 2025 (transaction 2)'], load_now: '12.0000', load_then: '6.0000', change: '-6.0000' },
+        { on: '2027-11-20', days: 365, lots: ['Buy on 19 Nov 2025 (transaction 1)'], load_now: '6.0000', load_then: '0.0000', change: '-6.0000' },
+      ],
+    }
+    stubApi(funded)
+    const user = userEvent.setup()
+    renderApp('/tax-lots')
+    const result = await runPreview(user)
+
+    expect(result.getByRole('button', { name: 'Exit load, how was this calculated' })).toHaveTextContent('₹18.00')
+    expect(result.getByText('₹2,382.00')).toBeInTheDocument()
+    const lots = within(result.getByRole('table', { name: 'Lots used' }))
+    expect(lots.getByText('₹12.00')).toBeInTheDocument()
+    expect(lots.getByText('1%, 0.5% from 21 Nov 2026 (1 day)')).toBeInTheDocument()
+    expect(lots.getByText('0.5%, 0% from 20 Nov 2027 (365 days)')).toBeInTheDocument()
+    const waiting = within(result.getByRole('region', { name: 'Exit load waiting' }))
+    expect(waiting.getByText('Waiting 1 day changes exit load by −₹6.00')).toBeInTheDocument()
+    expect(result.getByText(/Not applied: 10% of units free each year/)).toBeInTheDocument()
+    expect(result.getByRole('link', { name: 'Scheme document' })).toHaveAttribute('href', 'https://example.com/sid.pdf')
+
+    await user.click(lots.getByRole('button', { name: 'Gain on the lot Buy on 20 Nov 2025 (transaction 2), how was this calculated' }))
+    const gain = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
+    expect(gain.getByText('₹1,200.00 − ₹0.00 − ₹12.00 − ₹1,000.00 − ₹0.00')).toBeInTheDocument()
+    expect(gain.getByRole('link', { name: 'SEBI Master Circular for Mutual Funds, 20 Mar 2026, para 9.2' })).toBeInTheDocument()
+    await user.click(gain.getByRole('button', { name: 'Close' }))
+
+    await user.click(lots.getByRole('button', { name: 'Exit load on the lot Buy on 20 Nov 2025 (transaction 2), how was this calculated' }))
+    const load = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
+    expect(load.getByText('₹1,200.00 × 1%')).toBeInTheDocument()
+    expect(load.getByText(/Within 12 months of allotment on 20 Nov 2025, which runs to 20 Nov 2026/)).toBeInTheDocument()
+    expect(load.getByText('Not applied: 10% of units free each year')).toBeInTheDocument()
+  })
+
+  it('reads at 320 px: the lots table stacks, so the exit load reads on its own', async () => {
+    stubApi()
+    window.innerWidth = 320
+    window.dispatchEvent(new Event('resize'))
+    const user = userEvent.setup()
+    renderApp('/tax-lots')
+    const result = await runPreview(user)
+
+    expect(result.getByRole('table', { name: 'Lots used' })).toHaveAttribute('role', 'table')
   })
 
   it('shows a refusal in words', async () => {

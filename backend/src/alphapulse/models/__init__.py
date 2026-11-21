@@ -73,7 +73,13 @@ from alphapulse.models.scoring import (
     SectorFactorValue,
     SectorScore,
 )
-from alphapulse.models.tax import SchemeTaxClassification, TaxProfile, TaxRule
+from alphapulse.models.tax import (
+    ExitLoadSchedule,
+    ExitLoadTier,
+    SchemeTaxClassification,
+    TaxProfile,
+    TaxRule,
+)
 from alphapulse.models.themes import Theme, ThemeEvidence, ThemeSectorExposure
 from alphapulse.models.universe import (
     CapList,
@@ -107,6 +113,8 @@ __all__ = [
     "CorporateAction",
     "DocumentPage",
     "DocumentParse",
+    "ExitLoadSchedule",
+    "ExitLoadTier",
     "ExtractionProposal",
     "ExtractionQuote",
     "ExtractionRun",

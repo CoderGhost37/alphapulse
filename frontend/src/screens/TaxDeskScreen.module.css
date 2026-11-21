@@ -49,3 +49,14 @@
   padding: 0;
   text-align: left;
 }
+
+.load {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 150px;
+  margin-left: auto;
+  white-space: normal;
+  text-align: right;
+}

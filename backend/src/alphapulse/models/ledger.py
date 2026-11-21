@@ -147,7 +147,9 @@ class CashFlow(HoldingTarget, Base):
     """Money that moved without units moving, such as an IDCW payout or a demat charge.
 
     Buys and sells are transactions, so XIRR reads both tables. `amount` is always positive
-    and `kind` gives the direction: a dividend is money in, a charge is money out.
+    and `kind` gives the direction: a dividend is money in, a charge is money out. A dividend's
+    amount is the gross payout declared on the units or shares held; `tds` is the tax deducted at
+    source from it, so the money received is the amount less the TDS.
     """
 
     __tablename__ = "cash_flow"
@@ -155,6 +157,7 @@ class CashFlow(HoldingTarget, Base):
         one_holding_target(),
         UniqueConstraint("source", "source_ref", name="uq_cash_flow_source_source_ref"),
         CheckConstraint("amount > 0", name="amount_positive"),
+        CheckConstraint("tds >= 0 AND tds <= amount", name="tds_within_amount"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -162,6 +165,7 @@ class CashFlow(HoldingTarget, Base):
     kind: Mapped[CashFlowKind]
     paid_on: Mapped[date]
     amount: Mapped[Money]
+    tds: Mapped[Money] = mapped_column(server_default="0")
     source: Mapped[Source]
     source_ref: Mapped[str]
     raw_artifact_id: Mapped[int | None] = mapped_column(ForeignKey("raw_artifact.id"))

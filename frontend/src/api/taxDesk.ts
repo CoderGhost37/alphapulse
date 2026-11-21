@@ -9,6 +9,8 @@ export type Estimate = components['schemas']['TaxEstimateOut']
 export type Bucket = components['schemas']['BucketOut']
 export type ExemptionUsed = components['schemas']['ExemptionUsedOut']
 export type Wait = components['schemas']['WaitOut']
+export type LoadWait = components['schemas']['LoadWaitOut']
+export type LotLoad = components['schemas']['LotLoadOut']
 export type Realised = components['schemas']['RealisedOut']
 export type RealisedPart = components['schemas']['RealisedPartOut']
 

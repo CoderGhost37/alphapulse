@@ -34,6 +34,9 @@ function holding(overrides: Partial<Holding> = {}): Holding {
     gain_percent: '24.8751',
     weight: '60.0000',
     realised_gain: '1192.0000',
+    income: '0.0000',
+    income_tds: '0.0000',
+    payouts: 0,
     open_lots: 1,
     xirr: XIRR,
     issues: [],
@@ -60,6 +63,8 @@ function totals(overrides: Partial<HoldingTotals> = {}): HoldingTotals {
     day_change_percent: null,
     day_change_counted: 0,
     day_change_left_out: 0,
+    income: '0.0000',
+    income_tds: '0.0000',
     ...overrides,
   }
 }
@@ -270,6 +275,39 @@ describe('Holdings', () => {
     const realised = within(sheet.getByRole('table', { name: 'Realised matches' }))
     expect(realised.getByText('+₹1,192.00')).toBeInTheDocument()
     expect(asked).toContain('/api/holdings/INE002A01018/lots?account_id=1')
+  })
+
+  it('shows income received with its payouts and TDS, and XIRR counts them gross', async () => {
+    const paid = holding({
+      income: '1000.0000',
+      income_tds: '100.0000',
+      payouts: 1,
+      xirr: {
+        percent: '5.1249',
+        reason: null,
+        flows: [
+          { on: '2024-11-20', amount: '-10000.0000', what: 'Buy 1000 (transaction 1)' },
+          { on: '2025-11-20', amount: '1000.0000', what: 'Dividend, gross before ₹100 TDS (payout 1)' },
+          { on: '2026-11-20', amount: '10000.0000', what: 'Value today' },
+        ],
+        npv_residual: '0.0000000001',
+      },
+    })
+    stubApi({
+      ...HOLDINGS,
+      totals: totals({ income: '1000.0000', income_tds: '100.0000' }),
+      accounts: [{ ...HOLDINGS.accounts[0]!, holdings: [paid] }],
+    })
+    const user = userEvent.setup()
+    renderApp('/holdings')
+
+    const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
+    await user.click(demat.getByRole('button', { name: 'Income received from RELIANCE, how was this calculated' }))
+    const drawer = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
+    expect(drawer.getByText('1. Dividend, gross before ₹100 TDS (payout 1)')).toBeInTheDocument()
+    expect(drawer.getByText('₹100.00')).toBeInTheDocument()
+    await user.click(drawer.getByRole('button', { name: 'Close' }))
+    expect(screen.getAllByText('TDS ₹100.00').length).toBeGreaterThan(0)
   })
 
   it('points to the Import screen when nothing is held', async () => {

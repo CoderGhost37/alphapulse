@@ -14,6 +14,9 @@ export type LedgerAction = components['schemas']['LedgerActionOut']
 export type ActionInput = components['schemas']['LedgerActionIn']
 export type ListedSplitBonus = components['schemas']['ListedSplitBonusOut']
 export type CorporateActionType = components['schemas']['CorporateActionType']
+export type Payout = components['schemas']['PayoutOut']
+export type PayoutInput = components['schemas']['PayoutIn']
+export type PayoutFields = components['schemas']['PayoutFields']
 
 // Every ledger change can move lots, so holdings are read again with it.
 const LEDGER = ['ledger'] as const
@@ -181,5 +184,44 @@ export function useDeleteCorporateAction() {
       params: { path: { action_id: id } },
     })
     if (error || !response.ok) throw refusal(error, 'The corporate action could not be deleted.')
+  })
+}
+
+export function usePayouts() {
+  return useQuery({
+    queryKey: [...LEDGER, 'payouts'],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/payouts')
+      if (error || !response.ok) throw new Error('The payouts could not be loaded.')
+      return data
+    },
+  })
+}
+
+export function useAddPayout() {
+  return useChange(async (body: PayoutInput) => {
+    const { data, error, response } = await api.POST('/api/payouts', { body })
+    if (error || !response.ok) throw refusal(error, 'The payout could not be added.')
+    return data
+  })
+}
+
+export function useEditPayout() {
+  return useChange(async ({ id, body }: { id: number; body: PayoutFields }) => {
+    const { data, error, response } = await api.PUT('/api/payouts/{payout_id}', {
+      params: { path: { payout_id: id } },
+      body,
+    })
+    if (error || !response.ok) throw refusal(error, 'The change could not be saved.')
+    return data
+  })
+}
+
+export function useDeletePayout() {
+  return useChange(async (id: number) => {
+    const { error, response } = await api.DELETE('/api/payouts/{payout_id}', {
+      params: { path: { payout_id: id } },
+    })
+    if (error || !response.ok) throw refusal(error, 'The payout could not be deleted.')
   })
 }

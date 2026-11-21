@@ -91,6 +91,9 @@ class HoldingOut(BaseModel):
     gain_percent: Exact | None = Field(description="Gain as a percent of invested.")
     weight: Exact | None = Field(description="Percent of the total value of priced holdings.")
     realised_gain: Exact = Field(description="Proceeds less fees and cost over every sell.")
+    income: Exact = Field(description="Gross dividends and IDCW payouts received, before TDS.")
+    income_tds: Exact = Field(description="TDS deducted from those payouts.")
+    payouts: int = Field(description="Dividends and IDCW payouts entered for the holding.")
     open_lots: int
     xirr: XirrOut
     issues: list[str] = Field(description="Why the holding's ledger does not add up, in words.")
@@ -125,6 +128,8 @@ class HoldingTotalsOut(BaseModel):
     day_change_left_out: int = Field(
         description="Held positions with no day change: no price, a stale one, or none before it."
     )
+    income: Exact = Field(description="Gross dividends and IDCW payouts of every holding.")
+    income_tds: Exact
 
 
 class AccountHoldingsOut(BaseModel):
@@ -231,6 +236,8 @@ def _totals(totals: Totals, day: DayChangeTotal) -> HoldingTotalsOut:
         day_change_percent=day.percent,
         day_change_counted=day.counted,
         day_change_left_out=day.left_out,
+        income=totals.income,
+        income_tds=totals.income_tds,
     )
 
 
@@ -266,6 +273,9 @@ def _holding(row: HoldingValue, change: DayChange | str | None, confirmed: set[i
         gain_percent=row.gain_percent,
         weight=row.weight,
         realised_gain=row.realised_gain,
+        income=row.income,
+        income_tds=row.income_tds,
+        payouts=row.payouts,
         open_lots=sum(1 for lot in row.book.lots if lot.remaining_quantity > 0),
         xirr=_xirr(row.xirr),
         issues=list(row.issues),

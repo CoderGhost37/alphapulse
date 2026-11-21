@@ -8,6 +8,7 @@ import {
   type Bucket,
   type Estimate,
   type ExemptionUsed,
+  type LoadWait,
   type Preview,
   type PreviewLot,
   type Realised,
@@ -23,7 +24,8 @@ import { EmptyState } from '../components/EmptyState'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { StatusBadge } from '../components/StatusBadge'
-import { formatInr, formatIstDate, formatPercent, formatQuantity } from '../lib/format'
+import { formatInr, formatIstDate, formatPercent, formatQuantity, formatRate, signOfDecimal } from '../lib/format'
+import { period } from './exitLoadLabels'
 import styles from './Ledger.module.css'
 import { accountName } from './ledgerLabels'
 import { ASSET_CLASS_LABELS, financialYear } from './taxLabels'
@@ -67,13 +69,28 @@ function ruleReferences(bucket: Bucket): CalculationReference[] {
   }))
 }
 
-function partCalculation(part: PreviewLot | RealisedPart, name: string): Calculation {
+function hasLoad(part: { exit_load: string }): boolean {
+  return signOfDecimal(part.exit_load, 4) === 'up'
+}
+
+function loadReferences(preview: Pick<Preview, 'exit_load_sources'>): CalculationReference[] {
+  return preview.exit_load_sources.map((source) => ({ label: source.title, href: source.url, detail: source.passage }))
+}
+
+function partCalculation(part: PreviewLot | RealisedPart, name: string, references: CalculationReference[] = []): Calculation {
+  const load = hasLoad(part)
   const steps = [
-    {
-      description: 'Proceeds less sale fees, less cost and buying fees',
-      expression: `${formatInr(part.proceeds)} − ${formatInr(part.sale_fees)} − ${formatInr(part.cost)} − ${formatInr(part.acquisition_fees)}`,
-      result: formatInr(part.gain, { signed: true }),
-    },
+    load
+      ? {
+          description: 'Proceeds less sale fees and exit load, the consideration received, less cost and buying fees',
+          expression: `${formatInr(part.proceeds)} − ${formatInr(part.sale_fees)} − ${formatInr(part.exit_load)} − ${formatInr(part.cost)} − ${formatInr(part.acquisition_fees)}`,
+          result: formatInr(part.gain, { signed: true }),
+        }
+      : {
+          description: 'Proceeds less sale fees, less cost and buying fees',
+          expression: `${formatInr(part.proceeds)} − ${formatInr(part.sale_fees)} − ${formatInr(part.cost)} − ${formatInr(part.acquisition_fees)}`,
+          result: formatInr(part.gain, { signed: true }),
+        },
   ]
   const term = part.term
   steps.push({
@@ -89,15 +106,100 @@ function partCalculation(part: PreviewLot | RealisedPart, name: string): Calcula
   return {
     title: 'Gain on one lot',
     result: { label: name, value: formatInr(part.gain, { signed: true }) },
-    formula: 'proceeds share − sale fees − cost share − buying fees. A share is the lot’s part by cumulative rounding, as the lot engine shares it.',
+    formula: load
+      ? 'proceeds share − sale fees − exit load − cost share − buying fees. The fund pays the NAV less the exit load, so the consideration received is net of it and the load comes off the gain once.'
+      : 'proceeds share − sale fees − cost share − buying fees. A share is the lot’s part by cumulative rounding, as the lot engine shares it.',
     inputs: [
       { name: 'Units taken from the lot', value: formatQuantity(part.quantity), source: part.origin, asOf: part.acquired_on },
       { name: 'Proceeds share', value: formatInr(part.proceeds), source: 'Quantity × price, shared over the lots sold', asOf: part.sold_on },
       { name: 'Sale fees share', value: formatInr(part.sale_fees), source: LEDGER, asOf: part.sold_on },
+      ...(load ? [{ name: 'Exit load', value: formatInr(part.exit_load), source: 'The scheme’s exit load schedule, by this lot’s allotment date', asOf: part.sold_on }] : []),
       { name: 'Cost share', value: formatInr(part.cost), source: LEDGER, asOf: part.acquired_on },
       { name: 'Buying fees share', value: formatInr(part.acquisition_fees), source: LEDGER, asOf: part.acquired_on },
     ],
     steps,
+    references: load ? references : [],
+  }
+}
+
+function lotLoadCalculation(lot: PreviewLot, preview: Preview): Calculation {
+  const load = lot.load
+  const schedule = preview.exit_load
+  const name = preview.symbol ?? preview.name
+  if (load === null || schedule === null) {
+    return { title: 'Exit load on one lot', result: { label: lot.origin, value: 'Not entered' }, formula: '', inputs: [], steps: [{ description: preview.exit_load_note ?? 'No exit load is entered for this scheme.', result: '–' }] }
+  }
+  const tier =
+    load.tier_within === null
+      ? `Past the last tier, ${period(schedule.tiers[schedule.tiers.length - 1]?.within ?? 0, schedule.unit)} after allotment: nil`
+      : `Within ${period(load.tier_within, schedule.unit)} of allotment on ${formatIstDate(lot.acquired_on)}, which runs to ${formatIstDate(load.tier_ends_on)}: ${formatRate(load.percent)}`
+  const steps = [
+    { description: tier, expression: `Allotted ${formatIstDate(lot.acquired_on)}, redeemed ${formatIstDate(lot.sold_on)}`, result: formatRate(load.percent) },
+    { description: 'Load on this lot’s share of the proceeds, half to even to 4 places', expression: `${formatInr(lot.proceeds)} × ${formatRate(load.percent)}`, result: formatInr(load.amount) },
+  ]
+  if (load.changes_on !== null && load.next_amount !== null) {
+    steps.push({
+      description: `From ${formatIstDate(load.changes_on)}, in ${load.days_to_change} ${load.days_to_change === 1 ? 'day' : 'days'}, the load is ${formatRate(load.next_percent)} at the same price`,
+      expression: `${formatInr(lot.proceeds)} × ${formatRate(load.next_percent)}`,
+      result: formatInr(load.next_amount),
+    })
+  }
+  if (schedule.note) steps.push({ description: `Not applied: ${schedule.note}`, expression: '', result: 'Shown only' })
+  return {
+    title: 'Exit load on one lot',
+    result: { label: `${name}, ${lot.origin}`, value: formatInr(load.amount) },
+    formula: 'proceeds share × the tier’s load. The tier is the first whose period from the lot’s own allotment date covers the sale date; the last day of a period counts as within it.',
+    inputs: [
+      { name: 'Proceeds share', value: formatInr(lot.proceeds), source: 'Quantity × price, shared over the lots sold', asOf: lot.sold_on },
+      { name: 'Schedule', value: schedule.summary, source: `Entered from the scheme document, ${schedule.document_url}`, asOf: schedule.checked_on },
+    ],
+    steps,
+    references: [{ label: 'Scheme document', href: schedule.document_url, detail: `Checked on ${formatIstDate(schedule.checked_on)}.` }, ...loadReferences(preview)],
+  }
+}
+
+function loadTotalCalculation(preview: Preview): Calculation {
+  const lots = preview.lots.filter((lot) => !lot.locked && lot.load !== null)
+  return {
+    title: 'Exit load',
+    result: { label: preview.symbol ?? preview.name, value: formatInr(preview.exit_load_total) },
+    formula: 'Σ exit load on each sellable lot, each by its own allotment date. Proceeds after load = proceeds − sale fees − exit load.',
+    inputs: lots.map((lot) => ({
+      name: lot.origin,
+      value: `${formatInr(lot.load?.amount)} (${formatRate(lot.load?.percent)})`,
+      source: preview.exit_load?.summary ?? 'Exit load schedule',
+      asOf: preview.exit_load?.checked_on ?? preview.as_of,
+    })),
+    steps: [
+      { description: 'Exit load on each lot, added', expression: lots.length ? lots.map((lot) => formatInr(lot.load?.amount)).join(' + ') : 'No lot', result: formatInr(preview.exit_load_total) },
+      {
+        description: 'Proceeds of the sellable lots less sale fees and exit load',
+        expression: `${formatInr(preview.proceeds)} − fees − ${formatInr(preview.exit_load_total)}`,
+        result: formatInr(preview.proceeds_after_load),
+      },
+      {
+        description: `The load comes off each lot’s gain: SEBI sets the repurchase price at the NAV less the exit load, and the Income-tax Act computes the gain from the consideration received. Sources read on ${formatIstDate(preview.exit_load_sources_read_on)}.`,
+        expression: '',
+        result: 'Gain after load',
+      },
+    ],
+    references: loadReferences(preview),
+  }
+}
+
+function loadWaitCalculation(wait: LoadWait, preview: Preview): Calculation {
+  return {
+    title: 'Waiting for an exit load to fall',
+    result: { label: `Waiting ${wait.days} ${wait.days === 1 ? 'day' : 'days'}, to ${formatIstDate(wait.on)}`, value: formatInr(wait.change, { signed: true }) },
+    formula: 'exit load on the later date − exit load on the sale date, for the lots named, at the same price',
+    inputs: [
+      { name: 'Exit load on the sale date', value: formatInr(wait.load_now), source: 'This preview', asOf: preview.sale_date },
+      { name: `Exit load on ${formatIstDate(wait.on)}`, value: formatInr(wait.load_then), source: 'The next tier of each lot', asOf: wait.on },
+    ],
+    steps: [
+      ...wait.lots.map((lot) => ({ description: `Next tier from ${formatIstDate(wait.on)}: ${lot}`, expression: '', result: 'Lower load then' })),
+      { description: `${preview.price_note} Information only: nothing is delayed or sold.`, expression: `${formatInr(wait.load_then)} − ${formatInr(wait.load_now)}`, result: formatInr(wait.change, { signed: true }) },
+    ],
   }
 }
 
@@ -277,7 +379,29 @@ function TaxCell({ part, locked, lockedUntil }: { part: PreviewLot | RealisedPar
   return <StatusBadge status="estimated" label="In the estimate" />
 }
 
-function lotColumns(show: Open, name: string): readonly Column<PreviewLot>[] {
+function lotColumns(show: Open, preview: Preview): readonly Column<PreviewLot>[] {
+  const name = preview.symbol ?? preview.name
+  const references = loadReferences(preview)
+  const loadColumn: Column<PreviewLot> = {
+    id: 'load',
+    header: 'Exit load',
+    numeric: true,
+    cell: (lot) =>
+      lot.load === null ? (
+        '–'
+      ) : (
+        <div className={desk.load}>
+          <Figure open={() => show(lotLoadCalculation(lot, preview))} name={`Exit load on the lot ${lot.origin}, how was this calculated`}>
+            {formatInr(lot.load.amount)}
+          </Figure>
+          <span className={styles.origin}>
+            {formatRate(lot.load.percent)}
+            {lot.load.changes_on !== null &&
+              `, ${formatRate(lot.load.next_percent)} from ${formatIstDate(lot.load.changes_on)} (${lot.load.days_to_change} ${lot.load.days_to_change === 1 ? 'day' : 'days'})`}
+          </span>
+        </div>
+      ),
+  }
   return [
     {
       id: 'lot',
@@ -301,7 +425,7 @@ function lotColumns(show: Open, name: string): readonly Column<PreviewLot>[] {
       header: 'Gain',
       numeric: true,
       cell: (lot) => (
-        <Figure open={() => show(partCalculation(lot, name))} name={`Gain on the lot ${lot.origin}, how was this calculated`}>
+        <Figure open={() => show(partCalculation(lot, name, references))} name={`Gain on the lot ${lot.origin}, how was this calculated`}>
           <Change kind="inr" value={lot.gain} />
         </Figure>
       ),
@@ -326,6 +450,7 @@ function lotColumns(show: Open, name: string): readonly Column<PreviewLot>[] {
         </div>
       ),
     },
+    ...(preview.exit_load !== null ? [loadColumn] : []),
     { id: 'tax', header: 'Tax', cell: (lot) => <TaxCell part={lot} locked={lot.locked} lockedUntil={lot.locked_until} /> },
   ]
 }
@@ -412,6 +537,22 @@ function PreviewResult({ preview, show }: { preview: Preview; show: Open }) {
             </Figure>
           </dd>
         </div>
+        {preview.exit_load !== null && (
+          <>
+            <div>
+              <dt>Exit load</dt>
+              <dd>
+                <Figure open={() => show(loadTotalCalculation(preview))} name="Exit load, how was this calculated">
+                  {formatInr(preview.exit_load_total)}
+                </Figure>
+              </dd>
+            </div>
+            <div>
+              <dt>Proceeds after load</dt>
+              <dd className="tabular">{formatInr(preview.proceeds_after_load)}</dd>
+            </div>
+          </>
+        )}
         <div>
           <dt>Short-term gain</dt>
           <dd className="tabular">{short ? <Change kind="inr" value={short.gain} /> : '–'}</dd>
@@ -471,9 +612,41 @@ function PreviewResult({ preview, show }: { preview: Preview; show: Open }) {
         </section>
       )}
 
+      {preview.load_waiting.length > 0 && (
+        <section className={styles.reasons} aria-label="Exit load waiting">
+          <h3 className={styles.subhead}>Exit load</h3>
+          <ul>
+            {preview.load_waiting.map((wait) => (
+              <li key={wait.on}>
+                <Figure open={() => show(loadWaitCalculation(wait, preview))} name={`Exit load waiting ${wait.days} days, how was this calculated`} inline>
+                  {`Waiting ${wait.days} ${wait.days === 1 ? 'day' : 'days'} changes exit load by ${formatInr(wait.change, { signed: true })}`}
+                </Figure>{' '}
+                to {formatIstDate(wait.on)}.
+              </li>
+            ))}
+          </ul>
+          <p>{preview.price_note} Information only: the app never delays or places a sale.</p>
+        </section>
+      )}
+
+      {preview.exit_load_note && (
+        <p className={styles.hint}>
+          {preview.exit_load_note}{' '}
+          {preview.amfi_code !== null && (
+            <Link to={`/funds/${preview.amfi_code}`} className={styles.link}>
+              Enter the exit load
+            </Link>
+          )}
+        </p>
+      )}
       {preview.exit_load && (
         <p className={styles.hint}>
-          {preview.exit_load}{' '}
+          Exit load: {preview.exit_load.summary} Gains are after it, since the fund pays the NAV less the load.{' '}
+          {preview.exit_load.note && <>Not applied: {preview.exit_load.note.replace(/\.$/, '')}. </>}
+          <a href={preview.exit_load.document_url} className={styles.link} target="_blank" rel="noreferrer noopener">
+            Scheme document
+          </a>
+          , checked {formatIstDate(preview.exit_load.checked_on)}.{' '}
           {preview.amfi_code !== null && (
             <Link to={`/funds/${preview.amfi_code}`} className={styles.link}>
               Open the scheme
@@ -483,7 +656,7 @@ function PreviewResult({ preview, show }: { preview: Preview; show: Open }) {
       )}
 
       <h3 className={styles.subhead}>Lots used</h3>
-      <DataTable caption="Lots used" columns={lotColumns(show, name)} rows={preview.lots} rowKey={(lot) => lot.origin} stacked />
+      <DataTable caption="Lots used" columns={lotColumns(show, preview)} rows={preview.lots} rowKey={(lot) => lot.origin} stacked />
       <h3 className={styles.subhead}>Tax by rule</h3>
       <DataTable
         caption="Tax by rule"

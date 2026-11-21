@@ -16,11 +16,13 @@ from sqlalchemy import ColumnElement, exists, func, or_, select
 
 from alphapulse.http_body import problems
 from alphapulse.instruments import listings
-from alphapulse.ledger import accounts, actions, transactions
+from alphapulse.ledger import accounts, actions, payouts, transactions
 from alphapulse.ledger.errors import InvalidEntryError, LedgerRefusedError, NotFoundError
+from alphapulse.ledger.payouts import PayoutEntry
 from alphapulse.ledger.transactions import Entry, InstrumentRef, SchemeRef
 from alphapulse.models import (
     Account,
+    CashFlow,
     CorporateAction,
     Instrument,
     PriceBar,
@@ -145,6 +147,47 @@ class LedgerTransactionIn(EntryFields):
         return self
 
 
+class PayoutFields(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    paid_on: date = Field(description="The day the payout was paid.")
+    amount: DecimalText = Field(
+        description="The gross payout declared on the units or shares held, at most 4 places."
+    )
+    tds: DecimalText = Field(
+        default="0", description="Tax deducted at source from it, at most 4 places."
+    )
+
+    def entry(self) -> PayoutEntry:
+        return PayoutEntry(self.paid_on, Decimal(self.amount), Decimal(self.tds))
+
+
+class PayoutIn(PayoutFields):
+    account_id: int
+    isin: Isin | None = Field(default=None, description="A share or ETF. Give this or amfi_code.")
+    amfi_code: int | None = Field(default=None, description="A mutual fund scheme.")
+
+    @model_validator(mode="after")
+    def one_target(self) -> "PayoutIn":
+        if (self.isin is None) == (self.amfi_code is None):
+            raise ValueError("give exactly one of isin and amfi_code")
+        return self
+
+
+class PayoutOut(BaseModel):
+    id: int
+    account_id: int
+    isin: str | None
+    amfi_code: int | None
+    label: str = Field(description="The symbol of a share or ETF, the name of a scheme.")
+    paid_on: date
+    amount: Exact = Field(description="Gross, before TDS.")
+    tds: Exact
+    received: Exact = Field(description="The amount less the TDS.")
+    source: Source
+    editable: bool = Field(description="Entered by hand, so it can be edited or deleted here.")
+
+
 class LedgerInstrumentOut(BaseModel):
     isin: str
     symbol: str | None
@@ -254,6 +297,23 @@ def _action_out(db: Db, row: CorporateAction) -> LedgerActionOut:
     )
 
 
+def _payout_out(db: Db, row: CashFlow) -> PayoutOut:
+    target = payouts.target_of(db, row)
+    return PayoutOut(
+        id=row.id,
+        account_id=row.account_id,
+        isin=target.isin if isinstance(target, Instrument) else None,
+        amfi_code=target.amfi_code if isinstance(target, Scheme) else None,
+        label=(target.symbol or target.name) if isinstance(target, Instrument) else target.name,
+        paid_on=row.paid_on,
+        amount=row.amount,
+        tds=row.tds,
+        received=row.amount - row.tds,
+        source=row.source,
+        editable=row.source is Source.MANUAL,
+    )
+
+
 def _instrument(db: Db, isin: str) -> Instrument:
     found = listings.by_isin(db, isin)
     if found is None:
@@ -345,6 +405,46 @@ def delete_transaction(transaction_id: int, db: Db, now: Now) -> Response:
     its units. Audited as `transaction_delete`.
     """
     _guard(lambda: transactions.delete_transaction(db, transaction_id, now=now))
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/payouts")
+def list_payouts(db: Db, account_id: Annotated[int | None, Query()] = None) -> list[PayoutOut]:
+    """Every dividend and IDCW payout, or one account's, newest payment first."""
+    return [_payout_out(db, row) for row in payouts.payouts(db, account_id)]
+
+
+@router.post("/payouts", responses=problems(404, 409, 422))
+def add_payout(body: PayoutIn, db: Db, now: Now) -> PayoutOut:
+    """Enter an IDCW payout on a scheme in a folio, or a dividend on a share or ETF in a demat:
+    the date, the gross amount and the TDS deducted. The holding needs a transaction on or before
+    the date. XIRR counts the gross amount as money out. Audited as `payout_add`.
+    """
+    target: InstrumentRef | SchemeRef = (
+        InstrumentRef(body.isin) if body.isin is not None else SchemeRef(body.amfi_code or 0)
+    )
+    row = _guard(lambda: payouts.add_payout(db, body.account_id, target, body.entry(), now=now))
+    db.commit()
+    return _payout_out(db, row)
+
+
+@router.put("/payouts/{payout_id}", responses=problems(404, 409, 422))
+def edit_payout(payout_id: int, body: PayoutFields, db: Db, now: Now) -> PayoutOut:
+    """Replace a manual payout's date, amount and TDS. Its account and holding stay. Audited as
+    `payout_edit`; the same values again change nothing.
+    """
+    row = _guard(lambda: payouts.edit_payout(db, payout_id, body.entry(), now=now))
+    db.commit()
+    return _payout_out(db, row)
+
+
+@router.delete(
+    "/payouts/{payout_id}", status_code=status.HTTP_204_NO_CONTENT, responses=problems(404, 409)
+)
+def delete_payout(payout_id: int, db: Db, now: Now) -> Response:
+    """Delete a manual payout. Audited as `payout_delete`."""
+    _guard(lambda: payouts.delete_payout(db, payout_id, now=now))
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

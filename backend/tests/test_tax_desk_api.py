@@ -130,7 +130,9 @@ def test_a_scheme_preview_names_the_missing_exit_load_and_the_lock(client: TestC
         )
     )
 
-    assert body["exit_load"].startswith("Exit load: not entered for this scheme.")
+    assert body["exit_load"] is None
+    assert body["exit_load_note"].startswith("Exit load: not entered for this scheme")
+    assert body["exit_load_total"] == "0"
     (lot,) = body["lots"]
     assert (lot["locked"], lot["locked_until"], lot["tax"]) == (True, "2027-03-15", "locked")
     assert body["locked_quantity"] == "10.000000"

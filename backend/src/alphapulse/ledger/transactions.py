@@ -19,7 +19,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
@@ -29,7 +29,7 @@ from alphapulse.ledger.audit import audit
 from alphapulse.ledger.errors import InvalidEntryError, LedgerRefusedError, NotFoundError
 from alphapulse.ledger.rebuild import day_text, guarded, holding_of
 from alphapulse.lots.store import InstrumentHolding, SchemeHolding
-from alphapulse.models import Account, Instrument, Lot, LotMatch, Scheme, Transaction
+from alphapulse.models import Account, CashFlow, Instrument, Lot, LotMatch, Scheme, Transaction
 from alphapulse.models.enums import AccountKind, AssetClass, Source, TransactionType
 
 NOTE_LENGTH = 500
@@ -83,7 +83,9 @@ def _places(value: Decimal) -> int:
     return max(0, -exponent) if isinstance(exponent, int) else 0
 
 
-def _number(value: Decimal, name: str, places: int, limit: Decimal, *, positive: bool) -> Decimal:
+def checked_number(
+    value: Decimal, name: str, places: int, limit: Decimal, *, positive: bool
+) -> Decimal:
     if not value.is_finite():
         raise InvalidEntryError(f"The {name} {value} is not a number.")
     if positive and value <= 0:
@@ -120,14 +122,16 @@ def _validate(entry: Entry, account: Account, target: Instrument | Scheme, today
         raise InvalidEntryError(
             f"The trade date {day_text(entry.trade_date)} is after today, {day_text(today)}."
         )
-    quantity = _number(entry.quantity, "quantity", QUANTITY_PLACES, QUANTITY_LIMIT, positive=True)
+    quantity = checked_number(
+        entry.quantity, "quantity", QUANTITY_PLACES, QUANTITY_LIMIT, positive=True
+    )
     if is_share and quantity != quantity.to_integral_value():
         raise InvalidEntryError(
             f"A demat holds whole shares and ETF units, so the quantity {quantity:f} must be a "
             "whole number."
         )
-    price = _number(entry.price, "price", PRICE_PLACES, PRICE_LIMIT, positive=True)
-    fees = _number(entry.fees, "fees", MONEY_PLACES, MONEY_LIMIT, positive=False)
+    price = checked_number(entry.price, "price", PRICE_PLACES, PRICE_LIMIT, positive=True)
+    fees = checked_number(entry.fees, "fees", MONEY_PLACES, MONEY_LIMIT, positive=False)
     amount = amount_of(quantity, price)
     if amount == 0:
         raise InvalidEntryError(
@@ -300,10 +304,39 @@ def edit_transaction(
     return row
 
 
+def _keep_payouts_held(session: Session, row: Transaction) -> None:
+    """A payout belongs to a holding with a transaction, so the last one cannot go first."""
+    same = (
+        (CashFlow.account_id == row.account_id)
+        & CashFlow.instrument_id.is_not_distinct_from(row.instrument_id)
+        & CashFlow.scheme_id.is_not_distinct_from(row.scheme_id)
+    )
+    payouts = session.scalar(select(func.count()).select_from(CashFlow).where(same))
+    if not payouts:
+        return
+    others = session.scalar(
+        select(func.count())
+        .select_from(Transaction)
+        .where(
+            Transaction.account_id == row.account_id,
+            Transaction.instrument_id.is_not_distinct_from(row.instrument_id),
+            Transaction.scheme_id.is_not_distinct_from(row.scheme_id),
+            Transaction.id != row.id,
+        )
+    )
+    if not others:
+        raise LedgerRefusedError(
+            f"Transaction {row.id} is the holding's last, and {payouts} "
+            f"{'payout belongs' if payouts == 1 else 'payouts belong'} to the holding. Delete "
+            "the payouts first."
+        )
+
+
 def delete_transaction(session: Session, transaction_id: int, *, now: datetime) -> None:
     row = get_manual(session, transaction_id)
     holding = holding_of(row)
     before = _state(session, row)
+    _keep_payouts_held(session, row)
 
     def remove() -> None:
         # The holding's lots point at the transaction, so they go first; the rebuild that

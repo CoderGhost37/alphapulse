@@ -15,8 +15,12 @@ is the value less the invested cost, and its percent is of the invested cost. A 
 holding's value as a percent of the total value of every priced holding.
 
 XIRR. Money put in is negative: a buy or switch in costs its amount plus fees. Money out is
-positive: a sell or switch out brings its amount less fees, and an IDCW payout its amount. A
-dividend reinvestment moves no money, so it is not a flow. The value today closes the flows on
+positive: a sell or switch out brings its amount less fees, and an IDCW payout or share
+dividend its gross amount, before TDS, since TDS is tax paid on Kushagra's behalf and every
+other flow is before tax. A dividend reinvestment moves no money, so it is not a flow.
+
+Income. A holding's income received is the gross of its dividends and IDCW payouts, with the
+TDS deducted from them alongside. The value today closes the flows on
 today's date. Totals take every flow of every holding in the group.
 """
 
@@ -113,6 +117,10 @@ class HoldingValue:
     missing_price: str | None
     value: Decimal | None
     realised_gain: Decimal
+    # Gross dividends and IDCW payouts, and the TDS deducted from them.
+    income: Decimal
+    income_tds: Decimal
+    payouts: int
     # The ledger's flows, without the value today.
     flows: tuple[Flow, ...]
     xirr: Xirr
@@ -154,6 +162,8 @@ class Totals:
     priced_invested: Decimal
     unpriced: int
     xirr: Xirr
+    income: Decimal
+    income_tds: Decimal
 
     @property
     def gain(self) -> Decimal | None:
@@ -306,19 +316,30 @@ def _flows(session: Session, holding: Holding) -> list[Flow]:
             flows.append(Flow(row.trade_date, -(row.amount + row.fees), what.capitalize()))
         elif row.type in RETURNED:
             flows.append(Flow(row.trade_date, row.amount - row.fees, what.capitalize()))
-    payouts = session.scalars(
-        select(CashFlowRow)
-        .where(
-            CashFlowRow.account_id == holding.account_id,
-            CashFlowRow.instrument_id.is_not_distinct_from(instrument_id),
-            CashFlowRow.scheme_id.is_not_distinct_from(scheme_id),
+    for payout in _cash_flows(session, holding):
+        if payout.kind is CashFlowKind.DIVIDEND:
+            tds = f", gross before ₹{payout.tds.normalize():f} TDS" if payout.tds else ""
+            what = f"Dividend{tds} (payout {payout.id})"
+            flows.append(Flow(payout.paid_on, payout.amount, what))
+        else:
+            flows.append(Flow(payout.paid_on, -payout.amount, f"Charge (cash flow {payout.id})"))
+    return sorted(flows, key=lambda flow: flow.on)
+
+
+def _cash_flows(session: Session, holding: Holding) -> list[CashFlowRow]:
+    instrument_id = holding.instrument_id if isinstance(holding, InstrumentHolding) else None
+    scheme_id = holding.scheme_id if isinstance(holding, SchemeHolding) else None
+    return list(
+        session.scalars(
+            select(CashFlowRow)
+            .where(
+                CashFlowRow.account_id == holding.account_id,
+                CashFlowRow.instrument_id.is_not_distinct_from(instrument_id),
+                CashFlowRow.scheme_id.is_not_distinct_from(scheme_id),
+            )
+            .order_by(CashFlowRow.paid_on, CashFlowRow.id)
         )
-        .order_by(CashFlowRow.paid_on, CashFlowRow.id)
     )
-    for payout in payouts:
-        sign = 1 if payout.kind is CashFlowKind.DIVIDEND else -1
-        flows.append(Flow(payout.paid_on, sign * payout.amount, payout.kind.value.capitalize()))
-    return flows
 
 
 def solve(flows: Sequence[Flow], value: Decimal | None, today: date, missing: str | None) -> Xirr:
@@ -420,6 +441,7 @@ def _value(
         Decimal(0),
     )
     flows = _flows(session, holding)
+    dividends = [row for row in _cash_flows(session, holding) if row.kind is CashFlowKind.DIVIDEND]
     pending: list[str] = []
     if isinstance(holding, InstrumentHolding) and flows:
         pending = _pending_actions(session, holding, min(flow.on for flow in flows), today)
@@ -436,6 +458,9 @@ def _value(
         missing_price=missing,
         value=value,
         realised_gain=realised,
+        income=sum((row.amount for row in dividends), Decimal(0)),
+        income_tds=sum((row.tds for row in dividends), Decimal(0)),
+        payouts=len(dividends),
         flows=tuple(flows),
         xirr=solve(flows, value, today, missing),
         issues=tuple(describe(issue, book) for issue in book.issues),
@@ -460,6 +485,8 @@ def _totals(rows: Sequence[HoldingValue], flows: Sequence[Flow], today: date) ->
         priced_invested=sum((row.invested for row in priced), Decimal(0)),
         unpriced=unpriced,
         xirr=solve(flows, value, today, missing),
+        income=sum((row.income for row in rows), Decimal(0)),
+        income_tds=sum((row.income_tds for row in rows), Decimal(0)),
     )
 
 

@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from alphapulse.clock import IST
+from alphapulse.exit_loads_api import ScheduleOut, schedule_out
 from alphapulse.holdings.lots import Term
 from alphapulse.holdings_api import HoldingAccountOut, LotTermOut
 from alphapulse.http_body import problems
@@ -20,11 +21,13 @@ from alphapulse.models import Account, Instrument, Scheme
 from alphapulse.models.enums import TaxAssetClass, TaxTerm
 from alphapulse.screen_api import Exact
 from alphapulse.system_api import Db, IstDatetime, Now
+from alphapulse.tax import exit_loads
 from alphapulse.tax.estimate import Estimate
 from alphapulse.tax.preview import (
     WAIT_WINDOW_DAYS,
     Classified,
     ExemptionUsed,
+    LotLoad,
     PreviewNotFoundError,
     PreviewRefusedError,
     financial_year,
@@ -79,7 +82,10 @@ class SoldPartOut(BaseModel):
     sale_fees: Exact
     cost: Exact = Field(description="This lot's share of its cost, cumulative rounding.")
     acquisition_fees: Exact
-    gain: Exact = Field(description="Proceeds less sale fees, cost and buying fees.")
+    exit_load: Exact = Field(
+        description="The exit load on this part, which comes off the consideration received."
+    )
+    gain: Exact = Field(description="Proceeds less sale fees, exit load, cost and buying fees.")
     stt_paid: bool = Field(description="STT was paid on the lot's purchase.")
     term: LotTermOut
     tax: TaxState = Field(description="Whether this part's tax is in the estimate.")
@@ -100,6 +106,7 @@ def _part(item: Classified, whole: bool, locked: bool = False) -> dict[str, obje
         "sale_fees": m.sale_fees,
         "cost": m.cost,
         "acquisition_fees": m.acquisition_fees,
+        "exit_load": item.exit_load,
         "gain": item.gain,
         "stt_paid": item.stt_paid,
         "term": _term(item.term),
@@ -108,12 +115,40 @@ def _part(item: Classified, whole: bool, locked: bool = False) -> dict[str, obje
     }
 
 
+class LotLoadOut(BaseModel):
+    percent: Exact = Field(description="The tier's load on the sale date; 0 past the last tier.")
+    tier_within: int | None = Field(description="The tier's period; null past the last tier.")
+    tier_ends_on: date | None = Field(description="The last redemption date in the tier.")
+    amount: Exact = Field(description="Percent of this part's proceeds, half to even, 4 places.")
+    changes_on: date | None = Field(description="The first day of the next tier, or nil load.")
+    days_to_change: int | None
+    next_percent: Exact | None
+    next_amount: Exact | None = Field(description="The load from that day, at the same price.")
+
+
+def _lot_load(load: LotLoad | None) -> LotLoadOut | None:
+    if load is None:
+        return None
+    found = load.applied
+    return LotLoadOut(
+        percent=found.percent,
+        tier_within=None if found.tier is None else found.tier.within,
+        tier_ends_on=found.ends_on,
+        amount=load.amount,
+        changes_on=found.changes_on,
+        days_to_change=load.days_to_change,
+        next_percent=found.next_percent,
+        next_amount=load.next_amount,
+    )
+
+
 class PreviewLotOut(SoldPartOut):
     months_held: int = Field(description="Whole calendar months held on the sale date.")
     days_held: int
     days_to_long_term: int | None = Field(description="From the sale date; 0 once long-term.")
     locked_until: date | None = Field(description="An ELSS lot cannot be redeemed before this.")
     locked: bool = Field(description="Locked on the sale date, so it cannot be sold.")
+    load: LotLoadOut | None = Field(description="Null when no exit load schedule applies.")
 
 
 class ExemptionOut(BaseModel):
@@ -230,7 +265,7 @@ def _profile(profile: TaxProfile, updated_at: object) -> ProfileUsedOut:
 class TermTotalOut(BaseModel):
     term: TaxTerm | None = Field(description="Null for parts with no term.")
     quantity: Exact
-    proceeds: Exact
+    proceeds: Exact = Field(description="Proceeds less sale fees and exit load.")
     cost: Exact = Field(description="Cost plus buying fees.")
     gain: Exact
     parts: int
@@ -244,6 +279,21 @@ class WaitOut(BaseModel):
     total_then: Exact | None
     change: Exact | None = Field(description="Total then less total now; negative saves tax.")
     reason: str | None = Field(description="Why the change cannot be worked out.")
+
+
+class LoadSourceOut(BaseModel):
+    url: str
+    title: str
+    passage: str = Field(description="Verbatim from the page.")
+
+
+class LoadWaitOut(BaseModel):
+    on: date = Field(description="The day the named lots' exit load changes.")
+    days: int
+    lots: list[str]
+    load_now: Exact
+    load_then: Exact
+    change: Exact = Field(description="Load then less load now; negative saves the difference.")
 
 
 class PriceUsedOut(BaseModel):
@@ -279,7 +329,21 @@ class PreviewOut(BaseModel):
         description=f"Short-term lots turning long-term within {WAIT_WINDOW_DAYS} days."
     )
     price_note: str
-    exit_load: str | None = Field(description="For a scheme: exit loads are not entered yet.")
+    exit_load: ScheduleOut | None = Field(description="The scheme's entered exit load schedule.")
+    exit_load_note: str | None = Field(
+        description="For a scheme with no schedule entered: says so. Null for a share or ETF."
+    )
+    exit_load_total: Exact = Field(description="The exit load on the sellable lots.")
+    exit_load_sources: list[LoadSourceOut] = Field(
+        description="Why the load comes off the consideration and so off the gain."
+    )
+    exit_load_sources_read_on: date
+    proceeds_after_load: Exact = Field(
+        description="Proceeds of the sellable lots less sale fees and exit load."
+    )
+    load_waiting: list[LoadWaitOut] = Field(
+        description="Lots whose exit load changes on a later day, at the same price."
+    )
     profile: ProfileUsedOut
     disclaimer: str
 
@@ -313,7 +377,9 @@ def _totals(lots: list[PreviewLotOut]) -> list[TermTotalOut]:
             TermTotalOut(
                 term=term,
                 quantity=sum((lot.quantity for lot in members), Decimal(0)),
-                proceeds=sum((lot.proceeds - lot.sale_fees for lot in members), Decimal(0)),
+                proceeds=sum(
+                    (lot.proceeds - lot.sale_fees - lot.exit_load for lot in members), Decimal(0)
+                ),
                 cost=sum((lot.cost + lot.acquisition_fees for lot in members), Decimal(0)),
                 gain=sum((lot.gain for lot in members), Decimal(0)),
                 parts=len(members),
@@ -357,6 +423,7 @@ def sell_preview(body: PreviewIn, db: Db, now: Now) -> PreviewOut:
                 "days_to_long_term": lot.days_to_long_term,
                 "locked_until": lot.locked_until,
                 "locked": lot.locked,
+                "load": _lot_load(lot.load),
             }
         )
         for lot in worked.lots
@@ -371,12 +438,13 @@ def sell_preview(body: PreviewIn, db: Db, now: Now) -> PreviewOut:
             f"the last until {day_text(until)}. They cannot be "
             "redeemed before then, so they are shown and left out of the totals and the tax."
         )
-    exit_load = None
-    if isinstance(target, Scheme):
-        exit_load = (
-            "Exit load: not entered for this scheme. Exit loads per scheme, with the scheme "
-            "document's link, are entered later; until then the proceeds have no exit load."
+    exit_load_note = None
+    if isinstance(target, Scheme) and found.exit_load is None:
+        exit_load_note = (
+            "Exit load: not entered for this scheme, so the proceeds have none. Enter it from "
+            "the scheme document on the scheme's sheet in Funds."
         )
+    sellable = [lot for lot in lots if not lot.locked]
     return PreviewOut(
         as_of=found.today,
         sale_date=found.sale_date,
@@ -421,7 +489,25 @@ def sell_preview(body: PreviewIn, db: Db, now: Now) -> PreviewOut:
             for line in found.waiting
         ],
         price_note=PRICE_NOTE,
-        exit_load=exit_load,
+        exit_load=None if found.exit_load is None else schedule_out(found.exit_load),
+        exit_load_note=exit_load_note,
+        exit_load_total=worked.exit_load,
+        exit_load_sources=[LoadSourceOut(**source) for source in exit_loads.SOURCES],
+        exit_load_sources_read_on=exit_loads.SOURCES_READ_ON,
+        proceeds_after_load=sum(
+            (lot.proceeds - lot.sale_fees - lot.exit_load for lot in sellable), Decimal(0)
+        ),
+        load_waiting=[
+            LoadWaitOut(
+                on=line.on,
+                days=line.days,
+                lots=list(line.lots),
+                load_now=line.load_now,
+                load_then=line.load_then,
+                change=line.change,
+            )
+            for line in found.load_waiting
+        ],
         profile=_profile(found.profile, found.profile_updated_at),
         disclaimer=DISCLAIMER,
     )

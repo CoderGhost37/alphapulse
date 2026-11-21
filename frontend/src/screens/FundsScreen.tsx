@@ -22,6 +22,7 @@ import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { Sheet } from '../components/Sheet'
 import { formatIstDate, formatIstDateTime, formatIstMonth, formatNav, formatPercent, formatQuantity } from '../lib/format'
+import { ExitLoadSection } from './ExitLoadSection'
 import styles from './FundsScreen.module.css'
 import { SCHEME_CLASSES, SCHEME_CLASS_LABELS } from './taxLabels'
 
@@ -306,6 +307,7 @@ function SchemeSheet({ fund, show }: { fund: FundDetail; show: (calculation: Cal
           </p>
         )}
       </section>
+      <ExitLoadSection code={scheme.amfi_code} />
       <NavChart fund={fund} />
       <RollingSection fund={fund} show={show} />
       <TerSection fund={fund} show={show} />
