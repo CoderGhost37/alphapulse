@@ -4566,6 +4566,24 @@
         "title": "FactorWeightsOut",
         "type": "object"
       },
+      "FeedEvent": {
+        "properties": {
+          "feed": {
+            "$ref": "#/components/schemas/FeedOut"
+          },
+          "type": {
+            "const": "feed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "feed"
+        ],
+        "title": "FeedEvent",
+        "type": "object"
+      },
       "FeedHealth": {
         "enum": [
           "not_running",
@@ -11559,6 +11577,81 @@
         "title": "QuoteNotVerifiedOut",
         "type": "object"
       },
+      "QuoteOut": {
+        "properties": {
+          "previous_close": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The close the 1-day change is from.",
+            "title": "Previous Close"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last traded quantity. Null for an index.",
+            "title": "Quantity"
+          },
+          "traded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traded At"
+          }
+        },
+        "required": [
+          "price",
+          "previous_close",
+          "traded_at",
+          "quantity"
+        ],
+        "title": "QuoteOut",
+        "type": "object"
+      },
+      "QuotesEvent": {
+        "properties": {
+          "quotes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/QuoteOut"
+            },
+            "description": "The names whose quote changed since the last event. Keyed by symbol, `isin:<ISIN>` or `index:<code>`.",
+            "title": "Quotes",
+            "type": "object"
+          },
+          "type": {
+            "const": "quotes",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "quotes"
+        ],
+        "title": "QuotesEvent",
+        "type": "object"
+      },
       "RangeOut": {
         "properties": {
           "from_high": {
@@ -16446,6 +16539,33 @@
           "detail"
         ],
         "title": "ShortfallOut",
+        "type": "object"
+      },
+      "SnapshotEvent": {
+        "properties": {
+          "feed": {
+            "$ref": "#/components/schemas/FeedOut"
+          },
+          "quotes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/QuoteOut"
+            },
+            "description": "Every quote Redis holds, replacing what the client has. Keyed by symbol, `isin:<ISIN>` or `index:<code>`.",
+            "title": "Quotes",
+            "type": "object"
+          },
+          "type": {
+            "const": "snapshot",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "quotes",
+          "feed"
+        ],
+        "title": "SnapshotEvent",
         "type": "object"
       },
       "SnapshotSeriesOut": {
@@ -25058,6 +25178,68 @@
         "summary": "Upload Trade File",
         "tags": [
           "ledger"
+        ]
+      }
+    },
+    "/api/live": {
+      "get": {
+        "operationId": "stream_live_api_live_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "contentMediaType": "application/json",
+                      "contentSchema": {
+                        "discriminator": {
+                          "mapping": {
+                            "feed": "#/components/schemas/FeedEvent",
+                            "quotes": "#/components/schemas/QuotesEvent",
+                            "snapshot": "#/components/schemas/SnapshotEvent"
+                          },
+                          "propertyName": "type"
+                        },
+                        "oneOf": [
+                          {
+                            "$ref": "#/components/schemas/SnapshotEvent"
+                          },
+                          {
+                            "$ref": "#/components/schemas/QuotesEvent"
+                          },
+                          {
+                            "$ref": "#/components/schemas/FeedEvent"
+                          }
+                        ],
+                        "title": "Streamitem Stream Live Api Live Get"
+                      },
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Stream Live",
+        "tags": [
+          "live"
         ]
       }
     },
