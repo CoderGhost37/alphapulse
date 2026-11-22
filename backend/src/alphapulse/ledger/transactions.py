@@ -203,7 +203,7 @@ def _plain(value: Decimal) -> str:
     return f"{value.normalize():f}"
 
 
-def _state(session: Session, row: Transaction) -> dict[str, Any]:
+def state_of(session: Session, row: Transaction) -> dict[str, Any]:
     found = target_of(session, row)
     target: dict[str, Any] = (
         {"isin": found.isin} if isinstance(found, Instrument) else {"amfi_code": found.amfi_code}
@@ -260,7 +260,7 @@ def add_transaction(
         entity_type="transaction",
         entity_id=row.id,
         before=None,
-        after=_state(session, row),
+        after=state_of(session, row),
         now=now,
     )
     return row
@@ -287,9 +287,9 @@ def edit_transaction(
     row = get_manual(session, transaction_id)
     account = session.get_one(Account, row.account_id)
     entry = _validate(entry, account, target_of(session, row), _today(now))
-    before = _state(session, row)
+    before = state_of(session, row)
     guarded(session, [holding_of(row)], lambda: _fill(row, entry))
-    after = _state(session, row)
+    after = state_of(session, row)
     if after == before:
         return row
     audit(
@@ -335,7 +335,7 @@ def _keep_payouts_held(session: Session, row: Transaction) -> None:
 def delete_transaction(session: Session, transaction_id: int, *, now: datetime) -> None:
     row = get_manual(session, transaction_id)
     holding = holding_of(row)
-    before = _state(session, row)
+    before = state_of(session, row)
     _keep_payouts_held(session, row)
 
     def remove() -> None:
