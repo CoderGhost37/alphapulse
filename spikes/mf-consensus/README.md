@@ -96,6 +96,8 @@ On 21 Nov 2026 the draft is withheld. All 93 stocks in the running lack a metric
 
 The rule counts Tier A metrics only. It does not count valuation or the Tier B sector KPIs (net interest margin and NPAs for banks, for example), which the app has no value for yet. The tab lists them beside each stock.
 
+Decided on 23 Nov 2026: the promoter holding change stays required, so the first draft is January 2027 at the earliest. Valuation must also be on file for each name a draft lists (its P/E against its own history or a reverse DCF), shown beside the pick and never used to drop one. `selection.py` does not check valuation yet: add it to the export and the rule before the first draft is given. The Tier B KPIs stay outside the rule and are listed as not checked.
+
 ## Known limits
 
 - A scheme whose file could not be downloaded or matched is absent. The Coverage tab lists every scheme in AMFI's list with its status.
