@@ -17,6 +17,8 @@ export type CorporateActionType = components['schemas']['CorporateActionType']
 export type ActionFile = components['schemas']['ActionFileOut']
 export type ImportedActionFile = components['schemas']['ImportedFileOut']
 export type ActionDispute = components['schemas']['DisputeOut']
+export type TradeImport = components['schemas']['TradeImportOut']
+export type TradeOutcome = components['schemas']['TradeOutcomeOut']
 export type Payout = components['schemas']['PayoutOut']
 export type PayoutInput = components['schemas']['PayoutIn']
 export type PayoutFields = components['schemas']['PayoutFields']
@@ -123,6 +125,25 @@ export function useUploadActionFile() {
       headers: { 'content-type': 'text/csv' },
     })
     if (error || !response.ok) throw refusal(error, 'The file could not be loaded.')
+    return data
+  })
+}
+
+// Years of trades are well under a megabyte; the api refuses more than 2 MiB.
+export const MAX_TRADE_FILE_BYTES = 2 * 1024 * 1024
+
+/** Imports Groww's stocks trade export, or with `check` only says what an import would do. */
+export function useUploadTradeFile() {
+  return useChange(async ({ file, check }: { file: File; check: boolean }): Promise<TradeImport> => {
+    if (file.size > MAX_TRADE_FILE_BYTES) throw new Error("The file is larger than 2 MiB, so it is not Groww's stocks trade export.")
+    const { data, error, response } = await api.POST('/api/ledger/trade-files', {
+      params: { query: { check } },
+      // The file itself, as raw bytes, so the api reads it as Groww wrote it.
+      body: file as unknown as string,
+      bodySerializer: (body) => body,
+      headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+    })
+    if (error || !response.ok) throw refusal(error, 'The file could not be read.')
     return data
   })
 }
