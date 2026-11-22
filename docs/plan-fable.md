@@ -270,6 +270,7 @@ Other free options considered and not used for now: web push, self-hosted ntfy, 
 - **Each POST starts a new run**, not a message in an existing chat. Every payload carries the suggestion ID and a link back to its detail page in AlphaPulse.
 - **Payload level:** "full" by default (the suggestion with prices, quantities and tax), so Grok can be useful. "Minimal" (rule name, symbol, link) is one switch away in Settings. Full means portfolio details reach xAI.
 - **Delivery log:** every POST, its response code and any fallback appear in the notification log on the System screen.
+- **Built (23 Nov 2026), the Telegram bot, sending only.** With `TELEGRAM_BOT_TOKEN_FILE` and `TELEGRAM_CHAT_ID` set, the `suggestions` job copies each open suggestion of the last 24 hours to Kushagra's chat with his bot through `sendMessage`, as plain text with no figures, and writes a `notification` row for Telegram beside the in-app one; a refused message is retried every 5 minutes. Until the Grok Bot channel exists Telegram takes every suggestion, the Upstox token reminders among them (14, 3 and 1 days before the expiry and on the day). The inbox shows each channel's delivery and why one failed. The buttons, the evening digest and the notification log on System are not built.
 
 ### AI assistant extras (later)
 

@@ -12,6 +12,7 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 - `backend/src/alphapulse/settings.py` holds every setting in one typed `Settings` model, read from env vars of the same name.
 - `backend/migrations/` holds Alembic migrations. Models subclass `alphapulse.db.Base` and live in `backend/src/alphapulse/models/`, one module per plan group, with every enum in `models/enums.py`.
 - `backend/src/alphapulse/companies/` compares companies within a sector: `metrics.METRICS` is every Tier A metric, `sets/` has one YAML metric set per sector plus `default.yaml`, and `tests/test_company_sets.py` checks them.
+- `backend/src/alphapulse/suggestions/channels.py` sends each suggestion: the in-app inbox, and Telegram through `alphapulse/telegram.py`, the only module that talks to Telegram.
 - `backend/src/alphapulse/live.py` names every Redis key: each followed name's latest quote, its channel and the feed's status. Only `feed` writes them; read them through `LiveReader`.
 - `backend/src/alphapulse/feed.py` is the feed process, one state machine advanced by `Feed.step()`. `upstox/market_feed.py` opens the Upstox socket and `upstox/feed_wire.py` decodes its frames.
 - `backend/src/alphapulse/documents/` is the Sources library. Only `_pdfium_child.py` imports pypdfium2, which Ruff enforces. Read PDFs with `pdf_text.read_pdf`.
@@ -50,7 +51,7 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 - Add a job: write `def my_job(context: JobContext) -> int` that returns rows changed and is safe to rerun, then add a `Job(...)` to `JOBS`. Its schedule is a crontab line in IST.
 - Never type holiday dates from memory. Load them from a source with `import_holiday_list` or `alphapulse calendar import`.
 - No scraping. Use only broker APIs under their terms, AMFI's public files, official RSS feeds, files Kushagra uploads, and the monthly portfolio files each AMC publishes on its own website (Kushagra, 21 Nov 2026; fetched once a month into a store, see `spikes/mf-consensus/README.md`).
-- Secrets never go in the repo, `.env` or logs. On the VPS only `worker` mounts broker secrets and API keys (FRED, OpenAI, the Groww TOTP token and secret), `feed` mounts only the read-only Upstox token, and `api` holds none.
+- Secrets never go in the repo, `.env` or logs. On the VPS only `worker` mounts broker secrets and API keys (FRED, OpenAI, the Groww TOTP token and secret, the Telegram bot token), `feed` mounts only the read-only Upstox token, and `api` holds none.
 - OpenAI is the only AI provider. Only `alphapulse/extraction/` calls it, only for documents Kushagra marked as safe to send, and only under the monthly cap.
 - Log with the standard `logging` module. `alphapulse.logs` redacts known secret shapes. For a new shape, add a row to `REDACTION_RULES` and a case to `tests/test_logs.py`.
 - Read configuration only through `Settings`. Add a field there for a new setting.
