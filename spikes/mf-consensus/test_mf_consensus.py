@@ -113,6 +113,15 @@ def test_the_longest_scheme_name_in_a_title_wins() -> None:
     assert match_scheme(["UTI LARGE AND MIDCAP FUND"], [], SCHEMES)[0].name == "UTI Large & Mid Cap Fund"
 
 
+def test_an_index_fund_is_not_taken_for_the_active_scheme_its_name_begins_with() -> None:
+    schemes = [
+        Scheme("Navi Mutual Fund", "Navi ELSS Tax Saver Fund", "Equity Scheme - ELSS", "ELSS"),
+        Scheme("Navi Mutual Fund", "NAVI ELSS TAX SAVER NIFTY50 INDEX FUND", "Equity Scheme - ELSS", "ELSS"),
+    ]
+    assert match_scheme(["NAVI MUTUAL FUND", "Navi ELSS Tax Saver Nifty 50 Index Fund"], [], schemes)[0].name == "NAVI ELSS TAX SAVER NIFTY50 INDEX FUND"
+    assert match_scheme(["Navi ELSS Tax Saver Fund"], [], schemes)[0].name == "Navi ELSS Tax Saver Fund"
+
+
 def test_a_title_that_names_no_scheme_matches_nothing() -> None:
     assert match_scheme(["UTI Nifty 50 Index Fund"], ["Sheet7"], SCHEMES) is None
 
