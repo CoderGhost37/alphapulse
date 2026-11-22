@@ -11877,13 +11877,6 @@
             "title": "Disclaimer",
             "type": "string"
           },
-          "estimate": {
-            "$ref": "#/components/schemas/TaxEstimateOut"
-          },
-          "exemption": {
-            "$ref": "#/components/schemas/ExemptionUsedOut",
-            "description": "What the profile and these sells used of the 112A exemption."
-          },
           "financial_year": {
             "description": "2026 is FY 2026-27.",
             "title": "Financial Year",
@@ -11932,8 +11925,6 @@
           "years",
           "parts",
           "groups",
-          "estimate",
-          "exemption",
           "year",
           "profile",
           "disclaimer"

@@ -373,7 +373,7 @@ def test_older_gold_etf_units_sold_in_the_past_stay_unresolved_where_still_true(
         "gold_silver_etf.from-2023.slab.2023-04-01",
         TaxTerm.SHORT,
     )
-    assert year.estimate.total == D(39)
+    assert year.tax.total == D(39)
 
 
 def test_a_scheme_whose_category_does_not_settle_its_class_cannot_be_estimated(
@@ -541,7 +541,7 @@ def test_realised_gains_for_a_year_by_asset_class_and_term(
         (TaxAssetClass.LISTED_EQUITY_SHARE, TaxTerm.LONG, D(20000), 1),
     ]
     assert [r.item.match.sold_on for r in year.items] == [date(2026, 5, 4), date(2026, 9, 1)]
-    assert year.estimate.total == D("247.936")
+    assert year.tax.total == D("247.936")
 
 
 def test_a_realised_loss_is_set_off_against_the_years_other_gains(

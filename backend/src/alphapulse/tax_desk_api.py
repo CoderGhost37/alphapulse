@@ -754,10 +754,6 @@ class RealisedOut(BaseModel):
     )
     parts: list[RealisedPartOut] = Field(description="Every sold part of a lot, oldest first.")
     groups: list[RealisedGroupOut] = Field(description="By asset class, then term.")
-    estimate: TaxEstimateOut
-    exemption: ExemptionUsedOut = Field(
-        description="What the profile and these sells used of the 112A exemption."
-    )
     year: RealisedYearOut
     profile: ProfileUsedOut
     disclaimer: str
@@ -812,8 +808,6 @@ def realised_gains(db: Db, now: Now, fy: FinancialYearQuery = None) -> RealisedO
             )
             for group in found.groups
         ],
-        estimate=_estimate(found.estimate),
-        exemption=_used(found.exemption),
         year=RealisedYearOut(
             profile_note=found.inputs.profile_note,
             short_carried_in=found.inputs.short_carried_in,

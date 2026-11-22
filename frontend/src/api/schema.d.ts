@@ -7617,9 +7617,6 @@ export interface components {
             before: string;
             /** Disclaimer */
             disclaimer: string;
-            estimate: components["schemas"]["TaxEstimateOut"];
-            /** @description What the profile and these sells used of the 112A exemption. */
-            exemption: components["schemas"]["ExemptionUsedOut"];
             /**
              * Financial Year
              * @description 2026 is FY 2026-27.

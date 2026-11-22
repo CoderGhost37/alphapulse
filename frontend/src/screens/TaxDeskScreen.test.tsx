@@ -236,8 +236,6 @@ const REALISED: Realised = {
     },
   ],
   groups: [{ tax_asset_class: 'listed_equity_share', term: 'short', gain: '1192.0000', parts: 1 }],
-  estimate: { ...ESTIMATE, total: '247.9360', covered_total: '247.9360' },
-  exemption: { financial_year: 2026, from_profile: '0.0000', profile_note: null, from_sells: '0', sells: 0, used: '0', unknown: null },
   year: {
     profile_note: null,
     short_carried_in: '0.0000',

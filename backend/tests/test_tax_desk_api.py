@@ -194,8 +194,8 @@ def test_realised_gains_for_the_year_by_class_and_term(client: TestClient) -> No
     assert (part["sold_on"], part["account"]["id"], part["key"]) == ("2026-09-01", demat, RELIANCE)
     assert part["section"].startswith("111A")
     assert body["years"] == [2026]
-    assert body["estimate"]["total"] == "247.9360"
-    assert earlier["parts"] == [] and earlier["estimate"]["total"] == "0.0000"
+    assert body["year"]["tax"]["total"] == "247.9360"
+    assert earlier["parts"] == [] and earlier["year"]["tax"]["total"] == "0.0000"
 
 
 def profile_with(client: TestClient, **fields: str) -> None:

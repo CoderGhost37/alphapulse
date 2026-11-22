@@ -827,8 +827,6 @@ class RealisedYear:
     before: date
     items: tuple[RealisedItem, ...]
     groups: tuple[RealisedGroup, ...]
-    estimate: Estimate
-    exemption: ExemptionUsed
     inputs: YearInputs
     # The year after set-off, as a preview's without its sale.
     tax: YearTax
@@ -846,9 +844,6 @@ def realised_year(session: Session, year: int, today: date) -> RealisedYear:
     items = realised_items(session, rules, year)
     start, before = year_bounds(year)
     inputs = year_inputs(profile, rules, min(max(today, start), before - timedelta(days=1)), items)
-    from_profile, note = _profile_part(profile, year)
-    before_sells = ExemptionUsed(year, from_profile, note, Decimal(0), 0, None)
-    figures = estimate([r.item.taxed() for r in items], profile, before_sells.used)
     groups: dict[tuple[TaxAssetClass | None, TaxTerm | None], list[Decimal]] = {}
     for r in items:
         groups.setdefault((r.tax_class.asset_class, r.item.term.term), []).append(r.item.gain)
@@ -868,8 +863,6 @@ def realised_year(session: Session, year: int, today: date) -> RealisedYear:
                 ),
             )
         ),
-        estimate=figures,
-        exemption=exemption_used(profile, year, items),
         inputs=inputs,
         tax=inputs.tax(profile),
         profile=profile,
