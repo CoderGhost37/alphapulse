@@ -269,6 +269,15 @@ def test_a_quote_on_another_documents_page_is_refused(
         ("SELL", "sell"),
         ("Not Rated", "not_rated"),
         ("NR", "not_rated"),
+        ("Outperform", "buy"),
+        ("OVERWEIGHT", "buy"),
+        ("Market Perform", "hold"),
+        ("Sector-perform", "hold"),
+        ("Equal-weight", "hold"),
+        ("Equalweight", "hold"),
+        ("In-line", "hold"),
+        ("Underperform", "sell"),
+        ("Underweight", "sell"),
     ],
 )
 def test_a_brokers_word_maps_to_its_bucket_and_is_kept_as_typed(
@@ -284,18 +293,32 @@ def test_a_brokers_word_maps_to_its_bucket_and_is_kept_as_typed(
     assert (entered["rating"], entered["rating_text"]) == (bucket, word)
 
 
-def test_a_relative_word_needs_a_bucket(client: TestClient, seed: dict[str, int]) -> None:
+def test_a_word_that_is_not_mapped_needs_a_bucket(client: TestClient, seed: dict[str, int]) -> None:
     body = report(seed)
-    body["rating"]["word"] = "Outperform"
+    body["rating"]["word"] = "Trading call"
 
     refused = client.post(f"/api/companies/{ISIN}/reports", json=body)
     body["rating"]["bucket"] = "add"
     chosen = client.post(f"/api/companies/{ISIN}/reports", json=body)
 
     assert refused.status_code == 422
-    assert "Choose the bucket “Outperform” means" in refused.json()["detail"]
+    assert "Choose the bucket “Trading call” means" in refused.json()["detail"]
     assert chosen.status_code == 201
     entered = chosen.json()["reports"][0]
+    assert (entered["rating"], entered["rating_text"]) == ("add", "Trading call")
+
+
+def test_a_chosen_bucket_overrides_the_one_a_relative_word_is_read_as(
+    client: TestClient, seed: dict[str, int]
+) -> None:
+    body = report(seed)
+    # At CLSA outperform is the second step, below high-conviction outperform.
+    body["rating"] |= {"word": "Outperform", "bucket": "add"}
+
+    response = client.post(f"/api/companies/{ISIN}/reports", json=body)
+
+    assert response.status_code == 201, response.text
+    entered = response.json()["reports"][0]
     assert (entered["rating"], entered["rating_text"]) == ("add", "Outperform")
 
 

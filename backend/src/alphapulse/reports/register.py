@@ -35,19 +35,31 @@ Rating = ReportRating
 Kind = ReportFigureKind
 Metric = EstimateMetric
 
-# The words that mean the same bucket at every broker. A relative word such as outperform or
-# overweight is buy at one broker and add at another, so Kushagra chooses its bucket.
+# The bucket each word is read as when Kushagra does not choose one. A relative word is read by
+# its place on the three-step scale most brokers use it on, with outperform or overweight at
+# the top and underperform or underweight at the bottom (decided for Kushagra, 23 Nov 2026).
+# At a broker with a step beyond it, such as CLSA's high-conviction outperform, he chooses the
+# bucket on that report.
 RATING_WORDS: Mapping[str, ReportRating] = {
     "buy": Rating.BUY,
     "strong buy": Rating.BUY,
     "conviction buy": Rating.BUY,
+    "outperform": Rating.BUY,
+    "overweight": Rating.BUY,
     "add": Rating.ADD,
     "accumulate": Rating.ADD,
     "hold": Rating.HOLD,
     "neutral": Rating.HOLD,
+    "market perform": Rating.HOLD,
+    "sector perform": Rating.HOLD,
+    "equal weight": Rating.HOLD,
+    "equalweight": Rating.HOLD,
+    "in line": Rating.HOLD,
     "reduce": Rating.REDUCE,
     "sell": Rating.SELL,
     "strong sell": Rating.SELL,
+    "underperform": Rating.SELL,
+    "underweight": Rating.SELL,
     "not rated": Rating.NOT_RATED,
     "nr": Rating.NOT_RATED,
     "unrated": Rating.NOT_RATED,
@@ -297,7 +309,7 @@ def _columns(entry: Entry, now: datetime) -> dict[str, Any]:
     if rating is None:
         raise InvalidReportError(
             f"Choose the bucket “{word}” means at {broker}: buy, add, hold, reduce, sell or not "
-            "rated. Only words that mean the same at every broker are mapped for you."
+            "rated. Only the common rating words are mapped for you."
         )
     if entry.report_date > now.astimezone(IST).date():
         raise InvalidReportError("The report date is after today in India.")

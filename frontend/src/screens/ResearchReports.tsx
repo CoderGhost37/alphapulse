@@ -516,7 +516,7 @@ function ReportForm({
                 label="Broker’s word"
                 value={draft.word}
                 onChange={(word) => setDraft({ ...draft, word })}
-                hint="As the report writes it, such as BUY or Outperform."
+                hint="As the report writes it, such as BUY or Outperform. Outperform and Overweight read as buy; choose the bucket where the broker’s scale differs."
               />
               <label className={styles.field}>
                 <span>Bucket</span>
