@@ -31,8 +31,13 @@ class Settings(BaseSettings):
     # A file holding the OpenAI API key for document extraction. Only the worker mounts it.
     openai_api_key_file: Path | None = None
     upstox_analytics_token_file: Path | None = None
-    # Files holding Kushagra's Groww API key and secret. Only the worker mounts them; with
-    # either unset, Groww is off.
+    # Files holding Kushagra's Groww TOTP token and its base32 secret, which log in with no
+    # click. Only the worker mounts them.
+    groww_totp_token_file: Path | None = None
+    groww_totp_secret_file: Path | None = None
+    # Files holding a Groww approval key and its secret, read only when neither TOTP file is
+    # set. That key logs in only on a day Kushagra approved it on Groww Cloud. With all four
+    # unset, Groww is off.
     groww_api_key_file: Path | None = None
     groww_api_secret_file: Path | None = None
     # RBI's disclaimer asks for its permission to cache or deep-link its pages, so its feeds stay

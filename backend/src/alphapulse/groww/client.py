@@ -5,10 +5,12 @@ and the holdings read, and refuses any other method, URL or query before it leav
 Groww's Python SDK is not used, because it carries order methods.
 
 The access token Groww mints can place orders. It lives in memory for one sync and is never
-written to disk, the database or a log.
+written to disk, the database or a log. A TOTP code is made in memory for one login.
 """
 
+import base64
 import hashlib
+import hmac
 import json
 import re
 import uuid
@@ -35,6 +37,8 @@ _ISIN = re.compile(r"IN[A-Z0-9]{10}")
 VISIBLE = re.compile(r"[!-~]+")
 QUANTITY_PLACES = 6
 PRICE_PLACES = 8
+TOTP_STEP_SECONDS = 30
+TOTP_DIGITS = 6
 
 
 class GrowwError(Exception):
@@ -130,9 +134,24 @@ class GuardedTransport(httpx2.BaseTransport):
 
 
 @dataclass(frozen=True)
-class Credentials:
+class ApprovalKey:
+    """Logs in only on a day Kushagra approved the key on the Groww Cloud keys page."""
+
     api_key: str = field(repr=False)
     secret: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class TotpKey:
+    """Logs in with no click: Groww's TOTP token as the API key, and the base32 secret its
+    codes come from.
+    """
+
+    api_key: str = field(repr=False)
+    secret: str = field(repr=False)
+
+
+Credentials = ApprovalKey | TotpKey
 
 
 @dataclass(frozen=True)
@@ -160,6 +179,24 @@ def checksum(secret: str, timestamp: int) -> str:
     return hashlib.sha256(f"{secret}{timestamp}".encode()).hexdigest()
 
 
+def totp_code(secret: str, at: datetime) -> str:
+    """The RFC 6238 code an authenticator app shows at `at` for Groww's secret: HMAC-SHA-1,
+    30-second steps, six digits. Raises ValueError for a secret that is not base32.
+    """
+    try:
+        key = base64.b32decode(secret.upper() + "=" * (-len(secret) % 8))
+    except ValueError:
+        # The decoder's message can quote the secret.
+        raise ValueError("the TOTP secret is not base32") from None
+    if not key:
+        raise ValueError("the TOTP secret is empty")
+    step = int(at.timestamp()) // TOTP_STEP_SECONDS
+    digest = hmac.new(key, step.to_bytes(8, "big"), "sha1").digest()
+    offset = digest[-1] & 0x0F
+    number = int.from_bytes(digest[offset : offset + 4], "big") & 0x7FFFFFFF
+    return f"{number % 10**TOTP_DIGITS:0{TOTP_DIGITS}d}"
+
+
 def _body(response: httpx2.Response) -> object:
     try:
         return json.loads(response.content, parse_float=Decimal)
@@ -175,16 +212,21 @@ def _message(body: object) -> str:
     return ""
 
 
-def _failure(shown: str, response: httpx2.Response, *, login: bool) -> GrowwCallError:
+def _failure(
+    shown: str, response: httpx2.Response, *, login: Credentials | None = None
+) -> GrowwCallError:
+    """`login` is the key a refused login was made with, and None for the holdings read."""
     status = response.status_code
     message = _message(_body(response))
     said = f": {message}" if message else ""
     # Seen 22 Nov 2026: an approval key not approved that day gets 403 "Session approval
-    # required before generating token".
-    if login and (status == 400 or (status == 403 and "approval" in message.lower())):
+    # required before generating token". A TOTP key has no approval, so its 400 is a refusal
+    # of the token or the code.
+    asks_approval = status == 403 and "approval" in message.lower()
+    if login is not None and (asks_approval or (status == 400 and isinstance(login, ApprovalKey))):
         state = LoginStatus.NEEDS_APPROVAL
         detail = f"Groww refused the login{said}"
-    elif status in (401, 403):
+    elif status in (401, 403) or (status == 400 and login is not None):
         state = LoginStatus.REJECTED
         detail = f"{shown} was refused with HTTP {status}{said}"
     else:
@@ -285,8 +327,19 @@ class GrowwClient:
             ) from error
 
     def login(self, credentials: Credentials, now: datetime) -> Login:
-        """Logs in with the approval key: the API key as bearer and a checksum of the secret."""
-        timestamp = int(now.timestamp())
+        """Logs in with the key as bearer, and a checksum of the approval key's secret or the
+        TOTP key's code for `now`.
+        """
+        proof: dict[str, object]
+        if isinstance(credentials, TotpKey):
+            proof = {"key_type": "totp", "totp": totp_code(credentials.secret, now)}
+        else:
+            timestamp = int(now.timestamp())
+            proof = {
+                "key_type": "approval",
+                "checksum": checksum(credentials.secret, timestamp),
+                "timestamp": timestamp,
+            }
         shown = "POST /v1/token/api/access"
         response = self._send(
             "POST",
@@ -296,14 +349,10 @@ class GrowwClient:
                 "Authorization": f"Bearer {credentials.api_key}",
                 "x-request-id": str(uuid.uuid4()),
             },
-            {
-                "key_type": "approval",
-                "checksum": checksum(credentials.secret, timestamp),
-                "timestamp": timestamp,
-            },
+            proof,
         )
         if response.status_code != 200:
-            raise _failure(shown, response, login=True)
+            raise _failure(shown, response, login=credentials)
         body = _body(response)
         token = body.get("token") if isinstance(body, dict) else None
         try:
@@ -326,7 +375,7 @@ class GrowwClient:
             "GET", HOLDINGS_URL, shown, {"Authorization": f"Bearer {login.token}"}
         )
         if response.status_code != 200:
-            raise _failure(shown, response, login=False)
+            raise _failure(shown, response)
         try:
             holdings = parse_holdings(response.content)
         except ValueError as error:

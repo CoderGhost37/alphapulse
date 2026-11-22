@@ -21,13 +21,16 @@ from sqlalchemy.orm import Session
 from alphapulse.clock import IST
 from alphapulse.groww.client import (
     VISIBLE,
+    ApprovalKey,
     Credentials,
     GrowwCallError,
     GrowwError,
     GrowwHolding,
     HoldingsRead,
+    TotpKey,
     open_client,
     scrub,
+    totp_code,
 )
 from alphapulse.holdings.broker import GROWW, Reconciliation, checks, groww_account
 from alphapulse.jobs.job import JobContext
@@ -44,7 +47,10 @@ log = logging.getLogger(__name__)
 JOB = "groww_holdings"
 ACCOUNT_LABEL = "Main"
 DETAIL_LENGTH = 500
-OFF = "GROWW_API_KEY_FILE and GROWW_API_SECRET_FILE are not set, so Groww is off."
+OFF = (
+    "Neither GROWW_TOTP_TOKEN_FILE and GROWW_TOTP_SECRET_FILE nor GROWW_API_KEY_FILE and "
+    "GROWW_API_SECRET_FILE are set, so Groww is off."
+)
 
 
 class GrowwSyncFailedError(Exception):
@@ -89,17 +95,38 @@ def _text(path: Path) -> str:
 
 
 def read_credentials(settings: Settings, at: datetime) -> Credentials | LoginResult | None:
-    """The key and secret, the result that ends the run here, or None when Groww is off."""
-    key_path, secret_path = settings.groww_api_key_file, settings.groww_api_secret_file
+    """The key to log in with, the result that ends the run here, or None when Groww is off.
+
+    The TOTP key is used when either of its files is set, because it needs no click; the
+    approval key is read only without it.
+    """
+    totp = (settings.groww_totp_token_file, settings.groww_totp_secret_file)
+    by_totp = any(path is not None for path in totp)
+    key_path, secret_path = (
+        totp if by_totp else (settings.groww_api_key_file, settings.groww_api_secret_file)
+    )
+    key_name, secret_name = (
+        ("GROWW_TOTP_TOKEN_FILE", "GROWW_TOTP_SECRET_FILE")
+        if by_totp
+        else ("GROWW_API_KEY_FILE", "GROWW_API_SECRET_FILE")
+    )
     if key_path is None and secret_path is None:
         return None
     if key_path is None or secret_path is None:
-        unset = "GROWW_API_KEY_FILE" if key_path is None else "GROWW_API_SECRET_FILE"
+        unset = key_name if key_path is None else secret_name
         return LoginResult(LoginStatus.MISSING, at, f"{unset} is not set.")
     try:
-        return Credentials(api_key=_text(key_path), secret=_text(secret_path))
+        key, secret = _text(key_path), _text(secret_path)
     except _UnreadError as error:
         return LoginResult(error.status, at, error.detail)
+    if not by_totp:
+        return ApprovalKey(api_key=key, secret=secret)
+    try:
+        totp_code(secret, at)
+    except ValueError:
+        detail = f"{secret_path} must hold the base32 TOTP secret Groww showed with the token."
+        return LoginResult(LoginStatus.UNREADABLE, at, detail)
+    return TotpKey(api_key=key, secret=secret)
 
 
 def record(session: Session, result: LoginResult, synced: int | None = None) -> None:
@@ -185,6 +212,8 @@ def _fetch(
     """Logs in and reads the holdings. The access token never leaves this function."""
     expires_at = None
     secrets = [credentials.api_key, credentials.secret]
+    if isinstance(credentials, TotpKey):
+        secrets.append(totp_code(credentials.secret, at))
     with open_client(transport) as client:
         try:
             login = client.login(credentials, at)

@@ -3,6 +3,7 @@ up. The transport's refusals are in `test_no_order_code.py`, the one file allowe
 forbidden Groww URL.
 """
 
+import base64
 import hashlib
 import json
 from collections.abc import Callable
@@ -16,13 +17,16 @@ from alphapulse.clock import IST
 from alphapulse.groww.client import (
     HOLDINGS_URL,
     LOGIN_URL,
+    ApprovalKey,
     Credentials,
     GrowwCallError,
     GrowwHolding,
     Login,
+    TotpKey,
     checksum,
     open_client,
     scrub,
+    totp_code,
 )
 from alphapulse.models.enums import LoginStatus
 
@@ -31,7 +35,11 @@ EPOCH = 1795580400
 API_KEY = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl"  # gitleaks:allow
 SECRET = "test-secret-not-real"
 TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0b2tlbiJ9.dG9rZW4tc2ln"  # gitleaks:allow
-CREDENTIALS = Credentials(API_KEY, SECRET)
+CREDENTIALS = ApprovalKey(API_KEY, SECRET)
+TOTP_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0b3RwIn0.dG90cC1zaWduYXR1cmU"  # gitleaks:allow
+# RFC 6238's test key, as an authenticator app is given it.
+TOTP_SECRET = base64.b32encode(b"12345678901234567890").decode()
+TOTP_KEY = TotpKey(TOTP_TOKEN, TOTP_SECRET)
 JSON = {"Content-Type": "application/json"}
 
 
@@ -102,9 +110,9 @@ def groww() -> FakeGroww:
     return FakeGroww()
 
 
-def login(groww: FakeGroww) -> Login:
+def login(groww: FakeGroww, credentials: Credentials = CREDENTIALS) -> Login:
     with open_client(httpx2.MockTransport(groww)) as client:
-        return client.login(CREDENTIALS, AT)
+        return client.login(credentials, AT)
 
 
 def test_the_checksum_is_the_sha256_of_the_secret_then_the_epoch_seconds() -> None:
@@ -129,11 +137,80 @@ def test_the_login_posts_the_approval_key_with_a_checksum_of_the_clock(groww: Fa
     assert found.expires_at == datetime(2026, 11, 21, 6, 0, tzinfo=IST)
 
 
+@pytest.mark.parametrize(
+    ("epoch", "code"),
+    [
+        # RFC 6238 appendix B, SHA-1, shortened to the six digits an authenticator shows.
+        (59, "287082"),
+        (1111111109, "081804"),
+        (1111111111, "050471"),
+        (1234567890, "005924"),
+        (2000000000, "279037"),
+        (20000000000, "353130"),
+    ],
+)
+def test_the_totp_code_is_the_one_an_authenticator_shows(epoch: int, code: str) -> None:
+    assert totp_code(TOTP_SECRET, datetime.fromtimestamp(epoch, IST)) == code
+
+
+def test_the_totp_code_reads_a_secret_in_lower_case_without_padding() -> None:
+    secret = base64.b32encode(b"1234567890").decode().rstrip("=").lower()
+    assert totp_code(secret, AT) == totp_code(secret.upper(), AT)
+
+
+@pytest.mark.parametrize("secret", ["not base32!", "ABC1", ""])
+def test_a_totp_secret_that_is_not_base32_is_refused_without_quoting_it(secret: str) -> None:
+    with pytest.raises(ValueError, match="TOTP secret") as raised:
+        totp_code(secret, AT)
+    assert secret == "" or secret not in str(raised.value)
+
+
+def test_the_login_posts_the_totp_token_with_the_code_for_the_clock(groww: FakeGroww) -> None:
+    found = login(groww, TOTP_KEY)
+
+    (request,) = groww.requests
+    assert (request.method, str(request.url)) == ("POST", LOGIN_URL)
+    assert request.headers["Authorization"] == f"Bearer {TOTP_TOKEN}"
+    assert json.loads(request.content) == {"key_type": "totp", "totp": totp_code(TOTP_SECRET, AT)}
+    assert found.expires_at == datetime(2026, 11, 21, 6, 0, tzinfo=IST)
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "said"),
+    [
+        (
+            httpx2.Response(400, content=error_body("Invalid TOTP")),
+            LoginStatus.REJECTED,
+            "POST /v1/token/api/access was refused with HTTP 400: Invalid TOTP",
+        ),
+        (
+            httpx2.Response(401, content=error_body("Invalid API key")),
+            LoginStatus.REJECTED,
+            "POST /v1/token/api/access was refused with HTTP 401: Invalid API key",
+        ),
+        (
+            httpx2.Response(403, content=error_body("Session approval required")),
+            LoginStatus.NEEDS_APPROVAL,
+            "Groww refused the login: Session approval required",
+        ),
+    ],
+)
+def test_a_refused_totp_login_is_a_refusal_unless_groww_asks_for_approval(
+    groww: FakeGroww, answer: httpx2.Response, status: LoginStatus, said: str
+) -> None:
+    groww.login = lambda _: answer
+    with pytest.raises(GrowwCallError) as raised:
+        login(groww, TOTP_KEY)
+    assert (raised.value.status, raised.value.detail) == (status, said)
+
+
 def test_the_token_does_not_print(groww: FakeGroww) -> None:
     found = login(groww)
     assert TOKEN not in repr(found)
     assert SECRET not in repr(CREDENTIALS)
     assert API_KEY not in repr(CREDENTIALS)
+    assert TOTP_TOKEN not in repr(TOTP_KEY)
+    assert TOTP_SECRET not in repr(TOTP_KEY)
 
 
 @pytest.mark.parametrize(
