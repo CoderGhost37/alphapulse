@@ -47,7 +47,7 @@ from alphapulse.ledger.transactions import (
 )
 from alphapulse.lots.engine import Disposal, IssueKind, LotBook
 from alphapulse.lots.store import InstrumentHolding, rebuild_lots
-from alphapulse.models import RawArtifact, Transaction
+from alphapulse.models import Account, RawArtifact, Transaction
 from alphapulse.models.enums import AssetClass, Source
 from alphapulse.raw_store import XLSX_MEDIA_TYPE, RawStore
 
@@ -323,7 +323,7 @@ def _settle(
         for row in session.scalars(
             select(Transaction).where(
                 Transaction.source == Source.GROWW,
-                Transaction.source_ref.in_(on_file.candidates),
+                Transaction.source_ref.in_(list(on_file.candidates)),
             )
         )
     }
@@ -430,6 +430,8 @@ def import_trades(
     broker = broker_book(session)
     if broker is None:
         raise TradeImportRefusedError(NO_SYNC)
+    # One import at a time, so a second one waits and then finds the first one's trades stored.
+    session.execute(select(Account.id).where(Account.id == broker.account.id).with_for_update())
     sha256 = hashlib.sha256(content).hexdigest()
     earlier, unreadable = _kept(session, store, sha256)
 
