@@ -218,9 +218,9 @@ def _profile_part(profile: TaxProfile, year: int) -> tuple[Decimal, str | None]:
     if profile.financial_year == year:
         return profile.realised_ltcg_equity, None
     return Decimal(0), (
-        f"The profile's realised gains are for FY {profile.financial_year}-"
-        f"{(profile.financial_year + 1) % 100:02d}, not FY {year}-{(year + 1) % 100:02d}, so "
-        "they are left out."
+        f"The profile's realised gains and carried-forward losses are for FY "
+        f"{profile.financial_year}-{(profile.financial_year + 1) % 100:02d}, not FY {year}-"
+        f"{(year + 1) % 100:02d}, so they are left out."
     )
 
 
