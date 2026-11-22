@@ -106,6 +106,29 @@ function stubApi(rows: Suggestion[], refuse?: string) {
 
 
 describe('SuggestionsScreen', () => {
+  it('lists what a due input is missing and links where to get it', async () => {
+    const amcs: Suggestion = {
+      ...JOB,
+      id: 20,
+      headline: 'November 2026 portfolio files are missing for 2 AMCs',
+      health: { reason: 'input_due', input: 'amc_portfolios', period: '2026-11', items: ['kotak-mahindra', 'lic'] },
+    }
+    const policy: Suggestion = {
+      ...JOB,
+      id: 21,
+      headline: 'RBI published a monetary policy statement on 7 Oct 2026',
+      health: { reason: 'input_due', input: 'rbi_policy', period: '2026-10-07:5', items: ['https://example.test/statement'] },
+    }
+    stubApi([amcs, policy])
+    renderApp('/suggestions')
+    const list = within(await screen.findByRole('list', { name: 'Suggestions' }))
+    const first = within(list.getByRole('listitem', { name: amcs.headline }))
+    expect(first.getByText('AMCs without a file')).toBeInTheDocument()
+    expect(first.getByText('kotak-mahindra, lic')).toBeInTheDocument()
+    const second = within(list.getByRole('listitem', { name: policy.headline }))
+    expect(second.getByRole('link', { name: 'https://example.test/statement' })).toHaveAttribute('href', 'https://example.test/statement')
+  })
+
   it('says which channels took a suggestion and why one did not', async () => {
     const copied: Suggestion = {
       ...JOB,

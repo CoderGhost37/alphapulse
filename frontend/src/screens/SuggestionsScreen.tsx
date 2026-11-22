@@ -35,6 +35,13 @@ const KIND_NAMES: Record<SuggestionKind, string> = {
   data_health: 'Data health',
 }
 
+/** What a reminder's list names, by the input that is due. */
+const INPUT_ITEMS: Record<string, string> = {
+  amc_portfolios: 'AMCs without a file',
+  groww_trades: 'Holdings without matching lots',
+  rbi_policy: "RBI's page",
+}
+
 const CHANNEL_NAMES = { in_app: 'in app', telegram: 'on Telegram' } as const
 
 type Show = (calculation: Calculation) => void
@@ -147,6 +154,25 @@ function HealthWorking({ suggestion }: { suggestion: Suggestion }) {
             <Link to="/system" className={styles.link}>
               System
             </Link>
+          </dd>
+        </div>
+      </dl>
+    )
+  }
+  if (health.reason === 'input_due') {
+    if (health.items.length === 0) return null
+    return (
+      <dl className={styles.facts}>
+        <div className={styles.wide}>
+          <dt>{INPUT_ITEMS[health.input] ?? 'Missing'}</dt>
+          <dd>
+            {health.items.every((item) => /^https?:\/\//.test(item))
+              ? health.items.map((item) => (
+                  <a key={item} href={item} target="_blank" rel="noreferrer" className={styles.link}>
+                    {item}
+                  </a>
+                ))
+              : health.items.join(', ')}
           </dd>
         </div>
       </dl>
