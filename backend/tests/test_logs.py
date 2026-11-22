@@ -38,6 +38,14 @@ CASES: list[tuple[str, str, str, Callable[[], None]]] = [
     ("bare bearer token", SECRET, "sending", lambda: log.info("sending Bearer %s", SECRET)),
     ("jwt anywhere", JWT, "minted", lambda: log.info("minted %s for upstox", JWT)),
     (
+        "groww access token in its login answer",
+        JWT,
+        '"expiry": "2026-11-22T06:00:00"',
+        lambda: log.info(
+            'groww login {"token": "%s", "expiry": "2026-11-22T06:00:00", "active": true}', JWT
+        ),
+    ),
+    (
         "openai key anywhere",
         OPENAI_KEY,
         "extraction",

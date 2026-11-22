@@ -44,6 +44,7 @@ function holding(overrides: Partial<Holding> = {}): Holding {
     day_change_missing: null,
     class_confirmed: null,
     pending_actions: [],
+    reconciliation: null,
     ...overrides,
   }
 }
@@ -65,6 +66,9 @@ function totals(overrides: Partial<HoldingTotals> = {}): HoldingTotals {
     day_change_left_out: 0,
     income: '0.0000',
     income_tds: '0.0000',
+    without_lots: 0,
+    without_lots_value: '0.0000',
+    without_lots_unpriced: 0,
     ...overrides,
   }
 }
@@ -76,6 +80,7 @@ const HOLDINGS: Holdings = {
     {
       account: { id: 1, kind: 'demat', institution: 'Groww', number: 'Main' },
       totals: totals(),
+      without_lots: [],
       holdings: [
         holding(),
         holding({
@@ -96,6 +101,7 @@ const HOLDINGS: Holdings = {
     {
       account: { id: 2, kind: 'folio', institution: 'Test AMC', number: '123/45' },
       totals: totals(),
+      without_lots: [],
       holdings: [
         holding({
           key: '120503',
@@ -308,6 +314,78 @@ describe('Holdings', () => {
     expect(drawer.getByText('₹100.00')).toBeInTheDocument()
     await user.click(drawer.getByRole('button', { name: 'Close' }))
     expect(screen.getAllByText('TDS ₹100.00').length).toBeGreaterThan(0)
+  })
+
+  it('marks a holding that does not match Groww and lists Groww holdings with no lots apart', async () => {
+    const synced = '2026-11-20'
+    stubApi({
+      as_of: '2026-11-20',
+      totals: totals({ without_lots: 2, without_lots_value: '10400.0000', without_lots_unpriced: 1 }),
+      accounts: [
+        {
+          account: { id: 1, kind: 'demat', institution: 'Groww', number: 'Main' },
+          totals: totals({ without_lots: 2, without_lots_value: '10400.0000', without_lots_unpriced: 1 }),
+          holdings: [
+            holding({ reconciliation: { status: 'unreconciled', broker_quantity: '9', lots_quantity: '6', as_of: synced } }),
+            holding({
+              key: 'INE467B01029',
+              isin: 'INE467B01029',
+              symbol: 'TCS',
+              name: 'Tata Consultancy Services Ltd',
+              reconciliation: { status: 'reconciled', broker_quantity: '6', lots_quantity: '6', as_of: synced },
+            }),
+          ],
+          without_lots: [
+            {
+              key: 'INE000B01012',
+              isin: 'INE000B01012',
+              symbol: 'BETA',
+              name: 'Beta Test Ltd',
+              asset_class: 'equity',
+              quantity: '4',
+              average_price: '2500.50000000',
+              price: { kind: 'close', value: '2600.00000000', day: '2026-11-19', stale: null },
+              missing_price: null,
+              value: '10400.0000',
+              reconciliation: { status: 'no_lots', broker_quantity: '4', lots_quantity: null, as_of: synced },
+            },
+            {
+              key: 'INE000C01013',
+              isin: 'INE000C01013',
+              symbol: 'GAMMA',
+              name: 'Gamma Test Ltd',
+              asset_class: 'equity',
+              quantity: '2',
+              average_price: '30.00000000',
+              price: null,
+              missing_price: 'No daily bar is stored for GAMMA.',
+              value: null,
+              reconciliation: { status: 'no_lots', broker_quantity: '2', lots_quantity: null, as_of: synced },
+            },
+          ],
+        },
+      ],
+    })
+    renderApp('/holdings')
+
+    const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
+    const reliance = within(demat.getByRole('row', { name: /Reliance Industries Ltd/ }))
+    expect(reliance.getByText('Unreconciled')).toBeInTheDocument()
+    expect(within(demat.getByRole('row', { name: /Tata Consultancy/ })).getByText('Matches Groww')).toBeInTheDocument()
+    const notes = within(screen.getByRole('region', { name: 'Notes on Groww demat, Main' }))
+    expect(
+      notes.getByText(/Groww reported 9 units on 20 Nov 2026 and the open lots hold 6, so the sell preview is off until they agree\./),
+    ).toBeInTheDocument()
+
+    const unlotted = within(screen.getByRole('table', { name: 'Groww holdings in Groww demat, Main without lots' }))
+    const beta = within(unlotted.getByRole('row', { name: /Beta Test Ltd/ }))
+    expect(beta.getByText('Lots not imported yet')).toBeInTheDocument()
+    expect(beta.getByText('₹2,500.50')).toBeInTheDocument()
+    expect(beta.getByText('₹10,400.00')).toBeInTheDocument()
+    const gamma = within(unlotted.getByRole('row', { name: /Gamma Test Ltd/ }))
+    expect(gamma.getByText('No value')).toBeInTheDocument()
+    expect(gamma.queryByText('₹0.00')).not.toBeInTheDocument()
+    expect(screen.getAllByText(/Groww also lists 2 holdings with no lots yet/).length).toBeGreaterThan(0)
   })
 
   it('points to the Import screen when nothing is held', async () => {

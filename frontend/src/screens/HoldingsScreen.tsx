@@ -9,6 +9,7 @@ import {
   type LotTerm,
   type OpenLot,
   type RealisedMatch,
+  type WithoutLots,
   type Xirr,
 } from '../api/holdings'
 import { Button } from '../components/Button'
@@ -38,6 +39,13 @@ const CLASS_NAMES: Record<string, string> = {
 
 function label(holding: Holding): string {
   return holding.symbol ?? holding.name
+}
+
+/** Why a ledger holding disagrees with Groww, in words. Null when it agrees or is not at Groww. */
+function brokerNote(holding: Holding): string | null {
+  const found = holding.reconciliation
+  if (found?.status !== 'unreconciled') return null
+  return `Groww reported ${formatQuantity(found.broker_quantity)} units on ${formatIstDate(found.as_of)} and the open lots hold ${formatQuantity(found.lots_quantity ?? '0')}, so the sell preview is off until they agree. Enter the missing trades on Import.`
 }
 
 function priceSource(holding: Holding): string {
@@ -229,7 +237,8 @@ function columns(show: Open, total: string | null, asOf: string, openLots: (hold
           <span className={styles.badges}>
             {holding.price?.stale && <StatusBadge status="stale" />}
             {holding.pending_actions.length > 0 && <StatusBadge status="warning" label="Action not confirmed" />}
-            {holding.issues.length > 0 && <StatusBadge status="unreconciled" />}
+            {(holding.issues.length > 0 || holding.reconciliation?.status === 'unreconciled') && <StatusBadge status="unreconciled" />}
+            {holding.reconciliation?.status === 'reconciled' && <StatusBadge status="ok" label="Matches Groww" />}
             {holding.open_lots === 0 && <StatusBadge status="ok" label="Sold out" />}
           </span>
           <span>
@@ -318,6 +327,71 @@ function columns(show: Open, total: string | null, asOf: string, openLots: (hold
       ),
     },
   ]
+}
+
+function unlottedColumns(): readonly Column<WithoutLots>[] {
+  return [
+    {
+      id: 'holding',
+      header: 'Holding',
+      cell: (row) => (
+        <div className={styles.holding}>
+          {row.asset_class === 'equity' ? (
+            <Link to={`/dossier/${row.isin}`} className={styles.link}>
+              {row.name}
+            </Link>
+          ) : (
+            <span>{row.name}</span>
+          )}
+          <span className={styles.codes}>
+            {row.symbol ?? row.isin} · {CLASS_NAMES[row.asset_class] ?? row.asset_class}
+          </span>
+          <span className={styles.badges}>
+            <StatusBadge status="estimated" label="Lots not imported yet" />
+            {row.price?.stale && <StatusBadge status="stale" />}
+          </span>
+        </div>
+      ),
+    },
+    { id: 'quantity', header: 'Quantity at Groww', numeric: true, cell: (row) => formatQuantity(row.quantity) },
+    {
+      id: 'average',
+      header: 'Groww average price',
+      numeric: true,
+      cell: (row) => (row.average_price === null ? '–' : formatInr(row.average_price)),
+    },
+    {
+      id: 'value',
+      header: 'Value',
+      numeric: true,
+      cell: (row) => (
+        <div className={styles.close}>
+          {row.value === null ? <span className={styles.muted}>No value</span> : formatInr(row.value)}
+          {row.price ? (
+            <>
+              <span className={styles.day}>Close {formatInr(row.price.value)}</span>
+              <span className={styles.day}>{formatIstDate(row.price.day)}</span>
+            </>
+          ) : (
+            <span className={styles.day}>No price</span>
+          )}
+        </div>
+      ),
+    },
+  ]
+}
+
+function UnlottedNote({ totals }: { totals: HoldingTotals }) {
+  if (totals.without_lots === 0) return null
+  const unpriced = totals.without_lots_unpriced
+  return (
+    <p className={styles.hint}>
+      Groww also lists {totals.without_lots} {totals.without_lots === 1 ? 'holding' : 'holdings'} with no lots yet, worth{' '}
+      <span className="tabular">{formatInr(totals.without_lots_value)}</span> at the latest stored closes
+      {unpriced > 0 ? ` (${unpriced} without a price)` : ''}. They are left out of the figures above, and have no cost, gain or tax preview until the Groww trade export
+      is imported.
+    </p>
+  )
 }
 
 function TotalsList({ totals, name, show }: { totals: HoldingTotals; name: string; show: Open }) {
@@ -511,6 +585,7 @@ export function HoldingsScreen() {
   const [calculation, setCalculation] = useState<Calculation | null>(null)
   const [lots, setLots] = useState<{ holding: Holding; accountId: number } | null>(null)
   const data = holdings.data
+  const unlotted = useMemo(() => unlottedColumns(), [])
   const table = useMemo(
     () => (data ? (accountId: number) => columns(setCalculation, data.totals.value, data.as_of, (holding) => setLots({ holding, accountId })) : null),
     [data],
@@ -532,13 +607,14 @@ export function HoldingsScreen() {
       {data && data.accounts.length === 0 && (
         <EmptyState icon={Briefcase} title="No holdings yet">
           Enter an account and its transactions on the <Link to="/import" className={styles.link}>Import</Link> screen.
-          CAS and Groww imports wait for a real file from you.
+          Groww holdings arrive with the first Groww sync; CAS and Groww trade imports wait for a real file from you.
         </EmptyState>
       )}
       {data && data.accounts.length > 0 && table && (
         <>
           <Card title="All accounts">
             <TotalsList totals={data.totals} name="All accounts" show={setCalculation} />
+            <UnlottedNote totals={data.totals} />
             {data.totals.unpriced > 0 && (
               <p className={styles.hint}>
                 {data.totals.unpriced} {data.totals.unpriced === 1 ? 'holding has' : 'holdings have'} no price and {data.totals.unpriced === 1 ? 'is' : 'are'} left out of the value and the gain.
@@ -547,21 +623,41 @@ export function HoldingsScreen() {
           </Card>
           {data.accounts.map((group) => {
             const notes = group.holdings.flatMap((holding) =>
-              [holding.missing_price, holding.price?.stale ?? null, ...holding.pending_actions, ...holding.issues]
+              [holding.missing_price, holding.price?.stale ?? null, brokerNote(holding), ...holding.pending_actions, ...holding.issues]
                 .filter((note): note is string => note !== null)
                 .map((note) => ({ holding, note })),
             )
             const name = accountName(group.account)
             return (
               <Card key={group.account.id} title={name}>
-                <TotalsList totals={group.totals} name={name} show={setCalculation} />
-                <DataTable
-                  caption={`Holdings in ${name}`}
-                  columns={table(group.account.id)}
-                  rows={group.holdings}
-                  rowKey={(holding) => holding.key}
-                  stacked
-                />
+                {group.holdings.length > 0 && (
+                  <>
+                    <TotalsList totals={group.totals} name={name} show={setCalculation} />
+                    <DataTable
+                      caption={`Holdings in ${name}`}
+                      columns={table(group.account.id)}
+                      rows={group.holdings}
+                      rowKey={(holding) => holding.key}
+                      stacked
+                    />
+                  </>
+                )}
+                {group.without_lots.length > 0 && (
+                  <section aria-label={`Groww holdings in ${name} without lots`}>
+                    <h3 className={styles.subhead}>At Groww, lots not imported yet</h3>
+                    <p className={styles.hint}>
+                      Groww&apos;s quantity and average price from its sync of {formatIstDate(group.without_lots[0].reconciliation.as_of)}, valued at the latest
+                      stored close. Import the Groww trade export for their lots, cost, gain and tax preview.
+                    </p>
+                    <DataTable
+                      caption={`Groww holdings in ${name} without lots`}
+                      columns={unlotted}
+                      rows={group.without_lots}
+                      rowKey={(row) => row.key}
+                      stacked
+                    />
+                  </section>
+                )}
                 {notes.length > 0 && (
                   <section className={styles.reasons} aria-label={`Notes on ${name}`}>
                     <h3 className={styles.subhead}>Notes</h3>

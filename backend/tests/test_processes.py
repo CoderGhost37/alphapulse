@@ -63,7 +63,14 @@ def test_only_the_worker_mounts_broker_secrets_and_api_keys_and_the_feed_only_up
         if set(service.get("secrets", [])) - {"db_password"}
     }
     assert mounting == {
-        "worker": {"broker", "fred_api_key", "openai_api_key", "upstox_analytics_token"},
+        "worker": {
+            "broker",
+            "fred_api_key",
+            "openai_api_key",
+            "upstox_analytics_token",
+            "groww_api_key",
+            "groww_api_secret",
+        },
         "feed": {"upstox_analytics_token"},
     }
     assert services["feed"]["environment"]["UPSTOX_ANALYTICS_TOKEN_FILE"] == (

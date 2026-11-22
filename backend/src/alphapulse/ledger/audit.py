@@ -16,11 +16,12 @@ def audit(
     before: Mapping[str, Any] | None,
     after: Mapping[str, Any] | None,
     now: datetime,
+    actor: str = "user",
 ) -> None:
     session.add(
         AuditLog(
             occurred_at=now,
-            actor="user",
+            actor=actor,
             action=action,
             entity_type=entity_type,
             entity_id=str(entity_id),

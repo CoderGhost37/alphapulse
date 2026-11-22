@@ -1,6 +1,6 @@
 """Daily bars from Upstox for the Nifty 500 index, the market indices of the Market screen's
 strip, the Nifty 500's current members, every watched name, every tracked gold or silver ETF
-and every instrument held in an open lot.
+and every instrument held in an open lot or in Groww's latest holdings.
 
 One job is both the backfill and the daily top-up. A target with no bars is read from
 2000-01-01. A target with bars is read from its latest stored day, so that day is read twice. If
@@ -22,10 +22,11 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import Engine, delete, exists, insert, select
+from sqlalchemy import Engine, delete, exists, insert, or_, select
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
+from alphapulse.holdings.broker import broker_book
 from alphapulse.jobs.job import JobContext
 from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
@@ -233,8 +234,12 @@ def _instruments(session: Session, source: TargetSource) -> list[tuple[int, str]
     elif source is TargetSource.TRACKED:
         query = query.where(Instrument.tracked_at.is_not(None))
     else:
+        broker = broker_book(session)
         query = query.where(
-            exists().where(Lot.instrument_id == Instrument.id, Lot.remaining_quantity > 0)
+            or_(
+                exists().where(Lot.instrument_id == Instrument.id, Lot.remaining_quantity > 0),
+                Instrument.id.in_(list(broker.snapshots) if broker else []),
+            )
         )
     return [(id_, isin) for id_, isin in session.execute(query)]
 
@@ -242,7 +247,7 @@ def _instruments(session: Session, source: TargetSource) -> list[tuple[int, str]
 def targets(session: Session) -> Targets:
     """The Nifty 500 index, then each market index Upstox lists, then each current member on
     Upstox by ISIN, then each watched name, each tracked ETF and each instrument with an open lot
-    not already a target, and the
+    or in Groww's latest holdings not already a target, and the
     ISINs and market indices that are not on Upstox. A missing Nifty 500 fails the run: the
     catalogue has not been synced, or Upstox renamed the index.
     """

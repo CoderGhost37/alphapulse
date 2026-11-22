@@ -1,5 +1,6 @@
 """What the Holdings screen reads: every holding at the end of the day by account and in
-total, and one holding's open lots and realised matches with their tax terms.
+total, each Groww holding's reconciliation and those with no lots yet, and one holding's open
+lots and realised matches with their tax terms.
 """
 
 from datetime import date
@@ -11,6 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from alphapulse.clock import IST
+from alphapulse.holdings.broker import Check, Reconciliation
 from alphapulse.holdings.day_change import DayChange, DayChangeTotal, day_changes, total
 from alphapulse.holdings.lots import OpenLot, RealisedMatch, Term, lot_sheet
 from alphapulse.holdings.valuation import (
@@ -18,8 +20,10 @@ from alphapulse.holdings.valuation import (
     Price,
     PriceKind,
     Totals,
+    WithoutLots,
     Xirr,
     holdings,
+    money,
     portfolio,
 )
 from alphapulse.http_body import problems
@@ -70,6 +74,20 @@ class DayChangeOut(BaseModel):
     percent: Exact | None = Field(description="The price's change against the previous one.")
 
 
+class ReconciliationOut(BaseModel):
+    status: Reconciliation = Field(
+        description="`reconciled` when the open lots hold Groww's quantity, `unreconciled` when "
+        "they do not, and `no_lots` when the Groww demat has no transaction in it yet."
+    )
+    broker_quantity: Exact = Field(
+        description="Groww's quantity at its latest sync, 0 when Groww no longer lists it."
+    )
+    lots_quantity: Exact | None = Field(
+        description="What the open lots held on the sync's date. Null with no lots."
+    )
+    as_of: date = Field(description="The IST date of Groww's latest sync.")
+
+
 class HoldingOut(BaseModel):
     key: str = Field(description="The ISIN, or the AMFI code: the lots route's target.")
     isin: str | None
@@ -111,6 +129,30 @@ class HoldingOut(BaseModel):
         description="Splits and bonuses Upstox lists that are not entered, which make the "
         "value wrong until confirmed."
     )
+    reconciliation: ReconciliationOut | None = Field(
+        description="The lots against Groww's latest sync, for a share or ETF in the Groww "
+        "demat. A sell preview is off while it is unreconciled. Null elsewhere."
+    )
+
+
+class WithoutLotsOut(BaseModel):
+    """A holding Groww lists with no transaction in the Groww demat: its lots wait for the
+    Groww trade export, so it has no cost, gain or tax preview.
+    """
+
+    key: str = Field(description="The ISIN.")
+    isin: str
+    symbol: str | None
+    name: str
+    asset_class: str = Field(description="`equity`, `gold` or `silver`.")
+    quantity: Exact = Field(description="Groww's quantity, T1 and locked units included.")
+    average_price: Exact | None = Field(
+        description="Groww's average buying price, as Groww states it. Not a tax cost."
+    )
+    price: HoldingPriceOut | None
+    missing_price: str | None = Field(description="Why there is no price, when something is held.")
+    value: Exact | None = Field(description="Groww's quantity times the price, 4 places.")
+    reconciliation: ReconciliationOut
 
 
 class HoldingTotalsOut(BaseModel):
@@ -131,11 +173,19 @@ class HoldingTotalsOut(BaseModel):
     )
     income: Exact = Field(description="Gross dividends and IDCW payouts of every holding.")
     income_tds: Exact
+    without_lots: int = Field(description="Groww holdings with no lots, left out of every figure.")
+    without_lots_value: Exact = Field(
+        description="The value of the priced Groww holdings with no lots, at Groww's quantity."
+    )
+    without_lots_unpriced: int = Field(description="Groww holdings with no lots and no price.")
 
 
 class AccountHoldingsOut(BaseModel):
     account: HoldingAccountOut
     holdings: list[HoldingOut] = Field(description="Held first, then sold out, by name.")
+    without_lots: list[WithoutLotsOut] = Field(
+        description="Groww's holdings in this demat with no transaction yet, by name."
+    )
     totals: HoldingTotalsOut
 
 
@@ -224,7 +274,8 @@ def _xirr(figure: Xirr) -> XirrOut:
     )
 
 
-def _totals(totals: Totals, day: DayChangeTotal) -> HoldingTotalsOut:
+def _totals(totals: Totals, day: DayChangeTotal, unlotted: list[WithoutLots]) -> HoldingTotalsOut:
+    priced = [row.value for row in unlotted if row.value is not None]
     return HoldingTotalsOut(
         invested=totals.invested,
         value=totals.value,
@@ -239,6 +290,34 @@ def _totals(totals: Totals, day: DayChangeTotal) -> HoldingTotalsOut:
         day_change_left_out=day.left_out,
         income=totals.income,
         income_tds=totals.income_tds,
+        without_lots=len(unlotted),
+        without_lots_value=money(sum(priced, Decimal(0))),
+        without_lots_unpriced=len(unlotted) - len(priced),
+    )
+
+
+def _reconciliation(found: Check, as_of: date) -> ReconciliationOut:
+    return ReconciliationOut(
+        status=found.status,
+        broker_quantity=found.reported.normalize(),
+        lots_quantity=None if found.held is None else found.held.normalize(),
+        as_of=as_of,
+    )
+
+
+def _without_lots(row: WithoutLots, as_of: date) -> WithoutLotsOut:
+    return WithoutLotsOut(
+        key=row.target.isin,
+        isin=row.target.isin,
+        symbol=row.target.symbol,
+        name=row.target.name,
+        asset_class=row.target.asset_class.value,
+        quantity=row.quantity.normalize(),
+        average_price=row.average_price,
+        price=_price(row.price),
+        missing_price=row.missing_price,
+        value=row.value,
+        reconciliation=_reconciliation(row.reconciliation, as_of),
     )
 
 
@@ -253,7 +332,9 @@ def _day_change(change: DayChange | str | None) -> DayChangeOut | None:
     )
 
 
-def _holding(row: HoldingValue, change: DayChange | str | None, settled: set[int]) -> HoldingOut:
+def _holding(
+    row: HoldingValue, change: DayChange | str | None, settled: set[int], synced: date | None
+) -> HoldingOut:
     target = row.target
     is_share = isinstance(target, Instrument)
     return HoldingOut(
@@ -284,13 +365,17 @@ def _holding(row: HoldingValue, change: DayChange | str | None, settled: set[int
         day_change_missing=change if isinstance(change, str) else None,
         class_confirmed=None if is_share else target.id in settled,
         pending_actions=list(row.pending_actions),
+        reconciliation=None
+        if row.reconciliation is None or synced is None
+        else _reconciliation(row.reconciliation, synced),
     )
 
 
 @router.get("")
 def get_holdings(db: Db, now: Now) -> HoldingsOut:
     """Every holding with a transaction, by account and in total, valued at the latest stored
-    close or NAV up to today, with its unrealised gain, weight and XIRR, each with its working.
+    close or NAV up to today, with its unrealised gain, weight and XIRR, each with its working,
+    and Groww's holdings with no lots yet.
     """
     book = portfolio(db, now)
     rows = [row for group in book.accounts for row in group.holdings]
@@ -308,17 +393,23 @@ def get_holdings(db: Db, now: Now) -> HoldingsOut:
             )
         )
     )
+    synced = book.broker.as_of if book.broker else None
     return HoldingsOut(
         as_of=book.as_of,
         accounts=[
             AccountHoldingsOut(
                 account=_account(group.account),
-                holdings=[_holding(row, changes.get(id(row)), settled) for row in group.holdings],
-                totals=_totals(group.totals, total(group.holdings, changes)),
+                holdings=[
+                    _holding(row, changes.get(id(row)), settled, synced) for row in group.holdings
+                ],
+                without_lots=[
+                    _without_lots(row, synced) for row in group.without_lots if synced is not None
+                ],
+                totals=_totals(group.totals, total(group.holdings, changes), group.without_lots),
             )
             for group in book.accounts
         ],
-        totals=_totals(book.totals, total(rows, changes)),
+        totals=_totals(book.totals, total(rows, changes), book.without_lots),
     )
 
 

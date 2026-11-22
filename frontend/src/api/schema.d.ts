@@ -938,7 +938,8 @@ export interface paths {
         /**
          * Get Holdings
          * @description Every holding with a transaction, by account and in total, valued at the latest stored
-         *     close or NAV up to today, with its unrealised gain, weight and XIRR, each with its working.
+         *     close or NAV up to today, with its unrealised gain, weight and XIRR, each with its working,
+         *     and Groww's holdings with no lots yet.
          */
         get: operations["get_holdings_api_holdings_get"];
         put?: never;
@@ -2439,6 +2440,11 @@ export interface components {
              */
             holdings: components["schemas"]["HoldingOut"][];
             totals: components["schemas"]["HoldingTotalsOut"];
+            /**
+             * Without Lots
+             * @description Groww's holdings in this demat with no transaction yet, by name.
+             */
+            without_lots: components["schemas"]["WithoutLotsOut"][];
         };
         /**
          * AccountKind
@@ -3405,7 +3411,7 @@ export interface components {
              * Check Job
              * @description The job that checks this login, to run it now.
              */
-            check_job: string | null;
+            check_job: string;
             /** Checked At */
             checked_at: string | null;
             /**
@@ -3415,11 +3421,19 @@ export interface components {
             days_left: number | null;
             /**
              * Detail
-             * @description Why the state is not ok.
+             * @description Why the state is not ok, or what a sync left out.
              */
             detail: string | null;
-            /** Expires At */
+            /**
+             * Expires At
+             * @description When the login expires, as the provider states it. For Groww, the access token the latest sync minted and dropped.
+             */
             expires_at: string | null;
+            /**
+             * Holdings
+             * @description How many holdings that sync read.
+             */
+            holdings: number | null;
             /**
              * Http Status
              * @description What the provider answered the check.
@@ -3428,17 +3442,17 @@ export interface components {
             provider: components["schemas"]["Provider"];
             state: components["schemas"]["ConnectionState"];
             /**
-             * Waits For
-             * @description What a connection that is not built waits for.
+             * Synced At
+             * @description The last sync that read the holdings. Null for Upstox, or before one.
              */
-            waits_for: string | null;
+            synced_at: string | null;
         };
         /**
          * ConnectionState
          * @description A login check's status, or why there is none.
          * @enum {string}
          */
-        ConnectionState: "ok" | "expiring" | "expired" | "rejected" | "missing" | "unreadable" | "unconfirmed" | "never_checked" | "not_built";
+        ConnectionState: "ok" | "expiring" | "expired" | "rejected" | "needs_approval" | "missing" | "unreadable" | "unconfirmed" | "never_checked";
         /** ConnectionsOut */
         ConnectionsOut: {
             /** Connections */
@@ -4737,6 +4751,8 @@ export interface components {
              * @description Proceeds less fees and cost over every sell.
              */
             realised_gain: string;
+            /** @description The lots against Groww's latest sync, for a share or ETF in the Groww demat. A sell preview is off while it is unreconciled. Null elsewhere. */
+            reconciliation: components["schemas"]["ReconciliationOut"] | null;
             /** Symbol */
             symbol: string | null;
             /**
@@ -4825,6 +4841,21 @@ export interface components {
              * @description Value of the priced holdings.
              */
             value: string | null;
+            /**
+             * Without Lots
+             * @description Groww holdings with no lots, left out of every figure.
+             */
+            without_lots: number;
+            /**
+             * Without Lots Unpriced
+             * @description Groww holdings with no lots and no price.
+             */
+            without_lots_unpriced: number;
+            /**
+             * Without Lots Value
+             * @description The value of the priced Groww holdings with no lots, at Groww's quantity.
+             */
+            without_lots_value: string;
             xirr: components["schemas"]["XirrOut"];
         };
         /** HoldingsOut */
@@ -7340,6 +7371,32 @@ export interface components {
          * @enum {string}
          */
         Reason: "empty" | "too_long" | "not_found" | "partial" | "too_many_partials" | "unsupported_format";
+        /**
+         * Reconciliation
+         * @enum {string}
+         */
+        Reconciliation: "reconciled" | "unreconciled" | "no_lots";
+        /** ReconciliationOut */
+        ReconciliationOut: {
+            /**
+             * As Of
+             * Format: date
+             * @description The IST date of Groww's latest sync.
+             */
+            as_of: string;
+            /**
+             * Broker Quantity
+             * @description Groww's quantity at its latest sync, 0 when Groww no longer lists it.
+             */
+            broker_quantity: string;
+            /**
+             * Lots Quantity
+             * @description What the open lots held on the sync's date. Null with no lots.
+             */
+            lots_quantity: string | null;
+            /** @description `reconciled` when the open lots hold Groww's quantity, `unreconciled` when they do not, and `no_lots` when the Groww demat has no transaction in it yet. */
+            status: components["schemas"]["Reconciliation"];
+        };
         /** RedFlagOut */
         RedFlagOut: {
             /**
@@ -10698,6 +10755,51 @@ export interface components {
              * @description The top third's mean return, percent.
              */
             top_return: string | null;
+        };
+        /**
+         * WithoutLotsOut
+         * @description A holding Groww lists with no transaction in the Groww demat: its lots wait for the
+         *     Groww trade export, so it has no cost, gain or tax preview.
+         */
+        WithoutLotsOut: {
+            /**
+             * Asset Class
+             * @description `equity`, `gold` or `silver`.
+             */
+            asset_class: string;
+            /**
+             * Average Price
+             * @description Groww's average buying price, as Groww states it. Not a tax cost.
+             */
+            average_price: string | null;
+            /** Isin */
+            isin: string;
+            /**
+             * Key
+             * @description The ISIN.
+             */
+            key: string;
+            /**
+             * Missing Price
+             * @description Why there is no price, when something is held.
+             */
+            missing_price: string | null;
+            /** Name */
+            name: string;
+            price: components["schemas"]["HoldingPriceOut"] | null;
+            /**
+             * Quantity
+             * @description Groww's quantity, T1 and locked units included.
+             */
+            quantity: string;
+            reconciliation: components["schemas"]["ReconciliationOut"];
+            /** Symbol */
+            symbol: string | null;
+            /**
+             * Value
+             * @description Groww's quantity times the price, 4 places.
+             */
+            value: string | null;
         };
         /** WorkingOut */
         WorkingOut: {

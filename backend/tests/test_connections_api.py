@@ -33,7 +33,7 @@ def connections(client: TestClient) -> dict[str, dict[str, object]]:
     return {entry["provider"]: entry for entry in response.json()["connections"]}
 
 
-def test_before_any_check_upstox_is_never_checked_and_groww_not_built(
+def test_before_any_check_both_are_never_checked(
     client: TestClient,
 ) -> None:
     listed = connections(client)
@@ -47,12 +47,15 @@ def test_before_any_check_upstox_is_never_checked_and_groww_not_built(
         "http_status": None,
         "detail": None,
         "check_job": "upstox_token_check",
-        "waits_for": None,
+        "synced_at": None,
+        "holdings": None,
     }
     groww = listed["groww"]
-    assert (groww["state"], groww["check_job"]) == ("not_built", None)
-    assert isinstance(groww["waits_for"], str)
-    assert "Phase 0 item 2" in groww["waits_for"]
+    assert (groww["state"], groww["check_job"], groww["synced_at"]) == (
+        "never_checked",
+        "groww_holdings",
+        None,
+    )
 
 
 def test_upstox_shows_the_latest_check_in_ist_with_days_left_at_that_check(
@@ -71,7 +74,8 @@ def test_upstox_shows_the_latest_check_in_ist_with_days_left_at_that_check(
         "http_status": 200,
         "detail": None,
         "check_job": "upstox_token_check",
-        "waits_for": None,
+        "synced_at": None,
+        "holdings": None,
     }
 
 

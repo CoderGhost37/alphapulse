@@ -104,6 +104,7 @@ function holding(overrides: Partial<Holding> = {}): Holding {
     day_change_missing: null,
     class_confirmed: null,
     pending_actions: [],
+    reconciliation: null,
     ...overrides,
   }
 }
@@ -123,6 +124,9 @@ function totals(overrides: Partial<HoldingTotals> = {}): HoldingTotals {
     day_change_left_out: 1,
     income: '0.0000',
     income_tds: '0.0000',
+    without_lots: 0,
+    without_lots_value: '0.0000',
+    without_lots_unpriced: 0,
     ...overrides,
   }
 }
@@ -145,7 +149,7 @@ function book(rows: Holding[], overrides: Partial<HoldingTotals> = {}): Holdings
   return {
     as_of: '2026-11-21',
     totals: totals(overrides),
-    accounts: [{ account: { id: 1, kind: 'demat', institution: 'Groww', number: 'Main' }, totals: totals(overrides), holdings: rows }],
+    accounts: [{ account: { id: 1, kind: 'demat', institution: 'Groww', number: 'Main' }, totals: totals(overrides), holdings: rows, without_lots: [] }],
   }
 }
 
@@ -190,7 +194,8 @@ function connection(state: Connection['state'], daysLeft: number | null = 287): 
     http_status: 200,
     detail: null,
     check_job: 'upstox_token_check',
-    waits_for: null,
+    synced_at: null,
+    holdings: null,
   }
 }
 
@@ -518,6 +523,38 @@ describe('Today', () => {
     expect(items[4]).toHaveTextContent('Tax Saver Fund. A SEBI category that does not settle the tax class needs one set with Set class')
   })
 
+  it('names a Groww sync that failed, holdings that do not match Groww and Groww holdings with no lots', async () => {
+    const reconciled = holding({ reconciliation: { status: 'unreconciled', broker_quantity: '9', lots_quantity: '6', as_of: '2026-11-21' } })
+    stubApi({
+      ...EMPTY,
+      holdings: book([reconciled], { without_lots: 3, without_lots_value: '1000.0000' }),
+      connections: [
+        connection('ok'),
+        {
+          ...connection('needs_approval', null),
+          provider: 'groww',
+          check_job: 'groww_holdings',
+          expires_at: null,
+          http_status: 400,
+          detail: 'Groww refused the login: Approve the key',
+        },
+      ],
+    })
+    renderApp('/')
+
+    const list = within(await screen.findByRole('list', { name: 'Needs attention' }))
+    const titles = list.getAllByRole('listitem').map((item) => item.querySelector('p')?.textContent)
+    expect(titles).toEqual([
+      'Groww sync: needs approval',
+      '1 holding does not match Groww, so the sell preview is off for it',
+      '3 Groww holdings have no lots yet',
+    ])
+    expect(list.getAllByRole('listitem')[0]).toHaveTextContent('approve the API key on the Groww Cloud keys page')
+    expect(list.getAllByRole('listitem')[1]).toHaveTextContent('RELIANCE, Groww 9 against lots 6')
+    const yourBook = await card('Your book')
+    expect(yourBook.getByText(/Groww lists 3 holdings with no lots yet/)).toBeInTheDocument()
+  })
+
   it('shows the watchlist movers, up to five each way, largest first', async () => {
     stubApi(FULL)
     renderApp('/')
@@ -623,7 +660,7 @@ describe('Today', () => {
 
     const attention = await card('Needs attention')
     expect(await attention.findByText('Jobs could not be checked: The jobs could not be loaded.')).toBeInTheDocument()
-    expect(await attention.findByText('The Upstox token could not be checked: The connections could not be loaded.')).toBeInTheDocument()
+    expect(await attention.findByText('Connections could not be checked: The connections could not be loaded.')).toBeInTheDocument()
     expect(await attention.findByText('Tax rules could not be checked: The tax rules could not be loaded.')).toBeInTheDocument()
     expect(await attention.findByText('RELIANCE: a corporate action is not confirmed')).toBeInTheDocument()
   })
