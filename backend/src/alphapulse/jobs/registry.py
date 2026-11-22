@@ -28,6 +28,7 @@ from alphapulse.news.jobs import news_rss, news_upstox
 from alphapulse.rules.evaluate import evaluate_rules
 from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
+from alphapulse.suggestions.build import build_suggestions
 from alphapulse.tax.rules import tax_rules_recheck
 from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
@@ -238,6 +239,17 @@ JOBS: Mapping[str, Job] = {
             run=evaluate_rules,
             trading_days_only=True,
             catch_up=timedelta(days=4),
+        ),
+        Job(
+            name="suggestions",
+            description="Builds a suggestion for each new rule event, for a job whose latest run "
+            "failed and for an Upstox token 14, 3 or 1 days before its expiry and on the day, "
+            "and delivers each to the in-app inbox. A source that already has a suggestion "
+            "adds nothing.",
+            # Every five minutes, so an evening's events and a failed run reach the inbox soon
+            # after they are stored.
+            schedule="*/5 * * * *",
+            run=build_suggestions,
         ),
         Job(
             name="fii_dii",

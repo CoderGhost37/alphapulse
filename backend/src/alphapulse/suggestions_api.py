@@ -1,0 +1,244 @@
+"""What the Suggestions inbox and the Today screen read, and Kushagra's moves on a suggestion:
+snooze, dismiss, or mark that he acted on it himself.
+"""
+
+from datetime import datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy import case, func, select
+
+from alphapulse.http_body import problems
+from alphapulse.models import AlertEvent, Instrument, Notification, Suggestion
+from alphapulse.models.enums import (
+    NotificationChannel,
+    NotificationStatus,
+    Provider,
+    SuggestionKind,
+    SuggestionState,
+)
+from alphapulse.rules_api import RuleEventOut, event_out
+from alphapulse.suggestions import store
+from alphapulse.suggestions.build import HEALTH, JobFailed
+from alphapulse.suggestions.store import (
+    InvalidMoveError,
+    MoveRefusedError,
+    SuggestionNotFoundError,
+    shown,
+    shown_state,
+)
+from alphapulse.system_api import Db, IstDatetime, Now
+
+router = APIRouter(prefix="/api/suggestions", tags=["suggestions"])
+
+# The inbox's order: what needs Kushagra first.
+STATE_ORDER = [
+    SuggestionState.OPEN,
+    SuggestionState.SNOOZED,
+    SuggestionState.ACTED,
+    SuggestionState.DISMISSED,
+]
+# Longer than a note may be, so a refusal can say how long it was.
+NoteText = Annotated[str, StringConstraints(max_length=20_000)]
+
+
+class JobFailedOut(BaseModel):
+    reason: Literal["job_failed"]
+    job: str
+    run_id: int
+    error: str
+    failed_at: IstDatetime
+
+
+class LoginExpiringOut(BaseModel):
+    reason: Literal["login_expiring"]
+    provider: Provider
+    expires_at: IstDatetime
+    days_left: int = Field(description="IST calendar days left when the reminder was built.")
+    checked_at: IstDatetime = Field(description="The token check the reminder read.")
+
+
+class NotificationOut(BaseModel):
+    channel: NotificationChannel
+    status: NotificationStatus
+    attempted_at: IstDatetime
+    delivered_at: IstDatetime | None
+    detail: str | None
+
+
+class InboxSuggestionOut(BaseModel):
+    id: int
+    kind: SuggestionKind
+    state: SuggestionState = Field(description="A snooze that has run out shows as open.")
+    snoozed_until: IstDatetime | None
+    headline: str
+    action: str = Field(description="What to consider doing, in words. Never an order.")
+    created_at: IstDatetime
+    state_changed_at: IstDatetime
+    note: str | None = Field(description="What Kushagra did, when he marked it acted.")
+    event: RuleEventOut | None = Field(
+        description="For a rule suggestion: the event, the rule as it was and every input."
+    )
+    health: Annotated[JobFailedOut | LoginExpiringOut, Field(discriminator="reason")] | None = (
+        Field(description="For a data-health suggestion: what was found.")
+    )
+    notifications: list[NotificationOut]
+
+
+class SuggestionCountsOut(BaseModel):
+    open: int
+    snoozed: int
+    acted: int
+    dismissed: int
+
+
+class SuggestionsOut(BaseModel):
+    as_of: IstDatetime
+    counts: SuggestionCountsOut = Field(
+        description="How many are in each state as shown, for the kind asked or every kind."
+    )
+    suggestions: list[InboxSuggestionOut]
+
+
+class SnoozeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    until: AwareDatetime = Field(description="When it shows as open again. Must be in the future.")
+
+
+class ActIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: NoteText | None = Field(default=None, description="What you did, up to 1,000 characters.")
+
+
+def _outs(db: Db, rows: list[Suggestion], now: datetime) -> list[InboxSuggestionOut]:
+    ids = [row.id for row in rows]
+    sent: dict[int, list[NotificationOut]] = {}
+    for notification in db.scalars(
+        select(Notification)
+        .where(Notification.suggestion_id.in_(ids))
+        .order_by(Notification.attempted_at, Notification.id)
+    ):
+        sent.setdefault(notification.suggestion_id, []).append(
+            NotificationOut.model_validate(notification, from_attributes=True)
+        )
+    event_ids = [row.alert_event_id for row in rows if row.alert_event_id is not None]
+    events = {
+        event.id: event_out(event, instrument)
+        for event, instrument in db.execute(
+            select(AlertEvent, Instrument)
+            .join(Instrument, Instrument.id == AlertEvent.instrument_id)
+            .where(AlertEvent.id.in_(event_ids))
+        ).all()
+    }
+    found = []
+    for row in rows:
+        state = shown(row, now)
+        health = None
+        if row.detail is not None:
+            detail = HEALTH.validate_python(row.detail)
+            out = JobFailedOut if isinstance(detail, JobFailed) else LoginExpiringOut
+            health = out.model_validate(detail.model_dump())
+        found.append(
+            InboxSuggestionOut(
+                id=row.id,
+                kind=row.kind,
+                state=state,
+                snoozed_until=row.snoozed_until if state is SuggestionState.SNOOZED else None,
+                headline=row.headline,
+                action=row.action,
+                created_at=row.created_at,
+                state_changed_at=row.state_changed_at,
+                note=row.note,
+                event=None if row.alert_event_id is None else events[row.alert_event_id],
+                health=health,
+                notifications=sent.get(row.id, []),
+            )
+        )
+    return found
+
+
+@router.get("")
+def list_suggestions(
+    db: Db,
+    now: Now,
+    state: Annotated[SuggestionState | None, Query(description="As shown.")] = None,
+    kind: SuggestionKind | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+) -> SuggestionsOut:
+    """Suggestions open first, then snoozed, acted and dismissed, each newest first, with the
+    counts by state.
+    """
+    showing = shown_state(now)
+    counted = select(showing, func.count()).group_by(showing)
+    query = select(Suggestion)
+    if kind is not None:
+        counted = counted.where(Suggestion.kind == kind)
+        query = query.where(Suggestion.kind == kind)
+    if state is not None:
+        query = query.where(showing == state.value)
+    counts = {SuggestionState(value): number for value, number in db.execute(counted).all()}
+    rank = case({s.value: i for i, s in enumerate(STATE_ORDER)}, value=showing)
+    rows = list(
+        db.scalars(
+            query.order_by(rank, Suggestion.created_at.desc(), Suggestion.id.desc()).limit(limit)
+        )
+    )
+    return SuggestionsOut(
+        as_of=now,
+        counts=SuggestionCountsOut(**{s.value: counts.get(s, 0) for s in SuggestionState}),
+        suggestions=_outs(db, rows, now),
+    )
+
+
+def _answer(db: Db, suggestion: Suggestion, now: datetime) -> InboxSuggestionOut:
+    db.commit()
+    return _outs(db, [suggestion], now)[0]
+
+
+REFUSALS: dict[type[Exception], int] = {
+    SuggestionNotFoundError: status.HTTP_404_NOT_FOUND,
+    MoveRefusedError: status.HTTP_409_CONFLICT,
+    InvalidMoveError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+}
+Refusals = (SuggestionNotFoundError, MoveRefusedError, InvalidMoveError)
+
+
+def _refused(error: Exception) -> HTTPException:
+    return HTTPException(REFUSALS[type(error)], str(error))
+
+
+@router.post("/{suggestion_id}/snooze", responses=problems(404, 409, 422))
+def snooze_suggestion(suggestion_id: int, body: SnoozeIn, db: Db, now: Now) -> InboxSuggestionOut:
+    """Hide an open or snoozed suggestion until a time in the future, audited as
+    `suggestion_snooze`.
+    """
+    try:
+        suggestion = store.snooze(db, suggestion_id, body.until, now=now)
+    except Refusals as error:
+        raise _refused(error) from None
+    return _answer(db, suggestion, now)
+
+
+@router.post("/{suggestion_id}/dismiss", responses=problems(404, 409))
+def dismiss_suggestion(suggestion_id: int, db: Db, now: Now) -> InboxSuggestionOut:
+    """Dismiss an open or snoozed suggestion, audited as `suggestion_dismiss`."""
+    try:
+        suggestion = store.dismiss(db, suggestion_id, now=now)
+    except Refusals as error:
+        raise _refused(error) from None
+    return _answer(db, suggestion, now)
+
+
+@router.post("/{suggestion_id}/act", responses=problems(404, 409, 422))
+def act_on_suggestion(suggestion_id: int, body: ActIn, db: Db, now: Now) -> InboxSuggestionOut:
+    """Mark that you acted on an open or snoozed suggestion yourself, with an optional note,
+    audited as `suggestion_act`. AlphaPulse places no orders.
+    """
+    try:
+        suggestion = store.act(db, suggestion_id, body.note, now=now)
+    except Refusals as error:
+        raise _refused(error) from None
+    return _answer(db, suggestion, now)

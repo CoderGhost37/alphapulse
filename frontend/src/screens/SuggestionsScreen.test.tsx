@@ -1,0 +1,197 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { Evidence } from '../api/rules'
+import type { Suggestion, Suggestions } from '../api/suggestions'
+import { renderApp } from '../test/renderApp'
+
+const CROSSED: Evidence = {
+  day: '2026-11-18',
+  close: '1520.40000000',
+  formula: 'EMA = previous EMA + k * (close - previous EMA)',
+  readings: [
+    { label: 'Close', day: '2026-11-18', value: '1520.40000000', unit: 'rupees', inputs: {} },
+    { label: 'EMA(9)', day: '2026-11-18', value: '1502.25', unit: 'rupees', inputs: { input: '1520.4', k: '0.2', previous_ema: '1497.71' } },
+  ],
+  comparison: {
+    left: { label: 'EMA(9)', value: '1502.25', unit: 'rupees' },
+    relation: 'crossed below',
+    right: { label: 'EMA(21)', value: '1509.80', unit: 'rupees' },
+  },
+}
+
+const DELIVERED = [{ channel: 'in_app', status: 'delivered', attempted_at: '2026-11-18T17:35:00+05:30', delivered_at: '2026-11-18T17:35:00+05:30', detail: null }] as const
+
+const RULE: Suggestion = {
+  id: 11,
+  kind: 'rule',
+  state: 'open',
+  snoozed_until: null,
+  headline: '9x21 down fired for HDFCBANK',
+  action: 'Consider trimming HDFCBANK. Check the position, your stop and the tax on its lots before you decide.',
+  created_at: '2026-11-18T17:35:00+05:30',
+  state_changed_at: '2026-11-18T17:35:00+05:30',
+  note: null,
+  event: {
+    id: 7,
+    session: '2026-11-18',
+    recorded_at: '2026-11-18T17:30:00+05:30',
+    isin: 'INEHDFC01',
+    symbol: 'HDFCBANK',
+    name: 'HDFC Bank',
+    rule: { id: 1, version: 2, name: '9x21 down', condition: 'ema_cross', parameters: { fast: 9, slow: 21, direction: 'down' }, scope: 'holdings', book: 'short_term', cooldown_sessions: 0, stop: '1450' },
+    evidence: CROSSED,
+  },
+  health: null,
+  notifications: [...DELIVERED],
+}
+
+const JOB: Suggestion = {
+  ...RULE,
+  id: 12,
+  kind: 'data_health',
+  headline: 'The daily_bars job failed',
+  action: 'Open the job on System, read the error and fix what it names, then run the job again.',
+  event: null,
+  health: { reason: 'job_failed', job: 'daily_bars', run_id: 345, error: 'UpstoxError: 503 Service Unavailable', failed_at: '2026-11-18T16:00:04+05:30' },
+}
+
+const ACTED: Suggestion = {
+  ...RULE,
+  id: 10,
+  state: 'acted',
+  headline: '9x21 down fired for INFY',
+  note: 'Sold 5 myself on Groww.',
+  state_changed_at: '2026-11-19T10:15:00+05:30',
+}
+
+function inbox(rows: Suggestion[]): Suggestions {
+  const count = (state: Suggestion['state']) => rows.filter((row) => row.state === state).length
+  return {
+    as_of: '2026-11-21T09:00:00+05:30',
+    counts: { open: count('open'), snoozed: count('snoozed'), acted: count('acted'), dismissed: count('dismissed') },
+    suggestions: rows,
+  }
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function stubApi(rows: Suggestion[], refuse?: string) {
+  const writes: { key: string; body: unknown }[] = []
+  const reads: URLSearchParams[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      const url = new URL(request.url)
+      const key = `${request.method} ${url.pathname}`
+      if (key === 'GET /api/suggestions') {
+        reads.push(url.searchParams)
+        const state = url.searchParams.get('state')
+        const kind = url.searchParams.get('kind')
+        const shown = rows.filter((row) => (!state || row.state === state) && (!kind || row.kind === kind))
+        return json({ ...inbox(rows), suggestions: shown })
+      }
+      if (key === 'GET /api/rules') return json({ as_of: '2026-11-21', conditions: [], rules: [] })
+      if (request.method === 'GET') return json({})
+      const text = await request.text()
+      writes.push({ key, body: text ? JSON.parse(text) : null })
+      if (refuse) return json({ detail: refuse }, 409)
+      return json(rows[0])
+    }),
+  )
+  return { writes, reads }
+}
+
+
+describe('SuggestionsScreen', () => {
+  it('lists each suggestion with its action, rule, numbers and delivery', async () => {
+    stubApi([RULE, JOB, ACTED])
+    renderApp('/suggestions')
+    const list = within(await screen.findByRole('list', { name: 'Suggestions' }))
+    const rule = within(list.getByRole('listitem', { name: '9x21 down fired for HDFCBANK' }))
+    expect(rule.getByText(/Consider trimming HDFCBANK/)).toBeInTheDocument()
+    expect(rule.getByText('9x21 down, version 2')).toBeInTheDocument()
+    expect(rule.getByText('₹1,450.00')).toBeInTheDocument()
+    expect(rule.getByText('EMA(9) ₹1,502.25 crossed below EMA(21) ₹1,509.80')).toBeInTheDocument()
+    expect(rule.getByText(/delivered in app 18 Nov 2026/)).toBeInTheDocument()
+
+    const job = within(list.getByRole('listitem', { name: 'The daily_bars job failed' }))
+    expect(job.getByText('UpstoxError: 503 Service Unavailable')).toBeInTheDocument()
+    expect(job.getByRole('link', { name: 'System' })).toHaveAttribute('href', '/system')
+
+    const acted = within(list.getByRole('listitem', { name: '9x21 down fired for INFY' }))
+    expect(acted.getByText(/You acted on it, marked .*: Sold 5 myself on Groww\./)).toBeInTheDocument()
+    expect(acted.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+
+    expect(screen.getByRole('button', { name: 'Open 2' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Acted 1' })).toBeInTheDocument()
+  })
+
+  it('opens the working behind a rule suggestion', async () => {
+    stubApi([RULE])
+    const user = userEvent.setup()
+    renderApp('/suggestions')
+    await user.click(await screen.findByRole('button', { name: /9x21 down for HDFCBANK on 18 Nov 2026, how was this calculated/ }))
+    const drawer = within(await screen.findByRole('dialog'))
+    expect(drawer.getByText('EMA(9), 18 Nov 2026')).toBeInTheDocument()
+    expect(drawer.getByText('input 1520.4 · k 0.2 · previous ema 1497.71')).toBeInTheDocument()
+  })
+
+  it('filters by state and kind', async () => {
+    const { reads } = stubApi([RULE, JOB, ACTED])
+    const user = userEvent.setup()
+    renderApp('/suggestions')
+    await screen.findByRole('list', { name: 'Suggestions' })
+    await user.click(within(screen.getByRole('group', { name: 'Kind' })).getByRole('button', { name: 'Data health' }))
+    await waitFor(() => expect(screen.queryByRole('listitem', { name: '9x21 down fired for HDFCBANK' })).not.toBeInTheDocument())
+    expect(screen.getByRole('listitem', { name: 'The daily_bars job failed' })).toBeInTheDocument()
+    expect(reads.at(-1)?.get('kind')).toBe('data_health')
+
+    await user.click(within(screen.getByRole('group', { name: 'State' })).getByRole('button', { name: 'Acted 1' }))
+    expect(await screen.findByText('Nothing acted')).toBeInTheDocument()
+    expect(reads.at(-1)?.get('state')).toBe('acted')
+  })
+
+  it('snoozes for a day or a week, dismisses, and marks acted with a note', async () => {
+    const { writes } = stubApi([RULE])
+    const user = userEvent.setup()
+    renderApp('/suggestions')
+    const moves = within(await screen.findByRole('group', { name: 'Moves for 9x21 down fired for HDFCBANK' }))
+    const before = Date.now()
+    await user.click(moves.getByRole('button', { name: 'Snooze 1 week' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]?.key).toBe('POST /api/suggestions/11/snooze')
+    const sent = writes[0]?.body as { until: string }
+    const until = Date.parse(sent.until)
+    expect(until - before).toBeGreaterThanOrEqual(7 * 24 * 60 * 60 * 1000)
+    expect(until - Date.now()).toBeLessThanOrEqual(7 * 24 * 60 * 60 * 1000)
+
+    await user.click(moves.getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(writes[1]).toEqual({ key: 'POST /api/suggestions/11/dismiss', body: null })
+
+    await user.click(moves.getByRole('button', { name: 'Mark acted' }))
+    await user.type(screen.getByLabelText('What you did (optional)'), '  Sold 5 myself.  ')
+    await user.click(screen.getByRole('button', { name: 'Save as acted' }))
+    await waitFor(() => expect(writes).toHaveLength(3))
+    expect(writes[2]).toEqual({ key: 'POST /api/suggestions/11/act', body: { note: 'Sold 5 myself.' } })
+  })
+
+  it('shows why a move was refused', async () => {
+    stubApi([RULE], 'This suggestion was dismissed, so it cannot be marked acted.')
+    const user = userEvent.setup()
+    renderApp('/suggestions')
+    await user.click(await screen.findByRole('button', { name: 'Mark acted' }))
+    await user.click(screen.getByRole('button', { name: 'Save as acted' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This suggestion was dismissed, so it cannot be marked acted.')
+  })
+
+  it('says when nothing has arrived yet', async () => {
+    stubApi([])
+    renderApp('/suggestions')
+    expect(await screen.findByText('No suggestions yet')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'rules' })).toHaveAttribute('href', '/rules')
+  })
+})

@@ -132,6 +132,26 @@
         "title": "AccountLotsOut",
         "type": "object"
       },
+      "ActIn": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What you did, up to 1,000 characters.",
+            "title": "Note"
+          }
+        },
+        "title": "ActIn",
+        "type": "object"
+      },
       "ActionFileOut": {
         "properties": {
           "added": {
@@ -6239,6 +6259,124 @@
         "title": "ImportedOut",
         "type": "object"
       },
+      "InboxSuggestionOut": {
+        "properties": {
+          "action": {
+            "description": "What to consider doing, in words. Never an order.",
+            "title": "Action",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleEventOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a rule suggestion: the event, the rule as it was and every input."
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "health": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "job_failed": "#/components/schemas/JobFailedOut",
+                    "login_expiring": "#/components/schemas/LoginExpiringOut"
+                  },
+                  "propertyName": "reason"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/JobFailedOut"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoginExpiringOut"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a data-health suggestion: what was found.",
+            "title": "Health"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SuggestionKind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Kushagra did, when he marked it acted.",
+            "title": "Note"
+          },
+          "notifications": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationOut"
+            },
+            "title": "Notifications",
+            "type": "array"
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SuggestionState",
+            "description": "A snooze that has run out shows as open."
+          },
+          "state_changed_at": {
+            "format": "date-time",
+            "title": "State Changed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "snoozed_until",
+          "headline",
+          "action",
+          "created_at",
+          "state_changed_at",
+          "note",
+          "event",
+          "health",
+          "notifications"
+        ],
+        "title": "InboxSuggestionOut",
+        "type": "object"
+      },
       "IndicatorOut": {
         "properties": {
           "reason": {
@@ -6343,6 +6481,41 @@
           "cap"
         ],
         "title": "IsinCapOut",
+        "type": "object"
+      },
+      "JobFailedOut": {
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "failed_at": {
+            "format": "date-time",
+            "title": "Failed At",
+            "type": "string"
+          },
+          "job": {
+            "title": "Job",
+            "type": "string"
+          },
+          "reason": {
+            "const": "job_failed",
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reason",
+          "job",
+          "run_id",
+          "error",
+          "failed_at"
+        ],
+        "title": "JobFailedOut",
         "type": "object"
       },
       "JobOut": {
@@ -7720,6 +7893,43 @@
         "title": "LoadWaitOut",
         "type": "object"
       },
+      "LoginExpiringOut": {
+        "properties": {
+          "checked_at": {
+            "description": "The token check the reminder read.",
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "days_left": {
+            "description": "IST calendar days left when the reminder was built.",
+            "title": "Days Left",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "reason": {
+            "const": "login_expiring",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "provider",
+          "expires_at",
+          "days_left",
+          "checked_at"
+        ],
+        "title": "LoginExpiringOut",
+        "type": "object"
+      },
       "LotLoadOut": {
         "properties": {
           "amount": {
@@ -8973,6 +9183,69 @@
         ],
         "title": "NotLoadedCap",
         "type": "object"
+      },
+      "NotificationChannel": {
+        "description": "Where a suggestion is sent. The plan's Grok Bot and Telegram channels are not built.",
+        "enum": [
+          "in_app"
+        ],
+        "title": "NotificationChannel",
+        "type": "string"
+      },
+      "NotificationOut": {
+        "properties": {
+          "attempted_at": {
+            "format": "date-time",
+            "title": "Attempted At",
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/NotificationChannel"
+          },
+          "delivered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered At"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "status": {
+            "$ref": "#/components/schemas/NotificationStatus"
+          }
+        },
+        "required": [
+          "channel",
+          "status",
+          "attempted_at",
+          "delivered_at",
+          "detail"
+        ],
+        "title": "NotificationOut",
+        "type": "object"
+      },
+      "NotificationStatus": {
+        "enum": [
+          "delivered",
+          "failed"
+        ],
+        "title": "NotificationStatus",
+        "type": "string"
       },
       "ObservationOut": {
         "properties": {
@@ -15928,6 +16201,22 @@
         "title": "SnapshotSeriesOut",
         "type": "object"
       },
+      "SnoozeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "until": {
+            "description": "When it shows as open again. Must be in the future.",
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "until"
+        ],
+        "title": "SnoozeIn",
+        "type": "object"
+      },
       "Source": {
         "description": "Who asserted a ledger or price fact.",
         "enum": [
@@ -16653,6 +16942,43 @@
         "title": "StripOut",
         "type": "object"
       },
+      "SuggestionCountsOut": {
+        "properties": {
+          "acted": {
+            "title": "Acted",
+            "type": "integer"
+          },
+          "dismissed": {
+            "title": "Dismissed",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "snoozed": {
+            "title": "Snoozed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open",
+          "snoozed",
+          "acted",
+          "dismissed"
+        ],
+        "title": "SuggestionCountsOut",
+        "type": "object"
+      },
+      "SuggestionKind": {
+        "description": "What a suggestion was built from: a rule's event, or a data-health check such as a failed\njob or an Upstox token near its expiry.",
+        "enum": [
+          "rule",
+          "data_health"
+        ],
+        "title": "SuggestionKind",
+        "type": "string"
+      },
       "SuggestionOut": {
         "properties": {
           "reason": {
@@ -16681,6 +17007,44 @@
           "series"
         ],
         "title": "SuggestionOut",
+        "type": "object"
+      },
+      "SuggestionState": {
+        "description": "Where Kushagra left a suggestion. Only an open or snoozed one moves (`suggestions.store`).",
+        "enum": [
+          "open",
+          "snoozed",
+          "dismissed",
+          "acted"
+        ],
+        "title": "SuggestionState",
+        "type": "string"
+      },
+      "SuggestionsOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SuggestionCountsOut",
+            "description": "How many are in each state as shown, for the kind asked or every kind."
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/InboxSuggestionOut"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "counts",
+          "suggestions"
+        ],
+        "title": "SuggestionsOut",
         "type": "object"
       },
       "SummaryOut": {
@@ -26131,6 +26495,295 @@
         "summary": "Get Sector Companies",
         "tags": [
           "sectors"
+        ]
+      }
+    },
+    "/api/suggestions": {
+      "get": {
+        "description": "Suggestions open first, then snoozed, acted and dismissed, each newest first, with the\ncounts by state.",
+        "operationId": "list_suggestions_api_suggestions_get",
+        "parameters": [
+          {
+            "description": "As shown.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SuggestionState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "As shown.",
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SuggestionKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Suggestions",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
+    "/api/suggestions/{suggestion_id}/act": {
+      "post": {
+        "description": "Mark that you acted on an open or snoozed suggestion yourself, with an optional note,\naudited as `suggestion_act`. AlphaPulse places no orders.",
+        "operationId": "act_on_suggestion_api_suggestions__suggestion_id__act_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxSuggestionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Act On Suggestion",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
+    "/api/suggestions/{suggestion_id}/dismiss": {
+      "post": {
+        "description": "Dismiss an open or snoozed suggestion, audited as `suggestion_dismiss`.",
+        "operationId": "dismiss_suggestion_api_suggestions__suggestion_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxSuggestionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Suggestion",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
+    "/api/suggestions/{suggestion_id}/snooze": {
+      "post": {
+        "description": "Hide an open or snoozed suggestion until a time in the future, audited as\n`suggestion_snooze`.",
+        "operationId": "snooze_suggestion_api_suggestions__suggestion_id__snooze_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnoozeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxSuggestionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Snooze Suggestion",
+        "tags": [
+          "suggestions"
         ]
       }
     },

@@ -33,8 +33,8 @@ from alphapulse.upstox.login import login_expiry
 log = logging.getLogger(__name__)
 
 EXPIRING_WITHIN_DAYS = 14
-# The plan's reminders, plus the expiry day. Notifications arrive with main plan item 21; until
-# then each is a warning in the worker's log.
+# The plan's reminders, plus the expiry day. Each is a warning in the worker's log, and the
+# `suggestions` job turns each into a data-health suggestion.
 REMINDER_DAYS = frozenset({14, 3, 1, 0})
 # Statuses that fail the job's run, so the System screen's failed-jobs line names it.
 FAILING = frozenset(

@@ -38,8 +38,8 @@ import styles from './RulesScreen.module.css'
 const SEARCH_LIMIT = 8
 const SCOPES: readonly RuleScope[] = ['instrument', 'watchlist', 'holdings', 'candidates']
 const NEXT = [
-  { item: 21, what: 'suggestions built from these events, sent to Grok Bot and Telegram' },
-  { item: 22, what: 'the rule editor with labelled presets, and the Suggestions inbox' },
+  { item: 21, what: 'the Grok Bot and Telegram channels for the suggestions these events bring' },
+  { item: 22, what: 'labelled presets, the suggestions journal and the position-size calculator' },
   { item: 26, what: 'live rules from the feed, with stop and trailing-stop rules (item 28)' },
 ]
 

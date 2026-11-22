@@ -33,6 +33,7 @@ import { RulesScreen } from './RulesScreen'
 import { SectorsScreen } from './SectorsScreen'
 import { SettingsScreen } from './SettingsScreen'
 import { SourcesScreen } from './SourcesScreen'
+import { SuggestionsScreen } from './SuggestionsScreen'
 import { SystemScreen } from './SystemScreen'
 import { TaxDeskScreen } from './TaxDeskScreen'
 import { ThemesScreen } from './ThemesScreen'
@@ -60,7 +61,6 @@ export const SCREENS = [
     label: 'Today',
     icon: LayoutDashboard,
     group: 'overview',
-    status: 'live',
     component: TodayScreen,
   },
   {
@@ -69,7 +69,6 @@ export const SCREENS = [
     label: 'Holdings',
     icon: Briefcase,
     group: 'portfolio',
-    status: 'live',
     component: HoldingsScreen,
   },
   {
@@ -78,7 +77,6 @@ export const SCREENS = [
     label: 'Watchlist',
     icon: Eye,
     group: 'portfolio',
-    status: 'live',
     component: WatchlistScreen,
   },
   {
@@ -87,7 +85,6 @@ export const SCREENS = [
     label: 'Tax lot desk',
     icon: Receipt,
     group: 'portfolio',
-    status: 'live',
     component: TaxDeskScreen,
   },
   {
@@ -96,7 +93,6 @@ export const SCREENS = [
     label: 'Import',
     icon: Upload,
     group: 'portfolio',
-    status: 'live',
     component: ImportScreen,
   },
   {
@@ -105,18 +101,7 @@ export const SCREENS = [
     label: 'Suggestions',
     icon: Inbox,
     group: 'signals',
-    status: 'planned',
-    plan: {
-      summary: 'Rule-based suggestions, each traceable to the rule you switched on.',
-      will: [
-        { label: 'Inbox', detail: 'The rule that fired, its parameters, the exact inputs, a chart marking the trigger and the tax preview.' },
-        { label: 'Journal', detail: 'What happened 1, 5 and 20 sessions after each suggestion.' },
-      ],
-      arrives: [
-        { item: 21, what: 'suggestions and notification channels' },
-        { item: 22, what: 'inbox, journal and position-size calculator' },
-      ],
-    },
+    component: SuggestionsScreen,
   },
   {
     id: 'rules',
@@ -124,7 +109,6 @@ export const SCREENS = [
     label: 'Rules',
     icon: SlidersHorizontal,
     group: 'signals',
-    status: 'live',
     component: RulesScreen,
   },
   {
@@ -133,7 +117,6 @@ export const SCREENS = [
     label: 'Dossier',
     icon: FileSearch,
     group: 'research',
-    status: 'live',
     component: DossierScreen,
     param: 'isin',
   },
@@ -143,7 +126,6 @@ export const SCREENS = [
     label: 'Funds',
     icon: Landmark,
     group: 'research',
-    status: 'live',
     component: FundsScreen,
     param: 'code',
   },
@@ -153,7 +135,6 @@ export const SCREENS = [
     label: 'Market',
     icon: Globe,
     group: 'research',
-    status: 'live',
     component: MarketScreen,
   },
   {
@@ -162,7 +143,6 @@ export const SCREENS = [
     label: 'Sectors',
     icon: Layers,
     group: 'research',
-    status: 'live',
     component: SectorsScreen,
   },
   {
@@ -171,7 +151,6 @@ export const SCREENS = [
     label: 'Screen',
     icon: Funnel,
     group: 'research',
-    status: 'live',
     component: UniverseScreen,
   },
   {
@@ -180,7 +159,6 @@ export const SCREENS = [
     label: 'Candidates',
     icon: ListChecks,
     group: 'research',
-    status: 'live',
     component: CandidatesScreen,
   },
   {
@@ -189,7 +167,6 @@ export const SCREENS = [
     label: 'Journal',
     icon: NotebookPen,
     group: 'research',
-    status: 'live',
     component: JournalScreen,
   },
   {
@@ -198,7 +175,6 @@ export const SCREENS = [
     label: 'Sources',
     icon: FileText,
     group: 'research',
-    status: 'live',
     component: SourcesScreen,
   },
   {
@@ -207,7 +183,6 @@ export const SCREENS = [
     label: 'Themes',
     icon: Lightbulb,
     group: 'research',
-    status: 'live',
     component: ThemesScreen,
   },
   {
@@ -216,7 +191,6 @@ export const SCREENS = [
     label: 'Review',
     icon: ClipboardCheck,
     group: 'research',
-    status: 'live',
     component: ReviewScreen,
   },
   {
@@ -225,7 +199,6 @@ export const SCREENS = [
     label: 'News',
     icon: Newspaper,
     group: 'research',
-    status: 'live',
     component: NewsScreen,
   },
   {
@@ -234,7 +207,6 @@ export const SCREENS = [
     label: 'System',
     icon: HeartPulse,
     group: 'system',
-    status: 'live',
     component: SystemScreen,
   },
   {
@@ -243,7 +215,6 @@ export const SCREENS = [
     label: 'Settings',
     icon: Settings,
     group: 'system',
-    status: 'live',
     component: SettingsScreen,
   },
 ] as const satisfies readonly Screen[]

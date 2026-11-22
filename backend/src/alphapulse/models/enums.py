@@ -594,3 +594,34 @@ class RulePhase(StrEnum):
     ARMED = "armed"
     FIRED = "fired"
     COOLING_DOWN = "cooling_down"
+
+
+class SuggestionKind(StrEnum):
+    """What a suggestion was built from: a rule's event, or a data-health check such as a failed
+    job or an Upstox token near its expiry.
+    """
+
+    RULE = "rule"
+    DATA_HEALTH = "data_health"
+
+
+class SuggestionState(StrEnum):
+    """Where Kushagra left a suggestion. Only an open or snoozed one moves (`suggestions.store`)."""
+
+    OPEN = "open"
+    # Out of the way until `snoozed_until`, then shown as open again.
+    SNOOZED = "snoozed"
+    DISMISSED = "dismissed"
+    # Kushagra says he acted on it himself.
+    ACTED = "acted"
+
+
+class NotificationChannel(StrEnum):
+    """Where a suggestion is sent. The plan's Grok Bot and Telegram channels are not built."""
+
+    IN_APP = "in_app"
+
+
+class NotificationStatus(StrEnum):
+    DELIVERED = "delivered"
+    FAILED = "failed"

@@ -26,8 +26,9 @@ class JobFailure:
     failed_at: datetime
 
 
-# Told about every failed run, including one closed as stale. A later PR turns it into a
-# data-health alert. It must not raise; if it does, the runner logs that and carries on.
+# Told about every failed run, including one closed as stale. The `suggestions` job reads
+# failures from `job_run` itself, so this only logs. It must not raise; if it does, the runner
+# logs that and carries on.
 FailureHook = Callable[[JobFailure], None]
 
 

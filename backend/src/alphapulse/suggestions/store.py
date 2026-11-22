@@ -1,0 +1,127 @@
+"""Kushagra's moves on a suggestion: snooze it, dismiss it, or mark that he acted on it himself.
+Each runs in the caller's transaction and is audited with before and after.
+
+Only a live suggestion, open or snoozed, can move. A snooze that has run out shows as open, so
+the inbox never needs a job to wake it.
+"""
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import ColumnElement, and_, case
+from sqlalchemy.orm import Session
+
+from alphapulse.models import AuditLog, Suggestion
+from alphapulse.models.enums import SuggestionState
+from alphapulse.models.rules import SUGGESTION_NOTE_LENGTH
+from alphapulse.suggestions.build import LIVE
+
+
+class SuggestionNotFoundError(LookupError):
+    pass
+
+
+class MoveRefusedError(ValueError):
+    """The suggestion is not live, so it cannot move."""
+
+
+class InvalidMoveError(ValueError):
+    """The move as sent cannot be made."""
+
+
+class Move(StrEnum):
+    SNOOZE = "snooze"
+    DISMISS = "dismiss"
+    ACT = "act"
+
+
+TARGETS = {
+    Move.SNOOZE: SuggestionState.SNOOZED,
+    Move.DISMISS: SuggestionState.DISMISSED,
+    Move.ACT: SuggestionState.ACTED,
+}
+VERBS = {Move.SNOOZE: "snoozed", Move.DISMISS: "dismissed", Move.ACT: "marked acted"}
+
+
+def shown_state(now: datetime) -> ColumnElement[Any]:
+    """The state as the inbox shows it at `now`."""
+    return case(
+        (
+            and_(Suggestion.state == SuggestionState.SNOOZED, Suggestion.snoozed_until <= now),
+            SuggestionState.OPEN.value,
+        ),
+        else_=Suggestion.state,
+    )
+
+
+def shown(suggestion: Suggestion, now: datetime) -> SuggestionState:
+    until = suggestion.snoozed_until
+    if suggestion.state is SuggestionState.SNOOZED and until is not None and until <= now:
+        return SuggestionState.OPEN
+    return suggestion.state
+
+
+def _snapshot(suggestion: Suggestion) -> dict[str, Any]:
+    until = suggestion.snoozed_until
+    return {
+        "state": suggestion.state.value,
+        "snoozed_until": None if until is None else until.isoformat(),
+        "note": suggestion.note,
+    }
+
+
+def _move(
+    session: Session,
+    suggestion_id: int,
+    move: Move,
+    now: datetime,
+    *,
+    until: datetime | None = None,
+    note: str | None = None,
+) -> Suggestion:
+    suggestion = session.get(Suggestion, suggestion_id, with_for_update=True)
+    if suggestion is None:
+        raise SuggestionNotFoundError(f"No suggestion has the id {suggestion_id}.")
+    if suggestion.state not in LIVE:
+        raise MoveRefusedError(
+            f"This suggestion was {suggestion.state.value}, so it cannot be {VERBS[move]}."
+        )
+    before = _snapshot(suggestion)
+    suggestion.state = TARGETS[move]
+    suggestion.state_changed_at = now
+    suggestion.snoozed_until = until
+    suggestion.note = note
+    session.add(
+        AuditLog(
+            occurred_at=now,
+            actor="user",
+            action=f"suggestion_{move.value}",
+            entity_type="suggestion",
+            entity_id=str(suggestion.id),
+            before=before,
+            after=_snapshot(suggestion),
+        )
+    )
+    session.flush()
+    return suggestion
+
+
+def snooze(session: Session, suggestion_id: int, until: datetime, *, now: datetime) -> Suggestion:
+    if until <= now:
+        raise InvalidMoveError("Snooze it until a time in the future.")
+    return _move(session, suggestion_id, Move.SNOOZE, now, until=until)
+
+
+def dismiss(session: Session, suggestion_id: int, *, now: datetime) -> Suggestion:
+    return _move(session, suggestion_id, Move.DISMISS, now)
+
+
+def act(session: Session, suggestion_id: int, note: str | None, *, now: datetime) -> Suggestion:
+    """Record that Kushagra acted on it himself, with what he did if he says."""
+    text = None if note is None else note.strip() or None
+    if text is not None and len(text) > SUGGESTION_NOTE_LENGTH:
+        raise InvalidMoveError(
+            f"The note is {len(text):,} characters. Keep it to {SUGGESTION_NOTE_LENGTH:,}."
+        )
+    return _move(session, suggestion_id, Move.ACT, now, note=text)

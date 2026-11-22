@@ -1,13 +1,12 @@
 import { createBrowserRouter, createMemoryRouter, type RouteObject } from 'react-router'
 import { LoginScreen } from './screens/LoginScreen'
 import { NotFoundScreen } from './screens/NotFoundScreen'
-import { PlannedScreen } from './screens/PlannedScreen'
 import { SCREENS } from './screens/registry'
 import type { Screen } from './screens/types'
 import { AppShell } from './shell/AppShell'
 
 function screenElement(screen: Screen) {
-  return screen.status === 'live' ? <screen.component /> : <PlannedScreen screen={screen} />
+  return <screen.component />
 }
 
 export const routes: RouteObject[] = [

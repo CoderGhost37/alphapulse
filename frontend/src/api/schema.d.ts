@@ -1818,6 +1818,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Suggestions
+         * @description Suggestions open first, then snoozed, acted and dismissed, each newest first, with the
+         *     counts by state.
+         */
+        get: operations["list_suggestions_api_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/{suggestion_id}/act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Act On Suggestion
+         * @description Mark that you acted on an open or snoozed suggestion yourself, with an optional note,
+         *     audited as `suggestion_act`. AlphaPulse places no orders.
+         */
+        post: operations["act_on_suggestion_api_suggestions__suggestion_id__act_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/{suggestion_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Suggestion
+         * @description Dismiss an open or snoozed suggestion, audited as `suggestion_dismiss`.
+         */
+        post: operations["dismiss_suggestion_api_suggestions__suggestion_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/{suggestion_id}/snooze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Snooze Suggestion
+         * @description Hide an open or snoozed suggestion until a time in the future, audited as
+         *     `suggestion_snooze`.
+         */
+        post: operations["snooze_suggestion_api_suggestions__suggestion_id__snooze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tax/preview": {
         parameters: {
             query?: never;
@@ -2462,6 +2545,14 @@ export interface components {
             matches: components["schemas"]["RealisedMatchOut"][];
             /** Open Lots */
             open_lots: components["schemas"]["OpenLotOut"][];
+        };
+        /** ActIn */
+        ActIn: {
+            /**
+             * Note
+             * @description What you did, up to 1,000 characters.
+             */
+            note?: string | null;
         };
         /** ActionFileOut */
         ActionFileOut: {
@@ -5001,6 +5092,47 @@ export interface components {
              */
             to_review: number;
         };
+        /** InboxSuggestionOut */
+        InboxSuggestionOut: {
+            /**
+             * Action
+             * @description What to consider doing, in words. Never an order.
+             */
+            action: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** @description For a rule suggestion: the event, the rule as it was and every input. */
+            event: components["schemas"]["RuleEventOut"] | null;
+            /** Headline */
+            headline: string;
+            /**
+             * Health
+             * @description For a data-health suggestion: what was found.
+             */
+            health: (components["schemas"]["JobFailedOut"] | components["schemas"]["LoginExpiringOut"]) | null;
+            /** Id */
+            id: number;
+            kind: components["schemas"]["SuggestionKind"];
+            /**
+             * Note
+             * @description What Kushagra did, when he marked it acted.
+             */
+            note: string | null;
+            /** Notifications */
+            notifications: components["schemas"]["NotificationOut"][];
+            /** Snoozed Until */
+            snoozed_until: string | null;
+            /** @description A snooze that has run out shows as open. */
+            state: components["schemas"]["SuggestionState"];
+            /**
+             * State Changed At
+             * Format: date-time
+             */
+            state_changed_at: string;
+        };
         /** IndicatorOut */
         IndicatorOut: {
             /**
@@ -5028,6 +5160,25 @@ export interface components {
             company_name: string | null;
             /** Isin */
             isin: string;
+        };
+        /** JobFailedOut */
+        JobFailedOut: {
+            /** Error */
+            error: string;
+            /**
+             * Failed At
+             * Format: date-time
+             */
+            failed_at: string;
+            /** Job */
+            job: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            reason: "job_failed";
+            /** Run Id */
+            run_id: number;
         };
         /** JobOut */
         JobOut: {
@@ -5601,6 +5752,31 @@ export interface components {
              */
             on: string;
         };
+        /** LoginExpiringOut */
+        LoginExpiringOut: {
+            /**
+             * Checked At
+             * Format: date-time
+             * @description The token check the reminder read.
+             */
+            checked_at: string;
+            /**
+             * Days Left
+             * @description IST calendar days left when the reminder was built.
+             */
+            days_left: number;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            provider: components["schemas"]["Provider"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            reason: "login_expiring";
+        };
         /** LotLoadOut */
         LotLoadOut: {
             /**
@@ -6146,6 +6322,31 @@ export interface components {
              */
             status: "not_loaded";
         };
+        /**
+         * NotificationChannel
+         * @description Where a suggestion is sent. The plan's Grok Bot and Telegram channels are not built.
+         * @enum {string}
+         */
+        NotificationChannel: "in_app";
+        /** NotificationOut */
+        NotificationOut: {
+            /**
+             * Attempted At
+             * Format: date-time
+             */
+            attempted_at: string;
+            channel: components["schemas"]["NotificationChannel"];
+            /** Delivered At */
+            delivered_at: string | null;
+            /** Detail */
+            detail: string | null;
+            status: components["schemas"]["NotificationStatus"];
+        };
+        /**
+         * NotificationStatus
+         * @enum {string}
+         */
+        NotificationStatus: "delivered" | "failed";
         /** ObservationOut */
         ObservationOut: {
             /** Artifact Id */
@@ -9159,6 +9360,15 @@ export interface components {
              */
             year_start_month: number;
         };
+        /** SnoozeIn */
+        SnoozeIn: {
+            /**
+             * Until
+             * Format: date-time
+             * @description When it shows as open again. Must be in the future.
+             */
+            until: string;
+        };
         /**
          * Source
          * @description Who asserted a ledger or price fact.
@@ -9461,6 +9671,24 @@ export interface components {
             not_built: components["schemas"]["NotBuiltOut"][];
             vix: components["schemas"]["StripIndexOut"];
         };
+        /** SuggestionCountsOut */
+        SuggestionCountsOut: {
+            /** Acted */
+            acted: number;
+            /** Dismissed */
+            dismissed: number;
+            /** Open */
+            open: number;
+            /** Snoozed */
+            snoozed: number;
+        };
+        /**
+         * SuggestionKind
+         * @description What a suggestion was built from: a rule's event, or a data-health check such as a failed
+         *     job or an Upstox token near its expiry.
+         * @enum {string}
+         */
+        SuggestionKind: "rule" | "data_health";
         /** SuggestionOut */
         SuggestionOut: {
             /** Reason */
@@ -9469,6 +9697,24 @@ export interface components {
             series: components["schemas"]["ActivitySeriesOut"] | null;
             /** Series Code */
             series_code: string;
+        };
+        /**
+         * SuggestionState
+         * @description Where Kushagra left a suggestion. Only an open or snoozed one moves (`suggestions.store`).
+         * @enum {string}
+         */
+        SuggestionState: "open" | "snoozed" | "dismissed" | "acted";
+        /** SuggestionsOut */
+        SuggestionsOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** @description How many are in each state as shown, for the kind asked or every kind. */
+            counts: components["schemas"]["SuggestionCountsOut"];
+            /** Suggestions */
+            suggestions: components["schemas"]["InboxSuggestionOut"][];
         };
         /** SummaryOut */
         SummaryOut: {
@@ -14995,6 +15241,195 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_suggestions_api_suggestions_get: {
+        parameters: {
+            query?: {
+                /** @description As shown. */
+                state?: components["schemas"]["SuggestionState"] | null;
+                kind?: components["schemas"]["SuggestionKind"] | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    act_on_suggestion_api_suggestions__suggestion_id__act_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxSuggestionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    dismiss_suggestion_api_suggestions__suggestion_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxSuggestionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    snooze_suggestion_api_suggestions__suggestion_id__snooze_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnoozeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxSuggestionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };
