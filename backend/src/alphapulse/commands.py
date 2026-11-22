@@ -16,6 +16,7 @@ from alphapulse.amfi.http import amfi_client
 from alphapulse.clock import IST, Clock, utc_now
 from alphapulse.corporate_actions.importer import import_nse_file
 from alphapulse.db import create_db_engine
+from alphapulse.groww.trade_import import TradeImport, Verdict, import_trades
 from alphapulse.instruments import tracking
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
@@ -193,6 +194,74 @@ def import_corporate_actions(settings: Settings, path: Path) -> int:
                 print(f"Disagreement: {dispute.text()}.")
     finally:
         engine.dispose()
+    return 0
+
+
+def _trade_sentences(name: str, result: TradeImport) -> list[str]:
+    def some(count: int, one: str) -> str:
+        return f"{count} {one}" if count == 1 else f"{count} {one}s"
+
+    would = "would be " if result.checked_only else ""
+    lines = [
+        f"{name}: {some(result.rows, 'row')} from {result.period_start:%d %b %Y} to "
+        f"{result.period_end:%d %b %Y}, {result.executed} executed. Checked against Groww's "
+        f"holdings of {result.holdings_as_of:%d %b %Y}."
+    ]
+    if result.not_executed:
+        left_out = ", ".join(f"{count} {status}" for status, count in result.not_executed.items())
+        lines.append(f"Rows that did not execute, left out: {left_out}.")
+    if result.earlier_files:
+        lines.append(
+            f"Read together with {some(result.earlier_files, 'trade export')} kept earlier."
+        )
+    if result.earlier_unreadable:
+        lines.append(
+            f"{some(result.earlier_unreadable, 'trade export')} kept earlier could not be read "
+            "again."
+        )
+    lines.append(
+        f"{some(result.count(Verdict.IMPORTED), 'instrument')} {would}imported with "
+        f"{some(result.added, 'transaction')}, {result.count(Verdict.ALREADY_IMPORTED)} already "
+        f"imported, {result.count(Verdict.SKIPPED)} skipped."
+    )
+    for outcome in result.outcomes:
+        match outcome.verdict:
+            case Verdict.IMPORTED:
+                lines.append(
+                    f"  {outcome.symbol}: {would}imported, {outcome.added} of its "
+                    f"{some(outcome.trades, 'trade')} new."
+                )
+            case Verdict.ALREADY_IMPORTED:
+                note = f" {outcome.reason}" if outcome.reason else ""
+                lines.append(f"  {outcome.symbol}: already imported.{note}")
+            case Verdict.SKIPPED:
+                lines.append(f"  {outcome.symbol}: skipped. {outcome.reason}")
+    if result.checked_only:
+        lines.append("Only checked: nothing was written.")
+    return lines
+
+
+def import_trade_export(settings: Settings, path: Path, *, check_only: bool) -> int:
+    """Load Groww's stocks trade export as Kushagra downloaded it, or only check it."""
+    content = path.read_bytes()
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            result = import_trades(
+                session,
+                RawStore(settings.raw_data_dir),
+                content=content,
+                now=utc_now(),
+                check_only=check_only,
+            )
+            if check_only:
+                session.rollback()
+            else:
+                session.commit()
+    finally:
+        engine.dispose()
+    for line in _trade_sentences(path.name, result):
+        print(line)
     return 0
 
 

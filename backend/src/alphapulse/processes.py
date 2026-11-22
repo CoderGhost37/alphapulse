@@ -109,6 +109,20 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     actions_import.add_argument("file", type=Path)
 
+    trades = subcommands.add_parser("trades", help="Work with the ledger's broker trades.")
+    trades_import = trades.add_subparsers(dest="action", required=True).add_parser(
+        "import",
+        help="Load Groww's stocks trade export XLSX, as downloaded. An instrument's trades are "
+        "stored only when every export kept so far accounts for the whole quantity in Groww's "
+        "latest holdings sync; the rest are named with the reason. Rerunning adds nothing.",
+    )
+    trades_import.add_argument(
+        "--check",
+        action="store_true",
+        help="Print what would be imported and skipped, and write nothing.",
+    )
+    trades_import.add_argument("file", type=Path)
+
     market = subcommands.add_parser("market", help="Work with market-wide data.")
     nifty_pe = market.add_subparsers(dest="dataset", required=True).add_parser(
         "nifty-pe", help="Work with an index's P/E, P/B and dividend yield history."
@@ -227,6 +241,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     elif args.command == "corporate-actions":
         try:
             sys.exit(commands.import_corporate_actions(settings, args.file))
+        except (OSError, ValueError) as error:
+            parser.error(f"{args.file}: {error}")
+    elif args.command == "trades":
+        try:
+            sys.exit(commands.import_trade_export(settings, args.file, check_only=args.check))
         except (OSError, ValueError) as error:
             parser.error(f"{args.file}: {error}")
     elif args.command == "market":

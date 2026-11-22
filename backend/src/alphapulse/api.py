@@ -43,6 +43,7 @@ from alphapulse.system_api import router as system_router
 from alphapulse.tax_api import router as tax_router
 from alphapulse.tax_desk_api import router as tax_desk_router
 from alphapulse.themes_api import router as themes_router
+from alphapulse.trades_api import router as trades_router
 from alphapulse.universe_api import router as universe_router
 from alphapulse.valuation_api import router as valuation_router
 from alphapulse.watchlist_api import router as watchlist_router
@@ -116,6 +117,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         market_router,
         valuation_router,
         ledger_router,
+        trades_router,
         corporate_actions_router,
         holdings_router,
         exit_loads_router,
