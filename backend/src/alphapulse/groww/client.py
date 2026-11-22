@@ -169,7 +169,7 @@ def _body(response: httpx2.Response) -> object:
 
 def _message(body: object) -> str:
     if isinstance(body, dict) and isinstance(error := body.get("error"), dict):
-        message = error.get("displayMessage") or error.get("message")
+        message = error.get("displayMessage") or error.get("errorMessage") or error.get("message")
         if isinstance(message, str):
             return message.strip()
     return ""
@@ -179,7 +179,9 @@ def _failure(shown: str, response: httpx2.Response, *, login: bool) -> GrowwCall
     status = response.status_code
     message = _message(_body(response))
     said = f": {message}" if message else ""
-    if login and status == 400:
+    # Seen 22 Nov 2026: an approval key not approved that day gets 403 "Session approval
+    # required before generating token".
+    if login and (status == 400 or (status == 403 and "approval" in message.lower())):
         state = LoginStatus.NEEDS_APPROVAL
         detail = f"Groww refused the login{said}"
     elif status in (401, 403):

@@ -146,6 +146,25 @@ def test_the_token_does_not_print(groww: FakeGroww) -> None:
             "Groww refused the login: Please approve the key on Groww Cloud",
         ),
         (
+            httpx2.Response(
+                403,
+                content=json.dumps(
+                    {
+                        "header": None,
+                        "error": {
+                            "errorCode": "403",
+                            "errorMessage": "Session approval required before generating token",
+                        },
+                        "response": None,
+                    }
+                ).encode(),
+                headers=JSON,
+            ),
+            LoginStatus.NEEDS_APPROVAL,
+            403,
+            "Groww refused the login: Session approval required before generating token",
+        ),
+        (
             httpx2.Response(401, content=error_body("Invalid API key")),
             LoginStatus.REJECTED,
             401,
