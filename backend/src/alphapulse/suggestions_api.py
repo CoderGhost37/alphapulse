@@ -20,7 +20,7 @@ from alphapulse.models.enums import (
 )
 from alphapulse.rules_api import RuleEventOut, event_out
 from alphapulse.suggestions import store
-from alphapulse.suggestions.health import HEALTH, JobFailed
+from alphapulse.suggestions.health import HEALTH, InputDue, JobFailed, LoginExpiring
 from alphapulse.suggestions.store import (
     InvalidMoveError,
     MoveRefusedError,
@@ -59,6 +59,13 @@ class LoginExpiringOut(BaseModel):
     checked_at: IstDatetime = Field(description="The token check the reminder read.")
 
 
+class InputDueOut(BaseModel):
+    reason: Literal["input_due"]
+    input: str = Field(description="Which manual input: amc_portfolios, nifty_pe and so on.")
+    period: str = Field(description="The occasion it is due for, such as a month.")
+    items: list[str] = Field(description="What is missing, or where to get it.")
+
+
 class NotificationOut(BaseModel):
     channel: NotificationChannel
     status: NotificationStatus
@@ -80,10 +87,18 @@ class InboxSuggestionOut(BaseModel):
     event: RuleEventOut | None = Field(
         description="For a rule suggestion: the event, the rule as it was and every input."
     )
-    health: Annotated[JobFailedOut | LoginExpiringOut, Field(discriminator="reason")] | None = (
-        Field(description="For a data-health suggestion: what was found.")
-    )
+    health: (
+        Annotated[JobFailedOut | LoginExpiringOut | InputDueOut, Field(discriminator="reason")]
+        | None
+    ) = Field(description="For a data-health suggestion: what was found.")
     notifications: list[NotificationOut]
+
+
+OUTS: dict[type, type[JobFailedOut | LoginExpiringOut | InputDueOut]] = {
+    JobFailed: JobFailedOut,
+    LoginExpiring: LoginExpiringOut,
+    InputDue: InputDueOut,
+}
 
 
 class SuggestionCountsOut(BaseModel):
@@ -139,7 +154,7 @@ def _outs(db: Db, rows: list[Suggestion], now: datetime) -> list[InboxSuggestion
         health = None
         if row.detail is not None:
             detail = HEALTH.validate_python(row.detail)
-            out = JobFailedOut if isinstance(detail, JobFailed) else LoginExpiringOut
+            out = OUTS[type(detail)]
             health = out.model_validate(detail.model_dump())
         found.append(
             InboxSuggestionOut(

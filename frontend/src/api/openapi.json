@@ -6385,6 +6385,7 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "input_due": "#/components/schemas/InputDueOut",
                     "job_failed": "#/components/schemas/JobFailedOut",
                     "login_expiring": "#/components/schemas/LoginExpiringOut"
                   },
@@ -6396,6 +6397,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/LoginExpiringOut"
+                  },
+                  {
+                    "$ref": "#/components/schemas/InputDueOut"
                   }
                 ]
               },
@@ -6526,6 +6530,41 @@
           "working"
         ],
         "title": "IndicatorOut",
+        "type": "object"
+      },
+      "InputDueOut": {
+        "properties": {
+          "input": {
+            "description": "Which manual input: amc_portfolios, nifty_pe and so on.",
+            "title": "Input",
+            "type": "string"
+          },
+          "items": {
+            "description": "What is missing, or where to get it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "period": {
+            "description": "The occasion it is due for, such as a month.",
+            "title": "Period",
+            "type": "string"
+          },
+          "reason": {
+            "const": "input_due",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "input",
+          "period",
+          "items"
+        ],
+        "title": "InputDueOut",
         "type": "object"
       },
       "IsinCapOut": {

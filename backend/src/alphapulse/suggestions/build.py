@@ -8,6 +8,8 @@ every channel. Each suggestion's `key` names its source, so building again adds 
 - `login_expiring:upstox:<expiry day>:<reminder>`: the Upstox token, accepted at its latest
   check, within 14, 3 or 1 days of its expiry, or expiring today. A token that has expired, or
   that Upstox refused, fails the `upstox_token_check` run, which brings a `job_run` suggestion.
+- `input_due:<input>:<period>`: a file only Kushagra can supply has fallen due
+  (`suggestions.inputs`), unless a reminder for that input is still open or snoozed.
 
 The words are fixed per condition and say what to consider, never an order. They carry no
 figures: the screen shows the event's inputs, or the finding's detail, through its formatters.
@@ -16,6 +18,7 @@ figures: the screen shows the event's inputs, or the finding's detail, through i
 from collections.abc import Collection, Mapping
 from datetime import datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -34,8 +37,9 @@ from alphapulse.models.enums import (
     SuggestionState,
 )
 from alphapulse.settings import Settings
+from alphapulse.suggestions import inputs
 from alphapulse.suggestions.channels import deliver, notify
-from alphapulse.suggestions.health import JobFailed, LoginExpiring
+from alphapulse.suggestions.health import InputDue, JobFailed, LoginExpiring
 from alphapulse.upstox.token_check import REMINDER_DAYS, days_left
 
 LIVE = (SuggestionState.OPEN, SuggestionState.SNOOZED)
@@ -206,14 +210,40 @@ def _expiring_login(session: Session, now: datetime) -> int:
     return 1
 
 
-def build(session: Session, now: datetime, jobs: Collection[str]) -> int:
+def _inputs_due(session: Session, now: datetime, amc_store: Path | None) -> int:
+    added = 0
+    for due in inputs.due(session, now, amc_store):
+        key = f"input_due:{due.input.value}:{due.period}"
+        live = session.scalar(
+            select(Suggestion.id).where(
+                Suggestion.kind == SuggestionKind.DATA_HEALTH,
+                Suggestion.detail["reason"].astext == "input_due",
+                Suggestion.detail["input"].astext == due.input.value,
+                Suggestion.state.in_(LIVE),
+            )
+        )
+        if live is not None or _exists(session, key):
+            continue
+        suggestion = _new(SuggestionKind.DATA_HEALTH, key, due.headline, due.action, now)
+        detail = InputDue(input=due.input.value, period=due.period, items=list(due.items))
+        suggestion.detail = detail.model_dump(mode="json")
+        _add(session, suggestion, now)
+        added += 1
+    return added
+
+
+def build(
+    session: Session, now: datetime, jobs: Collection[str], *, amc_store: Path | None = None
+) -> int:
     """Add every suggestion not yet built, in the caller's transaction. `jobs` names the
-    registered jobs, whose failures count. Returns the suggestions added.
+    registered jobs, whose failures count, and `amc_store` the mutual fund consensus store the
+    AMC reminder reads. Returns the suggestions added.
     """
     return (
         _from_events(session, now)
         + _failed_jobs(session, now, jobs)
         + _expiring_login(session, now)
+        + _inputs_due(session, now, amc_store)
     )
 
 
@@ -223,7 +253,8 @@ def build_suggestions(context: JobContext) -> int:
 
     # Built and committed before anything is sent, on a session of its own because the run's
     # session commits only with the run's success.
+    settings = Settings()
     with Session(context.engine) as session:
-        added = build(session, context.started_at, JOBS.keys())
+        added = build(session, context.started_at, JOBS.keys(), amc_store=settings.mf_consensus_dir)
         session.commit()
-        return added + deliver(session, Settings(), context.started_at)
+        return added + deliver(session, settings, context.started_at)

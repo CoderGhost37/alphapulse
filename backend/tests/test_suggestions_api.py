@@ -18,7 +18,8 @@ from alphapulse import auth
 from alphapulse.api import create_app
 from alphapulse.auth_api import CSRF_HEADER
 from alphapulse.jobs.registry import JOBS
-from alphapulse.models import AuditLog
+from alphapulse.models import AuditLog, Suggestion
+from alphapulse.models.enums import SuggestionKind, SuggestionState
 from alphapulse.rules import store as rules
 from alphapulse.rules.evaluate import evaluate
 from alphapulse.settings import Settings
@@ -86,6 +87,37 @@ def test_the_inbox_shows_each_suggestion_with_its_working(client: TestClient) ->
     assert [r["id"] for r in only_health["suggestions"]] == [health["id"]]
     assert only_health["counts"]["open"] == 1
     assert len(inbox(client, limit=2)["suggestions"]) == 2
+
+
+def test_a_due_input_shows_what_is_missing(client: TestClient, clean_ops: Engine) -> None:
+    with Session(clean_ops) as session:
+        session.add(
+            Suggestion(
+                kind=SuggestionKind.DATA_HEALTH,
+                key="input_due:amc_portfolios:2026-11",
+                headline="November 2026 portfolio files are missing for 2 AMCs",
+                action="Save each AMC's file.",
+                created_at=NOW + timedelta(minutes=1),
+                state=SuggestionState.OPEN,
+                state_changed_at=NOW + timedelta(minutes=1),
+                detail={
+                    "reason": "input_due",
+                    "input": "amc_portfolios",
+                    "period": "2026-11",
+                    "items": ["alpha", "beta"],
+                },
+            )
+        )
+        session.commit()
+
+    newest = inbox(client)["suggestions"][0]
+
+    assert newest["health"] == {
+        "reason": "input_due",
+        "input": "amc_portfolios",
+        "period": "2026-11",
+        "items": ["alpha", "beta"],
+    }
 
 
 def test_snooze_dismiss_and_act_move_it_and_are_audited(

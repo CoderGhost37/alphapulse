@@ -5157,7 +5157,7 @@ export interface components {
              * Health
              * @description For a data-health suggestion: what was found.
              */
-            health: (components["schemas"]["JobFailedOut"] | components["schemas"]["LoginExpiringOut"]) | null;
+            health: (components["schemas"]["JobFailedOut"] | components["schemas"]["LoginExpiringOut"] | components["schemas"]["InputDueOut"]) | null;
             /** Id */
             id: number;
             kind: components["schemas"]["SuggestionKind"];
@@ -5193,6 +5193,29 @@ export interface components {
             /** Value */
             value: string | null;
             working: components["schemas"]["WorkingOut"] | null;
+        };
+        /** InputDueOut */
+        InputDueOut: {
+            /**
+             * Input
+             * @description Which manual input: amc_portfolios, nifty_pe and so on.
+             */
+            input: string;
+            /**
+             * Items
+             * @description What is missing, or where to get it.
+             */
+            items: string[];
+            /**
+             * Period
+             * @description The occasion it is due for, such as a month.
+             */
+            period: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            reason: "input_due";
         };
         /** IsinCapOut */
         IsinCapOut: {
