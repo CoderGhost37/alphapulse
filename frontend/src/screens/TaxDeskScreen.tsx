@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useHoldings, type LotTerm } from '../api/holdings'
 import {
+  realisedCsvUrl,
   useRealised,
   useSellPreview,
   type Bucket,
@@ -31,8 +32,8 @@ import { accountName } from './ledgerLabels'
 import { ASSET_CLASS_LABELS, financialYear } from './taxLabels'
 import desk from './TaxDeskScreen.module.css'
 import { Figure } from './TaxFigure'
-import { saleTaxCalculation, saleTaxText } from './taxYear'
-import { YearSection } from './TaxYearView'
+import { carriesForward, saleTaxCalculation, saleTaxText, yearTaxCalculation } from './taxYear'
+import { YearSection, YearTaxLines } from './TaxYearView'
 
 const LEDGER = 'Ledger, replayed into FIFO lots with this sale added'
 const PROFILE = 'Your tax profile, Settings'
@@ -814,28 +815,93 @@ function partColumns(show: Open): readonly Column<RealisedPart>[] {
       ),
     },
     { id: 'term', header: 'Term', cell: (part) => <TermBadge term={part.term} /> },
+    { id: 'section', header: 'Section', cell: (part) => part.section ?? '–' },
     { id: 'tax', header: 'Tax', cell: (part) => <TaxCell part={part} /> },
   ]
+}
+
+const REASONS_SHOWN = 3
+
+function YearReasons({ reasons }: { reasons: readonly string[] }) {
+  if (reasons.length === 0) return null
+  const more = reasons.length - REASONS_SHOWN
+  return (
+    <ul aria-label="Why the year cannot be estimated">
+      {reasons.slice(0, REASONS_SHOWN).map((reason) => (
+        <li key={reason}>Cannot estimate: {reason}</li>
+      ))}
+      {more > 0 && <li>And {more} more, each in the working.</li>}
+    </ul>
+  )
+}
+
+function RealisedYearSection({ data, show }: { data: Realised; show: Open }) {
+  const year = data.year
+  const fy = financialYear(data.financial_year)
+  const returnFiled = year.rules.find((rule) => rule.code === 'carry_forward.return_filed')
+  return (
+    <section className={styles.reasons} aria-label="The realised year after set-off">
+      <dl className={styles.summary}>
+        {data.groups.map((group) => (
+          <div key={`${group.tax_asset_class}-${group.term}`}>
+            <dt>
+              {classLabel(group.tax_asset_class)}, {group.term === null ? 'no term' : group.term === 'long' ? 'long-term' : 'short-term'}
+            </dt>
+            <dd className="tabular">
+              <Change kind="inr" value={group.gain} />
+            </dd>
+          </div>
+        ))}
+        <div>
+          <dt>Tax for {fy} after set-off</dt>
+          <dd>
+            <Figure open={() => show(yearTaxCalculation(data))} name="Tax on realised gains after set-off, how was this calculated">
+              {year.tax.total === null ? 'Cannot estimate' : formatInr(year.tax.total)}
+            </Figure>
+          </dd>
+        </div>
+      </dl>
+      {year.tax.total === null && <p className={styles.hint}>{formatInr(year.covered_total)} on the parts that can be estimated.</p>}
+      <YearReasons reasons={year.tax.cannot_estimate} />
+      {year.profile_note ? (
+        <p className={styles.hint}>{year.profile_note} Its carried-forward losses are left out too.</p>
+      ) : (
+        <p className={styles.hint}>
+          Losses carried in from your profile: {formatInr(year.short_carried_in)} short-term, {formatInr(year.long_carried_in)} long-term.
+        </p>
+      )}
+      <YearTaxLines tax={year.tax} caption={`Gains of ${fy}, after set-off`} stepsLabel="Losses set off this year" />
+      {returnFiled && carriesForward(year.tax) && <p className={styles.hint}>{returnFiled.says}</p>}
+      {year.profile_items.length > 0 && (
+        <p className={styles.hint}>
+          Your profile’s gains for the year, {year.profile_items.map((item) => `${item.what} ${formatInr(item.gain, { signed: true })}`).join('; ')}, are taken as realised outside this ledger. A figure typed there for trades
+          since imported counts twice.
+        </p>
+      )}
+    </section>
+  )
 }
 
 function RealisedCard({ show, year, setYear }: { show: Open; year: number | null; setYear: (year: number) => void }) {
   const realised = useRealised(year)
   const data: Realised | undefined = realised.data
-  const shown = data?.financial_year ?? year
+  const shown = year ?? data?.financial_year ?? null
   return (
     <Card
       title={shown === null ? 'Realised gains' : `Realised gains, ${financialYear(shown)}`}
-      description="From the sells already entered, by asset class and term, with tax estimated as a preview’s is."
+      description="From the sells already entered and your profile’s figures for the year, with the year’s tax after set-off as a sell preview works it."
       actions={
-        shown !== null && (
-          <div className={styles.actions}>
-            <Button variant="ghost" onClick={() => setYear(shown - 1)} disabled={shown <= 2023}>
-              Earlier year
-            </Button>
-            <Button variant="ghost" onClick={() => setYear(shown + 1)}>
-              Later year
-            </Button>
-          </div>
+        data && (
+          <label className={styles.field}>
+            <span className={styles.label}>Financial year</span>
+            <select className={styles.select} value={shown ?? data.financial_year} onChange={(event) => setYear(Number(event.target.value))}>
+              {data.years.map((option) => (
+                <option key={option} value={option}>
+                  {financialYear(option)}
+                </option>
+              ))}
+            </select>
+          </label>
         )
       }
     >
@@ -847,48 +913,19 @@ function RealisedCard({ show, year, setYear }: { show: Open; year: number | null
       )}
       {data && (
         <>
+          <RealisedYearSection data={data} show={show} />
           {data.parts.length === 0 ? (
             <p className={styles.hint}>
               No sell entered from {formatIstDate(data.start)} to {formatIstDate(data.before)}, the day after the year.
             </p>
           ) : (
             <>
-              <dl className={styles.summary}>
-                {data.groups.map((group) => (
-                  <div key={`${group.tax_asset_class}-${group.term}`}>
-                    <dt>
-                      {classLabel(group.tax_asset_class)}, {group.term === null ? 'no term' : group.term === 'long' ? 'long-term' : 'short-term'}
-                    </dt>
-                    <dd className="tabular">
-                      <Change kind="inr" value={group.gain} />
-                    </dd>
-                  </div>
-                ))}
-                <div>
-                  <dt>Estimated tax</dt>
-                  <dd>
-                    <Figure open={() => show(totalCalculation(data.estimate, data.profile.updated_at, financialYear(data.financial_year)))} name="Estimated tax on realised gains, how was this calculated">
-                      {data.estimate.total === null ? 'Cannot estimate' : formatInr(data.estimate.total)}
-                    </Figure>
-                  </dd>
-                </div>
-              </dl>
-              <EstimateNotes estimate={data.estimate} />
               <DataTable caption="Realised parts of lots" columns={partColumns(show)} rows={data.parts} rowKey={(part) => `${part.sale_transaction_id}-${part.origin}`} stacked />
-              <DataTable
-                caption="Realised tax by rule"
-                columns={bucketColumns(show, data.profile.updated_at)}
-                rows={data.estimate.buckets}
-                rowKey={(bucket) => bucket.rule.code}
-                stacked
-                empty={<p className={styles.hint}>No realised gain here can be estimated.</p>}
-              />
+              <a href={realisedCsvUrl(data.financial_year)} download className={styles.link}>
+                Download the parts as CSV
+              </a>
             </>
           )}
-          {data.exemption.profile_note && <p className={styles.hint}>{data.exemption.profile_note}</p>}
-          <p className={styles.hint}>
-            Gains realised outside this ledger come from your profile: {formatInr(data.exemption.from_profile, { signed: true })} of long-term equity gains used the exemption first.
-          </p>
         </>
       )}
     </Card>
