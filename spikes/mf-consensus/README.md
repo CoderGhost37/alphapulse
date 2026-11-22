@@ -53,7 +53,9 @@ Two limits follow from that rule. A scheme launched this month has no file to su
 
 Tested by fetching October 2026 into an empty store that knew only September: 20 of the 41 AMCs were reached, and every October file the store holds for those 20 came back byte for byte, with no other file fetched. `--check` repeats the address part of that test without downloading. The other 21 need one visit a month. Some renamed a file between the two months (Abakkus, AlphaGrep, Franklin Templeton, UTI) or added or dropped one (Aditya Birla Sun Life, Bandhan, NJ). The rest list files through a form, a script or a browser: Axis, Bank of India, Invesco, ITI, Jio BlackRock, JM Financial, Mahindra Manulife, Mirae, Quant, Quantum, SBI, Sundaram, The Wealth Company and Trust. Each `manifest.json` says how October's file was reached. In October that meant decoding the file list with the site's own script for Mahindra Manulife and JM Financial, and pressing the page's download button in a headless browser for Axis and ITI.
 
-Some AMC sites refuse a server's address even in a real browser. On 21 Nov 2026 these were Kotak, Edelweiss, Bajaj Finserv, WhiteOak, Groww, Navi and LIC. Their files have to be saved from a home connection into the same `raw/<amc_slug>/<month>/` folders. The spike does not work around a site's block.
+Seven AMC sites refuse a server's address even in a real browser: Kotak, Edelweiss, Bajaj Finserv, WhiteOak, Groww, Navi and LIC (checked 21 Nov 2026). The spike does not work around a site's block. Kushagra downloads their files on his own machine each month, they are copied into the same `raw/<amc_slug>/<month>/` folders, and `--record` adds them to the manifests. Their September and October 2026 files went in this way on 23 Nov 2026. `fetch_month.py` lists these seven for a visit every month, because a file saved by hand has no address to follow.
+
+For a file saved by hand, store the consolidated workbook when the AMC has one. When it publishes one file per scheme (WhiteOak, Navi) or splits equity from debt (LIC), store only the files of schemes AMFI lists under an equity category. Debt, hybrid, index and fund of funds files stay out.
 
 ## How it works
 
@@ -92,7 +94,17 @@ The draft takes stocks held by at least 10% of schemes that sit at or above thei
 
 **No recommendation on partial data.** Kushagra's rule of 21 Nov 2026: a recommendation is given only once the data has all the metrics for an informed decision. So a stock gets a fundamentals score only when it has every Tier A metric its sector's set weighs, and the draft is withheld altogether while any stock that clears the ownership screen lacks one. A ranking that drops the stocks it cannot measure would leave them out for lack of data and not on merit. While withheld, the Draft 20 tab shows what is missing, for which stocks, with the app's own reason for each, and no `draft-20-<month>.csv` is written.
 
-On 21 Nov 2026 the draft is withheld. All 93 stocks in the running lack a metric, and 59 of them lack only the promoter holding change, which no company has until the December 2026 shareholding pattern is stored in January 2027. 32 lack EPS growth, 20 of them because their share count rises in a way no stored bonus or split explains (an older bonus or split, or a merger). An NSE corporate actions file uploaded to the app states the older bonuses and splits.
+On 23 Nov 2026 the draft is withheld. All 90 stocks in the running lack a metric. 89 lack the promoter holding change, which no company has until the December 2026 shareholding pattern is stored in January 2027, and 70 of them lack nothing else. The other one is outside the Nifty 500 and has no fundamentals on file.
+
+18 lack EPS growth. On 21 Nov 2026 it was 32 of 93, 20 of them because their share count rose in a way no stored bonus or split explained. An NSE corporate actions file for 2023 to November 2026, imported into the app before the export of 23 Nov 2026, states the older bonuses and splits and gave 12 of those 20 their EPS growth back. Of the 18 left:
+
+- 6 still show a rise in share count that no stored bonus or split explains: a merger, a large issue, or a profit figure that includes minority interests.
+- 1 has a split that cannot be placed in a year.
+- 7 have a diluted EPS that is not positive at both ends of the three years, so no growth rate exists for them.
+- 2 have no diluted EPS for a period the metric needs.
+- 1 has no two consecutive years of statements, and 1 has a newest year more than 18 months old.
+
+So when the promoter holding change arrives in January 2027, 20 stocks would still be waiting: these 18, one that lacks cash conversion, and the one with no fundamentals on file. The Draft 20 tab names each with the app's reason.
 
 The rule counts Tier A metrics only. It does not count valuation or the Tier B sector KPIs (net interest margin and NPAs for banks, for example), which the app has no value for yet. The tab lists them beside each stock.
 
@@ -100,7 +112,8 @@ Decided on 23 Nov 2026: the promoter holding change stays required, so the first
 
 ## Known limits
 
-- A scheme whose file could not be downloaded or matched is absent. The Coverage tab lists every scheme in AMFI's list with its status.
+- A scheme whose file could not be downloaded or matched is absent. The Coverage tab lists every scheme in AMFI's list with its status. For October 2026 it is 8 of 589: two HDFC schemes whose files were not found, two with no October portfolio yet (Carnelian Small Cap, Choice Large & Mid Cap), three AMFI still lists but whose AMC publishes no portfolio (HDFC Long Term Advantage Plan, Tata Quant Fund, Navi ELSS Tax Saver Fund, whose last NAV in AMFI's file is 10 Apr 2026), and ICICI Prudential US Bluechip Equity Fund, whose foreign stocks the parser does not pick up.
+- A scheme's equity can be a small part of it. WhiteOak Capital Dividend Yield Fund's file states 24% in listed shares and most of the rest in REITs and InvITs, which are left out, so the check prints it as outside 40 to 102% without failing.
 - Industry labels come from the AMCs and differ slightly between them. The workbook shows the label most schemes use for the stock.
 - Disclosures are month-end snapshots. Trades inside the month do not show.
 - Fundamentals cover the Nifty 500 only. A base-list stock outside it shows "Waiting for data: no fundamentals on file", and it withholds the draft like any other.
