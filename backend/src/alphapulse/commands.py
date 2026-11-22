@@ -33,6 +33,7 @@ from alphapulse.scoring.backtest import take_backtest
 from alphapulse.settings import Settings
 from alphapulse.tax import rules as tax_rules
 from alphapulse.tax import schemes as tax_schemes
+from alphapulse.telegram import TelegramError, open_telegram, read_bot
 from alphapulse.universe.caps import CapImport, CaptureOutcome, import_cap_file
 from alphapulse.universe.importer import NIFTY_500, import_constituents
 from alphapulse.upstox import UpstoxError, UpstoxLoginMissingError, open_client
@@ -335,6 +336,24 @@ def upstox_check(
     print(login)
     print(catalogue or "Catalogue: empty. Run `alphapulse job run upstox_instruments`.")
     return 0 if usable and catalogue else 1
+
+
+TELEGRAM_TEST = "AlphaPulse can reach this chat. Suggestions and reminders are copied here."
+
+
+def telegram_test(settings: Settings, *, transport: httpx2.BaseTransport | None = None) -> int:
+    try:
+        bot = read_bot(settings)
+        if bot is None:
+            print("Telegram is off: TELEGRAM_BOT_TOKEN_FILE and TELEGRAM_CHAT_ID are not set.")
+            return 1
+        with open_telegram(bot, transport) as chat:
+            chat.send(TELEGRAM_TEST)
+    except TelegramError as error:
+        print(f"The test message was not sent. {error}")
+        return 1
+    print("Telegram took the test message.")
+    return 0
 
 
 def _read_new_password(from_stdin: bool) -> str:

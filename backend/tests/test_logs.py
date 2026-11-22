@@ -10,6 +10,7 @@ from alphapulse.logs import setup_logging
 SECRET = "s3cr3t-Val_9"
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.c2lnbmF0dXJlLWJ5dGVz"  # gitleaks:allow
 OPENAI_KEY = "sk-proj-fake-openai-key-for-tests"  # gitleaks:allow
+TELEGRAM_TOKEN = "123456789:AAfake-telegram_bot-token-for-tests0000"  # gitleaks:allow
 
 log = logging.getLogger("alphapulse.test")
 
@@ -73,6 +74,15 @@ CASES: list[tuple[str, str, str, Callable[[], None]]] = [
         ),
     ),
     ("totp code", "492039", "groww login", lambda: log.info("groww login totp code %s", "492039")),
+    (
+        "telegram bot token in a logged url",
+        TELEGRAM_TOKEN,
+        "/sendMessage",
+        lambda: log.info(
+            'HTTP Request: POST https://api.telegram.org/bot%s/sendMessage "HTTP/1.1 200 OK"',
+            TELEGRAM_TOKEN,
+        ),
+    ),
     (
         "totp secret uri",
         SECRET,
