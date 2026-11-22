@@ -69,7 +69,13 @@ from alphapulse.lots.engine import (
 from alphapulse.lots.periods import months_held
 from alphapulse.lots.store import Holding, InstrumentHolding, SchemeHolding, stored_lots
 from alphapulse.models import Account, Instrument, Scheme, Transaction
-from alphapulse.models.enums import TaxAssetClass, TaxRateKind, TaxRuleStatus, TaxTerm
+from alphapulse.models.enums import (
+    TaxAssetClass,
+    TaxRateKind,
+    TaxRuleStatus,
+    TaxTerm,
+    TransactionType,
+)
 from alphapulse.tax.estimate import Estimate, Taxed, estimate, indexation_reason
 from alphapulse.tax.exit_loads import Applied, Schedule, applied, load_amount, schedule_of
 from alphapulse.tax.profile import TaxProfile, tax_profile
@@ -823,17 +829,23 @@ class RealisedYear:
     groups: tuple[RealisedGroup, ...]
     estimate: Estimate
     exemption: ExemptionUsed
+    inputs: YearInputs
+    # The year after set-off, as a preview's without its sale.
+    tax: YearTax
     profile: TaxProfile
     profile_updated_at: datetime
 
 
-def realised_year(session: Session, year: int) -> RealisedYear:
-    """Gains from stored sells in the financial year, by asset class and term, with their tax
-    estimated as a preview's is, after what the profile says was realised elsewhere.
+def realised_year(session: Session, year: int, today: date) -> RealisedYear:
+    """Gains from stored sells in the financial year, by asset class and term, and the year's
+    tax after set-off with the profile's figures, as a preview on `today` works it without its
+    sale.
     """
     rules = stored_rules(session)
     profile, updated_at = tax_profile(session)
     items = realised_items(session, rules, year)
+    start, before = year_bounds(year)
+    inputs = year_inputs(profile, rules, min(max(today, start), before - timedelta(days=1)), items)
     from_profile, note = _profile_part(profile, year)
     before_sells = ExemptionUsed(year, from_profile, note, Decimal(0), 0, None)
     figures = estimate([r.item.taxed() for r in items], profile, before_sells.used)
@@ -841,7 +853,6 @@ def realised_year(session: Session, year: int) -> RealisedYear:
     for r in items:
         groups.setdefault((r.tax_class.asset_class, r.item.term.term), []).append(r.item.gain)
     order = {klass: index for index, klass in enumerate(TaxAssetClass)}
-    start, before = year_bounds(year)
     return RealisedYear(
         financial_year=year,
         start=start,
@@ -859,6 +870,19 @@ def realised_year(session: Session, year: int) -> RealisedYear:
         ),
         estimate=figures,
         exemption=exemption_used(profile, year, items),
+        inputs=inputs,
+        tax=inputs.tax(profile),
         profile=profile,
         profile_updated_at=updated_at,
     )
+
+
+DISPOSALS = (TransactionType.SELL, TransactionType.SWITCH_OUT)
+
+
+def realised_years(session: Session, today: date) -> list[int]:
+    """Financial years with a stored sell or switch-out, and the current one, oldest first."""
+    days = session.scalars(
+        select(Transaction.trade_date).where(Transaction.type.in_(DISPOSALS)).distinct()
+    )
+    return sorted({financial_year(today), *(financial_year(day) for day in days)})

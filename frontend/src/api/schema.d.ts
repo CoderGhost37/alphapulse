@@ -1979,8 +1979,9 @@ export interface paths {
         };
         /**
          * Realised Gains
-         * @description Gains from the sells already entered in a financial year, by asset class and term, with
-         *     their tax estimated as a preview's is, after the profile's realised 112A gains.
+         * @description Gains from the sells already entered in a financial year, by asset class and term, and
+         *     the year's tax after set-off with the profile's figures, as a preview works it without its
+         *     sale.
          */
         get: operations["realised_gains_api_tax_realised_get"];
         put?: never;
@@ -7620,6 +7621,12 @@ export interface components {
              * Format: date
              */
             start: string;
+            year: components["schemas"]["RealisedYearOut"];
+            /**
+             * Years
+             * @description Financial years with a stored sell or switch-out, and the current one.
+             */
+            years: number[];
         };
         /** RealisedPartOut */
         RealisedPartOut: {
@@ -7672,6 +7679,11 @@ export interface components {
             /** Sale Transaction Id */
             sale_transaction_id: number;
             /**
+             * Section
+             * @description The section of the part's rule; null with no rule.
+             */
+            section: string | null;
+            /**
              * Sold On
              * Format: date
              */
@@ -7691,6 +7703,38 @@ export interface components {
             tax: "estimated" | "cannot_estimate" | "locked";
             tax_asset_class: components["schemas"]["TaxAssetClass"] | null;
             term: components["schemas"]["LotTermOut"];
+        };
+        /** RealisedYearOut */
+        RealisedYearOut: {
+            /**
+             * Covered Total
+             * @description Tax, surcharge and cess on what can be estimated, even when the total is null.
+             */
+            covered_total: string;
+            /** Long Carried In */
+            long_carried_in: string;
+            /**
+             * Profile Items
+             * @description The profile's gains realised outside this ledger; the sells are the parts.
+             */
+            profile_items: components["schemas"]["YearItemOut"][];
+            /**
+             * Profile Note
+             * @description Why the profile's figures are left out.
+             */
+            profile_note: string | null;
+            /**
+             * Rules
+             * @description The set-off rules, with their passages.
+             */
+            rules: components["schemas"]["SetOffRuleOut"][];
+            /**
+             * Short Carried In
+             * @description The profile's short-term loss carried in.
+             */
+            short_carried_in: string;
+            /** @description The year after set-off, as a preview's without its sale. */
+            tax: components["schemas"]["YearTaxOut"];
         };
         /**
          * Reason

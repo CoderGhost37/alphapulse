@@ -23,6 +23,7 @@ from ledger_seed import (
     RELIANCE,
     SELL,
     TCS,
+    TODAY,
     D,
     close,
     demat,
@@ -49,6 +50,7 @@ from alphapulse.tax.profile import set_tax_profile as save_profile
 from alphapulse.tax.profile import tax_profile
 from alphapulse.tax.rules import sync_tax_rules
 from alphapulse.tax.schemes import set_override
+from alphapulse.tax.setoff import Loss
 
 INFY = "INE009A01021"
 HDFCBANK = "INE040A01034"
@@ -359,13 +361,13 @@ def test_older_gold_etf_units_sold_in_the_past_stay_unresolved_where_still_true(
 
     # A unit bought before 1 Apr 2023 and sold before 23 Jul 2024 after 36 months: 20% with
     # indexation, and the cost inflation index is not stored, so no estimate.
-    (older,) = realised_year(session, 2023).items
+    (older,) = realised_year(session, 2023, TODAY).items
     assert older.item.rule is not None
     assert older.item.rule.code == "gold_silver_etf.before-2023.ltcg.2023-04-01"
     assert older.item.cannot_estimate is not None and "indexation" in older.item.cannot_estimate
     # A unit bought from 1 Apr 2023 and sold before 1 Apr 2025 was a specified fund's: short-term
     # at the slab rate, 10 x 15 = 150 at 25% = 37.50, cess 1.50, total 39.
-    year = realised_year(session, 2024)
+    year = realised_year(session, 2024, TODAY)
     (newer,) = year.items
     assert (newer.item.rule.code, newer.item.term.term) == (  # type: ignore[union-attr]
         "gold_silver_etf.from-2023.slab.2023-04-01",
@@ -496,7 +498,7 @@ def test_realised_gains_across_the_23_july_2024_split(session: Session, shares: 
     trade(session, shares, HDFCBANK, entry(SELL, date(2024, 6, 10), "100", "2000"))
     trade(session, shares, HDFCBANK, entry(SELL, date(2024, 9, 10), "100", "1600"))
 
-    year = realised_year(session, 2024)
+    year = realised_year(session, 2024, TODAY)
 
     # June: 100 x 1,000 = 100,000 long-term at 10%. September: 100 x 600 = 60,000 at 12.5%.
     # The year's 1.25 lakh goes to June's gain first (100,000), leaving 25,000 for
@@ -529,7 +531,7 @@ def test_realised_gains_for_a_year_by_asset_class_and_term(
     trade(session, shares, RELIANCE, entry(BUY, date(2026, 6, 1), "10", "1000", "10"))
     trade(session, shares, RELIANCE, entry(SELL, date(2026, 9, 1), "4", "1300", "4"))
 
-    year = realised_year(session, 2026)
+    year = realised_year(session, 2026, TODAY)
 
     # The March sell is in FY 2025-26 and is left out. TCS in May: 20,000 long-term, exempt.
     # RELIANCE in September: 5,200 - 4 - 4,000 - 4 = 1,192 short-term: 20% = 238.40,
@@ -542,15 +544,90 @@ def test_realised_gains_for_a_year_by_asset_class_and_term(
     assert year.estimate.total == D("247.936")
 
 
+def test_a_realised_loss_is_set_off_against_the_years_other_gains(
+    session: Session, shares: Account
+) -> None:
+    instrument(session, TCS, "TCS")
+    instrument(session, INFY, "INFY")
+    trade(session, shares, TCS, entry(BUY, date(2024, 1, 10), "100", "3000"))
+    trade(session, shares, TCS, entry(SELL, date(2026, 5, 4), "100", "6000"))
+    trade(session, shares, INFY, entry(BUY, date(2026, 5, 4), "100", "1500"))
+    trade(session, shares, INFY, entry(SELL, date(2026, 7, 1), "100", "1000"))
+
+    tax = realised_year(session, 2026, TODAY).tax
+
+    # TCS: 100 x 3,000 = 300,000 long-term under 112A. INFY: 100 x -500 = -50,000 short-term
+    # under 111A, with no 111A gain to net against, so the whole loss goes against the 112A
+    # gain: 300,000 - 50,000 - 125,000 exempt = 125,000 at 12.5% = 15,625, cess 625, total
+    # 16,250. Rule by rule, without set-off, it would be 22,750.
+    assert [(step.loss, step.charge.exemption, step.amount) for step in tax.steps] == [
+        (Loss.SHORT_THIS_YEAR, D(125000), D(50000))
+    ]
+    (line,) = tax.charges
+    assert (line.set_off, line.exemption_used, line.taxable, line.tax) == (
+        D(50000),
+        D(125000),
+        D(125000),
+        D(15625),
+    )
+    assert (tax.complete, tax.total) == (True, D(16250))
+
+
+def test_a_year_with_no_sells_carries_the_profiles_losses_forward_whole(
+    session: Session,
+) -> None:
+    profile(session, short_term_loss_carried=D(30000), long_term_loss_carried=D(50000))
+
+    year = realised_year(session, 2026, TODAY)
+
+    assert year.items == () and year.groups == ()
+    assert (year.tax.total, year.tax.charges, year.tax.steps) == (D(0), (), ())
+    assert year.tax.carried_forward(TaxTerm.SHORT) == D(30000)
+    assert year.tax.carried_forward(TaxTerm.LONG) == D(50000)
+
+
+def test_the_profiles_carried_losses_absorb_a_realised_gain(
+    session: Session, shares: Account
+) -> None:
+    instrument(session, TCS, "TCS")
+    profile(session, short_term_loss_carried=D(30000), long_term_loss_carried=D(50000))
+    trade(session, shares, TCS, entry(BUY, date(2026, 5, 4), "100", "3000"))
+    trade(session, shares, TCS, entry(SELL, date(2026, 6, 1), "50", "3500"))
+
+    tax = realised_year(session, 2026, TODAY).tax
+
+    # 50 x 500 = 25,000 short-term under 111A. The carried long-term loss cannot touch it, so
+    # 25,000 of the 30,000 short-term loss is used and 5,000 carries forward. No tax.
+    assert [(step.loss, step.amount) for step in tax.steps] == [(Loss.SHORT_CARRIED, D(25000))]
+    assert tax.total == D(0)
+    assert tax.carried_forward(TaxTerm.SHORT) == D(5000)
+    assert tax.carried_forward(TaxTerm.LONG) == D(50000)
+
+
+def test_the_profile_counts_only_in_its_own_financial_year(session: Session) -> None:
+    profile(session, financial_year=2025, realised_stcg_slab=D(3000), short_term_loss_carried=D(9))
+
+    this_year = realised_year(session, 2026, TODAY)
+    its_year = realised_year(session, 2025, TODAY)
+
+    assert this_year.inputs.profile_note is not None
+    assert "FY 2025-26" in this_year.inputs.profile_note
+    assert (this_year.inputs.items, this_year.inputs.short_carried_in) == ((), D(0))
+    assert this_year.tax.total == D(0)
+    # FY 2025-26: 3,000 at the slab less the 9 carried in: 2,991 at 25% = 747.75, cess 29.91.
+    assert its_year.inputs.profile_note is None
+    assert its_year.tax.total == D("777.66")
+
+
 def test_a_preview_changes_nothing_stored(
     session: Session, reliance: Instrument, shares: Account
 ) -> None:
     trade(session, shares, RELIANCE, entry(BUY, date(2026, 6, 1), "10", "1000"))
-    before = realised_year(session, 2026)
+    before = realised_year(session, 2026, TODAY)
 
     sell(session, shares, RELIANCE, "10")
 
-    assert realised_year(session, 2026).items == before.items == ()
+    assert realised_year(session, 2026, TODAY).items == before.items == ()
 
 
 @pytest.mark.parametrize(

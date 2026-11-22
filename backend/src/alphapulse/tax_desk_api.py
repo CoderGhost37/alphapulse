@@ -4,7 +4,7 @@ Both are worked out when asked and change nothing. The preview is a POST only be
 input is a structured body with exact decimals as text; it writes nothing.
 """
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 
@@ -30,13 +30,16 @@ from alphapulse.tax.preview import (
     LotLoad,
     PreviewNotFoundError,
     PreviewRefusedError,
+    RealisedItem,
+    RealisedYear,
     YearView,
     financial_year,
     preview,
     realised_year,
+    realised_years,
 )
 from alphapulse.tax.profile import TaxProfile
-from alphapulse.tax.setoff import SET_OFF_RULES, Charge, Loss, YearTax
+from alphapulse.tax.setoff import SET_OFF_RULES, Charge, Loss, YearItem, YearTax
 from alphapulse.tax_api import Exact as Percent
 from alphapulse.tax_api import SourceOut, TaxRuleOut
 
@@ -399,26 +402,27 @@ class YearViewOut(BaseModel):
     rules: list[SetOffRuleOut] = Field(description="The set-off rules, with their passages.")
 
 
+def _year_item(item: YearItem) -> YearItemOut:
+    return YearItemOut(
+        source="sale"
+        if item.source == "sale"
+        else "sells"
+        if item.source == "sells"
+        else "profile",
+        what=item.what,
+        gain=item.gain,
+        charge=None if item.charge is None else _charge(item.charge),
+        cannot_estimate=item.cannot_estimate,
+    )
+
+
 def _year(view: YearView) -> YearViewOut:
     return YearViewOut(
         financial_year=view.financial_year,
         profile_note=view.profile_note,
         short_carried_in=view.short_carried_in,
         long_carried_in=view.long_carried_in,
-        items=[
-            YearItemOut(
-                source="sale"
-                if item.source == "sale"
-                else "sells"
-                if item.source == "sells"
-                else "profile",
-                what=item.what,
-                gain=item.gain,
-                charge=None if item.charge is None else _charge(item.charge),
-                cannot_estimate=item.cannot_estimate,
-            )
-            for item in view.items
-        ],
+        items=[_year_item(item) for item in view.items],
         without_sale=_year_tax(view.without_sale),
         with_sale=_year_tax(view.with_sale),
         sale_tax=view.sale_tax,
@@ -715,6 +719,7 @@ class RealisedPartOut(SoldPartOut):
     name: str
     symbol: str | None
     tax_asset_class: TaxAssetClass | None
+    section: str | None = Field(description="The section of the part's rule; null with no rule.")
 
 
 class RealisedGroupOut(BaseModel):
@@ -724,56 +729,78 @@ class RealisedGroupOut(BaseModel):
     parts: int
 
 
+class RealisedYearOut(BaseModel):
+    profile_note: str | None = Field(description="Why the profile's figures are left out.")
+    short_carried_in: Exact = Field(description="The profile's short-term loss carried in.")
+    long_carried_in: Exact
+    profile_items: list[YearItemOut] = Field(
+        description="The profile's gains realised outside this ledger; the sells are the parts."
+    )
+    tax: YearTaxOut = Field(description="The year after set-off, as a preview's without its sale.")
+    covered_total: Exact = Field(
+        description="Tax, surcharge and cess on what can be estimated, even when the total is null."
+    )
+    rules: list[SetOffRuleOut] = Field(description="The set-off rules, with their passages.")
+
+
 class RealisedOut(BaseModel):
     financial_year: int = Field(description="2026 is FY 2026-27.")
     start: date
     before: date = Field(description="The first day after the year.")
+    years: list[int] = Field(
+        description="Financial years with a stored sell or switch-out, and the current one."
+    )
     parts: list[RealisedPartOut] = Field(description="Every sold part of a lot, oldest first.")
     groups: list[RealisedGroupOut] = Field(description="By asset class, then term.")
     estimate: TaxEstimateOut
     exemption: ExemptionUsedOut = Field(
         description="What the profile and these sells used of the 112A exemption."
     )
+    year: RealisedYearOut
     profile: ProfileUsedOut
     disclaimer: str
 
 
+FinancialYearQuery = Annotated[
+    int | None,
+    Query(ge=2000, le=2100, description="The first year of the financial year; now if null."),
+]
+
+
+def _realised(db: Db, now: datetime, fy: int | None) -> RealisedYear:
+    today = now.astimezone(IST).date()
+    return realised_year(db, fy if fy is not None else financial_year(today), today)
+
+
+def _realised_part(r: RealisedItem) -> RealisedPartOut:
+    target = r.target
+    return RealisedPartOut.model_validate(
+        {
+            **_part(r.item, isinstance(target, Instrument)),
+            "sale_transaction_id": r.item.match.sale,
+            "account": _account(r.account),
+            "key": target.isin if isinstance(target, Instrument) else str(target.amfi_code),
+            "name": target.name,
+            "symbol": target.symbol if isinstance(target, Instrument) else None,
+            "tax_asset_class": r.tax_class.asset_class,
+            "section": None if r.item.rule is None else r.item.rule.section,
+        }
+    )
+
+
 @router.get("/realised", responses=problems(422))
-def realised_gains(
-    db: Db,
-    now: Now,
-    fy: Annotated[
-        int | None,
-        Query(ge=2023, le=2100, description="The first year of the financial year; now if null."),
-    ] = None,
-) -> RealisedOut:
-    """Gains from the sells already entered in a financial year, by asset class and term, with
-    their tax estimated as a preview's is, after the profile's realised 112A gains.
+def realised_gains(db: Db, now: Now, fy: FinancialYearQuery = None) -> RealisedOut:
+    """Gains from the sells already entered in a financial year, by asset class and term, and
+    the year's tax after set-off with the profile's figures, as a preview works it without its
+    sale.
     """
-    year = fy if fy is not None else financial_year(now.astimezone(IST).date())
-    found = realised_year(db, year)
-    parts = []
-    for r in found.items:
-        target = r.target
-        whole = isinstance(target, Instrument)
-        parts.append(
-            RealisedPartOut.model_validate(
-                {
-                    **_part(r.item, whole),
-                    "sale_transaction_id": r.item.match.sale,
-                    "account": _account(r.account),
-                    "key": target.isin if isinstance(target, Instrument) else str(target.amfi_code),
-                    "name": target.name,
-                    "symbol": target.symbol if isinstance(target, Instrument) else None,
-                    "tax_asset_class": r.tax_class.asset_class,
-                }
-            )
-        )
+    found = _realised(db, now, fy)
     return RealisedOut(
-        financial_year=year,
+        financial_year=found.financial_year,
         start=found.start,
         before=found.before,
-        parts=parts,
+        years=realised_years(db, now.astimezone(IST).date()),
+        parts=[_realised_part(r) for r in found.items],
         groups=[
             RealisedGroupOut(
                 tax_asset_class=group.asset_class,
@@ -785,6 +812,17 @@ def realised_gains(
         ],
         estimate=_estimate(found.estimate),
         exemption=_used(found.exemption),
+        year=RealisedYearOut(
+            profile_note=found.inputs.profile_note,
+            short_carried_in=found.inputs.short_carried_in,
+            long_carried_in=found.inputs.long_carried_in,
+            profile_items=[
+                _year_item(item) for item in found.inputs.items if item.source == "profile"
+            ],
+            tax=_year_tax(found.tax),
+            covered_total=found.tax.total,
+            rules=SET_OFF_RULES_OUT,
+        ),
         profile=_profile(found.profile, found.profile_updated_at),
         disclaimer=DISCLAIMER,
     )

@@ -219,6 +219,7 @@ const REALISED: Realised = {
   financial_year: 2026,
   start: '2026-04-01',
   before: '2027-04-01',
+  years: [2024, 2025, 2026],
   parts: [
     {
       ...LOT,
@@ -231,11 +232,27 @@ const REALISED: Realised = {
       name: 'Infosys Ltd',
       symbol: 'INFY',
       tax_asset_class: 'listed_equity_share',
+      section: STCG_111A.section,
     },
   ],
   groups: [{ tax_asset_class: 'listed_equity_share', term: 'short', gain: '1192.0000', parts: 1 }],
   estimate: { ...ESTIMATE, total: '247.9360', covered_total: '247.9360' },
   exemption: { financial_year: 2026, from_profile: '0.0000', profile_note: null, from_sells: '0', sells: 0, used: '0', unknown: null },
+  year: {
+    profile_note: null,
+    short_carried_in: '0.0000',
+    long_carried_in: '0.0000',
+    profile_items: [],
+    tax: {
+      ...NO_TAX,
+      charges: [{ charge: STCG_111A, gains: '1192.0000', netted: '0.0000', set_off: '0.0000', remaining: '1192.0000', exemption_used: '0.0000', taxable: '1192.0000', tax: '238.4000' }],
+      tax: '238.4000',
+      cess: '9.5360',
+      total: '247.9360',
+    },
+    covered_total: '247.9360',
+    rules: [SET_OFF_RULE],
+  },
   profile: PREVIEW.profile,
   disclaimer: PREVIEW.disclaimer,
 }
