@@ -7,6 +7,7 @@ import uvicorn
 from fastapi import Depends, FastAPI, Response, status
 from pydantic import BaseModel
 from redis import Redis
+from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy.exc import SQLAlchemyError
 
 from alphapulse.auth_api import require_csrf_header, require_session
@@ -28,6 +29,8 @@ from alphapulse.holdings_api import router as holdings_router
 from alphapulse.instruments_api import router as instruments_router
 from alphapulse.journal_api import router as journal_router
 from alphapulse.ledger_api import router as ledger_router
+from alphapulse.live_api import Relay
+from alphapulse.live_api import router as live_router
 from alphapulse.macro_api import router as macro_router
 from alphapulse.market_api import router as market_router
 from alphapulse.news_api import router as news_router
@@ -56,15 +59,18 @@ class Health(BaseModel):
     database: Literal["ok", "error"]
 
 
-def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
+def create_app(settings: Settings, clock: Clock = utc_now, relay: Relay | None = None) -> FastAPI:
     engine = create_db_engine(settings)
     redis = Redis.from_url(settings.redis_url, socket_timeout=2, socket_connect_timeout=2)
+    # No socket timeout: a live stream waits on its subscription for as long as the feed is quiet.
+    live_redis = AsyncRedis.from_url(settings.redis_url, socket_connect_timeout=2)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         engine.dispose()
         redis.close()
+        await live_redis.aclose()
 
     app = FastAPI(
         title="AlphaPulse", lifespan=lifespan, dependencies=[Depends(require_csrf_header)]
@@ -82,6 +88,9 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
 
     app.state.engine = engine
     app.state.redis = redis
+    app.state.live_redis = live_redis
+    app.state.relay = relay or Relay()
+    app.state.live_streams = 0
     app.state.clock = clock
     app.state.auth_cookie_secure = settings.auth_cookie_secure
     app.state.raw_store = RawStore(settings.raw_data_dir)
@@ -112,6 +121,7 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
         watchlist_router,
         connections_router,
         feed_router,
+        live_router,
         instruments_router,
         news_router,
         market_router,
@@ -130,5 +140,10 @@ def create_app(settings: Settings, clock: Clock = utc_now) -> FastAPI:
 
 def run(settings: Settings) -> None:
     uvicorn.run(
-        create_app(settings), host=settings.api_host, port=settings.api_port, log_config=None
+        create_app(settings),
+        host=settings.api_host,
+        port=settings.api_port,
+        log_config=None,
+        # An open live stream would otherwise hold a restart until systemd's stop timeout.
+        timeout_graceful_shutdown=5,
     )
