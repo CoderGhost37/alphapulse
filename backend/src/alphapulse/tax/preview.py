@@ -339,6 +339,55 @@ def _name(target: Instrument | Scheme) -> str:
 
 
 @dataclass(frozen=True)
+class YearInputs:
+    """A financial year's gains and losses before any sale: the profile's realised figures and
+    carried-forward losses when the profile is for that year, then every stored sell.
+    """
+
+    financial_year: int
+    # Why the profile's figures are left out, when it is for another year.
+    profile_note: str | None
+    short_carried_in: Decimal
+    long_carried_in: Decimal
+    items: tuple[YearItem, ...]
+
+    def tax(self, profile: TaxProfile, extra: Sequence[YearItem] = ()) -> YearTax:
+        return year_tax(
+            [*self.items, *extra],
+            profile,
+            short_carried=self.short_carried_in,
+            long_carried=self.long_carried_in,
+        )
+
+
+def year_inputs(
+    profile: TaxProfile, rules: Sequence[Rule], day: date, sells: Sequence[RealisedItem]
+) -> YearInputs:
+    """`day` picks the stored rates for the profile's figures and names the financial year."""
+    year = financial_year(day)
+    _, note = _profile_part(profile, year)
+    counted = note is None
+    return YearInputs(
+        financial_year=year,
+        profile_note=note,
+        short_carried_in=profile.short_term_loss_carried if counted else Decimal(0),
+        long_carried_in=profile.long_term_loss_carried if counted else Decimal(0),
+        items=(
+            *(profile_items(profile, rules, day) if counted else []),
+            *(
+                _item(
+                    "sells",
+                    f"{_name(r.target)}, sold {day_text(r.item.match.sold_on)}: {r.item.origin}",
+                    r.item,
+                    profile,
+                )
+                for r in sells
+            ),
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class YearView:
     """The sale's financial year with and without the sale: every gain and loss, set off
     under `setoff.SET_OFF_RULES`, and what is carried forward.
@@ -374,35 +423,15 @@ def year_view(
     sells: Sequence[RealisedItem],
     sale: Sequence[YearItem],
 ) -> YearView:
-    year = financial_year(day)
-    _, note = _profile_part(profile, year)
-    counted = note is None
-    others = [
-        *(profile_items(profile, rules, day) if counted else []),
-        *(
-            _item(
-                "sells",
-                f"{_name(r.target)}, sold {day_text(r.item.match.sold_on)}: {r.item.origin}",
-                r.item,
-                profile,
-            )
-            for r in sells
-        ),
-    ]
-    short_in = profile.short_term_loss_carried if counted else Decimal(0)
-    long_in = profile.long_term_loss_carried if counted else Decimal(0)
-
-    def work(items: Sequence[YearItem]) -> YearTax:
-        return year_tax(items, profile, short_carried=short_in, long_carried=long_in)
-
+    base = year_inputs(profile, rules, day, sells)
     return YearView(
-        financial_year=year,
-        profile_note=note,
-        short_carried_in=short_in,
-        long_carried_in=long_in,
-        items=(*others, *sale),
-        without_sale=work(others),
-        with_sale=work([*others, *sale]),
+        financial_year=base.financial_year,
+        profile_note=base.profile_note,
+        short_carried_in=base.short_carried_in,
+        long_carried_in=base.long_carried_in,
+        items=(*base.items, *sale),
+        without_sale=base.tax(profile),
+        with_sale=base.tax(profile, sale),
     )
 
 
