@@ -385,15 +385,18 @@ export interface paths {
         };
         /**
          * List Actions
-         * @description Every split and bonus in the ledger, or one instrument's, newest ex-date first.
+         * @description Every split, bonus and demerger in the ledger, or one instrument's, newest ex-date
+         *     first. A demerger is listed under the company that demerged.
          */
         get: operations["list_actions_api_corporate_actions_get"];
         put?: never;
         /**
          * Add Action
-         * @description Confirm a split or bonus by hand. It is stored confirmed and every account's lots of the
-         *     instrument are rebuilt: a split keeps each lot's date and cost, a bonus adds zero-cost lots
-         *     dated on the ex-date. Audited as `corporate_action_add`.
+         * @description Confirm a split, bonus or demerger by hand. It is stored confirmed and every account's
+         *     lots of the instrument are rebuilt: a split keeps each lot's date and cost, a bonus adds
+         *     zero-cost lots dated on the ex-date, and a demerger moves `cost_share_percent` of each
+         *     lot's cost to a lot of `child_isin` in the same account, which keeps the lot's acquisition
+         *     date and can be sold from the ex-date. Audited as `corporate_action_add`.
          */
         post: operations["add_action_api_corporate_actions_post"];
         delete?: never;
@@ -484,8 +487,9 @@ export interface paths {
         post?: never;
         /**
          * Delete Action
-         * @description Remove a split or bonus entered by hand and rebuild the lots without it. Refused when a
-         *     later sell needed the units it added. Audited as `corporate_action_delete`.
+         * @description Remove a split, bonus or demerger entered by hand and rebuild the lots without it, in
+         *     both companies for a demerger. Refused when a later sell needed the units it added. Audited
+         *     as `corporate_action_delete`.
          */
         delete: operations["delete_action_api_corporate_actions__action_id__delete"];
         options?: never;
@@ -4004,7 +4008,7 @@ export interface components {
             price: string;
             /**
              * Quantity
-             * @description Units, at most 6 places; whole for a share.
+             * @description Units, at most 6 places; whole for a share, except a sell of the part of a share a bonus or demerger allotted.
              */
             quantity: string;
             /** Stt Paid */
@@ -5554,6 +5558,16 @@ export interface components {
         /** LedgerActionIn */
         LedgerActionIn: {
             /**
+             * Child Isin
+             * @description A demerger's only: the share of the company that left.
+             */
+            child_isin?: string | null;
+            /**
+             * Cost Share Percent
+             * @description A demerger's only: the percent of the cost of acquisition that moves to the new shares, as the company's notice states it, above 0 and below 100 with at most 4 places.
+             */
+            cost_share_percent?: string | null;
+            /**
              * Ex Date
              * Format: date
              */
@@ -5567,15 +5581,27 @@ export interface components {
             ratio_from: number;
             /**
              * Ratio To
-             * @description ...a split leaves this many in their place and a bonus adds this many.
+             * @description ...a split leaves this many in their place, a bonus adds this many, and a demerger allots this many shares of the company that left.
              */
             ratio_to: number;
             type: components["schemas"]["CorporateActionType"];
         };
         /** LedgerActionOut */
         LedgerActionOut: {
+            /**
+             * Child Isin
+             * @description For a demerger, the share of the company that left, allotted to holders.
+             */
+            child_isin: string | null;
+            /** Child Label */
+            child_label: string | null;
             /** Confirmed At */
             confirmed_at: string | null;
+            /**
+             * Cost Share Percent
+             * @description For a demerger, the percent of each lot's cost that moved to those shares.
+             */
+            cost_share_percent: string | null;
             /**
              * Ex Date
              * Format: date
@@ -5666,7 +5692,7 @@ export interface components {
             price: string;
             /**
              * Quantity
-             * @description Units, at most 6 places; whole for a share.
+             * @description Units, at most 6 places; whole for a share, except a sell of the part of a share a bonus or demerger allotted.
              */
             quantity: string;
             /** Stt Paid */
@@ -6518,8 +6544,15 @@ export interface components {
             /**
              * Acquired On
              * Format: date
+             * @description The date the holding period counts from.
              */
             acquired_on: string;
+            /**
+             * Available From
+             * Format: date
+             * @description The first date the units existed to sell. Later than `acquired_on` only for shares allotted in a demerger, which keep the parent lot's date.
+             */
+            available_from: string;
             /** Days Held */
             days_held: number;
             /**

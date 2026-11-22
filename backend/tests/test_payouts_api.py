@@ -165,7 +165,7 @@ def test_a_share_dividend_goes_on_a_demat_holding(client: TestClient) -> None:
         ({"amount": "0"}, 422, "must be above 0"),
         ({"amount": "1.00001"}, 422, "at most 4"),
         ({"paid_on": "2026-11-21"}, 422, "after today"),
-        ({"paid_on": "2024-11-19"}, 409, "before the first transaction"),
+        ({"paid_on": "2024-11-19"}, 409, "was first held in this account"),
         ({"isin": RELIANCE, "amfi_code": None}, 422, "not a folio"),
         ({"amfi_code": ELSS_CODE}, 409, "has no transaction in Tax Saver Fund"),
         ({"amfi_code": 1}, 404, "No scheme has the AMFI code 1"),

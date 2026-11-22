@@ -3529,7 +3529,7 @@
             "type": "string"
           },
           "quantity": {
-            "description": "Units, at most 6 places; whole for a share.",
+            "description": "Units, at most 6 places; whole for a share, except a sell of the part of a share a bonus or demerger allotted.",
             "maxLength": 40,
             "pattern": "^\\d+(\\.\\d+)?$",
             "title": "Quantity",
@@ -7343,6 +7343,33 @@
       "LedgerActionIn": {
         "additionalProperties": false,
         "properties": {
+          "child_isin": {
+            "anyOf": [
+              {
+                "pattern": "^IN[A-Z0-9]{10}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A demerger's only: the share of the company that left.",
+            "title": "Child Isin"
+          },
+          "cost_share_percent": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "pattern": "^\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A demerger's only: the percent of the cost of acquisition that moves to the new shares, as the company's notice states it, above 0 and below 100 with at most 4 places.",
+            "title": "Cost Share Percent"
+          },
           "ex_date": {
             "format": "date",
             "title": "Ex Date",
@@ -7359,7 +7386,7 @@
             "type": "integer"
           },
           "ratio_to": {
-            "description": "...a split leaves this many in their place and a bonus adds this many.",
+            "description": "...a split leaves this many in their place, a bonus adds this many, and a demerger allots this many shares of the company that left.",
             "title": "Ratio To",
             "type": "integer"
           },
@@ -7379,6 +7406,29 @@
       },
       "LedgerActionOut": {
         "properties": {
+          "child_isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a demerger, the share of the company that left, allotted to holders.",
+            "title": "Child Isin"
+          },
+          "child_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Label"
+          },
           "confirmed_at": {
             "anyOf": [
               {
@@ -7390,6 +7440,18 @@
               }
             ],
             "title": "Confirmed At"
+          },
+          "cost_share_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a demerger, the percent of each lot's cost that moved to those shares.",
+            "title": "Cost Share Percent"
           },
           "ex_date": {
             "format": "date",
@@ -7454,6 +7516,9 @@
           "ex_date",
           "ratio_from",
           "ratio_to",
+          "child_isin",
+          "child_label",
+          "cost_share_percent",
           "confirmed_at",
           "source",
           "raw_artifact_id",
@@ -7633,7 +7698,7 @@
             "type": "string"
           },
           "quantity": {
-            "description": "Units, at most 6 places; whole for a share.",
+            "description": "Units, at most 6 places; whole for a share, except a sell of the part of a share a bonus or demerger allotted.",
             "maxLength": 40,
             "pattern": "^\\d+(\\.\\d+)?$",
             "title": "Quantity",
@@ -9528,8 +9593,15 @@
       "OpenLotOut": {
         "properties": {
           "acquired_on": {
+            "description": "The date the holding period counts from.",
             "format": "date",
             "title": "Acquired On",
+            "type": "string"
+          },
+          "available_from": {
+            "description": "The first date the units existed to sell. Later than `acquired_on` only for shares allotted in a demerger, which keep the parent lot's date.",
+            "format": "date",
+            "title": "Available From",
             "type": "string"
           },
           "days_held": {
@@ -9603,6 +9675,7 @@
         "required": [
           "origin",
           "acquired_on",
+          "available_from",
           "original_quantity",
           "remaining_quantity",
           "unit_cost",
@@ -22505,7 +22578,7 @@
     },
     "/api/corporate-actions": {
       "get": {
-        "description": "Every split and bonus in the ledger, or one instrument's, newest ex-date first.",
+        "description": "Every split, bonus and demerger in the ledger, or one instrument's, newest ex-date\nfirst. A demerger is listed under the company that demerged.",
         "operationId": "list_actions_api_corporate_actions_get",
         "parameters": [
           {
@@ -22558,7 +22631,7 @@
         ]
       },
       "post": {
-        "description": "Confirm a split or bonus by hand. It is stored confirmed and every account's lots of the\ninstrument are rebuilt: a split keeps each lot's date and cost, a bonus adds zero-cost lots\ndated on the ex-date. Audited as `corporate_action_add`.",
+        "description": "Confirm a split, bonus or demerger by hand. It is stored confirmed and every account's\nlots of the instrument are rebuilt: a split keeps each lot's date and cost, a bonus adds\nzero-cost lots dated on the ex-date, and a demerger moves `cost_share_percent` of each\nlot's cost to a lot of `child_isin` in the same account, which keeps the lot's acquisition\ndate and can be sold from the ex-date. Audited as `corporate_action_add`.",
         "operationId": "add_action_api_corporate_actions_post",
         "requestBody": {
           "content": {
@@ -22828,7 +22901,7 @@
     },
     "/api/corporate-actions/{action_id}": {
       "delete": {
-        "description": "Remove a split or bonus entered by hand and rebuild the lots without it. Refused when a\nlater sell needed the units it added. Audited as `corporate_action_delete`.",
+        "description": "Remove a split, bonus or demerger entered by hand and rebuild the lots without it, in\nboth companies for a demerger. Refused when a later sell needed the units it added. Audited\nas `corporate_action_delete`.",
         "operationId": "delete_action_api_corporate_actions__action_id__delete",
         "parameters": [
           {

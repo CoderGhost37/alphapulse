@@ -497,6 +497,100 @@ def test_a_stored_split_is_applied_before_the_quantity_is_compared(desk: Desk) -
     assert desk.status(ALPHA) is Reconciliation.RECONCILED
 
 
+def demerge(desk: Desk, parent: tuple[str, str], child: tuple[str, str]) -> None:
+    """Every 2 shares of `parent` held on 1 Jul 2026 got 1 of `child`, with 40% of the cost."""
+    found = {
+        row.isin: row
+        for row in desk.session.scalars(
+            select(Instrument).where(Instrument.isin.in_([parent[0], child[0]]))
+        )
+    }
+    actions.add_action(
+        desk.session,
+        found[parent[0]],
+        CorporateActionType.DEMERGER,
+        date(2026, 7, 1),
+        2,
+        1,
+        now=NOW,
+        child=found[child[0]],
+        cost_share_percent=Decimal(40),
+    )
+
+
+# ALPHA left BETA in a demerger: 10 BETA held gave 5 ALPHA, and 2 more ALPHA were bought.
+BETA_BUY = line(BETA, "BUY", "10.0", "1000.0", "06-04-2026 10:15 AM", "3001")
+ALPHA_BUY = line(ALPHA, "BUY", "2.0", "90.0", "03-08-2026 09:20 AM", "3002")
+
+
+def test_shares_allotted_in_a_demerger_reconcile_once_it_is_confirmed_with_no_trade(
+    desk: Desk,
+) -> None:
+    desk.sync({BETA: "10", ALPHA: "5"})
+    result = desk.load(BETA_BUY)
+    assert outcome(result, BETA) == (Verdict.IMPORTED, 1, None)
+    assert desk.status(ALPHA) is Reconciliation.NO_LOTS
+
+    demerge(desk, BETA, ALPHA)
+
+    assert (desk.status(ALPHA), desk.status(BETA)) == (
+        Reconciliation.RECONCILED,
+        Reconciliation.RECONCILED,
+    )
+    assert desk.transactions(ALPHA) == []
+    again = desk.load(BETA_BUY)
+    assert [item.isin for item in again.outcomes] == [BETA[0]]
+    assert outcome(again, BETA) == (Verdict.ALREADY_IMPORTED, 0, None)
+
+
+def test_a_company_both_allotted_and_bought_imports_on_the_upload_after_the_demerger(
+    desk: Desk,
+) -> None:
+    desk.sync({BETA: "10", ALPHA: "7"})
+
+    first = desk.load(BETA_BUY, ALPHA_BUY)
+
+    assert outcome(first, BETA) == (Verdict.IMPORTED, 1, None)
+    verdict, added, reason = outcome(first, ALPHA)
+    assert (verdict, added) == (Verdict.SKIPPED, 0)
+    assert reason is not None and "end at 2 but Groww holds 7" in reason
+    assert "a bonus, a split, a demerger or a transfer" in reason
+
+    demerge(desk, BETA, ALPHA)
+    assert desk.status(ALPHA) is Reconciliation.UNRECONCILED
+    second = desk.load(BETA_BUY, ALPHA_BUY)
+
+    assert outcome(second, ALPHA) == (Verdict.IMPORTED, 1, None)
+    assert desk.status(ALPHA) is Reconciliation.RECONCILED
+    lots = desk.session.scalars(
+        select(Lot)
+        .join(Instrument, Instrument.id == Lot.instrument_id)
+        .where(Instrument.isin == ALPHA[0])
+        .order_by(Lot.acquired_on)
+    ).all()
+    assert [
+        (lot.acquired_on, lot.available_from, lot.remaining_quantity, lot.unit_cost) for lot in lots
+    ] == [
+        (date(2026, 4, 6), date(2026, 7, 1), Decimal(5), Decimal(80)),
+        (date(2026, 8, 3), None, Decimal(2), Decimal(45)),
+    ]
+
+
+def test_a_company_that_left_another_is_settled_after_it_in_one_upload(desk: Desk) -> None:
+    desk.sync({BETA: "10", ALPHA: "7"})
+    demerge(desk, BETA, ALPHA)
+
+    result = desk.load(ALPHA_BUY, BETA_BUY)
+
+    assert [item.symbol for item in result.outcomes] == ["ALPHA", "BETA"]
+    assert outcome(result, BETA) == (Verdict.IMPORTED, 1, None)
+    assert outcome(result, ALPHA) == (Verdict.IMPORTED, 1, None)
+    assert (desk.status(ALPHA), desk.status(BETA)) == (
+        Reconciliation.RECONCILED,
+        Reconciliation.RECONCILED,
+    )
+
+
 def test_a_buy_entered_by_hand_counts_towards_the_whole_holding(desk: Desk) -> None:
     desk.sync({ALPHA: "8"})
     trade(desk.session, desk.account, ALPHA[0], entry(BUY, date(2024, 3, 1), "10", "80"))

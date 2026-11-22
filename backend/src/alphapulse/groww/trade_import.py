@@ -6,8 +6,16 @@ history. A trade becomes a transaction only as part of an instrument whose ledge
 trade on file is added, replays from nothing with no sell beyond what was bought and ends at
 exactly the quantity in Groww's latest holdings sync, 0 for a name Groww no longer lists. That
 is the check Holdings makes: the holding's lots are rebuilt as any ledger change rebuilds
-them, stored splits and bonuses included, and reconciled against the sync. An instrument that
-fails is left as it was, with nothing of it written, and is named with the reason.
+them, stored splits, bonuses and demergers included, and reconciled against the sync. An
+instrument that fails is left as it was, with nothing of it written, and is named with the
+reason.
+
+Shares allotted in a demerger are in no export. Once the demerger is confirmed they are lots
+without any trade, so a company held only that way is not in a file and reconciles on its own,
+and one also bought on the market imports when its trades and the allotted shares together
+reach Groww's quantity. A company that left another is settled after it, since its allotted
+shares come from that one's lots, and the lots of such a company are rebuilt whenever the
+other's trades are imported.
 
 The trades on file are those of this file and of every trade export kept before it, joined on
 the exchange, the exchange's id and the IST date. So the earlier years, exported later,
@@ -24,21 +32,21 @@ not need it.
 
 import hashlib
 import logging
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from enum import StrEnum
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from alphapulse.clock import IST
 from alphapulse.groww.trade_file import FileTrade, TradeFile, TradeFileError, parse_trade_file
 from alphapulse.holdings.broker import BrokerBook, Check, Reconciliation, broker_book, check
 from alphapulse.ledger.audit import audit
 from alphapulse.ledger.errors import InvalidEntryError, NotFoundError
-from alphapulse.ledger.rebuild import book_of, day_text, describe, lock_months
+from alphapulse.ledger.rebuild import book_of, day_text, describe, rebuild_with_dependents
 from alphapulse.ledger.transactions import (
     PRICE_LIMIT,
     PRICE_PLACES,
@@ -46,8 +54,8 @@ from alphapulse.ledger.transactions import (
     state_of,
 )
 from alphapulse.lots.engine import Disposal, IssueKind, LotBook
-from alphapulse.lots.store import InstrumentHolding, rebuild_lots
-from alphapulse.models import Account, RawArtifact, Transaction
+from alphapulse.lots.store import InstrumentHolding
+from alphapulse.models import Account, CorporateAction, Instrument, RawArtifact, Transaction
 from alphapulse.models.enums import AssetClass, Source
 from alphapulse.raw_store import XLSX_MEDIA_TYPE, RawStore
 
@@ -278,8 +286,8 @@ def _shortfall(
     if (found.held or Decimal(0)) < found.reported:
         return (
             f"{ends} but Groww holds {_plain(found.reported)}: export the earlier years too. "
-            "Shares from an IPO allotment, a bonus, a split or a transfer are in no export, so "
-            "enter those on Import."
+            "Shares from an IPO allotment, a bonus, a split, a demerger or a transfer are in no "
+            "export, so enter those on Import."
         )
     return (
         f"{ends} but Groww holds {_plain(found.reported)}, so a sell is missing: export up to "
@@ -388,7 +396,7 @@ def _settle(
     ]
     session.add_all(rows)
     session.flush()
-    book = rebuild_lots(session, holding, lock_months=lock_months(session, holding))
+    book = rebuild_with_dependents(session, holding)
     found = check(broker, instrument.id, book)
     if found.status is not Reconciliation.RECONCILED:
         reason = _shortfall(broker, instrument.id, found, book, by_hand or 0)
@@ -411,6 +419,25 @@ def _settle(
         )
     savepoint.commit()
     return outcome(Verdict.IMPORTED, added=len(rows), held=found.held)
+
+
+def _demerged_last(session: Session, on_file: dict[str, _OnFile]) -> list[str]:
+    """The ISINs on file in the order to settle them: a company that left another in a
+    demerger after that one, then by symbol.
+    """
+    parent, child = aliased(Instrument), aliased(Instrument)
+    pairs = session.execute(
+        select(parent.isin, child.isin)
+        .select_from(CorporateAction)
+        .join(parent, parent.id == CorporateAction.instrument_id)
+        .join(child, child.id == CorporateAction.child_instrument_id)
+    ).all()
+    depth: defaultdict[str, int] = defaultdict(int)
+    # A chain of demergers is at most as long as there are demergers.
+    for _ in pairs:
+        for above, below in pairs:
+            depth[below] = max(depth[below], depth[above] + 1)
+    return sorted(on_file, key=lambda isin: (depth[isin], on_file[isin].symbol, isin))
 
 
 def import_trades(
@@ -447,10 +474,11 @@ def import_trades(
             fetched_at=now,
         ).id
     on_file = _gather([*earlier, (raw_artifact_id, parsed)], now)
-    outcomes = tuple(
-        _settle(session, broker, isin, entry, now)
-        for isin, entry in sorted(on_file.items(), key=lambda item: (item[1].symbol, item[0]))
-    )
+    settled = [
+        _settle(session, broker, isin, on_file[isin], now)
+        for isin in _demerged_last(session, on_file)
+    ]
+    outcomes = tuple(sorted(settled, key=lambda outcome: (outcome.symbol, outcome.isin)))
     if check_only:
         whole.rollback()
     else:

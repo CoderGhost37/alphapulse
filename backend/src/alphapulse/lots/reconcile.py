@@ -34,6 +34,6 @@ class Reconciliation:
 
 def reconcile(book: LotBook, reported: Decimal, as_of: date, tolerance: Decimal) -> Reconciliation:
     held = sum(
-        (lot.remaining_quantity for lot in book.lots if lot.acquired_on <= as_of), Decimal(0)
+        (lot.remaining_quantity for lot in book.lots if lot.available_from <= as_of), Decimal(0)
     )
     return Reconciliation(held, reported, tolerance, book.issues)

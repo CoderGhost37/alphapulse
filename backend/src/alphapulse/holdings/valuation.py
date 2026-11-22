@@ -19,9 +19,14 @@ positive: a sell or switch out brings its amount less fees, and an IDCW payout o
 dividend its gross amount, before TDS, since TDS is tax paid on Kushagra's behalf and every
 other flow is before tax. A dividend reinvestment moves no money, so it is not a flow.
 
+Demerger. A demerger moves cost from one holding to another and no money, so neither holding
+has a rate of its own afterwards: its XIRR is missing with that reason, and the totals, which
+take both, still count every rupee. Shares allotted in one are held from its ex-date.
+
 Groww. A holding in the Groww demat carries its reconciliation against Groww's latest sync. A
-holding Groww lists with no transaction in that account has no lots yet, so it is valued apart
-from the ledger at Groww's quantity and left out of the totals, weights and XIRR.
+holding Groww lists with no ledger in that account, neither a transaction nor shares allotted
+in a demerger, has no lots yet, so it is valued apart from the ledger at Groww's quantity and
+left out of the totals, weights and XIRR.
 
 Income. A holding's income received is the gross of its dividends and IDCW payouts, with the
 TDS deducted from them alongside. The value today closes the flows on
@@ -32,7 +37,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
-from decimal import ROUND_HALF_EVEN, Decimal, localcontext
+from decimal import ROUND_FLOOR, ROUND_HALF_EVEN, Decimal, localcontext
 from enum import StrEnum
 
 from sqlalchemy import select
@@ -43,8 +48,8 @@ from alphapulse.clock import IST
 from alphapulse.holdings.broker import BrokerBook, Check, broker_book, check
 from alphapulse.ledger.actions import listed
 from alphapulse.ledger.rebuild import book_of, day_text, describe
-from alphapulse.lots.engine import LotBook
-from alphapulse.lots.store import Holding, InstrumentHolding, SchemeHolding
+from alphapulse.lots.engine import LotBook, through_demerger
+from alphapulse.lots.store import Holding, InstrumentHolding, SchemeHolding, holdings
 from alphapulse.maths.xirr import (
     DEFAULT_LOWER,
     DEFAULT_UPPER,
@@ -236,22 +241,6 @@ def _units(quantity: Decimal) -> str:
     return f"{quantity.normalize():f}"
 
 
-def holdings(session: Session) -> list[Holding]:
-    """Every account's holding with at least one transaction, in a stable order."""
-    rows = session.execute(
-        select(Transaction.account_id, Transaction.instrument_id, Transaction.scheme_id)
-        .distinct()
-        .order_by(Transaction.account_id, Transaction.instrument_id, Transaction.scheme_id)
-    ).all()
-    found: list[Holding] = []
-    for account_id, instrument_id, scheme_id in rows:
-        if instrument_id is not None:
-            found.append(InstrumentHolding(account_id, instrument_id))
-        elif scheme_id is not None:
-            found.append(SchemeHolding(account_id, scheme_id))
-    return found
-
-
 def latest_closes(session: Session, instrument_ids: Iterable[int], today: date) -> dict[int, Price]:
     ids = list(instrument_ids)
     if not ids:
@@ -407,8 +396,8 @@ def solve(flows: Sequence[Flow], value: Decimal | None, today: date, missing: st
 def _pending_actions(
     session: Session, holding: InstrumentHolding, first_trade: date, today: date
 ) -> list[str]:
-    """Splits and bonuses Upstox lists or an uploaded file states after the holding's first
-    trade that are not entered. Stored closes are adjusted for them, so the quantity and the
+    """Splits and bonuses Upstox lists or an uploaded file states after the holding was first
+    held that are not entered. Stored closes are adjusted for them, so the quantity and the
     close are on different bases.
     """
     pending: dict[tuple[str, date, int, int], str] = {}
@@ -427,6 +416,22 @@ def _pending_actions(
     return list(pending.values())
 
 
+DEMERGER_NO_RATE = (
+    "A demerger moved cost between this holding and another with no money moving, so this "
+    "holding has no rate of its own. The totals count both."
+)
+
+
+def _fraction(quantity: Decimal) -> str:
+    part = quantity - quantity.to_integral_value(ROUND_FLOOR)
+    return (
+        f"The lots hold {_units(quantity)}, and a demat holds whole shares. A bonus or demerger "
+        f"allotted the {_units(part)} of a share and the company paid cash for it: enter that on "
+        f"the Import screen as a sell of {_units(part)} on the day the cash came, at the cash "
+        f"divided by {_units(part)}."
+    )
+
+
 def _value(
     session: Session,
     holding: Holding,
@@ -438,7 +443,7 @@ def _value(
 ) -> HoldingValue:
     book = book_of(session, holding)
     open_lots = [
-        lot for lot in book.lots if lot.remaining_quantity > 0 and lot.acquired_on <= today
+        lot for lot in book.lots if lot.remaining_quantity > 0 and lot.available_from <= today
     ]
     quantity = sum((lot.remaining_quantity for lot in open_lots), Decimal(0))
     cost = sum((lot.remaining_cost for lot in open_lots), Decimal(0))
@@ -458,8 +463,17 @@ def _value(
     flows = _flows(session, holding)
     dividends = [row for row in _cash_flows(session, holding) if row.kind is CashFlowKind.DIVIDEND]
     pending: list[str] = []
-    if isinstance(holding, InstrumentHolding) and flows:
-        pending = _pending_actions(session, holding, min(flow.on for flow in flows), today)
+    issues = [describe(issue, book) for issue in book.issues]
+    starts = [flow.on for flow in flows] + [lot.available_from for lot in book.lots]
+    if isinstance(holding, InstrumentHolding) and starts:
+        pending = _pending_actions(session, holding, min(starts), today)
+        if quantity != quantity.to_integral_value():
+            issues.append(_fraction(quantity))
+    no_rate = missing
+    if no_rate is None and (
+        book.entitlements or any(through_demerger(lot.origin) for lot in book.lots)
+    ):
+        no_rate = DEMERGER_NO_RATE
     return HoldingValue(
         holding=holding,
         account=account,
@@ -477,8 +491,8 @@ def _value(
         income_tds=sum((row.tds for row in dividends), Decimal(0)),
         payouts=len(dividends),
         flows=tuple(flows),
-        xirr=solve(flows, value, today, missing),
-        issues=tuple(describe(issue, book) for issue in book.issues),
+        xirr=solve(flows, value, today, no_rate),
+        issues=tuple(issues),
         pending_actions=tuple(pending),
     )
 
