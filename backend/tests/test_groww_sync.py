@@ -22,6 +22,8 @@ from test_groww_client import (
     JSON,
     SECRET,
     TOKEN,
+    TOTP_SECRET,
+    TOTP_TOKEN,
     FakeGroww,
     error_body,
     holding_row,
@@ -31,7 +33,7 @@ from upstox_listing import list_on_upstox
 
 from alphapulse.api import create_app
 from alphapulse.clock import IST
-from alphapulse.groww.client import HOLDINGS_URL, LOGIN_URL
+from alphapulse.groww.client import HOLDINGS_URL, LOGIN_URL, totp_code
 from alphapulse.groww.sync import run_sync
 from alphapulse.holdings.broker import Reconciliation, checks
 from alphapulse.jobs.job import Job, JobContext
@@ -451,7 +453,76 @@ def test_groww_off_records_why_and_sends_nothing(harness: Harness) -> None:
     row = harness.status()
     assert (row.status, row.http_status) == (LoginStatus.MISSING, None)
     assert row.detail == (
-        "GROWW_API_KEY_FILE and GROWW_API_SECRET_FILE are not set, so Groww is off."
+        "Neither GROWW_TOTP_TOKEN_FILE and GROWW_TOTP_SECRET_FILE nor GROWW_API_KEY_FILE and "
+        "GROWW_API_SECRET_FILE are set, so Groww is off."
+    )
+
+
+def totp_settings(harness: Harness, tmp_path: Path, secret: str = TOTP_SECRET) -> Settings:
+    token_file, secret_file = tmp_path / "groww_totp_token", tmp_path / "groww_totp_secret"
+    token_file.write_text(f"{TOTP_TOKEN}\n")
+    secret_file.write_text(f"{secret}\n")
+    return harness.settings.model_copy(
+        update={"groww_totp_token_file": token_file, "groww_totp_secret_file": secret_file}
+    )
+
+
+def test_the_totp_key_logs_in_when_both_keys_are_set(harness: Harness, tmp_path: Path) -> None:
+    harness.answer(holding_row(*ALPHA, 1.0, 10.0))
+    result = harness.run(settings=totp_settings(harness, tmp_path))
+
+    assert (result.status, result.rows_changed) == (JobStatus.SUCCEEDED, 1)
+    login = harness.groww.requests[0]
+    assert login.headers["Authorization"] == f"Bearer {TOTP_TOKEN}"
+    assert json.loads(login.content) == {"key_type": "totp", "totp": totp_code(TOTP_SECRET, SLOT)}
+    assert harness.status().status is LoginStatus.OK
+
+
+def test_a_refused_totp_login_never_stores_the_code_groww_echoes(
+    harness: Harness, tmp_path: Path
+) -> None:
+    code = totp_code(TOTP_SECRET, SLOT)
+    harness.groww.login = lambda _: httpx2.Response(
+        400, content=error_body(f"TOTP {code} for {TOTP_SECRET} is not valid")
+    )
+    result = harness.run(settings=totp_settings(harness, tmp_path))
+
+    assert result.status is JobStatus.FAILED
+    row = harness.status()
+    assert (row.status, row.http_status) == (LoginStatus.REJECTED, 400)
+    for secret in (code, TOTP_SECRET):
+        assert secret not in (row.detail or "")
+        assert secret not in (result.error or "")
+
+
+def test_a_totp_secret_that_is_not_base32_fails_without_a_request(
+    harness: Harness, tmp_path: Path
+) -> None:
+    settings = totp_settings(harness, tmp_path, "not-base32!")
+    result = harness.run(settings=settings)
+
+    assert result.status is JobStatus.FAILED
+    assert harness.groww.requests == []
+    row = harness.status()
+    assert row.status is LoginStatus.UNREADABLE
+    assert row.detail == (
+        f"{settings.groww_totp_secret_file} must hold the base32 TOTP secret Groww showed "
+        "with the token."
+    )
+
+
+def test_a_totp_token_without_its_secret_fails_rather_than_use_the_approval_key(
+    harness: Harness, tmp_path: Path
+) -> None:
+    settings = totp_settings(harness, tmp_path).model_copy(update={"groww_totp_secret_file": None})
+    result = harness.run(settings=settings)
+
+    assert result.status is JobStatus.FAILED
+    assert harness.groww.requests == []
+    row = harness.status()
+    assert (row.status, row.detail) == (
+        LoginStatus.MISSING,
+        "GROWW_TOTP_SECRET_FILE is not set.",
     )
 
 
