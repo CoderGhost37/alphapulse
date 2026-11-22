@@ -35,7 +35,7 @@ const KIND_NAMES: Record<SuggestionKind, string> = {
   data_health: 'Data health',
 }
 
-const CHANNEL_NAMES = { in_app: 'in app' } as const
+const CHANNEL_NAMES = { in_app: 'in app', telegram: 'on Telegram' } as const
 
 type Show = (calculation: Calculation) => void
 
@@ -238,6 +238,7 @@ function SuggestionItem({ suggestion, specs, show }: { suggestion: Suggestion; s
   const delivered = suggestion.notifications
     .filter((n) => n.status === 'delivered')
     .map((n) => `${CHANNEL_NAMES[n.channel]} ${formatIstDateTime(n.delivered_at)}`)
+  const failed = suggestion.notifications.filter((n) => n.status === 'failed')
   return (
     <li className={styles.item} aria-labelledby={headingId} data-state={suggestion.state}>
       <div className={styles.itemHead}>
@@ -259,6 +260,11 @@ function SuggestionItem({ suggestion, specs, show }: { suggestion: Suggestion; s
         Built {formatIstDateTime(suggestion.created_at)}
         {delivered.length > 0 ? `; delivered ${delivered.join(', ')}.` : '.'}
       </p>
+      {failed.map((n) => (
+        <p key={n.channel} className={styles.delivery}>
+          Not delivered {CHANNEL_NAMES[n.channel]}, last tried {formatIstDateTime(n.attempted_at)}: {n.detail}
+        </p>
+      ))}
       {isLive(suggestion) && <Moves suggestion={suggestion} />}
     </li>
   )
