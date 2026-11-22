@@ -32,6 +32,7 @@ import {
 } from '../api/ledger'
 import { Button } from '../components/Button'
 import { ActionFileCard } from './ActionFileCard'
+import { TradeFileCard } from './TradeFileCard'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
 import { Page } from '../components/Page'
@@ -913,11 +914,6 @@ const FILES = [
     detail: 'A CAMS and KFintech consolidated account statement for every mutual fund folio, parsed in memory and reconciled against units per folio. The PDF and its password are not kept.',
     waits: 'Phase 0 item 4: parse one real CAS of yours with casparser, then main plan item 10.',
   },
-  {
-    title: 'Groww trade history',
-    detail: 'The trade history export from Groww, for the dates and prices of every share and ETF lot.',
-    waits: 'Phase 0 items 2 and 4: one real Groww export and the Groww login test, then main plan item 14.',
-  },
 ]
 
 export function ImportScreen() {
@@ -926,7 +922,7 @@ export function ImportScreen() {
     <Page>
       <PageHeader
         title="Import"
-        description="Bring in what no API gives you. Until the statement imports are built, enter accounts, transactions, payouts and corporate actions by hand; each is audited, and a transaction or action rebuilds the lots at once."
+        description="Bring in what no API gives you. Upload the Groww trade export for share and ETF lots. Until the CAS import is built, enter fund accounts, transactions, payouts and corporate actions by hand; each is audited, and a transaction or action rebuilds the lots at once."
       />
       {accounts.isPending && <p className={styles.hint}>Loading the accounts.</p>}
       <Message error={accounts.error} />
@@ -941,6 +937,7 @@ export function ImportScreen() {
           <ActionFileCard />
         </>
       )}
+      <TradeFileCard />
       {FILES.map((file) => (
         <Card key={file.title} title={file.title} description={file.detail}>
           <p className={styles.badges}>

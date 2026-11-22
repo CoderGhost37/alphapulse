@@ -407,12 +407,12 @@ describe('Import', () => {
     expect(await table.findByRole('alert')).toHaveTextContent('only a new statement or import changes it')
   })
 
-  it('says the statement imports need a real file', async () => {
+  it('takes the Groww trade export and says the CAS import needs a real file', async () => {
     stubApi()
     renderApp('/import')
     expect(await screen.findByRole('heading', { name: 'CAS statement' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Groww trade history' })).toBeInTheDocument()
-    expect(screen.getAllByText('Needs a real file from you')).toHaveLength(2)
+    expect(screen.getByRole('form', { name: 'Upload a Groww trade export' })).toBeInTheDocument()
+    expect(screen.getAllByText('Needs a real file from you')).toHaveLength(1)
   })
 })
 

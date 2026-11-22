@@ -9326,6 +9326,25 @@
         "title": "NotBuiltOut",
         "type": "object"
       },
+      "NotExecutedOut": {
+        "properties": {
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "status": {
+            "description": "The status as the file writes it, such as Cancelled.",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "rows"
+        ],
+        "title": "NotExecutedOut",
+        "type": "object"
+      },
       "NotInListCap": {
         "description": "A list is in use and this ISIN is not on it. Matching is by exact ISIN only.",
         "properties": {
@@ -18746,6 +18765,185 @@
         "title": "TrackIn",
         "type": "object"
       },
+      "TradeImportOut": {
+        "properties": {
+          "already_imported": {
+            "title": "Already Imported",
+            "type": "integer"
+          },
+          "checked_only": {
+            "description": "True when nothing was written.",
+            "title": "Checked Only",
+            "type": "boolean"
+          },
+          "earlier_files": {
+            "description": "Trade exports kept earlier and read with this one.",
+            "title": "Earlier Files",
+            "type": "integer"
+          },
+          "earlier_unreadable": {
+            "description": "Kept exports whose file could not be read.",
+            "title": "Earlier Unreadable",
+            "type": "integer"
+          },
+          "executed": {
+            "title": "Executed",
+            "type": "integer"
+          },
+          "holdings_as_of": {
+            "description": "The Groww sync the quantities were checked with.",
+            "format": "date",
+            "title": "Holdings As Of",
+            "type": "string"
+          },
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          },
+          "instruments": {
+            "description": "Every instrument on file, by symbol.",
+            "items": {
+              "$ref": "#/components/schemas/TradeOutcomeOut"
+            },
+            "title": "Instruments",
+            "type": "array"
+          },
+          "not_executed": {
+            "description": "Rows left out, by status.",
+            "items": {
+              "$ref": "#/components/schemas/NotExecutedOut"
+            },
+            "title": "Not Executed",
+            "type": "array"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "raw_artifact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kept file. Null when only checking.",
+            "title": "Raw Artifact Id"
+          },
+          "rows": {
+            "description": "Rows under the header, whatever their status.",
+            "title": "Rows",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "synced_at": {
+            "format": "date-time",
+            "title": "Synced At",
+            "type": "string"
+          },
+          "transactions_added": {
+            "title": "Transactions Added",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checked_only",
+          "raw_artifact_id",
+          "period_start",
+          "period_end",
+          "rows",
+          "executed",
+          "not_executed",
+          "earlier_files",
+          "earlier_unreadable",
+          "holdings_as_of",
+          "synced_at",
+          "imported",
+          "already_imported",
+          "skipped",
+          "transactions_added",
+          "instruments"
+        ],
+        "title": "TradeImportOut",
+        "type": "object"
+      },
+      "TradeOutcomeOut": {
+        "properties": {
+          "added": {
+            "description": "Transactions written, or that an import would write.",
+            "title": "Added",
+            "type": "integer"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What its lots hold on the sync's date. Null for a skipped instrument.",
+            "title": "Quantity"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it was skipped, or why an imported one no longer matches Groww.",
+            "title": "Reason"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trades": {
+            "description": "Its executed trades across this file and those kept.",
+            "title": "Trades",
+            "type": "integer"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict",
+            "description": "imported: its trades are in the ledger now (or would be, when only checking). already_imported: every trade on file was stored before. skipped: nothing of it was written."
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "verdict",
+          "trades",
+          "added",
+          "quantity",
+          "reason"
+        ],
+        "title": "TradeOutcomeOut",
+        "type": "object"
+      },
       "TransactionType": {
         "enum": [
           "buy",
@@ -19815,6 +20013,15 @@
           "missing"
         ],
         "title": "ValueStatus",
+        "type": "string"
+      },
+      "Verdict": {
+        "enum": [
+          "imported",
+          "already_imported",
+          "skipped"
+        ],
+        "title": "Verdict",
         "type": "string"
       },
       "VolumeSpike": {
@@ -24752,6 +24959,103 @@
           }
         },
         "summary": "Search Schemes",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/ledger/trade-files": {
+      "post": {
+        "description": "Load Groww's stocks trade export as downloaded. An instrument's trades are stored, with\n`source = groww` and audited as `transaction_import`, only when every export kept so far\naccounts for its whole quantity in Groww's latest holdings sync: replayed from nothing they\nnever sell more than was bought and end at Groww's quantity, 0 for a name Groww no longer\nlists. Any other instrument is left untouched and named with the reason. A trade already\nstored is never stored again.",
+        "operationId": "upload_trade_file_api_ledger_trade_files_post",
+        "parameters": [
+          {
+            "description": "Only say what an import would do, and write nothing.",
+            "in": "query",
+            "name": "check",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only say what an import would do, and write nothing.",
+              "title": "Check",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeImportOut"
+                }
+              }
+            },
+            "description": "The file was only checked. Nothing was written."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Upload Trade File",
         "tags": [
           "ledger"
         ]

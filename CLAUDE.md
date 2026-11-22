@@ -15,6 +15,7 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 - `backend/src/alphapulse/suggestions/channels.py` sends each suggestion: the in-app inbox, and Telegram through `alphapulse/telegram.py`, the only module that talks to Telegram.
 - `backend/src/alphapulse/live.py` names every Redis key: each followed name's latest quote, its channel and the feed's status. Only `feed` writes them; read them through `LiveReader`.
 - `backend/src/alphapulse/feed.py` is the feed process, one state machine advanced by `Feed.step()`. `upstox/market_feed.py` opens the Upstox socket and `upstox/feed_wire.py` decodes its frames.
+- `backend/src/alphapulse/groww/` is everything Groww: `client.py` and `sync.py` are the holdings sync, and `trade_file.py` and `trade_import.py` import the stocks trade export Kushagra uploads, which sends Groww nothing.
 - `backend/src/alphapulse/documents/` is the Sources library. Only `_pdfium_child.py` imports pypdfium2, which Ruff enforces. Read PDFs with `pdf_text.read_pdf`.
 - `frontend/` is Vite, React and TypeScript, managed with bun. It imports `docs/brand/tokens.css` directly. Do not copy the tokens.
 - `frontend/src/screens/registry.ts` lists every screen once, and the router and nav both read it. Add a screen there.
@@ -34,7 +35,7 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 - Typecheck: `uv run mypy`
 - Test: `uv run pytest`. Tests need `DATABASE_URL` and `REDIS_URL` and run against real Postgres and Redis.
 - Run: `uv run alphapulse api`, `uv run alphapulse worker`, `uv run alphapulse feed`
-- One job now, in this process: `uv run alphapulse job run heartbeat`. Holidays: `uv run alphapulse calendar import --year 2027 holidays.csv`.
+- One job now, in this process: `uv run alphapulse job run heartbeat`. Holidays: `uv run alphapulse calendar import --year 2027 holidays.csv`. Groww trades: `uv run alphapulse trades import --check export.xlsx` says what an import would do, and without `--check` it imports.
 - Migrate: `uv run alembic upgrade head`. Create the next one with `uv run alembic revision --autogenerate --rev-id 0002 -m "add instrument"`, using the next four-digit id.
 - Frontend: `bun install`, then `bun run typecheck`, `bun run lint`, `bun run test`, `bun run build` or `bun run dev`. The dev server proxies the api from `127.0.0.1:8000`.
 - Full stack: `docker compose up --build` from the repo root. `scripts/smoke-documents http://127.0.0.1:8080` then uploads a synthetic PDF through the web container.

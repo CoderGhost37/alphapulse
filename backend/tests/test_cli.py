@@ -4,12 +4,14 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
+from test_trades_api import ALPHA, BETA, BOUGHT, PARTIAL, seed
+from trade_workbook import workbook
 
 from alphapulse.clock import IST
 from alphapulse.market_calendar_store import load_calendar
-from alphapulse.models import JobRun
+from alphapulse.models import JobRun, Transaction
 from alphapulse.models.enums import JobStatus, JobTrigger
 
 CLI = str(Path(sys.executable).parent / "alphapulse")
@@ -107,4 +109,66 @@ def test_corporate_actions_import_reports_a_file_that_is_not_nses(tmp_path: Path
 
     assert result.returncode == 2
     assert "needs SYMBOL, PURPOSE and EX-DATE columns" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_trades_import_checks_a_groww_export_and_then_imports_it(
+    clean_ops: Engine, tmp_path: Path
+) -> None:
+    seed(clean_ops, {ALPHA: "5", BETA: "8"})
+    export = tmp_path / "trades.xlsx"
+    export.write_bytes(workbook([BOUGHT, PARTIAL]))
+    env = {**os.environ, "RAW_DATA_DIR": str(tmp_path / "raw")}
+
+    def run(*flags: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [CLI, "trades", "import", *flags, str(export)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=env,
+        )
+
+    def stored() -> int:
+        with Session(clean_ops) as session:
+            return session.scalar(select(func.count()).select_from(Transaction)) or 0
+
+    skipped = (
+        "  BETA: skipped. The sell of 2 on 15 Apr 2026 is 2 more than the trades on file had "
+        "bought by then, so earlier buys are missing: export the earlier years too.\n"
+    )
+    head = (
+        "trades.xlsx: 2 rows from 01 Apr 2026 to 22 Nov 2026, 2 executed. Checked against "
+        "Groww's holdings of 23 Nov 2026.\n"
+    )
+
+    checked = run("--check")
+
+    assert checked.returncode == 0, checked.stderr
+    assert checked.stdout == (
+        f"{head}1 instrument would be imported with 1 transaction, 0 already imported, 1 "
+        "skipped.\n"
+        f"  ALPHA: would be imported, 1 of its 1 trade new.\n{skipped}"
+        "Only checked: nothing was written.\n"
+    )
+    assert (stored(), (tmp_path / "raw").exists()) == (0, False)
+
+    imported = run()
+
+    assert imported.returncode == 0, imported.stderr
+    assert imported.stdout == (
+        f"{head}1 instrument imported with 1 transaction, 0 already imported, 1 skipped.\n"
+        f"  ALPHA: imported, 1 of its 1 trade new.\n{skipped}"
+    )
+    assert stored() == 1
+
+
+def test_trades_import_reports_a_file_that_is_not_the_export(tmp_path: Path) -> None:
+    other = tmp_path / "other.xlsx"
+    other.write_text("Symbol,Name\nABC,Abc\n")
+
+    result = alphapulse("trades", "import", str(other))
+
+    assert result.returncode == 2
+    assert "the workbook is not a ZIP file" in result.stderr
     assert "Traceback" not in result.stderr

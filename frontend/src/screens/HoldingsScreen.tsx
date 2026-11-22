@@ -26,6 +26,7 @@ import { formatInr, formatIstDate, formatPercent, formatQuantity, signOfDecimal 
 import styles from './Ledger.module.css'
 import { accountName } from './ledgerLabels'
 import { ASSET_CLASS_LABELS, SCHEME_CLASS_LABELS } from './taxLabels'
+import { TradeFileCard } from './TradeFileCard'
 
 const LEDGER = 'Ledger, replayed into FIFO lots'
 const CLASS_NAMES: Record<string, string> = {
@@ -607,7 +608,7 @@ export function HoldingsScreen() {
       {data && data.accounts.length === 0 && (
         <EmptyState icon={Briefcase} title="No holdings yet">
           Enter an account and its transactions on the <Link to="/import" className={styles.link}>Import</Link> screen.
-          Groww holdings arrive with the first Groww sync; CAS and Groww trade imports wait for a real file from you.
+          Groww holdings arrive with the first Groww sync, and the Groww trade export is uploaded here after it; the CAS import waits for a real file from you.
         </EmptyState>
       )}
       {data && data.accounts.length > 0 && table && (
@@ -647,7 +648,7 @@ export function HoldingsScreen() {
                     <h3 className={styles.subhead}>At Groww, lots not imported yet</h3>
                     <p className={styles.hint}>
                       Groww&apos;s quantity and average price from its sync of {formatIstDate(group.without_lots[0].reconciliation.as_of)}, valued at the latest
-                      stored close. Import the Groww trade export for their lots, cost, gain and tax preview.
+                      stored close. Upload the Groww trade export below for their lots, cost, gain and tax preview.
                     </p>
                     <DataTable
                       caption={`Groww holdings in ${name} without lots`}
@@ -673,6 +674,9 @@ export function HoldingsScreen() {
               </Card>
             )
           })}
+          {data.accounts.some((group) => group.account.kind === 'demat' && group.account.institution.toLowerCase() === 'groww') && (
+            <TradeFileCard />
+          )}
         </>
       )}
       {calculation && <CalculationDrawer calculation={calculation} open onClose={() => setCalculation(null)} />}

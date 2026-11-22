@@ -1144,6 +1144,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ledger/trade-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Trade File
+         * @description Load Groww's stocks trade export as downloaded. An instrument's trades are stored, with
+         *     `source = groww` and audited as `transaction_import`, only when every export kept so far
+         *     accounts for its whole quantity in Groww's latest holdings sync: replayed from nothing they
+         *     never sell more than was bought and end at Groww's quantity, 0 for a name Groww no longer
+         *     lists. Any other instrument is left untouched and named with the reason. A trade already
+         *     stored is never stored again.
+         */
+        post: operations["upload_trade_file_api_ledger_trade_files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/macro/series": {
         parameters: {
             query?: never;
@@ -6387,6 +6412,16 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** NotExecutedOut */
+        NotExecutedOut: {
+            /** Rows */
+            rows: number;
+            /**
+             * Status
+             * @description The status as the file writes it, such as Cancelled.
+             */
+            status: string;
+        };
         /**
          * NotInListCap
          * @description A list is in use and this ISIN is not on it. Matching is by exact ISIN only.
@@ -10454,6 +10489,106 @@ export interface components {
              */
             asset_class: "gold" | "silver";
         };
+        /** TradeImportOut */
+        TradeImportOut: {
+            /** Already Imported */
+            already_imported: number;
+            /**
+             * Checked Only
+             * @description True when nothing was written.
+             */
+            checked_only: boolean;
+            /**
+             * Earlier Files
+             * @description Trade exports kept earlier and read with this one.
+             */
+            earlier_files: number;
+            /**
+             * Earlier Unreadable
+             * @description Kept exports whose file could not be read.
+             */
+            earlier_unreadable: number;
+            /** Executed */
+            executed: number;
+            /**
+             * Holdings As Of
+             * Format: date
+             * @description The Groww sync the quantities were checked with.
+             */
+            holdings_as_of: string;
+            /** Imported */
+            imported: number;
+            /**
+             * Instruments
+             * @description Every instrument on file, by symbol.
+             */
+            instruments: components["schemas"]["TradeOutcomeOut"][];
+            /**
+             * Not Executed
+             * @description Rows left out, by status.
+             */
+            not_executed: components["schemas"]["NotExecutedOut"][];
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Raw Artifact Id
+             * @description The kept file. Null when only checking.
+             */
+            raw_artifact_id: number | null;
+            /**
+             * Rows
+             * @description Rows under the header, whatever their status.
+             */
+            rows: number;
+            /** Skipped */
+            skipped: number;
+            /**
+             * Synced At
+             * Format: date-time
+             */
+            synced_at: string;
+            /** Transactions Added */
+            transactions_added: number;
+        };
+        /** TradeOutcomeOut */
+        TradeOutcomeOut: {
+            /**
+             * Added
+             * @description Transactions written, or that an import would write.
+             */
+            added: number;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * Quantity
+             * @description What its lots hold on the sync's date. Null for a skipped instrument.
+             */
+            quantity: string | null;
+            /**
+             * Reason
+             * @description Why it was skipped, or why an imported one no longer matches Groww.
+             */
+            reason: string | null;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Trades
+             * @description Its executed trades across this file and those kept.
+             */
+            trades: number;
+            /** @description imported: its trades are in the ledger now (or would be, when only checking). already_imported: every trade on file was stored before. skipped: nothing of it was written. */
+            verdict: components["schemas"]["Verdict"];
+        };
         /**
          * TransactionType
          * @enum {string}
@@ -10876,6 +11011,11 @@ export interface components {
          * @enum {string}
          */
         ValueStatus: "scored" | "unscored" | "skipped" | "missing";
+        /**
+         * Verdict
+         * @enum {string}
+         */
+        Verdict: "imported" | "already_imported" | "skipped";
         /**
          * VolumeSpike
          * @description The session's volume is at least a multiple of the average of the `window` sessions
@@ -13975,6 +14115,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_trade_file_api_ledger_trade_files_post: {
+        parameters: {
+            query?: {
+                /** @description Only say what an import would do, and write nothing. */
+                check?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+            };
+        };
+        responses: {
+            /** @description The file was only checked. Nothing was written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradeImportOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradeImportOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };
