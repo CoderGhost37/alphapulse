@@ -23,7 +23,6 @@ const EMPTY: LiveState = { quotes: {}, feed: null }
 const BACKOFF_MS = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000] as const
 
 let state = EMPTY
-let users = 0
 let source: EventSource | null = null
 let retry: ReturnType<typeof setTimeout> | null = null
 // Failed connects since the last snapshot.
@@ -86,18 +85,16 @@ function onVisibility() {
 
 function subscribe(listener: () => void) {
   listeners.add(listener)
-  users += 1
-  if (users === 1) {
+  if (listeners.size === 1) {
     document.addEventListener('visibilitychange', onVisibility)
     connect()
   }
   return () => {
     listeners.delete(listener)
-    users -= 1
     // Deferred so moving between screens, which unmounts one tile as the next mounts, keeps the
     // stream open.
     queueMicrotask(() => {
-      if (users > 0) return
+      if (listeners.size > 0) return
       document.removeEventListener('visibilitychange', onVisibility)
       disconnect()
       failures = 0
