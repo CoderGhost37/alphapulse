@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Holdings } from '../api/holdings'
-import type { Bucket, Preview, PreviewLot, Realised } from '../api/taxDesk'
+import type { Bucket, Preview, PreviewLot, Realised, YearTax, YearView } from '../api/taxDesk'
 import { renderApp } from '../test/renderApp'
 
 const XIRR = { percent: null, reason: 'Not needed here.', flows: [], npv_residual: null }
@@ -112,6 +112,53 @@ const ESTIMATE: Preview['estimate'] = {
   total: '4160.0000',
 }
 
+const NO_TAX: YearTax = {
+  losses: [],
+  steps: [],
+  charges: [],
+  cannot_estimate: [],
+  complete: true,
+  tax: '0.0000',
+  surcharge: '0.0000',
+  cess: '0.0000',
+  total: '0.0000',
+  short_carried_forward: '0.0000',
+  long_carried_forward: '0.0000',
+}
+
+const STCG_111A = { term: 'short' as const, rate_percent: '20', rate_from: 'rule' as const, exemption: null, section: '111A of the Income-tax Act, 1961; 196 of the Income-tax Act, 2025 from 1 Apr 2026' }
+
+const SET_OFF_RULE: YearView['rules'][number] = {
+  code: 'set_off.short_term',
+  says: 'A short-term capital loss is set off against the year’s gain on any other capital asset, short-term or long-term.',
+  section: '108(2)(a) of the Income-tax Act, 2025',
+  status: 'verified',
+  verified_on: '2026-11-21',
+  note: null,
+  sources: [{ url: 'https://egazette.gov.in/WriteReadData/2025/265620.pdf', passage: '108. (2) (a) any short-term capital asset is a loss, such loss shall be set off against the income, computed in respect of any other capital asset for that year;' }],
+}
+
+const YEAR: YearView = {
+  financial_year: 2026,
+  profile_note: null,
+  short_carried_in: '0',
+  long_carried_in: '0',
+  items: [{ source: 'sale', what: 'INFY: Buy on 1 Jun 2026 (transaction 1)', gain: '20000.0000', charge: STCG_111A, cannot_estimate: null }],
+  without_sale: NO_TAX,
+  with_sale: {
+    ...NO_TAX,
+    charges: [{ charge: STCG_111A, gains: '20000.0000', netted: '0', set_off: '0', remaining: '20000.0000', exemption_used: '0', taxable: '20000.0000', tax: '4000.0000' }],
+    tax: '4000.0000',
+    cess: '160.0000',
+    total: '4160.0000',
+  },
+  sale_tax: '4160.0000',
+  short_carry_added: '0.0000',
+  long_carry_added: '0.0000',
+  cannot_estimate: [],
+  rules: [SET_OFF_RULE],
+}
+
 const PREVIEW: Preview = {
   as_of: '2026-11-20',
   sale_date: '2026-11-20',
@@ -134,6 +181,7 @@ const PREVIEW: Preview = {
   locked_note: null,
   estimate: ESTIMATE,
   exemption: { financial_year: 2026, from_profile: '0.0000', profile_note: null, from_sells: '0', sells: 0, used: '0', unknown: null },
+  year: YEAR,
   waiting: [{ on: '2026-11-21', days: 1, lots: [LOT.origin], total_now: '4160.0000', total_then: '0.0000', change: '-4160.0000', reason: null }],
   price_note: 'The price is held constant; prices move.',
   exit_load: null,
@@ -157,6 +205,13 @@ const CANNOT: Preview = {
   lots: [{ ...LOT, term: { term: null, rule_code: null, long_term_from: null, reason: REVIEW_REASON, recheck_due: false }, tax: 'cannot_estimate', cannot_estimate: REVIEW_REASON, days_to_long_term: null }],
   totals: [{ term: null, quantity: '50', proceeds: '120000.0000', cost: '100000.0000', gain: '20000.0000', parts: 1 }],
   estimate: { ...ESTIMATE, buckets: [], cannot_estimate: [REVIEW_REASON], complete: false, tax: '0.0000', cess: '0.0000', covered_total: '0.0000', total: null },
+  year: {
+    ...YEAR,
+    items: [{ ...YEAR.items[0]!, charge: null, cannot_estimate: REVIEW_REASON }],
+    with_sale: { ...NO_TAX, cannot_estimate: [REVIEW_REASON], complete: false, total: null },
+    sale_tax: null,
+    cannot_estimate: [REVIEW_REASON],
+  },
   waiting: [],
 }
 
@@ -250,9 +305,53 @@ describe('Tax lot desk', () => {
     expect(drawer.getByText(RULE.sources[0]!.passage)).toBeInTheDocument()
     await user.click(drawer.getByRole('button', { name: 'Close' }))
 
-    await user.click(result.getByRole('button', { name: 'Estimated tax, how was this calculated' }))
+    await user.click(result.getByRole('button', { name: 'This sale alone, how was this calculated' }))
     const total = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
     expect(total.getByText('(₹4,000.00 + ₹0.00) × 4.00%')).toBeInTheDocument()
+  })
+
+  it('shows what a loss is worth after set-off against the year’s gains, with the rule behind it', async () => {
+    const SLAB = { term: 'short' as const, rate_percent: '25', rate_from: 'slab' as const, exemption: null, section: 'Slab rates (no special rate)' }
+    const loss: Preview = {
+      ...PREVIEW,
+      totals: [{ term: 'short', quantity: '50', proceeds: '120000.0000', cost: '125000.0000', gain: '-5000.0000', parts: 1 }],
+      estimate: { ...ESTIMATE, buckets: [], tax: '0.0000', cess: '0.0000', covered_total: '0.0000', total: '0.0000' },
+      waiting: [],
+      year: {
+        ...YEAR,
+        items: [
+          { source: 'profile', what: 'Profile: Short-term at slab', gain: '8000.0000', charge: SLAB, cannot_estimate: null },
+          { source: 'sale', what: 'INFY: Buy on 1 Jun 2026 (transaction 1)', gain: '-5000.0000', charge: STCG_111A, cannot_estimate: null },
+        ],
+        without_sale: { ...NO_TAX, charges: [{ charge: SLAB, gains: '8000.0000', netted: '0', set_off: '0', remaining: '8000.0000', exemption_used: '0', taxable: '8000.0000', tax: '2000.0000' }], tax: '2000.0000', cess: '80.0000', total: '2080.0000' },
+        with_sale: {
+          ...NO_TAX,
+          losses: [{ loss: 'short_this_year', amount: '5000.0000', set_off: '5000.0000', carried_forward: '0.0000' }],
+          steps: [{ loss: 'short_this_year', against: SLAB, amount: '5000.0000', rule: 'set_off.short_term' }],
+          charges: [{ charge: SLAB, gains: '8000.0000', netted: '0', set_off: '5000.0000', remaining: '3000.0000', exemption_used: '0', taxable: '3000.0000', tax: '750.0000' }],
+          tax: '750.0000',
+          cess: '30.0000',
+          total: '780.0000',
+        },
+        sale_tax: '-1300.0000',
+      },
+    }
+    stubApi(loss)
+    const user = userEvent.setup()
+    renderApp('/tax-lots')
+    const result = await runPreview(user)
+
+    expect(result.getByRole('button', { name: 'Estimated tax, how was this calculated' })).toHaveTextContent('₹0.00')
+    const year = within(result.getByRole('region', { name: 'The year after set-off' }))
+    expect(year.getByText('This sale’s tax is ₹0.00. Its loss lowers the year’s tax by ₹1,300.00.')).toBeInTheDocument()
+    expect(year.getByText(/This year’s net short-term loss of ₹5,000.00 set off against short-term at 25.00% \(your slab\)/)).toBeInTheDocument()
+    expect(within(year.getByRole('table', { name: 'Gains of FY 2026-27, with the sale' })).getByText('₹750.00')).toBeInTheDocument()
+
+    await user.click(year.getByRole('button', { name: 'The year after set-off, how was this calculated' }))
+    const drawer = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
+    expect(drawer.getByText('₹780.00 − ₹2,080.00')).toBeInTheDocument()
+    expect(drawer.getByText('(₹8,000.00 − ₹0.00 − ₹5,000.00 − ₹0.00) × 25.00%')).toBeInTheDocument()
+    expect(drawer.getByText(SET_OFF_RULE.sources[0]!.passage)).toBeInTheDocument()
   })
 
   it('shows cannot estimate with the reason and no total, still showing the gain', async () => {

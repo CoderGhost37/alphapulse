@@ -18,7 +18,7 @@ from alphapulse.holdings_api import HoldingAccountOut, LotTermOut
 from alphapulse.http_body import problems
 from alphapulse.ledger.rebuild import day_text
 from alphapulse.models import Account, Instrument, Scheme
-from alphapulse.models.enums import TaxAssetClass, TaxTerm
+from alphapulse.models.enums import TaxAssetClass, TaxRuleStatus, TaxTerm
 from alphapulse.screen_api import Exact
 from alphapulse.system_api import Db, IstDatetime, Now
 from alphapulse.tax import exit_loads
@@ -30,13 +30,15 @@ from alphapulse.tax.preview import (
     LotLoad,
     PreviewNotFoundError,
     PreviewRefusedError,
+    YearView,
     financial_year,
     preview,
     realised_year,
 )
 from alphapulse.tax.profile import TaxProfile
+from alphapulse.tax.setoff import SET_OFF_RULES, Charge, Loss, YearTax
 from alphapulse.tax_api import Exact as Percent
-from alphapulse.tax_api import TaxRuleOut
+from alphapulse.tax_api import SourceOut, TaxRuleOut
 
 router = APIRouter(prefix="/api/tax", tags=["tax"])
 
@@ -240,6 +242,195 @@ def _used(used: ExemptionUsed) -> ExemptionUsedOut:
     )
 
 
+class ChargeOut(BaseModel):
+    term: TaxTerm
+    rate_percent: Percent
+    rate_from: Literal["rule", "slab"]
+    exemption: Exact | None = Field(description="The yearly 112A exemption this charge shares.")
+    section: str
+
+
+def _charge(charge: Charge) -> ChargeOut:
+    return ChargeOut(
+        term=charge.term,
+        rate_percent=charge.rate_percent,
+        rate_from="rule" if charge.rate_from == "rule" else "slab",
+        exemption=charge.exemption,
+        section=charge.section,
+    )
+
+
+class YearItemOut(BaseModel):
+    source: Literal["sale", "sells", "profile"] = Field(
+        description="This sale, a stored sell this year, or the profile's realised gains."
+    )
+    what: str
+    gain: Exact = Field(description="Signed: a loss is negative.")
+    charge: ChargeOut | None = Field(description="Null when its tax cannot be estimated.")
+    cannot_estimate: str | None
+
+
+class SetOffStepOut(BaseModel):
+    loss: Loss
+    against: ChargeOut
+    amount: Exact
+    rule: str = Field(description="The code of the set-off rule that allows it.")
+
+
+class LossOut(BaseModel):
+    loss: Loss
+    amount: Exact = Field(
+        description="This year's net losses, what each charge's losses leave after its own "
+        "gains; or the profile's losses carried in."
+    )
+    set_off: Exact
+    carried_forward: Exact
+
+
+class ChargeLineOut(BaseModel):
+    charge: ChargeOut
+    gains: Exact
+    netted: Exact = Field(
+        description="Losses taxed the same way, netted against these gains before any set-off."
+    )
+    set_off: Exact = Field(description="Net losses of other charges or carried in.")
+    remaining: Exact
+    exemption_used: Exact
+    taxable: Exact
+    tax: Exact = Field(description="Taxable times the rate, half to even to 4 places.")
+
+
+class YearTaxOut(BaseModel):
+    losses: list[LossOut]
+    steps: list[SetOffStepOut] = Field(description="Each loss set off against a charge, in order.")
+    charges: list[ChargeLineOut]
+    cannot_estimate: list[str]
+    complete: bool
+    tax: Exact
+    surcharge: Exact
+    cess: Exact
+    total: Exact | None = Field(description="Null while any item cannot be estimated.")
+    short_carried_forward: Exact
+    long_carried_forward: Exact
+
+
+def _year_tax(year: YearTax) -> YearTaxOut:
+    return YearTaxOut(
+        losses=[
+            LossOut(
+                loss=line.loss,
+                amount=line.amount,
+                set_off=line.set_off,
+                carried_forward=line.carried_forward,
+            )
+            for line in year.losses
+        ],
+        steps=[
+            SetOffStepOut(
+                loss=step.loss, against=_charge(step.charge), amount=step.amount, rule=step.rule
+            )
+            for step in year.steps
+        ],
+        charges=[
+            ChargeLineOut(
+                charge=_charge(line.charge),
+                gains=line.gains,
+                netted=line.netted,
+                set_off=line.set_off,
+                remaining=line.remaining,
+                exemption_used=line.exemption_used,
+                taxable=line.taxable,
+                tax=line.tax,
+            )
+            for line in year.charges
+        ],
+        cannot_estimate=list(year.cannot_estimate),
+        complete=year.complete,
+        tax=year.tax,
+        surcharge=year.surcharge,
+        cess=year.cess,
+        total=year.total if year.complete else None,
+        short_carried_forward=year.carried_forward(TaxTerm.SHORT),
+        long_carried_forward=year.carried_forward(TaxTerm.LONG),
+    )
+
+
+class SetOffRuleOut(BaseModel):
+    code: str
+    says: str
+    section: str
+    status: TaxRuleStatus
+    verified_on: date | None
+    note: str | None
+    sources: list[SourceOut]
+
+
+SET_OFF_RULES_OUT = [
+    SetOffRuleOut(
+        code=rule.code,
+        says=rule.says,
+        section=rule.section,
+        status=rule.status,
+        verified_on=rule.verified_on,
+        note=rule.note,
+        sources=[SourceOut(url=item.url, passage=item.passage) for item in rule.sources],
+    )
+    for rule in SET_OFF_RULES
+]
+
+
+class YearViewOut(BaseModel):
+    financial_year: int = Field(description="2026 is FY 2026-27.")
+    profile_note: str | None = Field(description="Why the profile's figures are left out.")
+    short_carried_in: Exact = Field(description="The profile's short-term loss carried in.")
+    long_carried_in: Exact
+    items: list[YearItemOut] = Field(description="Every gain and loss of the year, sale last.")
+    without_sale: YearTaxOut
+    with_sale: YearTaxOut
+    sale_tax: Exact | None = Field(
+        description="With the sale less without it; negative when the sale lowers the year's "
+        "tax. Null while anything cannot be estimated."
+    )
+    short_carry_added: Exact = Field(
+        description="What the sale adds to the short-term loss carried forward; may be negative."
+    )
+    long_carry_added: Exact
+    cannot_estimate: list[str]
+    rules: list[SetOffRuleOut] = Field(description="The set-off rules, with their passages.")
+
+
+def _year(view: YearView) -> YearViewOut:
+    return YearViewOut(
+        financial_year=view.financial_year,
+        profile_note=view.profile_note,
+        short_carried_in=view.short_carried_in,
+        long_carried_in=view.long_carried_in,
+        items=[
+            YearItemOut(
+                source="sale"
+                if item.source == "sale"
+                else "sells"
+                if item.source == "sells"
+                else "profile",
+                what=item.what,
+                gain=item.gain,
+                charge=None if item.charge is None else _charge(item.charge),
+                cannot_estimate=item.cannot_estimate,
+            )
+            for item in view.items
+        ],
+        without_sale=_year_tax(view.without_sale),
+        with_sale=_year_tax(view.with_sale),
+        sale_tax=view.sale_tax,
+        short_carry_added=view.with_sale.carried_forward(TaxTerm.SHORT)
+        - view.without_sale.carried_forward(TaxTerm.SHORT),
+        long_carry_added=view.with_sale.carried_forward(TaxTerm.LONG)
+        - view.without_sale.carried_forward(TaxTerm.LONG),
+        cannot_estimate=list(view.cannot_estimate),
+        rules=SET_OFF_RULES_OUT,
+    )
+
+
 class ProfileUsedOut(BaseModel):
     financial_year: int
     slab_percent: Percent
@@ -323,8 +514,11 @@ class PreviewOut(BaseModel):
     totals: list[TermTotalOut] = Field(description="Sellable parts by term: short, long, none.")
     locked_quantity: Exact
     locked_note: str | None
-    estimate: TaxEstimateOut
+    estimate: TaxEstimateOut = Field(description="This sale alone, rule by rule, before set-off.")
     exemption: ExemptionUsedOut
+    year: YearViewOut = Field(
+        description="The sale's financial year after set-off, with the sale and without it."
+    )
     waiting: list[WaitOut] = Field(
         description=f"Short-term lots turning long-term within {WAIT_WINDOW_DAYS} days."
     )
@@ -476,6 +670,7 @@ def sell_preview(body: PreviewIn, db: Db, now: Now) -> PreviewOut:
         locked_note=locked_note,
         estimate=_estimate(worked.estimate),
         exemption=_used(worked.exemption),
+        year=_year(worked.year),
         waiting=[
             WaitOut(
                 on=line.on,

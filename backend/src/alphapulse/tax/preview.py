@@ -25,9 +25,16 @@ net of it, and the load comes off that part's gain (`exit_loads.SOURCES`). Each 
 when its load changes to the next tier, and lots changing on one day are grouped into a line
 of what waiting would save in load at the same price. A scheme with no schedule has no load.
 
+Year. The sale's financial year is worked twice, with the sale and without it, under
+`setoff`: the profile's realised gains and carried-forward losses (when the profile is for that
+year), every stored sell that year, and the sale's own parts, each loss set off where the rules
+allow. The sale's tax is the difference, so a loss shows what it saves on the year's other
+gains. The estimate above it stays as the sale taken alone, rule by rule.
+
 Waiting. For each short-term lot that turns long-term within 60 days, the same sale at the
-same price is worked again on its first long-term date, and the difference in total tax is
-shown, with the exit load of that date. The price is held constant; prices move.
+same price is worked again on its first long-term date, and the difference in the sale's tax
+for the year is shown, with the exit load of that date. The price is held constant; prices
+move.
 """
 
 from collections.abc import Callable, Sequence
@@ -62,11 +69,12 @@ from alphapulse.lots.engine import (
 from alphapulse.lots.periods import months_held
 from alphapulse.lots.store import Holding, InstrumentHolding, SchemeHolding, stored_lots
 from alphapulse.models import Account, Instrument, Scheme, Transaction
-from alphapulse.models.enums import TaxAssetClass, TaxTerm
+from alphapulse.models.enums import TaxAssetClass, TaxRateKind, TaxRuleStatus, TaxTerm
 from alphapulse.tax.estimate import Estimate, Taxed, estimate, indexation_reason
 from alphapulse.tax.exit_loads import Applied, Schedule, applied, load_amount, schedule_of
 from alphapulse.tax.profile import TaxProfile, tax_profile
-from alphapulse.tax.rules import Rule, stored_rules
+from alphapulse.tax.rules import SECTION_112, SECTION_SLAB, Rule, stored_rules
+from alphapulse.tax.setoff import Charge, YearItem, YearTax, year_tax
 
 # Transaction ids start at 1, so the previewed sale cannot collide with a stored one.
 PREVIEW_SALE = TransactionId(0)
@@ -232,6 +240,172 @@ def exemption_used(profile: TaxProfile, year: int, items: Sequence[RealisedItem]
     )
 
 
+def charge_of(rule: Rule | None, profile: TaxProfile) -> Charge | None:
+    """How a gain under `rule` is taxed, or None when the rule states no usable rate."""
+    if rule is None or rule.term is None or rule.indexation:
+        return None
+    if rule.rate_kind is TaxRateKind.PERCENT and rule.rate_percent is not None:
+        return Charge(rule.term, rule.rate_percent, "rule", rule.exemption, rule.section)
+    if rule.rate_kind is TaxRateKind.SLAB:
+        return Charge(rule.term, profile.slab_percent, "slab", None, rule.section)
+    return None
+
+
+def _equity_charge(
+    rules: Sequence[Rule], term: TaxTerm, day: date, profile: TaxProfile
+) -> Charge | None:
+    found = [
+        rule
+        for rule in rules
+        if rule.asset_class is TaxAssetClass.LISTED_EQUITY_SHARE
+        and rule.term is term
+        and rule.status is TaxRuleStatus.VERIFIED
+        and rule.covers(day, day)
+    ]
+    return charge_of(found[0], profile) if len(found) == 1 else None
+
+
+def _other_long_charge(rules: Sequence[Rule], day: date) -> Charge | None:
+    # Section 112 (197 of the 2025 Act) taxes every other long-term gain at one rate; a
+    # profile figure has no asset, so its rate is the one every such rule in force agrees on.
+    rates = {
+        rule.rate_percent
+        for rule in rules
+        if rule.term is TaxTerm.LONG
+        and rule.status is TaxRuleStatus.VERIFIED
+        and rule.rate_kind is TaxRateKind.PERCENT
+        and rule.exemption is None
+        and not rule.indexation
+        and (rule.transfer_from is None or rule.transfer_from <= day)
+        and (rule.transfer_before is None or day < rule.transfer_before)
+    }
+    if len(rates) != 1:
+        return None
+    rate = rates.pop()
+    return None if rate is None else Charge(TaxTerm.LONG, rate, "rule", None, SECTION_112)
+
+
+PROFILE_GAINS = (
+    ("realised_stcg_equity", "Short-term, equity (111A)"),
+    ("realised_ltcg_equity", "Long-term, equity (112A)"),
+    ("realised_stcg_slab", "Short-term at slab"),
+    ("realised_ltcg_other", "Long-term, other (112)"),
+)
+
+
+def profile_items(profile: TaxProfile, rules: Sequence[Rule], day: date) -> list[YearItem]:
+    """The profile's gains realised outside this ledger, each a year item, for a sale on
+    `day` in the profile's financial year.
+    """
+    charges = {
+        "realised_stcg_equity": _equity_charge(rules, TaxTerm.SHORT, day, profile),
+        "realised_ltcg_equity": _equity_charge(rules, TaxTerm.LONG, day, profile),
+        "realised_stcg_slab": Charge(
+            TaxTerm.SHORT, profile.slab_percent, "slab", None, SECTION_SLAB
+        ),
+        "realised_ltcg_other": _other_long_charge(rules, day),
+    }
+    items = []
+    for field_name, label in PROFILE_GAINS:
+        amount: Decimal = getattr(profile, field_name)
+        if amount == 0:
+            continue
+        charge = charges[field_name]
+        items.append(
+            YearItem(
+                source="profile",
+                what=f"Profile: {label}",
+                gain=amount,
+                charge=charge,
+                cannot_estimate=None
+                if charge is not None
+                else f"No single verified rule gives the rate for the profile's {label.lower()} "
+                "gains.",
+            )
+        )
+    return items
+
+
+def _item(source: str, what: str, item: Classified, profile: TaxProfile) -> YearItem:
+    charge = None if item.cannot_estimate is not None else charge_of(item.rule, profile)
+    reason = item.cannot_estimate
+    if charge is None and reason is None:
+        reason = item.term.reason or f"{what}: no rule gives its rate."
+    return YearItem(source, what, item.gain, charge, reason)
+
+
+def _name(target: Instrument | Scheme) -> str:
+    return (target.symbol if isinstance(target, Instrument) else None) or target.name
+
+
+@dataclass(frozen=True)
+class YearView:
+    """The sale's financial year with and without the sale: every gain and loss, set off
+    under `setoff.SET_OFF_RULES`, and what is carried forward.
+    """
+
+    financial_year: int
+    # Why the profile's figures are left out, when it is for another year.
+    profile_note: str | None
+    short_carried_in: Decimal
+    long_carried_in: Decimal
+    items: tuple[YearItem, ...]
+    without_sale: YearTax
+    with_sale: YearTax
+
+    @property
+    def cannot_estimate(self) -> tuple[str, ...]:
+        """Why the year's tax is not known, with the sale or without it."""
+        reasons = [*self.with_sale.cannot_estimate, *self.without_sale.cannot_estimate]
+        return tuple(dict.fromkeys(reasons))
+
+    @property
+    def sale_tax(self) -> Decimal | None:
+        """What the sale adds to the year's tax; negative when it lowers it."""
+        if self.cannot_estimate:
+            return None
+        return self.with_sale.total - self.without_sale.total
+
+
+def year_view(
+    profile: TaxProfile,
+    rules: Sequence[Rule],
+    day: date,
+    sells: Sequence[RealisedItem],
+    sale: Sequence[YearItem],
+) -> YearView:
+    year = financial_year(day)
+    _, note = _profile_part(profile, year)
+    counted = note is None
+    others = [
+        *(profile_items(profile, rules, day) if counted else []),
+        *(
+            _item(
+                "sells",
+                f"{_name(r.target)}, sold {day_text(r.item.match.sold_on)}: {r.item.origin}",
+                r.item,
+                profile,
+            )
+            for r in sells
+        ),
+    ]
+    short_in = profile.short_term_loss_carried if counted else Decimal(0)
+    long_in = profile.long_term_loss_carried if counted else Decimal(0)
+
+    def work(items: Sequence[YearItem]) -> YearTax:
+        return year_tax(items, profile, short_carried=short_in, long_carried=long_in)
+
+    return YearView(
+        financial_year=year,
+        profile_note=note,
+        short_carried_in=short_in,
+        long_carried_in=long_in,
+        items=(*others, *sale),
+        without_sale=work(others),
+        with_sale=work([*others, *sale]),
+    )
+
+
 @dataclass(frozen=True)
 class LotLoad:
     """The exit load on one lot's part of the sale, from the scheme's schedule."""
@@ -260,8 +434,10 @@ class Worked:
 
     on: date
     lots: tuple[PreviewLot, ...]
+    # This sale alone, rule by rule, before any set-off.
     estimate: Estimate
     exemption: ExemptionUsed
+    year: YearView
 
     @property
     def sellable(self) -> list[PreviewLot]:
@@ -457,17 +633,19 @@ def preview(
     names = origin_names(session, list(book.lots))
     stt = {origin: row.stt_paid for origin, row in stored_lots(session, holding, book).items()}
     schedule = schedule_of(session, target.id) if isinstance(target, Scheme) else None
-    years: dict[int, ExemptionUsed] = {}
+    years: dict[int, list[RealisedItem]] = {}
 
-    def used_in(year: int) -> ExemptionUsed:
+    def sells_in(year: int) -> list[RealisedItem]:
         if year not in years:
-            years[year] = exemption_used(profile, year, realised_items(session, rules, year))
+            years[year] = realised_items(session, rules, year)
         return years[year]
 
     def work(day: date) -> Worked:
         sale = Disposal(PREVIEW_SALE, day, quantity, proceeds)
         replayed = book_of(session, holding, extra=[sale])
-        return _work(replayed, day, names, stt, tax_class, rules, profile, used_in, schedule)
+        return _work(
+            replayed, day, names, stt, tax_class, rules, profile, sells_in, schedule, _name(target)
+        )
 
     now_worked = work(on)
     return Preview(
@@ -497,8 +675,9 @@ def _work(
     tax_class: TaxClass,
     rules: Sequence[Rule],
     profile: TaxProfile,
-    used_in: Callable[[int], ExemptionUsed],
+    sells_in: Callable[[int], list[RealisedItem]],
     schedule: Schedule | None,
+    name: str,
 ) -> Worked:
     locks = {lot.origin: lot.locked_until for lot in book.lots}
     lots = []
@@ -529,11 +708,12 @@ def _work(
                 load=load,
             )
         )
-    used = used_in(financial_year(day))
-    figures = estimate(
-        [lot.item.taxed() for lot in lots if not lot.locked], profile, used.used, used.unknown
-    )
-    return Worked(day, tuple(lots), figures, used)
+    sells = sells_in(financial_year(day))
+    used = exemption_used(profile, financial_year(day), sells)
+    sellable = [lot.item for lot in lots if not lot.locked]
+    figures = estimate([item.taxed() for item in sellable], profile, used.used, used.unknown)
+    sale = [_item("sale", f"{name}: {item.origin}", item, profile) for item in sellable]
+    return Worked(day, tuple(lots), figures, used, year_view(profile, rules, day, sells, sale))
 
 
 def _load(schedule: Schedule, m: Match) -> LotLoad:
@@ -584,15 +764,14 @@ def _waiting(now: Worked, work: Callable[[date], Worked]) -> tuple[WaitLine, ...
     lines = []
     for day, origins in sorted(by_day.items()):
         then = work(day)
-        total_now = now.estimate.total if now.estimate.complete else None
-        total_then = then.estimate.total if then.estimate.complete else None
+        total_now = now.year.sale_tax
+        total_then = then.year.sale_tax
         reason = None
         change = None
         if total_now is not None and total_then is not None:
             change = total_then - total_now
         else:
-            missing = now if total_now is None else then
-            reason = missing.estimate.cannot_estimate[0]
+            reason = (now if total_now is None else then).year.cannot_estimate[0]
         days = (day - now.on).days
         lines.append(WaitLine(day, days, tuple(origins), total_now, total_then, change, reason))
     return tuple(lines)
