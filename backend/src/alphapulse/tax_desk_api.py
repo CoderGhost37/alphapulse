@@ -4,11 +4,13 @@ Both are worked out when asked and change nothing. The preview is a POST only be
 input is a structured body with exact decimals as text; it writes nothing.
 """
 
+import csv
+import io
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
 from alphapulse.clock import IST
@@ -18,7 +20,7 @@ from alphapulse.holdings_api import HoldingAccountOut, LotTermOut
 from alphapulse.http_body import problems
 from alphapulse.ledger.rebuild import day_text
 from alphapulse.models import Account, Instrument, Scheme
-from alphapulse.models.enums import TaxAssetClass, TaxRuleStatus, TaxTerm
+from alphapulse.models.enums import AccountKind, TaxAssetClass, TaxRuleStatus, TaxTerm
 from alphapulse.screen_api import Exact
 from alphapulse.system_api import Db, IstDatetime, Now
 from alphapulse.tax import exit_loads
@@ -825,4 +827,80 @@ def realised_gains(db: Db, now: Now, fy: FinancialYearQuery = None) -> RealisedO
         ),
         profile=_profile(found.profile, found.profile_updated_at),
         disclaimer=DISCLAIMER,
+    )
+
+
+CSV_COLUMNS = (
+    "sold_on",
+    "sale_transaction_id",
+    "account",
+    "key",
+    "name",
+    "symbol",
+    "tax_asset_class",
+    "origin",
+    "acquired_on",
+    "quantity",
+    "proceeds",
+    "sale_fees",
+    "exit_load",
+    "cost",
+    "acquisition_fees",
+    "gain",
+    "stt_paid",
+    "term",
+    "rule_code",
+    "section",
+    "tax",
+    "cannot_estimate",
+)
+CSV_TEXT = {"account", "key", "name", "symbol", "origin", "rule_code", "section", "cannot_estimate"}
+
+
+def _cell(column: str, value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    text = "" if value is None else str(value)
+    # A spreadsheet runs a cell starting with one of these as a formula.
+    if column in CSV_TEXT and text[:1] in ("=", "+", "-", "@"):
+        return f"'{text}"
+    return text
+
+
+def _csv_row(r: RealisedItem) -> list[str]:
+    part = _realised_part(r).model_dump(mode="json")
+    held = r.account
+    kind = "demat," if held.kind is AccountKind.DEMAT else "folio"
+    part |= {
+        "account": f"{held.institution} {kind} {held.number}",
+        "term": part["term"]["term"],
+        "rule_code": part["term"]["rule_code"],
+    }
+    return [_cell(column, part[column]) for column in CSV_COLUMNS]
+
+
+@router.get(
+    "/realised.csv",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"text/csv": {"schema": {"type": "string"}}},
+            "description": "One row per sold part of a lot, with exact decimals and no totals.",
+        },
+        **problems(422),
+    },
+)
+def realised_gains_csv(db: Db, now: Now, fy: FinancialYearQuery = None) -> Response:
+    """The realised parts of a financial year as CSV, the rows of `GET /api/tax/realised`."""
+    found = _realised(db, now, fy)
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(CSV_COLUMNS)
+    writer.writerows(_csv_row(r) for r in found.items)
+    year = found.financial_year
+    name = f"realised-gains-fy-{year}-{(year + 1) % 100:02d}.csv"
+    return Response(
+        out.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )

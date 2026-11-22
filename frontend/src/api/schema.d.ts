@@ -1992,6 +1992,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tax/realised.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Realised Gains Csv
+         * @description The realised parts of a financial year as CSV, the rows of `GET /api/tax/realised`.
+         */
+        get: operations["realised_gains_csv_api_tax_realised_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tax/rules": {
         parameters: {
             query?: never;
@@ -16019,6 +16039,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RealisedOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    realised_gains_csv_api_tax_realised_csv_get: {
+        parameters: {
+            query?: {
+                /** @description The first year of the financial year; now if null. */
+                fy?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per sold part of a lot, with exact decimals and no totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
             /** @description Unprocessable Entity */

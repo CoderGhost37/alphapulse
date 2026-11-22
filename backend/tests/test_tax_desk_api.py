@@ -1,3 +1,5 @@
+import csv
+import io
 from collections.abc import Iterator
 from datetime import date, timedelta
 from pathlib import Path
@@ -7,7 +9,7 @@ import pytest
 from api_client import api_client
 from conftest import FakeClock
 from fastapi.testclient import TestClient
-from ledger_seed import ELSS_CODE, NOW, RELIANCE, close, instrument, nav, scheme
+from ledger_seed import ELSS_CODE, NOW, RELIANCE, TCS, close, instrument, nav, scheme
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
@@ -346,3 +348,63 @@ def test_a_preview_sends_the_year_after_set_off_as_exact_text(client: TestClient
     codes = {rule["code"] for rule in year["rules"]}
     assert {"set_off.short_term", "carry_forward.before_2026"} <= codes
     assert all(rule["sources"] and rule["status"] == "verified" for rule in year["rules"])
+
+
+def test_the_realised_parts_download_as_csv_with_exact_text(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    with Session(clean_ops) as session, session.begin():
+        instrument(session, TCS, "=TCS")
+    demat = account(client, "demat", "Groww", "Main")
+    add(client, demat, isin=RELIANCE)
+    add(
+        client,
+        demat,
+        isin=RELIANCE,
+        type="sell",
+        trade_date="2026-09-01",
+        quantity="4",
+        price="1300",
+        fees="4",
+    )
+    add(client, demat, isin=TCS, price="500", fees="0")
+    add(
+        client,
+        demat,
+        isin=TCS,
+        type="sell",
+        trade_date="2026-10-01",
+        quantity="2",
+        price="400",
+        fees="0",
+    )
+
+    response = client.get("/api/tax/realised.csv")
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="realised-gains-fy-2026-27.csv"'
+    )
+    header, *rows = csv.reader(io.StringIO(response.text))
+    assert header[:3] == ["sold_on", "sale_transaction_id", "account"]
+    assert len(rows) == 2
+    reliance, tcs = (dict(zip(header, row, strict=True)) for row in rows)
+    # RELIANCE: 4 x 1,300 = 5,200 less 4 sale fees, 4 x 1,000 cost and 4 of the 10 buying fees.
+    assert {
+        name: reliance[name] for name in ("account", "quantity", "proceeds", "cost", "gain")
+    } == {
+        "account": "Groww demat, Main",
+        "quantity": "4",
+        "proceeds": "5200.0000",
+        "cost": "4000.0000",
+        "gain": "1192.0000",
+    }
+    assert (reliance["term"], reliance["stt_paid"], reliance["tax"]) == (
+        "short",
+        "true",
+        "estimated",
+    )
+    assert reliance["section"].startswith("111A") and reliance["cannot_estimate"] == ""
+    # TCS: 2 x 400 = 800 against 2 x 500 = 1,000, a loss of 200; its name would run as a formula.
+    assert (tcs["gain"], tcs["name"], tcs["symbol"]) == ("-200.0000", "'=TCS Ltd", "'=TCS")

@@ -27845,6 +27845,60 @@
         ]
       }
     },
+    "/api/tax/realised.csv": {
+      "get": {
+        "description": "The realised parts of a financial year as CSV, the rows of `GET /api/tax/realised`.",
+        "operationId": "realised_gains_csv_api_tax_realised_csv_get",
+        "parameters": [
+          {
+            "description": "The first year of the financial year; now if null.",
+            "in": "query",
+            "name": "fy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 2000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first year of the financial year; now if null.",
+              "title": "Fy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "One row per sold part of a lot, with exact decimals and no totals."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Realised Gains Csv",
+        "tags": [
+          "tax"
+        ]
+      }
+    },
     "/api/tax/rules": {
       "get": {
         "description": "Every capital-gains rule with its section, rate, holding period, dates and source.",
