@@ -40,8 +40,8 @@ services:
       FRED_API_KEY_FILE: /run/secrets/fred_api_key
       OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
       UPSTOX_ANALYTICS_TOKEN_FILE: /run/secrets/upstox_analytics_token
-      GROWW_API_KEY_FILE: /run/secrets/groww_api_key
-      GROWW_API_SECRET_FILE: /run/secrets/groww_api_secret
+      GROWW_TOTP_TOKEN_FILE: /run/secrets/groww_totp_token
+      GROWW_TOTP_SECRET_FILE: /run/secrets/groww_totp_secret
     # The only service that sees broker credentials and the FRED and OpenAI keys.
     secrets:
       - db_password
@@ -49,8 +49,8 @@ services:
       - fred_api_key
       - openai_api_key
       - upstox_analytics_token
-      - groww_api_key
-      - groww_api_secret
+      - groww_totp_token
+      - groww_totp_secret
 
   feed:
     <<: *db-client
@@ -75,7 +75,7 @@ secrets:
     file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/openai_api_key
   upstox_analytics_token:
     file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/upstox_analytics_token
-  groww_api_key:
-    file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/groww_api_key
-  groww_api_secret:
-    file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/groww_api_secret
+  groww_totp_token:
+    file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/groww_totp_token
+  groww_totp_secret:
+    file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/groww_totp_secret
