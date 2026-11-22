@@ -21,6 +21,7 @@ TIMEOUT_SECONDS = 10.0
 TEXT_LENGTH = 4096
 DETAIL_LENGTH = 400
 TOKEN = re.compile(r"\d{6,12}:[\w-]{30,64}")
+CHAT_ID = re.compile(r"-?\d{1,19}")
 
 
 class TelegramError(Exception):
@@ -37,12 +38,15 @@ def read_bot(settings: Settings) -> Bot | None:
     """The bot and the chat it sends to, or None when Telegram is off: neither setting is set.
     Raises TelegramError when one is set without the other or the token file cannot be used.
     """
-    path, chat_id = settings.telegram_bot_token_file, settings.telegram_chat_id
-    if path is None and chat_id is None:
+    path, chat = settings.telegram_bot_token_file, settings.telegram_chat_id
+    if path is None and chat is None:
         return None
-    if path is None or chat_id is None:
+    if path is None or chat is None:
         unset = "TELEGRAM_BOT_TOKEN_FILE" if path is None else "TELEGRAM_CHAT_ID"
         raise TelegramError(f"{unset} is not set.")
+    if not CHAT_ID.fullmatch(chat.strip()):
+        raise TelegramError("TELEGRAM_CHAT_ID must be the chat's number, such as 123456789.")
+    chat_id = int(chat)
     try:
         token = path.read_text().strip()
     except FileNotFoundError:

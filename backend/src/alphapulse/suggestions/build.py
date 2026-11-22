@@ -221,5 +221,9 @@ def build_suggestions(context: JobContext) -> int:
     # The registry imports this module for the job itself.
     from alphapulse.jobs.registry import JOBS
 
-    added = build(context.session, context.started_at, JOBS.keys())
-    return added + deliver(context.session, Settings(), context.started_at)
+    # Built and committed before anything is sent, on a session of its own because the run's
+    # session commits only with the run's success.
+    with Session(context.engine) as session:
+        added = build(session, context.started_at, JOBS.keys())
+        session.commit()
+        return added + deliver(session, Settings(), context.started_at)

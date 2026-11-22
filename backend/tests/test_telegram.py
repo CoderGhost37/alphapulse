@@ -114,19 +114,35 @@ def test_telegram_is_off_with_neither_setting_and_refused_with_one(tmp_path: Pat
     with pytest.raises(TelegramError, match=r"^TELEGRAM_CHAT_ID is not set\.$"):
         read_bot(Settings(telegram_bot_token_file=token_file(tmp_path)))
     with pytest.raises(TelegramError, match=r"^TELEGRAM_BOT_TOKEN_FILE is not set\.$"):
-        read_bot(Settings(telegram_chat_id=CHAT_ID))
+        read_bot(Settings(telegram_chat_id=str(CHAT_ID)))
 
 
-def test_a_blank_chat_id_from_the_environment_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_blank_settings_from_the_environment_are_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "")
-    assert Settings().telegram_chat_id is None
-    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-1001234")
-    assert Settings().telegram_chat_id == -1001234
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN_FILE", " ")
+    monkeypatch.setenv("GROWW_TOTP_TOKEN_FILE", "")
+    settings = Settings()
+    assert settings.telegram_chat_id is None
+    assert settings.telegram_bot_token_file is None
+    assert settings.groww_totp_token_file is None
+    assert read_bot(settings) is None
+
+
+@pytest.mark.parametrize(("chat", "chat_id"), [("4242", 4242), (" -1001234 ", -1001234)])
+def test_the_chat_id_is_read_as_a_number(tmp_path: Path, chat: str, chat_id: int) -> None:
+    settings = Settings(telegram_bot_token_file=token_file(tmp_path), telegram_chat_id=chat)
+    assert read_bot(settings) == Bot(TOKEN, chat_id)
+
+
+def test_a_mistyped_chat_id_refuses_the_message_and_not_the_settings(tmp_path: Path) -> None:
+    settings = Settings(telegram_bot_token_file=token_file(tmp_path), telegram_chat_id="@mychat")
+    with pytest.raises(TelegramError, match="TELEGRAM_CHAT_ID must be the chat's number"):
+        read_bot(settings)
 
 
 def test_the_bot_is_read_from_its_file_and_a_bad_file_is_refused(tmp_path: Path) -> None:
     path = token_file(tmp_path)
-    settings = Settings(telegram_bot_token_file=path, telegram_chat_id=CHAT_ID)
+    settings = Settings(telegram_bot_token_file=path, telegram_chat_id=str(CHAT_ID))
     assert read_bot(settings) == BOT
 
     path.write_text("not a token\n")
@@ -141,7 +157,7 @@ def test_the_bot_is_read_from_its_file_and_a_bad_file_is_refused(tmp_path: Path)
 def test_the_test_command_sends_one_message_and_reports(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    settings = Settings(telegram_bot_token_file=token_file(tmp_path), telegram_chat_id=CHAT_ID)
+    settings = Settings(telegram_bot_token_file=token_file(tmp_path), telegram_chat_id=str(CHAT_ID))
     telegram = FakeTelegram()
     assert telegram_test(settings, transport=httpx2.MockTransport(telegram)) == 0
     assert telegram.texts() == [

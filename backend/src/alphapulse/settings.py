@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,7 +45,9 @@ class Settings(BaseSettings):
     # id of his own chat with the bot, where suggestions are copied. With both unset, Telegram
     # is off.
     telegram_bot_token_file: Path | None = None
-    telegram_chat_id: int | None = None
+    # Kept as text and read when a message is sent, so a mistyped id fails that message and
+    # not the worker.
+    telegram_chat_id: str | None = None
     # RBI's disclaimer asks for its permission to cache or deep-link its pages, so its feeds stay
     # off until Kushagra decides (PROGRESS: "Do not automate RBI until this is settled").
     news_rbi_feeds: bool = False
@@ -59,8 +61,12 @@ class Settings(BaseSettings):
     # The pause before each AMFI TER file request.
     amfi_ter_delay_seconds: float = 5.0
 
-    @field_validator("telegram_chat_id", mode="before")
+    @field_validator("*", mode="before")
     @classmethod
-    def _blank_is_unset(cls, value: object) -> object:
-        # Compose passes an unset variable as an empty string.
-        return None if isinstance(value, str) and not value.strip() else value
+    def _blank_is_unset(cls, value: object, info: ValidationInfo) -> object:
+        # An env file or Compose passes an unset variable as an empty string, which would
+        # otherwise read as the path "." or fail to parse.
+        optional = (info.field_name or "").endswith(
+            "_file"
+        ) or info.field_name == "telegram_chat_id"
+        return None if optional and isinstance(value, str) and not value.strip() else value

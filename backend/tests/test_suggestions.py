@@ -352,7 +352,7 @@ def telegram() -> FakeTelegram:
 def telegram_on(tmp_path: Path) -> Settings:
     path = tmp_path / "telegram_bot_token"
     path.write_text(f"{TELEGRAM_TOKEN}\n")
-    return Settings(telegram_bot_token_file=path, telegram_chat_id=CHAT_ID)
+    return Settings(telegram_bot_token_file=path, telegram_chat_id=str(CHAT_ID))
 
 
 def sent(session: Session, channel: NotificationChannel) -> list[tuple[str, str | None]]:
@@ -477,3 +477,37 @@ def test_a_large_evening_goes_out_ten_a_run(
     assert copy(session, telegram_on, telegram, NOW) == 10
     assert copy(session, telegram_on, telegram, NOW + timedelta(minutes=5)) == 2
     assert len(telegram.texts) == len(set(telegram.texts)) == 12
+
+
+def test_a_detail_it_cannot_read_still_sends_the_headline_and_action(
+    session: Session, telegram: FakeTelegram, telegram_on: Settings
+) -> None:
+    fail(session, "daily_bars", NOW)
+    build(session, NOW, JOBS.keys())
+    (found,) = suggestions(session)
+    found.detail = {"reason": "from_a_later_version"}
+    session.flush()
+
+    assert copy(session, telegram_on, telegram, NOW) == 1
+    assert telegram.texts == [f"{found.headline}\n\n{found.action}\n\n" + WHERE]
+
+
+def test_the_job_keeps_its_suggestions_when_telegram_cannot_be_used(
+    clean_ops: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Half set, so the job reaches no network: the token file without the chat id.
+    path = tmp_path / "telegram_bot_token"
+    path.write_text(f"{TELEGRAM_TOKEN}\n")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN_FILE", str(path))
+    with Session(clean_ops) as session:
+        fail(session, "daily_bars", NOW)
+        session.commit()
+
+    result = Runner(clean_ops, clock=FakeClock(NOW)).run_now(JOBS["suggestions"])
+
+    assert (result.status, result.rows_changed) == (JobStatus.SUCCEEDED, 2)
+    with Session(clean_ops) as session:
+        assert [s.headline for s in suggestions(session)] == ["The daily_bars job failed"]
+        assert sent(session, NotificationChannel.TELEGRAM) == [
+            ("failed", "TELEGRAM_CHAT_ID is not set.")
+        ]

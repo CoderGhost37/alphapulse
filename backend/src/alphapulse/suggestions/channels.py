@@ -11,6 +11,7 @@ import logging
 from datetime import datetime, timedelta
 
 import httpx2
+from pydantic import ValidationError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
@@ -65,11 +66,14 @@ def telegram_text(suggestion: Suggestion) -> str:
     Never an order, and no figure of an event.
     """
     lines = [suggestion.headline]
-    if suggestion.detail is not None:
-        health = HEALTH.validate_python(suggestion.detail)
-        if isinstance(health, LoginExpiring):
-            expires = health.expires_at.astimezone(IST)
-            lines.append(f"It expires on {expires.day} {expires:%b %Y} at {expires:%H:%M} IST.")
+    try:
+        health = None if suggestion.detail is None else HEALTH.validate_python(suggestion.detail)
+    except ValidationError:
+        # A detail this code cannot read still has its headline and action to send.
+        health = None
+    if isinstance(health, LoginExpiring):
+        expires = health.expires_at.astimezone(IST)
+        lines.append(f"It expires on {expires.day} {expires:%b %Y} at {expires:%H:%M} IST.")
     return "\n\n".join([*lines, suggestion.action, WHERE])
 
 
@@ -102,9 +106,9 @@ def deliver(
     *,
     transport: httpx2.BaseTransport | None = None,
 ) -> int:
-    """Copies each pending suggestion to Telegram, in the caller's transaction. Stops at the
-    first one Telegram does not take and leaves the rest for the next run. Returns the
-    suggestions it tried.
+    """Copies each pending suggestion to Telegram and commits each attempt as it is recorded,
+    so a run that fails later does not send a message twice. Stops at the first one Telegram
+    does not take and leaves the rest for the next run. Returns the suggestions it tried.
     """
     unusable: str | None = None
     try:
@@ -119,6 +123,7 @@ def deliver(
     if bot is None:
         # Said on one suggestion, where the inbox shows it, rather than on every one.
         _record(session, pending[0], NotificationChannel.TELEGRAM, now, unusable)
+        session.commit()
         log.warning("Telegram is not set up", extra={"reason": unusable})
         return 1
     tried = 0
@@ -129,10 +134,12 @@ def deliver(
                 chat.send(telegram_text(suggestion))
             except TelegramError as error:
                 _record(session, suggestion, NotificationChannel.TELEGRAM, now, str(error))
+                session.commit()
                 log.warning(
                     "Telegram did not take a suggestion",
                     extra={"suggestion_id": suggestion.id, "reason": str(error)},
                 )
                 break
             _record(session, suggestion, NotificationChannel.TELEGRAM, now)
+            session.commit()
     return tried
