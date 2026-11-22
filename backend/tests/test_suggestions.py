@@ -1,8 +1,11 @@
 """Suggestions built from rule events and data-health findings, and Kushagra's moves on them."""
 
+import json
 from datetime import datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
+import httpx2
 import pytest
 from conftest import FakeClock
 from sqlalchemy import Engine, select
@@ -39,8 +42,10 @@ from alphapulse.models.enums import (
 from alphapulse.rules import store as rules
 from alphapulse.rules.conditions import Direction, PriceCross
 from alphapulse.rules.evaluate import evaluate
+from alphapulse.settings import Settings
 from alphapulse.suggestions import store
 from alphapulse.suggestions.build import build
+from alphapulse.suggestions.channels import WHERE, deliver
 from alphapulse.suggestions.store import InvalidMoveError, MoveRefusedError, shown
 
 D = Decimal
@@ -317,3 +322,158 @@ def test_the_suggestions_job_builds_in_its_own_run(clean_ops: Engine) -> None:
     assert (result.status, result.rows_changed) == (JobStatus.SUCCEEDED, 1)
     with Session(clean_ops) as session:
         assert [s.headline for s in suggestions(session)] == ["The daily_bars job failed"]
+
+
+TELEGRAM_TOKEN = "123456789:AAfake-telegram_bot-token-for-tests0000"  # gitleaks:allow
+CHAT_ID = 4242
+
+
+class FakeTelegram:
+    """Takes every message until told to refuse; records each text it was sent."""
+
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+        self.refusal: httpx2.Response | None = None
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        assert str(request.url) == f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+        body = json.loads(request.content)
+        assert body["chat_id"] == CHAT_ID
+        self.texts.append(body["text"])
+        return self.refusal or httpx2.Response(200, json={"ok": True, "result": {}})
+
+
+@pytest.fixture
+def telegram() -> FakeTelegram:
+    return FakeTelegram()
+
+
+@pytest.fixture
+def telegram_on(tmp_path: Path) -> Settings:
+    path = tmp_path / "telegram_bot_token"
+    path.write_text(f"{TELEGRAM_TOKEN}\n")
+    return Settings(telegram_bot_token_file=path, telegram_chat_id=CHAT_ID)
+
+
+def sent(session: Session, channel: NotificationChannel) -> list[tuple[str, str | None]]:
+    rows = session.scalars(
+        select(Notification).where(Notification.channel == channel).order_by(Notification.id)
+    )
+    return [(row.status.value, row.detail) for row in rows]
+
+
+def copy(session: Session, settings: Settings, telegram: FakeTelegram, at: datetime) -> int:
+    return deliver(session, settings, at, transport=httpx2.MockTransport(telegram))
+
+
+def test_an_expiring_token_reminder_is_copied_to_telegram_once(
+    session: Session, telegram: FakeTelegram, telegram_on: Settings
+) -> None:
+    expires_at = datetime(2027, 9, 3, 3, 30, tzinfo=NOW.tzinfo)
+    at = expires_at - timedelta(days=14, hours=1)
+    login(session, LoginStatus.EXPIRING, expires_at)
+    build(session, at, JOBS.keys())
+
+    assert copy(session, telegram_on, telegram, at) == 1
+    assert copy(session, telegram_on, telegram, at + timedelta(minutes=5)) == 0
+    assert telegram.texts == [
+        "The Upstox token expires within 14 days\n\n"
+        "It expires on 3 Sep 2027 at 03:30 IST.\n\n"
+        "Generate a new Analytics Token on the Upstox developer page, replace the token file "
+        "on the server, then run the token check on System.\n\n" + WHERE
+    ]
+    assert sent(session, NotificationChannel.TELEGRAM) == [("delivered", None)]
+    assert sent(session, NotificationChannel.IN_APP) == [("delivered", None)]
+
+
+def test_a_rule_suggestion_and_a_failed_job_are_copied_without_the_error(
+    session: Session, telegram: FakeTelegram, telegram_on: Settings
+) -> None:
+    abc = add_instrument(session, "INE000A01011", "ABC")
+    rules.create(session, cross_rule(abc), now=evening(DAYS[0]) - timedelta(hours=8))
+    evaluate(session, NOW)
+    fail(session, "daily_bars", NOW, error="RuntimeError: boom at 10.50")
+    added = build(session, NOW, JOBS.keys())
+
+    assert copy(session, telegram_on, telegram, NOW) == added
+    assert telegram.texts[0] == (
+        "Close above 115.5 fired for ABC\n\n"
+        "Consider whether to buy ABC. Read the chart and your thesis first.\n\n" + WHERE
+    )
+    assert telegram.texts[-1] == (
+        "The daily_bars job failed\n\n"
+        "Open the job on System, read the error and fix what it names, then run the job "
+        "again.\n\n" + WHERE
+    )
+    assert all("boom" not in text for text in telegram.texts)
+
+
+def test_a_refused_message_is_recorded_and_goes_again_on_the_next_run(
+    session: Session, telegram: FakeTelegram, telegram_on: Settings
+) -> None:
+    fail(session, "daily_bars", NOW)
+    fail(session, "rules", NOW)
+    build(session, NOW, JOBS.keys())
+    telegram.refusal = httpx2.Response(
+        403, json={"ok": False, "description": "Forbidden: bot was blocked by the user"}
+    )
+
+    # It stops at the first refusal, so a Telegram that is down costs one request a run.
+    assert copy(session, telegram_on, telegram, NOW) == 1
+    assert len(telegram.texts) == 1
+    assert sent(session, NotificationChannel.TELEGRAM) == [
+        ("failed", "Telegram answered HTTP 403: Forbidden: bot was blocked by the user")
+    ]
+
+    telegram.refusal = None
+    later = NOW + timedelta(minutes=5)
+    assert copy(session, telegram_on, telegram, later) == 2
+    assert sent(session, NotificationChannel.TELEGRAM) == [("delivered", None)] * 2
+    rows = session.scalars(select(Notification).order_by(Notification.id)).all()
+    assert {row.delivered_at for row in rows if row.channel is NotificationChannel.TELEGRAM} == {
+        later
+    }
+
+
+def test_only_open_suggestions_of_the_last_day_are_copied(
+    session: Session, telegram: FakeTelegram, telegram_on: Settings
+) -> None:
+    fail(session, "daily_bars", NOW)
+    fail(session, "rules", NOW)
+    build(session, NOW, JOBS.keys())
+    first, second = suggestions(session)
+    store.dismiss(session, first.id, now=NOW)
+
+    assert copy(session, telegram_on, telegram, NOW + timedelta(hours=24)) == 0
+    assert copy(session, telegram_on, telegram, NOW + timedelta(hours=23)) == 1
+    assert telegram.texts == [f"{second.headline}\n\n{second.action}\n\n" + WHERE]
+
+
+def test_telegram_off_sends_nothing_and_half_set_says_so_on_one_suggestion(
+    session: Session, telegram: FakeTelegram, telegram_on: Settings
+) -> None:
+    fail(session, "daily_bars", NOW)
+    fail(session, "rules", NOW)
+    build(session, NOW, JOBS.keys())
+
+    assert copy(session, Settings(), telegram, NOW) == 0
+    assert sent(session, NotificationChannel.TELEGRAM) == []
+
+    half = telegram_on.model_copy(update={"telegram_chat_id": None})
+    assert copy(session, half, telegram, NOW) == 1
+    assert telegram.texts == []
+    assert sent(session, NotificationChannel.TELEGRAM) == [
+        ("failed", "TELEGRAM_CHAT_ID is not set.")
+    ]
+
+
+def test_a_large_evening_goes_out_ten_a_run(
+    session: Session, telegram: FakeTelegram, telegram_on: Settings
+) -> None:
+    for job in sorted(JOBS)[:12]:
+        fail(session, job, NOW)
+    build(session, NOW, JOBS.keys())
+
+    assert copy(session, telegram_on, telegram, NOW) == 10
+    assert copy(session, telegram_on, telegram, NOW + timedelta(minutes=5)) == 2
+    assert len(telegram.texts) == len(set(telegram.texts)) == 12

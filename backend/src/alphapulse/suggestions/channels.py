@@ -1,49 +1,138 @@
-"""Sending a new suggestion on every channel, with a `notification` row for each attempt.
+"""Sending a suggestion on every channel, with one `notification` row per channel that says
+whether it arrived.
 
-Only the in-app inbox exists. The plan's Grok Bot webhook and Telegram bot join `CHANNELS` when
-they are built, each answering whether it delivered.
+The in-app inbox reads the suggestion's own row, so writing it delivers it. Telegram gets a
+short copy of every open suggestion from the last day that it has not yet taken, a failed one
+included, so a message Telegram refused goes again on the job's next run. The plan's Grok Bot
+webhook is not built; when it is, Telegram keeps what Grok Bot does not accept.
 """
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from datetime import datetime
+import logging
+from datetime import datetime, timedelta
 
+import httpx2
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from alphapulse import telegram
+from alphapulse.clock import IST
 from alphapulse.models import Notification, Suggestion
-from alphapulse.models.enums import NotificationChannel, NotificationStatus
+from alphapulse.models.enums import NotificationChannel, NotificationStatus, SuggestionState
+from alphapulse.settings import Settings
+from alphapulse.suggestions.health import HEALTH, LoginExpiring
+from alphapulse.telegram import TelegramError
+
+log = logging.getLogger(__name__)
+
+# How long after it was built a suggestion is still sent. Older ones stay in the inbox only, so
+# turning Telegram on does not replay the past.
+TELEGRAM_WINDOW = timedelta(hours=24)
+# Telegram asks a bot for about one message a second to one chat. A larger evening goes out
+# over the job's next runs.
+TELEGRAM_BATCH = 10
+WHERE = "Open Suggestions in AlphaPulse for the detail."
 
 
-@dataclass(frozen=True, slots=True)
-class Delivery:
-    delivered: bool
-    # Why it was not delivered, redacted.
-    detail: str | None = None
-
-
-Send = Callable[[Suggestion], Delivery]
-
-
-def _in_app(suggestion: Suggestion) -> Delivery:
-    """The inbox reads the suggestion's own row, so writing it delivers it."""
-    return Delivery(delivered=True)
-
-
-CHANNELS: Mapping[NotificationChannel, Send] = {NotificationChannel.IN_APP: _in_app}
+def _record(
+    session: Session,
+    suggestion: Suggestion,
+    channel: NotificationChannel,
+    now: datetime,
+    failure: str | None = None,
+) -> None:
+    """Writes the channel's row for the suggestion, over the row of an earlier attempt."""
+    row = session.scalar(
+        select(Notification).where(
+            Notification.suggestion_id == suggestion.id, Notification.channel == channel
+        )
+    )
+    if row is None:
+        row = Notification(suggestion_id=suggestion.id, channel=channel)
+        session.add(row)
+    row.status = NotificationStatus.DELIVERED if failure is None else NotificationStatus.FAILED
+    row.attempted_at = now
+    row.delivered_at = now if failure is None else None
+    row.detail = failure
 
 
 def notify(session: Session, suggestion: Suggestion, now: datetime) -> None:
-    for channel, send in CHANNELS.items():
-        delivery = send(suggestion)
-        session.add(
-            Notification(
-                suggestion_id=suggestion.id,
-                channel=channel,
-                status=NotificationStatus.DELIVERED
-                if delivery.delivered
-                else NotificationStatus.FAILED,
-                attempted_at=now,
-                delivered_at=now if delivery.delivered else None,
-                detail=delivery.detail,
+    """Delivers a new suggestion in the app."""
+    _record(session, suggestion, NotificationChannel.IN_APP, now)
+
+
+def telegram_text(suggestion: Suggestion) -> str:
+    """The suggestion in plain words: its headline, when a login expires, and what to consider.
+    Never an order, and no figure of an event.
+    """
+    lines = [suggestion.headline]
+    if suggestion.detail is not None:
+        health = HEALTH.validate_python(suggestion.detail)
+        if isinstance(health, LoginExpiring):
+            expires = health.expires_at.astimezone(IST)
+            lines.append(f"It expires on {expires.day} {expires:%b %Y} at {expires:%H:%M} IST.")
+    return "\n\n".join([*lines, suggestion.action, WHERE])
+
+
+def _pending(session: Session, now: datetime) -> list[Suggestion]:
+    return list(
+        session.scalars(
+            select(Suggestion)
+            .outerjoin(
+                Notification,
+                and_(
+                    Notification.suggestion_id == Suggestion.id,
+                    Notification.channel == NotificationChannel.TELEGRAM,
+                ),
             )
+            .where(
+                Suggestion.state == SuggestionState.OPEN,
+                Suggestion.created_at > now - TELEGRAM_WINDOW,
+                or_(Notification.id.is_(None), Notification.status == NotificationStatus.FAILED),
+            )
+            .order_by(Suggestion.id)
+            .limit(TELEGRAM_BATCH)
         )
+    )
+
+
+def deliver(
+    session: Session,
+    settings: Settings,
+    now: datetime,
+    *,
+    transport: httpx2.BaseTransport | None = None,
+) -> int:
+    """Copies each pending suggestion to Telegram, in the caller's transaction. Stops at the
+    first one Telegram does not take and leaves the rest for the next run. Returns the
+    suggestions it tried.
+    """
+    unusable: str | None = None
+    try:
+        bot = telegram.read_bot(settings)
+    except TelegramError as error:
+        bot, unusable = None, str(error)
+    if bot is None and unusable is None:
+        return 0
+    pending = _pending(session, now)
+    if not pending:
+        return 0
+    if bot is None:
+        # Said on one suggestion, where the inbox shows it, rather than on every one.
+        _record(session, pending[0], NotificationChannel.TELEGRAM, now, unusable)
+        log.warning("Telegram is not set up", extra={"reason": unusable})
+        return 1
+    tried = 0
+    with telegram.open_telegram(bot, transport) as chat:
+        for suggestion in pending:
+            tried += 1
+            try:
+                chat.send(telegram_text(suggestion))
+            except TelegramError as error:
+                _record(session, suggestion, NotificationChannel.TELEGRAM, now, str(error))
+                log.warning(
+                    "Telegram did not take a suggestion",
+                    extra={"suggestion_id": suggestion.id, "reason": str(error)},
+                )
+                break
+            _record(session, suggestion, NotificationChannel.TELEGRAM, now)
+    return tried

@@ -245,7 +245,8 @@ JOBS: Mapping[str, Job] = {
             description="Builds a suggestion for each new rule event, for a job whose latest run "
             "failed and for an Upstox token 14, 3 or 1 days before its expiry and on the day, "
             "and delivers each to the in-app inbox. A source that already has a suggestion "
-            "adds nothing.",
+            "adds nothing. With the Telegram bot set up, copies each open suggestion of the "
+            "last day there.",
             # Every five minutes, so an evening's events and a failed run reach the inbox soon
             # after they are stored.
             schedule="*/5 * * * *",

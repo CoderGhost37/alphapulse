@@ -1,0 +1,34 @@
+"""What a data-health suggestion found, as its `detail` column stores it."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+from alphapulse.models.enums import Provider
+
+
+class _Detail(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class JobFailed(_Detail):
+    reason: Literal["job_failed"] = "job_failed"
+    job: str
+    run_id: int
+    # Redacted by the runner before it was stored.
+    error: str
+    failed_at: datetime
+
+
+class LoginExpiring(_Detail):
+    reason: Literal["login_expiring"] = "login_expiring"
+    provider: Provider
+    expires_at: datetime
+    # IST calendar days left when the reminder was built.
+    days_left: int
+    checked_at: datetime
+
+
+Health = Annotated[JobFailed | LoginExpiring, Field(discriminator="reason")]
+HEALTH: TypeAdapter[Health] = TypeAdapter(Health)
