@@ -215,7 +215,7 @@ Since #99 the app reminds him in the inbox and on Telegram when each recurring f
 
 | Input | How often | Automatic? | Why not, and what happens instead |
 |---|---|---|---|
-| Older bonuses and splits (NSE corporate actions file) | once | Yes from here on | Upstox's feed carries every new action for 12 months and the app reads it daily, so the file was a one-time backfill to 2023. An action older than 2023 still needs a file. |
+| Older bonuses and splits (NSE corporate actions file) | once | Yes from here on | Upstox lists every action of the last 12 months and the weekly `fundamentals` job keeps them for the Nifty 500, so the file was a one-time backfill to 2023. An action older than 2023 still needs a file. |
 | USD/INR | monthly | Yes | FRED's `DEXINUS`, already a job. |
 | Market holidays | yearly | Yes | Upstox's holiday list, already a job. |
 | AMC portfolio files, 34 AMCs | monthly | By the monthly fetch | `fetch_month.py` reaches about 20 by plain HTTP; the rest need one visit by an agent with a browser. The reminder asks for the fetch if no file is stored by the 12th. |
