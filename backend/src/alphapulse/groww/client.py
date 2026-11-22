@@ -184,11 +184,14 @@ def _failure(shown: str, response: httpx2.Response, *, login: bool) -> GrowwCall
     else:
         state = LoginStatus.UNCONFIRMED
         detail = f"{shown} answered HTTP {status}{said}"
-    return GrowwCallError(state, redact(detail)[:DETAIL_LENGTH], status)
+    return GrowwCallError(state, redact(detail), status)
 
 
 def scrub(text: str, secrets: Iterable[str]) -> str:
-    """Removes each literal secret, then known secret shapes, so a detail never quotes one."""
+    """Removes each literal secret, then known secret shapes, so a detail never quotes one.
+
+    The cut comes last: a secret split by it would no longer match.
+    """
     for secret in secrets:
         if secret:
             text = text.replace(secret, "[redacted]")
@@ -270,9 +273,7 @@ class GrowwClient:
             said = "" if isinstance(error, httpx2.LocalProtocolError) else f" {error}"
             raise GrowwCallError(
                 LoginStatus.UNCONFIRMED,
-                redact(f"{shown} could not reach Groww: {type(error).__name__}{said}")[
-                    :DETAIL_LENGTH
-                ],
+                redact(f"{shown} could not reach Groww: {type(error).__name__}{said}"),
                 None,
             ) from error
 
@@ -307,9 +308,7 @@ class GrowwClient:
         except ValueError as error:
             raise GrowwCallError(
                 LoginStatus.UNCONFIRMED,
-                redact(f"{shown} answered HTTP 200 without a token and its expiry ({error})")[
-                    :DETAIL_LENGTH
-                ],
+                redact(f"{shown} answered HTTP 200 without a token and its expiry ({error})"),
                 200,
             ) from error
         return Login(token, expires_at)
@@ -326,7 +325,7 @@ class GrowwClient:
         except ValueError as error:
             raise GrowwCallError(
                 LoginStatus.UNCONFIRMED,
-                redact(f"{shown} sent holdings AlphaPulse cannot read: {error}")[:DETAIL_LENGTH],
+                redact(f"{shown} sent holdings AlphaPulse cannot read: {error}"),
                 200,
             ) from error
         return HoldingsRead(response.content, holdings)

@@ -395,6 +395,20 @@ def test_groww_echoing_an_opaque_key_or_secret_is_not_recorded(
         assert secret not in caplog.text
 
 
+def test_a_secret_echoed_across_the_detail_cut_is_not_recorded(harness: Harness) -> None:
+    harness.key.write_text(f"{OPAQUE_KEY}\n")
+    padding = "p" * 336  # puts the key across the 400-character cut of the detail
+    harness.groww.login = lambda _: httpx2.Response(
+        401, content=error_body(f"{padding} {OPAQUE_KEY}")
+    )
+    result = harness.run()
+
+    row = harness.status()
+    assert row.status is LoginStatus.REJECTED
+    for text in (row.detail or "", result.error or ""):
+        assert OPAQUE_KEY[:9] not in text
+
+
 def test_groww_echoing_an_opaque_token_on_holdings_is_not_recorded(harness: Harness) -> None:
     harness.groww.login = lambda _: httpx2.Response(
         200,
