@@ -1,7 +1,9 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { LiveEvent } from '../api/live'
 import type { FlowDay, MarketFlows, MarketStrip, StripIndex } from '../api/market'
+import { FakeEventSource, feed } from '../test/eventSource'
 import { renderApp } from '../test/renderApp'
 
 function change(percent: string | null, baseDay: string | null, reason: string | null = null) {
@@ -308,5 +310,112 @@ describe('FII and DII flows chart', () => {
     for (const text of drawing.querySelectorAll('text')) {
       expect(Number(text.getAttribute('x'))).toBeLessThanOrEqual(256 - 16)
     }
+  })
+})
+
+const NIFTY_LIVE = { price: '26100.50', previous_close: '26068.15', traded_at: '2026-11-23T10:00:00+05:30', quantity: null }
+const VIX_LIVE = { price: '12.95', previous_close: '12.30', traded_at: '2026-11-23T10:00:01+05:30', quantity: null }
+
+function sendLive(event: LiveEvent) {
+  act(() => FakeEventSource.latest().send(event))
+}
+
+describe('Live strip', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shows the close until the feed sends a newer trade, then the live level and its 1-day change', async () => {
+    stubApi()
+    renderApp('/market')
+    const nifty = await tile('Indices', 'Nifty 50')
+    expect(nifty.getByText('Close of 20 Nov 2026 · Upstox')).toBeInTheDocument()
+
+    sendLive({ type: 'snapshot', quotes: { 'index:NIFTY 50': NIFTY_LIVE, 'index:INDIA VIX': VIX_LIVE }, feed: feed('live') })
+
+    expect(nifty.getByText('26,100.50')).toBeInTheDocument()
+    expect(nifty.getByText('+0.12%')).toBeInTheDocument()
+    expect(nifty.getByText('−1.20%')).toBeInTheDocument()
+    expect(nifty.getByText('Live · 10:00:00 IST · Upstox')).toBeInTheDocument()
+    expect(nifty.getByText('1 month and 1 year from the close of 20 Nov 2026')).toBeInTheDocument()
+    const vix = await tile('Indices', 'India VIX')
+    expect(vix.getByText('12.95')).toBeInTheDocument()
+    expect(vix.getByText('+5.28%')).toBeInTheDocument()
+
+    sendLive({ type: 'quotes', quotes: { 'index:NIFTY 50': { ...NIFTY_LIVE, price: '26000.00', traded_at: '2026-11-23T10:00:05+05:30' } } })
+    expect(nifty.getByText('26,000.00')).toBeInTheDocument()
+    expect(nifty.getByText('−0.26%')).toBeInTheDocument()
+    expect(vix.getByText('12.95')).toBeInTheDocument()
+  })
+
+  it('marks the last trade stale since the last frame when the feed stops', async () => {
+    stubApi()
+    renderApp('/market')
+    const nifty = await tile('Indices', 'Nifty 50')
+    sendLive({ type: 'snapshot', quotes: { 'index:NIFTY 50': NIFTY_LIVE }, feed: feed('live') })
+
+    sendLive({ type: 'feed', feed: feed('backoff', '2026-11-23T11:02:13+05:30') })
+
+    expect(nifty.getByText('26,100.50')).toBeInTheDocument()
+    expect(nifty.getByText('Last trade 10:00:00 IST · stale since 11:02:13 IST · Upstox')).toBeInTheDocument()
+  })
+
+  it('falls back to the close when a snapshot no longer has the name', async () => {
+    stubApi()
+    renderApp('/market')
+    const nifty = await tile('Indices', 'Nifty 50')
+    sendLive({ type: 'snapshot', quotes: { 'index:NIFTY 50': NIFTY_LIVE }, feed: feed('live') })
+    expect(nifty.getByText('26,100.50')).toBeInTheDocument()
+
+    sendLive({ type: 'snapshot', quotes: {}, feed: feed('live') })
+
+    expect(nifty.getByText('26,068.15')).toBeInTheDocument()
+    expect(nifty.getByText('Close of 20 Nov 2026 · Upstox')).toBeInTheDocument()
+  })
+
+  it('opens one stream for every tile on the screen', async () => {
+    stubApi()
+    renderApp('/market')
+    await tile('Indices', 'Nifty 50')
+
+    expect(FakeEventSource.opened).toHaveLength(1)
+    expect(FakeEventSource.latest().url).toBe('/api/live')
+  })
+
+  it('reconnects after a failure on the backoff, waiting longer each time it fails again', async () => {
+    const fetchMock = stubApi()
+    renderApp('/market')
+    await tile('Indices', 'Nifty 50')
+    vi.useFakeTimers()
+
+    act(() => FakeEventSource.latest().fail())
+    expect(FakeEventSource.open()).toHaveLength(0)
+    expect(fetchMock.mock.calls.some(([request]) => new URL(request.url).pathname === '/api/feed')).toBe(true)
+    act(() => vi.advanceTimersByTime(999))
+    expect(FakeEventSource.opened).toHaveLength(1)
+    act(() => vi.advanceTimersByTime(1))
+    expect(FakeEventSource.opened).toHaveLength(2)
+
+    act(() => FakeEventSource.latest().fail())
+    act(() => vi.advanceTimersByTime(1_999))
+    expect(FakeEventSource.opened).toHaveLength(2)
+    act(() => vi.advanceTimersByTime(1))
+    expect(FakeEventSource.open()).toHaveLength(1)
+  })
+
+  it('closes the stream while the tab is hidden and reopens it when shown', async () => {
+    stubApi()
+    renderApp('/market')
+    await tile('Indices', 'Nifty 50')
+    const hidden = vi.spyOn(document, 'hidden', 'get')
+
+    hidden.mockReturnValue(true)
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    expect(FakeEventSource.open()).toHaveLength(0)
+
+    hidden.mockReturnValue(false)
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    expect(FakeEventSource.open()).toHaveLength(1)
+    hidden.mockRestore()
   })
 })
