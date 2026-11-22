@@ -34,10 +34,10 @@ const UPSTOX_TODO: Partial<Record<ConnectionState, string>> = {
 const KEEPS_LAST = 'Holdings keep the last good sync until a new one works.'
 
 const GROWW_TODO: Partial<Record<ConnectionState, string>> = {
-  needs_approval: `Groww refused the login. If it asks for approval, approve the API key on the Groww Cloud keys page, then run the sync. ${KEEPS_LAST}`,
-  rejected: `Groww refused the API key, so it was likely revoked or replaced. Put a new key and secret in their files on the server, then run the sync. ${KEEPS_LAST}`,
-  missing: 'Put the Groww API key and secret in the files GROWW_API_KEY_FILE and GROWW_API_SECRET_FILE name on the worker, then run the sync.',
-  unreadable: 'The Groww key or secret file cannot be used. Replace it on the server, then run the sync.',
+  needs_approval: `Groww refused the login. If it asks for approval, approve the API key on the Groww Cloud keys page, then run the sync. A TOTP token needs no approval. ${KEEPS_LAST}`,
+  rejected: `Groww refused the login, so the TOTP token or API key was likely revoked or replaced. Put a new one and its secret in their files on the server, then run the sync. ${KEEPS_LAST}`,
+  missing: 'Put the Groww TOTP token and its secret in the files GROWW_TOTP_TOKEN_FILE and GROWW_TOTP_SECRET_FILE name on the worker, then run the sync.',
+  unreadable: 'The Groww token or secret file cannot be used. Replace it on the server, then run the sync.',
   unconfirmed: `Groww did not answer or sent what the app cannot read. The sync runs again at 08:50 and 16:30 IST on trading days, or run it now. ${KEEPS_LAST}`,
   never_checked: 'Run the sync to log in to Groww and read the holdings in the demat.',
 }
