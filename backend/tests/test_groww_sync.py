@@ -409,6 +409,22 @@ def test_a_secret_echoed_across_the_detail_cut_is_not_recorded(harness: Harness)
         assert OPAQUE_KEY[:9] not in text
 
 
+@pytest.mark.parametrize("said", ["Bearer {}", "api_key={}", "token: {}"])
+def test_a_punctuated_secret_after_a_known_word_is_not_recorded(
+    harness: Harness, said: str
+) -> None:
+    key = "ab12:opaqueApiKeyTail,mnbvcxz;lkjhgfdsa&poiuytrewq"  # gitleaks:allow
+    harness.key.write_text(f"{key}\n")
+    harness.groww.login = lambda _: httpx2.Response(401, content=error_body(said.format(key)))
+    result = harness.run()
+
+    row = harness.status()
+    assert row.status is LoginStatus.REJECTED
+    for text in (row.detail or "", result.error or ""):
+        assert "opaqueApiKeyTail" not in text
+        assert "poiuytrewq" not in text
+
+
 def test_groww_echoing_an_opaque_token_on_holdings_is_not_recorded(harness: Harness) -> None:
     harness.groww.login = lambda _: httpx2.Response(
         200,

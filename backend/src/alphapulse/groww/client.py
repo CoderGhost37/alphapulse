@@ -46,7 +46,11 @@ class ForbiddenRequestError(GrowwError):
 
 
 class GrowwCallError(GrowwError):
-    """A login or holdings read that did not work, with the connection state it leaves."""
+    """A login or holdings read that did not work, with the connection state it leaves.
+
+    The detail is raw and may quote a secret Groww echoed. Pass it through `scrub` before
+    it is stored or logged.
+    """
 
     def __init__(self, status: LoginStatus, detail: str, http_status: int | None) -> None:
         super().__init__(detail)
@@ -184,13 +188,14 @@ def _failure(shown: str, response: httpx2.Response, *, login: bool) -> GrowwCall
     else:
         state = LoginStatus.UNCONFIRMED
         detail = f"{shown} answered HTTP {status}{said}"
-    return GrowwCallError(state, redact(detail), status)
+    return GrowwCallError(state, detail, status)
 
 
 def scrub(text: str, secrets: Iterable[str]) -> str:
     """Removes each literal secret, then known secret shapes, so a detail never quotes one.
 
-    The cut comes last: a secret split by it would no longer match.
+    Details reach this raw: a shape rule run first could eat a secret's front and leave a
+    tail the literal no longer matches, and a cut run first could split it the same way.
     """
     for secret in secrets:
         if secret:
@@ -273,7 +278,7 @@ class GrowwClient:
             said = "" if isinstance(error, httpx2.LocalProtocolError) else f" {error}"
             raise GrowwCallError(
                 LoginStatus.UNCONFIRMED,
-                redact(f"{shown} could not reach Groww: {type(error).__name__}{said}"),
+                f"{shown} could not reach Groww: {type(error).__name__}{said}",
                 None,
             ) from error
 
@@ -308,7 +313,7 @@ class GrowwClient:
         except ValueError as error:
             raise GrowwCallError(
                 LoginStatus.UNCONFIRMED,
-                redact(f"{shown} answered HTTP 200 without a token and its expiry ({error})"),
+                f"{shown} answered HTTP 200 without a token and its expiry ({error})",
                 200,
             ) from error
         return Login(token, expires_at)
@@ -325,7 +330,7 @@ class GrowwClient:
         except ValueError as error:
             raise GrowwCallError(
                 LoginStatus.UNCONFIRMED,
-                redact(f"{shown} sent holdings AlphaPulse cannot read: {error}"),
+                f"{shown} sent holdings AlphaPulse cannot read: {error}",
                 200,
             ) from error
         return HoldingsRead(response.content, holdings)

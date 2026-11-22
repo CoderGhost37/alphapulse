@@ -22,6 +22,7 @@ from alphapulse.groww.client import (
     Login,
     checksum,
     open_client,
+    scrub,
 )
 from alphapulse.models.enums import LoginStatus
 
@@ -195,11 +196,11 @@ def test_a_timeout_leaves_the_login_unconfirmed(groww: FakeGroww) -> None:
     assert raised.value.detail.startswith("POST /v1/token/api/access could not reach Groww")
 
 
-def test_a_refusal_that_echoes_a_token_is_redacted(groww: FakeGroww) -> None:
+def test_a_refusal_that_echoes_a_token_is_redacted_once_scrubbed(groww: FakeGroww) -> None:
     groww.login = lambda _: httpx2.Response(400, content=error_body(f"bad key {API_KEY}"))
     with pytest.raises(GrowwCallError) as raised:
         login(groww)
-    assert API_KEY not in raised.value.detail
+    assert API_KEY not in scrub(raised.value.detail, [])
 
 
 def test_a_cookie_from_the_login_never_reaches_groww(groww: FakeGroww) -> None:
