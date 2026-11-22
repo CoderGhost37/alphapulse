@@ -864,7 +864,7 @@ function RealisedYearSection({ data, show }: { data: Realised; show: Open }) {
       {year.tax.total === null && <p className={styles.hint}>{formatInr(year.covered_total)} on the parts that can be estimated.</p>}
       <YearReasons reasons={year.tax.cannot_estimate} />
       {year.profile_note ? (
-        <p className={styles.hint}>{year.profile_note} Its carried-forward losses are left out too.</p>
+        <p className={styles.hint}>{year.profile_note}</p>
       ) : (
         <p className={styles.hint}>
           Losses carried in from your profile: {formatInr(year.short_carried_in)} short-term, {formatInr(year.long_carried_in)} long-term.

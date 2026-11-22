@@ -536,7 +536,7 @@ describe('Tax lot desk', () => {
       before: '2025-04-01',
       parts: [],
       groups: [],
-      year: { ...REALISED.year, profile_note: 'The profile’s realised gains are for FY 2026-27, not FY 2024-25, so they are left out.', tax: NO_TAX, covered_total: '0.0000' },
+      year: { ...REALISED.year, profile_note: 'The profile’s realised gains and carried-forward losses are for FY 2026-27, not FY 2024-25, so they are left out.', tax: NO_TAX, covered_total: '0.0000' },
     }
     stubApi(PREVIEW, 200, (fy) => (fy === '2024' ? earlier : REALISED))
     const user = userEvent.setup()
@@ -549,7 +549,8 @@ describe('Tax lot desk', () => {
     const card = within(await screen.findByRole('region', { name: 'Realised gains, FY 2024-25' }))
     expect(await card.findByText('No sell entered from 1 Apr 2024 to 1 Apr 2025, the day after the year.')).toBeInTheDocument()
     expect(card.getByRole('button', { name: 'Tax on realised gains after set-off, how was this calculated' })).toHaveTextContent('₹0.00')
-    expect(card.getByText(/not FY 2024-25, so they are left out\. Its carried-forward losses are left out too\./)).toBeInTheDocument()
+    expect(card.getByText(/not FY 2024-25, so they are left out\./)).toBeInTheDocument()
+    expect(card.queryByText(/Losses carried in from your profile/)).not.toBeInTheDocument()
   })
 
   it('carries the profile’s losses forward when nothing is sold, with the rule on carrying them', async () => {
