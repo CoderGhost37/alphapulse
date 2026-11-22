@@ -501,24 +501,24 @@ def test_realised_gains_across_the_23_july_2024_split(session: Session, shares: 
     year = realised_year(session, 2024, TODAY)
 
     # June: 100 x 1,000 = 100,000 long-term at 10%. September: 100 x 600 = 60,000 at 12.5%.
-    # The year's 1.25 lakh goes to June's gain first (100,000), leaving 25,000 for
-    # September's: taxable 35,000 x 12.5% = 4,375. Cess 175. Total 4,550.
-    june, september = year.estimate.buckets
-    assert (june.rule.code, june.taxable, june.tax) == (
-        "listed_equity_share.ltcg.2024-04-01",
-        D(0),
+    # The two rates share one yearly exemption, which goes to the higher rate first, as the
+    # set-off engine orders charges: September's 60,000 is all exempt, leaving 65,000 for
+    # June's gain: taxable 35,000 x 10% = 3,500. Cess 140. Total 3,640.
+    september, june = year.tax.charges
+    assert (september.charge.rate_percent, september.exemption_used, september.tax) == (
+        D("12.5"),
+        D(60000),
         D(0),
     )
-    assert september.rule.code == "listed_equity_share.ltcg.2024-07-23"
-    assert september.exemption is not None
-    assert (september.exemption.available, september.taxable, september.tax) == (
-        D(25000),
+    assert (june.charge.rate_percent, june.exemption_used, june.taxable, june.tax) == (
+        D(10),
+        D(65000),
         D(35000),
-        D(4375),
+        D(3500),
     )
-    assert year.estimate.total == D(4550)
+    assert year.tax.total == D(3640)
     # The profile is for FY 2026-27, so its realised gains are left out of FY 2024-25.
-    assert year.exemption.profile_note is not None
+    assert year.inputs.profile_note is not None
 
 
 def test_realised_gains_for_a_year_by_asset_class_and_term(
