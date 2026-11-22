@@ -16,9 +16,8 @@ figures: the screen shows the event's inputs, or the finding's detail, through i
 from collections.abc import Collection, Mapping
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
@@ -34,7 +33,9 @@ from alphapulse.models.enums import (
     SuggestionKind,
     SuggestionState,
 )
-from alphapulse.suggestions.channels import notify
+from alphapulse.settings import Settings
+from alphapulse.suggestions.channels import deliver, notify
+from alphapulse.suggestions.health import JobFailed, LoginExpiring
 from alphapulse.upstox.token_check import REMINDER_DAYS, days_left
 
 LIVE = (SuggestionState.OPEN, SuggestionState.SNOOZED)
@@ -66,32 +67,6 @@ LOGIN_ACTION = (
     "server, then run the token check on System."
 )
 REMINDER_WORDS = {14: "within 14 days", 3: "within 3 days", 1: "by tomorrow", 0: "today"}
-
-
-class _Detail(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-
-class JobFailed(_Detail):
-    reason: Literal["job_failed"] = "job_failed"
-    job: str
-    run_id: int
-    # Redacted by the runner before it was stored.
-    error: str
-    failed_at: datetime
-
-
-class LoginExpiring(_Detail):
-    reason: Literal["login_expiring"] = "login_expiring"
-    provider: Provider
-    expires_at: datetime
-    # IST calendar days left when the reminder was built.
-    days_left: int
-    checked_at: datetime
-
-
-Health = Annotated[JobFailed | LoginExpiring, Field(discriminator="reason")]
-HEALTH: TypeAdapter[Health] = TypeAdapter(Health)
 
 
 def lean(rule: Mapping[str, Any]) -> Lean:
@@ -246,4 +221,9 @@ def build_suggestions(context: JobContext) -> int:
     # The registry imports this module for the job itself.
     from alphapulse.jobs.registry import JOBS
 
-    return build(context.session, context.started_at, JOBS.keys())
+    # Built and committed before anything is sent, on a session of its own because the run's
+    # session commits only with the run's success.
+    with Session(context.engine) as session:
+        added = build(session, context.started_at, JOBS.keys())
+        session.commit()
+        return added + deliver(session, Settings(), context.started_at)

@@ -106,6 +106,26 @@ function stubApi(rows: Suggestion[], refuse?: string) {
 
 
 describe('SuggestionsScreen', () => {
+  it('says which channels took a suggestion and why one did not', async () => {
+    const copied: Suggestion = {
+      ...JOB,
+      notifications: [...DELIVERED, { channel: 'telegram', status: 'delivered', attempted_at: '2026-11-18T17:40:00+05:30', delivered_at: '2026-11-18T17:40:00+05:30', detail: null }],
+    }
+    const refused: Suggestion = {
+      ...RULE,
+      notifications: [...DELIVERED, { channel: 'telegram', status: 'failed', attempted_at: '2026-11-18T17:45:00+05:30', delivered_at: null, detail: 'Telegram answered HTTP 403: Forbidden: bot was blocked by the user' }],
+    }
+    stubApi([refused, copied])
+    renderApp('/suggestions')
+    const list = within(await screen.findByRole('list', { name: 'Suggestions' }))
+    const job = within(list.getByRole('listitem', { name: 'The daily_bars job failed' }))
+    expect(job.getByText(/delivered in app 18 Nov 2026, 17:35 IST, on Telegram 18 Nov 2026, 17:40 IST\./)).toBeInTheDocument()
+    const rule = within(list.getByRole('listitem', { name: '9x21 down fired for HDFCBANK' }))
+    expect(
+      rule.getByText('Not delivered on Telegram, last tried 18 Nov 2026, 17:45 IST: Telegram answered HTTP 403: Forbidden: bot was blocked by the user'),
+    ).toBeInTheDocument()
+  })
+
   it('lists each suggestion with its action, rule, numbers and delivery', async () => {
     stubApi([RULE, JOB, ACTED])
     renderApp('/suggestions')

@@ -6388,10 +6388,10 @@ export interface components {
         };
         /**
          * NotificationChannel
-         * @description Where a suggestion is sent. The plan's Grok Bot and Telegram channels are not built.
+         * @description Where a suggestion is sent. The plan's Grok Bot channel is not built.
          * @enum {string}
          */
-        NotificationChannel: "in_app";
+        NotificationChannel: "in_app" | "telegram";
         /** NotificationOut */
         NotificationOut: {
             /**

@@ -483,7 +483,9 @@ def test_a_refused_totp_login_never_stores_the_code_groww_echoes(
 ) -> None:
     code = totp_code(TOTP_SECRET, SLOT)
     harness.groww.login = lambda _: httpx2.Response(
-        400, content=error_body(f"TOTP {code} for {TOTP_SECRET} is not valid")
+        # No word beside the code that a shape rule would catch: only the literal scrub can.
+        400,
+        content=error_body(f"{code} for {TOTP_SECRET} is not valid"),
     )
     result = harness.run(settings=totp_settings(harness, tmp_path))
 

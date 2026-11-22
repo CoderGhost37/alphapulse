@@ -44,6 +44,8 @@ REDACTION_RULES: tuple[RedactionRule, ...] = (
     ),
     RedactionRule("jwt", re.compile(r"\beyJ[\w-]+\.[\w-]+\.[\w-]+"), REDACTED),
     RedactionRule("openai_key", re.compile(r"\bsk-[\w-]{20,}"), REDACTED),
+    # A Telegram bot token sits in the URL of every request, after "bot", which httpx2 logs.
+    RedactionRule("telegram_bot_token", re.compile(r"(?<!\d)\d{6,12}:[\w-]{30,}"), REDACTED),
     RedactionRule("otpauth_uri", re.compile(r"(?i)\botpauth://\S+"), REDACTED),
     RedactionRule(
         "secret_key_value",

@@ -42,7 +42,11 @@ services:
       UPSTOX_ANALYTICS_TOKEN_FILE: /run/secrets/upstox_analytics_token
       GROWW_TOTP_TOKEN_FILE: /run/secrets/groww_totp_token
       GROWW_TOTP_SECRET_FILE: /run/secrets/groww_totp_secret
-    # The only service that sees broker credentials and the FRED and OpenAI keys.
+      TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
+      # The id of Kushagra's own chat with the bot, from the server's environment.
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    # The only service that sees broker credentials, the FRED and OpenAI keys and the Telegram
+    # bot's token.
     secrets:
       - db_password
       - broker
@@ -51,6 +55,7 @@ services:
       - upstox_analytics_token
       - groww_totp_token
       - groww_totp_secret
+      - telegram_bot_token
 
   feed:
     <<: *db-client
@@ -79,3 +84,5 @@ secrets:
     file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/groww_totp_token
   groww_totp_secret:
     file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/groww_totp_secret
+  telegram_bot_token:
+    file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/telegram_bot_token

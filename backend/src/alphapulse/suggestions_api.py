@@ -20,7 +20,7 @@ from alphapulse.models.enums import (
 )
 from alphapulse.rules_api import RuleEventOut, event_out
 from alphapulse.suggestions import store
-from alphapulse.suggestions.build import HEALTH, JobFailed
+from alphapulse.suggestions.health import HEALTH, JobFailed
 from alphapulse.suggestions.store import (
     InvalidMoveError,
     MoveRefusedError,

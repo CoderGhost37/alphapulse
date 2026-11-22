@@ -617,9 +617,10 @@ class SuggestionState(StrEnum):
 
 
 class NotificationChannel(StrEnum):
-    """Where a suggestion is sent. The plan's Grok Bot and Telegram channels are not built."""
+    """Where a suggestion is sent. The plan's Grok Bot channel is not built."""
 
     IN_APP = "in_app"
+    TELEGRAM = "telegram"
 
 
 class NotificationStatus(StrEnum):

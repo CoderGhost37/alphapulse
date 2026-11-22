@@ -137,6 +137,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         "catalogue and how many Nifty 500 members it lists. Exits 1 unless both are in place.",
     )
 
+    telegram = subcommands.add_parser("telegram", help="Work with the Telegram bot.")
+    telegram.add_subparsers(dest="action", required=True).add_parser(
+        "test",
+        help="Send one test message from the bot to Kushagra's chat. Exits 1 unless Telegram "
+        "takes it.",
+    )
+
     auth = subcommands.add_parser("auth", help="Work with the single-user login.")
     auth_actions = auth.add_subparsers(dest="action", required=True)
     set_password = auth_actions.add_parser(
@@ -215,6 +222,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(commands.untrack_etf(settings, args.isin))
     elif args.command == "upstox":
         sys.exit(commands.upstox_check(settings))
+    elif args.command == "telegram":
+        sys.exit(commands.telegram_test(settings))
     elif args.command == "corporate-actions":
         try:
             sys.exit(commands.import_corporate_actions(settings, args.file))
