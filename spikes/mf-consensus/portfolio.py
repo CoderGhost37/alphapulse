@@ -86,6 +86,11 @@ def _header_columns(rows: list[list[object]], index: int) -> dict[str, int] | No
                 continue
             columns[key] = i
             break
+    if "name" not in columns and {"isin", "quantity", "value", "weight"} <= columns.keys():
+        # A header whose name label is misspelt still has its names left of the ISIN.
+        unlabelled = [i for i in range(columns["isin"]) if i not in columns.values()]
+        if unlabelled:
+            columns["name"] = unlabelled[0]
     return columns if {"isin", "name", "weight"} <= columns.keys() else None
 
 
@@ -116,6 +121,9 @@ def _parse_block(
         i = columns.get(key)
         return row[i] if i is not None and i < len(row) else None
 
+    # A name header merged over several columns leaves the names in a later one of them.
+    name_span = range(columns["name"], min((i for i in columns.values() if i > columns["name"]), default=columns["name"] + 1))
+
     title_lines = [text for row in title_rows for text in (_text(c) for c in row) if len(text) >= 6]
     header_text = " ".join(_text(c) for row in [*title_rows, *rows[header_index : header_index + 2]] for c in row)
     lakh_per_unit = _value_in_lakh(header_text)
@@ -134,6 +142,7 @@ def _parse_block(
                 section = label
             continue
         last_isin_row = index
+        name = name or next((text for i in name_span if i < len(row) and (text := _text(row[i]))), "")
         weight = _number(cell(row, "weight"))
         if weight is None:
             continue

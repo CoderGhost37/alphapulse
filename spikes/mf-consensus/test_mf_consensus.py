@@ -53,6 +53,37 @@ def test_a_header_with_abbreviated_labels_is_still_read() -> None:
     assert [(h.quantity, h.value_lakh, h.weight_pct) for h in block.holdings] == [(1000.0, 150.0, 6.0), (10.0, 90.0, 60.0)]
 
 
+def test_names_under_a_header_merged_over_three_columns_are_read() -> None:
+    rows = [
+        ["Name of Instrument", None, None, "ISIN Code", "Industry", "Yield", "Quantity", "Market Value (Rs.in Lacs)", "% to Net Assets"],
+        ["Equity & Equity related"],
+        [None, "Listed/Awaiting listing on Stock Exchange"],
+        [None, " ", "HDFC Bank Ltd.", "INE040A01034", "Banks", None, 1000, 150.0, 6.0],
+        [None, " ", "Infosys Ltd.", "INE009A01021", "IT - Software", None, 10, 90.0, 60.0],
+    ]
+    (block,) = parse_blocks(rows)
+    assert [(h.name, h.industry, h.quantity, h.weight_pct) for h in block.holdings] == [
+        ("HDFC Bank Ltd.", "Banks", 1000.0, 6.0),
+        ("Infosys Ltd.", "IT - Software", 10.0, 60.0),
+    ]
+
+
+def test_a_header_with_a_misspelt_name_label_is_still_read() -> None:
+    rows = [
+        ["Portfolio of A Flexi Cap Fund as on 31-Oct-2026"],
+        ["vx", None, None, "ISIN Code", "Industry", "Yield", "Quantity", "Market Value (Rs.in Lacs)", "% to Net Assets"],
+        ["Equity & Equity related"],
+        [None, " ", "HDFC Bank Ltd.", "INE040A01034", "Banks", None, 1000, 150.0, 6.0],
+    ]
+    (block,) = parse_blocks(rows)
+    assert block.title_lines == ["Portfolio of A Flexi Cap Fund as on 31-Oct-2026"]
+    assert [(h.name, h.isin, h.value_lakh) for h in block.holdings] == [("HDFC Bank Ltd.", "INE040A01034", 150.0)]
+
+
+def test_a_table_with_no_name_label_and_no_quantity_is_not_a_statement() -> None:
+    assert parse_blocks([["Code", "ISIN", "% to NAV"], ["X1", "INE040A01034", 6.0]]) == []
+
+
 def test_a_stock_shows_the_industry_spelling_most_schemes_use() -> None:
     def row(industry: str) -> dict[str, str]:
         return {"isin": "INE009A01021", "name": "Infosys Limited", "industry": industry, "foreign": "0"}
@@ -80,6 +111,15 @@ def test_a_sheet_that_stacks_schemes_gives_one_statement_each() -> None:
 
 def test_the_longest_scheme_name_in_a_title_wins() -> None:
     assert match_scheme(["UTI LARGE AND MIDCAP FUND"], [], SCHEMES)[0].name == "UTI Large & Mid Cap Fund"
+
+
+def test_an_index_fund_is_not_taken_for_the_active_scheme_its_name_begins_with() -> None:
+    schemes = [
+        Scheme("Navi Mutual Fund", "Navi ELSS Tax Saver Fund", "Equity Scheme - ELSS", "ELSS"),
+        Scheme("Navi Mutual Fund", "NAVI ELSS TAX SAVER NIFTY50 INDEX FUND", "Equity Scheme - ELSS", "ELSS"),
+    ]
+    assert match_scheme(["NAVI MUTUAL FUND", "Navi ELSS Tax Saver Nifty 50 Index Fund"], [], schemes)[0].name == "NAVI ELSS TAX SAVER NIFTY50 INDEX FUND"
+    assert match_scheme(["Navi ELSS Tax Saver Fund"], [], schemes)[0].name == "Navi ELSS Tax Saver Fund"
 
 
 def test_a_title_that_names_no_scheme_matches_nothing() -> None:

@@ -15,6 +15,7 @@ JOINED = {
     "taxsaver": "tax saver",
     "multiasset": "multi asset",
     "largemidcap": "large mid cap",
+    "nifty50": "nifty 50",
 }
 DROPPED = {"fund", "scheme", "the", "plan", "mutual", "and", "of", "an", "a", "mf"}
 
