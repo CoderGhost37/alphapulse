@@ -50,6 +50,13 @@ const ACTIONS: LedgerAction[] = [
   },
 ]
 
+// Made-up companies for the demerger form.
+const LISTED_SHARES = [
+  { isin: 'INE002A01018', symbol: 'RELIANCE', name: 'Reliance Industries Ltd', asset_class: 'equity', has_bars: true },
+  { isin: 'INE0D0A01010', symbol: 'MOTHERCO', name: 'Motherco Ltd', asset_class: 'equity', has_bars: true },
+  { isin: 'INE0D0B01018', symbol: 'SPUNCO', name: 'Spunco Ltd', asset_class: 'equity', has_bars: false },
+]
+
 const LISTED: ListedSplitBonus[] = [
   {
     type: 'split',
@@ -191,7 +198,8 @@ function stubApi(refusals: Record<string, string> = {}) {
         return json(FILE, 201)
       }
       if (key === 'GET /api/ledger/instruments') {
-        return json([{ isin: 'INE002A01018', symbol: 'RELIANCE', name: 'Reliance Industries Ltd', asset_class: 'equity', has_bars: true }])
+        const q = (url.searchParams.get('q') ?? '').toLowerCase()
+        return json(LISTED_SHARES.filter((share) => share.name.toLowerCase().includes(q)))
       }
       if (key === 'GET /api/ledger/schemes') {
         return json([{ amfi_code: 120503, name: 'Tax Saver Fund - Direct Growth', amc: 'Test AMC', plan: 'direct', option: 'Growth', category: 'Equity Scheme - ELSS', tax_class: 'equity_oriented_fund' }])
@@ -333,6 +341,50 @@ describe('Import', () => {
     )
     const entered = within(screen.getByRole('table', { name: 'Corporate actions entered' }))
     expect(entered.getByText(/matches Upstox/)).toBeInTheDocument()
+  })
+
+  it('confirms a demerger only with the company that left, the ratio and the cost share typed in', async () => {
+    const writes = stubApi()
+    const user = userEvent.setup()
+    renderApp('/import')
+
+    const form = within(await screen.findByRole('form', { name: 'Confirm a corporate action' }))
+    await user.type(form.getByLabelText('Share'), 'mother')
+    await user.click(await form.findByRole('button', { name: /Motherco Ltd/ }))
+    await user.selectOptions(form.getByLabelText('Kind'), 'demerger')
+    expect(form.getByLabelText('For every')).toHaveValue('')
+    expect(form.getByLabelText('Allots')).toHaveValue('')
+    await user.type(form.getByLabelText('Ex-date'), '2024-01-15')
+    await user.type(form.getByLabelText('For every'), '2')
+    await user.type(form.getByLabelText('Allots'), '1')
+    const confirm = form.getByRole('button', { name: 'Confirm demerger' })
+    expect(confirm).toBeDisabled()
+    await user.type(form.getByLabelText('Share of the company that left'), 'spun')
+    await user.click(await form.findByRole('button', { name: /Spunco Ltd/ }))
+    expect(confirm).toBeDisabled()
+    await user.type(form.getByLabelText('Cost that moves to the new shares, %'), '26.5125')
+    expect(
+      form.getByText(/Every 2 shares of MOTHERCO held at the start of the ex-date receive 1 of SPUNCO, and 26.5125% of each lot's cost moves to them\./),
+    ).toBeInTheDocument()
+    expect(writes).toEqual([])
+    await user.click(confirm)
+
+    await waitFor(() =>
+      expect(writes).toEqual([
+        {
+          key: 'POST /api/corporate-actions',
+          body: {
+            isin: 'INE0D0A01010',
+            type: 'demerger',
+            ex_date: '2024-01-15',
+            ratio_from: 2,
+            ratio_to: 1,
+            child_isin: 'INE0D0B01018',
+            cost_share_percent: '26.5125',
+          },
+        },
+      ]),
+    )
   })
 
   it('lists a bonus from an uploaded NSE file beside what Upstox lists', async () => {

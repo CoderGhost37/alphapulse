@@ -435,7 +435,7 @@ function TransactionCard({ accounts }: { accounts: readonly LedgerAccount[] }) {
   return (
     <Card
       title="Add a transaction"
-      description="A share or ETF goes in a demat in whole units; a fund scheme goes in a folio. The holding's lots are rebuilt with it, and a sell beyond what they hold on its date is refused with the reason."
+      description="A share or ETF goes in a demat in whole units; a fund scheme goes in a folio. The holding's lots are rebuilt with it, and a sell beyond what they hold on its date is refused with the reason. The one part of a share you can sell is the fraction a bonus or demerger allotted, which the company paid you cash for."
     >
       <form className={styles.form} onSubmit={submit} aria-label="Add a transaction">
         <div className={styles.field}>
@@ -588,6 +588,8 @@ function TransactionsCard({ accounts }: { accounts: readonly LedgerAccount[] }) 
   )
 }
 
+const COST_SHARE = /^\d{1,2}(\.\d{1,4})?$/
+
 function ActionDelete({ action }: { action: LedgerAction }) {
   const remove = useDeleteCorporateAction()
   if (action.source !== 'manual') return <span className={styles.muted}>From {action.source}</span>
@@ -606,7 +608,9 @@ const ACTION_COLUMNS: readonly Column<LedgerAction>[] = [
     cell: (action) => (
       <div className={styles.holding}>
         <span>
-          {action.label} {action.type} {action.ratio_from}:{action.ratio_to}
+          {action.type === 'demerger'
+            ? `${action.label} demerger: ${action.ratio_to} ${action.child_label} for every ${action.ratio_from} held, ${action.cost_share_percent}% of cost moved`
+            : `${action.label} ${action.type} ${action.ratio_from}:${action.ratio_to}`}
         </span>
         <span className={styles.codes}>
           Ex-date {formatIstDate(action.ex_date)}
@@ -629,22 +633,49 @@ function CorporateActionsCard() {
   const [exDate, setExDate] = useState('')
   const [from, setFrom] = useState('1')
   const [to, setTo] = useState('2')
+  const [child, setChild] = useState<Target | null>(null)
+  const [costShare, setCostShare] = useState('')
   const [saved, setSaved] = useState('')
   const typeId = useId()
+  const demerger = type === 'demerger'
+  const demergerReady = child?.isin !== undefined && child.isin !== target?.isin && COST_SHARE.test(costShare)
+
+  function changeType(next: CorporateActionType) {
+    // No feed states a demerger's ratio, so none is offered: both numbers are typed in.
+    if (next === 'demerger' && !demerger) {
+      setFrom('')
+      setTo('')
+    }
+    setType(next)
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!target?.isin) return
     add.mutate(
-      { isin: target.isin, type, ex_date: exDate, ratio_from: Number(from), ratio_to: Number(to) },
-      { onSuccess: (row) => setSaved(`The ${row.type} of ${row.label} is confirmed and every account's lots are rebuilt.`) },
+      {
+        isin: target.isin,
+        type,
+        ex_date: exDate,
+        ratio_from: Number(from),
+        ratio_to: Number(to),
+        ...(demerger ? { child_isin: child?.isin, cost_share_percent: costShare } : {}),
+      },
+      {
+        onSuccess: (row) =>
+          setSaved(
+            row.type === 'demerger'
+              ? `The demerger of ${row.child_label} from ${row.label} is confirmed and the lots of both are rebuilt in every account.`
+              : `The ${row.type} of ${row.label} is confirmed and every account's lots are rebuilt.`,
+          ),
+      },
     )
   }
 
   return (
     <Card
       title="Corporate actions"
-      description="Confirm a split or bonus, and the lots of every account that holds the share are rebuilt: a split keeps each lot's date and cost, a bonus adds zero-cost lots dated on the ex-date. What Upstox or an uploaded NSE file lists can fill the form; nothing changes until you confirm."
+      description="Confirm a split, bonus or demerger, and the lots of every account that holds the share are rebuilt: a split keeps each lot's date and cost, a bonus adds zero-cost lots dated on the ex-date, and a demerger moves part of each lot's cost to lots of the company that left. What Upstox or an uploaded NSE file lists can fill a split or bonus; a demerger's terms are in no feed, so take them from the company's notice. Nothing changes until you confirm."
     >
       <form className={styles.form} onSubmit={submit} aria-label="Confirm a corporate action">
         <InstrumentPicker label="Share" chosen={target} onChoose={(item) => setTarget({ isin: item.isin, label: item.symbol ?? item.name })} />
@@ -688,22 +719,47 @@ function CorporateActionsCard() {
             <label htmlFor={typeId} className={styles.label}>
               Kind
             </label>
-            <select id={typeId} className={styles.select} value={type} onChange={(event) => setType(event.target.value as CorporateActionType)}>
+            <select id={typeId} className={styles.select} value={type} onChange={(event) => changeType(event.target.value as CorporateActionType)}>
               <option value="split">Split</option>
               <option value="bonus">Bonus</option>
+              <option value="demerger">Demerger</option>
             </select>
           </div>
           <TextField label="Ex-date" type="date" value={exDate} onChange={setExDate} />
           <TextField label="For every" inputMode="numeric" value={from} onChange={setFrom} />
-          <TextField label={type === 'split' ? 'Becomes' : 'Adds'} inputMode="numeric" value={to} onChange={setTo} />
+          <TextField label={type === 'split' ? 'Becomes' : demerger ? 'Allots' : 'Adds'} inputMode="numeric" value={to} onChange={setTo} />
         </div>
+        {demerger && (
+          <>
+            <InstrumentPicker
+              label="Share of the company that left"
+              chosen={child}
+              onChoose={(item) => setChild({ isin: item.isin, label: item.symbol ?? item.name })}
+            />
+            <div className={styles.row}>
+              <TextField
+                label="Cost that moves to the new shares, %"
+                inputMode="decimal"
+                value={costShare}
+                onChange={setCostShare}
+                hint="From the company's notice on the cost of acquisition after the demerger. Above 0 and below 100, up to 4 decimal places."
+              />
+            </div>
+          </>
+        )}
         <p className={styles.hint}>
           {type === 'split'
             ? `Every ${from || '…'} shares held become ${to || '…'}.`
-            : `Every ${from || '…'} shares held receive ${to || '…'} new shares at no cost.`}
+            : demerger
+              ? `Every ${from || '…'} shares of ${target?.label ?? '…'} held at the start of the ex-date receive ${to || '…'} of ${child?.label ?? '…'}, and ${costShare || '…'}% of each lot's cost moves to them. The new shares keep each lot's purchase date for tax and can be sold from the ex-date. If the shares held do not divide evenly the lots keep the fraction, and Holdings says how to enter the cash the company paid for it.`
+              : `Every ${from || '…'} shares held receive ${to || '…'} new shares at no cost.`}
         </p>
         <div className={styles.actions}>
-          <Button type="submit" variant="primary" disabled={add.isPending || !target || !exDate || !/^\d+$/.test(from) || !/^\d+$/.test(to)}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={add.isPending || !target || !exDate || !/^\d+$/.test(from) || !/^\d+$/.test(to) || (demerger && !demergerReady)}
+          >
             Confirm {type}
           </Button>
         </div>
@@ -717,7 +773,7 @@ function CorporateActionsCard() {
           rows={entered.data}
           rowKey={(action) => String(action.id)}
           stacked
-          empty={<p className={styles.hint}>No split or bonus entered.</p>}
+          empty={<p className={styles.hint}>No split, bonus or demerger entered.</p>}
         />
       )}
     </Card>
