@@ -20,7 +20,7 @@ from alphapulse.clock import IST
 from alphapulse.models import Notification, Suggestion
 from alphapulse.models.enums import NotificationChannel, NotificationStatus, SuggestionState
 from alphapulse.settings import Settings
-from alphapulse.suggestions.health import HEALTH, LoginExpiring
+from alphapulse.suggestions.health import HEALTH, InputDue, LoginExpiring
 from alphapulse.telegram import TelegramError
 
 log = logging.getLogger(__name__)
@@ -74,7 +74,8 @@ def telegram_text(suggestion: Suggestion) -> str:
     if isinstance(health, LoginExpiring):
         expires = health.expires_at.astimezone(IST)
         lines.append(f"It expires on {expires.day} {expires:%b %Y} at {expires:%H:%M} IST.")
-    return "\n\n".join([*lines, suggestion.action, WHERE])
+    tail = [", ".join(health.items)] if isinstance(health, InputDue) and health.items else []
+    return "\n\n".join([*lines, suggestion.action, *tail, WHERE])
 
 
 def _pending(session: Session, now: datetime) -> list[Suggestion]:

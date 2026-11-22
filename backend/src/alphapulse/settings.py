@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # Kept as text and read when a message is sent, so a mistyped id fails that message and
     # not the worker.
     telegram_chat_id: str | None = None
+    # The mutual fund consensus store (`spikes/mf-consensus`), whose `raw/<amc>/<month>/`
+    # folders the reminder for missing AMC portfolio files reads. Unset, there is no reminder.
+    mf_consensus_dir: Path | None = None
     # RBI's disclaimer asks for its permission to cache or deep-link its pages. Kushagra's
     # deployment reads its RSS feeds and keeps each item's title, date and link for one reader
     # (PROGRESS, decisions of 23 Nov 2026); anywhere else they stay off.
@@ -68,7 +71,6 @@ class Settings(BaseSettings):
     def _blank_is_unset(cls, value: object, info: ValidationInfo) -> object:
         # An env file or Compose passes an unset variable as an empty string, which would
         # otherwise read as the path "." or fail to parse.
-        optional = (info.field_name or "").endswith(
-            "_file"
-        ) or info.field_name == "telegram_chat_id"
+        name = info.field_name or ""
+        optional = name.endswith("_file") or name in ("telegram_chat_id", "mf_consensus_dir")
         return None if optional and isinstance(value, str) and not value.strip() else value

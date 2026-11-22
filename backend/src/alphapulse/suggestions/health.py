@@ -30,5 +30,16 @@ class LoginExpiring(_Detail):
     checked_at: datetime
 
 
-Health = Annotated[JobFailed | LoginExpiring, Field(discriminator="reason")]
+class InputDue(_Detail):
+    """A file only Kushagra can supply has fallen due (`suggestions.inputs`)."""
+
+    reason: Literal["input_due"] = "input_due"
+    # A `ManualInput` value.
+    input: str
+    period: str
+    # What is missing, or where to get it.
+    items: list[str]
+
+
+Health = Annotated[JobFailed | LoginExpiring | InputDue, Field(discriminator="reason")]
 HEALTH: TypeAdapter[Health] = TypeAdapter(Health)
