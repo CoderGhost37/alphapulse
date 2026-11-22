@@ -3663,7 +3663,7 @@ export interface components {
          * CorporateActionType
          * @enum {string}
          */
-        CorporateActionType: "split" | "bonus";
+        CorporateActionType: "split" | "bonus" | "demerger";
         /** DayChangeOut */
         DayChangeOut: {
             /**

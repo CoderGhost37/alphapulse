@@ -6,12 +6,17 @@ impossible while keeping real foreign keys to each table.
 """
 
 from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated
 
-from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, ForeignKey, Numeric, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base, Money, Price, Quantity
 from alphapulse.models.enums import CashFlowKind, CorporateActionType, Source, TransactionType
+
+# A percent to 4 places, as a company's notice states the cost a demerger moves.
+CostShare = Annotated[Decimal, mapped_column(Numeric(7, 4))]
 
 
 class HoldingTarget:
@@ -61,10 +66,12 @@ class Transaction(HoldingTarget, Base):
 
 
 class CorporateAction(Base):
-    """A split or bonus. Lots change only after Kushagra confirms it.
+    """A split, bonus or demerger. Lots change only after Kushagra confirms it.
 
-    For every `ratio_from` shares held, a split leaves `ratio_to` shares in their place and a
-    bonus adds `ratio_to` new shares.
+    For every `ratio_from` shares held, a split leaves `ratio_to` shares in their place, a
+    bonus adds `ratio_to` new shares, and a demerger allots `ratio_to` shares of
+    `child_instrument_id`, the company that left, and moves `cost_share_percent` percent of
+    each lot's unsold cost to them. Only a demerger has those two columns.
     """
 
     __tablename__ = "corporate_action"
@@ -73,6 +80,15 @@ class CorporateAction(Base):
             "instrument_id", "type", "ex_date", name="uq_corporate_action_instrument_type_ex_date"
         ),
         CheckConstraint("ratio_from > 0 AND ratio_to > 0", name="ratio_positive"),
+        CheckConstraint(
+            "(type = 'demerger') = (child_instrument_id IS NOT NULL) "
+            "AND (type = 'demerger') = (cost_share_percent IS NOT NULL)",
+            name="only_demerger_has_child_and_cost_share",
+        ),
+        CheckConstraint("child_instrument_id <> instrument_id", name="child_is_another_instrument"),
+        CheckConstraint(
+            "cost_share_percent > 0 AND cost_share_percent < 100", name="cost_share_is_a_part"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -81,6 +97,8 @@ class CorporateAction(Base):
     ex_date: Mapped[date]
     ratio_from: Mapped[int]
     ratio_to: Mapped[int]
+    child_instrument_id: Mapped[int | None] = mapped_column(ForeignKey("instrument.id"))
+    cost_share_percent: Mapped[CostShare | None]
     confirmed_at: Mapped[datetime | None]
     source: Mapped[Source]
     raw_artifact_id: Mapped[int | None] = mapped_column(ForeignKey("raw_artifact.id"))
@@ -90,7 +108,9 @@ class Lot(HoldingTarget, Base):
     """Units bought together, matched FIFO when sold.
 
     A lot comes from exactly one transaction, or from a corporate action applied to a parent
-    lot. Each origin makes at most one lot, which is the key a rebuild upserts on.
+    lot. Each origin makes at most one lot in a holding, which is the key a rebuild upserts on.
+    A demerger makes two lots from one parent lot: what is left of it, in the same instrument,
+    and the shares allotted on it, in the company that left.
     """
 
     __tablename__ = "lot"
@@ -103,7 +123,10 @@ class Lot(HoldingTarget, Base):
         ),
         UniqueConstraint("transaction_id", name="uq_lot_transaction_id"),
         UniqueConstraint(
-            "corporate_action_id", "parent_lot_id", name="uq_lot_corporate_action_parent_lot"
+            "instrument_id",
+            "corporate_action_id",
+            "parent_lot_id",
+            name="uq_lot_instrument_corporate_action_parent_lot",
         ),
         CheckConstraint("original_quantity > 0", name="original_quantity_positive"),
         CheckConstraint(
@@ -113,11 +136,16 @@ class Lot(HoldingTarget, Base):
         CheckConstraint("unit_cost >= 0", name="unit_cost_not_negative"),
         CheckConstraint("fees >= 0", name="fees_not_negative"),
         CheckConstraint("fair_value_2018_01_31 > 0", name="fair_value_positive"),
+        CheckConstraint("available_from > acquired_on", name="available_after_acquired"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("account.id"))
+    # The date the holding period counts from.
     acquired_on: Mapped[date]
+    # The first date the units existed to sell, when that is later: shares allotted in a
+    # demerger keep the parent lot's acquisition date but exist only from the ex-date.
+    available_from: Mapped[date | None]
     original_quantity: Mapped[Quantity]
     remaining_quantity: Mapped[Quantity]
     unit_cost: Mapped[Price]

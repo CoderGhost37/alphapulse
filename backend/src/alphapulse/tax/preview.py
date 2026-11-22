@@ -51,13 +51,13 @@ from alphapulse.holdings.lots import TaxClass, Term, origin_names, tax_class_of,
 from alphapulse.holdings.valuation import (
     Price,
     PriceKind,
-    holdings,
     latest_closes,
     latest_navs,
     money,
 )
-from alphapulse.ledger.rebuild import NOT_BLOCKING, book_of, day_text, describe
+from alphapulse.ledger.rebuild import book_of, day_text, describe
 from alphapulse.lots.engine import (
+    NOT_BLOCKING,
     PRICE_PLACES,
     QUANTITY_PLACES,
     Disposal,
@@ -65,10 +65,18 @@ from alphapulse.lots.engine import (
     Match,
     Origin,
     TransactionId,
+    through_demerger,
 )
 from alphapulse.lots.periods import months_held
-from alphapulse.lots.store import Holding, InstrumentHolding, SchemeHolding, stored_lots
-from alphapulse.models import Account, Instrument, Scheme, Transaction
+from alphapulse.lots.store import (
+    Holding,
+    InstrumentHolding,
+    SchemeHolding,
+    first_held,
+    holdings,
+    stored_lots,
+)
+from alphapulse.models import Account, Instrument, Scheme
 from alphapulse.models.enums import TaxAssetClass, TaxRateKind, TaxRuleStatus, TaxTerm
 from alphapulse.tax.estimate import Estimate, Taxed, estimate, indexation_reason
 from alphapulse.tax.exit_loads import Applied, Schedule, applied, load_amount, schedule_of
@@ -98,6 +106,19 @@ def financial_year(day: date) -> int:
 
 def year_bounds(year: int) -> tuple[date, date]:
     return date(year, 4, 1), date(year + 1, 4, 1)
+
+
+# Section 55(2)(ac) values a share acquired before this date at its 31 Jan 2018 fair value
+# when that is higher than its cost.
+GRANDFATHERED_BEFORE = date(2018, 2, 1)
+
+
+def demerger_2018_reason(acquired_on: date) -> str:
+    return (
+        f"The lot was acquired on {day_text(acquired_on)}, before 1 Feb 2018, and a demerger "
+        "apportioned its cost. Its long-term gain needs the fair value on 31 Jan 2018, and "
+        "nothing stored says how a demerger divides that value, so its tax is not worked out."
+    )
 
 
 def stt_reason(acquired_on: date) -> str:
@@ -143,6 +164,12 @@ def classify(
     if reason is None and rule is not None:
         if tax_class.asset_class is TaxAssetClass.LISTED_EQUITY_SHARE and not stt_paid:
             reason = stt_reason(match.acquired_on)
+        elif (
+            tax_class.asset_class is TaxAssetClass.LISTED_EQUITY_SHARE
+            and match.acquired_on < GRANDFATHERED_BEFORE
+            and through_demerger(match.lot)
+        ):
+            reason = demerger_2018_reason(match.acquired_on)
         elif rule.indexation:
             reason = indexation_reason(rule)
     return Classified(match, origin, stt_paid, term, rule, reason, exit_load)
@@ -526,14 +553,9 @@ def _holding(session: Session, account: Account, target: Instrument | Scheme) ->
     holding: Holding
     if isinstance(target, Instrument):
         holding = InstrumentHolding(account.id, target.id)
-        traded = Transaction.instrument_id == target.id
     else:
         holding = SchemeHolding(account.id, target.id)
-        traded = Transaction.scheme_id == target.id
-    exists = session.scalar(
-        select(Transaction.id).where(Transaction.account_id == account.id, traded).limit(1)
-    )
-    if exists is None:
+    if first_held(session, holding) is None:
         name = target.symbol if isinstance(target, Instrument) else target.name
         raise PreviewNotFoundError(f"Account {account.id} has no transaction in {name}.")
     return holding
@@ -622,7 +644,9 @@ def preview(
             f"fixed. {' '.join(issues)}"
         )
     _check_broker(session, account, target, book)
-    held = sum((lot.remaining_quantity for lot in book.lots if lot.acquired_on <= on), Decimal(0))
+    held = sum(
+        (lot.remaining_quantity for lot in book.lots if lot.available_from <= on), Decimal(0)
+    )
     _check_quantity(target, quantity, held)
     picked = _price(session, target, price, today)
     proceeds = money(quantity * picked.value)
