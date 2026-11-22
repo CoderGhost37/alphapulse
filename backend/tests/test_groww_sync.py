@@ -2,6 +2,7 @@
 and Connections show of it. Groww is a MockTransport and every holding is made up.
 """
 
+import json
 import logging
 import stat
 from collections.abc import Iterator
@@ -353,6 +354,63 @@ def test_a_token_with_a_control_character_is_never_kept_or_sent(harness: Harness
     assert row.status is LoginStatus.UNCONFIRMED
     assert TOKEN not in (row.detail or "")
     assert TOKEN not in (result.error or "")
+
+
+OPAQUE_KEY = "opaqueApiKey-0123456789abcdef"  # gitleaks:allow
+OPAQUE_TOKEN = "opaqueAccessToken-0123456789abcdef"  # gitleaks:allow
+
+
+@pytest.mark.parametrize("expiry", [OPAQUE_TOKEN, "x" * 600])
+def test_an_unreadable_expiry_is_recorded_without_quoting_it(harness: Harness, expiry: str) -> None:
+    body = json.dumps({"token": OPAQUE_TOKEN, "expiry": expiry}).encode()
+    harness.groww.login = lambda _: httpx2.Response(200, content=body, headers=JSON)
+    result = harness.run()
+
+    assert result.status is JobStatus.FAILED
+    assert harness.groww.sent() == [("POST", LOGIN_URL)]
+    row = harness.status()
+    assert (row.status, row.http_status) == (LoginStatus.UNCONFIRMED, 200)
+    assert row.detail is not None
+    assert "the expiry is not an ISO time" in row.detail
+    assert expiry not in row.detail
+    assert expiry not in (result.error or "")
+
+
+def test_groww_echoing_an_opaque_key_or_secret_is_not_recorded(
+    harness: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    harness.key.write_text(f"{OPAQUE_KEY}\n")
+    harness.groww.login = lambda _: httpx2.Response(
+        401, content=error_body(f"Invalid key {OPAQUE_KEY} or secret {SECRET}")
+    )
+    with caplog.at_level(logging.DEBUG):
+        result = harness.run()
+
+    assert result.status is JobStatus.FAILED
+    row = harness.status()
+    assert (row.status, row.http_status) == (LoginStatus.REJECTED, 401)
+    for secret in (OPAQUE_KEY, SECRET):
+        assert secret not in (row.detail or "")
+        assert secret not in (result.error or "")
+        assert secret not in caplog.text
+
+
+def test_groww_echoing_an_opaque_token_on_holdings_is_not_recorded(harness: Harness) -> None:
+    harness.groww.login = lambda _: httpx2.Response(
+        200,
+        content=json.dumps({"token": OPAQUE_TOKEN, "expiry": "2026-11-21T06:00:00"}).encode(),
+        headers=JSON,
+    )
+    harness.groww.holdings = lambda _: httpx2.Response(
+        403, content=error_body(f"Token {OPAQUE_TOKEN} is not allowed")
+    )
+    result = harness.run()
+
+    assert result.status is JobStatus.FAILED
+    row = harness.status()
+    assert (row.status, row.http_status) == (LoginStatus.REJECTED, 403)
+    assert OPAQUE_TOKEN not in (row.detail or "")
+    assert OPAQUE_TOKEN not in (result.error or "")
 
 
 def test_groww_off_records_why_and_sends_nothing(harness: Harness) -> None:

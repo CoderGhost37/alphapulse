@@ -12,7 +12,7 @@ import hashlib
 import json
 import re
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -187,11 +187,23 @@ def _failure(shown: str, response: httpx2.Response, *, login: bool) -> GrowwCall
     return GrowwCallError(state, redact(detail)[:DETAIL_LENGTH], status)
 
 
+def scrub(text: str, secrets: Iterable[str]) -> str:
+    """Removes each literal secret, then known secret shapes, so a detail never quotes one."""
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, "[redacted]")
+    return redact(text)[:DETAIL_LENGTH]
+
+
 def _expiry(value: object) -> datetime:
     """Groww states the expiry as a naive IST time, such as `2026-11-22T06:00:00`."""
     if not isinstance(value, str):
         raise ValueError("no expiry")
-    stated = datetime.fromisoformat(value)
+    try:
+        stated = datetime.fromisoformat(value)
+    except ValueError:
+        # The parser's message quotes the value, which may be the token itself.
+        raise ValueError("the expiry is not an ISO time") from None
     return stated.replace(tzinfo=IST) if stated.tzinfo is None else stated
 
 
@@ -295,7 +307,9 @@ class GrowwClient:
         except ValueError as error:
             raise GrowwCallError(
                 LoginStatus.UNCONFIRMED,
-                f"{shown} answered HTTP 200 without a token and its expiry ({error})",
+                redact(f"{shown} answered HTTP 200 without a token and its expiry ({error})")[
+                    :DETAIL_LENGTH
+                ],
                 200,
             ) from error
         return Login(token, expires_at)

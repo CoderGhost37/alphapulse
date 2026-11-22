@@ -27,13 +27,13 @@ from alphapulse.groww.client import (
     GrowwHolding,
     HoldingsRead,
     open_client,
+    scrub,
 )
 from alphapulse.holdings.broker import GROWW, Reconciliation, checks, groww_account
 from alphapulse.jobs.job import JobContext
 from alphapulse.ledger.accounts import create_account
 from alphapulse.ledger.errors import InvalidEntryError, NotFoundError
 from alphapulse.ledger.transactions import resolve_instrument
-from alphapulse.logs import redact
 from alphapulse.models import Account, HoldingSnapshot, ProviderStatus
 from alphapulse.models.enums import AccountKind, LoginStatus, Provider, Source
 from alphapulse.raw_store import RawStore
@@ -184,15 +184,18 @@ def _fetch(
 ) -> tuple[datetime, HoldingsRead] | LoginResult:
     """Logs in and reads the holdings. The access token never leaves this function."""
     expires_at = None
+    secrets = [credentials.api_key, credentials.secret]
     with open_client(transport) as client:
         try:
             login = client.login(credentials, at)
+            secrets.append(login.token)
             expires_at = login.expires_at
             return expires_at, client.holdings(login)
         except GrowwCallError as error:
-            return LoginResult(error.status, at, error.detail, expires_at, error.http_status)
+            detail = scrub(error.detail, secrets)
+            return LoginResult(error.status, at, detail, expires_at, error.http_status)
         except (GrowwError, httpx2.HTTPError, ValueError) as error:
-            detail = redact(f"Groww could not be read: {error}")[:DETAIL_LENGTH]
+            detail = scrub(f"Groww could not be read: {error}", secrets)
             return LoginResult(LoginStatus.UNCONFIRMED, at, detail, expires_at, None)
 
 
