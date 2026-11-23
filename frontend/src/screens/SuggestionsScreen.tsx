@@ -61,7 +61,8 @@ function StateLine({ suggestion }: { suggestion: Suggestion }) {
     case 'acted':
       return (
         <p className={styles.stateLine}>
-          You acted on it, marked {formatIstDateTime(suggestion.state_changed_at)}
+          {suggestion.health?.reason === 'action_pending' ? 'Marked acted' : 'You acted on it, marked'}{' '}
+          {formatIstDateTime(suggestion.state_changed_at)}
           {suggestion.note ? `: ${suggestion.note}` : '.'}
         </p>
       )
