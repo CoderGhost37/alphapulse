@@ -1,4 +1,4 @@
-"""One Upstox v3 market data WebSocket. Read only: the only messages sent are sub and unsub.
+"""One Upstox v3 market data WebSocket. Read only: supports subscriptions and mode changes only.
 
 Upstox answers the handshake on api.upstox.com with a redirect to its feeder host, whose URL
 carries a one-time code and needs no header (observed 21 Nov 2026). `websockets` drops the
@@ -10,6 +10,7 @@ import json
 import logging
 import uuid
 from collections.abc import Collection
+from typing import Literal
 
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus
 from websockets.sync.client import ClientConnection, connect
@@ -37,11 +38,16 @@ class MarketFeed:
     def unsubscribe(self, keys: Collection[str]) -> None:
         self._send("unsub", keys)
 
-    def _send(self, method: str, keys: Collection[str]) -> None:
+    def set_full(self, keys: Collection[str], *, enabled: bool) -> None:
+        self._send("change_mode", keys, mode="full" if enabled else "ltpc")
+
+    def _send(
+        self, method: str, keys: Collection[str], *, mode: Literal["ltpc", "full"] = "ltpc"
+    ) -> None:
         request = {
             "guid": uuid.uuid4().hex,
             "method": method,
-            "data": {"mode": "ltpc", "instrumentKeys": sorted(keys)},
+            "data": {"mode": mode, "instrumentKeys": sorted(keys)},
         }
         try:
             self._connection.send(json.dumps(request).encode())

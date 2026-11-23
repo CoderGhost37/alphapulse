@@ -44,8 +44,11 @@ class FakeUpstox:
         return sum(1 for path, _ in self.handshakes if path != FIRST_PATH)
 
     def push(self, ticks: Mapping[str, Tick]) -> None:
+        self.push_frame(frame(LIVE_KIND, ticks))
+
+    def push_frame(self, payload: bytes) -> None:
         assert self._connection is not None
-        self._connection.send(frame(LIVE_KIND, ticks))
+        self._connection.send(payload)
 
     def drop(self) -> None:
         assert self._connection is not None
@@ -74,6 +77,8 @@ class FakeUpstox:
                 keys = request["data"]["instrumentKeys"]
                 if request["method"] == "unsub":
                     self.subscribed -= set(keys)
+                    continue
+                if request["method"] == "change_mode":
                     continue
                 self.subscribed |= set(keys)
                 if self.snapshots:

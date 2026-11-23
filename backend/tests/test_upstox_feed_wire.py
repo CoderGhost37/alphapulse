@@ -13,7 +13,9 @@ from upstox_feed_frames import (
     bytes_field,
     double_field,
     frame,
+    full_feed,
     ltpc,
+    minute_candle,
     varint_field,
 )
 
@@ -115,3 +117,21 @@ def test_every_truncation_of_a_real_frame_decodes_or_raises_a_frame_error() -> N
 def test_arbitrary_bytes_decode_or_raise_a_frame_error(data: bytes) -> None:
     with contextlib.suppress(FeedFrameError):
         decode(data)
+
+
+def test_an_unstorable_candle_leaves_the_quote_intact() -> None:
+    at = 1_795_283_280_000
+    payload = full_feed(
+        Tick(100),
+        [
+            minute_candle(at, 1e12, 10),
+            minute_candle(at, 1.000000001, 10),
+            minute_candle(at, 99, 3),
+            minute_candle(at, 100, 2**63),
+        ],
+    )
+    found = decode(frame(LIVE_KIND, {RELIANCE: Tick(0)}, feed=payload))
+    assert found.quotes[RELIANCE].price == 100
+    (bar,) = found.minute_bars[RELIANCE]
+    assert bar.open == 99
+    assert bar.volume == 3
