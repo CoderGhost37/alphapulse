@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 from conftest import FakeClock
+from picks_seed import ingest, instrument, month, standard_rows
+from picks_seed import isin as pick_isin
 from redis import Redis
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
@@ -455,6 +457,29 @@ def test_holdings_and_watchlist_names_are_capped_at_50_each(clean_ops: Engine) -
     assert key("INE049W01010") in followed.keys
     assert key("INE050W01010") not in followed.keys
     assert len(followed.keys) == 101
+
+
+def test_fund_picks_upstox_lists_are_followed_though_he_does_not_hold_them(
+    make_rig: Callable[..., Rig], clean_ops: Engine, tmp_path: Path
+) -> None:
+    with Session(clean_ops) as session:
+        instrument(session, 1)
+        instrument(session, 2)
+        session.commit()
+    ingest(clean_ops, tmp_path, month("2026-10", standard_rows(40)), ist(MONDAY, 7, 0))
+
+    rig = make_rig(ist(MONDAY, 9, 0))
+    rig.until_phase("live")
+
+    assert rig.upstox.subscribed == {
+        "NSE_INDEX|Nifty 50",
+        key(RELIANCE),
+        key(HDFCBANK),
+        key(pick_isin(1)),
+        key(pick_isin(2)),
+    }
+    status = rig.status()
+    assert (status.held, status.watched, status.left_out) == (1, 1, 0)
 
 
 def test_a_special_session_moves_the_window_with_its_own_times() -> None:
