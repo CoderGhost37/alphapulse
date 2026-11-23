@@ -1,6 +1,6 @@
 # AlphaPulse Research Library
 
-Approved on 23 November 2026. Research Library puts the latest research run, sector evidence and candidacy status at the start of Today. Portfolio value and the market close follow. The app starts in light mode and remembers a reader's theme choice.
+Approved on 23 November 2026. Today opens on portfolio value and the market close. The sidebar holds five entries, and the research screens sit under Settings, Advanced. The app starts in light mode and remembers a reader's theme choice.
 
 ## Tokens and brand
 
@@ -39,8 +39,10 @@ The shared React components use vendored [shadcn/ui](https://ui.shadcn.com/docs/
 
 ## Screen patterns
 
-- **Today.** Lead with the dated research run, its shortlist and sector scores. Link to the candidates, source library and full sector review. Follow with portfolio value, Nifty 50 and its market context, attention items and news.
-- **Navigation.** Group routes by workflow in the desktop sidebar. Collapsing it leaves a labeled icon rail. On phones, open the same route groups from Menu. Preserve the current route indicator and the skip link.
+- **Today.** Lead with portfolio value, then Nifty 50 and its market context. Follow with attention items, open alerts, watchlist movers and headlines. Keep research runs and sector scores on their own screens.
+- **Navigation.** The sidebar is one flat list of five entries: Today, Portfolio, Market, Alerts and Settings. Collapsing it leaves a labeled icon rail. On phones, open the same list from Menu. Preserve the current route indicator and the skip link.
+- **Tabs.** Portfolio, Market and Settings show their screens as tabs. Each tab has its own address, and the parent's address shows the first tab. The tab bar is a `nav` of links above the screen, with the current tab marked. The sidebar marks the parent on every tab.
+- **Advanced screens.** Dossier, Funds, Watchlist, Rules, Sectors, Screen, Candidates and Journal stay out of the sidebar. Settings, Advanced lists each one with a line on what it is for. Add a screen to `frontend/src/screens/registry.ts` as a sidebar screen, a tab or an advanced screen, never as a second list.
 - **Holdings.** Start with all-account totals, then show individual accounts and reconciliation notes. Keep sources, date and calculation details adjacent to their figures.
 - **Loading and errors.** Give asynchronous sections local loading and error states. Where a last good value exists, keep it visible with its source date and a stale label. Distinguish missing data from a zero value.
 - **Accessibility.** Aim for 4.5:1 contrast for normal text and 3:1 for focus indicators. Use signs, labels and icons alongside semantic color. Keep primary touch actions at least 44px tall. Check keyboard navigation, focus restoration and 320px layout after changing a shared primitive.
