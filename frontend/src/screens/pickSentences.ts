@@ -105,10 +105,13 @@ export function whySentence(action: PickAction, month: PicksMonth): string {
       return `${standingText(action.standing, month)} ${holdReason(action)}`
     case 'keep':
       return `${standingText(action.standing, month)} It ranks between 26 and ${action.exit_rank}, so you keep it and do not add to it.`
-    case 'sell':
-      return action.standing === null
-        ? `None of the ${month.schemes_read} schemes read for ${formatMonthName(month.month)} holds it, so your target is 0%.`
-        : `${standingText(action.standing, month)} It has fallen too far down the list to keep, so your target is 0%.`
+    case 'sell': {
+      const reason =
+        action.standing === null
+          ? `None of the ${month.schemes_read} schemes read for ${formatMonthName(month.month)} holds it, so your target is 0%.`
+          : `${standingText(action.standing, month)} A stock is kept down to rank ${action.exit_rank}, so your target is 0%.`
+      return action.current_weight_pct === null ? reason : `${reason} You hold ${formatShare(action.current_weight_pct)}.`
+    }
   }
 }
 

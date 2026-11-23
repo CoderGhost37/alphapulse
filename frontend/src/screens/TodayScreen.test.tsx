@@ -55,7 +55,7 @@ describe('Today', () => {
   })
 
   it.each([
-    ['Sell', 'Hindustan Unilever', 'All 18 shares about ₹43,400', 'Sell at the market, about ₹2,410.', 'It has fallen too far down the list to keep, so your target is 0%.'],
+    ['Sell', 'Hindustan Unilever', 'All 18 shares about ₹43,400', 'Sell at the market, about ₹2,410.', 'A stock is kept down to rank 35, so your target is 0%. You hold 6.2%.'],
     ['Trim', 'Reliance Industries', '84 shares about ₹1,08,000', 'Trim at the market, about ₹1,287.', 'Target 6.2% of your stocks. You hold 25.74%.'],
     ['Buy', 'ICICI Bank', '39 shares about ₹54,700', 'Buy at up to ₹1,438. Now ₹1,402.', 'Target 10% of your stocks. You hold 0%.'],
     ['Add', 'HDFC Bank', '43 shares about ₹42,400', 'Add at up to ₹1,012. Now ₹987.', 'Target 10% of your stocks. You hold 3.67%.'],

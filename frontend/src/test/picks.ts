@@ -139,6 +139,8 @@ export function sell(name: string, overrides: Partial<ActionOf<'sell'>> = {}): A
     standing: standing(140, 120, { schemes: 48, added: 1, increased: 3, reduced: 12, removed: 4 }),
     held: held('18', '43380.0000'),
     shares: '18',
+    current_weight_pct: '6.20',
+    exit_rank: 35,
     ...overrides,
   }
 }

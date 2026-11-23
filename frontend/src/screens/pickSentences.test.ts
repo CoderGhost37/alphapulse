@@ -97,9 +97,12 @@ describe('the Why paragraph', () => {
 
   it('sells a stock that fell too far, or that no fund holds', () => {
     expect(whySentence(sell('Hindustan Unilever'), OCTOBER)).toBe(
-      'Rank 140 in October, 120 in September. 48 schemes hold it. 4 bought more and 16 sold some. It has fallen too far down the list to keep, so your target is 0%.',
+      'Rank 140 in October, 120 in September. 48 schemes hold it. 4 bought more and 16 sold some. A stock is kept down to rank 35, so your target is 0%. You hold 6.2%.',
     )
-    expect(whySentence(sell('Old Co', { standing: null }), OCTOBER)).toBe('None of the 472 schemes read for October 2026 holds it, so your target is 0%.')
+    expect(whySentence(sell('Old Co', { standing: null }), OCTOBER)).toBe(
+      'None of the 472 schemes read for October 2026 holds it, so your target is 0%. You hold 6.2%.',
+    )
+    expect(whySentence(sell('No Price Co', { current_weight_pct: null }), OCTOBER)).toMatch(/so your target is 0%\.$/)
   })
 
   it('says a stock is new to the ranking, and leaves out changes with no month to compare', () => {
