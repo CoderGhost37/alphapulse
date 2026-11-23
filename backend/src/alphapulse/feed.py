@@ -1,5 +1,5 @@
 """The feed process: one Upstox market data socket for the market strip's indices and the held
-and watched names, writing each name's latest quote to Redis.
+and watched names, writing each name's latest quote to Redis and closed watchlist bars to Postgres.
 
 One thread and one state machine, advanced only by `Feed.step()`. Time comes only from the
 clock, and a step blocks only in a socket read or in `wait`, so a test steps the feed with a
@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import Clock, utc_now
 from alphapulse.db import create_db_engine
+from alphapulse.intraday_bars import IntradayBars
 from alphapulse.live import (
     Backoff,
     Connecting,
@@ -77,6 +78,7 @@ class Watch:
     watched: int
     left_out: int
     calendar: Calendar
+    intraday_ids: dict[str, int]
 
 
 def load_watch(session: Session) -> Watch:
@@ -87,16 +89,16 @@ def load_watch(session: Session) -> Watch:
             .order_by(Instrument.isin)
         )
     )
-    watched = [
-        isin
-        for isin in session.scalars(
-            select(Instrument.isin)
+    watchlist = {
+        isin: instrument_id
+        for isin, instrument_id in session.execute(
+            select(Instrument.isin, Instrument.id)
             .join(WatchlistEntry, WatchlistEntry.instrument_id == Instrument.id)
             .where(WatchlistEntry.removed_at.is_(None))
             .order_by(WatchlistEntry.added_at, Instrument.isin)
         )
-        if isin not in held
-    ]
+    }
+    watched = [isin for isin in watchlist if isin not in held]
     keys = {index.key.wire(): Symbol("index", index.code) for index in MARKET_INDICES}
     for isin in held[:HELD_CAP] + watched[:WATCHED_CAP]:
         keys[EquityKey(isin).wire()] = Symbol("isin", isin)
@@ -107,6 +109,11 @@ def load_watch(session: Session) -> Watch:
         watched=min(len(watched), WATCHED_CAP),
         left_out=max(len(held) - HELD_CAP, 0) + max(len(watched) - WATCHED_CAP, 0),
         calendar=load_calendar(session),
+        intraday_ids={
+            key: watchlist[symbol.code]
+            for key, symbol in keys.items()
+            if symbol.kind == "isin" and symbol.code in watchlist
+        },
     )
 
 
@@ -124,6 +131,7 @@ class Socket:
     opened_at: datetime
     priming: bool  # outside the window, to fill quotes Redis lacks; closes after the snapshot
     subscribed: dict[str, Symbol] = field(default_factory=dict)
+    full: set[str] = field(default_factory=set)
     snapshot_due: datetime | None = None
     live_since: datetime | None = None
     last_frame_at: datetime | None = None
@@ -144,6 +152,7 @@ class Feed:
         read_timeout: float = TICK,
     ) -> None:
         self._engine = engine
+        self._bars = IntradayBars(engine)
         self._writer = LiveWriter(redis)
         self._reader = LiveReader(redis)
         self._login_file = login_file
@@ -178,13 +187,16 @@ class Feed:
                 self._wait(TICK)
             case _:
                 self._step_closed(now)
-        self._write_status(self._clock())
+        now = self._clock()
+        self._write_status(now)
+        self._bars.flush(now)
 
     def close(self) -> None:
         """Close the socket and clear the status, so a clean stop reads as not running."""
         if isinstance(self._state, Socket):
             self._state.feed.close()
         self._writer.clear_status()
+        self._bars.flush(self._clock(), force=True)
 
     def _refresh(self, now: datetime) -> None:
         try:
@@ -230,6 +242,7 @@ class Feed:
         self._state = Halted(retry_at=now + HALTED_RETRY, detail=detail)
 
     def _back_off(self, now: datetime, detail: str) -> None:
+        self._bars.disconnect()
         delay = BACKOFF[min(self._failures, len(BACKOFF) - 1)]
         self._failures += 1
         self._reconnects += 1
@@ -253,6 +266,7 @@ class Feed:
 
     def _close(self, socket: Socket) -> None:
         socket.feed.close()
+        self._bars.disconnect()
         self._state = Idle(next_at=feed_window(self._watch.calendar, self._clock())[0])
 
     def _step_socket(self, socket: Socket, now: datetime) -> None:
@@ -289,6 +303,14 @@ class Feed:
         if joining:
             socket.feed.subscribe(joining)
             socket.snapshot_due = now + SNAPSHOT_WAIT
+        full = set() if socket.priming else set(self._watch.intraday_ids)
+        if upgrade := full - socket.full:
+            socket.feed.set_full(upgrade, enabled=True)
+        if downgrade := (socket.full - full) & wanted.keys():
+            socket.feed.set_full(downgrade, enabled=False)
+        if full != socket.full:
+            self._bars.keep_only(set(self._watch.intraday_ids.values()) if full else set())
+        socket.full = full
         socket.subscribed = dict(wanted)
 
     def _take(self, socket: Socket, frame: FeedFrame, now: datetime) -> None:
@@ -307,6 +329,8 @@ class Feed:
             if key in socket.subscribed
         }
         self._writer.write_quotes(quotes, snapshot=frame.kind is FrameKind.SNAPSHOT)
+        if not socket.priming:
+            self._bars.take(frame, self._watch.intraday_ids, self._watch.calendar, now)
         self._unpriced -= quotes.keys()
         self._recent.append((now, len(quotes)))
         if frame.kind is FrameKind.SNAPSHOT:

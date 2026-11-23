@@ -12,17 +12,18 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 from test_upstox_client import fake_jwt
 from upstox_feed_fake import FakeUpstox
-from upstox_feed_frames import Tick
+from upstox_feed_frames import LIVE_KIND, Tick, frame, full_feed, minute_candle
 
 from alphapulse.clock import IST
 from alphapulse.feed import Feed, feed_window, load_watch
 from alphapulse.live import Backoff, FeedStatus, Idle, LiveReader, LiveWriter, Quote, Symbol
 from alphapulse.market_calendar import Calendar, SpecialSession
-from alphapulse.models import Account, Instrument, Lot, Transaction, WatchlistEntry
+from alphapulse.models import Account, Instrument, Lot, PriceBar, Transaction, WatchlistEntry
 from alphapulse.models.enums import (
     AccountKind,
     AssetClass,
     Source,
+    Timeframe,
     TransactionType,
     WatchlistBook,
     WatchlistOrigin,
@@ -261,13 +262,19 @@ def test_a_watchlist_change_is_reconciled_on_the_open_socket(
     rig.upstox.prices[key(INFY)] = Tick(1510.4)
     rig.advance(seconds=30)
     rig.step_until(lambda: Symbol("isin", INFY) in rig.prices())
+    wait_for(lambda: len(rig.upstox.requests) == 5)
     requests = len(rig.upstox.requests)
     rig.advance(seconds=30)
     rig.feed.step()
 
-    assert [(r["method"], r["data"]["instrumentKeys"]) for r in rig.upstox.requests[1:]] == [
-        ("unsub", [key(HDFCBANK)]),
-        ("sub", [key(INFY)]),
+    assert [
+        (r["method"], r["data"]["mode"], r["data"]["instrumentKeys"])
+        for r in rig.upstox.requests[1:]
+    ] == [
+        ("change_mode", "full", [key(HDFCBANK)]),
+        ("unsub", "ltpc", [key(HDFCBANK)]),
+        ("sub", "ltpc", [key(INFY)]),
+        ("change_mode", "full", [key(INFY)]),
     ]
     assert len(rig.upstox.requests) == requests
     assert set(rig.prices()) == INDEX_SYMBOLS | {Symbol("isin", RELIANCE), Symbol("isin", INFY)}
@@ -434,3 +441,111 @@ def test_a_special_session_moves_the_window_with_its_own_times() -> None:
         ist(muhurat, 19, 35),
     )
     assert feed_window(calendar, ist(muhurat, 19, 35))[0] == ist(muhurat + timedelta(days=1), 9, 0)
+
+
+def test_closed_watchlist_candles_roll_up_only_when_every_minute_is_present(
+    make_rig: Callable[..., Rig],
+) -> None:
+    start = ist(MONDAY, 9, 15)
+    now = start + timedelta(minutes=15)
+    rig = make_rig(now)
+    rig.until_phase("live")
+    wait_for(lambda: any(r["method"] == "change_mode" for r in rig.upstox.requests))
+    (change_mode,) = [r for r in rig.upstox.requests if r["method"] == "change_mode"]
+    assert change_mode["data"] == {"mode": "full", "instrumentKeys": [key(HDFCBANK)]}
+
+    def send(minutes: list[int], *, corrected: bool = False) -> None:
+        candles = [
+            minute_candle(
+                int((start + timedelta(minutes=i)).timestamp() * 1000),
+                120 if corrected else 100 + i,
+                i + 1,
+            )
+            for i in minutes
+        ]
+        rig.upstox.push_frame(
+            frame(
+                LIVE_KIND,
+                {key(HDFCBANK): Tick(100), key(RELIANCE): Tick(100)},
+                feed=full_feed(Tick(100), candles),
+                sent_ms=int(rig.clock.now.timestamp() * 1000),
+            )
+        )
+
+    def bars() -> list[PriceBar]:
+        with Session(rig.engine) as session:
+            return list(
+                session.scalars(select(PriceBar).order_by(PriceBar.timeframe, PriceBar.starts_at))
+            )
+
+    send([i for i in range(16) if i != 2])
+    rig.step_until(lambda: len(bars()) == 16)
+    assert len([bar for bar in bars() if bar.timeframe is Timeframe.MINUTE_1]) == 14
+    assert all(bar.starts_at < now for bar in bars())
+    assert len({bar.instrument_id for bar in bars()}) == 1
+    assert not any(bar.timeframe is Timeframe.MINUTE_15 for bar in bars())
+
+    rig.advance(seconds=5)
+    send([2, 2])
+    rig.step_until(lambda: len(bars()) == 19)
+    (rolled,) = [bar for bar in bars() if bar.timeframe is Timeframe.MINUTE_15]
+    assert (
+        rolled.starts_at,
+        rolled.open,
+        rolled.high,
+        rolled.low,
+        rolled.close,
+        rolled.volume,
+    ) == (start, Decimal(100), Decimal(116), Decimal(99), Decimal(115), 120)
+
+    rig.advance(seconds=5)
+    send([14], corrected=True)
+    rig.step_until(
+        lambda: any(
+            bar.timeframe is Timeframe.MINUTE_15 and bar.close == Decimal(121) for bar in bars()
+        )
+    )
+    assert len(bars()) == 19
+
+
+def test_a_minute_rollover_stores_the_last_update_on_a_continuous_socket(
+    make_rig: Callable[..., Rig],
+) -> None:
+    start = ist(MONDAY, 9, 15)
+    rig = make_rig(start + timedelta(seconds=10))
+    rig.until_phase("live")
+
+    def send(i: int, price: int) -> None:
+        candle = minute_candle(int((start + timedelta(minutes=i)).timestamp() * 1000), price, 2)
+        rig.upstox.push_frame(
+            frame(
+                LIVE_KIND,
+                {key(HDFCBANK): Tick(0)},
+                feed=full_feed(Tick(price), [candle]),
+                sent_ms=int(rig.clock.now.timestamp() * 1000),
+            )
+        )
+        rig.step_until(lambda: rig.prices()[Symbol("isin", HDFCBANK)] == price)
+
+    def stored() -> list[tuple[datetime, Decimal]]:
+        with Session(rig.engine) as session:
+            return [
+                (bar.starts_at, bar.close)
+                for bar in session.scalars(select(PriceBar).order_by(PriceBar.starts_at))
+            ]
+
+    send(0, 100)
+    assert stored() == []
+    rig.advance(seconds=49)
+    send(0, 105)
+    assert stored() == []
+    rig.advance(seconds=2)
+    send(1, 110)
+    assert stored() == [(start, Decimal(106))]
+
+    rig.upstox.drop()
+    rig.until_phase("backoff")
+    rig.advance(minutes=1)
+    rig.until_phase("live")
+    send(2, 115)
+    assert stored() == [(start, Decimal(106))]

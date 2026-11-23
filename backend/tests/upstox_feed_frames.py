@@ -55,13 +55,19 @@ def ltpc(tick: Tick) -> bytes:
     return out
 
 
-def frame(kind: int, ticks: Mapping[str, Tick], *, feed: bytes | None = None) -> bytes:
+def frame(
+    kind: int,
+    ticks: Mapping[str, Tick],
+    *,
+    feed: bytes | None = None,
+    sent_ms: int = 1_795_283_332_253,
+) -> bytes:
     """A FeedResponse. `feed` replaces each key's Feed message, for full-mode shapes."""
     out = varint_field(1, kind) if kind else b""
     for key, tick in ticks.items():
         body = feed if feed is not None else bytes_field(1, ltpc(tick))
         out += bytes_field(2, bytes_field(1, key.encode()) + bytes_field(2, body))
-    return out + varint_field(3, 1_795_283_332_253)
+    return out + varint_field(3, sent_ms)
 
 
 def market_info(segments: Mapping[str, int]) -> bytes:
@@ -70,3 +76,21 @@ def market_info(segments: Mapping[str, int]) -> bytes:
         for name, status in segments.items()
     )
     return varint_field(1, MARKET_INFO_KIND) + bytes_field(4, entries)
+
+
+def full_feed(tick: Tick, candles: list[bytes]) -> bytes:
+    ohlc = b"".join(bytes_field(1, candle) for candle in candles)
+    market = bytes_field(1, ltpc(tick)) + bytes_field(4, ohlc)
+    return bytes_field(2, bytes_field(1, market))
+
+
+def minute_candle(at_ms: int, price: float, volume: int, *, interval: str = "I1") -> bytes:
+    return (
+        bytes_field(1, interval.encode())
+        + double_field(2, price)
+        + double_field(3, price + 2)
+        + double_field(4, price - 1)
+        + double_field(5, price + 1)
+        + varint_field(6, volume)
+        + varint_field(7, at_ms)
+    )

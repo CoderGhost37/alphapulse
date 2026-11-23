@@ -1,10 +1,14 @@
-"""Decodes the frames of Upstox's v3 market data feed by hand, reading only what the ltpc mode
-carries. The schema is Upstox's `MarketDataFeedV3.proto`:
+"""Decodes the frames of Upstox's v3 market data feed by hand, reading quotes and closed-minute
+candle payloads. The schema is Upstox's `MarketDataFeedV3.proto`:
 
     FeedResponse {1 type, 2 map<string, Feed> feeds, 3 currentTs, 4 MarketInfo marketInfo}
     Feed {1 LTPC ltpc | 2 FullFeed fullFeed}
     FullFeed {1 MarketFullFeed marketFF | 2 IndexFullFeed indexFF}, each with {1 LTPC ltpc}
     LTPC {1 double ltp, 2 int64 ltt (epoch ms), 3 int64 ltq, 4 double cp}
+    MarketFullFeed {1 LTPC ltpc, 4 MarketOHLC marketOHLC}
+    MarketOHLC {1 repeated OHLC ohlc}
+    OHLC {1 string interval, 2 double open, 3 double high, 4 double low, 5 double close,
+          6 int64 vol, 7 int64 ts}
     MarketInfo {1 map<string, MarketStatus> segmentStatus}
 
 Every other field is skipped by its wire type, so a field Upstox adds changes nothing. Prices
@@ -14,7 +18,7 @@ Upstox sent. A price that is not a finite positive number never leaves this modu
 
 import math
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum, StrEnum
@@ -42,6 +46,9 @@ class SegmentStatus(StrEnum):
 
 
 _SEGMENT_STATUSES = list(SegmentStatus)
+# The representation used by price_bar, NUMERIC(20, 8).
+MIN_BAR_PRICE = Decimal("0.00000001")
+MAX_BAR_PRICE = Decimal("999999999999.99999999")
 
 
 @dataclass(frozen=True)
@@ -53,11 +60,22 @@ class Ltpc:
 
 
 @dataclass(frozen=True)
+class MinuteBar:
+    starts_at: datetime
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: int
+
+
+@dataclass(frozen=True)
 class FeedFrame:
     kind: FrameKind
     quotes: dict[str, Ltpc]  # by Upstox instrument key
     segments: dict[str, SegmentStatus]  # set on a market_info frame only
     sent_at: datetime | None
+    minute_bars: dict[str, tuple[MinuteBar, ...]] = field(default_factory=dict)
 
 
 _Fields = list[tuple[int, int | bytes]]
@@ -137,7 +155,10 @@ def _price(fields: _Fields, number: int) -> Decimal | None:
 
 
 def _epoch_ms(ms: int) -> datetime | None:
-    return datetime.fromtimestamp(ms / 1000, UTC) if ms > 0 else None
+    try:
+        return datetime.fromtimestamp(ms / 1000, UTC) if ms > 0 else None
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _ltpc(feed: _Fields) -> Ltpc | None:
@@ -156,6 +177,25 @@ def _ltpc(feed: _Fields) -> Ltpc | None:
     )
 
 
+def _minute(fields: _Fields) -> MinuteBar | None:
+    if _text(fields, 1) != "I1":
+        return None
+    at = _epoch_ms(_int(fields, 7))
+    opened, high, low, close = (_price(fields, n) for n in (2, 3, 4, 5))
+    volume = _int(fields, 6)
+    if at is None or at.second or at.microsecond:
+        return None
+    if opened is None or high is None or low is None or close is None:
+        return None
+    if not (
+        MIN_BAR_PRICE <= low <= min(opened, close) <= max(opened, close) <= high <= MAX_BAR_PRICE
+    ):
+        return None
+    if volume >= 2**63:
+        return None
+    return MinuteBar(at, opened, high, low, close, volume)
+
+
 def decode(frame: bytes) -> FeedFrame:
     response = _fields(frame)
     kind_number = _int(response, 1)
@@ -164,12 +204,25 @@ def decode(frame: bytes) -> FeedFrame:
     except ValueError as error:
         raise FeedFrameError(f"unknown frame type {kind_number}") from error
     quotes: dict[str, Ltpc] = {}
+    minutes: dict[str, tuple[MinuteBar, ...]] = {}
     for number, value in response:
         if number == 2 and isinstance(value, bytes):
             entry = _fields(value)
-            ltpc = _ltpc(_message(entry, 2))
+            key = _text(entry, 1)
+            data = _message(entry, 2)
+            ltpc = _ltpc(data)
             if ltpc is not None:
-                quotes[_text(entry, 1)] = ltpc
+                quotes[key] = ltpc
+            market = _message(_message(data, 2), 1)
+            bars = tuple(
+                bar
+                for field_number, payload in _message(market, 4)
+                if field_number == 1
+                and isinstance(payload, bytes)
+                and (bar := _minute(_fields(payload))) is not None
+            )
+            if bars:
+                minutes[key] = bars
     segments: dict[str, SegmentStatus] = {}
     for number, value in _message(response, 4):
         if number == 1 and isinstance(value, bytes):
@@ -177,4 +230,4 @@ def decode(frame: bytes) -> FeedFrame:
             status = _int(entry, 2)
             if status < len(_SEGMENT_STATUSES):
                 segments[_text(entry, 1)] = _SEGMENT_STATUSES[status]
-    return FeedFrame(kind, quotes, segments, _epoch_ms(_int(response, 3)))
+    return FeedFrame(kind, quotes, segments, _epoch_ms(_int(response, 3)), minutes)
