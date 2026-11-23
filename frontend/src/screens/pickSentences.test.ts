@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { add, buy, hold, keep, OCTOBER, PORTFOLIO, price, sell, standing, trim } from '../test/picks'
-import { countSummary, coverageLine, orderLine, priceSentence, pricesNote, quietNote, sectorSentence, staleHoldingsNote, whySentence } from './pickSentences'
+import { cashSentence, countSummary, coverageLine, orderLine, priceSentence, pricesNote, quietNote, sectorSentence, staleHoldingsNote, whySentence } from './pickSentences'
 
 const NOT_SYNCED = { ...PORTFOLIO, holdings_as_of: null }
 
@@ -164,5 +164,12 @@ describe('the summary lines', () => {
     expect(staleHoldingsNote('2026-11-24T09:00:00+05:30', '2026-11-19')).toBe(
       'Groww last confirmed your holdings on 19 Nov 2026. The share counts below may be out of date.',
     )
+  })
+
+  it('says what the sells free and the buys cost, and the gap between them', () => {
+    expect(cashSentence([sell('Hindustan Unilever'), buy('ICICI Bank')])).toMatch(
+      /^Selling and trimming frees about ₹43,400\. Buying and adding costs about ₹[\d,]+, (so the full list needs about ₹[\d,]+ of new money|which leaves about ₹[\d,]+ unspent)\.$/,
+    )
+    expect(cashSentence([keep('TCS')])).toBeNull()
   })
 })

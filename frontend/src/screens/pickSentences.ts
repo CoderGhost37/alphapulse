@@ -235,6 +235,41 @@ export function countSummary(counts: PicksCounts): { lead: string | null; rest: 
   return { lead: acts.join(', '), rest: `${hold ? `, ${hold}` : ''}.${keep}` }
 }
 
+/**
+ * What the sells and trims free against what the buys and adds cost. Holdings left alone
+ * inside their band mean the two rarely match, so he is told the difference. Null when there
+ * is nothing sized to place.
+ */
+export function cashSentence(actions: readonly PickAction[]): string | null {
+  let frees = new Big(0)
+  let costs = new Big(0)
+  for (const action of actions) {
+    switch (action.action) {
+      case 'sell':
+        frees = frees.plus(action.held.value ?? 0)
+        break
+      case 'trim':
+        frees = frees.plus(action.amount)
+        break
+      case 'add':
+        costs = costs.plus(action.amount)
+        break
+      case 'buy':
+        if (action.sizing.kind === 'shares') costs = costs.plus(action.sizing.amount)
+        break
+      case 'hold':
+      case 'keep':
+        break
+    }
+  }
+  if (frees.eq(0) && costs.eq(0)) return null
+  const gap = costs.minus(frees)
+  const tail = gap.gt(0)
+    ? `so the full list needs about ${formatAboutInr(gap.toFixed(4))} of new money.`
+    : `which leaves about ${formatAboutInr(gap.abs().toFixed(4))} unspent.`
+  return `Selling and trimming frees about ${formatAboutInr(frees.toFixed(4))}. Buying and adding costs about ${formatAboutInr(costs.toFixed(4))}, ${tail}`
+}
+
 /** `October 2026 list from 472 of 480 fund schemes.` */
 export function coverageLine(month: PicksMonth): string {
   return `${formatMonthName(month.month)} list from ${month.schemes_read} of ${month.schemes_expected} fund schemes.`
