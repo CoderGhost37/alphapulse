@@ -25,6 +25,7 @@ from alphapulse.macro.jobs import (
     macro_world_bank,
 )
 from alphapulse.news.jobs import news_rss, news_upstox
+from alphapulse.picks.ingest import fund_holdings
 from alphapulse.rules.evaluate import evaluate_rules
 from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
@@ -193,6 +194,16 @@ JOBS: Mapping[str, Job] = {
             catch_up=timedelta(hours=3),
         ),
         Job(
+            name="fund_holdings",
+            description="Stores each month file the mutual fund consensus build wrote: what "
+            "India's diversified equity funds hold, stock by stock, with how many funds changed "
+            "their holding. A file already stored writes nothing; a corrected one replaces its "
+            "month. Gives each stock down to rank 35 an instrument when Upstox lists it.",
+            # The build runs by hand once a month. Hourly picks it up without anyone asking.
+            schedule="10 * * * *",
+            run=fund_holdings,
+        ),
+        Job(
             name="upstox_instruments",
             description="Keeps every NSE listing and index in Upstox's public instruments file, "
             "marking those a file drops, so stocks join to Upstox keys by ISIN.",
@@ -214,10 +225,10 @@ JOBS: Mapping[str, Job] = {
         Job(
             name="daily_bars",
             description="Keeps daily bars from 2000 for the Nifty 500 index, the Market strip's "
-            "Nifty 50 headline index, the current Nifty 500 members, watched names and tracked "
-            "ETFs. A target with no bars is backfilled; one with bars reads from its latest "
-            "stored day, and reads its whole history again if Upstox's close for that day has "
-            "changed.",
+            "Nifty 50 headline index, the current Nifty 500 members, watched names, tracked "
+            "ETFs, held names and the fund picks down to rank 35. A target with no bars is "
+            "backfilled; one with bars reads from its latest stored day, and reads its whole "
+            "history again if Upstox's close for that day has changed.",
             # After the 15:30 IST close. Whether Upstox has the day's bar by 16:00 is unknown;
             # the 17:00 run, or the next day's, picks up whatever is missing.
             schedule="0 16,17 * * mon-fri",
@@ -280,8 +291,9 @@ JOBS: Mapping[str, Job] = {
         ),
         Job(
             name="news_upstox",
-            description="Fetches Upstox's news of the last 7 days for every name on the "
-            "watchlist or in research, candidate or watchlist state, 30 names to a request, and "
+            description="Fetches Upstox's news of the last 7 days for every name held, on the "
+            "watchlist, in research, candidate or watchlist state, or among the fund picks down "
+            "to rank 35, 30 names to a request, and "
             "keeps each item's heading, summary and link as sent, never the article. Items "
             "older than 90 days are dropped.",
             # The plan's cadence: every 30 minutes in market hours, hourly otherwise. Upstox

@@ -24,7 +24,7 @@ It prints the AMCs it could not reach, each with its portfolio page. Visit those
 
 The script checks both months' parsed holdings and the finished workbook.
 
-The workbook lands in `.data/mf-consensus/out/mf-consensus-2026-11.xlsx`. Parsing caches each AMC's result, so a rerun only reads files that changed. `check_workbook.py` exits 1 when a hard check fails, and one of its checks is that no scheme repeats the previous month to the rupee.
+The workbook lands in `.data/mf-consensus/out/mf-consensus-2026-11.xlsx`, and beside it `fund-consensus-2026-11.json`, the month as AlphaPulse reads it: every stock a diversified scheme held in either month, with its total weight, holders, change counts and the previous month's total, and the scheme counts. AlphaPulse's hourly `fund_holdings` job picks the file up, or `uv run alphapulse job run fund_holdings` takes it in at once. Parsing caches each AMC's result, so a rerun only reads files that changed. `check_workbook.py` exits 1 when a hard check fails, and one of its checks is that no scheme repeats the previous month to the rupee.
 
 4. For the Shortlist and Draft 20 tabs, export the app's company scores first and build again:
 
@@ -70,7 +70,7 @@ For a file saved by hand, store the consolidated workbook when the AMC has one. 
 | `consensus.py` | Classifies each holding as Added, Increased, Reduced, Removed or Held against the previous month. |
 | `fundamentals.py` | Exports the app's within-sector company scores by ISIN, with each missing metric and the app's reason. It only reads the database. |
 | `selection.py` | Scores the base list on ownership and fundamentals, and gives the draft 20 only when every stock in the running has all its metrics. |
-| `build_workbook.py` | Writes the workbook. |
+| `build_workbook.py` | Writes the workbook, and the month file AlphaPulse ingests. |
 | `check_workbook.py` | Checks coverage and the arithmetic, and reads the finished workbook back. |
 | `overrides.csv` | Names the scheme for a sheet the matcher cannot place. `-` skips a sheet. |
 | `test_mf_consensus.py` | Tests for parsing, matching, change classification, selection and the fetcher's date logic. Run `uv run --with pytest pytest test_mf_consensus.py`. |
