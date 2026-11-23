@@ -14,6 +14,8 @@ diversified categories and marks the base list for analysis.
 import argparse
 import calendar
 import csv
+import json
+import os
 import pathlib
 import re
 import sys
@@ -21,7 +23,7 @@ from collections import Counter, defaultdict
 
 import xlsxwriter
 
-from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, Stock, corporate_action_ratios, positions, renamed_isins, scheme_changes, stock_table
+from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, Stock, corporate_action_ratios, fund_consensus, positions, renamed_isins, scheme_changes, stock_table
 from scheme_master import RANKED_TABS, TAB_ORDER
 from selection import MAX_PER_INDUSTRY_GROUP, MIN_SCHEMES_PCT, PORTFOLIO_SIZE, Candidate, Draft, Scored, draft, score
 
@@ -652,6 +654,12 @@ def main() -> int:
         for i, row in enumerate(rows):
             stock, counts = stocks[row["isin"]], row["counts"]
             writer.writerow([i + 1, stock.isin, stock.name, stock.industry, int(bool(row["top_in"])), len(row["top_in"]), f"{row['total']:.2f}", row["schemes"], row["amcs"], f"{row['value_crore']:.2f}", f"{row['share']:.4f}", counts.get(ADDED, 0), counts.get(INCREASED, 0), counts.get(REDUCED, 0), counts.get(REMOVED, 0)])
+    document = fund_consensus(args.month, previous_month, current, previous, changes, stocks, RANKED_TABS, expected)
+    json_path = path.parent / f"fund-consensus-{args.month}.json"
+    # AlphaPulse's hourly job reads this folder, so it must never see a half-written file.
+    partial = path.parent / f".{json_path.name}.partial"
+    partial.write_text(json.dumps(document, indent=1) + "\n")
+    os.replace(partial, json_path)
     draft_csv = path.parent / f"draft-20-{args.month}.csv"
     # A draft from an earlier build must not outlive the data that withheld it.
     draft_csv.unlink(missing_ok=True)

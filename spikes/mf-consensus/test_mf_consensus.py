@@ -1,10 +1,10 @@
 """Run with: uv run --with pytest pytest test_mf_consensus.py"""
 
-from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, classify, corporate_action_ratios, renamed_isins, scheme_changes, stock_table
+from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, Stock, classify, corporate_action_ratios, fund_consensus, renamed_isins, scheme_changes, stock_table
 from fetch_month import content_suffix, file_name, names_month, page_for, predict, shape
 from matching import match_scheme
 from portfolio import parse_blocks
-from scheme_master import Scheme
+from scheme_master import RANKED_TABS, Scheme
 from selection import MAX_PER_INDUSTRY_GROUP, Candidate, draft, score
 
 HEADER = ["Name of the Instrument", "ISIN", "Industry / Rating", "Quantity", "Market value (Rs. in Lakhs)", "% to NAV"]
@@ -154,6 +154,52 @@ def test_a_company_whose_isin_changed_is_one_stock() -> None:
     before = [{"isin": "INE000A01010", "name": "Acme Industries Ltd."}, {"isin": "INE111A01011", "name": "Other Ltd"}]
     after = [{"isin": "INE000A01028", "name": "Acme Industries Limited"}, {"isin": "INE111A01011", "name": "Other Ltd"}]
     assert renamed_isins(before, after) == {"INE000A01010": "INE000A01028"}
+
+
+def holding(category: str, scheme: str, isin: str, weight: float, quantity: float, amc: str = "A Mutual Fund") -> Position:
+    return Position(category, amc, scheme, isin, weight, quantity, weight * 10)
+
+
+def test_the_app_file_keeps_every_stock_of_either_month_and_leaves_sectoral_funds_out() -> None:
+    names = {"INE000A01011": "Kept", "INE000B01011": "Sold by all", "US0000000001": "Abroad", "INE000C01011": "Theme only"}
+    stocks = {isin: Stock(isin, name, "Banks", isin.startswith("US")) for isin, name in names.items()}
+    previous = {
+        ("Flexi Cap", "F1"): {"INE000A01011": holding("Flexi Cap", "F1", "INE000A01011", 5.0, 100), "INE000B01011": holding("Flexi Cap", "F1", "INE000B01011", 2.0, 50)},
+        ("Large Cap", "L1"): {"INE000B01011": holding("Large Cap", "L1", "INE000B01011", 3.0, 70, "B Mutual Fund")},
+        ("Sectoral & Thematic", "T1"): {"INE000C01011": holding("Sectoral & Thematic", "T1", "INE000C01011", 9.0, 10)},
+    }
+    current = {
+        ("Flexi Cap", "F1"): {"INE000A01011": holding("Flexi Cap", "F1", "INE000A01011", 6.0, 130), "US0000000001": holding("Flexi Cap", "F1", "US0000000001", 1.0, 5)},
+        ("Large Cap", "L1"): {"INE000A01011": holding("Large Cap", "L1", "INE000A01011", 4.0, 40, "B Mutual Fund")},
+        ("Large Cap", "L2"): {"INE000A01011": holding("Large Cap", "L2", "INE000A01011", 1.0, 10)},
+        ("Sectoral & Thematic", "T1"): {"INE000C01011": holding("Sectoral & Thematic", "T1", "INE000C01011", 9.0, 10)},
+    }
+    expected = {"Flexi Cap": 2, "Large Cap": 2, "Sectoral & Thematic": 5}
+
+    found = fund_consensus("2026-10", "2026-09", current, previous, scheme_changes(previous, current, {}), stocks, RANKED_TABS, expected)
+
+    assert {k: v for k, v in found.items() if k != "stocks"} == {
+        "format": 1, "month": "2026-10", "previous_month": "2026-09", "schemes_read": 3, "schemes_expected": 4, "schemes_compared": 2,
+    }
+    rows = {row["isin"]: row for row in found["stocks"]}
+    assert set(rows) == {"INE000A01011", "INE000B01011", "US0000000001"}
+    kept = rows["INE000A01011"]
+    assert (kept["total_weight_pct"], kept["schemes"], kept["amcs"], kept["previous_total_weight_pct"], kept["previous_schemes"]) == ("11.0000", 3, 2, "5.0000", 1)
+    assert (kept["added"], kept["increased"], kept["reduced"], kept["removed"]) == (1, 1, 0, 0)
+    sold = rows["INE000B01011"]
+    assert (sold["total_weight_pct"], sold["schemes"], sold["removed"], sold["previous_total_weight_pct"], sold["previous_schemes"]) == ("0.0000", 0, 2, "5.0000", 2)
+    assert rows["US0000000001"]["foreign"] is True
+
+
+def test_the_app_file_of_a_first_month_has_no_comparison() -> None:
+    stocks = {"INE000A01011": Stock("INE000A01011", "Kept", "Banks", False)}
+    current = {("Flexi Cap", "F1"): {"INE000A01011": holding("Flexi Cap", "F1", "INE000A01011", 6.0, 130)}}
+
+    found = fund_consensus("2026-09", None, current, {}, {}, stocks, RANKED_TABS, {"Flexi Cap": 1})
+
+    assert (found["previous_month"], found["schemes_compared"]) == (None, 0)
+    (row,) = found["stocks"]
+    assert (row["previous_total_weight_pct"], row["previous_schemes"]) == (None, None)
 
 
 def candidate(i: int, group: str, z: float | None, schemes_pct: float = 50.0, missing: tuple[str, ...] = ()) -> Candidate:
