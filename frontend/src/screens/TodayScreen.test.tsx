@@ -1,637 +1,226 @@
-import { act, screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Holding, Holdings, HoldingTotals } from '../api/holdings'
-import type { MarketStrip, StripIndex } from '../api/market'
-import type { NewsItem, NewsPage } from '../api/news'
-import type { Suggestions } from '../api/suggestions'
-import type { Connection, Job } from '../api/system'
-import type { TaxRule } from '../api/tax'
-import type { Valuation } from '../api/valuation'
-import type { Prices, Watchlist, WatchlistRow } from '../api/watchlist'
-import { FakeEventSource, feed } from '../test/eventSource'
+import { describe, expect, it, vi } from 'vitest'
+import type { PicksToday } from '../api/picks'
+import { add, buy, hold, keep, PORTFOLIO, price, sell, standing, today, trim } from '../test/picks'
 import { renderApp } from '../test/renderApp'
-import { EMPTY_VALUATION, SHORT_VALUATION, VALUATION } from '../test/valuation'
 
-function change(percent: string | null) {
-  return { percent, wanted: '2026-11-19', base_day: percent === null ? null : '2026-11-19', base_close: null, reason: percent === null ? 'No close is stored on 19 Nov 2026.' : null }
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-function index(code: string, name: string, overrides: Partial<StripIndex> = {}): StripIndex {
-  return {
-    code,
-    name,
-    source: 'upstox',
-    instrument_key: `NSE_INDEX|${name}`,
-    day: '2026-11-20',
-    close: '26068.15000000',
-    sessions: 251,
-    stale: null,
-    artifact_id: 7,
-    change_1d: change('0.4512'),
-    change_1m: change('-1.2034'),
-    change_1y: change('10.5000'),
-    missing: null,
-    ...overrides,
-  }
-}
-
-const STRIP: MarketStrip = {
-  as_of: '2026-11-21T09:00:00+05:30',
-  indices: [
-    index('NIFTY 50', 'Nifty 50'),
-  ],
-  flows: [
-    {
-      participant: 'fii',
-      segment: 'NSE_EQ|CASH',
-      unit: 'INR crore',
-      source: 'upstox',
-      day: '2026-11-20',
-      latest: { buy: '23596.4', sell: '13287.98', net: '10308.42', known_from: '2026-11-20T19:00:01+05:30', artifact_id: 31 },
-      sum_20: '-4512.3',
-      sum_from: '2026-10-23',
-      missing: null,
-    },
-    {
-      participant: 'dii',
-      segment: 'NSE_EQ|CASH',
-      unit: 'INR crore',
-      source: 'upstox',
-      day: null,
-      latest: null,
-      sum_20: null,
-      sum_from: null,
-      missing: 'No DII figure is stored yet. The market flows job reads it at 19:00 IST.',
-    },
-  ],
-  not_built: [{ name: 'Next RBI policy date', reason: 'Needs the RBI decision.' }],
-}
-
-const XIRR = { percent: '18.5000', reason: null, flows: [], npv_residual: '0' }
-
-function holding(overrides: Partial<Holding> = {}): Holding {
-  return {
-    key: 'INE002A01018',
-    isin: 'INE002A01018',
-    amfi_code: null,
-    symbol: 'RELIANCE',
-    name: 'Reliance Industries Ltd',
-    asset_class: 'equity',
-    quantity: '10',
-    cost: '10000.0000',
-    fees: '0.0000',
-    invested: '10000.0000',
-    price: { kind: 'close', value: '1250.00000000', day: '2026-11-20', stale: null },
-    missing_price: null,
-    value: '12500.0000',
-    gain: '2500.0000',
-    gain_percent: '25.0000',
-    weight: '50.0000',
-    realised_gain: '0.0000',
-    income: '0.0000',
-    income_tds: '0.0000',
-    payouts: 0,
-    open_lots: 1,
-    xirr: XIRR,
-    issues: [],
-    day_change: { previous: '1200.00000000', previous_day: '2026-11-19', amount: '500.0000', percent: '4.1667' },
-    day_change_missing: null,
-    class_confirmed: null,
-    pending_actions: [],
-    reconciliation: null,
-    ...overrides,
-  }
-}
-
-function totals(overrides: Partial<HoldingTotals> = {}): HoldingTotals {
-  return {
-    invested: '20000.0000',
-    value: '25000.0000',
-    priced_invested: '20000.0000',
-    gain: '5000.0000',
-    gain_percent: '25.0000',
-    unpriced: 0,
-    xirr: XIRR,
-    day_change: '500.0000',
-    day_change_percent: '2.0408',
-    day_change_counted: 1,
-    day_change_left_out: 1,
-    income: '0.0000',
-    income_tds: '0.0000',
-    without_lots: 0,
-    without_lots_value: '0.0000',
-    without_lots_unpriced: 0,
-    ...overrides,
-  }
-}
-
-const FUND = holding({
-  key: '120503',
-  isin: null,
-  amfi_code: 120503,
-  symbol: null,
-  name: 'Tax Saver Fund',
-  asset_class: 'equity_oriented_fund',
-  quantity: '250.000000',
-  price: { kind: 'nav', value: '50.0000', day: '2026-11-01', stale: 'The latest stored NAV is from 1 Nov 2026, more than 7 days ago.' },
-  day_change: null,
-  day_change_missing: 'The latest price is from 1 Nov 2026, more than 7 days old.',
-  class_confirmed: false,
-})
-
-function book(rows: Holding[], overrides: Partial<HoldingTotals> = {}): Holdings {
-  return {
-    as_of: '2026-11-21',
-    totals: totals(overrides),
-    accounts: [{ account: { id: 1, kind: 'demat', institution: 'Groww', number: 'Main' }, totals: totals(overrides), holdings: rows, without_lots: [] }],
-  }
-}
-
-const HOLDINGS = book([holding({ pending_actions: ['Upstox lists a 1:2 split with ex-date 2 Jun 2026 that is not entered.'] }), FUND])
-
-function job(name: string, status: 'succeeded' | 'failed'): Job {
-  return {
-    name,
-    description: name,
-    schedule: '0 7 * * *',
-    timezone: 'Asia/Kolkata',
-    trading_days_only: false,
-    catch_up_seconds: null,
-    next_run_at: null,
-    pending_run_id: null,
-    last_succeeded_at: null,
-    last_run: {
-      id: 1,
-      job_name: name,
-      status,
-      trigger: 'scheduled',
-      requested_at: '2026-11-21T07:00:00+05:30',
-      scheduled_for: null,
-      started_at: null,
-      finished_at: null,
-      duration_seconds: null,
-      rows_changed: null,
-      error: null,
-    },
-  }
-}
-
-const JOBS = [job('daily_bars', 'failed'), job('news_upstox', 'succeeded'), job('heartbeat', 'succeeded')]
-
-function connection(state: Connection['state'], daysLeft: number | null = 287): Connection {
-  return {
-    provider: 'upstox',
-    state,
-    checked_at: '2026-11-21T07:00:00+05:30',
-    expires_at: '2027-09-03T03:30:00+05:30',
-    days_left: daysLeft,
-    http_status: 200,
-    detail: null,
-    check_job: 'upstox_token_check',
-    synced_at: null,
-    holdings: null,
-  }
-}
-
-function rule(code: string, status: TaxRule['status']): TaxRule {
-  return { code, status } as TaxRule
-}
-
-const RULES = { rules: [rule('111A', 'verified'), rule('GOLD-ETF', 'needs_review'), rule('SILVER-ETF', 'needs_review')], seeded: 3 }
-
-function watched(symbol: string, percent: string | null): WatchlistRow {
-  const prices = { close: '100.00000000', day: '2026-11-20', change_1d: change(percent) } as unknown as Prices
-  return {
-    isin: `INE${symbol.padEnd(9, '0')}`,
-    symbol,
-    name: `${symbol} Ltd`,
-    asset_class: 'equity',
-    book: 'long_term',
-    origin: 'manual',
-    candidate_state: null,
-    added_at: '2026-11-01T10:00:00+05:30',
-    note: null,
-    sector_code: null,
-    sector_name: null,
-    missing: null,
-    prices,
-  }
-}
-
-const MOVES = ['5.1', '4.2', '3.3', '2.4', '1.5', '0.6', '-0.7', '-1.8', '-2.9']
-const WATCHLIST: Watchlist = {
-  as_of: '2026-11-21',
-  cap: 100,
-  watched: MOVES.length + 1,
-  books: [{ book: 'long_term', rows: [...MOVES.map((move, n) => watched(`UP${n}`.replace('UP', move.startsWith('-') ? 'DN' : 'UP'), move)), watched('FLAT', null)] }],
-}
-
-function story(n: number): NewsItem {
-  return {
-    id: n,
-    source: 'upstox',
-    heading: `Story ${n}`,
-    summary: `Summary ${n}`,
-    link: `https://upstox.com/news/${n}`,
-    published_at: `2026-11-20T${String(10 + (n % 10)).padStart(2, '0')}:00:00+05:30`,
-    published_sent: true,
-    fetched_at: '2026-11-20T20:00:00+05:30',
-    names: [{ isin: 'INE002A01018', symbol: 'RELIANCE', name: 'Reliance Industries Ltd' }],
-  }
-}
-
-function news(items: NewsItem[], followed = 1): NewsPage {
-  return {
-    items,
-    total: items.length,
-    next_offset: null,
-    sources: [{ source: 'upstox', label: 'Upstox', url: null }],
-    followed: followed
-      ? [{ isin: 'INE002A01018', symbol: 'RELIANCE', name: 'Reliance Industries Ltd', held: true, watched: false, candidate_state: null }]
-      : [],
-  }
-}
-
-interface Api {
-  strip: MarketStrip
-  holdings: Holdings
-  jobs: Job[]
-  connections: Connection[]
-  rules: typeof RULES
-  watchlist: Watchlist
-  news: NewsPage
-  valuation: Valuation
-  suggestions: Suggestions
-}
-
-const OPEN_SUGGESTIONS: Suggestions = {
-  as_of: '2026-11-21T09:00:00+05:30',
-  counts: { open: 4, snoozed: 1, acted: 2, dismissed: 0 },
-  suggestions: [1, 2, 3].map((n) => ({
-    id: n,
-    kind: 'data_health',
-    state: 'open',
-    snoozed_until: null,
-    headline: `The job_${n} job failed`,
-    action: 'Open the job on System, read the error and fix what it names, then run the job again.',
-    created_at: '2026-11-21T08:00:00+05:30',
-    state_changed_at: '2026-11-21T08:00:00+05:30',
-    note: null,
-    event: null,
-    health: { reason: 'job_failed', job: `job_${n}`, run_id: n, error: 'RuntimeError: boom', failed_at: '2026-11-21T07:59:00+05:30' },
-    notifications: [],
-  })),
-}
-
-const FULL: Api = {
-  strip: STRIP,
-  holdings: HOLDINGS,
-  jobs: JOBS,
-  connections: [connection('expiring', 12)],
-  rules: RULES,
-  watchlist: WATCHLIST,
-  news: news(Array.from({ length: 10 }, (_, n) => story(n + 1))),
-  valuation: VALUATION,
-  suggestions: OPEN_SUGGESTIONS,
-}
-
-const EMPTY: Api = {
-  strip: {
-    ...STRIP,
-    indices: STRIP.indices.map((item) => index(item.code, item.name, { day: null, close: null, change_1d: null, missing: 'No daily bars are stored yet.' })),
-    flows: STRIP.flows.map((flow) => ({ ...flow, day: null, latest: null, sum_20: null, missing: 'No figure is stored yet.' })),
-  },
-  holdings: { as_of: '2026-11-21', totals: totals({ value: null, gain: null, gain_percent: null, day_change: null, day_change_percent: null, day_change_counted: 0, day_change_left_out: 0 }), accounts: [] },
-  jobs: JOBS.slice(1),
-  connections: [connection('ok')],
-  rules: { rules: [rule('111A', 'verified')], seeded: 1 },
-  watchlist: { as_of: '2026-11-21', cap: 100, watched: 0, books: [] },
-  news: news([], 0),
-  valuation: EMPTY_VALUATION,
-  suggestions: { ...OPEN_SUGGESTIONS, counts: { open: 0, snoozed: 0, acted: 0, dismissed: 0 }, suggestions: [] },
-}
-
-const ROUTES: Record<string, keyof Api> = {
-  '/api/market/strip': 'strip',
-  '/api/holdings': 'holdings',
-  '/api/jobs': 'jobs',
-  '/api/connections': 'connections',
-  '/api/tax/rules': 'rules',
-  '/api/watchlist': 'watchlist',
-  '/api/news': 'news',
-  '/api/market/valuation': 'valuation',
-  '/api/suggestions': 'suggestions',
-}
-
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-}
-
-function stubApi(api: Api, failing: readonly (keyof Api)[] = []) {
-  const asked: string[] = []
+function stubToday(...answers: (PicksToday | Response)[]) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: Request) => {
-      const url = new URL(request.url)
-      asked.push(`${url.pathname}${url.search}`)
-      const name = ROUTES[url.pathname]
-      if (name === undefined) return json({ detail: 'Not found' }, 404)
-      if (failing.includes(name)) return json({ detail: 'Broken' }, 500)
-      if (name === 'connections') return json({ connections: api.connections })
-      return json(api[name])
+      if (new URL(request.url).pathname === '/api/picks/today') {
+        const answer = answers.length > 1 ? answers.shift() : answers[0]
+        return answer instanceof Response ? answer : json(answer)
+      }
+      return json({})
     }),
   )
-  return asked
 }
 
-async function card(title: string) {
-  return within((await screen.findByRole('heading', { level: 2, name: title })).closest('section') as HTMLElement)
-}
-
-afterEach(() => {
-  vi.unstubAllGlobals()
+const ICICI = buy('ICICI Bank', {
+  sector: { code: 'FIN', name: 'Financial Services', stage: 'underway', composite: '0.84', run_at: '2026-11-21T18:00:00+05:30' },
+  news: [{ heading: 'Bank lending grows as household borrowing rises', link: 'https://example.test/lending', published_at: '2026-11-19T10:00:00+05:30', source: 'upstox' }],
 })
+const ALL = [sell('Hindustan Unilever'), trim('Reliance Industries'), ICICI, add('HDFC Bank'), hold('Infosys'), keep('TCS')]
+
+async function group(name: string) {
+  return within(await screen.findByRole('region', { name }))
+}
+
+function row(scope: ReturnType<typeof within>, name: string) {
+  return scope.getByRole('button', { name: new RegExp(name) })
+}
 
 describe('Today', () => {
-  it('shows the compact market strip with each as-of and what is not built', async () => {
-    stubApi(FULL)
+  it('heads the page with the month, his stock value and the counts', async () => {
+    stubToday(today(ALL))
     renderApp('/')
-
-    const strip = within(await screen.findByRole('list', { name: 'Market strip' }))
-    const tiles = strip.getAllByRole('listitem')
-    expect(tiles.map((tile) => within(tile).getByRole('heading').textContent)).toEqual([
-      'Nifty 50',
-      'FII net, cash',
-      'DII net, cash',
-      'Nifty 50 P/E',
-    ])
-    expect(tiles[0]).toHaveTextContent('26,068.15')
-    expect(tiles[0]).toHaveTextContent('Up ▲+0.45%')
-    expect(tiles[0]).toHaveTextContent('Close of 20 Nov 2026 · Upstox')
-    expect(tiles[1]).toHaveTextContent('Session of 20 Nov 2026')
-    expect(tiles[2]).toHaveTextContent('No DII figure is stored yet.')
-    const notBuilt = within(screen.getByRole('list', { name: 'Not built yet' }))
-    expect(notBuilt.getAllByRole('listitem')).toHaveLength(1)
-    expect(notBuilt.getByText(/Next RBI policy date, not built:/)).toBeInTheDocument()
-    expect((await card('Market')).getByRole('link', { name: 'Full strip on Market' })).toHaveAttribute('href', '/market')
-  })
-
-  it('shows an index live from the feed in market hours', async () => {
-    stubApi(FULL)
-    renderApp('/')
-    const strip = within(await screen.findByRole('list', { name: 'Market strip' }))
-    const nifty = strip.getAllByRole('listitem')[0]!
-
-    const quote = { price: '26100.50', previous_close: '26068.15', traded_at: '2026-11-23T10:00:00+05:30', quantity: null }
-    act(() => FakeEventSource.latest().send({ type: 'snapshot', quotes: { 'index:NIFTY 50': quote }, feed: feed('live') }))
-
-    expect(nifty).toHaveTextContent('26,100.50')
-    expect(nifty).toHaveTextContent('Up ▲+0.12%')
-    expect(nifty).toHaveTextContent('Live · 10:00:00 IST · Upstox')
-  })
-
-  it('shows Nifty 50 P/E against its whole stored history, with P/B and yield, each opening its working', async () => {
-    const user = userEvent.setup()
-    stubApi(FULL)
-    renderApp('/')
-
-    const strip = within(await screen.findByRole('list', { name: 'Market strip' }))
-    const pe = within((await strip.findByRole('heading', { name: 'Nifty 50 P/E' })).closest('li') as HTMLElement)
-    expect(await pe.findByRole('button', { name: 'NIFTY 50 P/E 22.45: how was this calculated' })).toBeInTheDocument()
-    expect(pe.getByText(/^Percentile/)).toHaveTextContent('Percentile 62.0 of 3712 days, median 21.40')
-    expect(pe.getByRole('button', { name: /P\/B 3.61/ })).toHaveTextContent('3.61')
-    expect(pe.getByRole('button', { name: /Dividend yield 1.28%/ })).toHaveTextContent('1.28%')
-    expect(pe.getByText('Day of 20 Nov 2026 · NSE Indices')).toBeInTheDocument()
-
-    await user.click(pe.getByRole('button', { name: /Dividend yield/ }))
-    const drawer = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
-    expect(drawer.getByText('NIFTY 50 Dividend yield against its own history')).toBeInTheDocument()
-  })
-
-  it('says the P/E is stale with its date', async () => {
-    stubApi({ ...FULL, valuation: SHORT_VALUATION })
-    renderApp('/')
-
-    const strip = within(await screen.findByRole('list', { name: 'Market strip' }))
-    const pe = within((await strip.findByRole('heading', { name: 'Nifty 50 P/E' })).closest('li') as HTMLElement)
-    expect(await pe.findByText(/^Stale: The latest stored day is 13 Nov 2026/)).toBeInTheDocument()
-  })
-
-  it('shows the book with its day change, gain and XIRR, each with its as-of', async () => {
-    stubApi(FULL)
-    renderApp('/')
-
-    const book = await card('Portfolio')
-    const value = (await book.findByText('Value')).closest('div') as HTMLElement
-    expect(value).toHaveTextContent('₹25,000.00')
-    expect(value).toHaveTextContent('2 of 2 holdings priced, at prices of 1 Nov 2026 to 20 Nov 2026.')
-    const day = book.getByText('Day change').closest('div') as HTMLElement
-    expect(day).toHaveTextContent('Up ▲+₹500.00')
-    expect(day).toHaveTextContent('Up ▲+2.04%')
-    expect(day).toHaveTextContent('Latest close or NAV of 20 Nov 2026 against the one before (19 Nov 2026), for 1 of 2 holdings.')
-    expect(day).toHaveTextContent('1 without a fresh price or an earlier one is left out.')
-    const gain = book.getByText('Unrealised gain').closest('div') as HTMLElement
-    expect(gain).toHaveTextContent('Up ▲+₹5,000.00')
-    expect(gain).toHaveTextContent('₹20,000.00 invested in the priced holdings')
-    const xirr = book.getByText('XIRR, a year').closest('div') as HTMLElement
-    expect(xirr).toHaveTextContent('Up ▲+18.50%')
-    expect(xirr).toHaveTextContent('closed by the value on 21 Nov 2026')
-    expect(book.getByRole('link', { name: 'Holdings' })).toHaveAttribute('href', '/portfolio')
-  })
-
-  it('says why the book has no value when nothing is priced', async () => {
-    const unpriced = holding({ price: null, missing_price: 'No daily bar is stored for RELIANCE.', value: null, gain: null, gain_percent: null, weight: null, day_change: null, day_change_missing: 'There is no price, so there is no day change.' })
-    const reason = '1 holding has no price, so the total has no value today to close the flows.'
-    stubApi({
-      ...FULL,
-      holdings: book([unpriced], { value: null, gain: null, gain_percent: null, unpriced: 1, priced_invested: '0.0000', xirr: { ...XIRR, percent: null, reason }, day_change: null, day_change_percent: null, day_change_counted: 0, day_change_left_out: 1 }),
-    })
-    renderApp('/')
-
-    const figures = await card('Portfolio')
-    expect((await figures.findByText('Value')).closest('div')).toHaveTextContent('No value')
-    expect(figures.getByText('Value').closest('div')).toHaveTextContent('None of the 1 holdings has a price yet. 1 without a price is left out.')
-    expect(figures.getByText('Day change').closest('div')).toHaveTextContent('No holding has a fresh price with one stored before it.')
-    expect(figures.getByText('Unrealised gain').closest('div')).toHaveTextContent('No holding is priced.')
-    expect(figures.getByText('XIRR, a year').closest('div')).toHaveTextContent(reason)
-    const attention = await card('Needs attention')
-    expect(attention.getByText('1 holding has no price, so the total leaves it out')).toBeInTheDocument()
-  })
-
-  it('lists what needs attention, each linked to where it is fixed', async () => {
-    stubApi(FULL)
-    renderApp('/')
-
-    const list = within(await screen.findByRole('list', { name: 'Needs attention' }))
-    const items = list.getAllByRole('listitem')
-    const read = items.map((item) => [
-      item.querySelector('p')?.textContent,
-      within(item).queryByRole('link')?.getAttribute('href') ?? null,
-    ])
-    expect(read).toEqual([
-      ['1 of 3 jobs failed on their last run', '/settings/system'],
-      ['Upstox token: expiring soon', '/settings/system'],
-      ['1 holding has a price more than 7 days old', '/portfolio'],
-      ['RELIANCE: a corporate action is not confirmed', null],
-      ['1 scheme held has its tax class to review, so the sell preview cannot estimate its tax', '/settings'],
-      ['2 of 3 tax rules need review', '/settings'],
-    ])
-    expect(items[0]).toHaveTextContent('daily_bars')
-    expect(items[1]).toHaveTextContent('12 days left.')
-    expect(items[1]).toHaveTextContent('Generate a new Analytics Token')
-    expect(items[2]).toHaveTextContent('Tax Saver Fund, NAV of 1 Nov 2026')
-    expect(items[3]).toHaveTextContent('1:2 split with ex-date 2 Jun 2026')
-    expect(items[4]).toHaveTextContent('Tax Saver Fund. A SEBI category that does not settle the tax class needs one set with Set class')
-  })
-
-  it('names a Groww sync that failed, holdings that do not match Groww and Groww holdings with no lots', async () => {
-    const reconciled = holding({ reconciliation: { status: 'unreconciled', broker_quantity: '9', lots_quantity: '6', as_of: '2026-11-21' } })
-    stubApi({
-      ...EMPTY,
-      holdings: book([reconciled], { without_lots: 3, without_lots_value: '1000.0000' }),
-      connections: [
-        connection('ok'),
-        {
-          ...connection('needs_approval', null),
-          provider: 'groww',
-          check_job: 'groww_holdings',
-          expires_at: null,
-          http_status: 400,
-          detail: 'Groww refused the login: Approve the key',
-        },
-      ],
-    })
-    renderApp('/')
-
-    const list = within(await screen.findByRole('list', { name: 'Needs attention' }))
-    const titles = list.getAllByRole('listitem').map((item) => item.querySelector('p')?.textContent)
-    expect(titles).toEqual([
-      'Groww sync: needs approval',
-      '1 holding does not match Groww, so the sell preview is off for it',
-      '3 Groww holdings have no lots yet',
-    ])
-    expect(list.getAllByRole('listitem')[0]).toHaveTextContent('approve the API key on the Groww Cloud keys page')
-    expect(list.getAllByRole('listitem')[1]).toHaveTextContent('RELIANCE, Groww 9 against lots 6')
-    expect(within(list.getAllByRole('listitem')[1]).getByRole('link', { name: 'Fix on Portfolio, Groww trade export' })).toHaveAttribute(
-      'href',
-      '/portfolio',
+    expect(await screen.findByText('October 2026 list from 472 of 480 fund schemes.')).toBeInTheDocument()
+    expect(screen.getByText('Your stock value in Groww').nextElementSibling).toHaveTextContent('₹7,00,000')
+    expect(screen.getByText('1 to sell, 1 to trim, 1 to buy, 1 to add').parentElement).toHaveTextContent(
+      '1 to sell, 1 to trim, 1 to buy, 1 to add, 1 needs no change. Keep 1 more just outside the list.',
     )
-    const yourBook = await card('Portfolio')
-    expect(yourBook.getByText(/Groww lists 3 holdings with no lots yet/)).toBeInTheDocument()
   })
 
-  it('shows the open suggestions count and the newest three, linked to Alerts', async () => {
-    const asked = stubApi(FULL)
+  it('lists Sell, Trim, Buy and Add in order and leaves out an empty group', async () => {
+    stubToday(today([buy('ICICI Bank'), sell('Cipla')]))
     renderApp('/')
-
-    const suggestions = await card('Alerts')
-    expect(await suggestions.findByText('open')).toHaveTextContent('4 open')
-    const newest = within(suggestions.getByRole('list', { name: 'Newest open alerts' }))
-    expect(newest.getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent)).toEqual([
-      'The job_1 job failed',
-      'The job_2 job failed',
-      'The job_3 job failed',
-    ])
-    expect(suggestions.getByRole('link', { name: 'All alerts' })).toHaveAttribute('href', '/alerts')
-    expect(asked).toContain('/api/suggestions?state=open&limit=3')
+    await screen.findByRole('region', { name: 'Sell' })
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Sell', 'Buy'])
   })
 
-  it('shows the watchlist movers, up to five each way, largest first', async () => {
-    stubApi(FULL)
+  it.each([
+    ['Sell', 'Hindustan Unilever', 'All 18 shares about ₹43,400', 'Sell at the market, about ₹2,410.', 'It has fallen too far down the list to keep, so your target is 0%.'],
+    ['Trim', 'Reliance Industries', '84 shares about ₹1,08,000', 'Trim at the market, about ₹1,287.', 'Target 6.2% of your stocks. You hold 25.74%.'],
+    ['Buy', 'ICICI Bank', '39 shares about ₹54,700', 'Buy at up to ₹1,438. Now ₹1,402.', 'Target 10% of your stocks. You hold 0%.'],
+    ['Add', 'HDFC Bank', '43 shares about ₹42,400', 'Add at up to ₹1,012. Now ₹987.', 'Target 10% of your stocks. You hold 3.67%.'],
+  ])('shows a %s row and its Why in the detail panel', async (kind, name, size, priceText, why) => {
+    const user = userEvent.setup()
+    stubToday(today(ALL))
     renderApp('/')
-
-    await card('Watchlist movers')
-    const up = within(await screen.findByRole('region', { name: 'Up' }))
-    const down = within(screen.getByRole('region', { name: 'Down' }))
-    const symbols = (list: typeof up) => list.getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent)
-    expect(symbols(up)).toEqual(['UP0', 'UP1', 'UP2', 'UP3', 'UP4'])
-    expect(symbols(down)).toEqual(['DN8', 'DN7', 'DN6'])
-    expect(up.getAllByRole('listitem')[0]).toHaveTextContent('Up ▲+5.10%')
-    expect(up.getAllByRole('listitem')[0]).toHaveTextContent('close of 20 Nov 2026')
-    expect(down.getAllByRole('listitem')[0]).toHaveTextContent('Down ▼−2.90%')
+    const button = row(await group(kind), name)
+    expect(button).toHaveTextContent(`${kind}${name}`)
+    expect(button).toHaveTextContent(size)
+    expect(button).toHaveTextContent(priceText)
+    await user.click(button)
+    const panel = within(screen.getByRole('complementary', { name: 'Recommendation details' }))
+    expect(panel.getByRole('heading', { level: 3, name })).toBeInTheDocument()
+    expect(panel.getByRole('region', { name: 'Why' })).toHaveTextContent(why)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('shows the portfolio first, then the market, what needs attention, movers and headlines', async () => {
-    stubApi(FULL)
+  it.each([
+    ['Hold', 'Infosys', 'On target', 'You hold 3.72%, close enough to leave as it is.'],
+    ['Keep', 'TCS', 'Rank 29', 'It ranks between 26 and 35, so you keep it and do not add to it.'],
+  ])('lists a %s under No change needed and explains it', async (_, name, note, why) => {
+    const user = userEvent.setup()
+    stubToday(today(ALL))
     renderApp('/')
-
-    await card('Headlines')
-    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
-      'Portfolio',
-      'Market',
-      'Needs attention',
-      'Alerts',
-      'Watchlist movers',
-      'Headlines',
-    ])
-    expect(screen.queryByText('Latest research run')).not.toBeInTheDocument()
+    const toggle = await screen.findByRole('button', { name: /No change needed · 2 holdings/ })
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const button = screen.getByRole('button', { name: new RegExp(name) })
+    expect(button).toHaveTextContent(note)
+    await user.click(button)
+    expect(within(screen.getByRole('complementary', { name: 'Recommendation details' })).getByRole('region', { name: 'Why' })).toHaveTextContent(why)
   })
 
-  it('shows up to ten headlines from Upstox for the last 7 days, with links', async () => {
-    const asked = stubApi(FULL)
+  it('shows the sector, recent news and the prices behind a suggestion', async () => {
+    const user = userEvent.setup()
+    stubToday(today(ALL))
     renderApp('/')
-
-    const headlines = await card('Headlines')
-    expect(await headlines.findAllByRole('article')).toHaveLength(10)
-    expect(headlines.getByRole('link', { name: /^Story 1\b/ })).toHaveAttribute('href', 'https://upstox.com/news/1')
-    expect(headlines.queryByText('Summary 1')).not.toBeInTheDocument()
-    expect(asked).toContain('/api/news?days=7&source=upstox&limit=10')
-    expect(headlines.getByRole('link', { name: 'All news' })).toHaveAttribute('href', '/market/news')
+    await user.click(row(await group('Buy'), 'ICICI Bank'))
+    const panel = within(screen.getByRole('complementary', { name: 'Recommendation details' }))
+    expect(panel.getByRole('region', { name: 'Sector' })).toHaveTextContent(
+      'Financial Services has been beating the Nifty 500 for more than 8 weeks. Its score against other sectors is +0.84, where 0 is average.',
+    )
+    expect(panel.getByRole('link', { name: 'Bank lending grows as household borrowing rises' })).toHaveAttribute('href', 'https://example.test/lending')
+    expect(panel.getByText('19 Nov')).toBeInTheDocument()
+    const prices = panel.getByRole('region', { name: 'Prices behind this suggestion' })
+    expect(prices).toHaveTextContent('Last close₹1,402.00October low₹1,318.00October high₹1,438.60')
+    expect(prices).toHaveTextContent('We use October’s highest trade as your limit because funds bought during that month.')
   })
 
-  it('says why each section is empty', async () => {
-    stubApi(EMPTY)
+  it('says to wait when the price is above the month range, and says when no range is on file', async () => {
+    const user = userEvent.setup()
+    stubToday(today([buy('Eternal', { price: price('331.00', '318.90') }), buy('Coforge', { price: price('1695.00', null) })]))
     renderApp('/')
-
-    const strip = within(await screen.findByRole('list', { name: 'Market strip' }))
-    expect(strip.getAllByText('No daily bars are stored yet.')).toHaveLength(1)
-    const pe = within(strip.getByRole('heading', { name: 'Nifty 50 P/E' }).closest('li') as HTMLElement)
-    expect(await pe.findByText('Upload the Nifty 50 P/E history from niftyindices.com.')).toBeInTheDocument()
-    expect(pe.getByText('Download the table as CSV.')).toBeInTheDocument()
-    expect(pe.getByRole('link', { name: 'Upload on Market' })).toHaveAttribute('href', '/market')
-    const book = await card('Portfolio')
-    expect(await book.findByText('No holdings yet. They arrive with the daily Groww sync.')).toBeInTheDocument()
-    expect(book.queryByRole('link', { name: 'Import' })).not.toBeInTheDocument()
-    expect(await (await card('Needs attention')).findByText('Nothing needs you')).toBeInTheDocument()
-    expect(await (await card('Alerts')).findByText('Nothing open')).toBeInTheDocument()
-    expect(await (await card('Watchlist movers')).findByText('Nothing is on the watchlist')).toBeInTheDocument()
-    const headlines = await card('Headlines')
-    expect(await headlines.findByText('No headlines in the last 7 days')).toBeInTheDocument()
-    expect(headlines.getByText(/No name is held, watched or in research/)).toBeInTheDocument()
+    const buys = await group('Buy')
+    expect(row(buys, 'Eternal')).toHaveTextContent('Now ₹331. Wait for ₹318 or lower.')
+    expect(row(buys, 'Coforge')).toHaveTextContent('Now ₹1,695.')
+    await user.click(row(buys, 'Coforge'))
+    expect(screen.getByText('No October prices are on file for this stock, so there is no price limit yet.')).toBeInTheDocument()
   })
 
-  it('says when no watched name has a 1-day change yet', async () => {
-    stubApi({ ...FULL, watchlist: { ...WATCHLIST, books: [{ book: 'long_term', rows: [watched('NEW', null)] }] } })
+  it.each([
+    [{ kind: 'below_one_share' } as const, 'Less than one share', 'your target is below one share’s price'],
+    [{ kind: 'no_price' } as const, 'No share count', 'no price on file yet'],
+    [{ kind: 'no_budget' } as const, 'No share count', 'none of your holdings has a price yet'],
+  ])('says why a buy has no share count: $kind', async (sizing, lead, note) => {
+    stubToday(today([buy('MRF', { sizing })]))
     renderApp('/')
-
-    expect(await (await card('Watchlist movers')).findByText(/None of the 1 watched names has a 1-day change yet/)).toBeInTheDocument()
+    expect(row(await group('Buy'), 'MRF')).toHaveTextContent(`${lead} ${note}`)
   })
 
-  it('shows a failed section on its own and still renders the others', async () => {
-    stubApi(FULL, ['strip', 'holdings', 'watchlist', 'news', 'suggestions'])
+  it('says when Groww holdings are not synced yet', async () => {
+    stubToday(today([buy('ICICI Bank', { sizing: { kind: 'no_budget' }, target_value: null })], { portfolio: { ...PORTFOLIO, holdings_as_of: null, stock_value: '0.0000' } }))
     renderApp('/')
-
-    expect(await (await card('Alerts')).findByRole('alert')).toHaveTextContent('The suggestions could not be loaded.')
-    expect(await (await card('Market')).findByRole('alert')).toHaveTextContent('The market strip could not be loaded.')
-    expect(await (await card('Portfolio')).findByRole('alert')).toHaveTextContent('The holdings could not be loaded.')
-    expect(await (await card('Watchlist movers')).findByRole('alert')).toHaveTextContent('The watchlist could not be loaded.')
-    expect(await (await card('Headlines')).findByRole('alert')).toHaveTextContent('The headlines could not be loaded.')
-
-    const attention = await card('Needs attention')
-    expect(await attention.findByText('Holdings could not be checked: The holdings could not be loaded.')).toBeInTheDocument()
-    expect(attention.getByText('1 of 3 jobs failed on their last run')).toBeInTheDocument()
-    expect(attention.queryByText('Nothing needs you')).not.toBeInTheDocument()
+    expect(await screen.findByText('Your Groww holdings are not synced yet, so buys show no share counts.')).toBeInTheDocument()
+    expect(screen.queryByText('Your stock value in Groww')).not.toBeInTheDocument()
+    expect(row(await group('Buy'), 'ICICI Bank')).toHaveTextContent('No share count Groww holdings are not synced yet')
   })
 
-  it('reports a failed attention source and keeps the rest of the list', async () => {
-    stubApi(FULL, ['jobs', 'connections', 'rules'])
+  it('shows five rows of a long group and the rest on request', async () => {
+    const user = userEvent.setup()
+    const names = ['Eternal', 'Coforge', 'NTPC', 'ITC', 'TVS Motor', 'Federal Bank', 'Tech Mahindra']
+    stubToday(today(names.map((name, index) => buy(name, { isin: `INEBUY${index}`, standing: standing(index + 1, null) }))))
     renderApp('/')
+    const buys = await group('Buy')
+    expect(buys.queryByRole('button', { name: /Federal Bank/ })).not.toBeInTheDocument()
+    const more = buys.getByRole('button', { name: 'Show 2 more to buy' })
+    await user.click(more)
+    expect(buys.getByRole('button', { name: /Federal Bank/ })).toBeInTheDocument()
+    expect(buys.getByRole('button', { name: /Tech Mahindra/ })).toBeInTheDocument()
+    expect(more).toHaveAccessibleName('Show fewer')
+  })
 
-    const attention = await card('Needs attention')
-    expect(await attention.findByText('Jobs could not be checked: The jobs could not be loaded.')).toBeInTheDocument()
-    expect(await attention.findByText('Connections could not be checked: The connections could not be loaded.')).toBeInTheDocument()
-    expect(await attention.findByText('Tax rules could not be checked: The tax rules could not be loaded.')).toBeInTheDocument()
-    expect(await attention.findByText('RELIANCE: a corporate action is not confirmed')).toBeInTheDocument()
+  it('names unpriced holdings and the ETFs it leaves alone', async () => {
+    stubToday(today([hold('Infosys')], { portfolio: { ...PORTFOLIO, unpriced: ['Tiny Co'], left_alone: ['Nippon India ETF Gold BeES', 'Nippon India Silver ETF'] } }))
+    renderApp('/')
+    expect(await screen.findByText('No price is on file yet for Tiny Co, so your stock value leaves them out.')).toBeInTheDocument()
+    expect(screen.getByText('Gold and silver ETFs stay as they are: Nippon India ETF Gold BeES and Nippon India Silver ETF.')).toBeInTheDocument()
+    expect(screen.getByText('Nothing to buy or sell this month. 1 needs no change.')).toBeInTheDocument()
+  })
+
+  it('says plainly when no fund list has been loaded', async () => {
+    stubToday(today([], { status: 'no_fund_data', month: null, portfolio: null }))
+    renderApp('/')
+    expect(await screen.findByText('The first month of fund holdings has not been loaded yet. Suggestions appear here once it is.')).toBeInTheDocument()
+  })
+
+  it('keeps the page when the read fails and reads again on request', async () => {
+    const user = userEvent.setup()
+    stubToday(json({ detail: 'boom' }, 503), today(ALL))
+    renderApp('/')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Today’s suggestions could not be loaded (HTTP 503).')
+    expect(screen.getByRole('heading', { level: 1, name: 'Today' })).toBeInTheDocument()
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('region', { name: 'Sell' })).toBeInTheDocument()
+  })
+})
+
+describe('Today by keyboard', () => {
+  it('opens the panel from a row and returns focus to it on Escape', async () => {
+    const user = userEvent.setup()
+    stubToday(today(ALL))
+    renderApp('/')
+    const button = row(await group('Buy'), 'ICICI Bank')
+    button.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('complementary', { name: 'Recommendation details' })).toBeInTheDocument()
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('complementary', { name: 'Recommendation details' })).not.toBeInTheDocument()
+    expect(button).toHaveFocus()
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('closes the panel from its Close button and returns focus to the row', async () => {
+    const user = userEvent.setup()
+    stubToday(today(ALL))
+    renderApp('/')
+    const button = row(await group('Trim'), 'Reliance Industries')
+    await user.click(button)
+    await user.click(within(screen.getByRole('complementary', { name: 'Recommendation details' })).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('complementary', { name: 'Recommendation details' })).not.toBeInTheDocument()
+    expect(button).toHaveFocus()
+  })
+
+  it('opens a sheet on a phone that keeps focus inside and returns it on close', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('innerWidth', 390)
+    stubToday(today([sell('Hindustan Unilever', { news: ICICI.news }), buy('ICICI Bank')]))
+    renderApp('/')
+    const button = row(await group('Sell'), 'Hindustan Unilever')
+    button.focus()
+    await user.keyboard('{Enter}')
+    const dialog = within(screen.getByRole('dialog', { name: 'Recommendation details' }))
+    expect(dialog.getByRole('region', { name: 'Why' })).toHaveTextContent('so your target is 0%.')
+    const close = dialog.getByRole('button', { name: 'Close' })
+    const news = dialog.getByRole('link', { name: 'Bank lending grows as household borrowing rises' })
+    expect(close).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(news).toHaveFocus()
+    await user.tab()
+    expect(close).toHaveFocus()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(button).toHaveFocus())
   })
 })

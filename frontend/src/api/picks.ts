@@ -23,7 +23,7 @@ export function usePicksToday() {
     queryKey: ['picks', 'today'],
     queryFn: async (): Promise<PicksToday> => {
       const { data, response } = await api.GET('/api/picks/today')
-      if (!data || !response.ok) throw new Error(`Today's suggestions could not be loaded (HTTP ${response.status}).`)
+      if (!data || !response.ok) throw new Error(`Today’s suggestions could not be loaded (HTTP ${response.status}).`)
       return data
     },
   })

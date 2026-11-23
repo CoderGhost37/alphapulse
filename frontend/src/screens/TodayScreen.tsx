@@ -1,325 +1,265 @@
-import Big from 'big.js'
-import { ArrowRight, Briefcase, Eye, Inbox, Newspaper } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { Link } from 'react-router'
-import { useHoldings, type Holding, type Holdings } from '../api/holdings'
-import { NEWS_DAYS, useHeadlines } from '../api/news'
-import { useSuggestions } from '../api/suggestions'
-import { useWatchlist, type WatchlistRow } from '../api/watchlist'
-import { Button } from '../components/Button'
-import { Card } from '../components/Card'
-import { Change } from '../components/Change'
+import { ChevronDown, ChevronRight, Layers, ListChecks, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { usePicksToday, type PickAction, type PicksMonth, type PicksPortfolio, type PicksToday } from '../api/picks'
 import { EmptyState } from '../components/EmptyState'
+import { LoadFailed } from '../components/LoadFailed'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
-import { formatInr, formatIstDate, formatQuantity } from '../lib/format'
-import { NewsList } from './NewsList'
-import { AttentionCard } from './TodayAttention'
-import { isHeld } from './todayHoldings'
+import { Sheet } from '../components/Sheet'
+import { formatRupees } from '../lib/format'
+import { PickDetail } from './PickDetail'
+import {
+  ACTION_TAG,
+  countSummary,
+  coverageLine,
+  GROUPS,
+  isQuiet,
+  orderLine,
+  priceSentence,
+  quietNote,
+  type GroupKind,
+  type QuietAction,
+} from './pickSentences'
 import styles from './TodayScreen.module.css'
-import { TodayStrip } from './TodayStrip'
 
-const MOVERS = 5
-const HEADLINES = 10
-const TOP_SUGGESTIONS = 3
+/** Rows shown in a group before "Show N more". */
+const SHOWN = 5
+const DETAIL_TITLE = 'Recommendation details'
 
-function Figure({ label, value, children, featured = false }: { label: string; value: ReactNode; children: ReactNode; featured?: boolean }) {
+// Wide enough for the list and the detail panel side by side, as in the approved mockup.
+function isDocked() {
+  return window.innerWidth > 950
+}
+
+function subscribeViewport(listener: () => void) {
+  window.addEventListener('resize', listener)
+  return () => window.removeEventListener('resize', listener)
+}
+
+export function TodayScreen() {
+  const today = usePicksToday()
+  const data = today.data
+  const ready = data?.status === 'ready' && data.month && data.portfolio ? { ...data, month: data.month, portfolio: data.portfolio } : null
   return (
-    <div className={featured ? styles.featuredFigure : styles.figure}>
-      <dt className={styles.figureLabel}>{label}</dt>
-      <dd className={styles.figureValue}>{value}</dd>
-      <dd className={styles.figureNote}>{children}</dd>
-    </div>
+    <Page>
+      <PageHeader
+        title="Today"
+        description={ready ? coverageLine(ready.month) : undefined}
+        actions={ready?.portfolio.holdings_as_of ? <StockValue value={ready.portfolio.stock_value} /> : undefined}
+      />
+      {today.isPending && <p role="status">Loading today’s suggestions.</p>}
+      {today.isError && <LoadFailed message={today.error.message} onRetry={() => void today.refetch()} retrying={today.isFetching} />}
+      {data && !ready && (
+        <EmptyState icon={Layers} title="No fund list yet">
+          <p>The first month of fund holdings has not been loaded yet. Suggestions appear here once it is.</p>
+        </EmptyState>
+      )}
+      {ready && <Suggestions today={ready} />}
+    </Page>
   )
 }
 
-function span(days: readonly string[]): string {
-  const sorted = [...new Set(days)].sort()
-  if (sorted.length === 0) return ''
-  const first = formatIstDate(sorted[0])
-  const last = formatIstDate(sorted[sorted.length - 1])
-  return first === last ? first : `${first} to ${last}`
-}
-
-function dayChangeNote(held: readonly Holding[]): string {
-  const counted = held.filter((row) => row.day_change !== null)
-  const latest = span(counted.map((row) => row.price?.day ?? ''))
-  const previous = span(counted.map((row) => row.day_change?.previous_day ?? ''))
-  return `Latest close or NAV of ${latest} against the one before (${previous})`
-}
-
-function BookFigures({ book }: { book: Holdings }) {
-  const rows = book.accounts.flatMap((group) => group.holdings)
-  const held = rows.filter(isHeld)
-  const totals = book.totals
-  const priced = held.filter((row) => row.price !== null)
-  const prices = span(priced.map((row) => row.price?.day ?? ''))
-  const left = totals.day_change_left_out
+function StockValue({ value }: { value: string }) {
   return (
-    <dl className={styles.figures}>
-      <Figure featured label="Value" value={totals.value === null ? 'No value' : <span className="tabular">{formatInr(totals.value)}</span>}>
-        {priced.length === 0
-          ? `None of the ${held.length} holdings has a price yet.`
-          : `${priced.length} of ${held.length} holdings priced, at prices of ${prices}.`}
-        {totals.unpriced > 0 && ` ${totals.unpriced} without a price ${totals.unpriced === 1 ? 'is' : 'are'} left out.`}
-      </Figure>
-      <Figure
-        label="Day change"
-        value={
-          totals.day_change === null ? (
-            '–'
-          ) : (
-            <>
-              <Change kind="inr" value={totals.day_change} />
-              {totals.day_change_percent !== null && (
-                <span className={styles.figureSecond}>
-                  <Change kind="percent" value={totals.day_change_percent} />
-                </span>
-              )}
-            </>
-          )
-        }
-      >
-        {totals.day_change === null
-          ? 'No holding has a fresh price with one stored before it.'
-          : `${dayChangeNote(held)}, for ${totals.day_change_counted} of ${held.length} holdings.`}
-        {totals.day_change !== null && left > 0 && ` ${left} without a fresh price or an earlier one ${left === 1 ? 'is' : 'are'} left out.`}
-      </Figure>
-      <Figure
-        label="Unrealised gain"
-        value={
-          totals.gain === null ? (
-            '–'
-          ) : (
-            <>
-              <Change kind="inr" value={totals.gain} />
-              {totals.gain_percent !== null && (
-                <span className={styles.figureSecond}>
-                  <Change kind="percent" value={totals.gain_percent} />
-                </span>
-              )}
-            </>
-          )
-        }
-      >
-        {totals.gain === null
-          ? 'No holding is priced.'
-          : `Value less the ${formatInr(totals.priced_invested)} invested in the priced holdings, at prices of ${prices}.`}
-      </Figure>
-      <Figure
-        label="XIRR, a year"
-        value={totals.xirr.percent === null ? '–' : <Change kind="percent" value={totals.xirr.percent} />}
-      >
-        {totals.xirr.percent === null
-          ? totals.xirr.reason
-          : `Every buy, sell and payout, closed by the value on ${formatIstDate(book.as_of)}.`}
-      </Figure>
+    <dl className={styles.stockValue}>
+      <dt>Your stock value in Groww</dt>
+      <dd>{formatRupees(value)}</dd>
     </dl>
   )
 }
 
-function BookCard() {
-  const holdings = useHoldings()
-  const held = holdings.data?.accounts.flatMap((group) => group.holdings).filter(isHeld) ?? []
-  const unlotted = holdings.data?.totals.without_lots ?? 0
+interface Ready extends PicksToday {
+  month: PicksMonth
+  portfolio: PicksPortfolio
+}
+
+function Suggestions({ today }: { today: Ready }) {
+  const docked = useSyncExternalStore(subscribeViewport, isDocked)
+  const [selected, setSelected] = useState<string | null>(null)
+  const rows = useRef(new Map<string, HTMLButtonElement>())
+  const panelId = useId()
+  const action = today.actions.find((candidate) => candidate.isin === selected) ?? null
+  const summary = countSummary(today.counts)
+  const quiet = today.actions.filter(isQuiet)
+  const { portfolio } = today
+
+  function close() {
+    const row = selected === null ? undefined : rows.current.get(selected)
+    setSelected(null)
+    row?.focus()
+  }
+
+  useEffect(() => {
+    if (!docked || selected === null) return
+    const opener = rows.current.get(selected)
+    function onKey(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      setSelected(null)
+      opener?.focus()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [docked, selected])
+
+  const row = (pick: PickAction) => ({
+    selected: pick.isin === selected,
+    docked,
+    panelId,
+    register: (element: HTMLButtonElement | null) => {
+      if (element) rows.current.set(pick.isin, element)
+      else rows.current.delete(pick.isin)
+    },
+    onOpen: () => setSelected(pick.isin),
+  })
+
   return (
-    <Card
-      title="Portfolio"
-      description={
-        holdings.data
-          ? `Latest stored Upstox close or AMFI NAV through ${formatIstDate(holdings.data.as_of)}.`
-          : 'Valued at the latest stored Upstox close or AMFI NAV.'
-      }
-      actions={
-        <Link className={styles.link} to="/portfolio">
-          Holdings
-        </Link>
-      }
-    >
-      {holdings.isPending && <p role="status">Loading the book.</p>}
-      {holdings.isError && <p role="alert">{holdings.error.message}</p>}
-      {holdings.data && held.length === 0 && unlotted === 0 && (
-        <EmptyState icon={Briefcase} title="Nothing held" compact>
-          <p>No holdings yet. They arrive with the daily Groww sync.</p>
-        </EmptyState>
+    <>
+      {portfolio.holdings_as_of === null && (
+        <p className={styles.notice}>Your Groww holdings are not synced yet, so buys show no share counts.</p>
       )}
-      {holdings.data && held.length > 0 && <BookFigures book={holdings.data} />}
-      {holdings.data && unlotted > 0 && (
-        <p className={styles.muted}>
-          Groww lists {unlotted} {unlotted === 1 ? 'holding' : 'holdings'} with no lots yet, worth{' '}
-          <span className="tabular">{formatInr(holdings.data.totals.without_lots_value)}</span> at the latest stored closes. They are left out of the
-          book&apos;s figures until the Groww trade export is imported.
+      <div className={styles.overview}>
+        <ListChecks size={20} aria-hidden />
+        <p>
+          {summary.lead && <strong>{summary.lead}</strong>}
+          {summary.rest}
         </p>
+      </div>
+      <div className={styles.layout} data-detail={docked && action ? 'open' : 'closed'}>
+        <div className={styles.groups}>
+          {GROUPS.map((kind) => {
+            const members = today.actions.filter((pick) => pick.action === kind)
+            return members.length === 0 ? null : <Group key={kind} kind={kind} members={members} portfolio={portfolio} row={row} />
+          })}
+          {quiet.length > 0 && <NoChange actions={quiet} row={row} />}
+          {portfolio.unpriced.length > 0 && (
+            <p className={styles.quietLine}>No price is on file yet for {listed(portfolio.unpriced)}, so your stock value leaves them out.</p>
+          )}
+          {portfolio.left_alone.length > 0 && (
+            <p className={styles.quietLine}>Gold and silver ETFs stay as they are: {listed(portfolio.left_alone)}.</p>
+          )}
+        </div>
+        {docked && action && (
+          <aside
+            id={panelId}
+            className={styles.panel}
+            aria-label={DETAIL_TITLE}
+          >
+            <header className={styles.panelHead}>
+              <h2>{DETAIL_TITLE}</h2>
+              <button type="button" className={styles.close} aria-label="Close" onClick={close}>
+                <X size={18} aria-hidden />
+              </button>
+            </header>
+            <PickDetail action={action} month={today.month} portfolio={portfolio} />
+          </aside>
+        )}
+      </div>
+      {!docked && (
+        <Sheet open={action !== null} onClose={() => setSelected(null)} title={DETAIL_TITLE}>
+          {action && <PickDetail action={action} month={today.month} portfolio={portfolio} />}
+        </Sheet>
       )}
-    </Card>
+    </>
   )
 }
 
-function SuggestionsCard() {
-  const suggestions = useSuggestions({ state: 'open', limit: TOP_SUGGESTIONS })
-  const open = suggestions.data?.counts.open ?? 0
-  return (
-    <Card
-      title="Alerts"
-      description={`What your rules and the data health checks ask you to consider, the newest ${TOP_SUGGESTIONS} open first.`}
-      actions={
-        <Link className={styles.link} to="/alerts">
-          All alerts
-        </Link>
-      }
-    >
-      {suggestions.isPending && <p role="status">Loading the alerts.</p>}
-      {suggestions.isError && <p role="alert">{suggestions.error.message}</p>}
-      {suggestions.data && open === 0 && (
-        <EmptyState icon={Inbox} title="Nothing open" compact>
-          <p>An alert arrives when one of your rules fires, a job fails or the Upstox token nears its expiry.</p>
-        </EmptyState>
-      )}
-      {suggestions.data && open > 0 && (
-        <>
-          <p className={styles.funnelLine}>
-            <strong className="tabular">{formatQuantity(String(open))}</strong> open
-          </p>
-          <ol className={styles.suggestionList} aria-label="Newest open alerts">
-            {suggestions.data.suggestions.map((suggestion) => (
-              <li key={suggestion.id} className={styles.suggestion}>
-                <strong>{suggestion.headline}</strong>
-                <span className={styles.muted}>{suggestion.action}</span>
-              </li>
-            ))}
-          </ol>
-        </>
-      )}
-    </Card>
-  )
+function listed(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-function oneDay(row: WatchlistRow): Big | null {
-  const percent = row.prices?.change_1d.percent
-  return percent == null ? null : new Big(percent)
+interface RowProps {
+  selected: boolean
+  docked: boolean
+  panelId: string
+  register: (element: HTMLButtonElement | null) => void
+  onOpen: () => void
 }
 
-function MoverList({ title, rows }: { title: string; rows: readonly WatchlistRow[] }) {
+function rowButton(props: RowProps) {
+  return {
+    type: 'button' as const,
+    ref: props.register,
+    onClick: props.onOpen,
+    'data-selected': props.selected,
+    ...(props.docked ? { 'aria-expanded': props.selected, 'aria-controls': props.selected ? props.panelId : undefined } : { 'aria-haspopup': 'dialog' as const }),
+  }
+}
+
+function Group({ kind, members, portfolio, row }: { kind: GroupKind; members: PickAction[]; portfolio: PicksPortfolio; row: (pick: PickAction) => RowProps }) {
+  const [expanded, setExpanded] = useState(false)
+  const headingId = useId()
+  const label = ACTION_TAG[kind]
+  const shown = expanded ? members : members.slice(0, SHOWN)
+  const more = members.length - SHOWN
   return (
-    <section className={styles.movers} aria-label={title}>
-      <h3 className={styles.subhead}>{title}</h3>
-      {rows.length === 0 ? (
-        <p className={styles.muted}>None.</p>
-      ) : (
-        <ol className={styles.moverList}>
-          {rows.map((row) => (
-            <li key={row.isin} className={styles.mover}>
-              <span className={styles.moverName}>
-                <strong>{row.symbol ?? row.name}</strong>
-                <span className={styles.muted}>
-                  {' '}
-                  {formatInr(row.prices?.close)}, close of {formatIstDate(row.prices?.day)}
-                </span>
+    <section className={styles.group} aria-labelledby={headingId}>
+      <header className={styles.groupHead}>
+        <h2 id={headingId}>{label}</h2>
+        <span className={styles.groupCount}>
+          {members.length} {members.length === 1 ? 'stock' : 'stocks'}
+        </span>
+      </header>
+      <div className={styles.list}>
+        <div className={styles.columns} aria-hidden>
+          <span>Company</span>
+          <span>Shares and value</span>
+          <span>Price to look for</span>
+          <span />
+        </div>
+        {shown.map((pick) => {
+          const order = orderLine(pick, portfolio)
+          return (
+            <button key={pick.isin} className={styles.row} {...rowButton(row(pick))}>
+              <span className={styles.name}>
+                <span className={styles.tag}>{ACTION_TAG[pick.action]}</span>
+                <span>{pick.name}</span>
               </span>
-              <Change kind="percent" value={row.prices?.change_1d.percent ?? '0'} />
-            </li>
-          ))}
-        </ol>
+              <span className={styles.order}>
+                <strong>{order.lead}</strong> {order.note}
+              </span>
+              <span className={styles.price}>{priceSentence(pick)}</span>
+              <ChevronRight size={16} aria-hidden className={styles.chevron} />
+            </button>
+          )
+        })}
+      </div>
+      {more > 0 && (
+        <button type="button" className={styles.more} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <ChevronDown size={18} aria-hidden className={styles.moreIcon} />
+          {expanded ? 'Show fewer' : `Show ${more} more to ${label.toLowerCase()}`}
+        </button>
       )}
     </section>
   )
 }
 
-function MoversCard() {
-  const watchlist = useWatchlist()
-  const rows = watchlist.data?.books.flatMap((book) => book.rows) ?? []
-  const moved = rows.filter((row) => oneDay(row) !== null)
-  const byMove = [...moved].sort((a, b) => (oneDay(b) as Big).cmp(oneDay(a) as Big))
-  const up = byMove.filter((row) => (oneDay(row) as Big).gt(0)).slice(0, MOVERS)
-  const down = byMove
-    .filter((row) => (oneDay(row) as Big).lt(0))
-    .reverse()
-    .slice(0, MOVERS)
+function NoChange({ actions, row }: { actions: QuietAction[]; row: (pick: PickAction) => RowProps }) {
+  const [open, setOpen] = useState(false)
+  const listId = useId()
   return (
-    <Card
-      title="Watchlist movers"
-      description={`The largest 1-day moves on the watchlist, up to ${MOVERS} each way, from stored Upstox daily closes.`}
-      actions={
-        <Link className={styles.link} to="/watchlist">
-          Watchlist
-        </Link>
-      }
-    >
-      {watchlist.isPending && <p role="status">Loading the watchlist.</p>}
-      {watchlist.isError && <p role="alert">{watchlist.error.message}</p>}
-      {watchlist.data && rows.length === 0 && (
-        <EmptyState icon={Eye} title="Nothing is on the watchlist" compact>
-          <p>
-            Add names on the{' '}
-            <Link className={styles.link} to="/watchlist">
-              Watchlist
-            </Link>
-            .
-          </p>
-        </EmptyState>
+    <section className={styles.noChange}>
+      <button type="button" className={styles.noChangeToggle} aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+        <span>
+          <strong>No change needed</strong>{' '}
+          <span className={styles.muted}>
+            · {actions.length} {actions.length === 1 ? 'holding' : 'holdings'}
+          </span>
+        </span>
+        <ChevronDown size={18} aria-hidden className={styles.moreIcon} />
+      </button>
+      {open && (
+        <ul id={listId} className={styles.noChangeList}>
+          {actions.map((pick) => (
+            <li key={pick.isin}>
+              <button className={styles.quietRow} {...rowButton(row(pick))}>
+                <span className={styles.tag}>{ACTION_TAG[pick.action]}</span>
+                <strong>{pick.name}</strong>
+                <span className={styles.muted}>{quietNote(pick)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
-      {watchlist.data && rows.length > 0 && moved.length === 0 && (
-        <p className={styles.muted}>
-          None of the {formatQuantity(String(rows.length))} watched names has a 1-day change yet: each needs two stored closes.
-        </p>
-      )}
-      {moved.length > 0 && (
-        <div className={styles.moverColumns}>
-          <MoverList title="Up" rows={up} />
-          <MoverList title="Down" rows={down} />
-        </div>
-      )}
-    </Card>
-  )
-}
-
-function HeadlinesCard() {
-  const news = useHeadlines(HEADLINES)
-  return (
-    <Card
-      title="Headlines"
-      description={`The newest Upstox news of the last ${NEWS_DAYS} days on names held, watched or in research, up to ${HEADLINES}.`}
-      actions={
-        <Link className={styles.link} to="/market/news">
-          All news
-        </Link>
-      }
-    >
-      {news.isPending && <p role="status">Loading the headlines.</p>}
-      {news.isError && <p role="alert">{news.error.message}</p>}
-      {news.data && news.data.items.length === 0 && (
-        <EmptyState icon={Newspaper} title={`No headlines in the last ${NEWS_DAYS} days`} compact>
-          {news.data.followed.length === 0
-            ? 'No name is held, watched or in research, so Upstox is asked for nothing.'
-            : 'Upstox has sent nothing on the followed names in that time. It sends each name’s latest few items.'}
-        </EmptyState>
-      )}
-      {news.data && news.data.items.length > 0 && (
-        <NewsList items={news.data.items} sources={news.data.sources} hideSummaries />
-      )}
-    </Card>
-  )
-}
-
-export function TodayScreen() {
-  return (
-    <Page>
-      <PageHeader
-        title="Today"
-        actions={
-          <Button variant="primary" asChild>
-            <Link to="/portfolio">View holdings <ArrowRight size={15} aria-hidden /></Link>
-          </Button>
-        }
-      />
-      <BookCard />
-      <TodayStrip />
-      <div className={styles.grid}>
-        <AttentionCard />
-        <SuggestionsCard />
-      </div>
-      <MoversCard />
-      <HeadlinesCard />
-    </Page>
+    </section>
   )
 }

@@ -1,6 +1,5 @@
 import { FileUp } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link } from 'react-router'
 import { rawContentUrl, SOURCE_LABELS } from '../api/macro'
 import {
   useUploadValuations,
@@ -298,63 +297,5 @@ export function NiftyValuationCard() {
       )}
       {data && <Upload latest={data.latest_upload} />}
     </Card>
-  )
-}
-
-/** The Today strip's tile: the P/E against its whole stored history, with P/B and yield beside it. */
-export function TodayValuationTile({ tileClass }: { tileClass: string }) {
-  const valuation = useValuation()
-  const data = valuation.data
-  const [pe, pb, dividendYield] = data?.figures ?? []
-  const whole = pe?.windows.find((window) => window.key === 'all')
-  return (
-    <li className={`${tileClass} ${styles.todayTile}`} data-kind="valuation">
-      <h3 className={styles.name}>Nifty 50 P/E</h3>
-      {valuation.isPending && <p className={styles.asOf}>Loading.</p>}
-      {valuation.isError && <p className={styles.missing}>{valuation.error.message}</p>}
-      {data && (data.stored_days === 0 || !pe || pe.value === null) && (
-        <>
-          <p className={styles.missing}>{pe?.missing ?? EMPTY_TITLE}</p>
-          <details className={styles.howTo}>
-            <summary>Steps</summary>
-            <Steps steps={data.how_to_download} />
-          </details>
-          <Link className={styles.link} to="/market">
-            Upload on Market
-          </Link>
-        </>
-      )}
-      {data && pe && pe.value !== null && (
-        <>
-          <p className={styles.todayLevel}>
-            <WorkingButton valuation={data} figure={pe}>
-              <span className="tabular">{figureValue(pe, pe.value)}</span>
-            </WorkingButton>
-          </p>
-          {whole && whole.missing === null && (
-            <p className={styles.todayStat}>
-              Percentile <span className="tabular">{percentileText(whole)}</span> of {whole.days} days, median{' '}
-              <span className="tabular">{figureValue(pe, whole.median)}</span>
-            </p>
-          )}
-          <p className={styles.todayLine}>
-            {[pb, dividendYield].map((figure) =>
-              figure && figure.value !== null ? (
-                <span key={figure.figure} className={styles.beside}>
-                  {figure.name}{' '}
-                  <WorkingButton valuation={data} figure={figure}>
-                    <span className="tabular">{figureValue(figure, figure.value)}</span>
-                  </WorkingButton>
-                </span>
-              ) : null,
-            )}
-          </p>
-          <p className={styles.asOf}>
-            Day of {formatIstDate(pe.day)} · {SOURCE_LABELS[data.source]}
-          </p>
-          {data.stale && <p className={styles.stale}>Stale: {data.stale}</p>}
-        </>
-      )}
-    </li>
   )
 }
