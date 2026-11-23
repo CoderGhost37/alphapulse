@@ -210,11 +210,28 @@ describe('RulesScreen', () => {
         scope: 'instrument',
         isin: 'INEABB01',
         book: 'long_term',
+        cadence: 'end_of_day',
         cooldown_sessions: 3,
         stop: null,
         enabled: true,
       },
     })
+  })
+
+  it('sends the live cadence for a price crossing on one instrument', async () => {
+    const { writes } = stubApi()
+    const user = userEvent.setup()
+    renderApp('/rules')
+    await user.type(await screen.findByLabelText('Name'), 'ABB live cross')
+    await user.selectOptions(screen.getByLabelText('Condition'), 'price_cross')
+    await user.selectOptions(screen.getByLabelText('Evaluate'), 'tick')
+    await user.type(screen.getByLabelText('Price level'), '7000')
+    await user.type(screen.getByLabelText('Instrument'), 'abb')
+    const matches = within(await screen.findByRole('list', { name: 'Matching instruments' }))
+    await user.click(matches.getByRole('button', { name: /ABB Ltd/ }))
+    await user.click(screen.getByRole('button', { name: 'Add rule' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0].body).toMatchObject({ cadence: 'tick', scope: 'instrument', isin: 'INEABB01' })
   })
 
   it('switches a rule off with the rule as it is and shows a refusal', async () => {
@@ -231,6 +248,7 @@ describe('RulesScreen', () => {
         scope: 'watchlist',
         isin: null,
         book: 'long_term',
+        cadence: 'end_of_day',
         cooldown_sessions: 5,
         stop: null,
         enabled: false,

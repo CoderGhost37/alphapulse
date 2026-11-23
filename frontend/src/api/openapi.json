@@ -490,7 +490,8 @@
       "AlertTrigger": {
         "enum": [
           "condition",
-          "stop"
+          "stop",
+          "tick"
         ],
         "title": "AlertTrigger",
         "type": "string"
@@ -13378,7 +13379,8 @@
       "RuleCadence": {
         "description": "When a rule is evaluated. Live rules wait for the feed (main plan items 26 and 28).",
         "enum": [
-          "end_of_day"
+          "end_of_day",
+          "tick"
         ],
         "title": "RuleCadence",
         "type": "string"
@@ -13554,6 +13556,10 @@
         "properties": {
           "book": {
             "$ref": "#/components/schemas/WatchlistBook"
+          },
+          "cadence": {
+            "$ref": "#/components/schemas/RuleCadence",
+            "default": "end_of_day"
           },
           "condition": {
             "discriminator": {

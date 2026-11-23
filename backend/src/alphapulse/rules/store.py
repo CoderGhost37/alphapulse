@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.models import AlertRule, AuditLog, Instrument
-from alphapulse.models.enums import RuleCadence, RuleScope, WatchlistBook
+from alphapulse.models.enums import RuleCadence, RuleCondition, RuleScope, WatchlistBook
 from alphapulse.models.rules import MAX_COOLDOWN_SESSIONS, RULE_NAME_LENGTH
 from alphapulse.rules.conditions import Condition, parameters, parse
 
@@ -39,6 +39,7 @@ class Draft:
     cooldown_sessions: int
     stop: Decimal | None
     enabled: bool
+    cadence: RuleCadence = RuleCadence.END_OF_DAY
 
 
 def condition_of(rule: AlertRule) -> Condition:
@@ -81,6 +82,13 @@ def _check(draft: Draft) -> str:
     if (draft.scope is RuleScope.INSTRUMENT) != (draft.instrument_id is not None):
         raise InvalidRuleError(
             "Name the instrument for a rule on one instrument, and none for any other scope."
+        )
+    if draft.cadence is RuleCadence.TICK and (
+        draft.scope is not RuleScope.INSTRUMENT
+        or draft.condition.kind is not RuleCondition.PRICE_CROSS
+    ):
+        raise InvalidRuleError(
+            "Live price crossing requires a price-cross condition on one instrument."
         )
     if not 0 <= draft.cooldown_sessions <= MAX_COOLDOWN_SESSIONS:
         raise InvalidRuleError(
@@ -128,7 +136,7 @@ def _apply(rule: AlertRule, draft: Draft, name: str) -> None:
     rule.scope = draft.scope
     rule.instrument_id = draft.instrument_id
     rule.book = draft.book
-    rule.cadence = RuleCadence.END_OF_DAY
+    rule.cadence = draft.cadence
     rule.cooldown_sessions = draft.cooldown_sessions
     rule.stop = draft.stop
     rule.enabled = draft.enabled

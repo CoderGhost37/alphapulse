@@ -149,3 +149,17 @@ def test_edits_and_deletes_are_audited_and_refusals_say_why(
             .order_by(AuditLog.id)
         ).all()
     assert actions == ["rule_create", "rule_edit", "rule_edit", "rule_delete"]
+
+
+def test_tick_cadence_is_opt_in_and_requires_an_instrument_price_cross(client: TestClient) -> None:
+    created = client.post("/api/rules", json=cross(cadence="tick"))
+    assert created.status_code == 200, created.text
+    assert created.json()["cadence"] == "tick"
+    outside = client.post("/api/rules", json=cross(cadence="tick", scope="watchlist", isin=None))
+    assert outside.status_code == 422
+    wrong_condition = client.post(
+        "/api/rules",
+        json=cross(cadence="tick", condition={"kind": "drawdown", "threshold_percent": "20"}),
+    )
+    assert wrong_condition.status_code == 422
+    assert client.post("/api/rules", json=cross()).json()["cadence"] == "end_of_day"

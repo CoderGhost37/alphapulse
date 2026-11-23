@@ -189,6 +189,7 @@ class RuleIn(BaseModel):
     scope: RuleScope
     isin: str | None = Field(default=None, description="The instrument, for an instrument scope.")
     book: WatchlistBook
+    cadence: RuleCadence = RuleCadence.END_OF_DAY
     cooldown_sessions: int = Field(
         default=0, description="Sessions the rule stays silent after it fires, 0 to 250."
     )
@@ -344,6 +345,7 @@ def _draft(db: Db, body: RuleIn) -> Draft:
         scope=body.scope,
         instrument_id=instrument_id,
         book=body.book,
+        cadence=body.cadence,
         cooldown_sessions=body.cooldown_sessions,
         stop=None if body.stop is None else Decimal(body.stop),
         enabled=body.enabled,

@@ -33,7 +33,7 @@ from alphapulse.models import (
     Lot,
     WatchlistEntry,
 )
-from alphapulse.models.enums import CandidateState, RuleScope
+from alphapulse.models.enums import CandidateState, RuleCadence, RuleScope
 from alphapulse.rules.conditions import checks
 from alphapulse.rules.engine import replay
 from alphapulse.rules.store import condition_of, snapshot
@@ -179,7 +179,9 @@ def evaluate(session: Session, now: datetime, run_id: int | None = None) -> int:
         )
     )
     enabled = session.scalars(
-        select(AlertRule).where(AlertRule.enabled.is_(True)).order_by(AlertRule.id)
+        select(AlertRule)
+        .where(AlertRule.enabled.is_(True), AlertRule.cadence == RuleCadence.END_OF_DAY)
+        .order_by(AlertRule.id)
     ).all()
     bars: dict[int, list[DailyBar]] = {}
     total = Outcome()

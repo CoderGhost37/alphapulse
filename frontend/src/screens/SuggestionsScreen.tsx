@@ -84,7 +84,7 @@ function RuleWorking({ suggestion, specs, show }: { suggestion: Suggestion; spec
       </div>
       <div>
         <dt>Condition</dt>
-        <dd>{event.trigger === 'stop' ? 'Live stop reached' : spec ? describeCondition(spec, event.rule.parameters) : event.rule.condition}</dd>
+        <dd>{event.trigger === 'stop' ? 'Live stop reached' : event.trigger === 'tick' ? 'Live price cross' : spec ? describeCondition(spec, event.rule.parameters) : event.rule.condition}</dd>
       </div>
       <div>
         <dt>Book</dt>

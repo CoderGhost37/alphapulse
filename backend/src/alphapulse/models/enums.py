@@ -585,11 +585,13 @@ class RuleCadence(StrEnum):
     """When a rule is evaluated. Live rules wait for the feed (main plan items 26 and 28)."""
 
     END_OF_DAY = "end_of_day"
+    TICK = "tick"
 
 
 class AlertTrigger(StrEnum):
     CONDITION = "condition"
     STOP = "stop"
+    TICK = "tick"
 
 
 class RulePhase(StrEnum):

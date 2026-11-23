@@ -40,7 +40,7 @@ from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import Instrument, WatchlistEntry
 from alphapulse.news.store import held_instruments
-from alphapulse.rules.live_stops import LiveStops
+from alphapulse.rules.live_alerts import LiveAlerts
 from alphapulse.settings import Settings
 from alphapulse.upstox.errors import UpstoxLoginMissingError, UpstoxLoginRejectedError
 from alphapulse.upstox.feed_wire import FeedFrame, FrameKind, SegmentStatus
@@ -154,7 +154,7 @@ class Feed:
     ) -> None:
         self._engine = engine
         self._bars = IntradayBars(engine)
-        self._stops = LiveStops(engine)
+        self._alerts = LiveAlerts(engine)
         self._writer = LiveWriter(redis)
         self._reader = LiveReader(redis)
         self._login_file = login_file
@@ -166,7 +166,7 @@ class Feed:
         self._state: State = Idle(next_at=started)
         with Session(engine) as session:
             self._watch = load_watch(session)
-            self._stops.refresh(session, self._watch.keys.values())
+            self._alerts.refresh(session, self._watch.keys.values())
         self._refresh_at = started
         self._unpriced: set[Symbol] = set()
         self._primed: set[Symbol] = set()
@@ -193,7 +193,7 @@ class Feed:
         now = self._clock()
         self._write_status(now)
         self._bars.flush(now)
-        self._stops.flush(now)
+        self._alerts.flush(self._watch.calendar, now)
 
     def close(self) -> None:
         """Close the socket and clear the status, so a clean stop reads as not running."""
@@ -202,13 +202,13 @@ class Feed:
         self._writer.clear_status()
         now = self._clock()
         self._bars.flush(now, force=True)
-        self._stops.flush(now, force=True)
+        self._alerts.flush(self._watch.calendar, now, force=True)
 
     def _refresh(self, now: datetime) -> None:
         try:
             with Session(self._engine) as session:
                 watch = load_watch(session)
-                self._stops.refresh(session, watch.keys.values())
+                self._alerts.refresh(session, watch.keys.values())
                 self._watch = watch
         except SQLAlchemyError:
             log.warning("could not read what the feed follows; keeping the last", exc_info=True)
@@ -251,6 +251,7 @@ class Feed:
 
     def _back_off(self, now: datetime, detail: str) -> None:
         self._bars.disconnect()
+        self._alerts.disconnect()
         delay = BACKOFF[min(self._failures, len(BACKOFF) - 1)]
         self._failures += 1
         self._reconnects += 1
@@ -275,6 +276,7 @@ class Feed:
     def _close(self, socket: Socket) -> None:
         socket.feed.close()
         self._bars.disconnect()
+        self._alerts.disconnect()
         self._state = Idle(next_at=feed_window(self._watch.calendar, self._clock())[0])
 
     def _step_socket(self, socket: Socket, now: datetime) -> None:
@@ -339,7 +341,7 @@ class Feed:
         self._writer.write_quotes(quotes, snapshot=frame.kind is FrameKind.SNAPSHOT)
         if not socket.priming:
             self._bars.take(frame, self._watch.intraday_ids, self._watch.calendar, now)
-            self._stops.take(quotes, self._watch.calendar, now)
+            self._alerts.take(quotes, self._watch.calendar, now)
         self._unpriced -= quotes.keys()
         self._recent.append((now, len(quotes)))
         if frame.kind is FrameKind.SNAPSHOT:

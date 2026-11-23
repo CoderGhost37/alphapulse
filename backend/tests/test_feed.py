@@ -32,6 +32,7 @@ from alphapulse.models.enums import (
     AccountKind,
     AlertTrigger,
     AssetClass,
+    RuleCadence,
     RuleScope,
     Source,
     Timeframe,
@@ -41,6 +42,7 @@ from alphapulse.models.enums import (
 )
 from alphapulse.rules import store
 from alphapulse.rules.conditions import Direction, PriceCross
+from alphapulse.rules.evaluate import evaluate
 from alphapulse.rules.store import Draft
 from alphapulse.suggestions.build import build
 from alphapulse.upstox.market_indices import MARKET_INDICES
@@ -634,3 +636,73 @@ def test_a_fresh_live_stop_reaches_the_inbox_once_and_leaves_the_daily_condition
         assert any("reached the stop in Bank watch" in headline for headline in headlines)
         assert any("Bank watch fired for" in headline for headline in headlines)
         assert build(session, rig.clock.now, []) == 0
+
+
+def test_live_price_cross_seeds_after_reconnect_and_uses_session_cooldown(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 10, 0))
+    rig.until_phase("live")
+    with Session(rig.engine) as session, session.begin():
+        instrument = session.scalar(select(Instrument).where(Instrument.isin == HDFCBANK))
+        assert instrument is not None
+        store.create(
+            session,
+            Draft(
+                name="Live banking price cross",
+                condition=PriceCross(level=Decimal(100), direction=Direction.UP),
+                scope=RuleScope.INSTRUMENT,
+                instrument_id=instrument.id,
+                book=WatchlistBook.LONG_TERM,
+                cooldown_sessions=1,
+                stop=None,
+                enabled=True,
+                cadence=RuleCadence.TICK,
+            ),
+            now=rig.clock.now,
+        )
+
+    def trade(price: int) -> None:
+        rig.advance(seconds=1)
+        at_ms = int(rig.clock.now.timestamp() * 1000)
+        rig.upstox.push({key(HDFCBANK): Tick(price, traded_ms=at_ms)})
+        rig.step_until(lambda: rig.prices()[Symbol("isin", HDFCBANK)] == price)
+
+    def events() -> list[AlertEvent]:
+        with Session(rig.engine) as session:
+            return list(session.scalars(select(AlertEvent).order_by(AlertEvent.session)))
+
+    rig.advance(seconds=23)
+    trade(98)
+    rig.advance(seconds=10)
+    rig.feed.step()
+    trade(99)
+    trade(100)
+    rig.upstox.drop()
+    rig.until_phase("backoff")
+    rig.advance(seconds=5)
+    rig.until_phase("live")
+    trade(101)
+    assert events() == []
+
+    trade(98)
+    trade(100)
+    trade(102)
+    (first,) = events()
+    assert first.trigger is AlertTrigger.TICK
+    assert first.session == MONDAY
+    assert first.evidence["comparison"]["relation"] == "crossed above"
+    assert first.evidence["readings"][0]["value"] == "98.0"
+
+    trade(99)
+    trade(103)
+    rig.advance(days=1)
+    trade(97)
+    trade(105)
+    assert [event.session for event in events()] == [MONDAY]
+    rig.advance(days=1)
+    trade(98)
+    trade(104)
+    assert [event.session for event in events()] == [MONDAY, MONDAY + timedelta(days=2)]
+    with Session(rig.engine) as session:
+        assert evaluate(session, rig.clock.now) == 0

@@ -2773,7 +2773,7 @@ export interface components {
          * AlertTrigger
          * @enum {string}
          */
-        AlertTrigger: "condition" | "stop";
+        AlertTrigger: "condition" | "stop" | "tick";
         /**
          * AllocationMode
          * @enum {string}
@@ -8329,7 +8329,7 @@ export interface components {
          * @description When a rule is evaluated. Live rules wait for the feed (main plan items 26 and 28).
          * @enum {string}
          */
-        RuleCadence: "end_of_day";
+        RuleCadence: "end_of_day" | "tick";
         /** RuleComparisonOut */
         RuleComparisonOut: {
             left: components["schemas"]["RuleFigureOut"];
@@ -8396,6 +8396,8 @@ export interface components {
         /** RuleIn */
         RuleIn: {
             book: components["schemas"]["WatchlistBook"];
+            /** @default end_of_day */
+            cadence: components["schemas"]["RuleCadence"];
             /** Condition */
             condition: components["schemas"]["PriceCross"] | components["schemas"]["Near52w"] | components["schemas"]["Drawdown"] | components["schemas"]["EmaCross"] | components["schemas"]["RsiReentry"] | components["schemas"]["MacdCross"] | components["schemas"]["VolumeSpike"];
             /**

@@ -40,7 +40,7 @@ const SCOPES: readonly RuleScope[] = ['instrument', 'watchlist', 'holdings', 'ca
 const NEXT = [
   { item: 21, what: 'the Grok Bot channel for the suggestions these events bring, which Telegram already copies' },
   { item: 22, what: 'labelled presets, the suggestions journal and the position-size calculator' },
-  { item: 26, what: 'live rules from the feed, with stop and trailing-stop rules (item 28)' },
+  { item: 26, what: 'bar-close conditions and trailing stops (item 28)' },
 ]
 
 type Show = (calculation: Calculation) => void
@@ -52,6 +52,7 @@ function subjectLabel(subject: { symbol: string | null; name: string }): string 
 interface Draft {
   name: string
   condition: RuleCondition
+  cadence: Rule['cadence']
   parameters: Record<string, string>
   scope: RuleScope
   instrument: { isin: string; label: string } | null
@@ -69,6 +70,7 @@ function emptyDraft(spec: ConditionSpec): Draft {
   return {
     name: '',
     condition: spec.kind,
+    cadence: 'end_of_day',
     parameters: defaults(spec),
     scope: 'instrument',
     instrument: null,
@@ -83,6 +85,7 @@ function draftOf(rule: Rule): Draft {
   return {
     name: rule.name,
     condition: rule.condition,
+    cadence: rule.cadence,
     parameters: Object.fromEntries(Object.entries(rule.parameters).map(([key, value]) => [key, String(value)])),
     scope: rule.scope,
     instrument: rule.isin ? { isin: rule.isin, label: rule.symbol ?? rule.instrument_name ?? rule.isin } : null,
@@ -104,6 +107,7 @@ function bodyOf(draft: Draft, spec: ConditionSpec): RuleInput {
     name: draft.name,
     // The server validates the parameters against the condition's own model.
     condition: condition as unknown as RuleInput['condition'],
+    cadence: draft.cadence,
     scope: draft.scope,
     isin: draft.scope === 'instrument' ? (draft.instrument?.isin ?? null) : null,
     book: draft.book,
@@ -117,6 +121,7 @@ function bodyOfRule(rule: Rule, enabled: boolean): RuleInput {
   return {
     name: rule.name,
     condition: { kind: rule.condition, ...rule.parameters } as unknown as RuleInput['condition'],
+    cadence: rule.cadence,
     scope: rule.scope,
     isin: rule.isin,
     book: rule.book,
@@ -194,7 +199,7 @@ function RuleForm({
   const replace = useReplaceRule()
   const save = editing ? replace : create
   const [saved, setSaved] = useState('')
-  const ids = { name: useId(), condition: useId(), scope: useId(), book: useId(), cooldown: useId(), stop: useId(), enabled: useId() }
+  const ids = { name: useId(), condition: useId(), cadence: useId(), scope: useId(), book: useId(), cooldown: useId(), stop: useId(), enabled: useId() }
   const paramId = useId()
   const spec = specs.find((item) => item.kind === draft.condition) ?? first
   const set = (changes: Partial<Draft>) => setDraft((current) => ({ ...current, ...changes }))
@@ -216,7 +221,7 @@ function RuleForm({
   return (
     <Card
       title={editing ? `Edit ${editing.name}` : 'Add a rule'}
-      description="A rule watches daily closes and fires once each time its condition occurs, then waits for the condition to clear. Saving a change starts it again from today. Nothing places an order: a fired rule leaves an event for you to read."
+      description="Rules can watch daily closes or live price crossings on a single followed instrument. Saving a change starts a new rule version."
     >
       <form className={styles.form} onSubmit={submit}>
         <div className={styles.row}>
@@ -236,7 +241,11 @@ function RuleForm({
               value={draft.condition}
               onChange={(e) => {
                 const next = specs.find((item) => item.kind === e.target.value) ?? first
-                set({ condition: next.kind, parameters: defaults(next) })
+                set({
+                  condition: next.kind,
+                  parameters: defaults(next),
+                  cadence: next.kind === 'price_cross' ? draft.cadence : 'end_of_day',
+                })
               }}
             >
               {specs.map((item) => (
@@ -247,7 +256,9 @@ function RuleForm({
             </select>
           </div>
         </div>
-        <p className={styles.hint}>{spec.description}</p>
+        <p className={styles.hint}>
+          {draft.cadence === 'tick' ? 'Compares consecutive live trades with your price level.' : spec.description}
+        </p>
         <fieldset className={styles.fieldset}>
           <legend className={styles.label}>Parameters</legend>
           <div className={styles.row}>
@@ -282,12 +293,32 @@ function RuleForm({
             })}
           </div>
         </fieldset>
+        {draft.condition === 'price_cross' && draft.scope === 'instrument' && (
+          <div className={styles.field}>
+            <label htmlFor={ids.cadence} className={styles.label}>Evaluate</label>
+            <select
+              id={ids.cadence}
+              className={styles.select}
+              value={draft.cadence}
+              onChange={(e) => set({ cadence: e.target.value === 'tick' ? 'tick' : 'end_of_day' })}
+            >
+              <option value="end_of_day">End of day</option>
+              <option value="tick">Live trades</option>
+            </select>
+            {draft.cadence === 'tick' && (
+              <p className={styles.hint}>The feed follows instruments in Holdings or Watchlist.</p>
+            )}
+          </div>
+        )}
         <div className={styles.row}>
           <div className={styles.field}>
             <label htmlFor={ids.scope} className={styles.label}>
               Watches
             </label>
-            <select id={ids.scope} className={styles.select} value={draft.scope} onChange={(e) => set({ scope: e.target.value as RuleScope })}>
+            <select id={ids.scope} className={styles.select} value={draft.scope} onChange={(e) => {
+              const scope = SCOPES.find((option) => option === e.target.value) ?? 'instrument'
+              set({ scope, cadence: scope === 'instrument' ? draft.cadence : 'end_of_day' })
+            }}>
               {SCOPES.map((scope) => (
                 <option key={scope} value={scope}>
                   {SCOPE_NAMES[scope]}
@@ -405,7 +436,7 @@ function RuleCard({ rule, specs, show, onEdit }: { rule: Rule; specs: readonly C
   return (
     <Card
       title={`${rule.name}${rule.enabled ? '' : ' (off)'}`}
-      description={describeCondition(spec, rule.parameters)}
+      description={rule.cadence === 'tick' ? 'Live price cross' : describeCondition(spec, rule.parameters)}
       actions={
         <div className={styles.actions}>
           <Button variant="ghost" disabled={replace.isPending} onClick={() => replace.mutate({ id: rule.id, body: bodyOfRule(rule, !rule.enabled) })}>
@@ -429,6 +460,12 @@ function RuleCard({ rule, specs, show, onEdit }: { rule: Rule; specs: readonly C
           <dt>Book</dt>
           <dd>{BOOK_NAMES[rule.book]}</dd>
         </div>
+        {rule.cadence === 'tick' && (
+          <div>
+            <dt>Price level</dt>
+            <dd>{rule.parameters.direction === 'down' ? 'Below' : 'Above'} {formatInr(String(rule.parameters.level))}</dd>
+          </div>
+        )}
         <div>
           <dt>Cooldown</dt>
           <dd>{rule.cooldown_sessions === 0 ? 'None' : `${rule.cooldown_sessions} sessions after firing`}</dd>
@@ -451,7 +488,7 @@ function RuleCard({ rule, specs, show, onEdit }: { rule: Rule; specs: readonly C
           {error.message}
         </p>
       )}
-      {rule.enabled && (
+      {rule.enabled && rule.cadence === 'end_of_day' && (
         <DataTable
           caption={`Names ${rule.name} watches`}
           columns={columns}
@@ -507,7 +544,7 @@ export function RulesScreen() {
     <Page>
       <PageHeader
         title="Rules"
-        description="Your rules, read at the end of each trading day on the stored daily bars of every name they watch, and the events they fired. Every reading opens its working."
+        description="Rules on daily closes or live trades, with the prices and comparisons behind each event."
       />
       {rules.isPending && <p className={styles.hint}>Loading the rules.</p>}
       {rules.isError && (
@@ -543,7 +580,7 @@ export function RulesScreen() {
             <RuleCard key={rule.id} rule={rule} specs={data.conditions} show={setCalculation} onEdit={() => setEditing(rule)} />
           ))}
           <RuleForm key={editing?.id ?? 'new'} specs={data.conditions} editing={editing} onDone={() => setEditing(null)} />
-          <Card title="Still to come" description="Rules here are end of day only.">
+          <Card title="Still to come">
             <ArrivesWith arrives={NEXT} />
           </Card>
         </>

@@ -66,6 +66,10 @@ class AlertRule(Base):
             f"cooldown_sessions >= 0 AND cooldown_sessions <= {MAX_COOLDOWN_SESSIONS}",
             name="cooldown_in_range",
         ),
+        CheckConstraint(
+            "cadence <> 'tick' OR (scope = 'instrument' AND condition = 'price_cross')",
+            name="tick_price_cross",
+        ),
         CheckConstraint("stop > 0", name="stop_positive"),
         CheckConstraint("stop IS NULL OR scope = 'instrument'", name="stop_on_one_instrument"),
         # The plan: a short-term rule cannot be switched on without a stop.
@@ -137,7 +141,9 @@ class AlertEvent(Base):
         UniqueConstraint(
             "rule_id", "instrument_id", "session", "trigger", name="uq_alert_event_dedupe"
         ),
-        CheckConstraint("(trigger = 'stop') = (traded_at IS NOT NULL)", name="trigger_trade"),
+        CheckConstraint(
+            "(trigger IN ('stop', 'tick')) = (traded_at IS NOT NULL)", name="trigger_trade"
+        ),
         Index("ix_alert_event_session", "session"),
     )
 
