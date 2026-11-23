@@ -13,12 +13,14 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 - `backend/migrations/` holds Alembic migrations. Models subclass `alphapulse.db.Base` and live in `backend/src/alphapulse/models/`, one module per plan group, with every enum in `models/enums.py`.
 - `backend/src/alphapulse/companies/` compares companies within a sector: `metrics.METRICS` is every Tier A metric, `sets/` has one YAML metric set per sector plus `default.yaml`, and `tests/test_company_sets.py` checks them.
 - `backend/src/alphapulse/suggestions/channels.py` sends each suggestion: the in-app inbox, and Telegram through `alphapulse/telegram.py`, the only module that talks to Telegram.
+- `backend/src/alphapulse/picks/` is the recommendation method: `method.py` holds the whole rule as pure functions (the 25 fund picks, their weights, and the action for each holding), `ingest.py` loads each month file the fund consensus build writes, `read.py` holds every query and `digest.py` words the Telegram digest. Change the rule only in `method.py`.
 - `backend/src/alphapulse/live.py` names every Redis key: each followed name's latest quote, its channel and the feed's status. Only `feed` writes them; read them through `LiveReader`.
 - `backend/src/alphapulse/feed.py` is the feed process, one state machine advanced by `Feed.step()`. `upstox/market_feed.py` opens the Upstox socket and `upstox/feed_wire.py` decodes its frames.
 - `backend/src/alphapulse/groww/` is everything Groww: `client.py` and `sync.py` are the holdings sync, and `trade_file.py` and `trade_import.py` import the stocks trade export Kushagra uploads, which sends Groww nothing.
 - `backend/src/alphapulse/documents/` is the Sources library. Only `_pdfium_child.py` imports pypdfium2, which Ruff enforces. Read PDFs with `pdf_text.read_pdf`.
 - `frontend/` is Vite, React and TypeScript, managed with bun. It imports `docs/brand/tokens.css` directly. Do not copy the tokens.
-- `frontend/src/screens/registry.ts` lists every screen once, and the router and nav both read it. Add a screen there.
+- `frontend/src/screens/registry.ts` lists every screen once, as a sidebar screen, a sidebar entry with tabs, or an advanced screen kept outside the sidebar. The router, the sidebar, the tab bars and Settings, Advanced all read it. Add a screen there.
+- `frontend/src/screens/pickSentences.ts` words every fund picks action. Add an action or a sizing kind there, and the compiler names each sentence that must handle it.
 - Show money, quantities, percentages and IST times only through `frontend/src/lib/format.ts`. Show gains and losses only through the `Change` component. Money stays a string in the frontend and never goes through a JS number.
 - `frontend/src/api/schema.d.ts` and `openapi.json` are generated. After a backend route change run `bun run gen:api` and commit the result.
 - `compose.yaml` is the dev stack for the Mac. `compose.vps.yaml` overlays it for the VPS.

@@ -1,6 +1,6 @@
 # AlphaPulse Research Library
 
-Approved on 23 November 2026. Today opens on portfolio value and the market close. The sidebar holds five entries, and the research screens sit under Settings, Advanced. The app starts in light mode and remembers a reader's theme choice.
+Approved on 23 November 2026, and Today and Fund picks on 24 November 2026. Today lists what to sell, trim, buy and add to follow the fund picks. The sidebar holds six entries, and the research screens sit under Settings, Advanced. The app starts in light mode and remembers a reader's theme choice.
 
 ## Tokens and brand
 
@@ -34,13 +34,15 @@ The shared React components use vendored [shadcn/ui](https://ui.shadcn.com/docs/
 | Form controls | Use `Input`, `NativeSelect` and `Textarea` with labels. Set `aria-invalid` and associate inline errors with the field. |
 | Comparative data | Use `DataTable` for consistent numeric alignment, labeled scroll regions and accessible sorting. Stack rows whose detail must fit on phones. |
 | Status | Use `StatusBadge` for short labels, `Change` for signed percentages or amounts, and `Alert` for an explanation and next step. |
-| Detail and navigation | Use `Sheet` for drill-down and the phone menu. Keep keyboard focus in the sheet and return it to the opener on dismissal. |
+| Detail and navigation | Use `Sheet` for drill-down and the phone menu. Keep keyboard focus in the sheet and return it to the opener on dismissal. Where the list must stay in view beside the detail, as on Today on a wide screen, use a panel beside the list that closes on Escape and returns focus to its row. |
 | Empty states | Use `EmptyState` with a reason and the next available action. |
 
 ## Screen patterns
 
-- **Today.** Lead with portfolio value, then Nifty 50 and its market context. Follow with attention items, open alerts, watchlist movers and headlines. Keep research runs and sector scores on their own screens.
-- **Navigation.** The sidebar is one flat list of five entries: Today, Portfolio, Market, Alerts and Settings. Collapsing it leaves a labeled icon rail. On phones, open the same list from Menu. Preserve the current route indicator and the skip link.
+- **Today.** Head the page with the fund month and its coverage, and the stock value in Groww on the right. Under it, one line counts what to sell, trim, buy and add. Then show one group per action in that order, each a list of row buttons with three columns: the company with its action as a neutral text tag, the shares and rough value, and the price sentence. Leave out an empty group and show five rows before "Show N more". A row opens its details beside the list on a wide screen and in a `Sheet` on a phone: what to do, why, the sector, recent news and the prices behind it. Holdings that need no change sit in a collapsed list below, with quiet lines for unpriced holdings and the gold and silver ETFs left alone. On a phone each row stacks its three cells. Portfolio, Market and Alerts carry the book, the market and the open alerts.
+- **Fund picks.** Head the page with the month and its coverage. Explain how the list is made from the API's own method sentences, then show the lists as in-page tabs: the top list, most bought, most sold, and new and dropped. Each tab is a link with the current one marked. Offer a month select only when more than one month is stored.
+- **Suggestion wording.** Write every sentence about a suggestion from the API's union of actions in `frontend/src/screens/pickSentences.ts`, one function per sentence, never as a condition in a component. Use plain words, whole rupees for prices and limits, and rough rupees for an order's size.
+- **Navigation.** The sidebar is one flat list of six entries: Today, Fund picks, Portfolio, Market, Alerts and Settings. Collapsing it leaves a labeled icon rail. On phones, open the same list from Menu. Preserve the current route indicator and the skip link.
 - **Tabs.** Portfolio, Market and Settings show their screens as tabs. Each tab has its own address, and the parent's address shows the first tab. The tab bar is a `nav` of links above the screen, with the current tab marked. The sidebar marks the parent on every tab.
 - **Advanced screens.** Dossier, Funds, Watchlist, Rules, Sectors, Screen, Candidates and Journal stay out of the sidebar. Settings, Advanced lists each one with a line on what it is for. Add a screen to `frontend/src/screens/registry.ts` as a sidebar screen, a tab or an advanced screen, never as a second list.
 - **Holdings.** Start with all-account totals, then show individual accounts and reconciliation notes. Keep sources, date and calculation details adjacent to their figures.

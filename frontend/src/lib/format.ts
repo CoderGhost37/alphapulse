@@ -316,3 +316,55 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} KB`
   return `${(bytes / 1_000_000).toFixed(1)} MB`
 }
+
+export interface RupeesOptions {
+  /** `down` for a limit, so a shown limit is never above the real one. */
+  round?: 'nearest' | 'down'
+}
+
+/** Whole rupees, for a share price or a total read at a glance: `₹1,402`, `₹7,00,000`. */
+export function formatRupees(value: string | null | undefined, options: RupeesOptions = {}): string {
+  if (value == null) return MISSING
+  const whole = parse(value).round(0, options.round === 'down' ? Big.roundDown : Big.roundHalfUp)
+  return `${signSymbol(signOf(whole), false)}${RUPEE}${groupFixed(whole.abs(), 0)}`
+}
+
+/** An order's rough size, to three significant figures: `₹56,000`, `₹1,08,000`, `₹412`. */
+export function formatAboutInr(value: string | null | undefined): string {
+  if (value == null) return MISSING
+  const amount = parse(value).abs()
+  const digits = amount.round(0, Big.roundHalfUp).toFixed(0).length
+  if (digits <= 3) return formatRupees(value)
+  const unit = new Big(10).pow(digits - 3)
+  return `${RUPEE}${groupFixed(amount.div(unit).round(0, Big.roundHalfUp).times(unit), 0)}`
+}
+
+/** A share of his money in percent units, to two places at most with no padding: `10%`, `6.2%`, `3.24%`. */
+export function formatShare(value: string | null | undefined): string {
+  if (value == null) return MISSING
+  return `${parse(value).round(2, Big.roundHalfUp).toFixed()}%`
+}
+
+/** A count of shares, `1 share`, `39 shares`, `1,250 shares`. A decimal string keeps its significant places only. */
+export function formatShares(value: string | number): string {
+  const count = parse(String(value))
+  const text = formatQuantity(count.toFixed())
+  return `${text} ${count.eq(1) ? 'share' : 'shares'}`
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const YEAR_MONTH = /^(\d{4})-(\d{2})$/
+
+/** A disclosed month sent as `YYYY-MM`: `October 2026`, or `October` without the year. */
+export function formatMonthName(value: string, options: { year?: boolean } = {}): string {
+  const match = YEAR_MONTH.exec(value)
+  const name = match ? MONTH_NAMES[Number(match[2]) - 1] : undefined
+  if (!match || !name) throw new TypeError(`Not a year and month: ${JSON.stringify(value)}`)
+  return options.year === false ? name : `${name} ${match[1]}`
+}
+
+/** The IST day and short month of an instant, `19 Nov`, for a dated list within the year. */
+export function formatIstDayMonth(value: Instant): string {
+  const parts = istParts(value)
+  return `${Number(parts.day)} ${MONTHS[Number(parts.month) - 1]}`
+}

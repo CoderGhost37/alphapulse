@@ -1,0 +1,12 @@
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ap-space-3);
+  padding: var(--ap-space-3) var(--ap-space-4);
+  border: 1px solid var(--ap-border);
+  border-left: 3px solid var(--ap-loss);
+  border-radius: var(--ap-radius-lg);
+  background: var(--ap-surface);
+}

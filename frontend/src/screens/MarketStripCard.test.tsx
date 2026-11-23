@@ -337,17 +337,14 @@ describe('Live strip', () => {
     expect(FakeEventSource.latest().url).toBe('/api/live')
   })
 
-  it('keeps the stream open moving to another screen with live tiles, and closes it on one without', async () => {
+  it('closes the stream on moving to a screen without live tiles', async () => {
     stubApi()
     const { router } = renderApp('/market')
     await tile('Indices', 'Nifty 50')
-
-    await act(() => router.navigate('/'))
-    await screen.findByRole('list', { name: 'Market strip' })
-    expect(FakeEventSource.opened).toHaveLength(1)
     expect(FakeEventSource.open()).toHaveLength(1)
 
     await act(() => router.navigate('/funds'))
+    expect(FakeEventSource.opened).toHaveLength(1)
     expect(FakeEventSource.open()).toHaveLength(0)
   })
 

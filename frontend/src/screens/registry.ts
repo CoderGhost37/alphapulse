@@ -1,7 +1,8 @@
-import { Bell, Briefcase, Globe, LayoutDashboard, Settings } from 'lucide-react'
+import { Bell, Briefcase, CalendarDays, ChartLine, Layers, Settings } from 'lucide-react'
 import { AdvancedListScreen } from './AdvancedListScreen'
 import { CandidatesScreen } from './CandidatesScreen'
 import { DossierScreen } from './DossierScreen'
+import { FundPicksScreen } from './FundPicksScreen'
 import { FundsScreen } from './FundsScreen'
 import { HoldingsScreen } from './HoldingsScreen'
 import { JournalScreen } from './JournalScreen'
@@ -28,8 +29,16 @@ export const ENTRIES: readonly Entry[] = [
     id: 'today',
     path: '/',
     label: 'Today',
-    icon: LayoutDashboard,
+    icon: CalendarDays,
     component: TodayScreen,
+  },
+  {
+    kind: 'screen',
+    id: 'picks',
+    path: '/picks',
+    label: 'Fund picks',
+    icon: Layers,
+    component: FundPicksScreen,
   },
   {
     kind: 'tabs',
@@ -47,7 +56,7 @@ export const ENTRIES: readonly Entry[] = [
     id: 'market',
     path: '/market',
     label: 'Market',
-    icon: Globe,
+    icon: ChartLine,
     tabs: [
       { id: 'market', label: 'Market', component: MarketScreen },
       { id: 'news', segment: 'news', label: 'News', component: NewsScreen },

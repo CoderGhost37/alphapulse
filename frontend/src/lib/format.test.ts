@@ -23,6 +23,12 @@ import {
   formatRatio,
   formatZ,
   signOfDecimal,
+  formatAboutInr,
+  formatIstDayMonth,
+  formatMonthName,
+  formatRupees,
+  formatShare,
+  formatShares,
 } from './format'
 
 describe('formatInr', () => {
@@ -313,5 +319,62 @@ describe('formatIstMonth', () => {
     expect(formatIstMonth('2025-12-31')).toBe('Dec 2025')
     expect(formatIstMonth(null)).toBe('–')
     expect(() => formatIstMonth('2026-03-01T00:00:00Z')).toThrow(TypeError)
+  })
+})
+
+describe('formatRupees', () => {
+  it('shows whole rupees with Indian grouping', () => {
+    expect(formatRupees('1402.35')).toBe('₹1,402')
+    expect(formatRupees('700000.0000')).toBe('₹7,00,000')
+    expect(formatRupees('331.5')).toBe('₹332')
+  })
+
+  it('rounds a limit down so it never shows above the real one', () => {
+    expect(formatRupees('1438.99', { round: 'down' })).toBe('₹1,438')
+  })
+
+  it('shows a dash for a missing value', () => {
+    expect(formatRupees(null)).toBe('–')
+  })
+})
+
+describe('formatAboutInr', () => {
+  it('rounds an order to three significant figures', () => {
+    expect(formatAboutInr('56012.4000')).toBe('₹56,000')
+    expect(formatAboutInr('43350')).toBe('₹43,400')
+    expect(formatAboutInr('108123.55')).toBe('₹1,08,000')
+    expect(formatAboutInr('412.60')).toBe('₹413')
+  })
+})
+
+describe('formatShare', () => {
+  it('drops padding and keeps two places at most', () => {
+    expect(formatShare('10.00')).toBe('10%')
+    expect(formatShare('6.20')).toBe('6.2%')
+    expect(formatShare('3.2449')).toBe('3.24%')
+    expect(formatShare('0')).toBe('0%')
+  })
+})
+
+describe('formatShares', () => {
+  it('counts shares with grouping and the right noun', () => {
+    expect(formatShares(1)).toBe('1 share')
+    expect(formatShares(39)).toBe('39 shares')
+    expect(formatShares('1250.000000')).toBe('1,250 shares')
+    expect(formatShares('2.5')).toBe('2.5 shares')
+  })
+})
+
+describe('formatMonthName', () => {
+  it('names a disclosed month with or without its year', () => {
+    expect(formatMonthName('2026-10')).toBe('October 2026')
+    expect(formatMonthName('2026-09', { year: false })).toBe('September')
+    expect(() => formatMonthName('2026-13')).toThrow(TypeError)
+  })
+})
+
+describe('formatIstDayMonth', () => {
+  it('shows the IST day and short month', () => {
+    expect(formatIstDayMonth('2026-11-18T20:00:00Z')).toBe('19 Nov')
   })
 })
