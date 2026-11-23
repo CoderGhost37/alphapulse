@@ -9,6 +9,8 @@ import {
   type Proposal,
 } from '../api/extraction'
 import { useThemes, type ThemeDetails } from '../api/themes'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { EmptyState } from '../components/EmptyState'
@@ -205,7 +207,7 @@ function AcceptForm({ proposal, onCancel }: { proposal: Proposal; onCancel: () =
               </label>
               <label className={styles.inline}>
                 <span className="sr-only">Exposure for {draft.sectorName}</span>
-                <select
+                <NativeSelect
                   value={draft.exposure}
                   disabled={!draft.include}
                   onChange={(event) => update(index, { exposure: Number(event.target.value) })}
@@ -215,11 +217,11 @@ function AcceptForm({ proposal, onCancel }: { proposal: Proposal; onCancel: () =
                       {formatScore(String(value))}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </label>
               <label className={styles.reason}>
                 <span className="sr-only">Reason for {draft.sectorName}</span>
-                <input
+                <Input
                   type="text"
                   maxLength={REASON_MAX}
                   value={draft.reason}
@@ -262,14 +264,14 @@ function AddToTheme({ proposal, onCancel }: { proposal: Proposal; onCancel: () =
     <form className={styles.form} onSubmit={submit} aria-label="Add to a theme">
       <label className={styles.field}>
         <span>Theme</span>
-        <select value={themeId} onChange={(event) => setThemeId(event.target.value)}>
+        <NativeSelect value={themeId} onChange={(event) => setThemeId(event.target.value)}>
           <option value="">Choose an active theme</option>
           {themes.map((theme) => (
             <option key={theme.id} value={theme.id}>
               {theme.title}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       <p className={styles.hint}>Its quotes become further evidence. The theme&apos;s strength and exposures stay as they are.</p>
       <div className={styles.actions}>

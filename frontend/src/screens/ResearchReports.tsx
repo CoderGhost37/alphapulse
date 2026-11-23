@@ -14,6 +14,9 @@ import {
   type ReportInput,
   type ReportRating,
 } from '../api/reports'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
+import { Textarea } from '../components/ui/textarea'
 import { Button } from '../components/Button'
 import { Change } from '../components/Change'
 import { formatCrore, formatInr, formatIstDate } from '../lib/format'
@@ -500,7 +503,7 @@ function ReportForm({
             <TextField label="Broker" value={draft.broker} onChange={(broker) => setDraft({ ...draft, broker })} wide />
             <label className={styles.field}>
               <span>Report date</span>
-              <input
+              <Input
                 type="date"
                 required
                 max={today}
@@ -520,7 +523,7 @@ function ReportForm({
               />
               <label className={styles.field}>
                 <span>Bucket</span>
-                <select
+                <NativeSelect
                   value={draft.bucket}
                   onChange={(event) => setDraft({ ...draft, bucket: event.target.value as ReportRating | '' })}
                 >
@@ -530,7 +533,7 @@ function ReportForm({
                       {name}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </label>
             </div>
             <CitationFields
@@ -574,7 +577,7 @@ function ReportForm({
               <div className={styles.row}>
                 <label className={styles.field}>
                   <span>Fiscal year</span>
-                  <select
+                  <NativeSelect
                     value={estimate.year}
                     onChange={(event) => setEstimate(estimate.key, { year: Number(event.target.value) })}
                   >
@@ -583,11 +586,11 @@ function ReportForm({
                         {fiscalLabel(year)}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </label>
                 <label className={styles.field}>
                   <span>Estimate</span>
-                  <select
+                  <NativeSelect
                     value={estimate.metric}
                     onChange={(event) => setEstimate(estimate.key, { metric: event.target.value as EstimateMetric })}
                   >
@@ -596,7 +599,7 @@ function ReportForm({
                         {METRICS[metric].name}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </label>
                 <TextField
                   label={`Value, ${METRICS[estimate.metric].unit}`}
@@ -672,7 +675,7 @@ function TextField({
   return (
     <div className={wide ? `${styles.field} ${styles.wide}` : styles.field}>
       <label htmlFor={id}>{label}</label>
-      <input
+      <Input
         id={id}
         value={value}
         inputMode={inputMode}
@@ -697,7 +700,7 @@ function DocumentPicker({ onChoose }: { onChoose: (document: SourceDocument) => 
       <label htmlFor={id} className={styles.label}>
         Find the document by title or publisher
       </label>
-      <input id={id} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+      <Input id={id} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
       <p className={styles.hint}>
         Upload the PDF in <Link to="/sources">Sources</Link> first. Broker reports stay on this server and are never
         sent to OpenAI.
@@ -752,7 +755,7 @@ function CitationFields({
       <div className={styles.row}>
         <label className={`${styles.field} ${styles.page}`}>
           <span>PDF page</span>
-          <input
+          <Input
             inputMode="numeric"
             value={value.page}
             onChange={(event) => onChange({ ...value, page: event.target.value })}
@@ -760,7 +763,7 @@ function CitationFields({
         </label>
         <div className={`${styles.field} ${styles.wide}`}>
           <label htmlFor={id}>Quote</label>
-          <textarea id={id} rows={2} value={value.quote} onChange={(event) => onChange({ ...value, quote: event.target.value })} />
+          <Textarea id={id} rows={2} value={value.quote} onChange={(event) => onChange({ ...value, quote: event.target.value })} />
         </div>
       </div>
       <div className={styles.actions}>

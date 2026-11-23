@@ -7,6 +7,7 @@ import {
   type ActionDispute,
   type ActionFile,
 } from '../api/ledger'
+import { Input } from '../components/ui/input'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -126,7 +127,7 @@ export function ActionFileCard() {
         <div className={styles.row}>
           <label className={styles.field}>
             <span className={styles.label}>NSE corporate actions CSV</span>
-            <input type="file" accept=".csv,text/csv" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+            <Input type="file" accept=".csv,text/csv" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
           </label>
         </div>
         <div className={styles.actions}>

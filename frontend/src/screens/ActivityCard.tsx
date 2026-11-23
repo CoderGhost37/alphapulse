@@ -7,6 +7,8 @@ import {
   useSetActivitySeries,
   type SectorActivity,
 } from '../api/sectors'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { type Calculation, HowCalculated } from '../components/CalculationDrawer'
 import { Card } from '../components/Card'
@@ -164,29 +166,29 @@ function ChooseSeries({ sectors }: { sectors: readonly SectorActivity[] }) {
     <form className={styles.form} onSubmit={submit} aria-label="Choose an activity series">
       <label className={styles.field}>
         <span>Sector to measure</span>
-        <select value={sectorCode} onChange={(event) => chooseSector(event.target.value)}>
+        <NativeSelect value={sectorCode} onChange={(event) => chooseSector(event.target.value)}>
           <option value="">Choose a sector</option>
           {sectors.map((candidate) => (
             <option key={candidate.sector_code} value={candidate.sector_code}>
               {candidate.sector_name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       <label className={`${styles.field} ${styles.wide}`}>
         <span>Series</span>
-        <select value={seriesId} onChange={(event) => setSeriesId(event.target.value)} disabled={!series.data}>
+        <NativeSelect value={seriesId} onChange={(event) => setSeriesId(event.target.value)} disabled={!series.data}>
           <option value="">Choose a series</option>
           {(series.data ?? []).map((candidate) => (
             <option key={candidate.id} value={candidate.id}>
               {candidate.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       <label className={`${styles.field} ${styles.wide}`}>
         <span>Reason</span>
-        <input type="text" maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} />
+        <Input type="text" maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} />
       </label>
       <div className={styles.actions}>
         <Button type="submit" variant="primary" disabled={!ready || busy}>

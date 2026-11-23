@@ -41,8 +41,9 @@ describe('screen registry', () => {
 })
 
 describe('navigation', () => {
-  it('links to every registered screen and to nothing else', () => {
+  it('links to every registered screen and to nothing else', async () => {
     renderApp('/')
+    await userEvent.click(screen.getByRole('button', { name: 'Browse' }))
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const links = within(nav).getAllByRole('link')
     expect(links.map((a) => a.getAttribute('href')).sort()).toEqual(
@@ -53,16 +54,18 @@ describe('navigation', () => {
     }
   })
 
-  it('groups links under their group labels', () => {
+  it('groups links under their group labels', async () => {
     renderApp('/')
+    await userEvent.click(screen.getByRole('button', { name: 'Browse' }))
     const nav = screen.getByRole('navigation', { name: 'Main' })
     for (const group of NAV_GROUPS) {
       expect(within(nav).getByRole('group', { name: group.label })).toBeInTheDocument()
     }
   })
 
-  it('marks the current screen', () => {
+  it('marks the current screen', async () => {
     renderApp('/holdings')
+    await userEvent.click(screen.getByRole('button', { name: 'Browse' }))
     const nav = screen.getByRole('navigation', { name: 'Main' })
     expect(within(nav).getByRole('link', { name: 'Holdings' })).toHaveAttribute(
       'aria-current',
@@ -73,10 +76,12 @@ describe('navigation', () => {
 
   it('moves between screens when a link is followed', async () => {
     renderApp('/')
+    await userEvent.click(screen.getByRole('button', { name: 'Browse' }))
     const nav = screen.getByRole('navigation', { name: 'Main' })
     await userEvent.click(within(nav).getByRole('link', { name: 'Tax lot desk' }))
     expect(screen.getByRole('heading', { level: 1, name: 'Tax lot desk' })).toBeInTheDocument()
     expect(document.title).toBe('Tax lot desk · AlphaPulse')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
 

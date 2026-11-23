@@ -11,7 +11,7 @@ import { useTheme } from '../theme/theme'
 import styles from './AppShell.module.css'
 import { Disclaimer } from './Disclaimer'
 import { Logo } from './Logo'
-import { Nav } from './Nav'
+import { Nav, PrimaryNav } from './Nav'
 import { ThemeToggle } from './ThemeToggle'
 
 export function AppShell() {
@@ -51,35 +51,32 @@ export function AppShell() {
         Skip to content
       </a>
 
-      <aside className={styles.sidebar}>
-        <div className={styles.brand}>
+      <header className={styles.masthead}>
+        <div className={styles.mastheadInner}>
           <Logo />
-        </div>
-        <Nav />
-        <div className={styles.sidebarFoot}>
-          <p className={styles.tagline}>See the signal. You decide.</p>
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
-        </div>
-      </aside>
-
-      <div className={styles.column}>
-        <header className={styles.topbar}>
-          <Logo />
-          <div className={styles.topbarActions}>
+          <PrimaryNav />
+          <div className={styles.utilities}>
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
-            <Button variant="ghost" onClick={() => setMenuOpen(true)} aria-label="Open menu">
-              <Menu size={18} aria-hidden />
+            <Button
+              variant="secondary"
+              onClick={() => setMenuOpen(true)}
+              className={styles.browse}
+              aria-haspopup="dialog"
+              aria-expanded={menuOpen}
+            >
+              <Menu size={16} aria-hidden />
+              <span>Browse</span>
             </Button>
           </div>
-        </header>
+        </div>
+      </header>
 
-        <main id="content" className={styles.content} tabIndex={-1}>
-          <Outlet />
-        </main>
-        <Disclaimer />
-      </div>
+      <main id="content" className={styles.content} tabIndex={-1}>
+        <Outlet />
+      </main>
+      <Disclaimer />
 
-      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title="Menu" side="left">
+      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title="Browse AlphaPulse" side="left">
         <Nav onNavigate={() => setMenuOpen(false)} />
       </Sheet>
     </div>

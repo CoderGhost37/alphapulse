@@ -22,6 +22,7 @@ import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { Sheet } from '../components/Sheet'
 import { StatusBadge } from '../components/StatusBadge'
+import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
 import { formatInr, formatIstDate, formatPercent, formatQuantity, signOfDecimal } from '../lib/format'
 import styles from './Ledger.module.css'
 import { accountName } from './ledgerLabels'
@@ -386,12 +387,15 @@ function UnlottedNote({ totals }: { totals: HoldingTotals }) {
   if (totals.without_lots === 0) return null
   const unpriced = totals.without_lots_unpriced
   return (
-    <p className={styles.hint}>
-      Groww also lists {totals.without_lots} {totals.without_lots === 1 ? 'holding' : 'holdings'} with no lots yet, worth{' '}
-      <span className="tabular">{formatInr(totals.without_lots_value)}</span> at the latest stored closes
-      {unpriced > 0 ? ` (${unpriced} without a price)` : ''}. They are left out of the figures above, and have no cost, gain or tax preview until the Groww trade export
-      is imported.
-    </p>
+    <Alert role="note" className={styles.reconciliationNote}>
+      <AlertTitle>{totals.without_lots} Groww {totals.without_lots === 1 ? 'holding needs' : 'holdings need'} trade history</AlertTitle>
+      <AlertDescription>
+        Groww also lists {totals.without_lots} {totals.without_lots === 1 ? 'holding' : 'holdings'} with no lots yet, worth{' '}
+        <span className="tabular">{formatInr(totals.without_lots_value)}</span> at the latest stored closes
+        {unpriced > 0 ? ` (${unpriced} without a price)` : ''}. They are left out of the figures above, and have no cost, gain or tax preview until the Groww trade export
+        is imported.
+      </AlertDescription>
+    </Alert>
   )
 }
 
@@ -602,7 +606,7 @@ export function HoldingsScreen() {
     <Page>
       <PageHeader
         title="Holdings"
-        description="What you hold at the end of the day, from the lots your entries make, valued at the latest stored close or NAV. Every figure opens its working."
+        description="Ledger positions valued at the latest stored Upstox close or AMFI NAV."
         meta={data ? <span className={styles.hint}>Read on {formatIstDate(data.as_of)} from the latest close or NAV stored by then</span> : undefined}
       />
       {holdings.isPending && <p className={styles.hint}>Loading the holdings.</p>}
@@ -620,7 +624,9 @@ export function HoldingsScreen() {
       {data && data.accounts.length > 0 && table && (
         <>
           <Card title="All accounts">
-            <TotalsList totals={data.totals} name="All accounts" show={setCalculation} />
+            <div className={styles.summaryHero}>
+              <TotalsList totals={data.totals} name="All accounts" show={setCalculation} />
+            </div>
             <UnlottedNote totals={data.totals} />
             {data.totals.unpriced > 0 && (
               <p className={styles.hint}>

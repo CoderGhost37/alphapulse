@@ -105,7 +105,7 @@ describe('Research reports in the candidate sheet', () => {
     stubApi()
     const section = await openSheet()
 
-    expect(section.getByText(/A consensus of the reports you uploaded only/)).toBeInTheDocument()
+    expect(await section.findByText(/A consensus of the reports you uploaded only/)).toBeInTheDocument()
     const summary = within(await section.findByLabelText('Consensus'))
     expect(summary.getByText(/1 of 2\. Reports dated before 20 May 2026 are stale/)).toBeInTheDocument()
     expect(summary.getByText('Buy 1')).toBeInTheDocument()

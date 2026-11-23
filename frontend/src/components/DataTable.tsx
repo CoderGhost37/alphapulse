@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
 import styles from './DataTable.module.css'
 
 export interface Column<Row> {
@@ -40,56 +41,57 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, empty, stacked 
   // restate them as roles.
   const role = (name: string) => (stacked ? name : undefined)
   return (
-    <div
-      className={stacked ? `${styles.scroll} ${styles.stacked}` : styles.scroll}
-      role="region"
-      aria-label={caption}
-      tabIndex={0}
+    <Table
+      role={role('table')}
+      containerProps={{
+        className: stacked ? styles.stacked : undefined,
+        role: 'region',
+        'aria-label': caption,
+        tabIndex: 0,
+      }}
     >
-      <table className={styles.table} role={role('table')}>
-        <caption className="sr-only">{caption}</caption>
-        <thead role={role('rowgroup')}>
-          <tr role={role('row')}>
-            {columns.map((column) => (
-              <th
-                key={column.id}
-                scope="col"
-                role={role('columnheader')}
-                className={column.numeric ? styles.numeric : undefined}
-                aria-sort={
-                  sort?.by === column.id ? (sort.descending ? 'descending' : 'ascending') : undefined
-                }
-              >
-                {sort && column.sortable ? (
-                  <button type="button" className={styles.sort} onClick={() => sort.onSort(column.id)}>
-                    {column.header}
-                    <span aria-hidden className={styles.arrow}>
-                      {sort.by === column.id ? (sort.descending ? '↓' : '↑') : ''}
-                    </span>
-                  </button>
-                ) : (
-                  column.header
-                )}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody role={role('rowgroup')}>
-          {rows.map((row) => (
-            <tr key={rowKey(row)} role={role('row')}>
-              {columns.map((column) => (
-                <td
-                  key={column.id}
-                  role={role('cell')}
-                  className={column.numeric ? `${styles.numeric} tabular` : undefined}
-                >
-                  {column.cell(row)}
-                </td>
-              ))}
-            </tr>
+      <TableCaption className="sr-only">{caption}</TableCaption>
+      <TableHeader role={role('rowgroup')}>
+        <TableRow role={role('row')}>
+          {columns.map((column) => (
+            <TableHead
+              key={column.id}
+              scope="col"
+              role={role('columnheader')}
+              className={column.numeric ? styles.numeric : undefined}
+              aria-sort={
+                sort?.by === column.id ? (sort.descending ? 'descending' : 'ascending') : undefined
+              }
+            >
+              {sort && column.sortable ? (
+                <button type="button" className={styles.sort} onClick={() => sort.onSort(column.id)}>
+                  {column.header}
+                  <span aria-hidden className={styles.arrow}>
+                    {sort.by === column.id ? (sort.descending ? '↓' : '↑') : ''}
+                  </span>
+                </button>
+              ) : (
+                column.header
+              )}
+            </TableHead>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TableRow>
+      </TableHeader>
+      <TableBody role={role('rowgroup')}>
+        {rows.map((row) => (
+          <TableRow key={rowKey(row)} role={role('row')}>
+            {columns.map((column) => (
+              <TableCell
+                key={column.id}
+                role={role('cell')}
+                className={column.numeric ? `${styles.numeric} tabular` : undefined}
+              >
+                {column.cell(row)}
+              </TableCell>
+            ))}
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   )
 }

@@ -28,7 +28,7 @@ function contrast(a: string, b: string): number {
 }
 
 const themes = {
-  dark: tokens(':root,\n[data-theme="dark"]'),
+  dark: tokens('[data-theme="dark"] {'),
   light: tokens('[data-theme="light"] {'),
 }
 

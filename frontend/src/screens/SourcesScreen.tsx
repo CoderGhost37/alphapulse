@@ -15,6 +15,9 @@ import {
   type QuoteResult,
   type SourceDocument,
 } from '../api/documents'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
+import { Textarea } from '../components/ui/textarea'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -122,15 +125,15 @@ function AddDocument({ onAdded }: { onAdded: (documentId: number) => void }) {
       <form ref={form} className={styles.form} onSubmit={submit}>
         <label className={styles.field}>
           <span>PDF file</span>
-          <input type="file" accept=".pdf,application/pdf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+          <Input type="file" accept=".pdf,application/pdf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
         </label>
         <label className={styles.field}>
           <span>Publisher</span>
-          <input type="text" maxLength={200} value={publisher} onChange={(event) => setPublisher(event.target.value)} />
+          <Input type="text" maxLength={200} value={publisher} onChange={(event) => setPublisher(event.target.value)} />
         </label>
         <label className={`${styles.field} ${styles.wide}`}>
           <span>Title</span>
-          <input type="text" maxLength={300} value={title} onChange={(event) => setTitle(event.target.value)} />
+          <Input type="text" maxLength={300} value={title} onChange={(event) => setTitle(event.target.value)} />
         </label>
         <DateField value={publishedOn} onChange={setPublishedOn} />
         <Button type="submit" variant="primary" disabled={!ready || add.isPending}>
@@ -156,7 +159,7 @@ function DateField({ value, onChange }: { value: string; onChange: (value: strin
   return (
     <div className={styles.field}>
       <label htmlFor={id}>Publication date (optional)</label>
-      <input
+      <Input
         id={id}
         type="date"
         value={value}
@@ -372,11 +375,11 @@ function CorrectDetails({ document, saving, error, onSave, onCancel }: CorrectDe
     <form className={styles.form} onSubmit={submit} aria-label="Correct details">
       <label className={styles.field}>
         <span>Publisher</span>
-        <input type="text" maxLength={200} value={publisher} onChange={(event) => setPublisher(event.target.value)} />
+        <Input type="text" maxLength={200} value={publisher} onChange={(event) => setPublisher(event.target.value)} />
       </label>
       <label className={`${styles.field} ${styles.wide}`}>
         <span>Title</span>
-        <input type="text" maxLength={300} value={title} onChange={(event) => setTitle(event.target.value)} />
+        <Input type="text" maxLength={300} value={title} onChange={(event) => setTitle(event.target.value)} />
       </label>
       <DateField value={publishedOn} onChange={setPublishedOn} />
       <div className={styles.actions}>
@@ -418,13 +421,13 @@ function PageView({ document, page, onPage }: { document: SourceDocument; page: 
           </Button>
           <label className={styles.inline} htmlFor={selectId}>
             <span className="sr-only">Go to PDF page</span>
-            <select id={selectId} value={page} onChange={(event) => onPage(Number(event.target.value))}>
+            <NativeSelect id={selectId} value={page} onChange={(event) => onPage(Number(event.target.value))}>
               {numbers.map((number) => (
                 <option key={number} value={number}>
                   Page {number}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <Button disabled={page >= pageCount} onClick={() => onPage(page + 1)}>
             Next page
@@ -507,7 +510,7 @@ function CheckQuote({ document, page }: { document: SourceDocument; page: number
     <form className={styles.quoteForm} onSubmit={submit} aria-label="Check a quote">
       <label className={`${styles.field} ${styles.quoteField}`}>
         <span>Quote to check on PDF page {page}</span>
-        <textarea
+        <Textarea
           rows={3}
           value={draft}
           aria-describedby={`${id}-hint`}

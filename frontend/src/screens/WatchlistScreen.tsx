@@ -15,6 +15,8 @@ import {
   type WatchlistBook,
   type WatchlistRow,
 } from '../api/watchlist'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { type Calculation, CalculationDrawer, type CalculationStep } from '../components/CalculationDrawer'
 import { Card } from '../components/Card'
@@ -303,7 +305,7 @@ function NoteCell({ row }: { row: WatchlistRow }) {
       <label htmlFor={inputId} className="sr-only">
         Note on {label(row)}
       </label>
-      <input
+      <Input
         id={inputId}
         className={styles.input}
         value={draft}
@@ -333,7 +335,7 @@ function BookCell({ row }: { row: WatchlistRow }) {
       <label htmlFor={selectId} className="sr-only">
         Book for {label(row)}
       </label>
-      <select
+      <NativeSelect
         id={selectId}
         className={styles.select}
         value={row.book}
@@ -345,7 +347,7 @@ function BookCell({ row }: { row: WatchlistRow }) {
             {book === 'long_term' ? 'Long-term' : 'Short-term'}
           </option>
         ))}
-      </select>
+      </NativeSelect>
       {edit.error && (
         <p role="alert" className={styles.error}>
           {edit.error.message}
@@ -575,7 +577,7 @@ function AddForm({ watched, cap }: { watched: number; cap: number }) {
           <label htmlFor={searchId} className={styles.label}>
             Symbol or name
           </label>
-          <input
+          <Input
             id={searchId}
             type="search"
             className={styles.input}
@@ -630,16 +632,16 @@ function AddForm({ watched, cap }: { watched: number; cap: number }) {
             <label htmlFor={bookId} className={styles.label}>
               Book
             </label>
-            <select id={bookId} className={styles.select} value={book} onChange={(event) => setBook(event.target.value as WatchlistBook)}>
+            <NativeSelect id={bookId} className={styles.select} value={book} onChange={(event) => setBook(event.target.value as WatchlistBook)}>
               <option value="long_term">Long-term</option>
               <option value="short_term">Short-term</option>
-            </select>
+            </NativeSelect>
           </div>
           <div className={`${styles.field} ${styles.grow}`}>
             <label htmlFor={noteId} className={styles.label}>
               Note <span className={styles.muted}>(optional)</span>
             </label>
-            <input
+            <Input
               id={noteId}
               className={styles.input}
               value={note}

@@ -8,6 +8,8 @@ import {
   type AllocationSettings,
   type ResearchRun,
 } from '../api/sectors'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -173,18 +175,18 @@ function SettingsForm() {
     <form className={styles.form} onSubmit={submit} aria-label="Sector weight settings">
       <div className={styles.field}>
         <label htmlFor={modeId}>Mode</label>
-        <select id={modeId} value={mode} onChange={(event) => setDraft({ ...draft, mode: MODE_KEYS.find((key) => key === event.target.value) })}
+        <NativeSelect id={modeId} value={mode} onChange={(event) => setDraft({ ...draft, mode: MODE_KEYS.find((key) => key === event.target.value) })}
         >
           {MODE_KEYS.map((key) => (
             <option key={key} value={key}>
               {MODES[key]}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
       <label className={styles.field}>
         <span>Top N sectors</span>
-        <input
+        <Input
           inputMode="numeric"
           className={styles.weight}
           value={topN}
@@ -193,7 +195,7 @@ function SettingsForm() {
       </label>
       <label className={styles.field}>
         <span>λ (lambda)</span>
-        <input
+        <Input
           inputMode="decimal"
           className={styles.weight}
           value={lambda}
@@ -202,7 +204,7 @@ function SettingsForm() {
       </label>
       <label className={styles.field}>
         <span>Sector cap, %</span>
-        <input
+        <Input
           inputMode="numeric"
           className={styles.weight}
           value={cap}

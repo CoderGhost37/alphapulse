@@ -7,6 +7,7 @@ import {
   Scale,
   type LucideIcon,
 } from 'lucide-react'
+import { Badge } from './ui/badge'
 import styles from './StatusBadge.module.css'
 
 export type Status = 'ok' | 'warning' | 'error' | 'stale' | 'estimated' | 'unreconciled'
@@ -32,9 +33,9 @@ interface StatusBadgeProps {
 export function StatusBadge({ status, label }: StatusBadgeProps) {
   const { label: defaultLabel, icon: Icon, tone } = STATUS[status]
   return (
-    <span className={`${styles.badge} ${styles[tone]}`} data-status={status}>
+    <Badge className={styles[tone]} data-status={status}>
       <Icon size={12} aria-hidden />
       {label ?? defaultLabel}
-    </span>
+    </Badge>
   )
 }

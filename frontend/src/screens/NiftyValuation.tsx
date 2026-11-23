@@ -12,6 +12,7 @@ import {
   type ValuationUploaded,
   type ValuationWindow,
 } from '../api/valuation'
+import { Input } from '../components/ui/input'
 import { Button } from '../components/Button'
 import { type Calculation, CalculationDrawer } from '../components/CalculationDrawer'
 import { Card } from '../components/Card'
@@ -212,7 +213,7 @@ function Upload({ latest }: { latest: ValuationUpload | null }) {
       <form className={styles.form} onSubmit={submit}>
         <label className={styles.field}>
           <span>P/E CSV files</span>
-          <input
+          <Input
             type="file"
             accept=".csv,text/csv"
             multiple

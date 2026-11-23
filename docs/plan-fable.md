@@ -287,8 +287,7 @@ In v1. Official or licensed sources only; no scraping. Every figure shows its so
 
 | Item | Source | Refresh |
 |---|---|---|
-| Nifty 50, Sensex, sector indices | Upstox v3 quotes and WebSocket | Live in market hours |
-| India VIX | Upstox, `NSE_INDEX|India VIX` | Live in market hours |
+| Nifty 50 | Upstox v3 quotes and WebSocket | Live in market hours |
 | FII and DII net flows | Upstox `/v2/market` analytics (FII, DII endpoints, launched 11 May 2026) | Daily after publication |
 | Nifty 50 P/E, P/B, dividend yield | NSE Indices historical reports (niftyindices.com). Its terms forbid automated collection, so Kushagra downloads the history by hand and uploads it | Daily or monthly |
 | RBI repo rate and policy dates | RBI press releases (official RSS) | On meeting days |
@@ -296,7 +295,7 @@ In v1. Official or licensed sources only; no scraping. Every figure shows its so
 | News on holdings and watchlist | Upstox News API (`/v2/news`): per instrument or `holdings` category, last 7 days, up to 30 instruments per call | Every 30 minutes in market hours, hourly otherwise |
 | Regulatory and policy news | Official RSS from SEBI, RBI and PIB | Hourly |
 
-- **Today:** a macro strip (Nifty, Sensex, VIX, last FII/DII print, Nifty P/E against its own history, next RBI date) and the top headlines for his holdings.
+- **Today:** the latest research run, portfolio value, Nifty 50, last FII/DII print, Nifty P/E against its own history, next RBI date and the top headlines for his holdings.
 - **Built (21 Nov 2026): the Today screen.** The home page reads the built routes: the strip compacted to Nifty 50, Sensex, VIX and the last FII and DII print, the next RBI date shown as not built, and since the same day Nifty P/E against its own history from uploaded files (see below); the book's value, day change (each held position's latest close or NAV against the one before), unrealised gain and XIRR; what needs Kushagra (failed jobs, the Upstox token, stale or missing prices, unentered splits and bonuses, unconfirmed scheme classes, tax rules needing review), each linking to where it is fixed; the watchlist's largest 1-day moves; the funnel's latest run, top sectors, shortlist and board; and the newest Upstox headlines for names held, watched or in research. Held shares and ETFs now join the news job's followed names. Open suggestions are shown since the same day (see Rules and suggestions).
 - **Market screen:** full series and charts for each macro item.
 - **News feed:** grouped by holding, each item with headline, summary, source link and time. AlphaPulse stores headlines, summaries and links only, not article text.
@@ -305,6 +304,8 @@ In v1. Official or licensed sources only; no scraping. Every figure shows its so
 - **Built (21 Nov 2026): the end-of-day market strip.** Nifty 50, Sensex, Nifty Bank, Nifty Midcap 150, Nifty Smallcap 250 and India VIX from Upstox's daily bars (backfilled from 2000 where Upstox has them), with 1-day, 1-month and 1-year changes and VIX against its 1-year range, and FII and DII net flows in the cash market from Upstox's `/v2/market/fii` and `/dii` at 19:00 IST with an 08:00 catch-up, kept with revisions from 1 Apr 2026, when Upstox's history starts. It sits on the Market screen with a flows chart; the Today screen's strip and live quotes wait for the feed (item 26). The next RBI date waits on Kushagra's decision on RBI, and the strip says so.
 - **Built (21 Nov 2026): Nifty 50 P/E against its own history, from files downloaded by hand.** niftyindices.com's terms forbid automated collection without written consent (read 21 Nov 2026), so AlphaPulse never fetches it. Kushagra downloads the P/E, P/B and Div Yield history from its Historical Data page, a year per request, and uploads the CSVs on Research → Market or with `alphapulse market nifty-pe import`. Each raw file is kept, each day is stored once per index, an overlapping file adds only new days and replaces a day whose values changed (audited), and each refused line is listed with its reason. Market and Today show the latest P/E with its date, its percentile and median over the whole stored history and over 10 and 5 years once the history reaches that far, with P/B and dividend yield beside it, each opening its working, and say when the latest day is over 7 days old.
 - No sentiment score in v1. Option metrics (PCR, max pain) are left out, since F&O is out of scope.
+
+**Approved on 23 Nov 2026.** Research Library puts research first on Today. Nifty 50 is the sole headline index on Today and Market, and the sole market-strip index in daily ingestion and live subscriptions. Nifty 500 remains the internal research benchmark.
 
 ## Upstox API versions
 
@@ -333,7 +334,7 @@ AlphaPulse calls Upstox with plain `httpx2`, not the official `upstox-python-sdk
 
 | Screen | In v1 | Notes |
 |---|---|---|
-| Today | Yes | Value, day change, open suggestions, data-health strip. India VIX if Upstox has it. |
+| Today | Yes | Latest research run, portfolio value and day change, Nifty 50, open suggestions and data health. |
 | Holdings | Yes | Stocks, funds, and gold and silver together; lots, XIRR, weights, reconciliation badge, "estimated" badge on SIP units. |
 | Watchlist (live) | Yes | Live tiles from the Upstox WebSocket, with a "stale since" marker. Short-term positions show stop and distance to it. |
 | Suggestions | Yes | Inbox of suggestions with full detail, plus the journal. |

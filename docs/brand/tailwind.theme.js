@@ -1,5 +1,5 @@
 /**
- * AlphaPulse — Ion Signal Tailwind theme snippet.
+ * AlphaPulse Research Library Tailwind theme snippet.
  *
  * Tailwind v3: merge `theme.extend` into tailwind.config.js.
  * Tailwind v4: you can also map these in @theme in CSS; the CSS variables
@@ -9,7 +9,7 @@
  */
 
 /** @type {import('tailwindcss').Config} */
-const ionSignalTheme = {
+const researchLibraryTheme = {
   theme: {
     extend: {
       colors: {
@@ -51,6 +51,7 @@ const ionSignalTheme = {
         },
       },
       fontFamily: {
+        display: ["Georgia", "Times New Roman", "serif"],
         sans: [
           "Inter",
           "ui-sans-serif",
@@ -70,7 +71,7 @@ const ionSignalTheme = {
       },
       fontSize: {
         "ap-display": ["32px", { lineHeight: "40px", fontWeight: "600" }],
-        "ap-title": ["24px", { lineHeight: "32px", fontWeight: "600" }],
+        "ap-title": ["34px", { lineHeight: "1.12", fontWeight: "600" }],
         "ap-heading": ["20px", { lineHeight: "28px", fontWeight: "600" }],
         "ap-subhead": ["16px", { lineHeight: "24px", fontWeight: "600" }],
         "ap-body": ["14px", { lineHeight: "20px", fontWeight: "400" }],
@@ -91,10 +92,10 @@ const ionSignalTheme = {
         16: "64px",
       },
       borderRadius: {
-        sm: "4px",
-        md: "8px",
-        lg: "12px",
-        xl: "16px",
+        sm: "var(--ap-radius-sm)",
+        md: "var(--ap-radius-md)",
+        lg: "var(--ap-radius-lg)",
+        xl: "var(--ap-radius-xl)",
       },
       boxShadow: {
         "ap-popover": "var(--ap-shadow-popover)",
@@ -114,5 +115,5 @@ const ionSignalTheme = {
   },
 };
 
-module.exports = ionSignalTheme;
-module.exports.ionSignalTheme = ionSignalTheme;
+module.exports = researchLibraryTheme;
+module.exports.researchLibraryTheme = researchLibraryTheme;

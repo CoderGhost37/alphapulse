@@ -9,7 +9,7 @@ import pytest
 from api_client import api_client
 from candle_fakes import weekdays
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, insert
+from sqlalchemy import Engine, insert, select
 from sqlalchemy.orm import Session
 
 from alphapulse.api import create_app
@@ -17,7 +17,6 @@ from alphapulse.clock import IST
 from alphapulse.models import IndexBar, MarketFlow, RawArtifact
 from alphapulse.models.enums import FlowParticipant, Source
 from alphapulse.settings import Settings
-from alphapulse.upstox.market_indices import MARKET_INDICES
 
 FRIDAY = date(2026, 11, 20)
 SATURDAY_MORNING = datetime(2026, 11, 21, 9, 0, tzinfo=IST)
@@ -126,7 +125,8 @@ def test_each_index_has_its_latest_close_and_changes_over_a_day_a_month_and_a_ye
 ) -> None:
     strip = client.get("/api/market/strip").json()
     indices = {item["code"]: item for item in strip["indices"]}
-    assert list(indices) == [index.code for index in MARKET_INDICES if index.code != "INDIA VIX"]
+    assert list(indices) == ["NIFTY 50"]
+    assert "vix" not in strip
     nifty = indices["NIFTY 50"]
     assert (nifty["source"], nifty["instrument_key"], nifty["day"], nifty["close"]) == (
         "upstox",
@@ -147,38 +147,18 @@ def test_each_index_has_its_latest_close_and_changes_over_a_day_a_month_and_a_ye
         "2025-11-20",
         Decimal(142),
     )
-    assert nifty["range_1y"] is None and nifty["stale"] is None and nifty["missing"] is None
-
-    sensex = indices["SENSEX"]
-    assert sensex["instrument_key"] == "BSE_INDEX|SENSEX"
-    assert (sensex["change_1y"]["base_day"], percent(sensex["change_1y"]["percent"])) == (
-        "2025-11-17",
-        Decimal(110),
-    )
+    assert nifty["stale"] is None and nifty["missing"] is None
+    assert "range_1y" not in nifty and "range_position" not in nifty
 
 
-def test_an_index_without_bars_says_so(client: TestClient) -> None:
-    bank = next(
-        i for i in client.get("/api/market/strip").json()["indices"] if i["code"] == "NIFTY BANK"
-    )
-    assert (bank["day"], bank["close"], bank["change_1d"], bank["sessions"]) == (
-        None,
-        None,
-        None,
-        0,
-    )
-    assert "daily_bars" in bank["missing"]
-
-
-def test_vix_sits_in_its_own_one_year_range(client: TestClient) -> None:
-    vix = client.get("/api/market/strip").json()["vix"]
-    assert (vix["code"], vix["close"], vix["day"]) == ("INDIA VIX", "20.00000000", "2026-11-20")
-    found = vix["range_1y"]
-    # The 79 of June 2025 is more than a year back, so it is out of the range.
-    assert (found["high_day"], Decimal(found["high"])) == ("2026-03-02", Decimal(31))
-    assert (found["low_day"], Decimal(found["low"])) == ("2026-06-01", Decimal(9))
-    assert found["since"] == "2025-11-20" and not found["partial"]
-    assert percent(vix["range_position"]) == Decimal(50)
+def test_untracked_index_history_is_preserved_but_not_returned(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    strip = client.get("/api/market/strip").json()
+    assert [item["code"] for item in strip["indices"]] == ["NIFTY 50"]
+    with Session(clean_ops) as session:
+        stored = set(session.scalars(select(IndexBar.index_code).distinct()))
+    assert stored == {"NIFTY 50", "SENSEX", "INDIA VIX"}
 
 
 def test_the_latest_fii_and_dii_nets_come_with_their_day_and_20_session_sums(
@@ -238,7 +218,16 @@ def test_an_empty_store_shows_every_item_as_missing(clean_ops: Engine, tmp_path:
     with api_client(app) as client:
         strip = client.get("/api/market/strip").json()
         flows = client.get("/api/market/flows").json()
-    assert all(item["missing"] for item in [*strip["indices"], strip["vix"], *strip["flows"]])
+    assert [item["code"] for item in strip["indices"]] == ["NIFTY 50"]
+    assert all(item["missing"] for item in [*strip["indices"], *strip["flows"]])
+    nifty = strip["indices"][0]
+    assert (nifty["day"], nifty["close"], nifty["change_1d"], nifty["sessions"]) == (
+        None,
+        None,
+        None,
+        0,
+    )
+    assert "daily_bars" in nifty["missing"]
     assert flows["days"] == []
 
 

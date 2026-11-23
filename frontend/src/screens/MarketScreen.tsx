@@ -11,6 +11,8 @@ import {
   type Observation,
   type SeriesEdition,
 } from '../api/macro'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -112,18 +114,18 @@ export function MarketScreen() {
             <div className={styles.filters}>
               <div className={styles.field}>
                 <label htmlFor={sourceId}>Source</label>
-                <select id={sourceId} value={source} onChange={(event) => setSource(event.target.value as SourceFilter)}>
+                <NativeSelect id={sourceId} value={source} onChange={(event) => setSource(event.target.value as SourceFilter)}>
                   <option value="all">All sources</option>
                   {sources.map((item) => (
                     <option key={item} value={item}>
                       {SOURCE_LABELS[item]}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </div>
               <label className={styles.field}>
                 <span>Search</span>
-                <input
+                <Input
                   type="search"
                   value={search}
                   placeholder="Name, code or area"
@@ -187,7 +189,7 @@ function SeriesDetail({ series }: { series: MacroSeries }) {
       actions={
         <label className={styles.field}>
           <span>As known on</span>
-          <input type="date" value={asOfDay} onChange={(event) => setAsOfDay(event.target.value)} />
+          <Input type="date" value={asOfDay} onChange={(event) => setAsOfDay(event.target.value)} />
         </label>
       }
     >

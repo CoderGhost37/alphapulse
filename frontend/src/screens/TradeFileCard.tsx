@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useUploadTradeFile, type TradeImport, type TradeOutcome } from '../api/ledger'
+import { Input } from '../components/ui/input'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -97,7 +98,7 @@ export function TradeFileCard() {
         <div className={styles.row}>
           <label className={styles.field}>
             <span className={styles.label}>Groww stocks trade export (XLSX)</span>
-            <input
+            <Input
               type="file"
               accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}

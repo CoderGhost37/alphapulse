@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark light" />
+    <meta name="color-scheme" content="light dark" />
     <title>AlphaPulse</title>
     <script>
-      // Runs before first paint so a saved light theme never flashes dark.
+      // Runs before first paint so the saved theme is visible from the start.
       try {
         var saved = localStorage.getItem('alphapulse.theme')
         if (saved === 'light' || saved === 'dark') {

@@ -17474,29 +17474,6 @@
             "title": "Name",
             "type": "string"
           },
-          "range_1y": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RangeOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "India VIX only: its highest high and lowest low over the last year."
-          },
-          "range_position": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "India VIX only: where the close sits in its 1-year range, in percent from the low (0) to the high (100).",
-            "title": "Range Position"
-          },
           "sessions": {
             "description": "Stored sessions read, at most a year and a week.",
             "title": "Sessions",
@@ -17531,8 +17508,6 @@
           "change_1d",
           "change_1m",
           "change_1y",
-          "range_1y",
-          "range_position",
           "missing"
         ],
         "title": "StripIndexOut",
@@ -17555,7 +17530,7 @@
             "type": "array"
           },
           "indices": {
-            "description": "The market indices, VIX apart.",
+            "description": "The tracked headline market indices.",
             "items": {
               "$ref": "#/components/schemas/StripIndexOut"
             },
@@ -17569,15 +17544,11 @@
             },
             "title": "Not Built",
             "type": "array"
-          },
-          "vix": {
-            "$ref": "#/components/schemas/StripIndexOut"
           }
         },
         "required": [
           "as_of",
           "indices",
-          "vix",
           "flows",
           "not_built"
         ],
@@ -25715,7 +25686,7 @@
     },
     "/api/market/strip": {
       "get": {
-        "description": "The end-of-day strip: index closes and VIX from the stored daily bars, and the latest\nFII and DII figures, each with its source and as-of.",
+        "description": "The tracked headline index's stored daily close and the latest FII and DII figures,\neach with its source and as-of.",
         "operationId": "get_strip_api_market_strip_get",
         "responses": {
           "200": {

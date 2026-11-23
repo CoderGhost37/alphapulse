@@ -21,6 +21,9 @@ import {
   type ThemeDetail,
   type ThemeDetails,
 } from '../api/themes'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
+import { Textarea } from '../components/ui/textarea'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -186,7 +189,7 @@ function CitationFields({
     <>
       <label className={`${styles.field} ${styles.wide}`}>
         <span>Document</span>
-        <select
+        <NativeSelect
           value={value.documentId ?? ''}
           onChange={(event) =>
             onChange({ ...value, documentId: event.target.value === '' ? null : Number(event.target.value), page: '1' })
@@ -198,11 +201,11 @@ function CitationFields({
               {candidate.title} ({candidate.publisher})
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       <label className={styles.field}>
         <span>PDF page</span>
-        <input
+        <Input
           type="number"
           min={1}
           max={document?.parse.page_count}
@@ -212,7 +215,7 @@ function CitationFields({
       </label>
       <label className={`${styles.field} ${styles.full}`}>
         <span>Quote</span>
-        <textarea
+        <Textarea
           rows={3}
           value={value.quote}
           aria-describedby={`${id}-hint`}
@@ -664,28 +667,28 @@ function SetExposure({ themeId, exposures }: { themeId: number; exposures: reado
     <form className={styles.form} onSubmit={submit} aria-label="Set an exposure">
       <label className={styles.field}>
         <span>Sector</span>
-        <select value={sectorCode} onChange={(event) => choose(event.target.value)}>
+        <NativeSelect value={sectorCode} onChange={(event) => choose(event.target.value)}>
           <option value="">Choose a sector</option>
           {sectors.map((sector) => (
             <option key={sector.sector_code} value={sector.sector_code}>
               {sector.sector_name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       <label className={styles.field}>
         <span>Exposure</span>
-        <select value={exposure} onChange={(event) => setExposure(Number(event.target.value))}>
+        <NativeSelect value={exposure} onChange={(event) => setExposure(Number(event.target.value))}>
           {EXPOSURES.map((value) => (
             <option key={value} value={value}>
               {formatScore(String(value))}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       <label className={`${styles.field} ${styles.wide}`}>
         <span>Reason</span>
-        <input type="text" maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} />
+        <Input type="text" maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} />
       </label>
       <div className={styles.actions}>
         <Button type="submit" variant="primary" disabled={!ready || set.isPending}>

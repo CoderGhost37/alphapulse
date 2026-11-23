@@ -4,6 +4,12 @@ _Last updated 23 Nov 2026, with live index levels and watchlist prices from the 
 
 Read this first in a new thread. Then read `CLAUDE.md` (rules and commands), `docs/plan-fable.md` (the dashboard plan) and `docs/plan-research-funnel.md` (the top-down research funnel, built first). Update this file in the PR that changes what it says.
 
+## Research Library
+
+The frontend uses the approved [Research Library design system](docs/brand/design-system.md). Today leads with the latest dated research run and the sector shortlist. The shared shadcn/ui primitives draw from one set of semantic tokens.
+
+Nifty 50 is the only headline index fetched for the market strip, subscribed to by the live feed and shown on Today and Market. Prior index bars remain stored. Nifty 500 still supplies the research benchmark, and FII/DII flows and Nifty 50 valuations remain available.
+
 ## Where and how work happens
 
 - **All build work runs on the VPS, not the Mac.** `ssh kushagra-vps` (Tailscale must be up on the Mac). The checkout is `~/code/alphapulse`.

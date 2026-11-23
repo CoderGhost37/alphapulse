@@ -2,6 +2,7 @@ import { Check, Copy, Download, FileText } from 'lucide-react'
 import { useId, useState } from 'react'
 import { rawContentUrl, SOURCE_LABELS } from '../api/macro'
 import { type RawArtifact, type Source, useRawArtifacts, useRawText } from '../api/system'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -96,7 +97,7 @@ export function RawDataCard() {
       <div className={styles.filters}>
         <div className={styles.field}>
           <label htmlFor={sourceId}>Source</label>
-          <select
+          <NativeSelect
             id={sourceId}
             value={source ?? ''}
             onChange={(event) => setSource(event.target.value === '' ? null : (event.target.value as Source))}
@@ -107,7 +108,7 @@ export function RawDataCard() {
                 {SOURCE_LABELS[item]}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
       </div>
       {artifacts.isPending && <p className={styles.note}>Loading the raw data.</p>}

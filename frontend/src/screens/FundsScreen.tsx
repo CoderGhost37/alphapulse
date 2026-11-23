@@ -13,6 +13,8 @@ import {
   type SchemeTaxClass,
   type TerMonth,
 } from '../api/funds'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { type Calculation, type CalculationInput, CalculationDrawer } from '../components/CalculationDrawer'
 import { Card } from '../components/Card'
@@ -173,7 +175,7 @@ export function FundsScreen() {
         <div className={styles.form}>
           <label className={styles.field} htmlFor={ids.search}>
             <span>Name, AMFI code or ISIN</span>
-            <input
+            <Input
               id={ids.search}
               type="search"
               value={search}
@@ -182,18 +184,18 @@ export function FundsScreen() {
           </label>
           <label className={styles.field} htmlFor={ids.category}>
             <span>SEBI category</span>
-            <select id={ids.category} value={category ?? ''} onChange={(event) => reset(setCategory)(event.target.value || null)}>
+            <NativeSelect id={ids.category} value={category ?? ''} onChange={(event) => reset(setCategory)(event.target.value || null)}>
               <option value="">Every category</option>
               {data?.categories.map((item) => (
                 <option key={item.key} value={item.key}>
                   {item.label} ({formatQuantity(String(item.count))})
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label className={styles.field} htmlFor={ids.taxClass}>
             <span>Tax class</span>
-            <select
+            <NativeSelect
               id={ids.taxClass}
               value={taxClass ?? ''}
               onChange={(event) => reset(setTaxClass)(SCHEME_CLASSES.find((key) => key === event.target.value) ?? null)}
@@ -204,11 +206,11 @@ export function FundsScreen() {
                   {SCHEME_CLASS_LABELS[key]}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label className={styles.field} htmlFor={ids.sort}>
             <span>Sort by</span>
-            <select
+            <NativeSelect
               id={ids.sort}
               value={sort}
               onChange={(event) => reset(setSort)(SORTS.find((item) => item.id === event.target.value)?.id ?? sort)}
@@ -218,7 +220,7 @@ export function FundsScreen() {
                   {item.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
         </div>
         <p className={styles.hint}>

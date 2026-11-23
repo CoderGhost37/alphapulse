@@ -1,10 +1,28 @@
 import { LogOut } from 'lucide-react'
 import { NavLink, useNavigate } from 'react-router'
 import { useLogout } from '../api/auth'
-import { NAV_GROUPS, screensInGroup } from '../screens/registry'
+import { NAV_GROUPS, SCREENS, screensInGroup, type ScreenId } from '../screens/registry'
 import styles from './Nav.module.css'
 
-/** Reads the screen registry, so every routed screen is in the nav and nothing else is. */
+const PRIMARY_SCREENS = new Set<ScreenId>(['today', 'holdings', 'sectors', 'sources'])
+
+export function PrimaryNav() {
+  return (
+    <nav aria-label="Quick links" className={styles.primary}>
+      {SCREENS.filter((screen) => PRIMARY_SCREENS.has(screen.id)).map(({ id, path, label }) => (
+        <NavLink
+          key={id}
+          to={path}
+          end
+          className={styles.primaryLink}
+        >
+          {label}
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
 export function Nav({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav aria-label="Main" className={styles.nav}>
@@ -14,11 +32,11 @@ export function Nav({ onNavigate }: { onNavigate?: () => void }) {
             {group.label}
           </p>
           <ul>
-            {screensInGroup(group.id).map(({ id, path, label, icon: Icon }) => (
+            {screensInGroup(group.id).map(({ id, path, label, icon: Icon, param }) => (
               <li key={id}>
                 <NavLink
                   to={path}
-                  end
+                  end={!param}
                   onClick={onNavigate}
                   className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
                 >

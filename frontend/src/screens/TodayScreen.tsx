@@ -1,5 +1,5 @@
 import Big from 'big.js'
-import { Briefcase, Eye, Funnel, Inbox, Newspaper } from 'lucide-react'
+import { ArrowRight, Briefcase, Eye, Funnel, Inbox, Newspaper } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useCandidateBoard } from '../api/candidates'
@@ -8,6 +8,7 @@ import { NEWS_DAYS, useHeadlines } from '../api/news'
 import { useResearchRun, useResearchRuns, type SectorScore } from '../api/sectors'
 import { useSuggestions } from '../api/suggestions'
 import { useWatchlist, type WatchlistRow } from '../api/watchlist'
+import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
 import { EmptyState } from '../components/EmptyState'
@@ -27,9 +28,9 @@ const TOP_SECTORS = 5
 const HEADLINES = 10
 const TOP_SUGGESTIONS = 3
 
-function Figure({ label, value, children }: { label: string; value: ReactNode; children: ReactNode }) {
+function Figure({ label, value, children, featured = false }: { label: string; value: ReactNode; children: ReactNode; featured?: boolean }) {
   return (
-    <div className={styles.figure}>
+    <div className={featured ? styles.featuredFigure : styles.figure}>
       <dt className={styles.figureLabel}>{label}</dt>
       <dd className={styles.figureValue}>{value}</dd>
       <dd className={styles.figureNote}>{children}</dd>
@@ -61,7 +62,7 @@ function BookFigures({ book }: { book: Holdings }) {
   const left = totals.day_change_left_out
   return (
     <dl className={styles.figures}>
-      <Figure label="Value" value={totals.value === null ? 'No value' : <span className="tabular">{formatInr(totals.value)}</span>}>
+      <Figure featured label="Value" value={totals.value === null ? 'No value' : <span className="tabular">{formatInr(totals.value)}</span>}>
         {priced.length === 0
           ? `None of the ${held.length} holdings has a price yet.`
           : `${priced.length} of ${held.length} holdings priced, at prices of ${prices}.`}
@@ -128,11 +129,11 @@ function BookCard() {
   const unlotted = holdings.data?.totals.without_lots ?? 0
   return (
     <Card
-      title="Your book"
+      title="Portfolio"
       description={
         holdings.data
-          ? `From the ledger, valued at the latest stored Upstox close or AMFI NAV up to ${formatIstDate(holdings.data.as_of)}.`
-          : 'From the ledger, valued at the latest stored Upstox close or AMFI NAV.'
+          ? `Latest stored Upstox close or AMFI NAV through ${formatIstDate(holdings.data.as_of)}.`
+          : 'Valued at the latest stored Upstox close or AMFI NAV.'
       }
       actions={
         <Link className={styles.link} to="/holdings">
@@ -287,7 +288,7 @@ function bySector(a: SectorScore, b: SectorScore): number {
   return new Big(b.composite ?? '0').cmp(new Big(a.composite ?? '0'))
 }
 
-function FunnelCard() {
+function ResearchLead() {
   const runs = useResearchRuns()
   const latest = runs.data?.[0] ?? null
   const run = useResearchRun(latest?.id ?? null, null)
@@ -296,10 +297,8 @@ function FunnelCard() {
   const boardRows = board.data?.groups.flatMap((group) => group.rows) ?? []
   const shortlisted = boardRows.filter((row) => row.on_shortlist).length
   return (
-    <Card
-      title="Funnel"
-      description="The latest research run's top sectors by composite score, the shortlist it gives under the settings in force, and the candidate board."
-    >
+    <Card className={styles.research} title="Latest research run">
+      {latest && <p className={styles.runDate}>{formatIstDateTime(latest.taken_at)}</p>}
       {runs.isPending && <p role="status">Loading the research runs.</p>}
       {runs.isError && <p role="alert">{runs.error.message}</p>}
       {runs.data && latest === null && (
@@ -313,66 +312,67 @@ function FunnelCard() {
           </p>
         </EmptyState>
       )}
-      {latest && (
-        <section className={styles.funnelPart} aria-label="Top sectors">
-          <h3 className={styles.subhead}>
-            Top sectors, run of {formatIstDateTime(latest.taken_at)}
-          </h3>
-          {run.isPending && <p role="status">Loading the run.</p>}
-          {run.isError && <p role="alert">{run.error.message}</p>}
-          {run.data && top.length === 0 && <p className={styles.muted}>No sector has a composite in this run.</p>}
-          {top.length > 0 && (
-            <ol className={styles.sectorList}>
-              {top.map((sector) => (
-                <li key={sector.sector_code} className={styles.sector}>
-                  <span className={styles.sectorName}>{sector.sector_name}</span>
-                  <span className={`${styles.sectorScore} tabular`}>{formatZ(sector.composite)}</span>
-                  <span className={styles.sectorStage} title={sector.stage.detail ?? undefined}>
-                    {sector.stage.value ? STAGES[sector.stage.value].name : 'No stage'}
-                  </span>
-                </li>
-              ))}
-            </ol>
+      <div className={styles.researchGrid}>
+        <section className={styles.shortlist} aria-label="Shortlist and candidates">
+          <h3 className={styles.leadHeading}>Sector shortlist</h3>
+          {board.isPending && <p role="status">Loading the candidate board.</p>}
+          {board.isError && <p role="alert">{board.error.message}</p>}
+          {board.data && (
+            <>
+              <p className={styles.funnelLine}>
+                {board.data.run === null ? (
+                  'No shortlist without a research run.'
+                ) : (
+                  <>
+                    <strong className="tabular">{formatQuantity(String(shortlisted))}</strong>{' '}
+                    {shortlisted === 1 ? 'name is' : 'names are'} on the shortlist of the run of{' '}
+                    {formatIstDate(board.data.run.taken_at)}.{' '}
+                    <Link className={styles.link} to="/screen">
+                      Screen
+                    </Link>
+                  </>
+                )}
+              </p>
+              <dl className={styles.counts}>
+                {board.data.groups.map((group) => (
+                  <div key={group.state}>
+                    <dt>{STATE_NAMES[group.state]}</dt>
+                    <dd className="tabular">{formatQuantity(String(group.rows.length))}</dd>
+                  </div>
+                ))}
+              </dl>
+              <nav className={styles.researchLinks} aria-label="Research details">
+                <Link className={styles.link} to="/candidates">Candidates <ArrowRight size={14} aria-hidden /></Link>
+                <Link className={styles.link} to="/sources">Sources</Link>
+              </nav>
+            </>
           )}
-          <Link className={styles.link} to="/sectors">
-            All sectors
-          </Link>
         </section>
-      )}
-      <section className={styles.funnelPart} aria-label="Shortlist and candidates">
-        <h3 className={styles.subhead}>Shortlist and candidates</h3>
-        {board.isPending && <p role="status">Loading the candidate board.</p>}
-        {board.isError && <p role="alert">{board.error.message}</p>}
-        {board.data && (
-          <>
-            <p className={styles.funnelLine}>
-              {board.data.run === null ? (
-                'No shortlist without a research run.'
-              ) : (
-                <>
-                  <strong className="tabular">{formatQuantity(String(shortlisted))}</strong>{' '}
-                  {shortlisted === 1 ? 'name is' : 'names are'} on the shortlist of the run of{' '}
-                  {formatIstDate(board.data.run.taken_at)}.{' '}
-                  <Link className={styles.link} to="/screen">
-                    Screen
-                  </Link>
-                </>
-              )}
-            </p>
-            <dl className={styles.counts}>
-              {board.data.groups.map((group) => (
-                <div key={group.state}>
-                  <dt>{STATE_NAMES[group.state]}</dt>
-                  <dd className="tabular">{formatQuantity(String(group.rows.length))}</dd>
-                </div>
-              ))}
-            </dl>
-            <Link className={styles.link} to="/candidates">
-              Candidates
+        {latest && (
+          <section className={styles.sectorPanel} aria-label="Top sectors">
+            <h3 className={styles.sectionHeading}>Top sectors</h3>
+            {run.isPending && <p role="status">Loading the run.</p>}
+            {run.isError && <p role="alert">{run.error.message}</p>}
+            {run.data && top.length === 0 && <p className={styles.muted}>No sector has a composite in this run.</p>}
+            {top.length > 0 && (
+              <ol className={styles.sectorList}>
+                {top.map((sector) => (
+                  <li key={sector.sector_code} className={styles.sector}>
+                    <span className={styles.sectorName}>{sector.sector_name}</span>
+                    <span className={`${styles.sectorScore} tabular`}>{formatZ(sector.composite)}</span>
+                    <span className={styles.sectorStage} title={sector.stage.detail ?? undefined}>
+                      {sector.stage.value ? STAGES[sector.stage.value].name : 'No stage'}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <Link className={styles.link} to="/sectors">
+              All sectors
             </Link>
-          </>
+          </section>
         )}
-      </section>
+      </div>
     </Card>
   )
 }
@@ -410,16 +410,20 @@ export function TodayScreen() {
     <Page>
       <PageHeader
         title="Today"
-        description="Where the market is, what the book is worth, what changed, what your rules suggest and what needs you. Everything is end of day, read from the stored data when shown."
+        actions={
+          <Button variant="primary" asChild>
+            <Link to="/holdings">View holdings <ArrowRight size={15} aria-hidden /></Link>
+          </Button>
+        }
       />
+      <ResearchLead />
+      <BookCard />
       <TodayStrip />
       <div className={styles.grid}>
-        <BookCard />
-        <SuggestionsCard />
         <AttentionCard />
-        <MoversCard />
-        <FunnelCard />
+        <SuggestionsCard />
       </div>
+      <MoversCard />
       <HeadlinesCard />
     </Page>
   )

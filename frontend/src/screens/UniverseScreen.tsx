@@ -18,6 +18,9 @@ import {
   type UniverseScreen as Screened,
 } from '../api/screen'
 import { useResearchRuns, type AllocationMode } from '../api/sectors'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
+import { Textarea } from '../components/ui/textarea'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -121,14 +124,14 @@ export function UniverseScreen() {
         {selected !== null && (
           <div className={styles.field}>
             <label htmlFor={runId}>Run</label>
-            <select id={runId} value={selected} onChange={(event) => setChosen(Number(event.target.value))}>
+            <NativeSelect id={runId} value={selected} onChange={(event) => setChosen(Number(event.target.value))}>
               {list.map((run) => (
                 <option key={run.id} value={run.id}>
                   {formatIstDateTime(run.taken_at)}
                   {run.by_schedule ? ', monthly job' : ''}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
         )}
         {screened.data && <RunNote screened={screened.data} />}
@@ -337,14 +340,14 @@ function SectorFilter({
   return (
     <div className={styles.field}>
       <label htmlFor={id}>Sector</label>
-      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+      <NativeSelect id={id} value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="all">All sectors</option>
         {sectors.map(([code, label]) => (
           <option key={code} value={code}>
             {label}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </div>
   )
 }
@@ -397,7 +400,7 @@ function ConcernForm({ name, onDone }: { name: ScreenName; onDone: () => void })
           Auditor concern on {name.name} ({name.symbol ?? name.isin})
         </span>
       </label>
-      <textarea
+      <Textarea
         id={id}
         rows={2}
         maxLength={500}
@@ -542,7 +545,7 @@ function DroppedCard({
       <div className={styles.filters}>
         <div className={styles.field}>
           <label htmlFor={stepId}>Step</label>
-          <select
+          <NativeSelect
             id={stepId}
             value={step}
             onChange={(event) => setStep(steps.find((item) => item.step === event.target.value)?.step ?? 'all')}
@@ -555,7 +558,7 @@ function DroppedCard({
                   {numbers.get(item.step)}. {item.name}
                 </option>
               ))}
-          </select>
+          </NativeSelect>
         </div>
         <SectorFilter names={dropped} value={sector} onChange={setSector} />
         <span className={styles.shown}>
@@ -634,7 +637,7 @@ function SettingsForm({ saved }: { saved: ScreenSettings }) {
           <legend>Liquidity floors, ₹ crore</legend>
           <label className={styles.field}>
             <span>Large and mid caps</span>
-            <input
+            <Input
               inputMode="numeric"
               className={styles.number}
               value={value.large_mid_floor}
@@ -643,7 +646,7 @@ function SettingsForm({ saved }: { saved: ScreenSettings }) {
           </label>
           <label className={styles.field}>
             <span>Small caps</span>
-            <input
+            <Input
               inputMode="numeric"
               className={styles.number}
               value={value.small_floor}
@@ -664,7 +667,7 @@ function SettingsForm({ saved }: { saved: ScreenSettings }) {
           </label>
           <label className={styles.field}>
             <span>Negative years of the last 5</span>
-            <input
+            <Input
               inputMode="numeric"
               className={styles.number}
               value={value.negative_ocf_years}
@@ -691,7 +694,7 @@ function SettingsForm({ saved }: { saved: ScreenSettings }) {
             {saved.leverage_limits.map((item) => (
               <label key={item.sector_code} className={styles.field}>
                 <span>{item.sector_name}</span>
-                <input
+                <Input
                   inputMode="decimal"
                   className={styles.number}
                   value={limit(item.sector_code, item.limit)}
@@ -707,7 +710,7 @@ function SettingsForm({ saved }: { saved: ScreenSettings }) {
           <legend>Shortlist</legend>
           <label className={styles.field}>
             <span>K, names kept per sector</span>
-            <input
+            <Input
               inputMode="numeric"
               className={styles.number}
               value={value.top_k}

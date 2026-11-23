@@ -14,6 +14,7 @@ import {
   type SectorReading,
   type Thesis,
 } from '../api/candidates'
+import { Textarea } from '../components/ui/textarea'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -281,7 +282,7 @@ function Decision({ detail }: { detail: CandidateDetail }) {
           <label htmlFor={reasonId} className={styles.label}>
             Why reject it
           </label>
-          <textarea
+          <Textarea
             id={reasonId}
             rows={2}
             maxLength={500}
@@ -404,7 +405,7 @@ function ThesisField({
         {needed && <span className={styles.needed}> (needed for candidate)</span>}
       </label>
       {note && <span className={styles.hint}>{note}</span>}
-      <textarea
+      <Textarea
         id={id}
         rows={3}
         maxLength={FIELD_LENGTH}

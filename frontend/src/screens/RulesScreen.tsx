@@ -15,6 +15,8 @@ import {
   type RuleSubject,
 } from '../api/rules'
 import { useWatchable, type Watchable } from '../api/watchlist'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { type Calculation, CalculationDrawer } from '../components/CalculationDrawer'
 import { Card } from '../components/Card'
@@ -142,7 +144,7 @@ function InstrumentPicker({ chosen, onChoose }: { chosen: Draft['instrument']; o
       <label htmlFor={searchId} className={styles.label}>
         Instrument
       </label>
-      <input
+      <Input
         id={searchId}
         type="search"
         className={styles.input}
@@ -224,13 +226,13 @@ function RuleForm({
             <label htmlFor={ids.name} className={styles.label}>
               Name
             </label>
-            <input id={ids.name} className={styles.input} value={draft.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} />
+            <Input id={ids.name} className={styles.input} value={draft.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} />
           </div>
           <div className={styles.field}>
             <label htmlFor={ids.condition} className={styles.label}>
               Condition
             </label>
-            <select
+            <NativeSelect
               id={ids.condition}
               className={styles.select}
               value={draft.condition}
@@ -244,7 +246,7 @@ function RuleForm({
                   {item.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
         </div>
         <p className={styles.hint}>{spec.description}</p>
@@ -261,15 +263,15 @@ function RuleForm({
                     {parameter.title}
                   </label>
                   {parameter.kind === 'choice' ? (
-                    <select id={id} className={styles.select} value={value} onChange={(e) => change(e.target.value)}>
+                    <NativeSelect id={id} className={styles.select} value={value} onChange={(e) => change(e.target.value)}>
                       {parameter.choices.map((choice) => (
                         <option key={choice} value={choice}>
                           {choice}
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                   ) : (
-                    <input
+                    <Input
                       id={id}
                       className={styles.input}
                       inputMode={parameter.kind === 'integer' ? 'numeric' : 'decimal'}
@@ -287,35 +289,35 @@ function RuleForm({
             <label htmlFor={ids.scope} className={styles.label}>
               Watches
             </label>
-            <select id={ids.scope} className={styles.select} value={draft.scope} onChange={(e) => set({ scope: e.target.value as RuleScope })}>
+            <NativeSelect id={ids.scope} className={styles.select} value={draft.scope} onChange={(e) => set({ scope: e.target.value as RuleScope })}>
               {SCOPES.map((scope) => (
                 <option key={scope} value={scope}>
                   {SCOPE_NAMES[scope]}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className={styles.field}>
             <label htmlFor={ids.book} className={styles.label}>
               Book
             </label>
-            <select id={ids.book} className={styles.select} value={draft.book} onChange={(e) => set({ book: e.target.value as Draft['book'] })}>
+            <NativeSelect id={ids.book} className={styles.select} value={draft.book} onChange={(e) => set({ book: e.target.value as Draft['book'] })}>
               <option value="long_term">Long-term</option>
               <option value="short_term">Short-term</option>
-            </select>
+            </NativeSelect>
           </div>
           <div className={styles.field}>
             <label htmlFor={ids.cooldown} className={styles.label}>
               Cooldown, sessions
             </label>
-            <input id={ids.cooldown} className={styles.input} inputMode="numeric" value={draft.cooldown} onChange={(e) => set({ cooldown: e.target.value })} />
+            <Input id={ids.cooldown} className={styles.input} inputMode="numeric" value={draft.cooldown} onChange={(e) => set({ cooldown: e.target.value })} />
           </div>
           {draft.scope === 'instrument' && (
             <div className={styles.field}>
               <label htmlFor={ids.stop} className={styles.label}>
                 Stop, ₹ <span className={styles.muted}>(needed for short-term)</span>
               </label>
-              <input id={ids.stop} className={styles.input} inputMode="decimal" value={draft.stop} onChange={(e) => set({ stop: e.target.value })} />
+              <Input id={ids.stop} className={styles.input} inputMode="decimal" value={draft.stop} onChange={(e) => set({ stop: e.target.value })} />
             </div>
           )}
         </div>

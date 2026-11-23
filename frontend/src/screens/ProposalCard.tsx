@@ -12,6 +12,8 @@ import {
 } from '../api/proposal'
 import type { Bucket } from '../api/screen'
 import { useResearchRuns } from '../api/sectors'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -67,14 +69,14 @@ export function ProposalCard() {
         {shown !== null && list.length > 0 && (
           <div className={form.field}>
             <label htmlFor={runId}>Run</label>
-            <select id={runId} value={shown} onChange={(event) => setChosenRun(Number(event.target.value))}>
+            <NativeSelect id={runId} value={shown} onChange={(event) => setChosenRun(Number(event.target.value))}>
               {list.map((run) => (
                 <option key={run.id} value={run.id}>
                   {formatIstDateTime(run.taken_at)}
                   {run.by_schedule ? ', monthly job' : ''}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
         )}
         <div role="group" aria-labelledby={sourceId} className={styles.sources}>
@@ -277,7 +279,7 @@ function SettingsForm() {
     return (
       <label className={form.field}>
         <span>{label}</span>
-        <input
+        <Input
           inputMode="numeric"
           className={form.weight}
           value={value}
@@ -291,7 +293,7 @@ function SettingsForm() {
     <form className={form.form} onSubmit={submit} aria-label="Proposal settings">
       <div className={form.field}>
         <label htmlFor={weightingId}>Within a sector</label>
-        <select
+        <NativeSelect
           id={weightingId}
           value={weighting}
           onChange={(event) =>
@@ -303,7 +305,7 @@ function SettingsForm() {
               {WEIGHTINGS[key]}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
       {percentField('Stock cap, %', stockCap, 'stock_cap')}
       {percentField('Sector cap, %', sectorCap, 'sector_cap')}

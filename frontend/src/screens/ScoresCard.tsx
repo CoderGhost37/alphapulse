@@ -16,6 +16,8 @@ import {
   type SectorScore,
   type TrendBase,
 } from '../api/sectors'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { type Calculation, type CalculationStep, HowCalculated } from '../components/CalculationDrawer'
 import { Card } from '../components/Card'
@@ -446,17 +448,17 @@ export function ScoresCard() {
           <div className={styles.form}>
             <div className={styles.field}>
               <label htmlFor={runId}>Run</label>
-              <select id={runId} value={selection.run} onChange={(event) => chooseRun(Number(event.target.value))}>
+              <NativeSelect id={runId} value={selection.run} onChange={(event) => chooseRun(Number(event.target.value))}>
                 {list.map((candidate) => (
                   <option key={candidate.id} value={candidate.id}>
                     {runLabel(candidate)}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
             <div className={styles.field}>
               <label htmlFor={againstId}>Compare with</label>
-              <select
+              <NativeSelect
                 id={againstId}
                 value={selection.against ?? ''}
                 onChange={(event) =>
@@ -471,7 +473,7 @@ export function ScoresCard() {
                       {runLabel(candidate)}
                     </option>
                   ))}
-              </select>
+              </NativeSelect>
             </div>
           </div>
         )}
@@ -609,7 +611,7 @@ function WeightsForm() {
             {item.name}
             {!item.built && ' (not built yet)'}
           </span>
-          <input
+          <Input
             inputMode="decimal"
             className={styles.weight}
             value={value(item.factor)}
