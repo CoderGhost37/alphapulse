@@ -2646,6 +2646,29 @@ export interface components {
              */
             uploaded_at: string;
         };
+        /** ActionPending */
+        ActionPending: {
+            /** Dispute */
+            dispute: string | null;
+            /**
+             * Ex Date
+             * Format: date
+             */
+            ex_date: string;
+            /** Isin */
+            isin: string;
+            /** Ratio From */
+            ratio_from: number;
+            /** Ratio To */
+            ratio_to: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            reason: "action_pending";
+            source: components["schemas"]["Source"];
+            type: components["schemas"]["CorporateActionType"];
+        };
         /** ActivityInputsOut */
         ActivityInputsOut: {
             activity_status: components["schemas"]["ActivityStatus"];
@@ -5207,13 +5230,13 @@ export interface components {
              * Health
              * @description For a data-health suggestion: what was found.
              */
-            health: (components["schemas"]["JobFailedOut"] | components["schemas"]["LoginExpiringOut"] | components["schemas"]["InputDueOut"]) | null;
+            health: (components["schemas"]["JobFailedOut"] | components["schemas"]["LoginExpiringOut"] | components["schemas"]["InputDueOut"] | components["schemas"]["ActionPending"]) | null;
             /** Id */
             id: number;
             kind: components["schemas"]["SuggestionKind"];
             /**
              * Note
-             * @description What Kushagra did, when he marked it acted.
+             * @description What was done to resolve the suggestion.
              */
             note: string | null;
             /** Notifications */

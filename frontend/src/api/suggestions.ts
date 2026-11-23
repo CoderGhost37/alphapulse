@@ -7,7 +7,7 @@ export type Suggestion = components['schemas']['InboxSuggestionOut']
 export type SuggestionState = components['schemas']['SuggestionState']
 export type SuggestionKind = components['schemas']['SuggestionKind']
 
-const SUGGESTIONS = ['suggestions'] as const
+export const SUGGESTIONS = ['suggestions'] as const
 
 export interface SuggestionFilter {
   state?: SuggestionState

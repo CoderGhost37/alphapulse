@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
 import type { components } from './schema'
+import { SUGGESTIONS } from './suggestions'
 
 export type LedgerAccount = components['schemas']['LedgerAccountOut']
 export type AccountKind = components['schemas']['AccountKind']
@@ -174,7 +175,7 @@ export function useSchemeSearch(query: string) {
   })
 }
 
-function useChange<Input, Output>(write: (input: Input) => Promise<Output>) {
+function useChange<Input, Output>(write: (input: Input) => Promise<Output>, keys: (readonly string[])[] = []) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: write,
@@ -182,6 +183,7 @@ function useChange<Input, Output>(write: (input: Input) => Promise<Output>) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LEDGER }),
         queryClient.invalidateQueries({ queryKey: HOLDINGS }),
+        ...keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ])
     },
   })
@@ -239,7 +241,7 @@ export function useAddCorporateAction() {
     const { data, error, response } = await api.POST('/api/corporate-actions', { body })
     if (error || !response.ok) throw refusal(error, 'The corporate action could not be added.')
     return data
-  })
+  }, [SUGGESTIONS])
 }
 
 export function useDeleteCorporateAction() {
