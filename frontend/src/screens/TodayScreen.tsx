@@ -8,7 +8,7 @@ import { PageHeader } from '../components/PageHeader'
 import { Sheet } from '../components/Sheet'
 import { formatRupees } from '../lib/format'
 import { PickDetail } from './PickDetail'
-import { ACTION_TAG, cashSentence, countSummary, coverageLine, type GroupKind, GROUPS, isQuiet, orderLine, priceSentence, type QuietAction, quietNote, staleHoldingsNote } from './pickSentences'
+import { ACTION_TAG, cashSentence, countSummary, coverageLine, type GroupKind, GROUPS, isQuiet, orderLine, pricesLine, priceSentence, type QuietAction, quietNote, staleHoldingsNote } from './pickSentences'
 import styles from './TodayScreen.module.css'
 
 /** Rows shown in a group before "Show N more". */
@@ -33,7 +33,7 @@ export function TodayScreen() {
     <Page>
       <PageHeader
         title="Today"
-        description={ready ? coverageLine(ready.month) : undefined}
+        description={ready ? [coverageLine(ready.month), pricesLine(ready.actions)].filter(Boolean).join(' ') : undefined}
         actions={ready?.portfolio.holdings_as_of ? <StockValue value={ready.portfolio.stock_value} /> : undefined}
       />
       {today.isPending && <p role="status">Loading today’s suggestions.</p>}

@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import { add, buy, hold, keep, OCTOBER, PORTFOLIO, price, sell, standing, trim } from '../test/picks'
-import { cashSentence, countSummary, coverageLine, orderLine, priceSentence, pricesNote, quietNote, sectorSentence, staleHoldingsNote, whySentence } from './pickSentences'
+import { cashSentence, countSummary, coverageLine, orderLine, priceSentence, pricesLine, pricesNote, quietNote, sectorSentence, staleHoldingsNote, whySentence } from './pickSentences'
 
 const NOT_SYNCED = { ...PORTFOLIO, holdings_as_of: null }
 
 describe('the price sentence', () => {
   it('gives the month high as the limit when the price is inside the range', () => {
-    expect(priceSentence(buy('ICICI Bank'))).toBe('Buy at up to ₹1,438. Now ₹1,402.')
-    expect(priceSentence(add('HDFC Bank'))).toBe('Add at up to ₹1,012. Now ₹987.')
+    expect(priceSentence(buy('ICICI Bank'))).toBe('Buy at up to ₹1,438. Last close ₹1,402.')
+    expect(priceSentence(add('HDFC Bank'))).toBe('Add at up to ₹1,012. Last close ₹987.')
   })
 
   it('says to wait when the price is above the range', () => {
-    expect(priceSentence(buy('Eternal', { price: price('331.00', '318.90') }))).toBe('Now ₹331. Wait for ₹318 or lower.')
-    expect(priceSentence(buy('Near Co', { price: price('100.80', '100.85') }))).toBe('Buy at up to ₹100.85. Now ₹100.80.')
-    expect(priceSentence(buy('Near Co', { price: price('100.90', '100.85') }))).toBe('Now ₹100.90. Wait for ₹100.85 or lower.')
+    expect(priceSentence(buy('Eternal', { price: price('331.00', '318.90') }))).toBe('Last close ₹331. Wait for ₹318 or lower.')
+    expect(priceSentence(buy('Near Co', { price: price('100.80', '100.85') }))).toBe('Buy at up to ₹100.85. Last close ₹100.80.')
+    expect(priceSentence(buy('Near Co', { price: price('100.90', '100.85') }))).toBe('Last close ₹100.90. Wait for ₹100.85 or lower.')
   })
 
   it('gives only the price when no month range is on file', () => {
-    expect(priceSentence(buy('Eternal', { price: price('331.00', null) }))).toBe('Now ₹331.')
+    expect(priceSentence(buy('Eternal', { price: price('331.00', null) }))).toBe('Last close ₹331.')
   })
 
   it('says when no price is on file at all', () => {
@@ -171,5 +171,10 @@ describe('the summary lines', () => {
       /^Selling and trimming frees about ₹43,400\. Buying and adding costs about ₹[\d,]+, (so the full list needs about ₹[\d,]+ of new money|which leaves about ₹[\d,]+ unspent)\.$/,
     )
     expect(cashSentence([keep('TCS')])).toBeNull()
+  })
+
+  it('dates the prices by the newest close behind any action', () => {
+    expect(pricesLine([buy('ICICI Bank'), sell('Cipla')])).toBe('Prices are closing prices from 21 Nov 2026.')
+    expect(pricesLine([buy('No Price Co', { price: null })])).toBeNull()
   })
 })

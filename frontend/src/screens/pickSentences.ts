@@ -97,10 +97,10 @@ export function priceSentence(action: PickAction): string {
 
 function limitSentence(verb: string, price: PickPrice | null): string {
   if (price === null) return 'No price on file yet.'
-  if (price.within_range === null || price.month_high === null) return `Now ${formatRupees(price.close)}.`
+  if (price.within_range === null || price.month_high === null) return `Last close ${formatRupees(price.close)}.`
   // Within a rupee of each other, whole rupees can show "now" above a limit it is under.
   const close = new Big(price.close).minus(price.month_high).abs().lt(1)
-  const now = `Now ${close ? formatInr(price.close) : formatRupees(price.close)}.`
+  const now = `Last close ${close ? formatInr(price.close) : formatRupees(price.close)}.`
   const limit = close ? formatInr(price.month_high) : formatRupees(price.month_high, { round: 'down' })
   return price.within_range ? `${verb} at up to ${limit}. ${now}` : `${now} Wait for ${limit} or lower.`
 }
@@ -268,6 +268,13 @@ export function cashSentence(actions: readonly PickAction[]): string | null {
     ? `so the full list needs about ${formatAboutInr(gap.toFixed(4))} of new money.`
     : `which leaves about ${formatAboutInr(gap.abs().toFixed(4))} unspent.`
   return `Selling and trimming frees about ${formatAboutInr(frees.toFixed(4))}. Buying and adding costs about ${formatAboutInr(costs.toFixed(4))}, ${tail}`
+}
+
+/** `Prices are closing prices from 20 Nov 2026.`, from the newest close behind any action. Null with no price. */
+export function pricesLine(actions: readonly PickAction[]): string | null {
+  const days = actions.flatMap((action) => (action.price === null ? [] : [action.price.close_date]))
+  if (days.length === 0) return null
+  return `Prices are closing prices from ${formatIstDate(days.reduce((newest, day) => (day > newest ? day : newest)))}.`
 }
 
 /** `October 2026 list from 472 of 480 fund schemes.` */
