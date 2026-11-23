@@ -20,6 +20,7 @@ from alphapulse.models import FundMonth, Notification, Suggestion
 from alphapulse.models.enums import (
     LoginStatus,
     NotificationChannel,
+    NotificationStatus,
     SuggestionKind,
     SuggestionState,
 )
@@ -280,3 +281,29 @@ def test_an_unsent_reminder_does_not_use_up_the_telegram_batch(
 
     assert messages(world, telegram_on, telegram) == 1
     assert telegram.texts[0].startswith("October 2026 fund picks are ready")
+
+
+def test_a_suggestion_another_process_is_sending_is_not_sent_again(
+    world: World, telegram: FakeTelegram, telegram_on: Settings
+) -> None:
+    ready(world)
+    built(world)
+
+    with Session(world.engine) as sending:
+        (found,) = sending.scalars(
+            select(Suggestion).where(Suggestion.kind == SuggestionKind.FUND_PICKS).with_for_update()
+        ).all()
+        assert messages(world, telegram_on, telegram) == 0
+        sending.add(
+            Notification(
+                suggestion_id=found.id,
+                channel=NotificationChannel.TELEGRAM,
+                status=NotificationStatus.DELIVERED,
+                attempted_at=NOW,
+                delivered_at=NOW,
+            )
+        )
+        sending.commit()
+
+    assert messages(world, telegram_on, telegram) == 0
+    assert telegram.texts == []

@@ -145,6 +145,28 @@ def _pending(session: Session, now: datetime) -> list[Suggestion]:
     return [suggestion for suggestion in found if wants_telegram(suggestion)][:TELEGRAM_BATCH]
 
 
+def _claim(session: Session, suggestion: Suggestion) -> bool:
+    """Locks the suggestion until its attempt is committed, and says whether it still needs
+    sending. Two jobs deliver, so one sending at the same moment skips it, or finds it sent once
+    the lock is free.
+    """
+    locked = session.scalar(
+        select(Suggestion.id)
+        .where(Suggestion.id == suggestion.id)
+        .with_for_update(skip_locked=True)
+    )
+    if locked is None:
+        return False
+    sent = session.scalar(
+        select(Notification.id).where(
+            Notification.suggestion_id == suggestion.id,
+            Notification.channel == NotificationChannel.TELEGRAM,
+            Notification.status == NotificationStatus.DELIVERED,
+        )
+    )
+    return sent is None
+
+
 def deliver(
     session: Session,
     settings: Settings,
@@ -153,8 +175,9 @@ def deliver(
     transport: httpx2.BaseTransport | None = None,
 ) -> int:
     """Copies each pending suggestion to Telegram and commits each attempt as it is recorded,
-    so a run that fails later does not send a message twice. Stops at the first one Telegram
-    does not take and leaves the rest for the next run. Returns the suggestions it tried.
+    so a run that fails later does not send a message twice. Skips one another process is
+    sending. Stops at the first one Telegram does not take and leaves the rest for the next run.
+    Returns the suggestions it tried.
     """
     unusable: str | None = None
     try:
@@ -175,6 +198,8 @@ def deliver(
     tried = 0
     with telegram.open_telegram(bot, transport) as chat:
         for suggestion in pending:
+            if not _claim(session, suggestion):
+                continue
             tried += 1
             try:
                 chat.send(telegram_text(suggestion))
