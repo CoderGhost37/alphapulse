@@ -197,7 +197,7 @@ def _words(line: PicksDigestLine) -> str:
                     f"{inr(line.amount or Decimal(0))} share."
                 )
             wait = ", wait for it" if line.within is False else ""
-            now = f"Now {inr(line.close, 2)}{wait}."
+            now = f"Last close {inr(line.close, 2)}{wait}."
             return f"{line.name}{ceiling}, {about} ({_shares(line.shares)}). {now}"
 
 

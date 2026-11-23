@@ -166,7 +166,7 @@ def test_the_telegram_message_names_coverage_changes_and_at_most_12_orders(
         "Sell\n- S40 at the market, about ₹10,000 (100 shares).",
     ]
     buys = paragraphs[5].split("\n")
-    assert buys[:2] == ["Buy", "- S30 up to ₹120.00, about ₹400 (4 shares). Now ₹100.00."]
+    assert buys[:2] == ["Buy", "- S30 up to ₹120.00, about ₹400 (4 shares). Last close ₹100.00."]
     assert len(buys) == 1 + 11
     assert paragraphs[6:] == [
         "and 14 more\n1 holding needs no change.",

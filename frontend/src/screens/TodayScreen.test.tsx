@@ -40,7 +40,9 @@ describe('Today', () => {
   it('heads the page with the month, his stock value and the counts', async () => {
     stubToday(today(ALL))
     renderApp('/')
-    expect(await screen.findByText('October 2026 list from 472 of 480 fund schemes.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('October 2026 list from 472 of 480 fund schemes. Prices are closing prices from 21 Nov 2026.'),
+    ).toBeInTheDocument()
     expect(screen.getByText('Your stock value in Groww').nextElementSibling).toHaveTextContent('₹7,00,000')
     expect(screen.getByText('1 to sell, 1 to trim, 1 to buy, 1 to add').parentElement).toHaveTextContent(
       '1 to sell, 1 to trim, 1 to buy, 1 to add, 1 needs no change. Keep 1 more just outside the list.',
@@ -57,8 +59,8 @@ describe('Today', () => {
   it.each([
     ['Sell', 'Hindustan Unilever', 'All 18 shares about ₹43,400', 'Sell at the market, about ₹2,410.', 'A stock is kept down to rank 35, so your target is 0%. You hold 6.2%.'],
     ['Trim', 'Reliance Industries', '84 shares about ₹1,08,000', 'Trim at the market, about ₹1,287.', 'Target 6.2% of your stocks. You hold 25.74%.'],
-    ['Buy', 'ICICI Bank', '39 shares about ₹54,700', 'Buy at up to ₹1,438. Now ₹1,402.', 'Target 10% of your stocks. You hold 0%.'],
-    ['Add', 'HDFC Bank', '43 shares about ₹42,400', 'Add at up to ₹1,012. Now ₹987.', 'Target 10% of your stocks. You hold 3.67%.'],
+    ['Buy', 'ICICI Bank', '39 shares about ₹54,700', 'Buy at up to ₹1,438. Last close ₹1,402.', 'Target 10% of your stocks. You hold 0%.'],
+    ['Add', 'HDFC Bank', '43 shares about ₹42,400', 'Add at up to ₹1,012. Last close ₹987.', 'Target 10% of your stocks. You hold 3.67%.'],
   ])('shows a %s row and its Why in the detail panel', async (kind, name, size, priceText, why) => {
     const user = userEvent.setup()
     stubToday(today(ALL))
@@ -111,8 +113,8 @@ describe('Today', () => {
     stubToday(today([buy('Eternal', { price: price('331.00', '318.90') }), buy('Coforge', { price: price('1695.00', null) })]))
     renderApp('/')
     const buys = await group('Buy')
-    expect(row(buys, 'Eternal')).toHaveTextContent('Now ₹331. Wait for ₹318 or lower.')
-    expect(row(buys, 'Coforge')).toHaveTextContent('Now ₹1,695.')
+    expect(row(buys, 'Eternal')).toHaveTextContent('Last close ₹331. Wait for ₹318 or lower.')
+    expect(row(buys, 'Coforge')).toHaveTextContent('Last close ₹1,695.')
     await user.click(row(buys, 'Coforge'))
     expect(screen.getByText('No October prices are on file for this stock, so there is no price limit yet.')).toBeInTheDocument()
   })
