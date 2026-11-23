@@ -1,5 +1,5 @@
-"""Splits and bonuses Kushagra confirms by hand, and the ones Upstox lists or an uploaded NSE
-file states that he has not.
+"""Splits, bonuses and demergers Kushagra confirms by hand, and the splits and bonuses Upstox
+lists or an uploaded NSE file states that he has not.
 
 An action is entered already confirmed, since entering it is the confirmation the plan asks
 for before lots change. It applies to every account's holding of the instrument, so each one
@@ -8,13 +8,23 @@ the Upstox response or the uploaded file that stated it, Upstox's when both do.
 
 A bonus lot is dated on the ex-date, since the ledger has no allotment date. An action whose
 ex-date is still to come is refused: until then the shares held do not change.
+
+Demerger. No source lists a demerger's terms, so every one is his: the company that demerged,
+the ex-date, the company that left, the shares allotted for every so many held, and the percent
+of the cost of acquisition the company's notice says moves to the new shares. In each account
+every lot held at the start of the ex-date keeps its quantity and date and loses that percent
+of its unsold cost and fees, and the holding of the company that left gets a lot for it with
+the same acquisition date and exactly the cost that moved, available from the ex-date. A
+demerger that would close a loop of demergers is refused, and so is any action of a company
+on the day a demerger allots its own shares, since nothing says which comes first.
 """
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
@@ -22,7 +32,9 @@ from alphapulse.corporate_actions import share_actions
 from alphapulse.ledger.audit import audit
 from alphapulse.ledger.errors import InvalidEntryError, LedgerRefusedError, NotFoundError
 from alphapulse.ledger.rebuild import day_text, guarded, instrument_holdings
-from alphapulse.models import CorporateAction, Instrument, Lot, LotMatch
+from alphapulse.lots.engine import PERCENT_PLACES
+from alphapulse.lots.store import Holding, InstrumentHolding, clear_lots
+from alphapulse.models import CorporateAction, Instrument
 from alphapulse.models.enums import CorporateActionType, Source
 
 RATIO_LIMIT = 1_000_000
@@ -96,7 +108,7 @@ def listed(session: Session, instrument_id: int) -> list[ListedSplitOrBonus]:
 
 
 def _state(session: Session, row: CorporateAction) -> dict[str, Any]:
-    return {
+    state: dict[str, Any] = {
         "isin": session.get_one(Instrument, row.instrument_id).isin,
         "type": row.type.value,
         "ex_date": row.ex_date.isoformat(),
@@ -104,12 +116,85 @@ def _state(session: Session, row: CorporateAction) -> dict[str, Any]:
         "ratio_to": row.ratio_to,
         "raw_artifact_id": row.raw_artifact_id,
     }
+    if row.child_instrument_id is not None and row.cost_share_percent is not None:
+        state["child_isin"] = session.get_one(Instrument, row.child_instrument_id).isin
+        state["cost_share_percent"] = f"{row.cost_share_percent.normalize():f}"
+    return state
 
 
 def _ratio(value: int, name: str) -> int:
     if not 0 < value <= RATIO_LIMIT:
         raise InvalidEntryError(f"The {name} must be a whole number from 1 to {RATIO_LIMIT:,}.")
     return value
+
+
+def _name(instrument: Instrument) -> str:
+    return instrument.symbol or instrument.name
+
+
+def _cost_share(value: Decimal | None) -> Decimal:
+    if value is None:
+        raise InvalidEntryError(
+            "A demerger needs the percent of the cost that moves to the new shares, as the "
+            "company's notice on the cost of acquisition states it."
+        )
+    if not value.is_finite() or not 0 < value < 100:
+        raise InvalidEntryError("The cost share must be above 0% and below 100%.")
+    if value != round(value, PERCENT_PLACES):
+        raise InvalidEntryError(f"The cost share takes at most {PERCENT_PLACES} decimal places.")
+    return value
+
+
+def _demerges_into(session: Session, start: int, target: int) -> bool:
+    """Whether shares of `target` descend from `start` through the demergers entered."""
+    children: dict[int, list[int]] = {}
+    for parent, child in session.execute(
+        select(CorporateAction.instrument_id, CorporateAction.child_instrument_id).where(
+            CorporateAction.child_instrument_id.is_not(None)
+        )
+    ):
+        if child is not None:
+            children.setdefault(parent, []).append(child)
+    seen: set[int] = set()
+    queue = [start]
+    while queue:
+        at = queue.pop()
+        if at == target:
+            return True
+        if at not in seen:
+            seen.add(at)
+            queue += children.get(at, [])
+    return False
+
+
+def _refuse_same_day(
+    session: Session, instrument: Instrument, child: Instrument | None, ex_date: date
+) -> None:
+    """A company's own action on the day a demerger allots its shares has no stated order."""
+    allotted = session.scalars(
+        select(CorporateAction).where(
+            CorporateAction.child_instrument_id == instrument.id, CorporateAction.ex_date == ex_date
+        )
+    ).first()
+    if allotted is not None:
+        raise LedgerRefusedError(
+            f"{_name(instrument)} is allotted shares in a demerger with the same ex-date, "
+            f"{day_text(ex_date)} (corporate action {allotted.id}), and nothing says whether "
+            "this action counts those shares. It is not entered."
+        )
+    if child is None:
+        return
+    own = session.scalars(
+        select(CorporateAction).where(
+            CorporateAction.instrument_id == child.id, CorporateAction.ex_date == ex_date
+        )
+    ).first()
+    if own is not None:
+        raise LedgerRefusedError(
+            f"{_name(child)} has a {own.type.value} of its own with the same ex-date, "
+            f"{day_text(ex_date)} (corporate action {own.id}), and nothing says whether it "
+            "counts the shares this demerger allots. It is not entered."
+        )
 
 
 def add_action(
@@ -121,11 +206,34 @@ def add_action(
     ratio_to: int,
     *,
     now: datetime,
+    child: Instrument | None = None,
+    cost_share_percent: Decimal | None = None,
 ) -> CorporateAction:
+    """Confirm an action. `child`, the company that left, and `cost_share_percent`, the percent
+    of each lot's cost that moves to its shares, are a demerger's and only a demerger's.
+    """
     _ratio(ratio_from, "first number of the ratio")
     _ratio(ratio_to, "second number of the ratio")
     if type is CorporateActionType.SPLIT and ratio_from == ratio_to:
         raise InvalidEntryError(f"A {ratio_from}:{ratio_to} split leaves every holding as it was.")
+    if type is CorporateActionType.DEMERGER:
+        if child is None:
+            raise InvalidEntryError("A demerger needs the share of the company that left.")
+        if child.id == instrument.id:
+            raise InvalidEntryError(
+                f"{_name(instrument)} cannot be demerged from itself: name the share of the "
+                "company that left."
+            )
+        cost_share_percent = _cost_share(cost_share_percent)
+        if _demerges_into(session, child.id, instrument.id):
+            raise LedgerRefusedError(
+                f"{_name(instrument)} already comes from {_name(child)} through the demergers "
+                "entered, so this one would make each the source of the other."
+            )
+    elif child is not None or cost_share_percent is not None:
+        raise InvalidEntryError(
+            f"Only a demerger names another share and a cost share, not a {type.value}."
+        )
     today = now.astimezone(IST).date()
     if ex_date > today:
         raise InvalidEntryError(
@@ -144,6 +252,7 @@ def add_action(
             f"{instrument.symbol or instrument.name} already has a {type.value} with ex-date "
             f"{day_text(ex_date)} (corporate action {clash}). Delete it to enter it again."
         )
+    _refuse_same_day(session, instrument, child, ex_date)
     match = min(
         (
             item
@@ -160,11 +269,17 @@ def add_action(
         ex_date=ex_date,
         ratio_from=ratio_from,
         ratio_to=ratio_to,
+        child_instrument_id=None if child is None else child.id,
+        cost_share_percent=cost_share_percent,
         confirmed_at=now,
         source=Source.MANUAL,
         raw_artifact_id=None if match is None else match.raw_artifact_id,
     )
-    guarded(session, instrument_holdings(session, instrument.id), lambda: session.add(row))
+    held = instrument_holdings(session, instrument.id)
+    allotted: list[Holding] = (
+        [] if child is None else [InstrumentHolding(h.account_id, child.id) for h in held]
+    )
+    guarded(session, [*held, *allotted], lambda: session.add(row))
     audit(
         session,
         action="corporate_action_add",
@@ -178,8 +293,8 @@ def add_action(
 
 
 def delete_action(session: Session, action_id: int, *, now: datetime) -> None:
-    """Remove an action entered by hand and rebuild the lots without it. Refused when a later
-    sell needed the units it added.
+    """Remove an action entered by hand and rebuild the lots without it, on both sides of a
+    demerger. Refused when a later sell needed the units it added.
     """
     row = session.get(CorporateAction, action_id)
     if row is None:
@@ -190,15 +305,15 @@ def delete_action(session: Session, action_id: int, *, now: datetime) -> None:
         )
     before = _state(session, row)
 
+    held = instrument_holdings(session, row.instrument_id)
+
     def remove() -> None:
-        # Lots made by the action, and every lot that descends from one, point at it. The
-        # rebuild that follows makes them again from what is left.
-        lots = select(Lot.id).where(Lot.instrument_id == row.instrument_id)
-        session.execute(delete(LotMatch).where(LotMatch.lot_id.in_(lots)))
-        session.execute(delete(Lot).where(Lot.instrument_id == row.instrument_id))
+        # Lots made by the action, and every lot that descends from one, point at it, in the
+        # company that left too. The rebuild that follows makes them again from what is left.
+        clear_lots(session, held)
         session.delete(row)
 
-    guarded(session, instrument_holdings(session, row.instrument_id), remove)
+    guarded(session, held, remove)
     audit(
         session,
         action="corporate_action_delete",

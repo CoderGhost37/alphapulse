@@ -17,7 +17,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0046"
+HEAD = "0047"
 
 CATALOG = text(
     """
@@ -1238,3 +1238,64 @@ def test_0041_downgrade_forgets_a_files_raw_copy_and_keeps_the_ledger_action_it_
     assert (artifacts, tuple(action)) == (0, (date(2024, 10, 28), None))
     with pytest.raises(IntegrityError), at_head.begin() as connection:
         connection.execute(text(NSE_FILE_ARTIFACT))
+
+
+def test_0047_downgrade_drops_a_demerger_with_the_lots_of_both_companies(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    with at_head.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO instrument (isin, symbol, name, asset_class) VALUES "
+                "('INE0D0A01010', 'MOTHERCO', 'Motherco', 'equity'), "
+                "('INE0D0B01018', 'SPUNCO', 'Spunco', 'equity'), "
+                "('INE0D0C01016', 'OTHERCO', 'Otherco', 'equity')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO account (kind, institution, number) VALUES ('demat', 'Groww', 'Main')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO transaction (account_id, instrument_id, type, trade_date, quantity, "
+                "price, amount, source, source_ref) SELECT a.id, i.id, 'buy', '2021-03-10', 10, "
+                "100, 1000, 'manual', i.symbol FROM account a, instrument i "
+                "WHERE i.symbol <> 'SPUNCO'"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO lot (account_id, instrument_id, acquired_on, original_quantity, "
+                "remaining_quantity, unit_cost, transaction_id) SELECT t.account_id, "
+                "t.instrument_id, t.trade_date, 10, 10, 100, t.id FROM transaction t"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO corporate_action (instrument_id, type, ex_date, ratio_from, ratio_to, "
+                "child_instrument_id, cost_share_percent, confirmed_at, source) SELECT p.id, "
+                "'demerger', '2024-01-15', 1, 1, c.id, 30, now(), 'manual' "
+                "FROM instrument p, instrument c "
+                "WHERE p.symbol = 'MOTHERCO' AND c.symbol = 'SPUNCO'"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO lot (account_id, instrument_id, acquired_on, available_from, "
+                "original_quantity, remaining_quantity, unit_cost, corporate_action_id, "
+                "parent_lot_id) SELECT l.account_id, a.child_instrument_id, l.acquired_on, "
+                "a.ex_date, 10, 10, 30, a.id, l.id FROM lot l JOIN corporate_action a "
+                "ON a.instrument_id = l.instrument_id"
+            )
+        )
+
+    command.downgrade(alembic_config, "0046")
+
+    with at_head.connect() as connection:
+        actions = connection.scalar(text("SELECT count(*) FROM corporate_action"))
+        left = connection.scalars(
+            text("SELECT i.symbol FROM lot l JOIN instrument i ON i.id = l.instrument_id")
+        ).all()
+    assert (actions, left) == (0, ["OTHERCO"])

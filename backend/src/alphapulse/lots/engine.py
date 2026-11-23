@@ -3,13 +3,17 @@
 `replay` is pure: the same events give the same lots, matches and issues, whatever order
 they arrive in. Rebuilding from the whole ledger is how an import stays safe to rerun.
 
-Order within one date: corporate actions first, because entitlement is fixed on holdings at
-the start of the ex-date. Then acquisitions, then disposals, so a same-day buy and sell
-does not look like a short sale. Within each group, events with an execution time come
-first in time order, then the rest, and the transaction or action id breaks ties.
+Order within one date: shares allotted in another holding's demerger first, then corporate
+actions, because entitlement is fixed on holdings at the start of the ex-date. Then
+acquisitions, then disposals, so a same-day buy and sell does not look like a short sale.
+Within each group, events with an execution time come first in time order, then the rest,
+and the transaction or action id breaks ties.
 
 FIFO takes the lot with the earliest acquisition date first, then the lot created first.
-A lot acquired after the sale date, such as a bonus lot not yet allotted, cannot be sold.
+A lot has two dates. `acquired_on` is the date its holding period counts from, and
+`available_from` is the first date its units exist to sell. They differ only for shares
+allotted in a demerger. A lot not yet available on the sale date, such as a bonus lot not
+yet allotted, cannot be sold.
 
 Rounding. Money is kept to 4 places and quantities to 6, the schema's scales. Inputs with
 more places are rejected. A lot's cost and fees are shared over its matches by cumulative
@@ -27,6 +31,20 @@ acquisition date and locked date, and takes over the unsold cost and fees. A bon
 adds a zero-cost lot acquired on the allotment date and linked to its parent lot. Cash
 paid in lieu of a fractional entitlement is not modelled here: record it as a sale of the
 fraction, which the lots then cover.
+
+Demergers. A demerger touches two holdings, and each is still replayed alone. In the
+holding of the company that demerged, a `Demerger` replaces each held lot with a successor
+of the same quantity, acquisition date and locked date, whose cost and fees are the unsold
+cost and fees less the part that moved: `round(unsold * cost_percent / 100)`, half to even.
+The book lists what moved as one `Entitlement` per lot, with the shares allotted on it, so
+for every lot the successor's cost plus the entitlement's cost is the unsold cost exactly.
+In the holding of the company that left, an `Allotment` carries those entitlements and makes
+one lot from each: acquired on the parent lot's acquisition date, since the holding period
+carries over, and available from the ex-date, since no share of it existed before. The
+ledger states no allotment or listing date, so the ex-date is the earliest the shares could
+be sold. Entitlements are apportioned as for a bonus, so the allotted lots can add up to a
+part of a share. A company allots whole shares on the whole holding and pays cash for the
+fraction, which is likewise recorded as a sale of the fraction.
 """
 
 from collections.abc import Iterable
@@ -46,8 +64,9 @@ ActionId = NewType("ActionId", int)
 MONEY_PLACES = 4
 PRICE_PLACES = 8
 QUANTITY_PLACES = 6
+PERCENT_PLACES = 4
 
-type Origin = FromTransaction | FromAction
+type Origin = FromTransaction | FromAction | Kept | Allotted
 
 
 @dataclass(frozen=True)
@@ -57,8 +76,39 @@ class FromTransaction:
 
 @dataclass(frozen=True)
 class FromAction:
+    """A split's successor of lot `parent`, or the bonus lot on it."""
+
     action: ActionId
     parent: Origin
+
+
+@dataclass(frozen=True)
+class Kept:
+    """What a demerger left of lot `parent`, in the same holding."""
+
+    action: ActionId
+    parent: Origin
+
+
+@dataclass(frozen=True)
+class Allotted:
+    """Shares allotted in a demerger on lot `parent`, which is a lot of the holding that
+    demerged, not of this one.
+    """
+
+    action: ActionId
+    parent: Origin
+
+
+def through_demerger(origin: Origin) -> bool:
+    """Whether a demerger apportioned the lot's cost, on either side of it."""
+    match origin:
+        case FromTransaction():
+            return False
+        case FromAction(_, parent):
+            return through_demerger(parent)
+        case Kept() | Allotted():
+            return True
 
 
 @dataclass(frozen=True)
@@ -111,6 +161,48 @@ class Bonus:
 
 
 @dataclass(frozen=True)
+class Demerger:
+    """Every `ratio_from` units held receive `ratio_to` shares of the company that left, in
+    that company's holding, and `cost_percent` percent of each lot's unsold cost and fees
+    moves to them.
+    """
+
+    id: ActionId
+    ex_date: date
+    ratio_from: int
+    ratio_to: int
+    cost_percent: Decimal
+
+
+@dataclass(frozen=True)
+class Entitlement:
+    """What a demerger gave on one lot: the shares allotted and the cost and fees that left
+    the lot for them.
+    """
+
+    action: ActionId
+    lot: Origin
+    acquired_on: date
+    quantity: Decimal
+    cost: Decimal
+    fees: Decimal
+    locked_until: date | None
+
+
+@dataclass(frozen=True)
+class Allotment:
+    """The shares this holding received in the demerger `id` of another holding, exactly as
+    that holding's replay lists them. `unsettled` says why that holding's own ledger does not
+    add up, when it does not.
+    """
+
+    id: ActionId
+    ex_date: date
+    entitlements: tuple[Entitlement, ...]
+    unsettled: str | None = None
+
+
+@dataclass(frozen=True)
 class Reversal:
     """A statement row that cancels an earlier transaction, such as a rejected purchase."""
 
@@ -120,14 +212,16 @@ class Reversal:
     quantity: Decimal
 
 
-type Event = Acquisition | Disposal | Split | Bonus | Reversal
-type _Applied = Acquisition | Disposal | Split | Bonus
+type Event = Acquisition | Disposal | Split | Bonus | Demerger | Allotment | Reversal
+type _Action = Split | Bonus | Demerger
+type _Applied = Acquisition | Disposal | Split | Bonus | Demerger | Allotment
 
 
 @dataclass(frozen=True)
 class Lot:
     origin: Origin
     acquired_on: date
+    available_from: date
     original_quantity: Decimal
     remaining_quantity: Decimal
     cost: Decimal
@@ -162,6 +256,11 @@ class IssueKind(StrEnum):
     OVERSELL = "oversell"
     ACTION_ON_EMPTY_POSITION = "action_on_empty_position"
     UNMATCHED_REVERSAL = "unmatched_reversal"
+    UNSETTLED_ALLOTMENT = "unsettled_allotment"
+
+
+# An action that found nothing held changed no lot, so the lots are still right.
+NOT_BLOCKING = frozenset({IssueKind.ACTION_ON_EMPTY_POSITION})
 
 
 @dataclass(frozen=True)
@@ -178,6 +277,8 @@ class LotBook:
     lots: tuple[Lot, ...]
     matches: tuple[Match, ...]
     issues: tuple[Issue, ...]
+    # What this holding's demergers allotted in other holdings, lot by lot.
+    entitlements: tuple[Entitlement, ...] = ()
 
 
 def replay(events: Iterable[Event], *, lock_months: int | None = None) -> LotBook:
@@ -189,6 +290,7 @@ def replay(events: Iterable[Event], *, lock_months: int | None = None) -> LotBoo
         lots=tuple(lot.freeze() for lot in state.lots),
         matches=tuple(state.matches),
         issues=tuple(state.issues),
+        entitlements=tuple(state.entitlements),
     )
 
 
@@ -196,6 +298,7 @@ def replay(events: Iterable[Event], *, lock_months: int | None = None) -> LotBoo
 class _OpenLot:
     origin: Origin
     acquired_on: date
+    available_from: date
     original: Decimal
     remaining: Decimal
     cost: Decimal
@@ -219,6 +322,7 @@ class _OpenLot:
         return Lot(
             origin=self.origin,
             acquired_on=self.acquired_on,
+            available_from=self.available_from,
             original_quantity=self.original,
             remaining_quantity=self.remaining,
             cost=self.cost,
@@ -235,9 +339,10 @@ class _State:
     lots: list[_OpenLot] = field(default_factory=list)
     matches: list[Match] = field(default_factory=list)
     issues: list[Issue] = field(default_factory=list)
+    entitlements: list[Entitlement] = field(default_factory=list)
 
     def held_on(self, day: date) -> list[_OpenLot]:
-        held = [lot for lot in self.lots if lot.remaining > 0 and lot.acquired_on <= day]
+        held = [lot for lot in self.lots if lot.remaining > 0 and lot.available_from <= day]
         return sorted(held, key=lambda lot: lot.acquired_on)
 
     def flag(self, kind: IssueKind, event: Event, message: str) -> None:
@@ -254,6 +359,7 @@ def _apply(state: _State, event: _Applied) -> None:
                 _OpenLot(
                     origin=FromTransaction(event.id),
                     acquired_on=event.on,
+                    available_from=event.on,
                     original=event.quantity,
                     remaining=event.quantity,
                     cost=event.amount,
@@ -267,6 +373,10 @@ def _apply(state: _State, event: _Applied) -> None:
             _split(state, event)
         case Bonus():
             _bonus(state, event)
+        case Demerger():
+            _demerge(state, event)
+        case Allotment():
+            _allot(state, event)
         case _:
             assert_never(event)
 
@@ -315,6 +425,7 @@ def _split(state: _State, split: Split) -> None:
             _OpenLot(
                 origin=FromAction(split.id, parent.origin),
                 acquired_on=parent.acquired_on,
+                available_from=parent.available_from,
                 original=quantity,
                 remaining=quantity,
                 cost=parent.remaining_share(parent.cost),
@@ -337,6 +448,7 @@ def _bonus(state: _State, bonus: Bonus) -> None:
                 _OpenLot(
                     origin=FromAction(bonus.id, parent.origin),
                     acquired_on=bonus.allotted_on,
+                    available_from=bonus.allotted_on,
                     original=quantity,
                     remaining=quantity,
                     cost=Decimal(0),
@@ -346,14 +458,88 @@ def _bonus(state: _State, bonus: Bonus) -> None:
             )
 
 
+def _demerge(state: _State, demerger: Demerger) -> None:
+    held = state.held_on(demerger.ex_date)
+    if not held:
+        state.flag(
+            IssueKind.ACTION_ON_EMPTY_POSITION, demerger, f"nothing held on {demerger.ex_date}"
+        )
+        return
+    quantities = _apportion([lot.remaining for lot in held], demerger.ratio_to, demerger.ratio_from)
+    if not all(quantities):
+        state.flag(IssueKind.INVALID_EVENT, demerger, "the demerger allots a lot no shares")
+        return
+    part = Fraction(demerger.cost_percent) / 100
+    for parent, quantity in zip(held, quantities, strict=True):
+        cost = parent.remaining_share(parent.cost)
+        fees = parent.remaining_share(parent.fees)
+        moved_cost = _round(Fraction(cost) * part)
+        moved_fees = _round(Fraction(fees) * part)
+        state.entitlements.append(
+            Entitlement(
+                action=demerger.id,
+                lot=parent.origin,
+                acquired_on=parent.acquired_on,
+                quantity=quantity,
+                cost=moved_cost,
+                fees=moved_fees,
+                locked_until=parent.locked_until,
+            )
+        )
+        state.lots.append(
+            _OpenLot(
+                origin=Kept(demerger.id, parent.origin),
+                acquired_on=parent.acquired_on,
+                available_from=parent.available_from,
+                original=parent.remaining,
+                remaining=parent.remaining,
+                cost=cost - moved_cost,
+                fees=fees - moved_fees,
+                locked_until=parent.locked_until,
+            )
+        )
+        parent.remaining = Decimal(0)
+
+
+def _allot(state: _State, allotment: Allotment) -> None:
+    for entitlement in allotment.entitlements:
+        state.lots.append(
+            _OpenLot(
+                origin=Allotted(allotment.id, entitlement.lot),
+                acquired_on=entitlement.acquired_on,
+                available_from=allotment.ex_date,
+                original=entitlement.quantity,
+                remaining=entitlement.quantity,
+                cost=entitlement.cost,
+                fees=entitlement.fees,
+                locked_until=entitlement.locked_until,
+            )
+        )
+    if allotment.unsettled is not None:
+        state.flag(IssueKind.UNSETTLED_ALLOTMENT, allotment, allotment.unsettled)
+
+
+def _kind(event: Event) -> int:
+    """Transactions, corporate actions and allotments each number their ids apart."""
+    match event:
+        case Acquisition() | Disposal() | Reversal():
+            return 0
+        case Split() | Bonus() | Demerger():
+            return 1
+        case Allotment():
+            return 2
+        case _:
+            assert_never(event)
+
+
 def _prepare(events: Iterable[Event], issues: list[Issue]) -> list[_Applied]:
-    seen: set[tuple[bool, int]] = set()
+    seen: set[tuple[int, int]] = set()
     kept: dict[TransactionId, Acquisition | Disposal] = {}
-    actions: list[Split | Bonus] = []
+    actions: list[_Action | Allotment] = []
     reversals: list[Reversal] = []
     for event in events:
         problem = _invalid(event)
-        identity = (isinstance(event, Split | Bonus), event.id)
+        identity = (_kind(event), event.id)
         if problem:
             issues.append(Issue(IssueKind.INVALID_EVENT, event, problem))
         elif identity in seen:
@@ -363,7 +549,7 @@ def _prepare(events: Iterable[Event], issues: list[Issue]) -> list[_Applied]:
             match event:
                 case Acquisition() | Disposal():
                     kept[event.id] = event
-                case Split() | Bonus():
+                case Split() | Bonus() | Demerger() | Allotment():
                     actions.append(event)
                 case Reversal():
                     reversals.append(event)
@@ -389,16 +575,49 @@ def _invalid(event: Event) -> str | None:
             for name, value in (("amount", event.amount), ("fees", event.fees)):
                 if not _fits(value, MONEY_PLACES) or value < 0:
                     return f"{name} {value} is not a non-negative {MONEY_PLACES}-place number"
-        case Split() | Bonus():
+        case Split() | Bonus() | Demerger():
             if event.ratio_from <= 0 or event.ratio_to <= 0:
                 return f"ratio {event.ratio_from}:{event.ratio_to} is not positive"
             if isinstance(event, Bonus) and event.allotted_on < event.ex_date:
                 return f"allotted on {event.allotted_on}, before the ex-date {event.ex_date}"
+            if isinstance(event, Demerger) and not (
+                _fits(event.cost_percent, PERCENT_PLACES) and 0 < event.cost_percent < 100
+            ):
+                return (
+                    f"cost share {event.cost_percent} is not a {PERCENT_PLACES}-place percent "
+                    "above 0 and below 100"
+                )
+        case Allotment():
+            return _invalid_allotment(event)
         case Reversal():
             if not _fits(event.quantity, QUANTITY_PLACES) or event.quantity <= 0:
                 return f"quantity {event.quantity} is not a positive {QUANTITY_PLACES}-place number"
         case _:
             assert_never(event)
+    return None
+
+
+def _invalid_allotment(allotment: Allotment) -> str | None:
+    if not allotment.entitlements:
+        return "allots nothing"
+    lots = [entitlement.lot for entitlement in allotment.entitlements]
+    if len(set(lots)) != len(lots):
+        return "allots twice on one lot"
+    for entitlement in allotment.entitlements:
+        if entitlement.action != allotment.id:
+            return f"carries an entitlement of action {entitlement.action}"
+        if not _fits(entitlement.quantity, QUANTITY_PLACES) or entitlement.quantity <= 0:
+            return (
+                f"quantity {entitlement.quantity} is not a positive {QUANTITY_PLACES}-place number"
+            )
+        for name, value in (("cost", entitlement.cost), ("fees", entitlement.fees)):
+            if not _fits(value, MONEY_PLACES) or value < 0:
+                return f"{name} {value} is not a non-negative {MONEY_PLACES}-place number"
+        if entitlement.acquired_on > allotment.ex_date:
+            return (
+                f"a lot acquired on {entitlement.acquired_on}, after the ex-date "
+                f"{allotment.ex_date}"
+            )
     return None
 
 
@@ -417,12 +636,14 @@ _UNTIMED = datetime.min.replace(tzinfo=UTC)
 
 def _order(event: _Applied) -> tuple[date, int, bool, datetime, int]:
     match event:
-        case Split() | Bonus():
+        case Allotment():
             return (event.ex_date, 0, True, _UNTIMED, event.id)
+        case Split() | Bonus() | Demerger():
+            return (event.ex_date, 1, True, _UNTIMED, event.id)
         case Acquisition():
-            return (event.on, 1, event.at is None, event.at or _UNTIMED, event.id)
-        case Disposal():
             return (event.on, 2, event.at is None, event.at or _UNTIMED, event.id)
+        case Disposal():
+            return (event.on, 3, event.at is None, event.at or _UNTIMED, event.id)
         case _:
             assert_never(event)
 

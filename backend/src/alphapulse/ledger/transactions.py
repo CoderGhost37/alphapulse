@@ -11,6 +11,9 @@ the Act allows no deduction for it, so it is left out and only `stt_paid` record
 
 Scales. Quantities take at most 6 places, prices 8 and fees 4, the schema's scales, and more
 places are refused rather than rounded. A share or ETF in a demat is a whole number of units.
+The one exception is the part of a share a bonus or demerger allots: the company pays cash for
+it, which is entered as a sell of that fraction, and only a sell that leaves the holding at a
+whole number is taken.
 """
 
 import uuid
@@ -19,7 +22,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
@@ -27,9 +30,9 @@ from alphapulse.instruments import listings
 from alphapulse.ledger.accounts import get_account
 from alphapulse.ledger.audit import audit
 from alphapulse.ledger.errors import InvalidEntryError, LedgerRefusedError, NotFoundError
-from alphapulse.ledger.rebuild import day_text, guarded, holding_of
-from alphapulse.lots.store import InstrumentHolding, SchemeHolding
-from alphapulse.models import Account, CashFlow, Instrument, Lot, LotMatch, Scheme, Transaction
+from alphapulse.ledger.rebuild import book_of, day_text, guarded, holding_of
+from alphapulse.lots.store import InstrumentHolding, SchemeHolding, clear_lots
+from alphapulse.models import Account, CashFlow, Instrument, Scheme, Transaction
 from alphapulse.models.enums import AccountKind, AssetClass, Source, TransactionType
 
 NOTE_LENGTH = 500
@@ -125,7 +128,7 @@ def _validate(entry: Entry, account: Account, target: Instrument | Scheme, today
     quantity = checked_number(
         entry.quantity, "quantity", QUANTITY_PLACES, QUANTITY_LIMIT, positive=True
     )
-    if is_share and quantity != quantity.to_integral_value():
+    if is_share and entry.type is not TransactionType.SELL and not _whole(quantity):
         raise InvalidEntryError(
             f"A demat holds whole shares and ETF units, so the quantity {quantity:f} must be a "
             "whole number."
@@ -148,6 +151,24 @@ def _validate(entry: Entry, account: Account, target: Instrument | Scheme, today
         stt_paid=entry.stt_paid,
         note=parse_note(entry.note),
     )
+
+
+def _whole(quantity: Decimal) -> bool:
+    return quantity == quantity.to_integral_value()
+
+
+def _keep_whole(session: Session, row: Transaction) -> None:
+    """Refuse a sell of part of a share unless it leaves the holding at whole shares."""
+    if row.instrument_id is None or _whole(row.quantity):
+        return
+    book = book_of(session, holding_of(row))
+    held = sum((lot.remaining_quantity for lot in book.lots), Decimal(0))
+    if not _whole(held):
+        raise InvalidEntryError(
+            f"A demat holds whole shares and ETF units. Part of a share is sold only as the "
+            f"cash a company pays for the fraction a bonus or demerger allotted, and this sell "
+            f"of {_plain(row.quantity)} would leave {_plain(held)}."
+        )
 
 
 def resolve_instrument(session: Session, isin: str) -> Instrument:
@@ -254,6 +275,7 @@ def add_transaction(
     )
     _fill(row, entry)
     guarded(session, [holding_of(row)], lambda: session.add(row), adding=row)
+    _keep_whole(session, row)
     audit(
         session,
         action="transaction_add",
@@ -289,6 +311,7 @@ def edit_transaction(
     entry = _validate(entry, account, target_of(session, row), _today(now))
     before = state_of(session, row)
     guarded(session, [holding_of(row)], lambda: _fill(row, entry))
+    _keep_whole(session, row)
     after = state_of(session, row)
     if after == before:
         return row
@@ -339,19 +362,9 @@ def delete_transaction(session: Session, transaction_id: int, *, now: datetime) 
     _keep_payouts_held(session, row)
 
     def remove() -> None:
-        # The holding's lots point at the transaction, so they go first; the rebuild that
-        # follows makes them again from what is left.
-        lots = select(Lot.id).where(
-            Lot.account_id == row.account_id,
-            Lot.instrument_id.is_not_distinct_from(row.instrument_id),
-            Lot.scheme_id.is_not_distinct_from(row.scheme_id),
-        )
-        session.execute(
-            delete(LotMatch).where(
-                LotMatch.lot_id.in_(lots) | (LotMatch.sell_transaction_id == row.id)
-            )
-        )
-        session.execute(delete(Lot).where(Lot.id.in_(lots)))
+        # The holding's lots point at the transaction, so they go first, with the lots a
+        # demerger allotted on them; the rebuild that follows makes them again from what is left.
+        clear_lots(session, [holding])
         session.delete(row)
 
     guarded(session, [holding], remove)

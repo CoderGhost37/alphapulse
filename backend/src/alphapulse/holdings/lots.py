@@ -18,7 +18,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.ledger.rebuild import book_of, day_text, describe
-from alphapulse.lots.engine import FromAction, FromTransaction, Lot, Match, Origin
+from alphapulse.lots.engine import (
+    Allotted,
+    FromAction,
+    FromTransaction,
+    Kept,
+    Lot,
+    Match,
+    Origin,
+)
 from alphapulse.lots.periods import months_held
 from alphapulse.lots.store import Holding, stored_lots
 from alphapulse.models import (
@@ -118,39 +126,61 @@ def term_of(rules: list[Rule], tax_class: TaxClass, acquired_on: date, sold_on: 
     return Term(choice.term, choice.rule.code, choice.long_term_from, None, choice.recheck_due)
 
 
+def _chain(origin: Origin) -> list[Origin]:
+    """The origin and every origin it descends from, which a demerger takes into another
+    holding.
+    """
+    chain = [origin]
+    while not isinstance(chain[-1], FromTransaction):
+        chain.append(chain[-1].parent)
+    return chain
+
+
 def origin_names(session: Session, book_lots: list[Lot]) -> dict[Origin, str]:
-    transaction_ids = [
-        lot.origin.transaction for lot in book_lots if isinstance(lot.origin, FromTransaction)
-    ]
+    links = [link for lot in book_lots for link in _chain(lot.origin)]
+    transaction_ids = {link.transaction for link in links if isinstance(link, FromTransaction)}
     trades = {
         row.id: row
         for row in session.scalars(select(Transaction).where(Transaction.id.in_(transaction_ids)))
     }
-    action_ids = {lot.origin.action for lot in book_lots if isinstance(lot.origin, FromAction)}
+    action_ids = {link.action for link in links if not isinstance(link, FromTransaction)}
     actions = {
         row.id: row
         for row in session.scalars(
             select(CorporateAction).where(CorporateAction.id.in_(action_ids))
         )
     }
+    demergers = [row for row in actions.values() if row.child_instrument_id is not None]
+    named = {id_ for row in demergers for id_ in (row.instrument_id, row.child_instrument_id)}
+    symbols: dict[int | None, str] = {
+        row.id: row.symbol or row.name
+        for row in session.scalars(select(Instrument).where(Instrument.id.in_(named)))
+    }
     names: dict[Origin, str] = {}
-    for lot in book_lots:
-        match lot.origin:
-            case FromTransaction(transaction):
-                trade = trades[transaction]
-                kind = trade.type.value.replace("_", " ")
-                names[lot.origin] = (
-                    f"{kind.capitalize()} on {day_text(trade.trade_date)} (transaction {trade.id})"
-                )
-            case FromAction(action, parent):
-                row = actions[action]
-                verb = "Split" if row.type is CorporateActionType.SPLIT else "Bonus"
-                parent_name = names[parent]
-                names[lot.origin] = (
-                    f"{verb} {row.ratio_from}:{row.ratio_to} on {day_text(row.ex_date)}, from "
-                    f"{parent_name[:1].lower()}{parent_name[1:]}"
-                )
-    return names
+
+    def name(origin: Origin) -> str:
+        if origin not in names:
+            names[origin] = described(origin)
+        return names[origin]
+
+    def described(origin: Origin) -> str:
+        if isinstance(origin, FromTransaction):
+            trade = trades[origin.transaction]
+            kind = trade.type.value.replace("_", " ")
+            return f"{kind.capitalize()} on {day_text(trade.trade_date)} (transaction {trade.id})"
+        row = actions[origin.action]
+        ratio = f"{row.ratio_from}:{row.ratio_to}"
+        match origin:
+            case FromAction():
+                what = f"{'Split' if row.type is CorporateActionType.SPLIT else 'Bonus'} {ratio}"
+            case Kept():
+                what = f"After the demerger of {symbols[row.child_instrument_id]}"
+            case Allotted():
+                what = f"Demerger from {symbols[row.instrument_id]} {ratio}"
+        parent_name = name(origin.parent)
+        return f"{what} on {day_text(row.ex_date)}, from {parent_name[:1].lower()}{parent_name[1:]}"
+
+    return {lot.origin: name(lot.origin) for lot in book_lots}
 
 
 def lot_sheet(
@@ -166,7 +196,7 @@ def lot_sheet(
     rows = stored_lots(session, holding, book)
     open_lots = []
     for lot in book.lots:
-        if lot.remaining_quantity == 0 or lot.acquired_on > today:
+        if lot.remaining_quantity == 0 or lot.available_from > today:
             continue
         term = term_of(rules, tax_class, lot.acquired_on, today)
         days_to_long = None

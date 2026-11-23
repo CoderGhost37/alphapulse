@@ -90,6 +90,7 @@ class CashFlowKind(StrEnum):
 class CorporateActionType(StrEnum):
     SPLIT = "split"
     BONUS = "bonus"
+    DEMERGER = "demerger"
 
 
 class Timeframe(StrEnum):

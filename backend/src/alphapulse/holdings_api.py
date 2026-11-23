@@ -22,13 +22,12 @@ from alphapulse.holdings.valuation import (
     Totals,
     WithoutLots,
     Xirr,
-    holdings,
     money,
     portfolio,
 )
 from alphapulse.http_body import problems
 from alphapulse.ledger.rebuild import lock_months
-from alphapulse.lots.store import InstrumentHolding, SchemeHolding
+from alphapulse.lots.store import InstrumentHolding, SchemeHolding, holdings
 from alphapulse.models import Account, Instrument, Scheme, SchemeTaxClassification
 from alphapulse.models.enums import AccountKind, SchemeTaxClass, TaxTerm
 from alphapulse.screen_api import Exact
@@ -205,7 +204,11 @@ class LotTermOut(BaseModel):
 
 class OpenLotOut(BaseModel):
     origin: str
-    acquired_on: date
+    acquired_on: date = Field(description="The date the holding period counts from.")
+    available_from: date = Field(
+        description="The first date the units existed to sell. Later than `acquired_on` only "
+        "for shares allotted in a demerger, which keep the parent lot's date."
+    )
     original_quantity: Exact
     remaining_quantity: Exact
     unit_cost: Exact = Field(description="The lot's cost over its original quantity, 8 places.")
@@ -433,6 +436,7 @@ def _open_lot(item: OpenLot, whole: bool) -> OpenLotOut:
     return OpenLotOut(
         origin=item.origin,
         acquired_on=lot.acquired_on,
+        available_from=lot.available_from,
         original_quantity=_units(lot.original_quantity, whole),
         remaining_quantity=_units(lot.remaining_quantity, whole),
         unit_cost=lot.unit_cost,
@@ -500,7 +504,7 @@ def get_lots(
     if not wanted:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
-            f"No account has a transaction in {target}"
+            f"No account holds {target}"
             + ("." if account_id is None else f" in account {account_id}."),
         )
     today = now.astimezone(IST).date()

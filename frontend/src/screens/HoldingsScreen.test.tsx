@@ -137,6 +137,7 @@ const LOTS: HoldingLots = {
         {
           origin: 'Buy on 10 Jan 2025 (transaction 1)',
           acquired_on: '2025-01-10',
+          available_from: '2025-01-10',
           original_quantity: '10.000000',
           remaining_quantity: '6.000000',
           unit_cost: '1000.00000000',
@@ -152,6 +153,7 @@ const LOTS: HoldingLots = {
         {
           origin: 'Buy on 20 Nov 2025 (transaction 3)',
           acquired_on: '2025-11-20',
+          available_from: '2025-11-20',
           original_quantity: '5.000000',
           remaining_quantity: '5.000000',
           unit_cost: '1100.00000000',

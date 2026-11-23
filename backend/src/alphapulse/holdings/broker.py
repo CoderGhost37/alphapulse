@@ -4,8 +4,9 @@ The broker book is the latest good sync: the Groww demat account and each holdin
 on the sync's IST date. A sync that found nothing leaves an empty book, not the day before's.
 
 Reconciliation compares a holding's open lots on that date with Groww's quantity. Shares and
-ETF units are whole, so they must match exactly. A holding with no transaction in the account
-has no lots yet: its trades wait for the Groww trade export.
+ETF units are whole, so they must match exactly. A holding with no ledger in the account,
+neither a transaction nor shares allotted in a demerger, has no lots yet: its trades wait for
+the Groww trade export.
 """
 
 from dataclasses import dataclass
@@ -20,8 +21,8 @@ from alphapulse.clock import IST
 from alphapulse.ledger.rebuild import book_of
 from alphapulse.lots.engine import LotBook
 from alphapulse.lots.reconcile import SHARE_TOLERANCE, reconcile
-from alphapulse.lots.store import InstrumentHolding
-from alphapulse.models import Account, HoldingSnapshot, ProviderStatus, Transaction
+from alphapulse.lots.store import InstrumentHolding, holdings
+from alphapulse.models import Account, HoldingSnapshot, ProviderStatus
 from alphapulse.models.enums import AccountKind, Provider, Source
 
 GROWW = "Groww"
@@ -93,18 +94,14 @@ def check(broker: BrokerBook, instrument_id: int, book: LotBook | None) -> Check
 
 
 def checks(session: Session, broker: BrokerBook | None = None) -> dict[int, Check]:
-    """Each instrument Groww lists or the Groww account has a transaction in, by instrument id."""
+    """Each instrument Groww lists or the Groww account has a ledger in, by instrument id."""
     broker = broker or broker_book(session)
     if broker is None:
         return {}
     traded = {
-        instrument_id
-        for instrument_id in session.scalars(
-            select(Transaction.instrument_id)
-            .where(Transaction.account_id == broker.account.id)
-            .distinct()
-        )
-        if instrument_id is not None
+        holding.instrument_id
+        for holding in holdings(session)
+        if isinstance(holding, InstrumentHolding) and holding.account_id == broker.account.id
     }
     return {
         instrument_id: check(

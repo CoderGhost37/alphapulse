@@ -114,7 +114,10 @@ class EntryFields(BaseModel):
 
     type: TransactionType
     trade_date: date
-    quantity: DecimalText = Field(description="Units, at most 6 places; whole for a share.")
+    quantity: DecimalText = Field(
+        description="Units, at most 6 places; whole for a share, except a sell of the part of "
+        "a share a bonus or demerger allotted."
+    )
     price: DecimalText = Field(description="Rupees a unit, at most 8 places.")
     fees: DecimalText = Field(
         description="Brokerage, exchange and SEBI charges, stamp duty and GST, at most 4 places. "
@@ -215,6 +218,13 @@ class LedgerActionOut(BaseModel):
     ex_date: date
     ratio_from: int
     ratio_to: int
+    child_isin: str | None = Field(
+        description="For a demerger, the share of the company that left, allotted to holders."
+    )
+    child_label: str | None
+    cost_share_percent: Exact | None = Field(
+        description="For a demerger, the percent of each lot's cost that moved to those shares."
+    )
     confirmed_at: IstDatetime | None
     source: Source
     raw_artifact_id: int | None = Field(
@@ -232,7 +242,17 @@ class LedgerActionIn(BaseModel):
     ex_date: date
     ratio_from: int = Field(description="For every this many shares held...")
     ratio_to: int = Field(
-        description="...a split leaves this many in their place and a bonus adds this many."
+        description="...a split leaves this many in their place, a bonus adds this many, and a "
+        "demerger allots this many shares of the company that left."
+    )
+    child_isin: Isin | None = Field(
+        default=None, description="A demerger's only: the share of the company that left."
+    )
+    cost_share_percent: DecimalText | None = Field(
+        default=None,
+        description="A demerger's only: the percent of the cost of acquisition that moves to "
+        "the new shares, as the company's notice states it, above 0 and below 100 with at most "
+        "4 places.",
     )
 
 
@@ -288,6 +308,7 @@ def _transaction_out(db: Db, row: Transaction) -> LedgerTransactionOut:
 
 def _action_out(db: Db, row: CorporateAction) -> LedgerActionOut:
     instrument = db.get_one(Instrument, row.instrument_id)
+    child = None if row.child_instrument_id is None else db.get(Instrument, row.child_instrument_id)
     return LedgerActionOut(
         id=row.id,
         isin=instrument.isin,
@@ -296,6 +317,11 @@ def _action_out(db: Db, row: CorporateAction) -> LedgerActionOut:
         ex_date=row.ex_date,
         ratio_from=row.ratio_from,
         ratio_to=row.ratio_to,
+        child_isin=None if child is None else child.isin,
+        child_label=None if child is None else child.symbol or child.name,
+        cost_share_percent=None
+        if row.cost_share_percent is None
+        else row.cost_share_percent.normalize(),
         confirmed_at=row.confirmed_at,
         source=row.source,
         raw_artifact_id=row.raw_artifact_id,
@@ -558,7 +584,9 @@ def search_schemes(
 def list_actions(
     db: Db, isin: Annotated[str | None, Query(max_length=12)] = None
 ) -> list[LedgerActionOut]:
-    """Every split and bonus in the ledger, or one instrument's, newest ex-date first."""
+    """Every split, bonus and demerger in the ledger, or one instrument's, newest ex-date
+    first. A demerger is listed under the company that demerged.
+    """
     query = select(CorporateAction).order_by(
         CorporateAction.ex_date.desc(), CorporateAction.id.desc()
     )
@@ -594,16 +622,32 @@ def listed_actions(db: Db, isin: Annotated[str, Query(max_length=12)]) -> list[L
 
 @router.post("/corporate-actions", responses=problems(404, 409, 422))
 def add_action(body: LedgerActionIn, db: Db, now: Now) -> LedgerActionOut:
-    """Confirm a split or bonus by hand. It is stored confirmed and every account's lots of the
-    instrument are rebuilt: a split keeps each lot's date and cost, a bonus adds zero-cost lots
-    dated on the ex-date. Audited as `corporate_action_add`.
+    """Confirm a split, bonus or demerger by hand. It is stored confirmed and every account's
+    lots of the instrument are rebuilt: a split keeps each lot's date and cost, a bonus adds
+    zero-cost lots dated on the ex-date, and a demerger moves `cost_share_percent` of each
+    lot's cost to a lot of `child_isin` in the same account, which keeps the lot's acquisition
+    date and can be sold from the ex-date. Audited as `corporate_action_add`.
     """
     instrument = _instrument(db, body.isin)
-    row = _guard(
-        lambda: actions.add_action(
-            db, instrument, body.type, body.ex_date, body.ratio_from, body.ratio_to, now=now
+
+    def add() -> CorporateAction:
+        child = None
+        if body.child_isin is not None:
+            child = transactions.resolve_instrument(db, body.child_isin)
+        share = None if body.cost_share_percent is None else Decimal(body.cost_share_percent)
+        return actions.add_action(
+            db,
+            instrument,
+            body.type,
+            body.ex_date,
+            body.ratio_from,
+            body.ratio_to,
+            now=now,
+            child=child,
+            cost_share_percent=share,
         )
-    )
+
+    row = _guard(add)
     db.commit()
     return _action_out(db, row)
 
@@ -614,8 +658,9 @@ def add_action(body: LedgerActionIn, db: Db, now: Now) -> LedgerActionOut:
     responses=problems(404, 409),
 )
 def delete_action(action_id: int, db: Db, now: Now) -> Response:
-    """Remove a split or bonus entered by hand and rebuild the lots without it. Refused when a
-    later sell needed the units it added. Audited as `corporate_action_delete`.
+    """Remove a split, bonus or demerger entered by hand and rebuild the lots without it, in
+    both companies for a demerger. Refused when a later sell needed the units it added. Audited
+    as `corporate_action_delete`.
     """
     _guard(lambda: actions.delete_action(db, action_id, now=now))
     db.commit()

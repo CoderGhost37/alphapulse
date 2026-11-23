@@ -462,6 +462,12 @@ function LotItem({ lot }: { lot: OpenLot }) {
           <dt>Acquired</dt>
           <dd>{formatIstDate(lot.acquired_on)}</dd>
         </div>
+        {lot.available_from !== lot.acquired_on && (
+          <div>
+            <dt>Could be sold from</dt>
+            <dd>{formatIstDate(lot.available_from)}</dd>
+          </div>
+        )}
         <div>
           <dt>Quantity left</dt>
           <dd className="tabular">

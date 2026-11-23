@@ -17,7 +17,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
@@ -35,7 +35,8 @@ from alphapulse.ledger.transactions import (
     checked_number,
     resolve_scheme,
 )
-from alphapulse.models import Account, CashFlow, Instrument, Scheme, Transaction
+from alphapulse.lots.store import Holding, InstrumentHolding, SchemeHolding, first_held
+from alphapulse.models import Account, CashFlow, Instrument, Scheme
 from alphapulse.models.enums import AccountKind, CashFlowKind, Source
 
 
@@ -67,15 +68,10 @@ def _label(target: Instrument | Scheme) -> str:
     return (target.symbol or target.name) if isinstance(target, Instrument) else target.name
 
 
-def _first_trade(session: Session, account: Account, target: Instrument | Scheme) -> date | None:
-    held = (
-        Transaction.instrument_id == target.id
-        if isinstance(target, Instrument)
-        else Transaction.scheme_id == target.id
-    )
-    return session.scalar(
-        select(func.min(Transaction.trade_date)).where(Transaction.account_id == account.id, held)
-    )
+def _holding(account: Account, target: Instrument | Scheme) -> Holding:
+    if isinstance(target, Instrument):
+        return InstrumentHolding(account.id, target.id)
+    return SchemeHolding(account.id, target.id)
 
 
 def _validate(
@@ -102,7 +98,7 @@ def _validate(
             f"The TDS {tds:f} is more than the payout {amount:f}. Enter the gross payout as the "
             "amount and the tax deducted from it as the TDS."
         )
-    first = _first_trade(session, account, target)
+    first = first_held(session, _holding(account, target))
     if first is None:
         raise LedgerRefusedError(
             f"Account {account.id} has no transaction in {_label(target)}. Enter the purchase "
@@ -110,8 +106,8 @@ def _validate(
         )
     if entry.paid_on < first:
         raise LedgerRefusedError(
-            f"The payment date {day_text(entry.paid_on)} is before the first transaction in "
-            f"{_label(target)} in this account, on {day_text(first)}."
+            f"The payment date {day_text(entry.paid_on)} is before {_label(target)} was first "
+            f"held in this account, on {day_text(first)}."
         )
     return PayoutEntry(entry.paid_on, amount, tds)
 

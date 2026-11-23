@@ -5,6 +5,10 @@ A change is refused when the rebuild finds an issue the holding did not have bef
 beyond what the lots hold on its date, an invalid or duplicate event. A corporate action on a
 holding with nothing held on its ex-date, such as a split after every unit was sold, is not a
 reason to refuse: it is instrument-wide, and another account may hold the instrument.
+
+A demerger ties holdings together: the shares it allots are worked out from the lots of the
+holding that demerged. So a change to a holding also rebuilds, after it, every holding allotted
+shares from it, and is refused for an issue it adds to any of them.
 """
 
 from collections.abc import Callable, Iterable
@@ -16,8 +20,11 @@ from sqlalchemy.orm import Session
 
 from alphapulse.ledger.errors import LedgerRefusedError
 from alphapulse.lots.engine import (
+    NOT_BLOCKING,
     Acquisition,
+    Allotment,
     Bonus,
+    Demerger,
     Disposal,
     Event,
     Issue,
@@ -30,12 +37,13 @@ from alphapulse.lots.store import (
     Holding,
     InstrumentHolding,
     SchemeHolding,
+    holdings,
     read_book,
     rebuild_lots,
+    with_dependents,
 )
 from alphapulse.models import SchemeTaxClassification, Transaction
 
-NOT_BLOCKING = frozenset({IssueKind.ACTION_ON_EMPTY_POSITION})
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
@@ -67,14 +75,23 @@ def book_of(session: Session, holding: Holding, extra: Iterable[Event] = ()) -> 
 
 
 def instrument_holdings(session: Session, instrument_id: int) -> list[Holding]:
-    """Every account's holding of the instrument, by the accounts with a transaction in it."""
-    accounts = session.scalars(
-        select(Transaction.account_id)
-        .where(Transaction.instrument_id == instrument_id)
-        .distinct()
-        .order_by(Transaction.account_id)
-    )
-    return [InstrumentHolding(account_id, instrument_id) for account_id in accounts]
+    """Every account's holding of the instrument: the accounts with a transaction in it or
+    with shares of it allotted in a demerger.
+    """
+    return [
+        holding
+        for holding in holdings(session)
+        if isinstance(holding, InstrumentHolding) and holding.instrument_id == instrument_id
+    ]
+
+
+def rebuild_with_dependents(session: Session, holding: Holding) -> LotBook:
+    """Rebuild the holding's lots, then those of every holding allotted shares from it."""
+    books = {
+        each: rebuild_lots(session, each, lock_months=lock_months(session, each))
+        for each in with_dependents(session, [holding])
+    }
+    return books[holding]
 
 
 def guarded(
@@ -84,18 +101,20 @@ def guarded(
     *,
     adding: Transaction | None = None,
 ) -> None:
-    """Make `change`, then rebuild each holding's lots. Refuses when a holding has a blocking
-    issue it did not have before. The caller rolls back on a refusal, so a refusal names the
-    transaction being added as "this" rather than by an id that will not exist.
+    """Make `change`, then rebuild the lots of each holding and of every holding allotted
+    shares from it. Refuses when one of them has a blocking issue it did not have before. The
+    caller rolls back on a refusal, so a refusal names the transaction being added as "this"
+    rather than by an id that will not exist.
     """
-    wanted = list(dict.fromkeys(holdings))
+    wanted = with_dependents(session, holdings)
     before = {holding: _issue_keys(book_of(session, holding)) for holding in wanted}
     change()
     session.flush()
     problems: list[str] = []
-    for holding in wanted:
+    # The change may be a demerger, which sets the order the holdings are rebuilt in.
+    for holding in with_dependents(session, wanted):
         book = rebuild_lots(session, holding, lock_months=lock_months(session, holding))
-        new = [issue for issue in book.issues if _key(issue) not in before[holding]]
+        new = [issue for issue in book.issues if _key(issue) not in before.get(holding, set())]
         this = None if adding is None else adding.id
         problems += [describe(issue, book, this) for issue in new if issue.kind not in NOT_BLOCKING]
     if problems:
@@ -130,16 +149,21 @@ def describe(issue: Issue, book: LotBook, this: int | None = None) -> str:
                 f"{which} would sell {_units(event.quantity - held)} more than the lots hold "
                 f"that day, {_units(held)}."
             )
-        case Split() | Bonus() if issue.kind is IssueKind.ACTION_ON_EMPTY_POSITION:
-            name = "split" if isinstance(event, Split) else "bonus"
+        case Split() | Bonus() | Demerger() if issue.kind is IssueKind.ACTION_ON_EMPTY_POSITION:
+            name = {Split: "split", Bonus: "bonus", Demerger: "demerger"}[type(event)]
             return (
                 f"The {event.ratio_from}:{event.ratio_to} {name} with ex-date "
                 f"{day_text(event.ex_date)} finds nothing held that day, so it changes no lot."
             )
         case Acquisition() | Disposal() | Reversal():
             return f"Transaction {event.id} on {day_text(event.on)}: {issue.message}."
-        case Split() | Bonus():
+        case Split() | Bonus() | Demerger():
             return f"Corporate action {event.id} on {day_text(event.ex_date)}: {issue.message}."
+        case Allotment():
+            return (
+                f"The shares allotted in the demerger with ex-date {day_text(event.ex_date)} "
+                f"(corporate action {event.id}): {issue.message}."
+            )
 
 
 def _units(quantity: Decimal) -> str:

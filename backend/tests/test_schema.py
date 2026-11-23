@@ -379,6 +379,88 @@ def test_lot_comes_from_one_transaction_or_one_corporate_action_on_a_parent(
     assert rejected(session, child())
 
 
+def test_a_demerger_and_only_a_demerger_names_another_company_and_a_part_of_the_cost(
+    session: Session, instrument: Instrument
+) -> None:
+    other = Instrument(
+        isin="INE0D0B01018", symbol="SPUNCO", name="Spunco", asset_class=AssetClass.EQUITY
+    )
+    session.add(other)
+    session.flush()
+
+    def action(type: CorporateActionType, day: int, **extra: object) -> CorporateAction:
+        return CorporateAction(
+            instrument_id=instrument.id,
+            type=type,
+            ex_date=TRADE_DATE.replace(day=day),
+            ratio_from=1,
+            ratio_to=1,
+            source=Source.MANUAL,
+            **extra,
+        )
+
+    demerger, split = CorporateActionType.DEMERGER, CorporateActionType.SPLIT
+    whole = {"child_instrument_id": other.id, "cost_share_percent": Decimal("26.5125")}
+    assert not rejected(session, action(demerger, 1, **whole))
+    assert rejected(session, action(demerger, 2))
+    assert rejected(session, action(demerger, 3, child_instrument_id=other.id))
+    assert rejected(session, action(demerger, 4, cost_share_percent=Decimal(30)))
+    assert rejected(session, action(split, 5, **whole))
+    assert rejected(session, action(demerger, 6, **whole | {"child_instrument_id": instrument.id}))
+    for percent in ("0", "100"):
+        assert rejected(
+            session, action(demerger, 7, **whole | {"cost_share_percent": Decimal(percent)})
+        )
+
+
+def test_a_parent_lot_has_one_lot_per_action_in_each_instrument_available_after_its_date(
+    session: Session, account: Account, instrument: Instrument
+) -> None:
+    other = Instrument(
+        isin="INE0D0B01018", symbol="SPUNCO", name="Spunco", asset_class=AssetClass.EQUITY
+    )
+    parent = lot(
+        account,
+        bought(session, buy(account, "parent", instrument_id=instrument.id)),
+        instrument_id=instrument.id,
+    )
+    session.add_all([other, parent])
+    session.flush()
+    demerger = CorporateAction(
+        instrument_id=instrument.id,
+        type=CorporateActionType.DEMERGER,
+        ex_date=TRADE_DATE + timedelta(days=3),
+        ratio_from=1,
+        ratio_to=1,
+        child_instrument_id=other.id,
+        cost_share_percent=Decimal(30),
+        source=Source.MANUAL,
+    )
+    session.add(demerger)
+    session.flush()
+
+    def made(instrument_id: int, available_from: date | None = None) -> Lot:
+        return Lot(
+            account_id=account.id,
+            instrument_id=instrument_id,
+            acquired_on=parent.acquired_on,
+            available_from=available_from,
+            original_quantity=Decimal(10),
+            remaining_quantity=Decimal(10),
+            unit_cost=Decimal(3),
+            corporate_action_id=demerger.id,
+            parent_lot_id=parent.id,
+        )
+
+    assert not rejected(session, made(instrument.id))
+    assert not rejected(session, made(other.id, demerger.ex_date))
+    assert rejected(session, made(other.id, demerger.ex_date))
+    assert rejected(session, made(instrument.id))
+    session.query(Lot).filter(Lot.instrument_id == other.id).delete()
+    assert rejected(session, made(other.id, parent.acquired_on))
+    assert rejected(session, made(other.id, parent.acquired_on - timedelta(days=1)))
+
+
 def test_lot_remaining_quantity_stays_within_original(
     session: Session, account: Account, scheme: Scheme
 ) -> None:
