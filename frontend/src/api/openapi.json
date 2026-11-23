@@ -11494,6 +11494,23 @@
             "title": "Action",
             "type": "string"
           },
+          "current_weight_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its value as a percent of his priced stocks, kept ones included. None with no close.",
+            "title": "Current Weight Pct"
+          },
+          "exit_rank": {
+            "description": "It would be kept at this rank or above.",
+            "title": "Exit Rank",
+            "type": "integer"
+          },
           "held": {
             "$ref": "#/components/schemas/PicksHeldOut"
           },
@@ -11571,7 +11588,9 @@
           "action",
           "standing",
           "held",
-          "shares"
+          "shares",
+          "current_weight_pct",
+          "exit_rank"
         ],
         "title": "PicksSellOut",
         "type": "object"

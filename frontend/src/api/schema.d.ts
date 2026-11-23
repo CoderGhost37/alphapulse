@@ -7373,6 +7373,16 @@ export interface components {
              * @enum {string}
              */
             action: "sell";
+            /**
+             * Current Weight Pct
+             * @description Its value as a percent of his priced stocks, kept ones included. None with no close.
+             */
+            current_weight_pct: string | null;
+            /**
+             * Exit Rank
+             * @description It would be kept at this rank or above.
+             */
+            exit_rank: number;
             held: components["schemas"]["PicksHeldOut"];
             /** Isin */
             isin: string;
