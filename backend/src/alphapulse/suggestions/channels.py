@@ -40,6 +40,9 @@ TELEGRAM_WINDOW = timedelta(hours=24)
 # Telegram asks a bot for about one message a second to one chat. A larger evening goes out
 # over the job's next runs.
 TELEGRAM_BATCH = 10
+# A price alert says "Now". One that Telegram did not take within this long stays in the inbox
+# only, so a retry never reports a price that has moved on.
+PRICE_ALERT_WINDOW = timedelta(minutes=10)
 WHERE = "Open Alerts in AlphaPulse for the detail."
 
 
@@ -142,7 +145,24 @@ def _pending(session: Session, now: datetime) -> list[Suggestion]:
         )
         .order_by(Suggestion.id)
     )
-    return [suggestion for suggestion in found if wants_telegram(suggestion)][:TELEGRAM_BATCH]
+    return [
+        suggestion
+        for suggestion in found
+        if wants_telegram(suggestion) and not _expired(suggestion, now)
+    ][:TELEGRAM_BATCH]
+
+
+def _expired(suggestion: Suggestion, now: datetime) -> bool:
+    if suggestion.kind is not SuggestionKind.FUND_PICKS:
+        return False
+    try:
+        found = message.MESSAGE.validate_python(suggestion.detail)
+    except ValidationError:
+        return False
+    return (
+        isinstance(found, message.PicksGoodPrice | message.PicksBackInRange)
+        and suggestion.created_at <= now - PRICE_ALERT_WINDOW
+    )
 
 
 def _claim(session: Session, suggestion: Suggestion) -> bool:

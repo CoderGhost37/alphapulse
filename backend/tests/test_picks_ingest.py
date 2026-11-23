@@ -105,6 +105,35 @@ def test_a_corrected_file_replaces_the_month_whole(clean_ops: Engine, store: Pat
     assert found[isin(1)].total_weight_pct == Decimal(2000)
 
 
+def test_a_file_that_reads_too_few_schemes_never_replaces_a_month_that_reads_enough(
+    clean_ops: Engine, store: Path
+) -> None:
+    write(store, month("2026-10", standard_rows(30), previous="2026-09"))
+    run(clean_ops)
+    before = stocks(clean_ops, date(2026, 10, 1))
+    write(store, month("2026-10", standard_rows(29), previous="2026-09", read=200))
+
+    result = run(clean_ops, NOW + timedelta(hours=1))
+
+    assert result.status is JobStatus.FAILED
+    assert "too few to act on" in (result.error or "")
+    assert stocks(clean_ops, date(2026, 10, 1)).keys() == before.keys()
+
+
+def test_a_file_with_fewer_than_25_weighted_stocks_is_refused(
+    clean_ops: Engine, store: Path
+) -> None:
+    rows = standard_rows(30)
+    for i in range(9, 30):
+        rows[i] = row(i + 1, "0.0000")
+    write(store, month("2026-10", rows, previous="2026-09"))
+
+    result = run(clean_ops)
+
+    assert result.status is JobStatus.FAILED
+    assert months(clean_ops) == []
+
+
 def test_a_file_whose_name_and_month_disagree_is_refused_and_nothing_is_written(
     clean_ops: Engine, store: Path
 ) -> None:

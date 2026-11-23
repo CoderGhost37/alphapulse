@@ -230,6 +230,17 @@ def test_a_held_pick_under_its_share_is_an_add_and_over_it_a_trim() -> None:
     assert (trim.shares.count, trim.current_weight_pct) == (950, D("99.00"))
 
 
+def test_a_gap_of_whole_shares_is_not_rounded_down_by_a_repeating_percentage() -> None:
+    # Budget 3,000. Pick 1 holds 20, which is 0.666...% of it, against a 4% target of 120: the
+    # gap is exactly 100, 10 shares at 10.
+    holdings = [held(1, 2, "10"), held(2, 298, "10")]
+
+    add = by_isin(advise(consensus(MONTH, universe()), holdings, closes("10")).actions)[isin(1)]
+
+    assert isinstance(add, Add)
+    assert add.shares.count == 10
+
+
 def test_a_gap_under_one_share_is_held() -> None:
     # Pick 1 is one share at 2,500 of a 100,500 budget: 1.5 points, about 1,500, short of 4%,
     # which is less than one more share.

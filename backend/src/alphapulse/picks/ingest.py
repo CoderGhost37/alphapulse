@@ -96,9 +96,15 @@ class _MonthFile(BaseModel):
         isins = [row.isin for row in self.stocks]
         if len(set(isins)) != len(isins):
             raise ValueError("an ISIN is listed twice")
-        held = sum(1 for row in self.stocks if not row.foreign and row.schemes > 0)
+        held = sum(
+            1
+            for row in self.stocks
+            if not row.foreign and row.schemes > 0 and row.total_weight_pct > 0
+        )
         if held < method.LIST_SIZE:
-            raise ValueError(f"only {held} Indian stocks are held, fewer than {method.LIST_SIZE}")
+            raise ValueError(
+                f"only {held} Indian stocks are held with a weight, fewer than {method.LIST_SIZE}"
+            )
         compared = self.previous_month is not None
         if any(
             (row.previous_total_weight_pct is not None) != compared
@@ -162,6 +168,10 @@ def _resolve_list(session: Session, parsed: _MonthFile, sha: str, now: datetime)
             )
 
 
+def _covers(schemes_read: int, schemes_expected: int) -> bool:
+    return schemes_read * 100 >= schemes_expected * method.MIN_COVERAGE_PCT
+
+
 def ingest_file(session: Session, path: Path, now: datetime, job_run_id: int | None) -> int:
     """Stores the file's month, replacing what the month held. Returns rows written, 0 when the
     stored month already has this file's bytes. Raises MonthFileError before writing anything.
@@ -170,6 +180,16 @@ def ingest_file(session: Session, path: Path, now: datetime, job_run_id: int | N
     stored = session.get(FundMonth, parsed.month, with_for_update=True)
     if stored is not None and stored.file_sha256 == sha:
         return 0
+    if (
+        stored is not None
+        and _covers(stored.schemes_read, stored.schemes_expected)
+        and not _covers(parsed.schemes_read, parsed.schemes_expected)
+    ):
+        raise MonthFileError(
+            f"{path.name} reads {parsed.schemes_read} of {parsed.schemes_expected} schemes, too "
+            f"few to act on, and would replace a stored month that reads {stored.schemes_read} "
+            f"of {stored.schemes_expected}"
+        )
     session.execute(delete(FundStock).where(FundStock.month == parsed.month))
     if stored is None:
         stored = FundMonth(month=parsed.month)

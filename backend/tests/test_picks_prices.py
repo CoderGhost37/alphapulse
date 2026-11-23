@@ -90,7 +90,7 @@ def test_a_fresh_trade_at_the_month_low_is_a_good_price_sized_by_todays_advice()
 @pytest.mark.parametrize(
     ("now", "traded_at"),
     [
-        (NOW, NOW - timedelta(seconds=31)),
+        (NOW, NOW - timedelta(seconds=91)),
         (datetime(2026, 11, 23, 9, 10, tzinfo=IST), datetime(2026, 11, 23, 9, 9, 58, tzinfo=IST)),
         (datetime(2026, 11, 24, 9, 0, tzinfo=IST), datetime(2026, 11, 23, 15, 29, tzinfo=IST)),
         (datetime(2026, 11, 21, 10, 0, tzinfo=IST), datetime(2026, 11, 21, 9, 59, tzinfo=IST)),
@@ -153,7 +153,7 @@ def ready(world: World) -> None:
     """
     world.stocks(40)
     october(world)
-    world.holds([(40, "100")])
+    world.holds([(40, "100")], on=NOW.date())
 
 
 def feed(redis: Redis, quotes: dict[int, tuple[str, datetime]], phase: Phase | None) -> None:
@@ -239,6 +239,40 @@ def test_a_fresh_trade_at_the_month_low_sends_one_good_price_message_once(
         "80.00000000",
         4,
     )
+
+
+def test_a_trade_from_the_minute_before_still_counts() -> None:
+    assert len(alerts({1: quote("80", NOW - timedelta(seconds=75))})) == 1
+
+
+def test_nothing_is_said_on_holdings_groww_has_not_confirmed_today(
+    world: World, redis: Redis
+) -> None:
+    world.stocks(40)
+    october(world)
+    world.holds([(40, "100")], on=NOW.date() - timedelta(days=1))
+    feed(redis, {1: ("80", NOW - timedelta(seconds=3))}, Live())
+
+    assert check(world, redis) == 0
+
+
+def test_a_price_alert_telegram_did_not_take_in_time_is_not_sent_late(
+    world: World, redis: Redis, telegram: FakeTelegram, telegram_on: Settings
+) -> None:
+    ready(world)
+    feed(redis, {1: ("80", NOW - timedelta(seconds=3))}, Live())
+    assert check(world, redis) == 1
+
+    with Session(world.engine) as session:
+        deliver(
+            session,
+            telegram_on,
+            NOW + timedelta(minutes=11),
+            transport=httpx2.MockTransport(telegram),
+        )
+
+    assert telegram.texts == []
+    assert [s.state for s in price_suggestions(world)] == [SuggestionState.OPEN]
 
 
 @pytest.mark.parametrize("phase", [None, Connecting()], ids=["no_feed", "connecting"])

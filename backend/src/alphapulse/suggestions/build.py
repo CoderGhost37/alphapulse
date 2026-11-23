@@ -356,7 +356,9 @@ def price_alerts(session: Session, live: LiveReader, now: datetime) -> int:
         return 0
     quotes = live.quotes()
     today = read.today(session, now)
-    if today is None:
+    # Yesterday's holdings may miss a stock he bought since, and the alert would tell him to
+    # buy it again. A failed morning sync already reaches him as a failed job.
+    if today is None or today.holdings_as_of != now.astimezone(IST).date():
         return 0
     month = today.consensus.month.month
     this_month = (
