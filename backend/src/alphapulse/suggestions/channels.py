@@ -26,7 +26,7 @@ from alphapulse.models.enums import (
     SuggestionKind,
     SuggestionState,
 )
-from alphapulse.picks.digest import PicksDigest, telegram_body
+from alphapulse.picks import message
 from alphapulse.settings import Settings
 from alphapulse.suggestions.health import HEALTH, ActionPending, InputDue, JobFailed, LoginExpiring
 from alphapulse.suggestions.inputs import ManualInput
@@ -41,7 +41,6 @@ TELEGRAM_WINDOW = timedelta(hours=24)
 # over the job's next runs.
 TELEGRAM_BATCH = 10
 WHERE = "Open Alerts in AlphaPulse for the detail."
-PICKS_WHERE = "Open Today in AlphaPulse for why."
 
 
 def _record(
@@ -102,18 +101,16 @@ def wants_telegram(suggestion: Suggestion) -> bool:
 
 def telegram_text(suggestion: Suggestion) -> str:
     """The suggestion in plain words: its headline, when a login expires, and what to consider.
-    Never an order, and no figure of an event. The fund picks digest names its orders' share
-    counts and prices for him to place himself.
+    Never an order, and no figure of an event. A fund picks message names share counts and
+    prices for him to place the order himself.
     """
     if suggestion.kind is SuggestionKind.FUND_PICKS and suggestion.detail is not None:
         try:
-            picks = PicksDigest.model_validate(suggestion.detail)
+            picks = message.MESSAGE.validate_python(suggestion.detail)
         except ValidationError:
             picks = None
         if picks is not None:
-            return "\n\n".join(
-                [suggestion.headline, *telegram_body(picks), suggestion.action, PICKS_WHERE]
-            )
+            return message.telegram_text(picks, suggestion.headline, suggestion.action)
     lines = [suggestion.headline]
     try:
         health = None if suggestion.detail is None else HEALTH.validate_python(suggestion.detail)

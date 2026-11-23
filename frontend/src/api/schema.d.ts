@@ -5343,8 +5343,11 @@ export interface components {
             note: string | null;
             /** Notifications */
             notifications: components["schemas"]["NotificationOut"][];
-            /** @description For a fund picks suggestion: the month and the orders as it was built. */
-            picks?: components["schemas"]["PicksDigest"] | null;
+            /**
+             * Picks
+             * @description For a fund picks suggestion: the monthly digest with its orders as it was built, or a price alert for one stock on his buy list.
+             */
+            picks?: (components["schemas"]["PicksDigest"] | components["schemas"]["PicksGoodPrice"] | components["schemas"]["PicksBackInRange"]) | null;
             /** Snoozed Until */
             snoozed_until: string | null;
             /** @description A snooze that has run out shows as open. */
@@ -7009,6 +7012,44 @@ export interface components {
             /** Uncapped Weight Pct */
             uncapped_weight_pct: string;
         };
+        /**
+         * PicksBackInRange
+         * @description The digest said to wait, and the last trade is at or below the fund month's high.
+         */
+        PicksBackInRange: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "buy" | "add";
+            /** Amount */
+            amount: string;
+            /** Isin */
+            isin: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            message: "back_in_range";
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Month High */
+            month_high: string;
+            /** Name */
+            name: string;
+            /** Price */
+            price: string;
+            /** Shares */
+            shares: number;
+            /**
+             * Traded At
+             * Format: date-time
+             */
+            traded_at: string;
+        };
         /** PicksBelowOneShareOut */
         PicksBelowOneShareOut: {
             /**
@@ -7073,12 +7114,19 @@ export interface components {
             };
             /** Entered */
             entered: string[];
+            /** File Sha256 */
+            file_sha256: string;
             /** Holdings As Of */
             holdings_as_of: string | null;
             /** Left */
             left: string[];
             /** Lines */
             lines: components["schemas"]["PicksDigestLine"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            message: "digest";
             /**
              * Month
              * Format: date
@@ -7102,6 +7150,8 @@ export interface components {
             amount: string | null;
             /** Close */
             close: string | null;
+            /** Isin */
+            isin: string;
             /** Name */
             name: string;
             /** Shares */
@@ -7110,6 +7160,44 @@ export interface components {
             up_to: string | null;
             /** Within */
             within: boolean | null;
+        };
+        /**
+         * PicksGoodPrice
+         * @description The last trade is at or below the lowest price of the fund month.
+         */
+        PicksGoodPrice: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "buy" | "add";
+            /** Amount */
+            amount: string;
+            /** Isin */
+            isin: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            message: "good_price";
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Month Low */
+            month_low: string;
+            /** Name */
+            name: string;
+            /** Price */
+            price: string;
+            /** Shares */
+            shares: number;
+            /**
+             * Traded At
+             * Format: date-time
+             */
+            traded_at: string;
         };
         /** PicksHeldOut */
         PicksHeldOut: {

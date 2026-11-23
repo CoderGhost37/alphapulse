@@ -6616,13 +6616,32 @@
           "picks": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PicksDigest"
+                "discriminator": {
+                  "mapping": {
+                    "back_in_range": "#/components/schemas/PicksBackInRange",
+                    "digest": "#/components/schemas/PicksDigest",
+                    "good_price": "#/components/schemas/PicksGoodPrice"
+                  },
+                  "propertyName": "message"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PicksDigest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PicksGoodPrice"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PicksBackInRange"
+                  }
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "For a fund picks suggestion: the month and the orders as it was built."
+            "description": "For a fund picks suggestion: the monthly digest with its orders as it was built, or a price alert for one stock on his buy list.",
+            "title": "Picks"
           },
           "snoozed_until": {
             "anyOf": [
@@ -10505,6 +10524,73 @@
         "title": "PicksAddOut",
         "type": "object"
       },
+      "PicksBackInRange": {
+        "additionalProperties": false,
+        "description": "The digest said to wait, and the last trade is at or below the fund month's high.",
+        "properties": {
+          "action": {
+            "enum": [
+              "buy",
+              "add"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "message": {
+            "const": "back_in_range",
+            "title": "Message",
+            "type": "string"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "month_high": {
+            "title": "Month High",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          },
+          "traded_at": {
+            "format": "date-time",
+            "title": "Traded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "isin",
+          "name",
+          "action",
+          "price",
+          "traded_at",
+          "shares",
+          "amount",
+          "message",
+          "month_high"
+        ],
+        "title": "PicksBackInRange",
+        "type": "object"
+      },
       "PicksBelowOneShareOut": {
         "properties": {
           "kind": {
@@ -10695,6 +10781,10 @@
             "title": "Entered",
             "type": "array"
           },
+          "file_sha256": {
+            "title": "File Sha256",
+            "type": "string"
+          },
           "holdings_as_of": {
             "anyOf": [
               {
@@ -10720,6 +10810,11 @@
             },
             "title": "Lines",
             "type": "array"
+          },
+          "message": {
+            "const": "digest",
+            "title": "Message",
+            "type": "string"
           },
           "month": {
             "format": "date",
@@ -10748,7 +10843,9 @@
           }
         },
         "required": [
+          "message",
           "month",
+          "file_sha256",
           "previous_month",
           "schemes_read",
           "schemes_expected",
@@ -10796,6 +10893,10 @@
             ],
             "title": "Close"
           },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -10836,6 +10937,7 @@
         },
         "required": [
           "action",
+          "isin",
           "name",
           "shares",
           "amount",
@@ -10844,6 +10946,73 @@
           "within"
         ],
         "title": "PicksDigestLine",
+        "type": "object"
+      },
+      "PicksGoodPrice": {
+        "additionalProperties": false,
+        "description": "The last trade is at or below the lowest price of the fund month.",
+        "properties": {
+          "action": {
+            "enum": [
+              "buy",
+              "add"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "message": {
+            "const": "good_price",
+            "title": "Message",
+            "type": "string"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "month_low": {
+            "title": "Month Low",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          },
+          "traded_at": {
+            "format": "date-time",
+            "title": "Traded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "isin",
+          "name",
+          "action",
+          "price",
+          "traded_at",
+          "shares",
+          "amount",
+          "message",
+          "month_low"
+        ],
+        "title": "PicksGoodPrice",
         "type": "object"
       },
       "PicksHeldOut": {

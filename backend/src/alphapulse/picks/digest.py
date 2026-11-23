@@ -24,6 +24,7 @@ class PicksDigestLine(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     action: Literal["sell", "trim", "buy", "add"]
+    isin: str
     # The symbol when there is one.
     name: str
     # Whole shares. None for a buy that could not be sized.
@@ -40,7 +41,10 @@ class PicksDigestLine(BaseModel):
 class PicksDigest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    message: Literal["digest"]
     month: date
+    # Of the month file it was built from.
+    file_sha256: str
     previous_month: date | None
     schemes_read: int
     schemes_expected: int
@@ -72,6 +76,7 @@ def _line(today: Today, action: method.Action) -> PicksDigestLine | None:
             close = None if held.close is None else held.close.price
             return PicksDigestLine(
                 action="sell",
+                isin=held.isin,
                 name=_label(held.name, held.symbol),
                 shares=held.quantity,
                 amount=None if held.value is None else held.value.quantize(MONEY),
@@ -83,6 +88,7 @@ def _line(today: Today, action: method.Action) -> PicksDigestLine | None:
             stock = pick.ranked.stock
             return PicksDigestLine(
                 action="trim",
+                isin=stock.isin,
                 name=_label(stock.name, stock.symbol),
                 shares=Decimal(shares.count),
                 amount=shares.amount.quantize(MONEY),
@@ -95,6 +101,7 @@ def _line(today: Today, action: method.Action) -> PicksDigestLine | None:
             up_to, within = ceiling(stock.instrument_id, shares.close.price)
             return PicksDigestLine(
                 action="add",
+                isin=stock.isin,
                 name=_label(stock.name, stock.symbol),
                 shares=Decimal(shares.count),
                 amount=shares.amount.quantize(MONEY),
@@ -110,6 +117,7 @@ def _line(today: Today, action: method.Action) -> PicksDigestLine | None:
             up_to, within = ceiling(stock.instrument_id, close)
             return PicksDigestLine(
                 action="buy",
+                isin=stock.isin,
                 name=_label(stock.name, stock.symbol),
                 shares=Decimal(sizing.count) if isinstance(sizing, Shares) else None,
                 amount=(sizing.amount if isinstance(sizing, Shares) else target).quantize(MONEY),
@@ -127,7 +135,9 @@ def digest(today: Today) -> PicksDigest:
     for action in today.advice.actions:
         counts[type(action).__name__.lower()] += 1
     return PicksDigest(
+        message="digest",
         month=month.month,
+        file_sha256=month.file_sha256,
         previous_month=month.previous_month,
         schemes_read=month.schemes_read,
         schemes_expected=month.schemes_expected,

@@ -18,7 +18,7 @@ from alphapulse.models.enums import (
     SuggestionKind,
     SuggestionState,
 )
-from alphapulse.picks.digest import PicksDigest
+from alphapulse.picks.message import MESSAGE, PicksMessage
 from alphapulse.rules_api import RuleEventOut, event_out
 from alphapulse.suggestions import store
 from alphapulse.suggestions.health import HEALTH, ActionPending, InputDue, JobFailed, LoginExpiring
@@ -95,9 +95,10 @@ class InboxSuggestionOut(BaseModel):
         ]
         | None
     ) = Field(description="For a data-health suggestion: what was found.")
-    picks: PicksDigest | None = Field(
+    picks: PicksMessage | None = Field(
         default=None,
-        description="For a fund picks suggestion: the month and the orders as it was built.",
+        description="For a fund picks suggestion: the monthly digest with its orders as it was "
+        "built, or a price alert for one stock on his buy list.",
     )
     notifications: list[NotificationOut]
 
@@ -163,7 +164,7 @@ def _outs(db: Db, rows: list[Suggestion], now: datetime) -> list[InboxSuggestion
         health = None
         picks = None
         if row.kind is SuggestionKind.FUND_PICKS:
-            picks = PicksDigest.model_validate(row.detail)
+            picks = MESSAGE.validate_python(row.detail)
         elif row.detail is not None:
             detail = HEALTH.validate_python(row.detail)
             out = OUTS[type(detail)]

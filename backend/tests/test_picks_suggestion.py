@@ -7,7 +7,7 @@ import httpx2
 import pytest
 from api_client import api_client
 from conftest import FakeClock
-from picks_seed import month, row, standard_rows
+from picks_seed import isin, month, row, standard_rows
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_picks_api import NOW, SYNC_DAY, World, october
@@ -23,8 +23,9 @@ from alphapulse.models.enums import (
     SuggestionKind,
     SuggestionState,
 )
+from alphapulse.picks.message import PICKS_ACTION
 from alphapulse.settings import Settings
-from alphapulse.suggestions.build import PICKS_ACTION, build
+from alphapulse.suggestions.build import build
 from alphapulse.suggestions.channels import WHERE, deliver
 
 
@@ -198,6 +199,7 @@ def test_the_inbox_shows_the_digest_as_it_was_built(world: World) -> None:
     (found,) = [s for s in body["suggestions"] if s["kind"] == "fund_picks"]
     assert found["health"] is None
     digest = found["picks"]
+    assert (digest["message"], digest["file_sha256"]) == ("digest", sha(world, date(2026, 10, 1)))
     assert (digest["month"], digest["previous_month"], digest["holdings_as_of"]) == (
         "2026-10-01",
         "2026-09-01",
@@ -207,6 +209,7 @@ def test_the_inbox_shows_the_digest_as_it_was_built(world: World) -> None:
     assert digest["counts"] == {"sell": 1, "trim": 0, "buy": 25, "add": 0, "hold": 0, "keep": 1}
     assert digest["lines"][0] == {
         "action": "sell",
+        "isin": isin(40),
         "name": "S40",
         "shares": "100.000000",
         "amount": "10000.0000",

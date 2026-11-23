@@ -14,7 +14,7 @@ every channel. Each suggestion's `key` names its source, so building again adds 
   An action that no longer needs confirmation closes any live reminder.
 - `fund_picks:<month>:<file>`: the current month of fund holdings, by the first 12 hex digits
   of its file's SHA-256, once Groww has synced within `PICKS_SYNC_DAYS`. A newer file or month
-  closes the live one, so the inbox holds one.
+  closes the live digest, so the inbox holds one. `picks.message.key` makes every fund picks key.
 
 The words are fixed per condition and say what to consider, never an order. They carry no
 figures: the screen shows the event's inputs, the finding's detail or the fund picks digest
@@ -47,8 +47,8 @@ from alphapulse.models.enums import (
     SuggestionKind,
     SuggestionState,
 )
-from alphapulse.picks import read
-from alphapulse.picks.digest import digest, month_name
+from alphapulse.picks import message, read
+from alphapulse.picks.digest import digest
 from alphapulse.settings import Settings
 from alphapulse.suggestions import inputs
 from alphapulse.suggestions.channels import deliver, notify
@@ -83,14 +83,9 @@ LOGIN_ACTION = (
     "server, then run the token check on System."
 )
 REMINDER_WORDS = {14: "within 14 days", 3: "within 3 days", 1: "by tomorrow", 0: "today"}
-PICKS_PREFIX = "fund_picks:"
 # Without a recent Groww sync the digest would tell him to buy what he already owns. Three days
 # covers a long weekend, since Groww syncs on trading days only.
 PICKS_SYNC_DAYS = 3
-PICKS_ACTION = (
-    "Consider these changes to follow what India's fund managers hold. The prices come from "
-    "stored closes and the funds' month, and you place every order yourself."
-)
 
 
 def lean(rule: Mapping[str, Any]) -> Lean:
@@ -317,8 +312,7 @@ def _fund_picks(session: Session, now: datetime) -> int:
     month = read.current_month(session)
     if month is None:
         return 0
-    key = f"{PICKS_PREFIX}{month.month:%Y-%m}:{month.file_sha256[:12]}"
-    if _exists(session, key):
+    if _exists(session, message.digest_key(month.month, month.file_sha256)):
         return 0
     broker = broker_book(session)
     if broker is not None and now.astimezone(IST).date() - broker.as_of > timedelta(
@@ -330,19 +324,17 @@ def _fund_picks(session: Session, now: datetime) -> int:
         return 0
     live = session.scalars(
         select(Suggestion.key).where(
-            Suggestion.key.startswith(PICKS_PREFIX), Suggestion.state.in_(LIVE)
+            Suggestion.kind == SuggestionKind.FUND_PICKS,
+            Suggestion.detail["message"].astext == "digest",
+            Suggestion.state.in_(LIVE),
         )
     )
     for old in list(live):
         resolve(session, old, "A newer list replaced this one.", now)
-    suggestion = _new(
-        SuggestionKind.FUND_PICKS,
-        key,
-        f"{month_name(month.month)} fund picks are ready",
-        PICKS_ACTION,
-        now,
-    )
-    suggestion.detail = digest(today).model_dump(mode="json")
+    detail = digest(today)
+    headline, action = message.words(detail)
+    suggestion = _new(SuggestionKind.FUND_PICKS, message.key(detail), headline, action, now)
+    suggestion.detail = detail.model_dump(mode="json")
     _add(session, suggestion, now)
     return 1
 
