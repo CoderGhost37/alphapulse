@@ -587,6 +587,11 @@ class RuleCadence(StrEnum):
     END_OF_DAY = "end_of_day"
 
 
+class AlertTrigger(StrEnum):
+    CONDITION = "condition"
+    STOP = "stop"
+
+
 class RulePhase(StrEnum):
     """Where a rule stands for one name: armed to fire, fired and waiting for its condition to
     clear, or cleared but inside its cooldown.

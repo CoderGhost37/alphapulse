@@ -36,6 +36,8 @@ const RULE: Suggestion = {
     id: 7,
     session: '2026-11-18',
     recorded_at: '2026-11-18T17:30:00+05:30',
+    trigger: 'condition',
+    traded_at: null,
     isin: 'INEHDFC01',
     symbol: 'HDFCBANK',
     name: 'HDFC Bank',
@@ -127,6 +129,26 @@ describe('SuggestionsScreen', () => {
     expect(first.getByText('kotak-mahindra, lic')).toBeInTheDocument()
     const second = within(list.getByRole('listitem', { name: policy.headline }))
     expect(second.getByRole('link', { name: 'https://example.test/statement' })).toHaveAttribute('href', 'https://example.test/statement')
+  })
+
+  it('shows the trade time and identifies a live stop separately from the rule condition', async () => {
+    const event = RULE.event
+    if (!event) throw new Error('Expected the rule event fixture')
+    const headline = 'HDFCBANK reached the stop in Bank watch'
+    stubApi([{
+      ...RULE,
+      headline,
+      event: {
+        ...event,
+        trigger: 'stop',
+        traded_at: '2026-11-18T10:15:00+05:30',
+        recorded_at: '2026-11-18T10:15:02+05:30',
+      },
+    }])
+    renderApp('/suggestions')
+    const card = within(await screen.findByRole('listitem', { name: headline }))
+    expect(card.getByText('Live stop reached')).toBeInTheDocument()
+    expect(card.getByText(/Trade at 18 Nov 2026, 10:15 IST/)).toBeInTheDocument()
   })
 
   it('shows a corporate action dispute and where to confirm the terms', async () => {

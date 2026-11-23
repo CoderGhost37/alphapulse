@@ -487,6 +487,14 @@
         "title": "AddedOut",
         "type": "object"
       },
+      "AlertTrigger": {
+        "enum": [
+          "condition",
+          "stop"
+        ],
+        "title": "AlertTrigger",
+        "type": "string"
+      },
       "AllocationMode": {
         "enum": [
           "concentrated",
@@ -13450,10 +13458,27 @@
               }
             ],
             "title": "Symbol"
+          },
+          "traded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traded At"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AlertTrigger"
           }
         },
         "required": [
           "id",
+          "trigger",
+          "traded_at",
           "session",
           "recorded_at",
           "isin",

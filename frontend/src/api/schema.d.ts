@@ -2770,6 +2770,11 @@ export interface components {
             outcome: components["schemas"]["AddOutcome"];
         };
         /**
+         * AlertTrigger
+         * @enum {string}
+         */
+        AlertTrigger: "condition" | "stop";
+        /**
          * AllocationMode
          * @enum {string}
          */
@@ -8360,6 +8365,9 @@ export interface components {
             session: string;
             /** Symbol */
             symbol: string | null;
+            /** Traded At */
+            traded_at: string | null;
+            trigger: components["schemas"]["AlertTrigger"];
         };
         /** RuleEvidenceOut */
         RuleEvidenceOut: {

@@ -110,6 +110,8 @@ const EVENTS: RuleEvent[] = [
     id: 7,
     session: '2026-11-18',
     recorded_at: '2026-11-18T17:30:00+05:30',
+    trigger: 'condition',
+    traded_at: null,
     isin: 'INEHDFC01',
     symbol: 'HDFCBANK',
     name: 'HDFC Bank',
