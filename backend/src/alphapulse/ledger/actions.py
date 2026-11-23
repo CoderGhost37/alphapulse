@@ -19,7 +19,8 @@ demerger that would close a loop of demergers is refused, and so is any action o
 on the day a demerger allots its own shares, since nothing says which comes first.
 """
 
-from dataclasses import dataclass
+from collections import defaultdict
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -36,6 +37,7 @@ from alphapulse.lots.engine import PERCENT_PLACES
 from alphapulse.lots.store import Holding, InstrumentHolding, clear_lots
 from alphapulse.models import CorporateAction, Instrument
 from alphapulse.models.enums import CorporateActionType, Source
+from alphapulse.suggestions import store as suggestions
 
 RATIO_LIMIT = 1_000_000
 
@@ -105,6 +107,37 @@ def listed(session: Session, instrument_id: int) -> list[ListedSplitOrBonus]:
             )
         )
     return sorted(found, key=lambda item: (item.ex_date, item.known_from), reverse=True)
+
+
+def pending(
+    session: Session, instrument_id: int, *, first_held_on: date, today: date
+) -> list[ListedSplitOrBonus]:
+    """Find one pending action per type and ex-date after the first acquisition."""
+    grouped: dict[tuple[CorporateActionType, date], list[ListedSplitOrBonus]] = defaultdict(list)
+    for item in listed(session, instrument_id):
+        if first_held_on < item.ex_date <= today:
+            grouped[item.type, item.ex_date].append(item)
+    found = []
+    for candidates in grouped.values():
+        item = candidates[0]
+        entered = (
+            None if item.entered_id is None else session.get_one(CorporateAction, item.entered_id)
+        )
+        if entered is not None:
+            if any(_same_ratio(entered.ratio_from, entered.ratio_to, c) for c in candidates):
+                continue
+            mismatch = (
+                f"The entered {entered.ratio_from}:{entered.ratio_to} ratio differs from the source"
+            )
+            item = replace(
+                item, dispute=f"{item.dispute}. {mismatch}" if item.dispute else mismatch
+            )
+        found.append(item)
+    return sorted(found, key=lambda item: item.ex_date)
+
+
+def _same_ratio(ratio_from: int, ratio_to: int, item: ListedSplitOrBonus) -> bool:
+    return ratio_from * item.ratio_to == ratio_to * item.ratio_from
 
 
 def _state(session: Session, row: CorporateAction) -> dict[str, Any]:
@@ -257,8 +290,8 @@ def add_action(
         (
             item
             for item in listed(session, instrument.id)
-            if (item.type, item.ex_date, item.ratio_from, item.ratio_to)
-            == (type, ex_date, ratio_from, ratio_to)
+            if (item.type, item.ex_date) == (type, ex_date)
+            and _same_ratio(ratio_from, ratio_to, item)
         ),
         key=lambda item: item.source is not Source.UPSTOX,
         default=None,
@@ -289,6 +322,13 @@ def add_action(
         after=_state(session, row),
         now=now,
     )
+    if match is not None:
+        suggestions.resolve(
+            session,
+            suggestions.action_key(instrument.id, type, ex_date),
+            "Confirmed on Import.",
+            now,
+        )
     return row
 
 

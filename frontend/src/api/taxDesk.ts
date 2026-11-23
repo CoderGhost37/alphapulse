@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { api } from './client'
 import type { components } from './schema'
 
@@ -40,6 +40,8 @@ export function useRealised(fy: number | null) {
   return useQuery({
     queryKey: ['tax', 'realised', fy],
     staleTime: 0,
+    // Keeps the year picker on screen while the next year loads.
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error, response } = await api.GET('/api/tax/realised', {
         params: { query: fy === null ? {} : { fy } },
@@ -48,4 +50,8 @@ export function useRealised(fy: number | null) {
       return data
     },
   })
+}
+
+export function realisedCsvUrl(fy: number): string {
+  return `/api/tax/realised.csv?fy=${fy}`
 }
