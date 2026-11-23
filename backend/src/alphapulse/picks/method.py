@@ -36,10 +36,10 @@ METHOD: tuple[str, ...] = (
     f"{BAND_PCT}% of your stock money away from its share, and sell a stock only after it falls "
     f"below rank {EXIT_RANK}, so a stock at the edge of the list does not make you trade every "
     "month.",
-    "Fund managers publish what they hold, not what they paid. They bought inside the month "
-    "their holdings are from, so buy at up to that month's highest price: above it you would pay "
-    "more than any fund could have. Share counts use the last closing price, and a sale is at "
-    "the market, about the last close.",
+    "Fund managers publish what they hold, not what they paid. A fund that bought more of a "
+    "stock did so inside the month its holdings are from, so buy at up to that month's highest "
+    "price: above it you would pay more than any fund that bought that month could have. Share "
+    "counts use the last closing price, and a sale is at the market, about the last close.",
 )
 
 HUNDREDTH = Decimal("0.01")

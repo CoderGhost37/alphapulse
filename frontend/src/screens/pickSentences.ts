@@ -199,7 +199,7 @@ export function pricesNote(action: PickAction, month: PicksMonth): string {
     case 'add':
       return action.price?.month_high == null
         ? `No ${name} prices are on file for this stock, so there is no price limit yet.`
-        : `We use ${name}’s highest trade as your limit because funds bought during that month.`
+        : `We use ${name}’s highest trade as your limit because the funds that bought more did so during that month.`
     case 'sell':
     case 'trim':
       return 'The market price may change before you place your order.'

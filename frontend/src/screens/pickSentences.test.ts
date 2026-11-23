@@ -122,7 +122,7 @@ describe('the quiet notes and price notes', () => {
   })
 
   it('explains the limit for a buy, or that there is none', () => {
-    expect(pricesNote(buy('ICICI Bank'), OCTOBER)).toBe('We use October’s highest trade as your limit because funds bought during that month.')
+    expect(pricesNote(buy('ICICI Bank'), OCTOBER)).toBe('We use October’s highest trade as your limit because the funds that bought more did so during that month.')
     expect(pricesNote(buy('Eternal', { price: price('331.00', null) }), OCTOBER)).toBe(
       'No October prices are on file for this stock, so there is no price limit yet.',
     )

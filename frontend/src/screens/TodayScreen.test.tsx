@@ -105,7 +105,7 @@ describe('Today', () => {
     expect(panel.getByText('19 Nov')).toBeInTheDocument()
     const prices = panel.getByRole('region', { name: 'Prices behind this suggestion' })
     expect(prices).toHaveTextContent('Last close₹1,402.00October low₹1,318.00October high₹1,438.60')
-    expect(prices).toHaveTextContent('We use October’s highest trade as your limit because funds bought during that month.')
+    expect(prices).toHaveTextContent('We use October’s highest trade as your limit because the funds that bought more did so during that month.')
   })
 
   it('says to wait when the price is above the month range, and says when no range is on file', async () => {
