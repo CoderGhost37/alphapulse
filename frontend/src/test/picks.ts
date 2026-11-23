@@ -1,0 +1,213 @@
+import Big from 'big.js'
+import type { FundPick, FundPicks, PicksMonth, PicksMover, PicksPortfolio, PicksToday, PickAction, PickPrice } from '../api/picks'
+import type { ActionOf } from '../screens/pickSentences'
+
+type Standing = ActionOf<'buy'>['standing']
+type Held = ActionOf<'sell'>['held']
+
+export const OCTOBER: PicksMonth = {
+  month: '2026-10',
+  previous_month: '2026-09',
+  schemes_read: 472,
+  schemes_expected: 480,
+  schemes_compared: 465,
+  imported_at: '2026-11-12T09:30:00+05:30',
+}
+
+export const PORTFOLIO: PicksPortfolio = {
+  holdings_as_of: '2026-11-21',
+  stock_value: '700000.0000',
+  budget: '650000.0000',
+  kept_value: '50000.0000',
+  unpriced: [],
+  left_alone: [],
+}
+
+export function standing(rank: number, previous: number | null, overrides: Partial<Standing> = {}): Standing {
+  return {
+    rank,
+    previous_rank: previous,
+    total_weight_pct: '812.40',
+    schemes: 234,
+    amcs: 41,
+    share_pct: '6.10',
+    added: 6,
+    increased: 40,
+    reduced: 25,
+    removed: 6,
+    ...overrides,
+  }
+}
+
+export function price(close: string, high: string | null, low: string | null = null): PickPrice {
+  return {
+    close,
+    close_date: '2026-11-21',
+    month_low: high === null ? null : (low ?? close),
+    month_high: high,
+    within_range: high === null ? null : new Big(close).lte(high),
+  }
+}
+
+function held(quantity: string, value: string | null): Held {
+  return { quantity, average_price: '1200.00', value }
+}
+
+function about(name: string, close: PickPrice | null) {
+  return {
+    isin: `INE${name.replace(/\W/g, '').slice(0, 6).toUpperCase().padEnd(6, 'X')}01`,
+    name,
+    symbol: name.replace(/\W/g, '').slice(0, 10).toUpperCase(),
+    price: close,
+    news: [],
+    sector: null,
+  }
+}
+
+export function buy(name: string, overrides: Partial<ActionOf<'buy'>> = {}): ActionOf<'buy'> {
+  return {
+    ...about(name, price('1402.00', '1438.60', '1318.00')),
+    action: 'buy',
+    standing: standing(1, 2),
+    target_weight_pct: '10.00',
+    uncapped_weight_pct: '10.00',
+    target_value: '56080.0000',
+    sizing: { kind: 'shares', shares: 39, amount: '54678.0000' },
+    ...overrides,
+  }
+}
+
+export function add(name: string, overrides: Partial<ActionOf<'add'>> = {}): ActionOf<'add'> {
+  return {
+    ...about(name, price('987.00', '1012.40')),
+    action: 'add',
+    standing: standing(2, 1, { schemes: 223, added: 2, increased: 50, reduced: 30, removed: 3 }),
+    held: held('20', '19740.0000'),
+    target_weight_pct: '10.00',
+    uncapped_weight_pct: '10.00',
+    current_weight_pct: '3.67',
+    shares: 43,
+    amount: '42441.0000',
+    ...overrides,
+  }
+}
+
+export function trim(name: string, overrides: Partial<ActionOf<'trim'>> = {}): ActionOf<'trim'> {
+  return {
+    ...about(name, price('1287.00', '1314.00')),
+    action: 'trim',
+    standing: standing(4, 3, { schemes: 183, added: 4, increased: 50, reduced: 20, removed: 6 }),
+    held: held('140', '180180.0000'),
+    target_weight_pct: '6.20',
+    uncapped_weight_pct: '6.20',
+    current_weight_pct: '25.74',
+    shares: 84,
+    amount: '108108.0000',
+    ...overrides,
+  }
+}
+
+export function hold(name: string, overrides: Partial<ActionOf<'hold'>> = {}): ActionOf<'hold'> {
+  return {
+    ...about(name, price('1510.00', '1560.00')),
+    action: 'hold',
+    standing: standing(10, 9, { schemes: 164 }),
+    held: held('16', '24160.0000'),
+    target_weight_pct: '3.70',
+    uncapped_weight_pct: '3.70',
+    current_weight_pct: '3.72',
+    why: 'within_band',
+    ...overrides,
+  }
+}
+
+export function keep(name: string, overrides: Partial<ActionOf<'keep'>> = {}): ActionOf<'keep'> {
+  return {
+    ...about(name, price('3420.00', '3600.00')),
+    action: 'keep',
+    standing: standing(29, 24, { schemes: 98 }),
+    held: held('8', '27360.0000'),
+    exit_rank: 35,
+    ...overrides,
+  }
+}
+
+export function sell(name: string, overrides: Partial<ActionOf<'sell'>> = {}): ActionOf<'sell'> {
+  return {
+    ...about(name, price('2410.00', '2530.00', '2355.00')),
+    action: 'sell',
+    standing: standing(140, 120, { schemes: 48, added: 1, increased: 3, reduced: 12, removed: 4 }),
+    held: held('18', '43380.0000'),
+    shares: '18',
+    ...overrides,
+  }
+}
+
+export function today(actions: PickAction[], overrides: Partial<PicksToday> = {}): PicksToday {
+  const count = (kind: PickAction['action']) => actions.filter((action) => action.action === kind).length
+  return {
+    status: 'ready',
+    as_of: '2026-11-24T09:00:00+05:30',
+    month: OCTOBER,
+    portfolio: PORTFOLIO,
+    counts: { sell: count('sell'), trim: count('trim'), buy: count('buy'), add: count('add'), hold: count('hold'), keep: count('keep') },
+    actions,
+    method: [
+      'The list is the 25 Indian stocks that India’s diversified equity funds hold the most.',
+      'Buy the picks you do not own, and sell a stock only after it falls below rank 35.',
+    ],
+    ...overrides,
+  }
+}
+
+export function pick(rank: number, name: string, overrides: Partial<FundPick> = {}): FundPick {
+  return {
+    rank,
+    previous_rank: rank + 1,
+    isin: `INEPICK${String(rank).padStart(3, '0')}`,
+    name,
+    symbol: null,
+    target_weight_pct: '4.00',
+    uncapped_weight_pct: '4.00',
+    held: false,
+    standing: standing(rank, rank + 1),
+    price: price('1402.00', '1438.00'),
+    ...overrides,
+  }
+}
+
+export function mover(rank: number, name: string, overrides: Partial<PicksMover> = {}): PicksMover {
+  return {
+    isin: `INEMOVE${String(rank).padStart(3, '0')}`,
+    name,
+    symbol: null,
+    rank,
+    previous_rank: rank + 3,
+    net_buyers: 20,
+    added: 8,
+    increased: 30,
+    reduced: 12,
+    removed: 6,
+    ...overrides,
+  }
+}
+
+export function fundPicks(overrides: Partial<FundPicks> = {}): FundPicks {
+  return {
+    month: OCTOBER,
+    newer_month: null,
+    months: ['2026-10', '2026-09'],
+    picks: [
+      pick(1, 'ICICI Bank', { previous_rank: 2, target_weight_pct: '10.00', price: price('1402.00', '1438.00') }),
+      pick(2, 'HDFC Bank', { previous_rank: 1, target_weight_pct: '10.00', held: true, price: price('987.00', '1012.00') }),
+      pick(3, 'Bharti Airtel', { previous_rank: 3, target_weight_pct: '7.50', held: true }),
+      pick(4, 'Reliance Industries', { previous_rank: null, target_weight_pct: '6.20', price: null }),
+    ],
+    entered: [mover(4, 'Reliance Industries', { previous_rank: null })],
+    left: [mover(27, 'Tata Steel', { previous_rank: 22 })],
+    most_bought: [mover(9, 'Kotak Mahindra Bank', { net_buyers: 42 })],
+    most_sold: [mover(10, 'Infosys', { net_buyers: -15, added: 1, increased: 37, reduced: 41, removed: 12 })],
+    method: ['The list is the 25 Indian stocks that India’s diversified equity funds hold the most.', 'Buy at up to the fund month’s highest price.'],
+    ...overrides,
+  }
+}
