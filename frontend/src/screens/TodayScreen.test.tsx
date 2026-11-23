@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CandidateBoard } from '../api/candidates'
@@ -11,6 +11,7 @@ import type { Connection, Job } from '../api/system'
 import type { TaxRule } from '../api/tax'
 import type { Valuation } from '../api/valuation'
 import type { Prices, Watchlist, WatchlistRow } from '../api/watchlist'
+import { FakeEventSource, feed } from '../test/eventSource'
 import { renderApp } from '../test/renderApp'
 import { EMPTY_VALUATION, SHORT_VALUATION, VALUATION } from '../test/valuation'
 
@@ -451,6 +452,20 @@ describe('Today', () => {
     expect(notBuilt.getAllByRole('listitem')).toHaveLength(1)
     expect(notBuilt.getByText(/Next RBI policy date, not built:/)).toBeInTheDocument()
     expect((await card('Market')).getByRole('link', { name: 'Full strip on Market' })).toHaveAttribute('href', '/market')
+  })
+
+  it('shows an index live from the feed in market hours', async () => {
+    stubApi(FULL)
+    renderApp('/')
+    const strip = within(await screen.findByRole('list', { name: 'Market strip' }))
+    const nifty = strip.getAllByRole('listitem')[0]!
+
+    const quote = { price: '26100.50', previous_close: '26068.15', traded_at: '2026-11-23T10:00:00+05:30', quantity: null }
+    act(() => FakeEventSource.latest().send({ type: 'snapshot', quotes: { 'index:NIFTY 50': quote }, feed: feed('live') }))
+
+    expect(nifty).toHaveTextContent('26,100.50')
+    expect(nifty).toHaveTextContent('Up ▲+0.12%')
+    expect(nifty).toHaveTextContent('Live · 10:00:00 IST · Upstox')
   })
 
   it('shows Nifty 50 P/E against its whole stored history, with P/B and yield, each opening its working', async () => {

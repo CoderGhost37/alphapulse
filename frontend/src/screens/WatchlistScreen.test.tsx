@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Indicator, Prices, Watchable, Watchlist, WatchlistRow } from '../api/watchlist'
+import { FakeEventSource, feed } from '../test/eventSource'
 import { renderApp } from '../test/renderApp'
 
 const DAY = '2026-11-18'
@@ -141,7 +142,7 @@ function book(name: RegExp) {
 }
 
 describe('Watchlist', () => {
-  it('shows each book with its rows, their research links and the live tiles to come', async () => {
+  it('shows each book with its rows, their research links and the stops to come', async () => {
     stubApi()
     renderApp('/watchlist')
 
@@ -160,7 +161,32 @@ describe('Watchlist', () => {
     expect(reliance.getByText('73.40')).toBeInTheDocument()
     expect(reliance.getByText('2.02%')).toBeInTheDocument()
     expect(reliance.getByText('+3.79%')).toBeInTheDocument()
-    expect(screen.getByText('Item 26')).toBeInTheDocument()
+    expect(screen.getByText('Item 28')).toBeInTheDocument()
+  })
+
+  it('shows a live price and its 1-day change in the Close and 1 day cells, and the stored close elsewhere', async () => {
+    stubApi()
+    renderApp('/watchlist')
+    await screen.findByRole('heading', { name: 'Long-term book (2)' })
+    const reliance = () => within(book(/Long-term book/).getByRole('row', { name: /RELIANCE Ltd/ }))
+    const abb = () => within(book(/Long-term book/).getByRole('row', { name: /ABB Ltd/ }))
+
+    const quote = { price: '1380.50', previous_close: '1363.00', traded_at: '2026-11-23T10:00:00+05:30', quantity: 5 }
+    act(() =>
+      FakeEventSource.latest().send({
+        type: 'snapshot',
+        quotes: { 'isin:INERELIANCE01': quote, 'isin:INEABB01': { ...quote, price: '5100.00', traded_at: '2026-11-18T15:29:58+05:30' } },
+        feed: feed('live'),
+      }),
+    )
+
+    expect(reliance().getByText('₹1,380.50')).toBeInTheDocument()
+    expect(reliance().getByText('Live · 10:00:00 IST')).toBeInTheDocument()
+    expect(reliance().getByText('+1.28%')).toBeInTheDocument()
+    expect(reliance().getByText('+12.53%')).toBeInTheDocument()
+    expect(abb().getByText('₹5,200.00')).toBeInTheDocument()
+    expect(abb().getByText('18 Nov 2026')).toBeInTheDocument()
+    expect(abb().getByText('−0.29%')).toBeInTheDocument()
   })
 
   it('marks a gold ETF and links only shares to the Dossier', async () => {
