@@ -1,7 +1,17 @@
 import Big from 'big.js'
 import type { ActionKind, PickAction, PickPrice, PickSector, PicksCounts, PicksMonth, PicksPortfolio, Sizing } from '../api/picks'
 import type { SectorStage } from '../api/sectors'
-import { formatAboutInr, formatMonthName, formatRupees, formatShare, formatShares, formatZ } from '../lib/format'
+import {
+  formatAboutInr,
+  formatInr,
+  formatIstDate,
+  formatMonthName,
+  formatRupees,
+  formatShare,
+  formatShares,
+  formatZ,
+  istDateOf,
+} from '../lib/format'
 
 // Every sentence Today shows about a suggestion, derived from the API's union of actions.
 // Each function switches over the whole union, so a new action or sizing kind fails to compile.
@@ -87,10 +97,23 @@ export function priceSentence(action: PickAction): string {
 
 function limitSentence(verb: string, price: PickPrice | null): string {
   if (price === null) return 'No price on file yet.'
-  const now = `Now ${formatRupees(price.close)}.`
-  if (price.within_range === null || price.month_high === null) return now
-  const limit = formatRupees(price.month_high, { round: 'down' })
+  if (price.within_range === null || price.month_high === null) return `Now ${formatRupees(price.close)}.`
+  // Within a rupee of each other, whole rupees can show "now" above a limit it is under.
+  const close = new Big(price.close).minus(price.month_high).abs().lt(1)
+  const now = `Now ${close ? formatInr(price.close) : formatRupees(price.close)}.`
+  const limit = close ? formatInr(price.month_high) : formatRupees(price.month_high, { round: 'down' })
   return price.within_range ? `${verb} at up to ${limit}. ${now}` : `${now} Wait for ${limit} or lower.`
+}
+
+const STALE_AFTER_DAYS = 3
+
+/** A warning when Groww's holdings are days old, so the share counts may be too. */
+export function staleHoldingsNote(asOf: string, holdingsAsOf: string | null): string | null {
+  if (holdingsAsOf === null) return null
+  const days = (Date.parse(istDateOf(asOf)) - Date.parse(holdingsAsOf)) / 86_400_000
+  return days > STALE_AFTER_DAYS
+    ? `Groww last confirmed your holdings on ${formatIstDate(holdingsAsOf)}. The share counts below may be out of date.`
+    : null
 }
 
 /** The Why paragraph, from the facts behind the action. */
@@ -133,7 +156,8 @@ function standingText(standing: Standing, month: PicksMonth): string {
 
 function target(action: ActionOf<'buy' | 'add' | 'trim'>): string {
   const share = formatShare(action.target_weight_pct)
-  return new Big(action.uncapped_weight_pct).gt(action.target_weight_pct)
+  // Rounding alone moves a target by 0.01, so only a real gap means the cap held it down.
+  return new Big(action.uncapped_weight_pct).minus(action.target_weight_pct).gt('0.02')
     ? `Target ${share} of your stocks, the most any one stock gets.`
     : `Target ${share} of your stocks.`
 }

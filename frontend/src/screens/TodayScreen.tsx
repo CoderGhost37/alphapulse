@@ -8,18 +8,7 @@ import { PageHeader } from '../components/PageHeader'
 import { Sheet } from '../components/Sheet'
 import { formatRupees } from '../lib/format'
 import { PickDetail } from './PickDetail'
-import {
-  ACTION_TAG,
-  countSummary,
-  coverageLine,
-  GROUPS,
-  isQuiet,
-  orderLine,
-  priceSentence,
-  quietNote,
-  type GroupKind,
-  type QuietAction,
-} from './pickSentences'
+import { ACTION_TAG, countSummary, coverageLine, type GroupKind, GROUPS, isQuiet, orderLine, priceSentence, type QuietAction, quietNote, staleHoldingsNote } from './pickSentences'
 import styles from './TodayScreen.module.css'
 
 /** Rows shown in a group before "Show N more". */
@@ -82,6 +71,7 @@ function Suggestions({ today }: { today: Ready }) {
   const summary = countSummary(today.counts)
   const quiet = today.actions.filter(isQuiet)
   const { portfolio } = today
+  const stale = staleHoldingsNote(today.as_of, portfolio.holdings_as_of)
 
   function close() {
     const row = selected === null ? undefined : rows.current.get(selected)
@@ -117,6 +107,7 @@ function Suggestions({ today }: { today: Ready }) {
       {portfolio.holdings_as_of === null && (
         <p className={styles.notice}>Your Groww holdings are not synced yet, so buys show no share counts.</p>
       )}
+      {stale && <p className={styles.notice}>{stale}</p>}
       <div className={styles.overview}>
         <ListChecks size={20} aria-hidden />
         <p>

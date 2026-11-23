@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { add, buy, hold, keep, OCTOBER, PORTFOLIO, price, sell, standing, trim } from '../test/picks'
-import { countSummary, coverageLine, orderLine, priceSentence, pricesNote, quietNote, sectorSentence, whySentence } from './pickSentences'
+import { countSummary, coverageLine, orderLine, priceSentence, pricesNote, quietNote, sectorSentence, staleHoldingsNote, whySentence } from './pickSentences'
 
 const NOT_SYNCED = { ...PORTFOLIO, holdings_as_of: null }
 
@@ -12,6 +12,8 @@ describe('the price sentence', () => {
 
   it('says to wait when the price is above the range', () => {
     expect(priceSentence(buy('Eternal', { price: price('331.00', '318.90') }))).toBe('Now ₹331. Wait for ₹318 or lower.')
+    expect(priceSentence(buy('Near Co', { price: price('100.80', '100.85') }))).toBe('Buy at up to ₹100.85. Now ₹100.80.')
+    expect(priceSentence(buy('Near Co', { price: price('100.90', '100.85') }))).toBe('Now ₹100.90. Wait for ₹100.85 or lower.')
   })
 
   it('gives only the price when no month range is on file', () => {
@@ -76,6 +78,7 @@ describe('the Why paragraph', () => {
 
   it('says when the target is held at the cap', () => {
     expect(whySentence(buy('ICICI Bank', { uncapped_weight_pct: '11.40' }), OCTOBER)).toContain('Target 10% of your stocks, the most any one stock gets.')
+    expect(whySentence(buy('Coforge', { target_weight_pct: '3.84', uncapped_weight_pct: '3.85' }), OCTOBER)).toContain('Target 3.84% of your stocks.')
   })
 
   it('compares the target with what he holds for an add and a trim', () => {
@@ -153,5 +156,13 @@ describe('the summary lines', () => {
 
   it('states the month and its coverage', () => {
     expect(coverageLine(OCTOBER)).toBe('October 2026 list from 472 of 480 fund schemes.')
+  })
+
+  it('warns when Groww last confirmed the holdings more than three days ago', () => {
+    expect(staleHoldingsNote('2026-11-24T09:00:00+05:30', '2026-11-23')).toBeNull()
+    expect(staleHoldingsNote('2026-11-24T09:00:00+05:30', null)).toBeNull()
+    expect(staleHoldingsNote('2026-11-24T09:00:00+05:30', '2026-11-19')).toBe(
+      'Groww last confirmed your holdings on 19 Nov 2026. The share counts below may be out of date.',
+    )
   })
 })
