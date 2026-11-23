@@ -19,6 +19,8 @@ class JobFailed(_Detail):
     # Redacted by the runner before it was stored.
     error: str
     failed_at: datetime
+    # The fund picks depend on the job (`Job.blocks_picks`), so its failure reaches Telegram.
+    blocks_picks: bool = False
 
 
 class LoginExpiring(_Detail):

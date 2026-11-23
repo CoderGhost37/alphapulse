@@ -142,6 +142,10 @@ Scheduled jobs: `heartbeat`, `stale_run_sweep`, `amfi_nav`, `macro_world_bank`, 
 
 The feed checks trades from the exchange session against enabled short-term rules with a fixed stop on a followed instrument. A fresh trade at or below the stop creates one separate event per rule and session. The suggestions job reads it and uses its normal delivery schedule. Trailing stops and configurable live conditions are still pending.
 
+## Fund pick price alerts
+
+The feed also subscribes every fund pick Upstox lists, down to the exit rank, and every stock in Groww's latest holdings. The worker's `picks_prices` job runs each minute of the session. While the feed is live, it reads each pick's last trade from Redis. For a pick he would buy or add today, it sends "Good price" when a fresh trade is at or below the fund month's low. It sends "Back in range" when the monthly digest said to wait on a stock and a fresh trade is back at or below the month's high. Each level is sent once per stock and fund month (key `picks_price:<month>:<level>:<isin>`), and the same run copies it to Telegram. **To deploy:** copy the new `alphapulse-worker.service` to `~/.config/systemd/user/`, which now starts the worker after Redis, then `systemctl --user daemon-reload`. The worker reads `REDIS_URL` from `app.env`, which already sets it.
+
 ## Intraday bars
 
 The feed subscribes watched shares and ETFs in full mode on its existing socket. It stores Upstox's completed one-minute candles in `price_bar`, including provider volume. It builds five- and fifteen-minute bars only when every constituent minute is present. Windows start at the exchange session's open. The feed keeps ninety calendar days of intraday bars and leaves missing minutes visible. On disconnect, an unfinished candle is left out unless Upstox supplies it closed later. Tick rules and backfill remain separate parts of item 28.

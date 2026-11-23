@@ -134,6 +134,10 @@ def test_today_gives_each_holding_and_each_pick_exactly_one_action(world: World)
     assert actions[isin(40)]["standing"]["rank"] == 40
     assert actions[isin(90)]["standing"] is None
     assert actions[isin(90)]["shares"] == "10.000000"
+    # Each sold holding is 1,000 of the 8,000 priced.
+    assert [
+        (actions[isin(i)]["current_weight_pct"], actions[isin(i)]["exit_rank"]) for i in (40, 90)
+    ] == [("12.50", 35), ("12.50", 35)]
     assert sum(body["counts"].values()) == len(isins)
     assert body["counts"]["buy"] == 24
     # Stocks 1, 40 and 90 at 100 each make the budget; stock 30 is kept outside it.

@@ -325,6 +325,8 @@ class Sell:
 
     standing: Ranked | None
     held: Held
+    # Of his priced stock value, kept stocks included. None with no close.
+    current_weight_pct: Decimal | None
 
 
 Action = Buy | Add | Trim | Hold | Keep | Sell
@@ -398,17 +400,22 @@ def advise(consensus: Consensus, held: Sequence[Held], closes: Mapping[int, Clos
     """
     by_isin = {h.isin: h for h in held}
     listed = {p.ranked.stock.isin for p in consensus.picks}
+    stock_value = sum((h.value for h in held if h.value is not None), Decimal(0))
     off_list: list[Keep | Sell] = []
     for h in held:
         if h.isin in listed:
             continue
         standing = consensus.standing(h.isin)
-        off_list.append(
-            Keep(standing, h)
-            if standing is not None and standing.rank <= EXIT_RANK
-            else Sell(standing, h)
+        if standing is not None and standing.rank <= EXIT_RANK:
+            off_list.append(Keep(standing, h))
+            continue
+        value = h.value
+        weight = (
+            None
+            if value is None or not stock_value
+            else (value * 100 / stock_value).quantize(HUNDREDTH)
         )
-    stock_value = sum((h.value for h in held if h.value is not None), Decimal(0))
+        off_list.append(Sell(standing, h, weight))
     kept_value = sum(
         (a.held.value for a in off_list if isinstance(a, Keep) and a.held.value is not None),
         Decimal(0),

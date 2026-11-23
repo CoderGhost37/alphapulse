@@ -287,7 +287,7 @@ def _shortfall(
         return (
             f"{ends} but Groww holds {_plain(found.reported)}: export the earlier years too. "
             "Shares from an IPO allotment, a bonus, a split, a demerger or a transfer are in no "
-            "export, so enter those on Import."
+            "export, so they are entered by hand."
         )
     return (
         f"{ends} but Groww holds {_plain(found.reported)}, so a sell is missing: export up to "

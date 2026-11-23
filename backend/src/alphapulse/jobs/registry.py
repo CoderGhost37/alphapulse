@@ -29,7 +29,7 @@ from alphapulse.picks.ingest import fund_holdings
 from alphapulse.rules.evaluate import evaluate_rules
 from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
-from alphapulse.suggestions.build import build_suggestions
+from alphapulse.suggestions.build import build_suggestions, picks_prices
 from alphapulse.tax.rules import tax_rules_recheck
 from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
@@ -179,6 +179,7 @@ JOBS: Mapping[str, Job] = {
             # Before the 07:30 and 08:00 Upstox jobs, so a dead token shows first.
             schedule="0 7 * * *",
             run=upstox_token_check,
+            blocks_picks=True,
             catch_up=timedelta(hours=12),
         ),
         Job(
@@ -190,6 +191,7 @@ JOBS: Mapping[str, Job] = {
             # The plan's holdings sync: before the open, and after the close and the 16:00 bars.
             schedule="50 8 * * *; 30 16 * * *",
             run=groww_holdings,
+            blocks_picks=True,
             trading_days_only=True,
             catch_up=timedelta(hours=3),
         ),
@@ -202,6 +204,7 @@ JOBS: Mapping[str, Job] = {
             # The build runs by hand once a month. Hourly picks it up without anyone asking.
             schedule="10 * * * *",
             run=fund_holdings,
+            blocks_picks=True,
         ),
         Job(
             name="upstox_instruments",
@@ -233,6 +236,7 @@ JOBS: Mapping[str, Job] = {
             # the 17:00 run, or the next day's, picks up whatever is missing.
             schedule="0 16,17 * * mon-fri",
             run=daily_bars,
+            blocks_picks=True,
             trading_days_only=True,
             # Covers a long weekend, such as a Friday holiday.
             catch_up=timedelta(days=4),
@@ -262,6 +266,19 @@ JOBS: Mapping[str, Job] = {
             # after they are stored.
             schedule="*/5 * * * *",
             run=build_suggestions,
+        ),
+        Job(
+            name="picks_prices",
+            description="While the live feed is up in the session, checks the last trade of "
+            "each fund pick he would buy or add today. Tells him once per stock and fund month "
+            "when it trades at or below the month's low, and once when a stock the monthly "
+            "digest said to wait on is back at or below the month's high. Copies it to Telegram "
+            "at once, with any other suggestion waiting to go.",
+            # Every minute of the session, so an alert reaches Telegram within about two
+            # minutes of the trade. The `suggestions` job's five minutes would be too slow.
+            schedule="* 9-15 * * mon-fri",
+            run=picks_prices,
+            trading_days_only=True,
         ),
         Job(
             name="fii_dii",

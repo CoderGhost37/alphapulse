@@ -408,8 +408,8 @@ def _pending_actions(
         messages.append(
             f"{who} a {item.ratio_from}:{item.ratio_to} {item.type.value} with ex-date "
             f"{day_text(item.ex_date)} that {entered}.{disputed} Stored closes are adjusted "
-            "for it, so until it is confirmed on the Import screen the quantity and the close are "
-            "on different bases and the value is wrong."
+            "for it, so until it is confirmed the quantity and the close are on different bases "
+            "and the value is wrong."
         )
     return messages
 
@@ -424,9 +424,9 @@ def _fraction(quantity: Decimal) -> str:
     part = quantity - quantity.to_integral_value(ROUND_FLOOR)
     return (
         f"The lots hold {_units(quantity)}, and a demat holds whole shares. A bonus or demerger "
-        f"allotted the {_units(part)} of a share and the company paid cash for it: enter that on "
-        f"the Import screen as a sell of {_units(part)} on the day the cash came, at the cash "
-        f"divided by {_units(part)}."
+        f"allotted the {_units(part)} of a share and the company paid cash for it: record that "
+        f"as a sell of {_units(part)} on the day the cash came, at the cash divided by "
+        f"{_units(part)}."
     )
 
 

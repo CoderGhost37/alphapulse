@@ -185,6 +185,11 @@ class PicksSellOut(_ActionOut):
     standing: PicksStandingOut | None = Field(description="None when no fund holds it.")
     held: PicksHeldOut
     shares: str = Field(description="Every share held, as Groww states the quantity.")
+    current_weight_pct: str | None = Field(
+        description="Its value as a percent of his priced stocks, kept ones included. None "
+        "with no close."
+    )
+    exit_rank: int = Field(description="It would be kept at this rank or above.")
 
 
 PicksActionOut = Annotated[
@@ -415,13 +420,15 @@ def _action(context: read.Context, action: Action) -> PicksActionOut:
                     "exit_rank": method.EXIT_RANK,
                 }
             )
-        case Sell(standing=standing, held=held):
+        case Sell(standing=standing, held=held, current_weight_pct=current):
             return PicksSellOut.model_validate(
                 {
                     **_of_held(context, held),
                     "action": "sell",
                     "standing": None if standing is None else _standing(standing),
                     "shares": str(held.quantity),
+                    "current_weight_pct": None if current is None else str(current),
+                    "exit_rank": method.EXIT_RANK,
                 }
             )
 

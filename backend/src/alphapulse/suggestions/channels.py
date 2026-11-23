@@ -2,13 +2,15 @@
 whether it arrived.
 
 The in-app inbox reads the suggestion's own row, so writing it delivers it. Telegram gets a
-short copy of every open suggestion from the last day that it has not yet taken, a failed one
-included, so a message Telegram refused goes again on the job's next run. The plan's Grok Bot
-webhook is not built; when it is, Telegram keeps what Grok Bot does not accept.
+short copy of every open suggestion from the last day that `wants_telegram` picks and it has not
+yet taken, a failed one included, so a message Telegram refused goes again on the job's next
+run. The plan's Grok Bot webhook is not built; when it is, Telegram keeps what Grok Bot does not
+accept.
 """
 
 import logging
 from datetime import datetime, timedelta
+from typing import assert_never
 
 import httpx2
 from pydantic import ValidationError
@@ -18,9 +20,16 @@ from sqlalchemy.orm import Session
 from alphapulse import telegram
 from alphapulse.clock import IST
 from alphapulse.models import Notification, Suggestion
-from alphapulse.models.enums import NotificationChannel, NotificationStatus, SuggestionState
+from alphapulse.models.enums import (
+    NotificationChannel,
+    NotificationStatus,
+    SuggestionKind,
+    SuggestionState,
+)
+from alphapulse.picks import message
 from alphapulse.settings import Settings
-from alphapulse.suggestions.health import HEALTH, InputDue, LoginExpiring
+from alphapulse.suggestions.health import HEALTH, ActionPending, InputDue, JobFailed, LoginExpiring
+from alphapulse.suggestions.inputs import ManualInput
 from alphapulse.telegram import TelegramError
 
 log = logging.getLogger(__name__)
@@ -31,7 +40,7 @@ TELEGRAM_WINDOW = timedelta(hours=24)
 # Telegram asks a bot for about one message a second to one chat. A larger evening goes out
 # over the job's next runs.
 TELEGRAM_BATCH = 10
-WHERE = "Open Suggestions in AlphaPulse for the detail."
+WHERE = "Open Alerts in AlphaPulse for the detail."
 
 
 def _record(
@@ -61,10 +70,47 @@ def notify(session: Session, suggestion: Suggestion, now: datetime) -> None:
     _record(session, suggestion, NotificationChannel.IN_APP, now)
 
 
+def wants_telegram(suggestion: Suggestion) -> bool:
+    """The whole Telegram policy. Everything is in the inbox; this picks what also reaches his
+    phone: the fund picks, his own rules' alerts, the Upstox login running out, the AMC files
+    only he can fetch, and failures of the jobs the picks depend on.
+    """
+    match suggestion.kind:
+        case SuggestionKind.FUND_PICKS | SuggestionKind.RULE:
+            return True
+        case SuggestionKind.DATA_HEALTH:
+            try:
+                health = HEALTH.validate_python(suggestion.detail)
+            except ValidationError:
+                # A detail this code cannot read is sent rather than lost.
+                return True
+            match health:
+                case LoginExpiring():
+                    return True
+                case JobFailed(blocks_picks=blocks):
+                    return blocks
+                case InputDue(input=name):
+                    return name == ManualInput.AMC_PORTFOLIOS.value
+                case ActionPending():
+                    return False
+                case other:
+                    assert_never(other)
+        case other:
+            assert_never(other)
+
+
 def telegram_text(suggestion: Suggestion) -> str:
     """The suggestion in plain words: its headline, when a login expires, and what to consider.
-    Never an order, and no figure of an event.
+    Never an order, and no figure of an event. A fund picks message names share counts and
+    prices for him to place the order himself.
     """
+    if suggestion.kind is SuggestionKind.FUND_PICKS and suggestion.detail is not None:
+        try:
+            picks = message.MESSAGE.validate_python(suggestion.detail)
+        except ValidationError:
+            picks = None
+        if picks is not None:
+            return message.telegram_text(picks, suggestion.headline, suggestion.action)
     lines = [suggestion.headline]
     try:
         health = None if suggestion.detail is None else HEALTH.validate_python(suggestion.detail)
@@ -79,25 +125,46 @@ def telegram_text(suggestion: Suggestion) -> str:
 
 
 def _pending(session: Session, now: datetime) -> list[Suggestion]:
-    return list(
-        session.scalars(
-            select(Suggestion)
-            .outerjoin(
-                Notification,
-                and_(
-                    Notification.suggestion_id == Suggestion.id,
-                    Notification.channel == NotificationChannel.TELEGRAM,
-                ),
-            )
-            .where(
-                Suggestion.state == SuggestionState.OPEN,
-                Suggestion.created_at > now - TELEGRAM_WINDOW,
-                or_(Notification.id.is_(None), Notification.status == NotificationStatus.FAILED),
-            )
-            .order_by(Suggestion.id)
-            .limit(TELEGRAM_BATCH)
+    # Open suggestions of the last day are few, so the policy runs here rather than in SQL.
+    found = session.scalars(
+        select(Suggestion)
+        .outerjoin(
+            Notification,
+            and_(
+                Notification.suggestion_id == Suggestion.id,
+                Notification.channel == NotificationChannel.TELEGRAM,
+            ),
+        )
+        .where(
+            Suggestion.state == SuggestionState.OPEN,
+            Suggestion.created_at > now - TELEGRAM_WINDOW,
+            or_(Notification.id.is_(None), Notification.status == NotificationStatus.FAILED),
+        )
+        .order_by(Suggestion.id)
+    )
+    return [suggestion for suggestion in found if wants_telegram(suggestion)][:TELEGRAM_BATCH]
+
+
+def _claim(session: Session, suggestion: Suggestion) -> bool:
+    """Locks the suggestion until its attempt is committed, and says whether it still needs
+    sending. Two jobs deliver, so one sending at the same moment skips it, or finds it sent once
+    the lock is free.
+    """
+    locked = session.scalar(
+        select(Suggestion.id)
+        .where(Suggestion.id == suggestion.id)
+        .with_for_update(skip_locked=True)
+    )
+    if locked is None:
+        return False
+    sent = session.scalar(
+        select(Notification.id).where(
+            Notification.suggestion_id == suggestion.id,
+            Notification.channel == NotificationChannel.TELEGRAM,
+            Notification.status == NotificationStatus.DELIVERED,
         )
     )
+    return sent is None
 
 
 def deliver(
@@ -108,8 +175,9 @@ def deliver(
     transport: httpx2.BaseTransport | None = None,
 ) -> int:
     """Copies each pending suggestion to Telegram and commits each attempt as it is recorded,
-    so a run that fails later does not send a message twice. Stops at the first one Telegram
-    does not take and leaves the rest for the next run. Returns the suggestions it tried.
+    so a run that fails later does not send a message twice. Skips one another process is
+    sending. Stops at the first one Telegram does not take and leaves the rest for the next run.
+    Returns the suggestions it tried.
     """
     unusable: str | None = None
     try:
@@ -130,6 +198,8 @@ def deliver(
     tried = 0
     with telegram.open_telegram(bot, transport) as chat:
         for suggestion in pending:
+            if not _claim(session, suggestion):
+                continue
             tried += 1
             try:
                 chat.send(telegram_text(suggestion))

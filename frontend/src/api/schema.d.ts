@@ -5343,6 +5343,11 @@ export interface components {
             note: string | null;
             /** Notifications */
             notifications: components["schemas"]["NotificationOut"][];
+            /**
+             * Picks
+             * @description For a fund picks suggestion: the monthly digest with its orders as it was built, or a price alert for one stock on his buy list.
+             */
+            picks?: (components["schemas"]["PicksDigest"] | components["schemas"]["PicksGoodPrice"] | components["schemas"]["PicksBackInRange"]) | null;
             /** Snoozed Until */
             snoozed_until: string | null;
             /** @description A snooze that has run out shows as open. */
@@ -7007,6 +7012,44 @@ export interface components {
             /** Uncapped Weight Pct */
             uncapped_weight_pct: string;
         };
+        /**
+         * PicksBackInRange
+         * @description The digest said to wait, and the last trade is at or below the fund month's high.
+         */
+        PicksBackInRange: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "buy" | "add";
+            /** Amount */
+            amount: string;
+            /** Isin */
+            isin: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            message: "back_in_range";
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Month High */
+            month_high: string;
+            /** Name */
+            name: string;
+            /** Price */
+            price: string;
+            /** Shares */
+            shares: number;
+            /**
+             * Traded At
+             * Format: date-time
+             */
+            traded_at: string;
+        };
         /** PicksBelowOneShareOut */
         PicksBelowOneShareOut: {
             /**
@@ -7062,6 +7105,99 @@ export interface components {
             sell: number;
             /** Trim */
             trim: number;
+        };
+        /** PicksDigest */
+        PicksDigest: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Entered */
+            entered: string[];
+            /** File Sha256 */
+            file_sha256: string;
+            /** Holdings As Of */
+            holdings_as_of: string | null;
+            /** Left */
+            left: string[];
+            /** Lines */
+            lines: components["schemas"]["PicksDigestLine"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            message: "digest";
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Previous Month */
+            previous_month: string | null;
+            /** Schemes Expected */
+            schemes_expected: number;
+            /** Schemes Read */
+            schemes_read: number;
+        };
+        /** PicksDigestLine */
+        PicksDigestLine: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "sell" | "trim" | "buy" | "add";
+            /** Amount */
+            amount: string | null;
+            /** Close */
+            close: string | null;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Shares */
+            shares: string | null;
+            /** Up To */
+            up_to: string | null;
+            /** Within */
+            within: boolean | null;
+        };
+        /**
+         * PicksGoodPrice
+         * @description The last trade is at or below the lowest price of the fund month.
+         */
+        PicksGoodPrice: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "buy" | "add";
+            /** Amount */
+            amount: string;
+            /** Isin */
+            isin: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            message: "good_price";
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Month Low */
+            month_low: string;
+            /** Name */
+            name: string;
+            /** Price */
+            price: string;
+            /** Shares */
+            shares: number;
+            /**
+             * Traded At
+             * Format: date-time
+             */
+            traded_at: string;
         };
         /** PicksHeldOut */
         PicksHeldOut: {
@@ -7325,6 +7461,16 @@ export interface components {
              * @enum {string}
              */
             action: "sell";
+            /**
+             * Current Weight Pct
+             * @description Its value as a percent of his priced stocks, kept ones included. None with no close.
+             */
+            current_weight_pct: string | null;
+            /**
+             * Exit Rank
+             * @description It would be kept at this rank or above.
+             */
+            exit_rank: number;
             held: components["schemas"]["PicksHeldOut"];
             /** Isin */
             isin: string;

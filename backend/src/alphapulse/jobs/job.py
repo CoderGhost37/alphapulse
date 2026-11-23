@@ -77,6 +77,8 @@ class Job:
     trading_days_only: bool = False
     # When set, a worker that starts within this long after a slot it missed runs that slot.
     catch_up: timedelta | None = None
+    # The fund picks are wrong or stale while it fails, so its failure reaches Telegram.
+    blocks_picks: bool = False
 
     @cached_property
     def trigger(self) -> BaseTrigger:

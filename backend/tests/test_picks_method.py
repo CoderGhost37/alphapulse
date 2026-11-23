@@ -276,6 +276,18 @@ def test_a_holding_ranked_36_or_in_no_fund_is_a_sell_of_every_share() -> None:
     assert (ranked_low.held.quantity, unheld.held.quantity) == (D(7), D(3))
 
 
+def test_a_sell_carries_its_share_of_all_priced_stocks_kept_ones_included() -> None:
+    holdings = [held(26, 10, "1000"), held(36, 3, "1000"), held(37, 5, None), held(1, 2, "1000")]
+
+    actions = by_isin(advise(consensus(MONTH, universe()), holdings, closes("100")).actions)
+
+    ranked_low, unpriced = actions[isin(36)], actions[isin(37)]
+    assert isinstance(ranked_low, Sell) and isinstance(unpriced, Sell)
+    # 3,000 of the 15,000 priced, the kept 10,000 included.
+    assert ranked_low.current_weight_pct == D("20.00")
+    assert unpriced.current_weight_pct is None
+
+
 def test_actions_come_sells_first_then_trims_buys_adds_holds_and_kept() -> None:
     holdings = [
         held(1, 45, "100"),

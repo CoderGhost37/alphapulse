@@ -641,8 +641,8 @@ def _check_broker(
         raise PreviewRefusedError(
             f"Groww reported {_units(found.reported)} units on {day_text(broker.as_of)} and the "
             f"lots hold {_units(found.held or Decimal(0))}, so the holding is unreconciled and "
-            "its tax preview is off until they agree. Enter the missing trades on the Import "
-            "screen."
+            "its tax preview is off until they agree. Upload the Groww trade export on Portfolio "
+            "to bring in the missing trades."
         )
 
 
@@ -660,8 +660,8 @@ def preview(
     on = sale_date or today
     if on < today:
         raise PreviewRefusedError(
-            f"A preview is for a sale from today, {day_text(today)}. A past sale is entered on "
-            "the Import screen."
+            f"A preview is for a sale from today, {day_text(today)}. A past sale comes in with "
+            "the Groww trade export, uploaded on Portfolio."
         )
     if on > today + timedelta(days=HORIZON_DAYS):
         raise PreviewRefusedError(f"A preview reaches at most {HORIZON_DAYS} days ahead.")
