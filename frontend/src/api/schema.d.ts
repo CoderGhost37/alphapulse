@@ -5344,7 +5344,7 @@ export interface components {
             /** Notifications */
             notifications: components["schemas"]["NotificationOut"][];
             /** @description For a fund picks suggestion: the month and the orders as it was built. */
-            picks: components["schemas"]["PicksDigest"] | null;
+            picks?: components["schemas"]["PicksDigest"] | null;
             /** Snoozed Until */
             snoozed_until: string | null;
             /** @description A snooze that has run out shows as open. */

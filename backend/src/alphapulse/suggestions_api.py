@@ -96,7 +96,8 @@ class InboxSuggestionOut(BaseModel):
         | None
     ) = Field(description="For a data-health suggestion: what was found.")
     picks: PicksDigest | None = Field(
-        description="For a fund picks suggestion: the month and the orders as it was built."
+        default=None,
+        description="For a fund picks suggestion: the month and the orders as it was built.",
     )
     notifications: list[NotificationOut]
 

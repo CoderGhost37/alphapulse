@@ -6658,7 +6658,6 @@
           "note",
           "event",
           "health",
-          "picks",
           "notifications"
         ],
         "title": "InboxSuggestionOut",
