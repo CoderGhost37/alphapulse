@@ -34,6 +34,7 @@ const STATE_NAMES: Record<SuggestionState, string> = {
 const KIND_NAMES: Record<SuggestionKind, string> = {
   rule: 'Rules',
   data_health: 'Data health',
+  fund_picks: 'Fund picks',
 }
 
 /** What a reminder's list names, by the input that is due. */
