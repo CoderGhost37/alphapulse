@@ -26,6 +26,18 @@ Kushagra's direction of 23 Nov 2026: "I just want it to be a recommendation syst
 - **mfscanner.com and mfcalc.getabundance.in are not sources.** Kushagra asked on 23 Nov 2026 whether they could be fetched. mfscanner's terms (clause 4) forbid scraping and bulk extraction and its robots.txt disallows crawlers. Both sites compile the same AMC disclosures the store already holds first-hand.
 - **GitHub Actions cannot run (found 23 Nov 2026).** Every job fails in 2 seconds with "recent account payments have failed or your spending limit needs to be increased". Until Kushagra fixes the billing, run the checks by hand before a merge: ruff, mypy and the full pytest suite in a VPS worktree, and the four frontend checks.
 
+### Fund picks on the VPS (deployed 24 Nov 2026)
+
+- Migration `0049` is applied, the new `alphapulse-worker.service` is installed, and `main` at #116 is running. September and October 2026 are ingested (`fund-consensus-2026-09.json` and `-10.json` in the store's `out/`). October reads 328 of 333 diversified schemes.
+- The first digest (`fund_picks:2026-10:642eb712f894`) reached Telegram at 01:50 IST on 24 Nov 2026. For his holdings of 23 Nov it said 15 to sell, 1 to trim, 19 to buy and 3 to add, on a stock value of about ₹6.17 lakh.
+- **Open, found at deploy:**
+  - **The newest daily bars arrive late.** On 24 Nov 2026 at 01:51 IST a manual `daily_bars` run stored nothing for the 23 Nov session, so every close was from 20 Nov. Today and the digest therefore say "Last close" with its date (#116). When Upstox posts a session's daily bars, and whether a later run or another endpoint would close the gap, is not known.
+  - **17 of the 22 buys and adds were above October's high** on 24 Nov 2026, so most read "wait". If that stays so month after month, the buy limit is too strict to act on, and it is one sentence in `picks/method.py` and `pickSentences.ts`. Kushagra has not been asked.
+  - **A split, bonus or demerger has no confirm screen.** Three bonuses were pending on 24 Nov 2026 (Wipro, LIC, HDFC Bank).
+  - **The price alerts have not fired on a live session yet.** They are tested against Redis and Postgres, and 24 Nov 2026 was a market holiday. Watch the first session: `journalctl --user -u alphapulse-worker | grep picks_prices`.
+  - **How Kushagra opens the app was not checked.** `tailscale serve status` showed no config from the agent's session.
+- The decision log of this change is `.data/audit-recommendation-app.tsv` in the Mac checkout.
+
 ## Where and how work happens
 
 - **All build work runs on the VPS, not the Mac.** `ssh kushagra-vps` (Tailscale must be up on the Mac). The checkout is `~/code/alphapulse`.
