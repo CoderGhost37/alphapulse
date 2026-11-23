@@ -9,6 +9,7 @@ import httpx2
 import pytest
 from candle_fakes import FakeHistory, Row, flat, weekdays
 from conftest import FakeClock
+from picks_seed import ingest, month, standard_rows
 from sqlalchemy import Engine, func, insert, select, update
 from sqlalchemy.orm import Session
 from test_upstox_client import fake_jwt
@@ -508,6 +509,7 @@ def test_targets_come_from_each_source_once(
         "from_watchlist": 2,
         "from_tracked": 1,
         "from_held": 0,
+        "from_picks": 0,
     }
     assert (logged["targets"], logged["backfilled"], logged["not_on_upstox"]) == (7, 7, 1)
     # Each target's backfill asks for the newest window once.
@@ -547,6 +549,21 @@ def test_a_name_in_groww_latest_holdings_is_a_target_without_lots(
 
     assert result.status is JobStatus.SUCCEEDED
     assert summary(caplog)["from_held"] == 1
+    assert outside.closes(WATCHED) == outside_closes(eq(WATCHED))
+
+
+def test_a_fund_pick_outside_the_index_gets_an_instrument_and_is_a_target(
+    outside: Harness, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    rows = standard_rows()
+    rows[34] = {**rows[34], "isin": WATCHED}
+    ingest(outside.engine, tmp_path / "funds", month("2026-10", rows), AFTER_CLOSE)
+
+    with caplog.at_level(logging.INFO, logger="alphapulse.upstox.bars"):
+        result = outside.run(AFTER_CLOSE)
+
+    assert result.status is JobStatus.SUCCEEDED
+    assert summary(caplog)["from_picks"] == 1
     assert outside.closes(WATCHED) == outside_closes(eq(WATCHED))
 
 

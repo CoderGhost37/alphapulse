@@ -25,10 +25,11 @@ from alphapulse.macro.jobs import (
     macro_world_bank,
 )
 from alphapulse.news.jobs import news_rss, news_upstox
+from alphapulse.picks.ingest import fund_holdings
 from alphapulse.rules.evaluate import evaluate_rules
 from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
-from alphapulse.suggestions.build import build_suggestions
+from alphapulse.suggestions.build import build_suggestions, picks_prices
 from alphapulse.tax.rules import tax_rules_recheck
 from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
@@ -178,6 +179,7 @@ JOBS: Mapping[str, Job] = {
             # Before the 07:30 and 08:00 Upstox jobs, so a dead token shows first.
             schedule="0 7 * * *",
             run=upstox_token_check,
+            blocks_picks=True,
             catch_up=timedelta(hours=12),
         ),
         Job(
@@ -189,8 +191,20 @@ JOBS: Mapping[str, Job] = {
             # The plan's holdings sync: before the open, and after the close and the 16:00 bars.
             schedule="50 8 * * *; 30 16 * * *",
             run=groww_holdings,
+            blocks_picks=True,
             trading_days_only=True,
             catch_up=timedelta(hours=3),
+        ),
+        Job(
+            name="fund_holdings",
+            description="Stores each month file the mutual fund consensus build wrote: what "
+            "India's diversified equity funds hold, stock by stock, with how many funds changed "
+            "their holding. A file already stored writes nothing; a corrected one replaces its "
+            "month. Gives each stock down to rank 35 an instrument when Upstox lists it.",
+            # The build runs by hand once a month. Hourly picks it up without anyone asking.
+            schedule="10 * * * *",
+            run=fund_holdings,
+            blocks_picks=True,
         ),
         Job(
             name="upstox_instruments",
@@ -214,14 +228,15 @@ JOBS: Mapping[str, Job] = {
         Job(
             name="daily_bars",
             description="Keeps daily bars from 2000 for the Nifty 500 index, the Market strip's "
-            "Nifty 50 headline index, the current Nifty 500 members, watched names and tracked "
-            "ETFs. A target with no bars is backfilled; one with bars reads from its latest "
-            "stored day, and reads its whole history again if Upstox's close for that day has "
-            "changed.",
+            "Nifty 50 headline index, the current Nifty 500 members, watched names, tracked "
+            "ETFs, held names and the fund picks down to rank 35. A target with no bars is "
+            "backfilled; one with bars reads from its latest stored day, and reads its whole "
+            "history again if Upstox's close for that day has changed.",
             # After the 15:30 IST close. Whether Upstox has the day's bar by 16:00 is unknown;
             # the 17:00 run, or the next day's, picks up whatever is missing.
             schedule="0 16,17 * * mon-fri",
             run=daily_bars,
+            blocks_picks=True,
             trading_days_only=True,
             # Covers a long weekend, such as a Friday holiday.
             catch_up=timedelta(days=4),
@@ -253,6 +268,19 @@ JOBS: Mapping[str, Job] = {
             run=build_suggestions,
         ),
         Job(
+            name="picks_prices",
+            description="While the live feed is up in the session, checks the last trade of "
+            "each fund pick he would buy or add today. Tells him once per stock and fund month "
+            "when it trades at or below the month's low, and once when a stock the monthly "
+            "digest said to wait on is back at or below the month's high. Copies it to Telegram "
+            "at once, with any other suggestion waiting to go.",
+            # Every minute of the session, so an alert reaches Telegram within about two
+            # minutes of the trade. The `suggestions` job's five minutes would be too slow.
+            schedule="* 9-15 * * mon-fri",
+            run=picks_prices,
+            trading_days_only=True,
+        ),
+        Job(
             name="fii_dii",
             description="Keeps FIIs' and DIIs' daily buying and selling in the cash market, in "
             "crore, from Upstox, with every revision. Asks only while the latest session's "
@@ -280,8 +308,9 @@ JOBS: Mapping[str, Job] = {
         ),
         Job(
             name="news_upstox",
-            description="Fetches Upstox's news of the last 7 days for every name on the "
-            "watchlist or in research, candidate or watchlist state, 30 names to a request, and "
+            description="Fetches Upstox's news of the last 7 days for every name held, on the "
+            "watchlist, in research, candidate or watchlist state, or among the fund picks down "
+            "to rank 35, 30 names to a request, and "
             "keeps each item's heading, summary and link as sent, never the article. Items "
             "older than 90 days are dropped.",
             # The plan's cadence: every 30 minutes in market hours, hourly otherwise. Upstox

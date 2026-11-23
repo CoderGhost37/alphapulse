@@ -12,26 +12,39 @@ every channel. Each suggestion's `key` names its source, so building again adds 
   (`suggestions.inputs`), unless a reminder for that input is still open or snoozed.
 - `action_pending:<instrument>:<type>:<ex-date>`: a listed split or bonus needs confirmation.
   An action that no longer needs confirmation closes any live reminder.
+- `fund_picks:<month>:<file>`: the current month of fund holdings, by the first 12 hex digits
+  of its file's SHA-256, once Groww has synced within `PICKS_SYNC_DAYS`. A newer file or month
+  closes the live digest, so the inbox holds one.
+- `picks_price:<month>:<level>:<isin>`: a fund pick he would buy or add today traded at a good
+  price or back in range (`picks.prices`), once per stock, level and fund month. Built by the
+  `picks_prices` job rather than this one, so it reaches Telegram within the minute.
+
+`picks.message.key` makes every fund picks key.
 
 The words are fixed per condition and say what to consider, never an order. They carry no
-figures: the screen shows the event's inputs, or the finding's detail, through its formatters.
+figures: the screen shows the event's inputs, the finding's detail or the fund picks digest
+through its formatters.
 """
 
-from collections.abc import Collection, Mapping
-from datetime import date, datetime
+from collections.abc import Mapping
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from redis import Redis
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
-from alphapulse.jobs.job import JobContext
+from alphapulse.holdings.broker import broker_book
+from alphapulse.jobs.job import Job, JobContext
 from alphapulse.ledger.actions import pending
 from alphapulse.ledger.rebuild import day_text
+from alphapulse.live import Live, LiveReader
 from alphapulse.lots.store import InstrumentHolding, first_held, holdings
+from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import AlertEvent, Instrument, JobRun, Lot, ProviderStatus, Suggestion
 from alphapulse.models.enums import (
     AlertTrigger,
@@ -42,6 +55,8 @@ from alphapulse.models.enums import (
     SuggestionKind,
     SuggestionState,
 )
+from alphapulse.picks import message, prices, read
+from alphapulse.picks.digest import PicksDigest, digest
 from alphapulse.settings import Settings
 from alphapulse.suggestions import inputs
 from alphapulse.suggestions.channels import deliver, notify
@@ -76,6 +91,9 @@ LOGIN_ACTION = (
     "server, then run the token check on System."
 )
 REMINDER_WORDS = {14: "within 14 days", 3: "within 3 days", 1: "by tomorrow", 0: "today"}
+# Without a recent Groww sync the digest would tell him to buy what he already owns. Three days
+# covers a long weekend, since Groww syncs on trading days only.
+PICKS_SYNC_DAYS = 3
 
 
 def lean(rule: Mapping[str, Any]) -> Lean:
@@ -153,7 +171,7 @@ def _exists(session: Session, key: str) -> bool:
     return session.scalar(select(Suggestion.id).where(Suggestion.key == key)) is not None
 
 
-def _failed_jobs(session: Session, now: datetime, jobs: Collection[str]) -> int:
+def _failed_jobs(session: Session, now: datetime, jobs: Mapping[str, Job]) -> int:
     latest = session.scalars(
         select(JobRun)
         .where(JobRun.status.in_([JobStatus.SUCCEEDED, JobStatus.FAILED]))
@@ -177,7 +195,11 @@ def _failed_jobs(session: Session, now: datetime, jobs: Collection[str]) -> int:
         if run.error is None or run.finished_at is None:
             raise RuntimeError(f"failed run {run.id} has no error or finish time")
         detail = JobFailed(
-            job=run.job_name, run_id=run.id, error=run.error, failed_at=run.finished_at
+            job=run.job_name,
+            run_id=run.id,
+            error=run.error,
+            failed_at=run.finished_at,
+            blocks_picks=jobs[run.job_name].blocks_picks,
         )
         suggestion = _new(
             SuggestionKind.DATA_HEALTH, key, f"The {run.job_name} job failed", JOB_ACTION, now
@@ -276,8 +298,8 @@ def _actions_pending(session: Session, now: datetime) -> int:
                 SuggestionKind.DATA_HEALTH,
                 key,
                 f"Review {name}'s {item.type.value} with ex-date {day_text(item.ex_date)}",
-                "Check the terms and confirm the action under Corporate actions on Import. "
-                "Until then the holding's value and tax preview may use the wrong share count.",
+                "Check the terms and confirm the action. Until it is confirmed, the holding's "
+                "value and tax preview may use the wrong share count.",
                 now,
             )
             suggestion.detail = detail.model_dump(mode="json")
@@ -294,10 +316,89 @@ def _actions_pending(session: Session, now: datetime) -> int:
     return added
 
 
+def _fund_picks(session: Session, now: datetime) -> int:
+    month = read.current_month(session)
+    if month is None:
+        return 0
+    if _exists(session, message.digest_key(month.month, month.file_sha256)):
+        return 0
+    broker = broker_book(session)
+    if broker is not None and now.astimezone(IST).date() - broker.as_of > timedelta(
+        days=PICKS_SYNC_DAYS
+    ):
+        return 0
+    today = read.today(session, now)
+    if today is None:
+        return 0
+    live = session.scalars(
+        select(Suggestion.key).where(
+            Suggestion.kind == SuggestionKind.FUND_PICKS,
+            Suggestion.detail["message"].astext == "digest",
+            Suggestion.state.in_(LIVE),
+        )
+    )
+    for old in list(live):
+        resolve(session, old, "A newer list replaced this one.", now)
+    detail = digest(today)
+    headline, action = message.words(detail)
+    suggestion = _new(SuggestionKind.FUND_PICKS, message.key(detail), headline, action, now)
+    suggestion.detail = detail.model_dump(mode="json")
+    _add(session, suggestion, now)
+    return 1
+
+
+def price_alerts(session: Session, live: LiveReader, now: datetime) -> int:
+    """Adds each fund picks price alert due at `now`, in the caller's transaction. Nothing
+    unless the feed is live. Returns the alerts added.
+    """
+    status = live.status()
+    if status is None or not isinstance(status.phase, Live):
+        return 0
+    quotes = live.quotes()
+    today = read.today(session, now)
+    # Yesterday's holdings may miss a stock he bought since, and the alert would tell him to
+    # buy it again. A failed morning sync already reaches him as a failed job.
+    if today is None or today.holdings_as_of != now.astimezone(IST).date():
+        return 0
+    month = today.consensus.month.month
+    this_month = (
+        Suggestion.kind == SuggestionKind.FUND_PICKS,
+        Suggestion.detail["month"].astext == month.isoformat(),
+    )
+    latest_digest = session.scalar(
+        select(Suggestion.detail)
+        .where(*this_month, Suggestion.detail["message"].astext == "digest")
+        .order_by(Suggestion.id.desc())
+        .limit(1)
+    )
+    waiting = (
+        frozenset()
+        if latest_digest is None
+        else PicksDigest.model_validate(latest_digest).waiting()
+    )
+    sent = set(session.scalars(select(Suggestion.key).where(*this_month)))
+    alerts = prices.due(
+        month,
+        today.advice,
+        today.context.month_ranges,
+        waiting,
+        quotes,
+        load_calendar(session),
+        now,
+        sent,
+    )
+    for alert in alerts:
+        headline, action = message.words(alert)
+        suggestion = _new(SuggestionKind.FUND_PICKS, message.key(alert), headline, action, now)
+        suggestion.detail = alert.model_dump(mode="json")
+        _add(session, suggestion, now)
+    return len(alerts)
+
+
 def build(
-    session: Session, now: datetime, jobs: Collection[str], *, amc_store: Path | None = None
+    session: Session, now: datetime, jobs: Mapping[str, Job], *, amc_store: Path | None = None
 ) -> int:
-    """Add every suggestion not yet built, in the caller's transaction. `jobs` names the
+    """Add every suggestion not yet built, in the caller's transaction. `jobs` are the
     registered jobs, whose failures count, and `amc_store` the mutual fund consensus store the
     AMC reminder reads. Returns the suggestions added.
     """
@@ -307,6 +408,7 @@ def build(
         + _expiring_login(session, now)
         + _inputs_due(session, now, amc_store)
         + _actions_pending(session, now)
+        + _fund_picks(session, now)
     )
 
 
@@ -318,6 +420,19 @@ def build_suggestions(context: JobContext) -> int:
     # session commits only with the run's success.
     settings = Settings()
     with Session(context.engine) as session:
-        added = build(session, context.started_at, JOBS.keys(), amc_store=settings.mf_consensus_dir)
+        added = build(session, context.started_at, JOBS, amc_store=settings.mf_consensus_dir)
         session.commit()
         return added + deliver(session, settings, context.started_at)
+
+
+def picks_prices(context: JobContext) -> int:
+    settings = Settings()
+    redis = Redis.from_url(settings.redis_url, socket_timeout=5)
+    try:
+        # Its own session, as in build_suggestions: the alerts are committed before any is sent.
+        with Session(context.engine) as session:
+            added = price_alerts(session, LiveReader(redis), context.started_at)
+            session.commit()
+            return added + deliver(session, settings, context.started_at)
+    finally:
+        redis.close()

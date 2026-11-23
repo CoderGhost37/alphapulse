@@ -137,6 +137,68 @@ def classify(before: Position | None, now: Position | None, share_multiple: floa
     return HELD
 
 
+def fund_consensus(
+    month: str,
+    previous_month: str | None,
+    current: dict[SchemeKey, dict[str, Position]],
+    previous: dict[SchemeKey, dict[str, Position]],
+    changes: dict[SchemeKey, dict[str, str]],
+    stocks: dict[str, Stock],
+    ranked_tabs: list[str],
+    expected: dict[str, int],
+) -> dict[str, object]:
+    """The month as AlphaPulse ingests it (`fund-consensus-<month>.json`, format 1): every stock a
+    ranked scheme held in either month, so the previous month's ranking follows from this file
+    alone, with the ISIN renames already applied to `previous`.
+    """
+    now = {key: held for key, held in current.items() if key[0] in ranked_tabs}
+    before = {key: held for key, held in previous.items() if key[0] in ranked_tabs} if previous_month else {}
+    compared = [key for key in changes if key[0] in ranked_tabs]
+    holders: dict[str, list[Position]] = defaultdict(list)
+    earlier: dict[str, list[Position]] = defaultdict(list)
+    for key, held in now.items():
+        for isin, p in held.items():
+            holders[isin].append(p)
+    for key, held in before.items():
+        for isin, p in held.items():
+            earlier[isin].append(p)
+    all_value = sum(p.value_lakh or 0 for held in now.values() for p in held.values())
+    rows = []
+    for isin in sorted(holders.keys() | earlier.keys()):
+        held = holders.get(isin, [])
+        counts = Counter(changes[key][isin] for key in compared if isin in changes[key])
+        value = sum(p.value_lakh or 0 for p in held)
+        stock = stocks[isin]
+        rows.append(
+            {
+                "isin": isin,
+                "name": stock.name,
+                "industry": stock.industry,
+                "foreign": stock.foreign,
+                "total_weight_pct": f"{sum(p.weight_pct for p in held):.4f}",
+                "schemes": len(held),
+                "amcs": len({p.amc for p in held}),
+                "value_crore": f"{value / 100:.2f}",
+                "share_pct": f"{100 * value / all_value if all_value else 0.0:.4f}",
+                "added": counts.get(ADDED, 0),
+                "increased": counts.get(INCREASED, 0),
+                "reduced": counts.get(REDUCED, 0),
+                "removed": counts.get(REMOVED, 0),
+                "previous_total_weight_pct": f"{sum(p.weight_pct for p in earlier.get(isin, [])):.4f}" if previous_month else None,
+                "previous_schemes": len(earlier.get(isin, [])) if previous_month else None,
+            }
+        )
+    return {
+        "format": 1,
+        "month": month,
+        "previous_month": previous_month,
+        "schemes_read": len(now),
+        "schemes_expected": sum(expected.get(tab, 0) for tab in ranked_tabs),
+        "schemes_compared": len(compared),
+        "stocks": rows,
+    }
+
+
 def scheme_changes(
     previous: dict[SchemeKey, dict[str, Position]],
     current: dict[SchemeKey, dict[str, Position]],

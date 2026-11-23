@@ -603,12 +603,13 @@ class RulePhase(StrEnum):
 
 
 class SuggestionKind(StrEnum):
-    """What a suggestion was built from: a rule's event, or a data-health check such as a failed
-    job or an Upstox token near its expiry.
+    """What a suggestion was built from: a rule's event, a data-health check such as a failed
+    job or an Upstox token near its expiry, or a month of fund holdings ingested.
     """
 
     RULE = "rule"
     DATA_HEALTH = "data_health"
+    FUND_PICKS = "fund_picks"
 
 
 class SuggestionState(StrEnum):

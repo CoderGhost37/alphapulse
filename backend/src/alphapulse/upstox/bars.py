@@ -32,6 +32,7 @@ from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import IndexBar, Instrument, Lot, PriceBar, WatchlistEntry
 from alphapulse.models.enums import Source, Timeframe
+from alphapulse.picks.read import pick_isins
 from alphapulse.raw_store import RawStore
 from alphapulse.settings import Settings
 from alphapulse.universe.importer import NIFTY_500
@@ -214,6 +215,7 @@ class TargetSource(StrEnum):
     WATCHLIST = "watchlist"
     TRACKED = "tracked"
     HELD = "held"
+    PICKS = "picks"
 
 
 @dataclass(frozen=True)
@@ -233,6 +235,8 @@ def _instruments(session: Session, source: TargetSource) -> list[tuple[int, str]
         )
     elif source is TargetSource.TRACKED:
         query = query.where(Instrument.tracked_at.is_not(None))
+    elif source is TargetSource.PICKS:
+        query = query.where(Instrument.isin.in_(pick_isins(session)))
     else:
         broker = broker_book(session)
         query = query.where(
@@ -246,8 +250,9 @@ def _instruments(session: Session, source: TargetSource) -> list[tuple[int, str]
 
 def targets(session: Session) -> Targets:
     """The Nifty 500 index, then each market index Upstox lists, then each current member on
-    Upstox by ISIN, then each watched name, each tracked ETF and each instrument with an open lot
-    or in Groww's latest holdings not already a target, and the
+    Upstox by ISIN, then each watched name, each tracked ETF, each instrument with an open lot
+    or in Groww's latest holdings and each fund pick down to the exit rank not already a target,
+    and the
     ISINs and market indices that are not on Upstox. A missing Nifty 500 fails the run: the
     catalogue has not been synced, or Upstox renamed the index.
     """
@@ -272,7 +277,12 @@ def targets(session: Session) -> Targets:
                 sources[source] += 1
 
     add(TargetSource.NIFTY_500, members)
-    for source in (TargetSource.WATCHLIST, TargetSource.TRACKED, TargetSource.HELD):
+    for source in (
+        TargetSource.WATCHLIST,
+        TargetSource.TRACKED,
+        TargetSource.HELD,
+        TargetSource.PICKS,
+    ):
         rows = [(id_, isin) for id_, isin in _instruments(session, source) if isin not in seen]
         keys = equity_keys(session, [isin for _, isin in rows])
         add(source, [(id_, keys[isin]) for id_, isin in rows if isin in keys])

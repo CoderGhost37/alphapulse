@@ -167,7 +167,7 @@ class Suggestion(Base):
     __tablename__ = "suggestion"
     __table_args__ = (
         CheckConstraint("(kind = 'rule') = (alert_event_id IS NOT NULL)", name="rule_has_event"),
-        CheckConstraint("(kind = 'data_health') = (detail IS NOT NULL)", name="health_has_detail"),
+        CheckConstraint("(kind = 'rule') = (detail IS NULL)", name="detail_unless_rule"),
         CheckConstraint(
             "(state = 'snoozed') = (snoozed_until IS NOT NULL)", name="snoozed_has_until"
         ),
@@ -181,7 +181,7 @@ class Suggestion(Base):
     # The source it was built from, such as `alert_event:12` or `job_run:345`.
     key: Mapped[str] = mapped_column(String(SUGGESTION_KEY_LENGTH), unique=True)
     alert_event_id: Mapped[int | None] = mapped_column(ForeignKey("alert_event.id"), unique=True)
-    # A data-health finding, as `alphapulse.suggestions.build` stores it.
+    # A data-health finding or a fund picks digest, as `alphapulse.suggestions.build` stores it.
     detail: Mapped[dict[str, Any] | None]
     headline: Mapped[str] = mapped_column(String(SUGGESTION_TEXT_LENGTH))
     # What to consider doing, in words. Never an order: Kushagra places every order himself.

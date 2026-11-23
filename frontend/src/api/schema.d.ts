@@ -1385,6 +1385,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/picks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fund Picks
+         * @description The month's 25 picks with their weights, the stocks that came on and went off the list,
+         *     and the stocks most funds bought and sold. The current month unless `month` names another
+         *     stored one.
+         */
+        get: operations["fund_picks_api_picks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/picks/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Picks Today
+         * @description What to do today to match the current fund picks: one action for each pick and for each
+         *     stock in Groww's latest holdings, with the reasons.
+         */
+        get: operations["picks_today_api_picks_today_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/proposal": {
         parameters: {
             query?: never;
@@ -4744,6 +4787,29 @@ export interface components {
             /** Windows 3Y */
             windows_3y: number | null;
         };
+        /** FundPicksOut */
+        FundPicksOut: {
+            /** Entered */
+            entered: components["schemas"]["PicksMoverOut"][];
+            /** Left */
+            left: components["schemas"]["PicksMoverOut"][];
+            /** Method */
+            method: string[];
+            month: components["schemas"]["PicksMonthOut"];
+            /**
+             * Months
+             * @description Every stored month, newest first.
+             */
+            months: string[];
+            /** Most Bought */
+            most_bought: components["schemas"]["PicksMoverOut"][];
+            /** Most Sold */
+            most_sold: components["schemas"]["PicksMoverOut"][];
+            /** @description A later stored month that covers too few schemes to use. */
+            newer_month: components["schemas"]["PicksMonthOut"] | null;
+            /** Picks */
+            picks: components["schemas"]["PicksPickOut"][];
+        };
         /**
          * FundSort
          * @enum {string}
@@ -4856,6 +4922,11 @@ export interface components {
          * @enum {string}
          */
         HistoryWindowStatus: "pending" | "done" | "failed";
+        /**
+         * HoldWhy
+         * @enum {string}
+         */
+        HoldWhy: "within_band" | "under_one_share" | "no_price";
         /** HoldingAccountOut */
         HoldingAccountOut: {
             /** Id */
@@ -5272,6 +5343,11 @@ export interface components {
             note: string | null;
             /** Notifications */
             notifications: components["schemas"]["NotificationOut"][];
+            /**
+             * Picks
+             * @description For a fund picks suggestion: the monthly digest with its orders as it was built, or a price alert for one stock on his buy list.
+             */
+            picks?: (components["schemas"]["PicksDigest"] | components["schemas"]["PicksGoodPrice"] | components["schemas"]["PicksBackInRange"]) | null;
             /** Snoozed Until */
             snoozed_until: string | null;
             /** @description A snooze that has run out shows as open. */
@@ -6902,6 +6978,623 @@ export interface components {
              * @description The metric set file the sector uses.
              */
             set_file: string;
+        };
+        /** PicksAddOut */
+        PicksAddOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "add";
+            /** Amount */
+            amount: string;
+            /** Current Weight Pct */
+            current_weight_pct: string;
+            held: components["schemas"]["PicksHeldOut"];
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * News
+             * @description Up to 3 items from the last 14 days.
+             */
+            news: components["schemas"]["PicksNewsOut"][];
+            price: components["schemas"]["PicksPriceOut"] | null;
+            sector: components["schemas"]["PicksSectorOut"] | null;
+            /** Shares */
+            shares: number;
+            standing: components["schemas"]["PicksStandingOut"];
+            /** Symbol */
+            symbol: string | null;
+            /** Target Weight Pct */
+            target_weight_pct: string;
+            /** Uncapped Weight Pct */
+            uncapped_weight_pct: string;
+        };
+        /**
+         * PicksBackInRange
+         * @description The digest said to wait, and the last trade is at or below the fund month's high.
+         */
+        PicksBackInRange: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "buy" | "add";
+            /** Amount */
+            amount: string;
+            /** Isin */
+            isin: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            message: "back_in_range";
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Month High */
+            month_high: string;
+            /** Name */
+            name: string;
+            /** Price */
+            price: string;
+            /** Shares */
+            shares: number;
+            /**
+             * Traded At
+             * Format: date-time
+             */
+            traded_at: string;
+        };
+        /** PicksBelowOneShareOut */
+        PicksBelowOneShareOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "below_one_share";
+        };
+        /** PicksBuyOut */
+        PicksBuyOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "buy";
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * News
+             * @description Up to 3 items from the last 14 days.
+             */
+            news: components["schemas"]["PicksNewsOut"][];
+            price: components["schemas"]["PicksPriceOut"] | null;
+            sector: components["schemas"]["PicksSectorOut"] | null;
+            /** Sizing */
+            sizing: components["schemas"]["PicksSharesOut"] | components["schemas"]["PicksBelowOneShareOut"] | components["schemas"]["PicksNoPriceOut"] | components["schemas"]["PicksNoBudgetOut"];
+            standing: components["schemas"]["PicksStandingOut"];
+            /** Symbol */
+            symbol: string | null;
+            /**
+             * Target Value
+             * @description None when there is no budget to split.
+             */
+            target_value: string | null;
+            /** Target Weight Pct */
+            target_weight_pct: string;
+            /** Uncapped Weight Pct */
+            uncapped_weight_pct: string;
+        };
+        /** PicksCountsOut */
+        PicksCountsOut: {
+            /** Add */
+            add: number;
+            /** Buy */
+            buy: number;
+            /** Hold */
+            hold: number;
+            /** Keep */
+            keep: number;
+            /** Sell */
+            sell: number;
+            /** Trim */
+            trim: number;
+        };
+        /** PicksDigest */
+        PicksDigest: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Entered */
+            entered: string[];
+            /** File Sha256 */
+            file_sha256: string;
+            /** Holdings As Of */
+            holdings_as_of: string | null;
+            /** Left */
+            left: string[];
+            /** Lines */
+            lines: components["schemas"]["PicksDigestLine"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            message: "digest";
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Previous Month */
+            previous_month: string | null;
+            /** Schemes Expected */
+            schemes_expected: number;
+            /** Schemes Read */
+            schemes_read: number;
+        };
+        /** PicksDigestLine */
+        PicksDigestLine: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "sell" | "trim" | "buy" | "add";
+            /** Amount */
+            amount: string | null;
+            /** Close */
+            close: string | null;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Shares */
+            shares: string | null;
+            /** Up To */
+            up_to: string | null;
+            /** Within */
+            within: boolean | null;
+        };
+        /**
+         * PicksGoodPrice
+         * @description The last trade is at or below the lowest price of the fund month.
+         */
+        PicksGoodPrice: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "buy" | "add";
+            /** Amount */
+            amount: string;
+            /** Isin */
+            isin: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            message: "good_price";
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Month Low */
+            month_low: string;
+            /** Name */
+            name: string;
+            /** Price */
+            price: string;
+            /** Shares */
+            shares: number;
+            /**
+             * Traded At
+             * Format: date-time
+             */
+            traded_at: string;
+        };
+        /** PicksHeldOut */
+        PicksHeldOut: {
+            /** Average Price */
+            average_price: string | null;
+            /** Quantity */
+            quantity: string;
+            /**
+             * Value
+             * @description At the last close. None with no close.
+             */
+            value: string | null;
+        };
+        /** PicksHoldOut */
+        PicksHoldOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "hold";
+            /** Current Weight Pct */
+            current_weight_pct: string | null;
+            held: components["schemas"]["PicksHeldOut"];
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * News
+             * @description Up to 3 items from the last 14 days.
+             */
+            news: components["schemas"]["PicksNewsOut"][];
+            price: components["schemas"]["PicksPriceOut"] | null;
+            sector: components["schemas"]["PicksSectorOut"] | null;
+            standing: components["schemas"]["PicksStandingOut"];
+            /** Symbol */
+            symbol: string | null;
+            /** Target Weight Pct */
+            target_weight_pct: string;
+            /** Uncapped Weight Pct */
+            uncapped_weight_pct: string;
+            why: components["schemas"]["HoldWhy"];
+        };
+        /** PicksKeepOut */
+        PicksKeepOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "keep";
+            /**
+             * Exit Rank
+             * @description It is sold once it ranks below this.
+             */
+            exit_rank: number;
+            held: components["schemas"]["PicksHeldOut"];
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * News
+             * @description Up to 3 items from the last 14 days.
+             */
+            news: components["schemas"]["PicksNewsOut"][];
+            price: components["schemas"]["PicksPriceOut"] | null;
+            sector: components["schemas"]["PicksSectorOut"] | null;
+            standing: components["schemas"]["PicksStandingOut"];
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** PicksMonthOut */
+        PicksMonthOut: {
+            /**
+             * Imported At
+             * Format: date-time
+             */
+            imported_at: string;
+            /**
+             * Month
+             * @description The disclosed month, YYYY-MM.
+             */
+            month: string;
+            /**
+             * Previous Month
+             * @description The month the change counts compare with.
+             */
+            previous_month: string | null;
+            /**
+             * Schemes Compared
+             * @description Schemes read in both months.
+             */
+            schemes_compared: number;
+            /**
+             * Schemes Expected
+             * @description Diversified equity schemes AMFI lists.
+             */
+            schemes_expected: number;
+            /**
+             * Schemes Read
+             * @description Diversified equity schemes whose holdings were read.
+             */
+            schemes_read: number;
+        };
+        /** PicksMoverOut */
+        PicksMoverOut: {
+            /** Added */
+            added: number;
+            /** Increased */
+            increased: number;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * Net Buyers
+             * @description Funds that added or increased, less those that cut.
+             */
+            net_buyers: number;
+            /** Previous Rank */
+            previous_rank: number | null;
+            /** Rank */
+            rank: number;
+            /** Reduced */
+            reduced: number;
+            /** Removed */
+            removed: number;
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** PicksNewsOut */
+        PicksNewsOut: {
+            /** Heading */
+            heading: string;
+            /** Link */
+            link: string;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            source: components["schemas"]["NewsSource"];
+        };
+        /** PicksNoBudgetOut */
+        PicksNoBudgetOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "no_budget";
+        };
+        /** PicksNoPriceOut */
+        PicksNoPriceOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "no_price";
+        };
+        /** PicksPickOut */
+        PicksPickOut: {
+            /**
+             * Held
+             * @description In Groww's latest holdings.
+             */
+            held: boolean;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Previous Rank */
+            previous_rank: number | null;
+            price: components["schemas"]["PicksPriceOut"] | null;
+            /** Rank */
+            rank: number;
+            standing: components["schemas"]["PicksStandingOut"];
+            /** Symbol */
+            symbol: string | null;
+            /** Target Weight Pct */
+            target_weight_pct: string;
+            /** Uncapped Weight Pct */
+            uncapped_weight_pct: string;
+        };
+        /** PicksPortfolioOut */
+        PicksPortfolioOut: {
+            /**
+             * Budget
+             * @description What the list's weights are shares of: less kept stocks.
+             */
+            budget: string;
+            /**
+             * Holdings As Of
+             * @description Groww's latest sync. None before the first.
+             */
+            holdings_as_of: string | null;
+            /** Kept Value */
+            kept_value: string;
+            /**
+             * Left Alone
+             * @description Gold and silver ETFs, which the rule leaves alone.
+             */
+            left_alone: string[];
+            /**
+             * Stock Value
+             * @description His priced stocks at the last close.
+             */
+            stock_value: string;
+            /**
+             * Unpriced
+             * @description Stocks with no close, left out of stock_value.
+             */
+            unpriced: string[];
+        };
+        /** PicksPriceOut */
+        PicksPriceOut: {
+            /**
+             * Close
+             * @description The last daily close, which share counts use.
+             */
+            close: string;
+            /**
+             * Close Date
+             * Format: date
+             */
+            close_date: string;
+            /**
+             * Month High
+             * @description The highest it traded at in the fund month: buy at up to this.
+             */
+            month_high: string | null;
+            /**
+             * Month Low
+             * @description The lowest it traded at in the fund month.
+             */
+            month_low: string | null;
+            /**
+             * Within Range
+             * @description Whether the close is at or under month_high. None when either is missing.
+             */
+            within_range: boolean | null;
+        };
+        /** PicksSectorOut */
+        PicksSectorOut: {
+            /** Code */
+            code: string;
+            /** Composite */
+            composite: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Run At
+             * Format: date-time
+             */
+            run_at: string;
+            stage: components["schemas"]["SectorStage"] | null;
+        };
+        /** PicksSellOut */
+        PicksSellOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "sell";
+            /**
+             * Current Weight Pct
+             * @description Its value as a percent of his priced stocks, kept ones included. None with no close.
+             */
+            current_weight_pct: string | null;
+            /**
+             * Exit Rank
+             * @description It would be kept at this rank or above.
+             */
+            exit_rank: number;
+            held: components["schemas"]["PicksHeldOut"];
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * News
+             * @description Up to 3 items from the last 14 days.
+             */
+            news: components["schemas"]["PicksNewsOut"][];
+            price: components["schemas"]["PicksPriceOut"] | null;
+            sector: components["schemas"]["PicksSectorOut"] | null;
+            /**
+             * Shares
+             * @description Every share held, as Groww states the quantity.
+             */
+            shares: string;
+            /** @description None when no fund holds it. */
+            standing: components["schemas"]["PicksStandingOut"] | null;
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** PicksSharesOut */
+        PicksSharesOut: {
+            /** Amount */
+            amount: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "shares";
+            /** Shares */
+            shares: number;
+        };
+        /** PicksStandingOut */
+        PicksStandingOut: {
+            /** Added */
+            added: number;
+            /** Amcs */
+            amcs: number;
+            /** Increased */
+            increased: number;
+            /** Previous Rank */
+            previous_rank: number | null;
+            /** Rank */
+            rank: number;
+            /** Reduced */
+            reduced: number;
+            /** Removed */
+            removed: number;
+            /**
+             * Schemes
+             * @description Funds holding it.
+             */
+            schemes: number;
+            /**
+             * Share Pct
+             * @description Its share of all money the funds hold in stocks.
+             */
+            share_pct: string;
+            /**
+             * Total Weight Pct
+             * @description Each fund's percent in the stock, added up.
+             */
+            total_weight_pct: string;
+        };
+        /** PicksTodayOut */
+        PicksTodayOut: {
+            /**
+             * Actions
+             * @description Sell, trim, buy, add, hold, keep; largest amount first within each.
+             */
+            actions: (components["schemas"]["PicksBuyOut"] | components["schemas"]["PicksAddOut"] | components["schemas"]["PicksTrimOut"] | components["schemas"]["PicksHoldOut"] | components["schemas"]["PicksKeepOut"] | components["schemas"]["PicksSellOut"])[];
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            counts: components["schemas"]["PicksCountsOut"];
+            /**
+             * Method
+             * @description How the list and the actions are worked out.
+             */
+            method: string[];
+            month: components["schemas"]["PicksMonthOut"] | null;
+            portfolio: components["schemas"]["PicksPortfolioOut"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "no_fund_data";
+        };
+        /** PicksTrimOut */
+        PicksTrimOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "trim";
+            /** Amount */
+            amount: string;
+            /** Current Weight Pct */
+            current_weight_pct: string;
+            held: components["schemas"]["PicksHeldOut"];
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * News
+             * @description Up to 3 items from the last 14 days.
+             */
+            news: components["schemas"]["PicksNewsOut"][];
+            price: components["schemas"]["PicksPriceOut"] | null;
+            sector: components["schemas"]["PicksSectorOut"] | null;
+            /** Shares */
+            shares: number;
+            standing: components["schemas"]["PicksStandingOut"];
+            /** Symbol */
+            symbol: string | null;
+            /** Target Weight Pct */
+            target_weight_pct: string;
+            /** Uncapped Weight Pct */
+            uncapped_weight_pct: string;
         };
         /** PointReturnOut */
         PointReturnOut: {
@@ -10028,11 +10721,11 @@ export interface components {
         };
         /**
          * SuggestionKind
-         * @description What a suggestion was built from: a rule's event, or a data-health check such as a failed
-         *     job or an Upstox token near its expiry.
+         * @description What a suggestion was built from: a rule's event, a data-health check such as a failed
+         *     job or an Upstox token near its expiry, or a month of fund holdings ingested.
          * @enum {string}
          */
-        SuggestionKind: "rule" | "data_health";
+        SuggestionKind: "rule" | "data_health" | "fund_picks";
         /** SuggestionOut */
         SuggestionOut: {
             /** Reason */
@@ -14858,6 +15551,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fund_picks_api_picks_get: {
+        parameters: {
+            query?: {
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundPicksOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    picks_today_api_picks_today_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicksTodayOut"];
                 };
             };
         };
