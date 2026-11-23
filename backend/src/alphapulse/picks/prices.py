@@ -7,7 +7,7 @@ holds the keys already stored. A good price already sent makes back in range say
 """
 
 from collections.abc import Mapping, Set
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal
 
 from alphapulse.clock import IST
@@ -16,7 +16,10 @@ from alphapulse.market_calendar import Calendar
 from alphapulse.picks.message import PicksBackInRange, PicksGoodPrice, PriceAlert, price_key
 from alphapulse.picks.method import Add, Advice, Buy, Shares
 from alphapulse.picks.read import MonthRange
-from alphapulse.rules.live_stops import FRESH
+
+# The job samples once a minute, so a trade must stay fresh for longer than the gap between
+# two runs, or a quiet minute hides a price that still stands.
+FRESH = timedelta(seconds=90)
 
 
 def _fresh(quote: Quote, calendar: Calendar, now: datetime) -> datetime | None:
