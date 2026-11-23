@@ -1,6 +1,7 @@
 import { History } from 'lucide-react'
 import { useId, useState } from 'react'
 import { type AuditEntry, useAuditLog } from '../api/system'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -63,7 +64,7 @@ export function AuditCard() {
       <div className={styles.filters}>
         <div className={styles.field}>
           <label htmlFor={filterId}>What changed</label>
-          <select
+          <NativeSelect
             id={filterId}
             value={entityType ?? ''}
             onChange={(event) => setEntityType(event.target.value === '' ? null : event.target.value)}
@@ -74,7 +75,7 @@ export function AuditCard() {
                 {words(type)}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
       </div>
       {log.isPending && <p className={styles.note}>Loading the audit log.</p>}

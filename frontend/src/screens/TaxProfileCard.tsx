@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useSetTaxProfile, useTaxProfile, type TaxProfile, type TaxProfileIn } from '../api/tax'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { formatInr, formatIstDateTime, formatRate } from '../lib/format'
@@ -98,7 +100,7 @@ function ProfileForm({ saved }: { saved: TaxProfile }) {
     return (
       <label key={field} className={styles.field}>
         <span>{label}</span>
-        <input
+        <Input
           inputMode="decimal"
           className={styles.amount}
           value={value[field]}
@@ -118,7 +120,7 @@ function ProfileForm({ saved }: { saved: TaxProfile }) {
           <legend>Who and which regime</legend>
           <label className={styles.field}>
             <span>Residency</span>
-            <select
+            <NativeSelect
               value={value.residency}
               onChange={(event) => setDraft({ ...draft, residency: event.target.value as Residency })}
             >
@@ -127,17 +129,17 @@ function ProfileForm({ saved }: { saved: TaxProfile }) {
                   {RESIDENCY[key]}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label className={styles.field}>
             <span>Regime</span>
-            <select value={value.regime} onChange={(event) => setDraft({ ...draft, regime: event.target.value as Regime })}>
+            <NativeSelect value={value.regime} onChange={(event) => setDraft({ ...draft, regime: event.target.value as Regime })}>
               {(Object.keys(REGIME) as Regime[]).map((key) => (
                 <option key={key} value={key}>
                   {REGIME[key]}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           {RATES.map(textField)}
         </fieldset>
@@ -145,7 +147,7 @@ function ProfileForm({ saved }: { saved: TaxProfile }) {
           <legend>Gains realised in the financial year</legend>
           <label className={styles.field}>
             <span>Financial year starting</span>
-            <input
+            <Input
               inputMode="numeric"
               className={styles.amount}
               value={String(value.financial_year)}

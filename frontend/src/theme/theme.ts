@@ -10,7 +10,7 @@ function isTheme(value: unknown): value is Theme {
 
 function currentTheme(): Theme {
   const attribute = document.documentElement.getAttribute('data-theme')
-  return isTheme(attribute) ? attribute : 'dark'
+  return isTheme(attribute) ? attribute : 'light'
 }
 
 // Storage can throw in private windows or with site data blocked, and the toggle must still work.

@@ -1,5 +1,7 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { useEtfs, useTrackEtf, useUntrackEtf, type Etf, type TrackedClass } from '../api/instruments'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -126,7 +128,7 @@ function TrackForm({ etfs }: { etfs: Etf[] }) {
     <form className={styles.sheetForm} onSubmit={submit} aria-label="Track an ETF">
       <label className={styles.field} htmlFor={searchId}>
         <span>Symbol or name of a listed fund unit</span>
-        <input
+        <Input
           id={searchId}
           type="search"
           value={query}
@@ -168,7 +170,7 @@ function TrackForm({ etfs }: { etfs: Etf[] }) {
       </p>
       <label className={styles.field} htmlFor={classId}>
         <span>What it holds</span>
-        <select
+        <NativeSelect
           id={classId}
           value={assetClass}
           required
@@ -177,7 +179,7 @@ function TrackForm({ etfs }: { etfs: Etf[] }) {
           <option value="">Choose gold or silver</option>
           <option value="gold">Gold</option>
           <option value="silver">Silver</option>
-        </select>
+        </NativeSelect>
       </label>
       <div className={styles.actions}>
         <Button type="submit" variant="primary" disabled={!chosen || !assetClass || track.isPending}>

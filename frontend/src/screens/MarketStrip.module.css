@@ -90,38 +90,6 @@
   color: var(--ap-warning);
 }
 
-.range {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ap-space-1);
-}
-
-.rangeText {
-  margin: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ap-text-secondary);
-}
-
-.track {
-  position: relative;
-  height: 6px;
-  margin: 4px 0;
-  background: var(--ap-border);
-  border-radius: 3px;
-}
-
-.marker {
-  position: absolute;
-  top: 50%;
-  width: 12px;
-  height: 12px;
-  background: var(--ap-chart-1);
-  border: 2px solid var(--ap-elevated);
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-}
-
 .notBuilt {
   display: flex;
   flex-direction: column;

@@ -9,6 +9,7 @@ import {
   type SuggestionKind,
   type SuggestionState,
 } from '../api/suggestions'
+import { Textarea } from '../components/ui/textarea'
 import { Button } from '../components/Button'
 import { type Calculation, CalculationDrawer } from '../components/CalculationDrawer'
 import { Card } from '../components/Card'
@@ -247,7 +248,7 @@ function Moves({ suggestion }: { suggestion: Suggestion }) {
           <label htmlFor={noteId} className={styles.label}>
             What you did (optional)
           </label>
-          <textarea id={noteId} className={styles.note} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+          <Textarea id={noteId} className={styles.note} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
           <div className={styles.moves}>
             <Button type="submit" variant="primary" disabled={move.isPending}>
               Save as acted

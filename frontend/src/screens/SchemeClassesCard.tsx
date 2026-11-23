@@ -7,6 +7,8 @@ import {
   type SchemeOverrideIn,
   type SchemeTaxClass,
 } from '../api/tax'
+import { NativeSelect } from '../components/ui/native-select'
+import { Textarea } from '../components/ui/textarea'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -106,14 +108,14 @@ export function SchemeClassesCard() {
       <div className={styles.form}>
         <label className={styles.field} htmlFor={filterId}>
           <span>Show</span>
-          <select id={filterId} value={taxClass ?? ''} onChange={(event) => filter(event.target.value)}>
+          <NativeSelect id={filterId} value={taxClass ?? ''} onChange={(event) => filter(event.target.value)}>
             <option value="">Every class</option>
             {SCHEME_CLASSES.map((key) => (
               <option key={key} value={key}>
                 {SCHEME_CLASS_LABELS[key]}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
       </div>
       {schemes.isPending && <p className={styles.hint}>Loading the schemes.</p>}
@@ -168,7 +170,7 @@ function OverrideForm({ scheme, onDone }: { scheme: SchemeClass; onDone: () => v
       </p>
       <label className={styles.field}>
         <span>Tax class</span>
-        <select
+        <NativeSelect
           value={taxClass}
           onChange={(event) => setTaxClass(OVERRIDE_CLASSES.find((key) => key === event.target.value) ?? taxClass)}
         >
@@ -177,11 +179,11 @@ function OverrideForm({ scheme, onDone }: { scheme: SchemeClass; onDone: () => v
               {SCHEME_CLASS_LABELS[key]}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       <label className={styles.field}>
         <span>Reason</span>
-        <textarea value={reason} maxLength={500} rows={3} onChange={(event) => setReason(event.target.value)} />
+        <Textarea value={reason} maxLength={500} rows={3} onChange={(event) => setReason(event.target.value)} />
       </label>
       <div className={styles.actions}>
         <Button type="submit" variant="primary" disabled={save.isPending}>

@@ -17,6 +17,7 @@ import {
 import { NEWS_DAYS, useNews } from '../api/news'
 import { useReports } from '../api/reports'
 import { useUniverse } from '../api/universe'
+import { Input } from '../components/ui/input'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -69,7 +70,7 @@ function Search() {
       <Card title="Find a company" description="Search the Nifty 500 list by symbol or name.">
         <div className={styles.field}>
           <label htmlFor={inputId}>Symbol or name</label>
-          <input
+          <Input
             id={inputId}
             type="search"
             className={styles.input}
@@ -597,11 +598,11 @@ function DcfSettingsFields({ saved }: { saved: DossierSettings }) {
     <form className={styles.form} onSubmit={submit} aria-label="Reverse DCF settings">
       <div className={styles.field}>
         <label htmlFor={rateId}>Discount rate, % a year (1 to 30)</label>
-        <input id={rateId} className={styles.input} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
+        <Input id={rateId} className={styles.input} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
       </div>
       <div className={styles.field}>
         <label htmlFor={terminalId}>Terminal growth, % a year (0 to 10, below the discount rate)</label>
-        <input
+        <Input
           id={terminalId}
           className={styles.input}
           inputMode="decimal"

@@ -1254,8 +1254,8 @@ export interface paths {
         };
         /**
          * Get Strip
-         * @description The end-of-day strip: index closes and VIX from the stored daily bars, and the latest
-         *     FII and DII figures, each with its source and as-of.
+         * @description The tracked headline index's stored daily close and the latest FII and DII figures,
+         *     each with its source and as-of.
          */
         get: operations["get_strip_api_market_strip_get"];
         put?: never;
@@ -9979,13 +9979,6 @@ export interface components {
             missing: string | null;
             /** Name */
             name: string;
-            /** @description India VIX only: its highest high and lowest low over the last year. */
-            range_1y: components["schemas"]["RangeOut"] | null;
-            /**
-             * Range Position
-             * @description India VIX only: where the close sits in its 1-year range, in percent from the low (0) to the high (100).
-             */
-            range_position: string | null;
             /**
              * Sessions
              * @description Stored sessions read, at most a year and a week.
@@ -10013,7 +10006,7 @@ export interface components {
             flows: components["schemas"]["StripFlowOut"][];
             /**
              * Indices
-             * @description The market indices, VIX apart.
+             * @description The tracked headline market indices.
              */
             indices: components["schemas"]["StripIndexOut"][];
             /**
@@ -10021,7 +10014,6 @@ export interface components {
              * @description Strip items not built yet, with why.
              */
             not_built: components["schemas"]["NotBuiltOut"][];
-            vix: components["schemas"]["StripIndexOut"];
         };
         /** SuggestionCountsOut */
         SuggestionCountsOut: {

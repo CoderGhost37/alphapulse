@@ -1,5 +1,7 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useClearExitLoad, useExitLoad, useSetExitLoad, type ExitLoadSchedule, type ExitLoadUnit } from '../api/exitLoads'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { formatIstDate, formatIstDateTime, formatRate } from '../lib/format'
 import { period, UNIT_WORDS } from './exitLoadLabels'
@@ -93,10 +95,10 @@ function ScheduleForm({ code, schedule, onDone }: { code: number; schedule: Exit
         <label htmlFor={ids.unit} className={styles.label}>
           Periods in
         </label>
-        <select id={ids.unit} className={styles.select} value={draft.unit} onChange={(event) => set({ unit: event.target.value as ExitLoadUnit })}>
+        <NativeSelect id={ids.unit} className={styles.select} value={draft.unit} onChange={(event) => set({ unit: event.target.value as ExitLoadUnit })}>
           <option value="days">Days</option>
           <option value="months">Calendar months</option>
-        </select>
+        </NativeSelect>
       </div>
       <fieldset className={styles.fieldset}>
         <legend className={styles.label}>Tiers</legend>
@@ -106,11 +108,11 @@ function ScheduleForm({ code, schedule, onDone }: { code: number; schedule: Exit
               <span className={styles.label}>
                 Tier {index + 1}: within ({word})
               </span>
-              <input className={styles.input} inputMode="numeric" value={tier.within} onChange={(event) => setTier(tier.key, { within: event.target.value })} />
+              <Input className={styles.input} inputMode="numeric" value={tier.within} onChange={(event) => setTier(tier.key, { within: event.target.value })} />
             </label>
             <label className={`${styles.field} ${styles.grow}`}>
               <span className={styles.label}>Tier {index + 1}: load (%)</span>
-              <input className={styles.input} inputMode="decimal" value={tier.load} onChange={(event) => setTier(tier.key, { load: event.target.value })} />
+              <Input className={styles.input} inputMode="decimal" value={tier.load} onChange={(event) => setTier(tier.key, { load: event.target.value })} />
             </label>
             {draft.tiers.length > 1 && (
               <div className={styles.actions}>
@@ -139,19 +141,19 @@ function ScheduleForm({ code, schedule, onDone }: { code: number; schedule: Exit
         <label htmlFor={ids.url} className={styles.label}>
           Scheme document link
         </label>
-        <input id={ids.url} type="url" className={styles.input} value={draft.url} placeholder="https://" onChange={(event) => set({ url: event.target.value })} />
+        <Input id={ids.url} type="url" className={styles.input} value={draft.url} placeholder="https://" onChange={(event) => set({ url: event.target.value })} />
       </div>
       <div className={styles.field}>
         <label htmlFor={ids.checked} className={styles.label}>
           Checked against the document on
         </label>
-        <input id={ids.checked} type="date" className={styles.input} value={draft.checkedOn} max={today()} onChange={(event) => set({ checkedOn: event.target.value })} />
+        <Input id={ids.checked} type="date" className={styles.input} value={draft.checkedOn} max={today()} onChange={(event) => set({ checkedOn: event.target.value })} />
       </div>
       <div className={styles.field}>
         <label htmlFor={ids.note} className={styles.label}>
           Note (optional)
         </label>
-        <input id={ids.note} className={styles.input} value={draft.note} maxLength={NOTE_LENGTH} onChange={(event) => set({ note: event.target.value })} />
+        <Input id={ids.note} className={styles.input} value={draft.note} maxLength={NOTE_LENGTH} onChange={(event) => set({ note: event.target.value })} />
         <p className={styles.hint}>Such as a free-units rule (“10% of units free each year”). It is shown with the load, never computed.</p>
       </div>
       <div className={styles.actions}>

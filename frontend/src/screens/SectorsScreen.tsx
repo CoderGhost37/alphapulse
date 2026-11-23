@@ -19,6 +19,8 @@ import {
   type SectorSummary,
   type Universe,
 } from '../api/universe'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -224,7 +226,7 @@ function Members({ universe }: { universe: Universe }) {
       <div className={styles.filters}>
         <div className={styles.field}>
           <label htmlFor={sectorId}>Sector</label>
-          <select id={sectorId} value={sector} onChange={(event) => setSector(event.target.value)}>
+          <NativeSelect id={sectorId} value={sector} onChange={(event) => setSector(event.target.value)}>
             <option value="all">All sectors</option>
             {universe.sectors.map((item) => (
               <option key={item.code} value={item.code}>
@@ -232,24 +234,24 @@ function Members({ universe }: { universe: Universe }) {
                 {item.to_review > 0 ? `, ${item.to_review} to review` : ''})
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
         {universe.cap_list && (
           <div className={styles.field}>
             <label htmlFor={capId}>Market cap</label>
-            <select id={capId} value={cap} onChange={(event) => setCap(capFilter(event.target.value))}>
+            <NativeSelect id={capId} value={cap} onChange={(event) => setCap(capFilter(event.target.value))}>
               <option value="all">All market caps</option>
               {CAP_FILTERS.map((key) => (
                 <option key={key} value={key}>
                   {CAP_FILTER_LABELS[key]} ({capCounts[key]})
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
         )}
         <label className={styles.field}>
           <span>Search</span>
-          <input
+          <Input
             type="search"
             value={search}
             placeholder="Name, symbol or ISIN"
@@ -296,7 +298,7 @@ function PlacementEditor({ member, sectors }: { member: Member; sectors: readonl
   return (
     <div className={styles.placement}>
       <div className={styles.placementControls}>
-        <select
+        <NativeSelect
           aria-label={`Sector for ${member.name}`}
           value={choice}
           disabled={placement.isPending}
@@ -307,7 +309,7 @@ function PlacementEditor({ member, sectors }: { member: Member; sectors: readonl
               {item.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         {(moving || member.basis !== 'manual') && (
           <Button
             variant={moving ? 'primary' : 'secondary'}
@@ -354,11 +356,11 @@ function ConstituentUpload({ latest }: { latest: ImportRecord | null }) {
       <form className={styles.filters} onSubmit={submit}>
         <label className={styles.field}>
           <span>Nifty 500 CSV</span>
-          <input type="file" accept=".csv,text/csv" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+          <Input type="file" accept=".csv,text/csv" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
         </label>
         <label className={styles.field}>
           <span>As of</span>
-          <input type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} />
+          <Input type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} />
         </label>
         <Button type="submit" variant="primary" disabled={!file || !asOf || upload.isPending}>
           {upload.isPending ? 'Uploading…' : 'Upload'}
@@ -460,7 +462,7 @@ function CapListCard({ universe }: { universe: Universe | null }) {
       <form className={styles.filters} onSubmit={submit}>
         <label className={styles.field}>
           <span>AMFI XLSX</span>
-          <input
+          <Input
             type="file"
             accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}

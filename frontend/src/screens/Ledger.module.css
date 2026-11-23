@@ -349,3 +349,28 @@
   font-size: 14px;
   color: var(--ap-text-secondary);
 }
+
+.summaryHero {
+  padding: var(--ap-space-4);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-lg);
+  background: var(--ap-bg);
+}
+
+.summaryHero dd {
+  font-size: clamp(16px, 2vw, 21px);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.reconciliationNote[data-slot="alert"] {
+  border-color: var(--ap-warning);
+  background: var(--ap-warning-subtle);
+  color: var(--ap-warning);
+}
+
+@media (max-width: 560px) {
+  .summaryHero .summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

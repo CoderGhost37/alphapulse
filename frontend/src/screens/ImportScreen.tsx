@@ -30,6 +30,8 @@ import {
   type Payout,
   type TransactionType,
 } from '../api/ledger'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { ActionFileCard } from './ActionFileCard'
 import { TradeFileCard } from './TradeFileCard'
@@ -104,7 +106,7 @@ function TextField({
       <label htmlFor={id} className={styles.label}>
         {label}
       </label>
-      <input
+      <Input
         id={id}
         type={type}
         inputMode={inputMode}
@@ -209,10 +211,10 @@ function AccountsCard({ accounts }: { accounts: readonly LedgerAccount[] }) {
             <label htmlFor={kindId} className={styles.label}>
               Kind
             </label>
-            <select id={kindId} className={styles.select} value={kind} onChange={(event) => setKind(event.target.value as AccountKind)}>
+            <NativeSelect id={kindId} className={styles.select} value={kind} onChange={(event) => setKind(event.target.value as AccountKind)}>
               <option value="demat">Demat</option>
               <option value="folio">Folio</option>
-            </select>
+            </NativeSelect>
           </div>
           <TextField label={kind === 'demat' ? 'Broker' : 'AMC'} value={institution} onChange={setInstitution} grow maxLength={100} />
           <TextField
@@ -313,7 +315,7 @@ function Picker({
         <label htmlFor={id} className={styles.label}>
           {label}
         </label>
-        <input id={id} type="search" autoComplete="off" className={styles.input} value={query} onChange={(event) => onQuery(event.target.value)} />
+        <Input id={id} type="search" autoComplete="off" className={styles.input} value={query} onChange={(event) => onQuery(event.target.value)} />
       </div>
       <Message error={error} />
       {searched && items.length === 0 && <p className={styles.hint}>{empty}</p>}
@@ -358,13 +360,13 @@ function EntryFieldsForm({ draft, onChange, types }: { draft: EntryDraft; onChan
           <label htmlFor={typeId} className={styles.label}>
             Type
           </label>
-          <select id={typeId} className={styles.select} value={draft.type} onChange={(event) => set({ type: event.target.value as TransactionType })}>
+          <NativeSelect id={typeId} className={styles.select} value={draft.type} onChange={(event) => set({ type: event.target.value as TransactionType })}>
             {types.map((type) => (
               <option key={type} value={type}>
                 {TYPE_NAMES[type]}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
         <TextField label="Trade date" type="date" value={draft.trade_date} onChange={(trade_date) => set({ trade_date })} />
       </div>
@@ -442,13 +444,13 @@ function TransactionCard({ accounts }: { accounts: readonly LedgerAccount[] }) {
           <label htmlFor={accountSelect} className={styles.label}>
             Account
           </label>
-          <select id={accountSelect} className={styles.select} value={accountId ?? ''} onChange={(event) => chooseAccount(Number(event.target.value))}>
+          <NativeSelect id={accountSelect} className={styles.select} value={accountId ?? ''} onChange={(event) => chooseAccount(Number(event.target.value))}>
             {accounts.map((item) => (
               <option key={item.id} value={item.id}>
                 {accountName(item)}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
         {kind === 'demat' ? (
           <InstrumentPicker chosen={target} onChoose={(item) => setTarget({ isin: item.isin, label: item.symbol ?? item.name })} />
@@ -719,11 +721,11 @@ function CorporateActionsCard() {
             <label htmlFor={typeId} className={styles.label}>
               Kind
             </label>
-            <select id={typeId} className={styles.select} value={type} onChange={(event) => changeType(event.target.value as CorporateActionType)}>
+            <NativeSelect id={typeId} className={styles.select} value={type} onChange={(event) => changeType(event.target.value as CorporateActionType)}>
               <option value="split">Split</option>
               <option value="bonus">Bonus</option>
               <option value="demerger">Demerger</option>
-            </select>
+            </NativeSelect>
           </div>
           <TextField label="Ex-date" type="date" value={exDate} onChange={setExDate} />
           <TextField label="For every" inputMode="numeric" value={from} onChange={setFrom} />
@@ -867,14 +869,14 @@ function PayoutCard({ accounts }: { accounts: readonly LedgerAccount[] }) {
             <label htmlFor={holdingId} className={styles.label}>
               Holding
             </label>
-            <select id={holdingId} className={styles.select} value={picked} onChange={(event) => setPicked(event.target.value)}>
+            <NativeSelect id={holdingId} className={styles.select} value={picked} onChange={(event) => setPicked(event.target.value)}>
               <option value="">Choose a holding</option>
               {choices.map((item) => (
                 <option key={item.value} value={item.value}>
                   {item.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <PayoutFieldsForm draft={draft} onChange={setDraft} />
           <div className={styles.actions}>

@@ -2,6 +2,7 @@ import { LogIn } from 'lucide-react'
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router'
 import { safeNext, useAuthState, useLogin } from '../api/auth'
+import { Input } from '../components/ui/input'
 import { Button } from '../components/Button'
 import { Logo } from '../shell/Logo'
 import { ThemeToggle } from '../shell/ThemeToggle'
@@ -66,7 +67,7 @@ export function LoginScreen() {
             <label className={styles.field} htmlFor={fieldId}>
               Password
             </label>
-            <input
+            <Input
               id={fieldId}
               className={styles.input}
               type="password"

@@ -58,7 +58,7 @@
   }
 
   .stripTile {
-    grid-column: span 2;
+    grid-column: span 6;
     padding: 6px;
   }
 
@@ -140,7 +140,7 @@
 /* Your book */
 .figures {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--ap-space-4);
   margin: 0;
 }
@@ -288,18 +288,6 @@
 }
 
 /* Funnel */
-.funnelPart {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--ap-space-2);
-  min-width: 0;
-}
-
-.funnelPart > ol {
-  align-self: stretch;
-}
-
 .sectorName {
   flex: 1;
   min-width: 0;
@@ -367,4 +355,115 @@
   font-size: 13px;
   line-height: 18px;
   overflow-wrap: anywhere;
+}
+
+.research[data-slot="card"] {
+  position: relative;
+  padding: var(--ap-space-5) var(--ap-space-6) var(--ap-space-6);
+  border-top: 3px solid var(--ap-brand);
+}
+
+.runDate {
+  color: var(--ap-text-muted);
+  font-size: 12px;
+}
+
+.researchGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--ap-space-6);
+}
+
+.shortlist,
+.sectorPanel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ap-space-3);
+  min-width: 0;
+}
+
+.sectorPanel {
+  align-self: stretch;
+  padding-left: var(--ap-space-6);
+  border-left: 1px solid var(--ap-border);
+}
+
+.sectorPanel ol {
+  align-self: stretch;
+}
+
+.leadHeading {
+  font-family: var(--ap-font-display);
+  font-size: clamp(24px, 3.2vw, 34px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+}
+
+.sectionHeading {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.researchLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-4);
+}
+
+.researchLinks a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ap-space-1);
+}
+
+.featuredFigure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  min-width: 0;
+}
+
+.featuredFigure .figureValue {
+  font-family: var(--ap-font-display);
+  font-size: clamp(23px, 3vw, 31px);
+  line-height: 1.1;
+}
+
+.featuredFigure .figureValue span {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 680px) {
+  .research[data-slot="card"] {
+    padding: var(--ap-space-4);
+  }
+
+  .researchGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ap-space-4);
+  }
+
+  .sectorPanel {
+    padding: var(--ap-space-4) 0 0;
+    border-top: 1px solid var(--ap-border);
+    border-left: 0;
+  }
+
+  .researchLinks a {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 560px) {
+  .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .featuredFigure {
+    grid-column: 1 / -1;
+  }
 }

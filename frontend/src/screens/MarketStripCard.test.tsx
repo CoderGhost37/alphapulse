@@ -24,14 +24,12 @@ function index(code: string, name: string, overrides: Partial<StripIndex> = {}):
     change_1d: change('0.4512', '2026-11-19'),
     change_1m: change('-1.2034', '2026-10-20'),
     change_1y: change('10.5000', '2025-11-20'),
-    range_1y: null,
-    range_position: null,
     missing: null,
     ...overrides,
   }
 }
 
-const MISSING_BANK = index('NIFTY BANK', 'Nifty Bank', {
+const MISSING_NIFTY = index('NIFTY 50', 'Nifty 50', {
   day: null,
   close: null,
   sessions: 0,
@@ -44,31 +42,7 @@ const MISSING_BANK = index('NIFTY BANK', 'Nifty Bank', {
 
 const STRIP: MarketStrip = {
   as_of: '2026-11-21T09:00:00+05:30',
-  indices: [
-    index('NIFTY 50', 'Nifty 50'),
-    index('SENSEX', 'BSE Sensex', {
-      instrument_key: 'BSE_INDEX|SENSEX',
-      close: '83021.75000000',
-      change_1y: change(null, null, 'No close is stored on 20 Nov 2025 or in the 7 days before it.'),
-    }),
-    MISSING_BANK,
-  ],
-  vix: index('INDIA VIX', 'India VIX', {
-    close: '12.30000000',
-    change_1d: change('-3.1000', '2026-11-19'),
-    range_1y: {
-      since: '2025-11-20',
-      sessions: 248,
-      partial: false,
-      high: '23.10000000',
-      high_day: '2026-03-02',
-      low: '9.70000000',
-      low_day: '2026-06-01',
-      from_high: '-46.75',
-      from_low: '26.80',
-    },
-    range_position: '19.4029850746',
-  }),
+  indices: [index('NIFTY 50', 'Nifty 50')],
   flows: [
     {
       participant: 'fii',
@@ -190,20 +164,10 @@ describe('Market strip', () => {
     expect(nifty.getByText('+10.50%')).toBeInTheDocument()
     expect(nifty.getByText('Close of 20 Nov 2026 · Upstox')).toBeInTheDocument()
 
-    const sensex = await tile('Indices', 'BSE Sensex')
-    expect(sensex.getByText('83,021.75')).toBeInTheDocument()
-    expect(sensex.getByText('No close is stored on 20 Nov 2025 or in the 7 days before it.')).toBeInTheDocument()
-  })
-
-  it('places VIX in its own 1-year range', async () => {
-    stubApi()
-    renderApp('/market')
-
-    const vix = await tile('Indices', 'India VIX')
-    expect(vix.getByText('12.30')).toBeInTheDocument()
-    expect(vix.getByText('−3.10%')).toBeInTheDocument()
-    expect(vix.getByText(/1-year range/)).toHaveTextContent('1-year range 9.70 to 23.10')
-    expect(vix.getByText('19% of the way from the low to the high')).toBeInTheDocument()
+    const indices = screen.getByRole('list', { name: 'Indices' })
+    expect(within(indices).getAllByRole('listitem')).toHaveLength(1)
+    expect(screen.queryByRole('heading', { name: 'BSE Sensex' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'India VIX' })).not.toBeInTheDocument()
   })
 
   it('shows the latest FII and DII nets in crore with their 20-session sums', async () => {
@@ -221,13 +185,11 @@ describe('Market strip', () => {
     expect(dii.getByText('Only 5 sessions are stored, so no 20-session sum.')).toBeInTheDocument()
   })
 
-  it('names what is missing and what is not built, each with its reason', async () => {
+  it('names what is not built, with its reason', async () => {
     stubApi()
     renderApp('/market')
 
-    const bank = await tile('Indices', 'Nifty Bank')
-    expect(bank.getByText(MISSING_BANK.missing!)).toBeInTheDocument()
-    const notBuilt = within(screen.getByRole('region', { name: 'Not built yet' }))
+    const notBuilt = within(await screen.findByRole('region', { name: 'Not built yet' }))
     expect(notBuilt.queryByText('Nifty P/E:')).not.toBeInTheDocument()
     expect(notBuilt.getByText('Next RBI policy date:')).toBeInTheDocument()
     expect(notBuilt.getByText(/Needs the RBI decision/)).toBeInTheDocument()
@@ -236,8 +198,7 @@ describe('Market strip', () => {
   it('says when nothing is stored yet', async () => {
     const empty: MarketStrip = {
       ...STRIP,
-      indices: [MISSING_BANK],
-      vix: { ...MISSING_BANK, code: 'INDIA VIX', name: 'India VIX' },
+      indices: [MISSING_NIFTY],
       flows: STRIP.flows.map((flow) => ({
         ...flow,
         day: null,
@@ -250,7 +211,7 @@ describe('Market strip', () => {
     renderApp('/market')
 
     expect((await tile('FII and DII flows', 'FII net, cash market')).getByText(/No figures are stored yet/)).toBeInTheDocument()
-    expect((await tile('Indices', 'India VIX')).getByText(MISSING_BANK.missing!)).toBeInTheDocument()
+    expect((await tile('Indices', 'Nifty 50')).getByText(MISSING_NIFTY.missing!)).toBeInTheDocument()
     expect(await screen.findByText('No FII or DII figures are stored yet.')).toBeInTheDocument()
   })
 })
@@ -314,7 +275,6 @@ describe('FII and DII flows chart', () => {
 })
 
 const NIFTY_LIVE = { price: '26100.50', previous_close: '26068.15', traded_at: '2026-11-23T10:00:00+05:30', quantity: null }
-const VIX_LIVE = { price: '12.95', previous_close: '12.30', traded_at: '2026-11-23T10:00:01+05:30', quantity: null }
 
 function sendLive(event: LiveEvent) {
   act(() => FakeEventSource.latest().send(event))
@@ -331,21 +291,16 @@ describe('Live strip', () => {
     const nifty = await tile('Indices', 'Nifty 50')
     expect(nifty.getByText('Close of 20 Nov 2026 · Upstox')).toBeInTheDocument()
 
-    sendLive({ type: 'snapshot', quotes: { 'index:NIFTY 50': NIFTY_LIVE, 'index:INDIA VIX': VIX_LIVE }, feed: feed('live') })
+    sendLive({ type: 'snapshot', quotes: { 'index:NIFTY 50': NIFTY_LIVE }, feed: feed('live') })
 
     expect(nifty.getByText('26,100.50')).toBeInTheDocument()
     expect(nifty.getByText('+0.12%')).toBeInTheDocument()
     expect(nifty.getByText('−1.20%')).toBeInTheDocument()
     expect(nifty.getByText('Live · 10:00:00 IST · Upstox')).toBeInTheDocument()
     expect(nifty.getByText('1 month and 1 year from the close of 20 Nov 2026')).toBeInTheDocument()
-    const vix = await tile('Indices', 'India VIX')
-    expect(vix.getByText('12.95')).toBeInTheDocument()
-    expect(vix.getByText('+5.28%')).toBeInTheDocument()
-
     sendLive({ type: 'quotes', quotes: { 'index:NIFTY 50': { ...NIFTY_LIVE, price: '26000.00', traded_at: '2026-11-23T10:00:05+05:30' } } })
     expect(nifty.getByText('26,000.00')).toBeInTheDocument()
     expect(nifty.getByText('−0.26%')).toBeInTheDocument()
-    expect(vix.getByText('12.95')).toBeInTheDocument()
   })
 
   it('marks the last trade stale since the last frame when the feed stops', async () => {

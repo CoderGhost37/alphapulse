@@ -1,31 +1,28 @@
 import { useId, type ReactNode } from 'react'
-import styles from './Card.module.css'
+import { Card as CardPrimitive, CardAction, CardDescription, CardHeader, CardTitle } from './ui/card'
 
 interface CardProps {
   title?: string
   description?: string
   actions?: ReactNode
   children: ReactNode
+  className?: string
 }
 
-export function Card({ title, description, actions, children }: CardProps) {
+export function Card({ title, description, actions, children, className }: CardProps) {
   const headingId = useId()
   return (
-    <section className={styles.card} aria-labelledby={title ? headingId : undefined}>
+    <CardPrimitive className={className} aria-labelledby={title ? headingId : undefined}>
       {(title || actions) && (
-        <header className={styles.header}>
+        <CardHeader>
           <div>
-            {title && (
-              <h2 id={headingId} className={styles.title}>
-                {title}
-              </h2>
-            )}
-            {description && <p className={styles.description}>{description}</p>}
+            {title && <CardTitle id={headingId}>{title}</CardTitle>}
+            {description && <CardDescription>{description}</CardDescription>}
           </div>
-          {actions && <div className={styles.actions}>{actions}</div>}
-        </header>
+          {actions && <CardAction>{actions}</CardAction>}
+        </CardHeader>
       )}
       {children}
-    </section>
+    </CardPrimitive>
   )
 }

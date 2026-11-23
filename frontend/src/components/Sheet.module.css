@@ -1,4 +1,9 @@
 .sheet {
+  position: fixed;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
   margin: 0;
   padding: 0;
   height: 100dvh;
@@ -12,27 +17,30 @@
   overflow: hidden;
 }
 
-.sheet::backdrop {
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
   background: var(--ap-overlay);
 }
 
 .right {
-  margin-left: auto;
+  right: 0;
   border-left: 1px solid var(--ap-border);
 }
 
 .left {
-  margin-right: auto;
+  left: 0;
   width: min(300px, 88vw);
   border-right: 1px solid var(--ap-border);
 }
 
-.sheet[open] {
+.sheet[data-state="open"] {
   display: flex;
   animation: slide-in-right var(--ap-duration-slow) var(--ap-ease);
 }
 
-.left[open] {
+.left[data-state="open"] {
   animation-name: slide-in-left;
 }
 
@@ -48,13 +56,6 @@
     transform: translateX(-24px);
     opacity: 0;
   }
-}
-
-.panel {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-height: 0;
 }
 
 .header {
@@ -92,6 +93,7 @@
 
 .body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: var(--ap-space-5);
 }

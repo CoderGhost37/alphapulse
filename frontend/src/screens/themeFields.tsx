@@ -1,3 +1,5 @@
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { useId } from 'react'
 import { useThemes, type ThemeDetails } from '../api/themes'
 import { DIRECTION, DRIVER, GEOGRAPHY, HORIZON, STAGE, STRENGTHS, dayAfter, strengthOption } from './themeLabels'
@@ -17,13 +19,13 @@ export function Select<Value extends string>({
   return (
     <label className={styles.field}>
       <span>{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value as Value)}>
+      <NativeSelect value={value} onChange={(event) => onChange(event.target.value as Value)}>
         {(Object.entries(options) as [Value, string][]).map(([key, text]) => (
           <option key={key} value={key}>
             {text}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </label>
   )
 }
@@ -33,7 +35,7 @@ export function DetailsFields({ value, onChange }: { value: ThemeDetails; onChan
     <>
       <label className={`${styles.field} ${styles.wide}`}>
         <span>Title</span>
-        <input
+        <Input
           type="text"
           maxLength={200}
           value={value.title}
@@ -77,17 +79,17 @@ export function ReviewFields({
     <>
       <label className={styles.field}>
         <span>Strength</span>
-        <select value={strength} onChange={(event) => onStrength(Number(event.target.value))}>
+        <NativeSelect value={strength} onChange={(event) => onStrength(Number(event.target.value))}>
           {STRENGTHS.map((value) => (
             <option key={value} value={value}>
               {strengthOption(value)}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       <div className={styles.field}>
         <label htmlFor={id}>Review by (optional)</label>
-        <input
+        <Input
           id={id}
           type="date"
           value={reviewBy}

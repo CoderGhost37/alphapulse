@@ -2,6 +2,7 @@ import { Newspaper } from 'lucide-react'
 import { useId } from 'react'
 import { useSearchParams } from 'react-router'
 import { NEWS_DAYS, useNews, type NewsFollowed, type NewsSource, type NewsSourceInfo } from '../api/news'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { EmptyState } from '../components/EmptyState'
@@ -94,7 +95,7 @@ export function NewsScreen() {
               <label htmlFor={nameId} className={styles.label}>
                 Name
               </label>
-              <select
+              <NativeSelect
                 id={nameId}
                 className={styles.select}
                 value={isin ?? ALL}
@@ -107,7 +108,7 @@ export function NewsScreen() {
                     {followedText(name)}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
           </div>
           {first.followed.length === 0 && (

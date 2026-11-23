@@ -1,6 +1,7 @@
 import Big from 'big.js'
 import { useId, useState, type FormEvent } from 'react'
 import { useSetCap, useSpend } from '../api/extraction'
+import { Input } from '../components/ui/input'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { formatIstDate, formatUsd } from '../lib/format'
@@ -59,7 +60,7 @@ export function SpendCard() {
       <form className={styles.form} onSubmit={submit} aria-label="Change the monthly cap">
         <div className={styles.field}>
           <label htmlFor={id}>New monthly cap (US$)</label>
-          <input
+          <Input
             id={id}
             inputMode="decimal"
             value={draft}

@@ -9,9 +9,10 @@ import {
   type StripIndex,
 } from '../api/market'
 import { SOURCE_LABELS } from '../api/macro'
+import { NativeSelect } from '../components/ui/native-select'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
-import { formatCrore, formatIstDate, formatPercent, formatQuantity } from '../lib/format'
+import { formatCrore, formatIstDate, formatQuantity } from '../lib/format'
 import { isStale, oneDay, shownLabel, type Shown } from '../lib/shownPrice'
 import { FlowsChart } from './FlowsChart'
 import styles from './MarketStrip.module.css'
@@ -81,46 +82,6 @@ function IndexTile({ index }: { index: StripIndex }) {
   )
 }
 
-function VixTile({ vix }: { vix: StripIndex }) {
-  const shown = useShownPrice(`index:${vix.code}`, indexClose(vix))
-  const range = vix.range_1y
-  return (
-    <li className={styles.tile}>
-      <h3 className={styles.tileName}>{vix.name}</h3>
-      {shown === null ? (
-        <p className={styles.missing}>{vix.missing}</p>
-      ) : (
-        <>
-          <p className={`${styles.level} tabular`}>{level(shown.price)}</p>
-          <dl className={styles.changes}>
-            <ChangeCell label="1 day" change={oneDay(shown, vix.change_1d)} />
-          </dl>
-          {range && (
-            <div className={styles.range}>
-              <p className={styles.rangeText}>
-                1-year range <span className="tabular">{level(range.low)}</span> to{' '}
-                <span className="tabular">{level(range.high)}</span>
-                {range.partial ? ' (history shorter than a year)' : ''}
-              </p>
-              {vix.range_position !== null && (
-                <>
-                  <div className={styles.track} aria-hidden>
-                    <span className={styles.marker} style={{ left: `${Math.min(100, Math.max(0, Number(vix.range_position)))}%` }} />
-                  </div>
-                  <p className={styles.rangeText}>{formatPercent(vix.range_position, { decimals: 0 })} of the way from the low to the high</p>
-                </>
-              )}
-            </div>
-          )}
-          <AsOf shown={shown} source={vix.source} />
-          <StoredFor shown={shown} day={vix.day} what="The 1-year range and position" />
-          {vix.stale && <p className={styles.stale}>{vix.stale}</p>}
-        </>
-      )}
-    </li>
-  )
-}
-
 function FlowTile({ flow }: { flow: StripFlow }) {
   const name = `${PARTICIPANT_LABELS[flow.participant]} net, cash market`
   return (
@@ -163,7 +124,7 @@ export function MarketStripCard() {
   return (
     <Card
       title="Market strip"
-      description="Index levels live from the Upstox feed in market hours and the latest close from Upstox's daily bars otherwise, and FIIs' and DIIs' latest buying and selling in the NSE cash market."
+      description="Nifty 50 live from the Upstox feed in market hours and the latest close from Upstox's daily bars otherwise, and FIIs' and DIIs' latest buying and selling in the NSE cash market."
     >
       {strip.isPending && <p role="status">Loading the market strip.</p>}
       {strip.isError && <p role="alert">{strip.error.message}</p>}
@@ -173,7 +134,6 @@ export function MarketStripCard() {
             {strip.data.indices.map((index) => (
               <IndexTile key={index.code} index={index} />
             ))}
-            <VixTile vix={strip.data.vix} />
           </ul>
           <ul className={styles.tiles} aria-label="FII and DII flows">
             {strip.data.flows.map((flow) => (
@@ -213,13 +173,13 @@ export function FlowsCard() {
       actions={
         <label className={styles.field} htmlFor={windowId}>
           <span>Window</span>
-          <select id={windowId} value={sessions} onChange={(event) => setSessions(Number(event.target.value))}>
+          <NativeSelect id={windowId} value={sessions} onChange={(event) => setSessions(Number(event.target.value))}>
             {WINDOWS.map((option) => (
               <option key={option.sessions} value={option.sessions}>
                 {option.label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
       }
     >

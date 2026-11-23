@@ -16,6 +16,8 @@ import {
   type RealisedPart,
   type Wait,
 } from '../api/taxDesk'
+import { Input } from '../components/ui/input'
+import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { type Calculation, CalculationDrawer, type CalculationReference } from '../components/CalculationDrawer'
 import { Card } from '../components/Card'
@@ -738,7 +740,7 @@ function PreviewCard({ show }: { show: Open }) {
         <form className={styles.form} onSubmit={submit} aria-label="Sell preview">
           <label className={styles.field}>
             <span className={styles.label}>Holding</span>
-            <select
+            <NativeSelect
               className={styles.select}
               value={picked}
               onChange={(event) => {
@@ -754,20 +756,20 @@ function PreviewCard({ show }: { show: Open }) {
                   {item.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <div className={styles.row}>
             <label className={`${styles.field} ${styles.grow}`}>
               <span className={styles.label}>Quantity</span>
-              <input className={styles.input} inputMode="decimal" value={quantity} placeholder={choice ? `All ${formatQuantity(choice.held)}` : ''} onChange={(event) => setQuantity(event.target.value)} />
+              <Input className={styles.input} inputMode="decimal" value={quantity} placeholder={choice ? `All ${formatQuantity(choice.held)}` : ''} onChange={(event) => setQuantity(event.target.value)} />
             </label>
             <label className={`${styles.field} ${styles.grow}`}>
               <span className={styles.label}>Sale date</span>
-              <input className={styles.input} type="date" value={saleDate || (data?.as_of ?? '')} min={data?.as_of} onChange={(event) => setSaleDate(event.target.value)} />
+              <Input className={styles.input} type="date" value={saleDate || (data?.as_of ?? '')} min={data?.as_of} onChange={(event) => setSaleDate(event.target.value)} />
             </label>
             <label className={`${styles.field} ${styles.grow}`}>
               <span className={styles.label}>Price per unit</span>
-              <input className={styles.input} inputMode="decimal" value={price} placeholder="Latest close or NAV" onChange={(event) => setPrice(event.target.value)} />
+              <Input className={styles.input} inputMode="decimal" value={price} placeholder="Latest close or NAV" onChange={(event) => setPrice(event.target.value)} />
             </label>
           </div>
           <div className={styles.actions}>
@@ -894,13 +896,13 @@ function RealisedCard({ show, year, setYear }: { show: Open; year: number | null
         data && (
           <label className={styles.field}>
             <span className={styles.label}>Financial year</span>
-            <select className={styles.select} value={shown ?? data.financial_year} onChange={(event) => setYear(Number(event.target.value))}>
+            <NativeSelect className={styles.select} value={shown ?? data.financial_year} onChange={(event) => setYear(Number(event.target.value))}>
               {data.years.map((option) => (
                 <option key={option} value={option}>
                   {financialYear(option)}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
         )
       }

@@ -194,17 +194,33 @@ def test_at_09_00_it_subscribes_every_followed_name_and_stores_the_snapshot(
     rig = make_rig(ist(MONDAY, 9, 0))
     rig.until_phase("live")
 
-    assert rig.upstox.subscribed == INDEX_KEYS | {key(RELIANCE), key(HDFCBANK)}
+    assert rig.upstox.subscribed == {"NSE_INDEX|Nifty 50", key(RELIANCE), key(HDFCBANK)}
     prices = rig.prices()
     assert set(prices) == FOLLOWED
     assert prices[Symbol("isin", RELIANCE)] == Decimal("1377.5")
     assert prices[Symbol("index", "NIFTY 50")] == Decimal("100.5")
     status = rig.status()
-    assert (status.indices, status.held, status.watched, status.left_out) == (6, 1, 1, 0)
+    assert (status.indices, status.held, status.watched, status.left_out) == (1, 1, 1, 0)
     assert status.nse == "CLOSING_END"
     assert status.since == ist(MONDAY, 9, 0)
-    assert status.quotes_last_minute == 8
+    assert status.quotes_last_minute == 3
     assert [h.get("Authorization") for _, h in rig.upstox.handshakes][1] is None
+
+
+def test_restart_removes_cached_quotes_for_indices_no_longer_tracked(
+    make_rig: Callable[..., Rig], redis: Redis
+) -> None:
+    cached = Quote(
+        price=Decimal("100"), previous_close=None, traded_at=ist(MONDAY, 9, 0), quantity=None
+    )
+    retired = {Symbol("index", "SENSEX"), Symbol("index", "INDIA VIX")}
+    LiveWriter(redis).write_quotes(dict.fromkeys(retired, cached), snapshot=True)
+
+    rig = make_rig(ist(MONDAY, 9, 0))
+    rig.until_phase("live")
+
+    assert set(rig.prices()) == FOLLOWED
+    assert retired.isdisjoint(rig.prices())
 
 
 def test_live_frames_replace_quotes_and_count_toward_the_rate(
@@ -219,7 +235,7 @@ def test_live_frames_replace_quotes_and_count_toward_the_rate(
     rig.feed.step()
 
     assert Symbol("isin", "INE000000000") not in rig.prices()
-    assert rig.status().quotes_last_minute == 9
+    assert rig.status().quotes_last_minute == 4
     assert rig.status().last_frame_at == ist(MONDAY, 10, 0)
 
 
@@ -433,12 +449,12 @@ def test_holdings_and_watchlist_names_are_capped_at_50_each(clean_ops: Engine) -
         session.commit()
         followed = load_watch(session)
 
-    assert (followed.indices, followed.held, followed.watched, followed.left_out) == (6, 50, 50, 3)
+    assert (followed.indices, followed.held, followed.watched, followed.left_out) == (1, 50, 50, 3)
     assert key("INE049H01010") in followed.keys
     assert key("INE050H01010") not in followed.keys
     assert key("INE049W01010") in followed.keys
     assert key("INE050W01010") not in followed.keys
-    assert len(followed.keys) == 106
+    assert len(followed.keys) == 101
 
 
 def test_a_special_session_moves_the_window_with_its_own_times() -> None:

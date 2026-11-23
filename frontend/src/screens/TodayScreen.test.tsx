@@ -33,8 +33,6 @@ function index(code: string, name: string, overrides: Partial<StripIndex> = {}):
     change_1d: change('0.4512'),
     change_1m: change('-1.2034'),
     change_1y: change('10.5000'),
-    range_1y: null,
-    range_position: null,
     missing: null,
     ...overrides,
   }
@@ -44,10 +42,7 @@ const STRIP: MarketStrip = {
   as_of: '2026-11-21T09:00:00+05:30',
   indices: [
     index('NIFTY 50', 'Nifty 50'),
-    index('SENSEX', 'BSE Sensex', { close: '83021.75000000', change_1d: change('-0.2100') }),
-    index('NIFTY BANK', 'Nifty Bank', { close: '58111.00000000' }),
   ],
-  vix: index('INDIA VIX', 'India VIX', { close: '12.30000000', change_1d: change('-3.1000') }),
   flows: [
     {
       participant: 'fii',
@@ -367,7 +362,6 @@ const EMPTY: Api = {
   strip: {
     ...STRIP,
     indices: STRIP.indices.map((item) => index(item.code, item.name, { day: null, close: null, change_1d: null, missing: 'No daily bars are stored yet.' })),
-    vix: index('INDIA VIX', 'India VIX', { day: null, close: null, change_1d: null, missing: 'No daily bars are stored yet.' }),
     flows: STRIP.flows.map((flow) => ({ ...flow, day: null, latest: null, sum_20: null, missing: 'No figure is stored yet.' })),
   },
   holdings: { as_of: '2026-11-21', totals: totals({ value: null, gain: null, gain_percent: null, day_change: null, day_change_percent: null, day_change_counted: 0, day_change_left_out: 0 }), accounts: [] },
@@ -437,8 +431,6 @@ describe('Today', () => {
     const tiles = strip.getAllByRole('listitem')
     expect(tiles.map((tile) => within(tile).getByRole('heading').textContent)).toEqual([
       'Nifty 50',
-      'BSE Sensex',
-      'India VIX',
       'FII net, cash',
       'DII net, cash',
       'Nifty 50 P/E',
@@ -446,8 +438,8 @@ describe('Today', () => {
     expect(tiles[0]).toHaveTextContent('26,068.15')
     expect(tiles[0]).toHaveTextContent('Up ▲+0.45%')
     expect(tiles[0]).toHaveTextContent('Close of 20 Nov 2026 · Upstox')
-    expect(tiles[3]).toHaveTextContent('Session of 20 Nov 2026')
-    expect(tiles[4]).toHaveTextContent('No DII figure is stored yet.')
+    expect(tiles[1]).toHaveTextContent('Session of 20 Nov 2026')
+    expect(tiles[2]).toHaveTextContent('No DII figure is stored yet.')
     const notBuilt = within(screen.getByRole('list', { name: 'Not built yet' }))
     expect(notBuilt.getAllByRole('listitem')).toHaveLength(1)
     expect(notBuilt.getByText(/Next RBI policy date, not built:/)).toBeInTheDocument()
@@ -499,7 +491,7 @@ describe('Today', () => {
     stubApi(FULL)
     renderApp('/')
 
-    const book = await card('Your book')
+    const book = await card('Portfolio')
     const value = (await book.findByText('Value')).closest('div') as HTMLElement
     expect(value).toHaveTextContent('₹25,000.00')
     expect(value).toHaveTextContent('2 of 2 holdings priced, at prices of 1 Nov 2026 to 20 Nov 2026.')
@@ -526,7 +518,7 @@ describe('Today', () => {
     })
     renderApp('/')
 
-    const figures = await card('Your book')
+    const figures = await card('Portfolio')
     expect((await figures.findByText('Value')).closest('div')).toHaveTextContent('No value')
     expect(figures.getByText('Value').closest('div')).toHaveTextContent('None of the 1 holdings has a price yet. 1 without a price is left out.')
     expect(figures.getByText('Day change').closest('div')).toHaveTextContent('No holding has a fresh price with one stored before it.')
@@ -590,7 +582,7 @@ describe('Today', () => {
     ])
     expect(list.getAllByRole('listitem')[0]).toHaveTextContent('approve the API key on the Groww Cloud keys page')
     expect(list.getAllByRole('listitem')[1]).toHaveTextContent('RELIANCE, Groww 9 against lots 6')
-    const yourBook = await card('Your book')
+    const yourBook = await card('Portfolio')
     expect(yourBook.getByText(/Groww lists 3 holdings with no lots yet/)).toBeInTheDocument()
   })
 
@@ -625,13 +617,15 @@ describe('Today', () => {
     expect(down.getAllByRole('listitem')[0]).toHaveTextContent('Down ▼−2.90%')
   })
 
-  it('shows the funnel: the run, its top sectors with their stage, the shortlist and the board', async () => {
+  it('leads with the latest research run, its top sectors with their stage, the shortlist and the board', async () => {
     stubApi(FULL)
     renderApp('/')
 
-    const funnel = await card('Funnel')
+    const funnel = await card('Latest research run')
+    expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent('Latest research run')
     const sectors = within(await screen.findByRole('region', { name: 'Top sectors' }))
-    expect(sectors.getByRole('heading', { level: 3 })).toHaveTextContent('Top sectors, run of 20 Nov 2026, 21:00 IST')
+    expect(funnel.getByText('20 Nov 2026, 21:00 IST')).toBeInTheDocument()
+    expect(sectors.getByRole('heading', { level: 3, name: 'Top sectors' })).toBeInTheDocument()
     expect((await sectors.findAllByRole('listitem')).map((item) => item.textContent)).toEqual([
       'Banks+1.50Underway',
       'Information technology+0.40Starting',
@@ -665,18 +659,18 @@ describe('Today', () => {
     renderApp('/')
 
     const strip = within(await screen.findByRole('list', { name: 'Market strip' }))
-    expect(strip.getAllByText('No daily bars are stored yet.')).toHaveLength(3)
+    expect(strip.getAllByText('No daily bars are stored yet.')).toHaveLength(1)
     const pe = within(strip.getByRole('heading', { name: 'Nifty 50 P/E' }).closest('li') as HTMLElement)
     expect(await pe.findByText('Upload the Nifty 50 P/E history from niftyindices.com.')).toBeInTheDocument()
     expect(pe.getByText('Download the table as CSV.')).toBeInTheDocument()
     expect(pe.getByRole('link', { name: 'Upload on Market' })).toHaveAttribute('href', '/market')
-    const book = await card('Your book')
+    const book = await card('Portfolio')
     expect(await book.findByText(/No holdings yet: enter them on/)).toBeInTheDocument()
     expect(book.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/import')
     expect(await (await card('Needs attention')).findByText('Nothing needs you')).toBeInTheDocument()
     expect(await (await card('Suggestions')).findByText('Nothing open')).toBeInTheDocument()
     expect(await (await card('Watchlist movers')).findByText('Nothing is on the watchlist')).toBeInTheDocument()
-    const funnel = await card('Funnel')
+    const funnel = await card('Latest research run')
     expect(await funnel.findByText('No research run yet')).toBeInTheDocument()
     expect(funnel.getByRole('link', { name: 'Sectors' })).toHaveAttribute('href', '/sectors')
     expect(await funnel.findByText('No shortlist without a research run.')).toBeInTheDocument()
@@ -698,9 +692,9 @@ describe('Today', () => {
 
     expect(await (await card('Suggestions')).findByRole('alert')).toHaveTextContent('The suggestions could not be loaded.')
     expect(await (await card('Market')).findByRole('alert')).toHaveTextContent('The market strip could not be loaded.')
-    expect(await (await card('Your book')).findByRole('alert')).toHaveTextContent('The holdings could not be loaded.')
+    expect(await (await card('Portfolio')).findByRole('alert')).toHaveTextContent('The holdings could not be loaded.')
     expect(await (await card('Watchlist movers')).findByRole('alert')).toHaveTextContent('The watchlist could not be loaded.')
-    const funnel = await card('Funnel')
+    const funnel = await card('Latest research run')
     expect(await funnel.findByText('The research runs could not be loaded.')).toBeInTheDocument()
     expect(await funnel.findByText('The candidate board could not be loaded.')).toBeInTheDocument()
     expect(await (await card('Headlines')).findByRole('alert')).toHaveTextContent('The headlines could not be loaded.')

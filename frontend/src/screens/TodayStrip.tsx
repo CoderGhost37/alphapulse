@@ -9,10 +9,6 @@ import { isStale, oneDay, shownLabel } from '../lib/shownPrice'
 import { TodayValuationTile } from './NiftyValuation'
 import styles from './TodayScreen.module.css'
 
-// The plan's Today strip: Nifty, Sensex, VIX, the last FII and DII print and Nifty P/E against its
-// own history. The Market screen has the rest of the indices.
-const SHOWN = ['NIFTY 50', 'SENSEX'] as const
-
 function IndexTile({ index }: { index: StripIndex }) {
   const shown = useShownPrice(`index:${index.code}`, indexClose(index))
   const change = shown && oneDay(shown, index.change_1d)
@@ -63,15 +59,10 @@ function FlowTile({ flow }: { flow: StripFlow }) {
 
 export function TodayStrip() {
   const strip = useMarketStrip()
-  const indices = strip.data
-    ? SHOWN.map((code) => strip.data.indices.find((index) => index.code === code)).filter(
-        (index): index is StripIndex => index !== undefined,
-      )
-    : []
   return (
     <Card
       title="Market"
-      description="Index levels live in market hours and the latest close otherwise, the latest FII and DII net buying in the NSE cash market, in rupees crore, and Nifty 50 P/E against its own history."
+      description="Nifty 50 live in market hours and the latest close otherwise, the latest FII and DII net buying in the NSE cash market, in rupees crore, and Nifty 50 P/E against its own history."
       actions={
         <Link className={styles.link} to="/market">
           Full strip on Market
@@ -83,10 +74,9 @@ export function TodayStrip() {
       {strip.data && (
         <>
           <ul className={styles.strip} aria-label="Market strip">
-            {indices.map((index) => (
+            {strip.data.indices.map((index) => (
               <IndexTile key={index.code} index={index} />
             ))}
-            <IndexTile index={strip.data.vix} />
             {strip.data.flows.map((flow) => (
               <FlowTile key={flow.participant} flow={flow} />
             ))}

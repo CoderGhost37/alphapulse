@@ -1,6 +1,5 @@
-"""What the Market screen's strip reads: each market index's latest close with its changes, India
-VIX against its 1-year range, the latest FII and DII nets with their 20-session sums, and the
-flows' daily history. Every item names its source and the day it is as of.
+"""The tracked headline index's latest close and changes, the latest FII and DII nets with
+their 20-session sums, and the flows' daily history. Every item names its source and as-of day.
 
 Changes follow the watchlist's rules (`watchlist.readings`): 1 day against the session before,
 1 month and 1 year against the close on the same day that many months before or the session up
@@ -27,9 +26,9 @@ from alphapulse.screen_api import Exact
 from alphapulse.stored_bars import index_daily_bars
 from alphapulse.system_api import Db, IstDatetime, Now
 from alphapulse.upstox.client import CASH_SEGMENT
-from alphapulse.upstox.market_indices import INDIA_VIX, MARKET_INDICES, MarketIndex
-from alphapulse.watchlist.readings import Change, change_1d, change_back, range_52w
-from alphapulse.watchlist_api import ChangeOut, RangeOut
+from alphapulse.upstox.market_indices import MARKET_INDICES, MarketIndex
+from alphapulse.watchlist.readings import Change, change_1d, change_back
+from alphapulse.watchlist_api import ChangeOut
 
 router = APIRouter(prefix="/api/market", tags=["market"])
 
@@ -42,7 +41,6 @@ FLOW_UNIT = "INR crore"
 SUM_SESSIONS = 20
 # A year of sessions and the 7 days the 1-year change may reach back.
 READ_SESSIONS = 300
-HUNDRED = Decimal(100)
 
 
 class StripIndexOut(BaseModel):
@@ -58,13 +56,6 @@ class StripIndexOut(BaseModel):
     change_1d: ChangeOut | None
     change_1m: ChangeOut | None
     change_1y: ChangeOut | None
-    range_1y: RangeOut | None = Field(
-        description="India VIX only: its highest high and lowest low over the last year."
-    )
-    range_position: Exact | None = Field(
-        description="India VIX only: where the close sits in its 1-year range, in percent from "
-        "the low (0) to the high (100)."
-    )
     missing: str | None = Field(description="Why there is no close.")
 
 
@@ -95,8 +86,7 @@ class NotBuiltOut(BaseModel):
 
 class StripOut(BaseModel):
     as_of: IstDatetime = Field(description="When the strip was read.")
-    indices: list[StripIndexOut] = Field(description="The market indices, VIX apart.")
-    vix: StripIndexOut
+    indices: list[StripIndexOut] = Field(description="The tracked headline market indices.")
     flows: list[StripFlowOut] = Field(description="FII, then DII.")
     not_built: list[NotBuiltOut] = Field(description="Strip items not built yet, with why.")
 
@@ -191,8 +181,6 @@ def _index(session: Session, index: MarketIndex, today: date) -> StripIndexOut:
             change_1d=None,
             change_1m=None,
             change_1y=None,
-            range_1y=None,
-            range_position=None,
             missing="No daily bars are stored yet. The daily_bars job fetches them after the "
             "close.",
         )
@@ -203,22 +191,6 @@ def _index(session: Session, index: MarketIndex, today: date) -> StripIndexOut:
             IndexBar.index_code == index.code, IndexBar.day == latest.day
         )
     )
-    range_out = position = None
-    if index == INDIA_VIX:
-        found = range_52w(bars, days)
-        range_out = RangeOut(
-            since=found.since,
-            sessions=found.sessions,
-            partial=found.partial,
-            high=found.high.high,
-            high_day=found.high.day,
-            low=found.low.low,
-            low_day=found.low.day,
-            from_high=found.from_high,
-            from_low=found.from_low,
-        )
-        spread = found.high.high - found.low.low
-        position = (latest.close - found.low.low) / spread * HUNDRED if spread else None
     age = (today - latest.day).days
     return StripIndexOut(
         **shown,
@@ -229,8 +201,6 @@ def _index(session: Session, index: MarketIndex, today: date) -> StripIndexOut:
         change_1d=_change(change_1d(bars)),
         change_1m=_change(change_back(bars, days, 1)),
         change_1y=_change(change_back(bars, days, 12)),
-        range_1y=range_out,
-        range_position=position,
         missing=None,
     )
 
@@ -263,14 +233,13 @@ def _flow(session: Session, participant: FlowParticipant) -> StripFlowOut:
 
 @router.get("/strip")
 def get_strip(db: Db, now: Now) -> StripOut:
-    """The end-of-day strip: index closes and VIX from the stored daily bars, and the latest
-    FII and DII figures, each with its source and as-of.
+    """The tracked headline index's stored daily close and the latest FII and DII figures,
+    each with its source and as-of.
     """
     today = now.astimezone(IST).date()
     return StripOut(
         as_of=now,
-        indices=[_index(db, index, today) for index in MARKET_INDICES if index != INDIA_VIX],
-        vix=_index(db, INDIA_VIX, today),
+        indices=[_index(db, index, today) for index in MARKET_INDICES],
         flows=[_flow(db, participant) for participant in FlowParticipant],
         not_built=NOT_BUILT,
     )

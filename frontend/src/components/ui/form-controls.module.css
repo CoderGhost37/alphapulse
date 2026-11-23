@@ -1,0 +1,84 @@
+.input,
+.select,
+.textarea {
+  min-width: 0;
+  border: 1px solid var(--ap-border-strong);
+  border-radius: var(--ap-radius-md);
+  background: var(--ap-surface);
+  color: var(--ap-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  transition:
+    border-color var(--ap-duration-fast) var(--ap-ease),
+    box-shadow var(--ap-duration-fast) var(--ap-ease);
+}
+
+.input,
+.select {
+  min-height: 36px;
+  padding: 0 var(--ap-space-3);
+}
+
+.input,
+.textarea {
+  width: 100%;
+}
+
+.select {
+  cursor: pointer;
+}
+
+.textarea {
+  display: flex;
+  min-height: 80px;
+  padding: var(--ap-space-2) var(--ap-space-3);
+  resize: vertical;
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--ap-text-muted);
+}
+
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible {
+  outline: 2px solid var(--ap-focus-ring);
+  outline-offset: 2px;
+}
+
+.input:disabled,
+.select:disabled,
+.textarea:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.input[aria-invalid="true"],
+.select[aria-invalid="true"],
+.textarea[aria-invalid="true"] {
+  border-color: var(--ap-loss);
+}
+
+.input::file-selector-button {
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--ap-text);
+  font: inherit;
+  font-weight: 500;
+}
+
+@media (max-width: 760px) {
+  .input[data-slot],
+  .select[data-slot],
+  .textarea[data-slot] {
+    font-size: 16px;
+  }
+
+  .input[data-slot],
+  .select[data-slot] {
+    min-height: 44px;
+  }
+}

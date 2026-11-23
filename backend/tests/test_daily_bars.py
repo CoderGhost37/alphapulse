@@ -293,7 +293,7 @@ def test_the_first_run_backfills_each_member_on_upstox_and_the_index_from_2000(
     assert len(harness.upstox.windows(eq(HYUNDAI))) == 2
     assert {start for _, start, _ in harness.upstox.windows()} >= {date(2000, 1, 1)}
     logged = summary(caplog)
-    assert (logged["targets"], logged["backfilled"], logged["not_on_upstox"]) == (9, 9, 1)
+    assert (logged["targets"], logged["backfilled"], logged["not_on_upstox"]) == (4, 4, 1)
     assert logged["requests"] == len(harness.upstox.requests)
 
 
@@ -503,13 +503,13 @@ def test_targets_come_from_each_source_once(
     logged = summary(caplog)
     assert {key: logged[key] for key in logged if key.startswith("from_")} == {
         "from_index": 1,
-        "from_market": 6,
+        "from_market": 1,
         "from_nifty_500": 2,
         "from_watchlist": 2,
         "from_tracked": 1,
         "from_held": 0,
     }
-    assert (logged["targets"], logged["backfilled"], logged["not_on_upstox"]) == (12, 12, 1)
+    assert (logged["targets"], logged["backfilled"], logged["not_on_upstox"]) == (7, 7, 1)
     # Each target's backfill asks for the newest window once.
     fetched = [key for key, _, last in outside.upstox.windows() if last == THURSDAY]
     assert sorted(fetched) == sorted(
@@ -615,7 +615,7 @@ def test_a_new_target_with_bars_stored_resumes_from_its_stored_end(outside: Harn
     assert outside.closes(WATCHED) == outside_closes(eq(WATCHED))
 
 
-def test_the_market_indices_are_stored_under_their_codes_and_the_sensex_by_its_bse_key(
+def test_only_nifty_50_is_tracked_alongside_the_nifty_500_benchmark(
     harness: Harness,
 ) -> None:
     harness.run(AFTER_CLOSE)
@@ -628,8 +628,9 @@ def test_the_market_indices_are_stored_under_their_codes_and_the_sensex_by_its_b
     assert stored == {NIFTY_500: len(expected(INDEX))} | {
         index.code: len(histories()[wire]) for wire, index in MARKET.items()
     }
-    sensex = harness.upstox.windows("BSE_INDEX|SENSEX")
-    assert [last for _, _, last in sensex] == [THURSDAY, date(2016, 11, 19)]
+    assert set(stored) == {"NIFTY 500", "NIFTY 50"}
+    assert not harness.upstox.windows("BSE_INDEX|SENSEX")
+    assert not harness.upstox.windows("NSE_INDEX|India VIX")
 
 
 def test_a_market_index_upstox_no_longer_lists_is_skipped_and_named(
@@ -638,14 +639,14 @@ def test_a_market_index_upstox_no_longer_lists_is_skipped_and_named(
     with Session(harness.engine) as session, session.begin():
         session.execute(
             update(UpstoxInstrument)
-            .where(UpstoxInstrument.instrument_key == "NSE_INDEX|India VIX")
+            .where(UpstoxInstrument.instrument_key == "NSE_INDEX|Nifty 50")
             .values(removed_on=THURSDAY)
         )
     with caplog.at_level(logging.INFO, logger="alphapulse.upstox.bars"):
         assert harness.run(AFTER_CLOSE).status is JobStatus.SUCCEEDED
-    assert harness.upstox.windows("NSE_INDEX|India VIX") == []
+    assert harness.upstox.windows("NSE_INDEX|Nifty 50") == []
     (warning,) = [r for r in caplog.records if r.getMessage().startswith("market indices not")]
-    assert vars(warning)["indices"] == ["INDIA VIX"]
+    assert vars(warning)["indices"] == ["NIFTY 50"]
     assert summary(caplog)["from_market"] == len(MARKET) - 1
 
 

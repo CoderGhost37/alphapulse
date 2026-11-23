@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from './ui/empty'
 import styles from './EmptyState.module.css'
 
 interface EmptyStateProps {
@@ -12,14 +13,14 @@ interface EmptyStateProps {
 
 export function EmptyState({ icon: Icon, title, children, compact = false }: EmptyStateProps) {
   return (
-    <div className={`${styles.empty} ${compact ? styles.compact : ''}`}>
+    <Empty className={compact ? styles.compact : undefined}>
       {Icon && (
-        <span className={styles.icon} aria-hidden>
+        <EmptyMedia aria-hidden>
           <Icon size={compact ? 18 : 24} />
-        </span>
+        </EmptyMedia>
       )}
-      <p className={styles.title}>{title}</p>
-      {children && <div className={styles.body}>{children}</div>}
-    </div>
+      <EmptyTitle>{title}</EmptyTitle>
+      {children && <EmptyDescription>{children}</EmptyDescription>}
+    </Empty>
   )
 }

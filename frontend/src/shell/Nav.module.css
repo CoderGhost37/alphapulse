@@ -79,3 +79,39 @@ button.link {
   border-radius: var(--ap-radius-full);
   background: var(--ap-brand-text);
 }
+
+.primary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-1);
+  min-width: 0;
+}
+
+.primaryLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding-inline: var(--ap-space-3);
+  border-radius: var(--ap-radius-md);
+  color: var(--ap-text-secondary);
+  font-size: 13px;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.primaryLink:hover {
+  color: var(--ap-brand-text);
+  background: var(--ap-elevated);
+}
+
+@media (max-width: 760px) {
+  .primaryLink {
+    min-height: 44px;
+    padding-inline: var(--ap-space-2);
+  }
+}
+
+.primaryLink[aria-current="page"] {
+  background: var(--ap-brand-subtle);
+  color: var(--ap-brand-text);
+}
