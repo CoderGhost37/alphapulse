@@ -26,7 +26,11 @@ describe('shownPrice', () => {
   })
 
   it('judges the trade day in IST, not UTC', () => {
-    expect(label(STORED, quote({ traded_at: '2026-11-20T20:00:00Z' }), feed('live'))).toBe('1380.50 Live · 01:30:00 IST')
+    expect(label(STORED, quote({ traded_at: '2026-11-22T20:00:00Z' }), feed('live'))).toBe('1380.50 Live · 01:30:00 IST')
+  })
+
+  it('marks a cached trade from an earlier session stale even if the feed is live', () => {
+    expect(shownPrice(null, quote({ traded_at: '2026-11-20T15:00:00+05:30' }), feed('live'))?.kind).toBe('last')
   })
 
   it('marks a newer trade stale since the last frame when the feed stops inside its window', () => {

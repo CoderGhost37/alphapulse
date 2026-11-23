@@ -35,7 +35,9 @@ export function shownPrice(stored: StoredClose | null, quote: LiveQuote | null, 
     tradedAt,
     change: quote.previous_close === null ? null : changeBetween(quote.previous_close, quote.price),
   }
-  if (feed?.health === 'live') return { kind: 'live', ...trade }
+  if (feed?.health === 'live' && feed.status && istDateOf(tradedAt) === istDateOf(feed.status.written_at)) {
+    return { kind: 'live', ...trade }
+  }
   const inWindow = feed !== null && feed.health !== 'idle'
   return { kind: 'last', ...trade, stale: inWindow ? { since: feed.status?.last_frame_at ?? null } : null }
 }
