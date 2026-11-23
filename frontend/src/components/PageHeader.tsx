@@ -3,7 +3,7 @@ import styles from './PageHeader.module.css'
 
 interface PageHeaderProps {
   title: string
-  description?: string
+  description?: ReactNode
   /** Freshness stamps or badges shown under the description. */
   meta?: ReactNode
   actions?: ReactNode

@@ -1,0 +1,140 @@
+.month {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  font-size: 13px;
+  color: var(--ap-text-muted);
+}
+
+.newer {
+  padding: var(--ap-space-3) var(--ap-space-4);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-lg);
+  background: var(--ap-elevated);
+  color: var(--ap-text-secondary);
+}
+
+.method {
+  padding: var(--ap-space-4) var(--ap-space-5);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-lg);
+  background: var(--ap-surface);
+}
+
+.method h2 {
+  margin-bottom: var(--ap-space-1);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+
+.method p {
+  max-width: 75ch;
+  color: var(--ap-text-secondary);
+}
+
+.method p + p {
+  margin-top: var(--ap-space-2);
+}
+
+.tabs {
+  margin-bottom: var(--ap-space-3);
+  border-bottom: 1px solid var(--ap-border);
+}
+
+.tabs ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--ap-space-3);
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+  text-decoration: none;
+}
+
+.tab:hover {
+  color: var(--ap-text);
+}
+
+.tab[aria-current] {
+  font-weight: 650;
+  color: var(--ap-brand-text);
+}
+
+.tab[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto var(--ap-space-3) 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ap-brand-text);
+}
+
+.table th {
+  background: var(--ap-elevated);
+  font-weight: 650;
+}
+
+.table td {
+  font-size: 13px;
+}
+
+.figure {
+  font-family: var(--ap-font-mono);
+}
+
+.rank {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.rank strong {
+  display: inline-block;
+  min-width: 24px;
+}
+
+.change {
+  margin-left: var(--ap-space-1);
+  font-size: 12px;
+  color: var(--ap-text-muted);
+}
+
+.company {
+  font-weight: 600;
+}
+
+.note {
+  margin-top: var(--ap-space-3);
+  font-size: 13px;
+  color: var(--ap-text-muted);
+}
+
+.empty {
+  padding: var(--ap-space-6) var(--ap-space-4);
+  border: 1px dashed var(--ap-border-strong);
+  border-radius: var(--ap-radius-lg);
+  color: var(--ap-text-secondary);
+  text-align: center;
+}
+
+.moved {
+  display: grid;
+  gap: var(--ap-space-6);
+}
+
+.subhead {
+  margin-bottom: var(--ap-space-2);
+  font-size: 16px;
+  font-weight: 650;
+}
