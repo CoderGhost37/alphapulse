@@ -25,6 +25,7 @@ from alphapulse.macro.jobs import (
     macro_world_bank,
 )
 from alphapulse.news.jobs import news_rss, news_upstox
+from alphapulse.picks.ingest import fund_holdings
 from alphapulse.rules.evaluate import evaluate_rules
 from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
@@ -191,6 +192,16 @@ JOBS: Mapping[str, Job] = {
             run=groww_holdings,
             trading_days_only=True,
             catch_up=timedelta(hours=3),
+        ),
+        Job(
+            name="fund_holdings",
+            description="Stores each month file the mutual fund consensus build wrote: what "
+            "India's diversified equity funds hold, stock by stock, with how many funds changed "
+            "their holding. A file already stored writes nothing; a corrected one replaces its "
+            "month. Gives each stock down to rank 35 an instrument when Upstox lists it.",
+            # The build runs by hand once a month. Hourly picks it up without anyone asking.
+            schedule="10 * * * *",
+            run=fund_holdings,
         ),
         Job(
             name="upstox_instruments",

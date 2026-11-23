@@ -17,7 +17,7 @@ from alphapulse.models.enums import MacroFrequency, Source
 from alphapulse.settings import Settings
 
 # The revision a test leaves the database at after a refused downgrade.
-HEAD = "0048"
+HEAD = "0049"
 
 CATALOG = text(
     """
@@ -1299,3 +1299,31 @@ def test_0047_downgrade_drops_a_demerger_with_the_lots_of_both_companies(
             text("SELECT i.symbol FROM lot l JOIN instrument i ON i.id = l.instrument_id")
         ).all()
     assert (actions, left) == (0, ["OTHERCO"])
+
+
+def test_0049_downgrade_drops_fund_picks_suggestions_and_keeps_the_rest(
+    alembic_config: Config, at_head: Engine
+) -> None:
+    suggestion = (
+        "INSERT INTO suggestion (kind, key, detail, headline, action, created_at, state, "
+        "state_changed_at) VALUES (:kind, :key, '{}', 'h', 'a', now(), 'open', now())"
+    )
+    with at_head.begin() as connection:
+        connection.execute(text(suggestion), {"kind": "fund_picks", "key": "fund_picks:x"})
+        connection.execute(text(suggestion), {"kind": "data_health", "key": "job_run:1"})
+        connection.execute(
+            text(
+                "INSERT INTO notification (suggestion_id, channel, status, attempted_at, "
+                "delivered_at) "
+                "SELECT id, 'in_app', 'delivered', now(), now() FROM suggestion"
+            )
+        )
+
+    command.downgrade(alembic_config, "0048")
+
+    with at_head.connect() as connection:
+        kept = connection.scalars(text("SELECT kind FROM suggestion")).all()
+        sent = connection.scalar(text("SELECT count(*) FROM notification"))
+    assert (kept, sent) == (["data_health"], 1)
+    with pytest.raises(IntegrityError), at_head.begin() as connection:
+        connection.execute(text(suggestion), {"kind": "fund_picks", "key": "fund_picks:y"})
