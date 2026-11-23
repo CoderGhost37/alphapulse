@@ -2,7 +2,6 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { BoardRow, BoardState, CandidateBoard, CandidateDetail, CandidateState, Thesis } from '../api/candidates'
-import type { Consensus } from '../api/reports'
 import { renderApp } from '../test/renderApp'
 
 const RUN = { id: 7, taken_at: '2026-11-20T15:18:00+05:30' }
@@ -74,15 +73,6 @@ function detail(found: BoardRow, thesis: CandidateDetail['thesis']): CandidateDe
   }
 }
 
-const NO_REPORTS: Consensus = {
-  isin: '',
-  today: '2026-11-20',
-  current_from: '2026-05-20',
-  close: null,
-  reports: [],
-  summary: { current: 0, ratings: [], with_target: 0, median_target: null, upside: null },
-}
-
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
@@ -96,7 +86,6 @@ function stubApi(theses: Record<string, CandidateDetail['thesis']> = {}) {
       const url = new URL(request.url)
       const key = `${request.method} ${url.pathname}`
       if (key === 'GET /api/candidates') return json(board(rows))
-      if (/^GET \/api\/companies\/\w+\/reports$/.test(key)) return json(NO_REPORTS)
       if (key === 'POST /api/candidates') {
         const body = (await request.json()) as { isin: string }
         writes.push({ key, body })

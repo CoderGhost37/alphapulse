@@ -189,7 +189,7 @@ function jobRow(name: string) {
 describe('System screen jobs', () => {
   it('shows each job with its schedule, last run and next run, and makes a failure obvious', async () => {
     fakeApi()
-    renderApp('/system')
+    renderApp('/settings/system')
     const jobs = await card('Jobs')
 
     expect(await jobs.findByText(/1 of 4 jobs failed on their last run: fundamentals\. 1 job has never run\./)).toBeInTheDocument()
@@ -230,7 +230,7 @@ describe('System screen jobs', () => {
               next_before: 6,
             }),
     })
-    renderApp('/system')
+    renderApp('/settings/system')
     const jobs = await card('Jobs')
     await user.click(await jobs.findByRole('button', { name: 'fundamentals' }))
 
@@ -253,7 +253,7 @@ describe('System screen jobs', () => {
   it('says a job has never run in its history', async () => {
     const user = userEvent.setup()
     fakeApi({ 'GET /api/jobs/score_sectors/runs': () => json({ runs: [], next_before: null }) })
-    renderApp('/system')
+    renderApp('/settings/system')
     await user.click(await (await card('Jobs')).findByRole('button', { name: 'score_sectors' }))
 
     const sheet = within(screen.getByRole('dialog', { name: 'Job score_sectors' }))
@@ -273,7 +273,7 @@ describe('System screen jobs', () => {
           answerPost = resolve
         }),
     })
-    renderApp('/system')
+    renderApp('/settings/system')
     await user.click(await (await card('Jobs')).findByRole('button', { name: 'daily_bars' }))
     const sheet = within(screen.getByRole('dialog', { name: 'Job daily_bars' }))
 
@@ -294,7 +294,7 @@ describe('System screen jobs', () => {
   it('does not offer to run a job whose request is already waiting', async () => {
     const user = userEvent.setup()
     fakeApi({ 'GET /api/jobs/heartbeat/runs': () => json({ runs: [], next_before: null }) })
-    renderApp('/system')
+    renderApp('/settings/system')
     await user.click(await (await card('Jobs')).findByRole('button', { name: 'heartbeat' }))
 
     const sheet = within(screen.getByRole('dialog', { name: 'Job heartbeat' }))
@@ -306,7 +306,7 @@ describe('System screen jobs', () => {
 describe('System screen market calendar', () => {
   it('shows the loaded years and every holiday and special session with its hours', async () => {
     fakeApi()
-    renderApp('/system')
+    renderApp('/settings/system')
     const calendar = await card('Market calendar')
 
     expect(await calendar.findByText(/Fri 20 Nov 2026 is a trading day\. The market is closed now\./)).toBeInTheDocument()
@@ -325,7 +325,7 @@ describe('System screen raw data', () => {
   it('lists stored files with a shortened hash to copy, and filters by source', async () => {
     const user = userEvent.setup()
     const fetchMock = fakeApi()
-    renderApp('/system')
+    renderApp('/settings/system')
     const raw = await card('Raw data')
 
     const row = within((await raw.findByTitle(ARTIFACTS[0]!.name)).closest('tr')!)
@@ -350,7 +350,7 @@ describe('System screen raw data', () => {
           headers: { 'content-type': 'text/plain; charset=utf-8' },
         }),
     })
-    renderApp('/system')
+    renderApp('/settings/system')
     await user.click(await (await card('Raw data')).findByTitle(ARTIFACTS[0]!.name))
 
     const sheet = within(screen.getByRole('dialog', { name: 'Raw file #2053' }))
@@ -364,7 +364,7 @@ describe('System screen raw data', () => {
   it('offers a workbook the API sends as exact bytes as a download, not as text', async () => {
     const user = userEvent.setup()
     const fetchMock = fakeApi()
-    renderApp('/system')
+    renderApp('/settings/system')
     await user.click(await (await card('Raw data')).findByTitle('AverageMarketCapitalization30Jun2026.xlsx'))
 
     const sheet = within(screen.getByRole('dialog', { name: 'Raw file #3' }))
@@ -378,7 +378,7 @@ describe('System screen audit log', () => {
   it('lists changes newest first, filters by what changed, and compares before and after', async () => {
     const user = userEvent.setup()
     const fetchMock = fakeApi()
-    renderApp('/system')
+    renderApp('/settings/system')
     const audit = await card('Audit log')
 
     const rows = within(await audit.findByRole('table', { name: 'Audit log entries' })).getAllByRole('row')

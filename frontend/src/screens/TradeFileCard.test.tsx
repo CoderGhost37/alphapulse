@@ -94,7 +94,7 @@ describe('Groww trade export on Holdings', () => {
   it('checks a file without writing, then imports it and lists each instrument with its reason', async () => {
     const writes = stubApi()
     const user = userEvent.setup()
-    renderApp('/holdings')
+    renderApp('/portfolio')
 
     const form = within(await screen.findByRole('form', { name: 'Upload a Groww trade export' }))
     expect(form.getByRole('button', { name: 'Import' })).toBeDisabled()
@@ -125,7 +125,7 @@ describe('Groww trade export on Holdings', () => {
   it('shows why the api refused a file', async () => {
     stubApi("Groww's holdings have not been read yet, so no trade can be checked against them.")
     const user = userEvent.setup()
-    renderApp('/holdings')
+    renderApp('/portfolio')
 
     const form = within(await screen.findByRole('form', { name: 'Upload a Groww trade export' }))
     await user.upload(form.getByLabelText('Groww stocks trade export (XLSX)'), new File(['workbook'], 'trades.xlsx', { type: XLSX }))

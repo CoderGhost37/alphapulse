@@ -113,8 +113,8 @@ export function NewsScreen() {
           </div>
           {first.followed.length === 0 && (
             <p className={styles.hint}>
-              No name is held, on the watchlist or in research, so Upstox is asked for nothing. Enter a holding on
-              Import, or add a name on the Watchlist or Candidates screen.
+              No name is held, on the watchlist or in research, so Upstox is asked for nothing. Holdings arrive with the
+              daily Groww sync, and you can add a name on the Watchlist or Candidates screen.
             </p>
           )}
           {items.length === 0 ? (
@@ -123,7 +123,7 @@ export function NewsScreen() {
                 ? 'Upstox has sent nothing for this name. It sends each name’s latest few items.'
                 : source
                   ? 'This source has sent nothing in that time.'
-                  : 'The news jobs have stored nothing yet. The System screen shows their runs.'}
+                  : 'The news jobs have stored nothing yet. The System tab under Settings shows their runs.'}
             </EmptyState>
           ) : (
             <NewsList items={items} sources={first.sources} />

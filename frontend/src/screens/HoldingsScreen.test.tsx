@@ -208,7 +208,7 @@ function stubApi(holdings: Holdings = HOLDINGS) {
 describe('Holdings', () => {
   it('shows each account with its holdings, totals and badges', async () => {
     stubApi()
-    renderApp('/holdings')
+    renderApp('/portfolio')
 
     const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
     const reliance = within(demat.getByRole('row', { name: /Reliance Industries Ltd/ }))
@@ -230,7 +230,7 @@ describe('Holdings', () => {
   it('says a holding has no price instead of showing zero', async () => {
     stubApi()
     const user = userEvent.setup()
-    renderApp('/holdings')
+    renderApp('/portfolio')
 
     const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
     const tcs = within(demat.getByRole('row', { name: /Tata Consultancy/ }))
@@ -248,7 +248,7 @@ describe('Holdings', () => {
   it('opens the working of a value and an XIRR', async () => {
     stubApi()
     const user = userEvent.setup()
-    renderApp('/holdings')
+    renderApp('/portfolio')
 
     const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
     await user.click(demat.getByRole('button', { name: 'Value of RELIANCE, how was this calculated' }))
@@ -268,7 +268,7 @@ describe('Holdings', () => {
   it('opens a holding’s lots with their terms, the days to long-term and the realised matches', async () => {
     const asked = stubApi()
     const user = userEvent.setup()
-    renderApp('/holdings')
+    renderApp('/portfolio')
 
     const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
     await user.click(demat.getByRole('button', { name: 'Lots of RELIANCE' }))
@@ -307,7 +307,7 @@ describe('Holdings', () => {
       accounts: [{ ...HOLDINGS.accounts[0]!, holdings: [paid] }],
     })
     const user = userEvent.setup()
-    renderApp('/holdings')
+    renderApp('/portfolio')
 
     const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
     await user.click(demat.getByRole('button', { name: 'Income received from RELIANCE, how was this calculated' }))
@@ -368,7 +368,7 @@ describe('Holdings', () => {
         },
       ],
     })
-    renderApp('/holdings')
+    renderApp('/portfolio')
 
     const demat = within(await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' }))
     const reliance = within(demat.getByRole('row', { name: /Reliance Industries Ltd/ }))
@@ -390,11 +390,13 @@ describe('Holdings', () => {
     expect(screen.getAllByText(/Groww also lists 2 holdings with no lots yet/).length).toBeGreaterThan(0)
   })
 
-  it('points to the Import screen when nothing is held', async () => {
+  it('says where holdings come from when nothing is held', async () => {
     stubApi({ as_of: '2026-11-20', accounts: [], totals: totals({ value: null, invested: '0', gain: null }) })
-    renderApp('/holdings')
+    renderApp('/portfolio')
     const empty = (await screen.findByText('No holdings yet')).parentElement
     expect(empty).not.toBeNull()
-    expect(within(empty!).getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/import')
+    expect(empty).toHaveTextContent('Holdings arrive with the daily Groww sync.')
+    expect(empty).toHaveTextContent('upload the Groww trade export on this page')
+    expect(within(empty!).queryByRole('link')).not.toBeInTheDocument()
   })
 })

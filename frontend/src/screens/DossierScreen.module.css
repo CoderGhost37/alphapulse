@@ -293,10 +293,3 @@
   font-size: 14px;
 }
 
-.beside {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--ap-space-2) var(--ap-space-6);
-  min-width: 0;
-}

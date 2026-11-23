@@ -25,7 +25,6 @@ import { formatIstDateTime, formatZ } from '../lib/format'
 import styles from './CandidatesScreen.module.css'
 import { ProposalCard } from './ProposalCard'
 import { STATE_NAMES } from './candidateLabels'
-import { ResearchReports } from './ResearchReports'
 import { STAGES } from './stageLabels'
 
 const STATE_HINTS: Record<BoardState, ReactNode> = {
@@ -200,7 +199,6 @@ function CandidateSheet({ isin }: { isin: string }) {
       ) : (
         <p className={styles.hint}>Start research to write a thesis.</p>
       )}
-      <ResearchReports isin={detail.isin} />
       <Context detail={detail} />
     </div>
   )

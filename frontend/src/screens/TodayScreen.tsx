@@ -1,11 +1,9 @@
 import Big from 'big.js'
-import { ArrowRight, Briefcase, Eye, Funnel, Inbox, Newspaper } from 'lucide-react'
+import { ArrowRight, Briefcase, Eye, Inbox, Newspaper } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { useCandidateBoard } from '../api/candidates'
 import { useHoldings, type Holding, type Holdings } from '../api/holdings'
 import { NEWS_DAYS, useHeadlines } from '../api/news'
-import { useResearchRun, useResearchRuns, type SectorScore } from '../api/sectors'
 import { useSuggestions } from '../api/suggestions'
 import { useWatchlist, type WatchlistRow } from '../api/watchlist'
 import { Button } from '../components/Button'
@@ -14,17 +12,14 @@ import { Change } from '../components/Change'
 import { EmptyState } from '../components/EmptyState'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
-import { formatInr, formatIstDate, formatIstDateTime, formatQuantity, formatZ } from '../lib/format'
-import { STATE_NAMES } from './candidateLabels'
+import { formatInr, formatIstDate, formatQuantity } from '../lib/format'
 import { NewsList } from './NewsList'
-import { STAGES } from './stageLabels'
 import { AttentionCard } from './TodayAttention'
 import { isHeld } from './todayHoldings'
 import styles from './TodayScreen.module.css'
 import { TodayStrip } from './TodayStrip'
 
 const MOVERS = 5
-const TOP_SECTORS = 5
 const HEADLINES = 10
 const TOP_SUGGESTIONS = 3
 
@@ -136,7 +131,7 @@ function BookCard() {
           : 'Valued at the latest stored Upstox close or AMFI NAV.'
       }
       actions={
-        <Link className={styles.link} to="/holdings">
+        <Link className={styles.link} to="/portfolio">
           Holdings
         </Link>
       }
@@ -145,13 +140,7 @@ function BookCard() {
       {holdings.isError && <p role="alert">{holdings.error.message}</p>}
       {holdings.data && held.length === 0 && unlotted === 0 && (
         <EmptyState icon={Briefcase} title="Nothing held" compact>
-          <p>
-            No holdings yet: enter them on{' '}
-            <Link className={styles.link} to="/import">
-              Import
-            </Link>
-            .
-          </p>
+          <p>No holdings yet. They arrive with the daily Groww sync.</p>
         </EmptyState>
       )}
       {holdings.data && held.length > 0 && <BookFigures book={holdings.data} />}
@@ -171,19 +160,19 @@ function SuggestionsCard() {
   const open = suggestions.data?.counts.open ?? 0
   return (
     <Card
-      title="Suggestions"
+      title="Alerts"
       description={`What your rules and the data health checks ask you to consider, the newest ${TOP_SUGGESTIONS} open first.`}
       actions={
-        <Link className={styles.link} to="/suggestions">
-          Inbox
+        <Link className={styles.link} to="/alerts">
+          All alerts
         </Link>
       }
     >
-      {suggestions.isPending && <p role="status">Loading the suggestions.</p>}
+      {suggestions.isPending && <p role="status">Loading the alerts.</p>}
       {suggestions.isError && <p role="alert">{suggestions.error.message}</p>}
       {suggestions.data && open === 0 && (
         <EmptyState icon={Inbox} title="Nothing open" compact>
-          <p>A suggestion arrives when one of your rules fires, a job fails or the Upstox token nears its expiry.</p>
+          <p>An alert arrives when one of your rules fires, a job fails or the Upstox token nears its expiry.</p>
         </EmptyState>
       )}
       {suggestions.data && open > 0 && (
@@ -191,7 +180,7 @@ function SuggestionsCard() {
           <p className={styles.funnelLine}>
             <strong className="tabular">{formatQuantity(String(open))}</strong> open
           </p>
-          <ol className={styles.suggestionList} aria-label="Newest open suggestions">
+          <ol className={styles.suggestionList} aria-label="Newest open alerts">
             {suggestions.data.suggestions.map((suggestion) => (
               <li key={suggestion.id} className={styles.suggestion}>
                 <strong>{suggestion.headline}</strong>
@@ -284,99 +273,6 @@ function MoversCard() {
   )
 }
 
-function bySector(a: SectorScore, b: SectorScore): number {
-  return new Big(b.composite ?? '0').cmp(new Big(a.composite ?? '0'))
-}
-
-function ResearchLead() {
-  const runs = useResearchRuns()
-  const latest = runs.data?.[0] ?? null
-  const run = useResearchRun(latest?.id ?? null, null)
-  const board = useCandidateBoard()
-  const top = run.data?.sectors.filter((sector) => sector.composite !== null).sort(bySector).slice(0, TOP_SECTORS) ?? []
-  const boardRows = board.data?.groups.flatMap((group) => group.rows) ?? []
-  const shortlisted = boardRows.filter((row) => row.on_shortlist).length
-  return (
-    <Card className={styles.research} title="Latest research run">
-      {latest && <p className={styles.runDate}>{formatIstDateTime(latest.taken_at)}</p>}
-      {runs.isPending && <p role="status">Loading the research runs.</p>}
-      {runs.isError && <p role="alert">{runs.error.message}</p>}
-      {runs.data && latest === null && (
-        <EmptyState icon={Funnel} title="No research run yet" compact>
-          <p>
-            Take one on{' '}
-            <Link className={styles.link} to="/sectors">
-              Sectors
-            </Link>
-            .
-          </p>
-        </EmptyState>
-      )}
-      <div className={styles.researchGrid}>
-        <section className={styles.shortlist} aria-label="Shortlist and candidates">
-          <h3 className={styles.leadHeading}>Sector shortlist</h3>
-          {board.isPending && <p role="status">Loading the candidate board.</p>}
-          {board.isError && <p role="alert">{board.error.message}</p>}
-          {board.data && (
-            <>
-              <p className={styles.funnelLine}>
-                {board.data.run === null ? (
-                  'No shortlist without a research run.'
-                ) : (
-                  <>
-                    <strong className="tabular">{formatQuantity(String(shortlisted))}</strong>{' '}
-                    {shortlisted === 1 ? 'name is' : 'names are'} on the shortlist of the run of{' '}
-                    {formatIstDate(board.data.run.taken_at)}.{' '}
-                    <Link className={styles.link} to="/screen">
-                      Screen
-                    </Link>
-                  </>
-                )}
-              </p>
-              <dl className={styles.counts}>
-                {board.data.groups.map((group) => (
-                  <div key={group.state}>
-                    <dt>{STATE_NAMES[group.state]}</dt>
-                    <dd className="tabular">{formatQuantity(String(group.rows.length))}</dd>
-                  </div>
-                ))}
-              </dl>
-              <nav className={styles.researchLinks} aria-label="Research details">
-                <Link className={styles.link} to="/candidates">Candidates <ArrowRight size={14} aria-hidden /></Link>
-                <Link className={styles.link} to="/sources">Sources</Link>
-              </nav>
-            </>
-          )}
-        </section>
-        {latest && (
-          <section className={styles.sectorPanel} aria-label="Top sectors">
-            <h3 className={styles.sectionHeading}>Top sectors</h3>
-            {run.isPending && <p role="status">Loading the run.</p>}
-            {run.isError && <p role="alert">{run.error.message}</p>}
-            {run.data && top.length === 0 && <p className={styles.muted}>No sector has a composite in this run.</p>}
-            {top.length > 0 && (
-              <ol className={styles.sectorList}>
-                {top.map((sector) => (
-                  <li key={sector.sector_code} className={styles.sector}>
-                    <span className={styles.sectorName}>{sector.sector_name}</span>
-                    <span className={`${styles.sectorScore} tabular`}>{formatZ(sector.composite)}</span>
-                    <span className={styles.sectorStage} title={sector.stage.detail ?? undefined}>
-                      {sector.stage.value ? STAGES[sector.stage.value].name : 'No stage'}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
-            <Link className={styles.link} to="/sectors">
-              All sectors
-            </Link>
-          </section>
-        )}
-      </div>
-    </Card>
-  )
-}
-
 function HeadlinesCard() {
   const news = useHeadlines(HEADLINES)
   return (
@@ -384,7 +280,7 @@ function HeadlinesCard() {
       title="Headlines"
       description={`The newest Upstox news of the last ${NEWS_DAYS} days on names held, watched or in research, up to ${HEADLINES}.`}
       actions={
-        <Link className={styles.link} to="/news">
+        <Link className={styles.link} to="/market/news">
           All news
         </Link>
       }
@@ -412,11 +308,10 @@ export function TodayScreen() {
         title="Today"
         actions={
           <Button variant="primary" asChild>
-            <Link to="/holdings">View holdings <ArrowRight size={15} aria-hidden /></Link>
+            <Link to="/portfolio">View holdings <ArrowRight size={15} aria-hidden /></Link>
           </Button>
         }
       />
-      <ResearchLead />
       <BookCard />
       <TodayStrip />
       <div className={styles.grid}>

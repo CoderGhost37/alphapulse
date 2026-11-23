@@ -2,10 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Dossier, DossierSettings, PeerMetric, RedFlag, ValuationMonth } from '../api/dossier'
-import type { Consensus } from '../api/reports'
 import type { NewsPage } from '../api/news'
 import { renderApp } from '../test/renderApp'
-import { consensusOf, noReports, report } from '../test/reports'
 
 const ISIN = 'INE249Z01020'
 
@@ -163,7 +161,7 @@ const MCX_NEWS: NewsPage = {
   followed: [],
 }
 
-function stubApi(found: Dossier = dossier(), reports: Consensus = noReports(ISIN), news: NewsPage = MCX_NEWS) {
+function stubApi(found: Dossier = dossier(), news: NewsPage = MCX_NEWS) {
   let settings: DossierSettings = { discount_rate: '12.00', terminal_growth: '5.00' }
   const writes: { key: string; body: unknown }[] = []
   vi.stubGlobal(
@@ -181,7 +179,6 @@ function stubApi(found: Dossier = dossier(), reports: Consensus = noReports(ISIN
         return json(settings)
       }
       if (key === `GET /api/dossier/${found.isin}`) return json(found)
-      if (key === `GET /api/companies/${found.isin}/reports`) return json(reports)
       if (key === 'GET /api/news' && url.searchParams.get('isin') === found.isin) return json(news)
       if (key === 'POST /api/candidates') {
         writes.push({ key, body: await request.json() })
@@ -270,7 +267,7 @@ describe('Dossier', () => {
     )
     expect(within(item).queryByRole('list', { name: 'Names' })).not.toBeInTheDocument()
     expect(panel.getByText(/Upstox is asked only about names held, on the watchlist/)).toBeInTheDocument()
-    expect(panel.getByRole('link', { name: 'All news' })).toHaveAttribute('href', `/news?isin=${ISIN}`)
+    expect(panel.getByRole('link', { name: 'All news' })).toHaveAttribute('href', `/market/news?isin=${ISIN}`)
   })
 
   it('compares each metric with the sector median and ranks it', async () => {
@@ -373,73 +370,6 @@ describe('Dossier', () => {
     await waitFor(() =>
       expect(writes.at(-1)).toEqual({ key: 'PUT /api/dossier/settings', body: { discount_rate: '10', terminal_growth: '5' } }),
     )
-  })
-
-  it('says where reports are added when there is no candidate and none is entered', async () => {
-    stubApi()
-    renderApp(`/dossier/${ISIN}`)
-
-    const card = within(await screen.findByRole('region', { name: 'Research reports' }))
-    expect(card.getByText('Reports are added from the candidate sheet after Start research.')).toBeInTheDocument()
-    expect(await card.findByText('No report on this company yet.')).toBeInTheDocument()
-    expect(card.queryByRole('link', { name: /candidate sheet/ })).not.toBeInTheDocument()
-    expect(card.queryByRole('button')).not.toBeInTheDocument()
-    expect(screen.queryByText(/median target/)).not.toBeInTheDocument()
-  })
-
-  it('shows the consensus read only and the upside beside the reverse DCF', async () => {
-    stubApi(dossier({ state: 'researching' }), consensusOf(ISIN))
-    renderApp(`/dossier/${ISIN}`)
-
-    const dcf = within(await screen.findByRole('region', { name: 'Reverse DCF' }))
-    expect(await dcf.findByText(/The median target,/)).toHaveTextContent(
-      'The median target, ₹1,450.00 from 1 of 1 current report, is Up ▲+20.83% from the latest close.',
-    )
-    expect(dcf.getByText(/The price assumes/)).toBeInTheDocument()
-
-    const card = within(screen.getByRole('region', { name: 'Research reports' }))
-    expect(card.getByRole('link', { name: 'Add or edit on the candidate sheet' })).toHaveAttribute(
-      'href',
-      `/candidates?isin=${ISIN}`,
-    )
-    expect(card.getByText(/A consensus of the reports you uploaded only/)).toBeInTheDocument()
-    const summary = within(card.getByLabelText('Consensus'))
-    expect(summary.getByText(/1 of 2\. Reports dated before 20 May 2026 are stale/)).toBeInTheDocument()
-    expect(summary.getByText('Buy 1')).toBeInTheDocument()
-    const reports = within(card.getByRole('list', { name: 'Reports, newest first' })).getAllByRole('listitem')
-    expect(reports.map((item) => within(item).queryByText('Stale, over 6 months old') !== null)).toEqual([false, true])
-    expect(card.queryByRole('button', { name: /Edit|Delete|Add report/ })).not.toBeInTheDocument()
-  })
-
-  it('leaves out the upside while every report is stale', async () => {
-    const stale = consensusOf(ISIN)
-    stubApi(
-      dossier({ state: 'researching' }),
-      {
-        ...stale,
-        reports: stale.reports.map((item) => ({ ...item, stale: true })),
-        summary: { ...noReports(ISIN).summary },
-      },
-    )
-    renderApp(`/dossier/${ISIN}`)
-
-    const card = within(await screen.findByRole('region', { name: 'Research reports' }))
-    expect(await card.findAllByText('Stale, over 6 months old')).toHaveLength(2)
-    expect(within(card.getByLabelText('Consensus')).getByText('No current report.')).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'Reverse DCF' })).queryByText(/median target/)).not.toBeInTheDocument()
-  })
-
-  it('says when the current reports have no target', async () => {
-    const found = consensusOf(ISIN)
-    stubApi(dossier(), {
-      ...found,
-      reports: [report({ target_price: null, target_citation: null, upside: null })],
-      summary: { ...found.summary, with_target: 0, median_target: null, upside: null },
-    })
-    renderApp(`/dossier/${ISIN}`)
-
-    const dcf = within(await screen.findByRole('region', { name: 'Reverse DCF' }))
-    expect(await dcf.findByText('The 1 current report has no target, so there is no upside to compare.')).toBeInTheDocument()
   })
 
   it('lists each red flag with its state, rule and numbers', async () => {

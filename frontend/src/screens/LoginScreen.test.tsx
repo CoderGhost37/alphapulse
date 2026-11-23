@@ -36,7 +36,6 @@ function stubApi(overrides: Partial<Fake> = {}) {
     }
     if (path === '/healthz') return json({ status: 'ok', database: 'ok' })
     if (!fake.loggedIn) return json({ detail: 'Log in to continue.' }, 401)
-    if (path === '/api/themes') return json({ today: '2026-11-20', themes: [] })
     if (path === '/api/jobs') return json([])
     if (path === '/api/raw-artifacts') return json({ artifacts: [], next_before: null })
     if (path === '/api/audit-log') return json({ entries: [], next_before: null, entity_types: [] })
@@ -60,16 +59,16 @@ async function logIn(password = 'test-password-not-real') {
 describe('login screen', () => {
   it('is where a logged-out visit goes, and it returns to the page asked for', async () => {
     const { requests } = stubApi()
-    const { router } = renderApp('/themes?tab=all')
+    const { router } = renderApp('/journal?tab=all')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
-    expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/themes?tab=all')}`)
+    expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/journal?tab=all')}`)
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 
     await logIn()
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/themes'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/journal'))
     expect(router.state.location.search).toBe('?tab=all')
     const login = requests().find((r) => new URL(r.url).pathname === '/api/auth/login')!
     expect(await login.clone().json()).toEqual({ password: 'test-password-not-real' })
@@ -109,7 +108,7 @@ describe('login screen', () => {
 
   it('says what to run when no password is set, and offers no form', async () => {
     stubApi({ passwordSet: false })
-    const { router } = renderApp('/system')
+    const { router } = renderApp('/settings/system')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     const notice = await screen.findByRole('alert')
@@ -140,25 +139,25 @@ describe('login screen', () => {
 
   it('goes straight on when already logged in', async () => {
     stubApi({ loggedIn: true })
-    const { router } = renderApp('/login?next=%2Fsystem')
+    const { router } = renderApp('/login?next=%2Fsettings%2Fsystem')
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/system'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/system'))
   })
 })
 
 describe('a session that ends while the app is open', () => {
   it('sends a 401 to the login screen and back to the same page after logging in', async () => {
     const { fake } = stubApi({ loggedIn: true })
-    const { router } = renderApp('/themes')
-    await screen.findByRole('heading', { name: 'Themes', level: 1 })
+    const { router } = renderApp('/journal')
+    await screen.findByRole('heading', { name: 'Journal', level: 1 })
 
     fake.loggedIn = false
-    await router.navigate('/system')
+    await router.navigate('/settings/system')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
-    expect(router.state.location.search).toBe('?next=%2Fsystem')
+    expect(router.state.location.search).toBe('?next=%2Fsettings%2Fsystem')
     await logIn()
-    await waitFor(() => expect(router.state.location.pathname).toBe('/system'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/system'))
   })
 })
 
@@ -166,7 +165,7 @@ describe('logging out', () => {
   it('logs out from the nav and lands on the login screen', async () => {
     const user = userEvent.setup()
     const { requests } = stubApi({ loggedIn: true })
-    const { router } = renderApp('/themes')
+    const { router } = renderApp('/journal')
     const nav = screen.getByRole('navigation', { name: 'Main' })
 
     await user.click(within(nav).getByRole('button', { name: 'Log out' }))
@@ -178,7 +177,7 @@ describe('logging out', () => {
   it('logs out everywhere from the System screen', async () => {
     const user = userEvent.setup()
     const { requests } = stubApi({ loggedIn: true })
-    const { router } = renderApp('/system')
+    const { router } = renderApp('/settings/system')
     const card = within(await screen.findByRole('region', { name: 'Sessions' }))
 
     await user.click(card.getByRole('button', { name: 'Log out everywhere' }))
@@ -191,7 +190,7 @@ describe('logging out', () => {
 
 describe('where to return after logging in', () => {
   it('keeps a path inside the app and refuses anything else', () => {
-    expect(safeNext('/system?tab=jobs')).toBe('/system?tab=jobs')
+    expect(safeNext('/settings/system?tab=jobs')).toBe('/settings/system?tab=jobs')
     for (const unsafe of [null, '', 'https://evil.example', '//evil.example', '/\\evil.example', 'system', '/login', '/login?next=%2F']) {
       expect(safeNext(unsafe)).toBe('/')
     }

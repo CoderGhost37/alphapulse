@@ -1,11 +1,9 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CandidateBoard } from '../api/candidates'
 import type { Holding, Holdings, HoldingTotals } from '../api/holdings'
 import type { MarketStrip, StripIndex } from '../api/market'
 import type { NewsItem, NewsPage } from '../api/news'
-import type { ResearchRun, ResearchRunSummary, SectorScore } from '../api/sectors'
 import type { Suggestions } from '../api/suggestions'
 import type { Connection, Job } from '../api/system'
 import type { TaxRule } from '../api/tax'
@@ -229,60 +227,6 @@ const WATCHLIST: Watchlist = {
   books: [{ book: 'long_term', rows: [...MOVES.map((move, n) => watched(`UP${n}`.replace('UP', move.startsWith('-') ? 'DN' : 'UP'), move)), watched('FLAT', null)] }],
 }
 
-const RUN_SUMMARY: ResearchRunSummary = {
-  id: 9,
-  taken_at: '2026-11-20T21:00:00+05:30',
-  by_schedule: false,
-  method: 'z/1',
-  factors_built: 5,
-  factors_scored: 5,
-  factors_total: 7,
-  factors_weighted: 5,
-  sectors_partial: 0,
-}
-
-function sector(code: string, name: string, composite: string | null, stage: SectorScore['stage']['value']): SectorScore {
-  return { sector_code: code, sector_name: name, composite, stage: { value: stage, detail: stage ? null : 'Too few weeks.' } } as SectorScore
-}
-
-const RUN = {
-  run: RUN_SUMMARY,
-  against: null,
-  sectors: [
-    sector('IT', 'Information technology', '0.4000', 'starting'),
-    sector('BANK', 'Banks', '1.5000', 'underway'),
-    sector('AUTO', 'Autos', '-0.2000', 'fading'),
-    sector('MEDIA', 'Media', null, null),
-  ],
-} as unknown as ResearchRun
-
-function boardRow(symbol: string, state: CandidateBoard['groups'][number]['state'], onShortlist: boolean) {
-  return {
-    isin: `INE${symbol.padEnd(9, '0')}`,
-    symbol,
-    name: symbol,
-    sector_code: 'BANK',
-    sector_name: 'Banks',
-    state,
-    on_shortlist: onShortlist,
-    run_id: 9,
-    started_at: null,
-    changed_at: null,
-    reject_reason: null,
-  }
-}
-
-const BOARD: CandidateBoard = {
-  run: { id: 9, taken_at: '2026-11-20T21:00:00+05:30' },
-  groups: [
-    { state: 'screened', rows: [boardRow('A', 'screened', true), boardRow('B', 'screened', true)] },
-    { state: 'researching', rows: [boardRow('C', 'researching', true)] },
-    { state: 'candidate', rows: [boardRow('D', 'candidate', false)] },
-    { state: 'watchlist', rows: [] },
-    { state: 'rejected', rows: [boardRow('E', 'rejected', true)] },
-  ],
-}
-
 function story(n: number): NewsItem {
   return {
     id: n,
@@ -316,9 +260,6 @@ interface Api {
   connections: Connection[]
   rules: typeof RULES
   watchlist: Watchlist
-  runs: ResearchRunSummary[]
-  run: ResearchRun
-  board: CandidateBoard
   news: NewsPage
   valuation: Valuation
   suggestions: Suggestions
@@ -350,9 +291,6 @@ const FULL: Api = {
   connections: [connection('expiring', 12)],
   rules: RULES,
   watchlist: WATCHLIST,
-  runs: [RUN_SUMMARY],
-  run: RUN,
-  board: BOARD,
   news: news(Array.from({ length: 10 }, (_, n) => story(n + 1))),
   valuation: VALUATION,
   suggestions: OPEN_SUGGESTIONS,
@@ -369,9 +307,6 @@ const EMPTY: Api = {
   connections: [connection('ok')],
   rules: { rules: [rule('111A', 'verified')], seeded: 1 },
   watchlist: { as_of: '2026-11-21', cap: 100, watched: 0, books: [] },
-  runs: [],
-  run: RUN,
-  board: { run: null, groups: BOARD.groups.map((group) => ({ ...group, rows: [] })) },
   news: news([], 0),
   valuation: EMPTY_VALUATION,
   suggestions: { ...OPEN_SUGGESTIONS, counts: { open: 0, snoozed: 0, acted: 0, dismissed: 0 }, suggestions: [] },
@@ -384,9 +319,6 @@ const ROUTES: Record<string, keyof Api> = {
   '/api/connections': 'connections',
   '/api/tax/rules': 'rules',
   '/api/watchlist': 'watchlist',
-  '/api/sectors/runs': 'runs',
-  '/api/sectors/runs/9': 'run',
-  '/api/candidates': 'board',
   '/api/news': 'news',
   '/api/market/valuation': 'valuation',
   '/api/suggestions': 'suggestions',
@@ -406,7 +338,6 @@ function stubApi(api: Api, failing: readonly (keyof Api)[] = []) {
       const name = ROUTES[url.pathname]
       if (name === undefined) return json({ detail: 'Not found' }, 404)
       if (failing.includes(name)) return json({ detail: 'Broken' }, 500)
-      if (name === 'runs') return json({ runs: api.runs })
       if (name === 'connections') return json({ connections: api.connections })
       return json(api[name])
     }),
@@ -506,7 +437,7 @@ describe('Today', () => {
     const xirr = book.getByText('XIRR, a year').closest('div') as HTMLElement
     expect(xirr).toHaveTextContent('Up ▲+18.50%')
     expect(xirr).toHaveTextContent('closed by the value on 21 Nov 2026')
-    expect(book.getByRole('link', { name: 'Holdings' })).toHaveAttribute('href', '/holdings')
+    expect(book.getByRole('link', { name: 'Holdings' })).toHaveAttribute('href', '/portfolio')
   })
 
   it('says why the book has no value when nothing is priced', async () => {
@@ -536,13 +467,13 @@ describe('Today', () => {
     const items = list.getAllByRole('listitem')
     const read = items.map((item) => [
       item.querySelector('p')?.textContent,
-      within(item).getByRole('link').getAttribute('href'),
+      within(item).queryByRole('link')?.getAttribute('href') ?? null,
     ])
     expect(read).toEqual([
-      ['1 of 3 jobs failed on their last run', '/system'],
-      ['Upstox token: expiring soon', '/system'],
-      ['1 holding has a price more than 7 days old', '/holdings'],
-      ['RELIANCE: a corporate action is not confirmed', '/import'],
+      ['1 of 3 jobs failed on their last run', '/settings/system'],
+      ['Upstox token: expiring soon', '/settings/system'],
+      ['1 holding has a price more than 7 days old', '/portfolio'],
+      ['RELIANCE: a corporate action is not confirmed', null],
       ['1 scheme held has its tax class to review, so the sell preview cannot estimate its tax', '/settings'],
       ['2 of 3 tax rules need review', '/settings'],
     ])
@@ -582,23 +513,27 @@ describe('Today', () => {
     ])
     expect(list.getAllByRole('listitem')[0]).toHaveTextContent('approve the API key on the Groww Cloud keys page')
     expect(list.getAllByRole('listitem')[1]).toHaveTextContent('RELIANCE, Groww 9 against lots 6')
+    expect(within(list.getAllByRole('listitem')[1]).getByRole('link', { name: 'Fix on Portfolio, Groww trade export' })).toHaveAttribute(
+      'href',
+      '/portfolio',
+    )
     const yourBook = await card('Portfolio')
     expect(yourBook.getByText(/Groww lists 3 holdings with no lots yet/)).toBeInTheDocument()
   })
 
-  it('shows the open suggestions count and the newest three, linked to the inbox', async () => {
+  it('shows the open suggestions count and the newest three, linked to Alerts', async () => {
     const asked = stubApi(FULL)
     renderApp('/')
 
-    const suggestions = await card('Suggestions')
+    const suggestions = await card('Alerts')
     expect(await suggestions.findByText('open')).toHaveTextContent('4 open')
-    const newest = within(suggestions.getByRole('list', { name: 'Newest open suggestions' }))
+    const newest = within(suggestions.getByRole('list', { name: 'Newest open alerts' }))
     expect(newest.getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent)).toEqual([
       'The job_1 job failed',
       'The job_2 job failed',
       'The job_3 job failed',
     ])
-    expect(suggestions.getByRole('link', { name: 'Inbox' })).toHaveAttribute('href', '/suggestions')
+    expect(suggestions.getByRole('link', { name: 'All alerts' })).toHaveAttribute('href', '/alerts')
     expect(asked).toContain('/api/suggestions?state=open&limit=3')
   })
 
@@ -617,29 +552,20 @@ describe('Today', () => {
     expect(down.getAllByRole('listitem')[0]).toHaveTextContent('Down ▼−2.90%')
   })
 
-  it('leads with the latest research run, its top sectors with their stage, the shortlist and the board', async () => {
+  it('shows the portfolio first, then the market, what needs attention, movers and headlines', async () => {
     stubApi(FULL)
     renderApp('/')
 
-    const funnel = await card('Latest research run')
-    expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent('Latest research run')
-    const sectors = within(await screen.findByRole('region', { name: 'Top sectors' }))
-    expect(funnel.getByText('20 Nov 2026, 21:00 IST')).toBeInTheDocument()
-    expect(sectors.getByRole('heading', { level: 3, name: 'Top sectors' })).toBeInTheDocument()
-    expect((await sectors.findAllByRole('listitem')).map((item) => item.textContent)).toEqual([
-      'Banks+1.50Underway',
-      'Information technology+0.40Starting',
-      'Autos−0.20Fading',
+    await card('Headlines')
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      'Portfolio',
+      'Market',
+      'Needs attention',
+      'Alerts',
+      'Watchlist movers',
+      'Headlines',
     ])
-    expect(sectors.getByRole('link', { name: 'All sectors' })).toHaveAttribute('href', '/sectors')
-    const board = within(screen.getByRole('region', { name: 'Shortlist and candidates' }))
-    expect((await board.findByText(/on the shortlist/)).closest('p')).toHaveTextContent('4 names are on the shortlist of the run of 20 Nov 2026.')
-    expect(board.getByRole('link', { name: 'Screen' })).toHaveAttribute('href', '/screen')
-    const counts = Object.fromEntries(
-      board.getAllByRole('term').map((term) => [term.textContent, term.nextElementSibling?.textContent]),
-    )
-    expect(counts).toEqual({ Screened: '2', Researching: '1', Candidate: '1', Watchlist: '0', Rejected: '1' })
-    expect(funnel.getByRole('link', { name: 'Candidates' })).toHaveAttribute('href', '/candidates')
+    expect(screen.queryByText('Latest research run')).not.toBeInTheDocument()
   })
 
   it('shows up to ten headlines from Upstox for the last 7 days, with links', async () => {
@@ -651,7 +577,7 @@ describe('Today', () => {
     expect(headlines.getByRole('link', { name: /^Story 1\b/ })).toHaveAttribute('href', 'https://upstox.com/news/1')
     expect(headlines.queryByText('Summary 1')).not.toBeInTheDocument()
     expect(asked).toContain('/api/news?days=7&source=upstox&limit=10')
-    expect(headlines.getByRole('link', { name: 'All news' })).toHaveAttribute('href', '/news')
+    expect(headlines.getByRole('link', { name: 'All news' })).toHaveAttribute('href', '/market/news')
   })
 
   it('says why each section is empty', async () => {
@@ -665,15 +591,11 @@ describe('Today', () => {
     expect(pe.getByText('Download the table as CSV.')).toBeInTheDocument()
     expect(pe.getByRole('link', { name: 'Upload on Market' })).toHaveAttribute('href', '/market')
     const book = await card('Portfolio')
-    expect(await book.findByText(/No holdings yet: enter them on/)).toBeInTheDocument()
-    expect(book.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/import')
+    expect(await book.findByText('No holdings yet. They arrive with the daily Groww sync.')).toBeInTheDocument()
+    expect(book.queryByRole('link', { name: 'Import' })).not.toBeInTheDocument()
     expect(await (await card('Needs attention')).findByText('Nothing needs you')).toBeInTheDocument()
-    expect(await (await card('Suggestions')).findByText('Nothing open')).toBeInTheDocument()
+    expect(await (await card('Alerts')).findByText('Nothing open')).toBeInTheDocument()
     expect(await (await card('Watchlist movers')).findByText('Nothing is on the watchlist')).toBeInTheDocument()
-    const funnel = await card('Latest research run')
-    expect(await funnel.findByText('No research run yet')).toBeInTheDocument()
-    expect(funnel.getByRole('link', { name: 'Sectors' })).toHaveAttribute('href', '/sectors')
-    expect(await funnel.findByText('No shortlist without a research run.')).toBeInTheDocument()
     const headlines = await card('Headlines')
     expect(await headlines.findByText('No headlines in the last 7 days')).toBeInTheDocument()
     expect(headlines.getByText(/No name is held, watched or in research/)).toBeInTheDocument()
@@ -687,16 +609,13 @@ describe('Today', () => {
   })
 
   it('shows a failed section on its own and still renders the others', async () => {
-    stubApi(FULL, ['strip', 'holdings', 'watchlist', 'runs', 'board', 'news', 'suggestions'])
+    stubApi(FULL, ['strip', 'holdings', 'watchlist', 'news', 'suggestions'])
     renderApp('/')
 
-    expect(await (await card('Suggestions')).findByRole('alert')).toHaveTextContent('The suggestions could not be loaded.')
+    expect(await (await card('Alerts')).findByRole('alert')).toHaveTextContent('The suggestions could not be loaded.')
     expect(await (await card('Market')).findByRole('alert')).toHaveTextContent('The market strip could not be loaded.')
     expect(await (await card('Portfolio')).findByRole('alert')).toHaveTextContent('The holdings could not be loaded.')
     expect(await (await card('Watchlist movers')).findByRole('alert')).toHaveTextContent('The watchlist could not be loaded.')
-    const funnel = await card('Latest research run')
-    expect(await funnel.findByText('The research runs could not be loaded.')).toBeInTheDocument()
-    expect(await funnel.findByText('The candidate board could not be loaded.')).toBeInTheDocument()
     expect(await (await card('Headlines')).findByRole('alert')).toHaveTextContent('The headlines could not be loaded.')
 
     const attention = await card('Needs attention')

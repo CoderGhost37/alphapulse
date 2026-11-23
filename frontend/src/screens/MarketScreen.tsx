@@ -106,7 +106,7 @@ export function MarketScreen() {
         {series.isError && <p role="alert">{series.error.message}</p>}
         {series.data && series.data.length === 0 && (
           <EmptyState icon={Globe} title="No macro series yet">
-            <p>The macro jobs have not stored anything. Run them from the System screen.</p>
+            <p>The macro jobs have not stored anything. Run them from the System tab under Settings.</p>
           </EmptyState>
         )}
         {series.data && series.data.length > 0 && (

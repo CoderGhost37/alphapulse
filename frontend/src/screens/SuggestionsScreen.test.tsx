@@ -107,7 +107,7 @@ function stubApi(rows: Suggestion[], refuse?: string) {
 }
 
 
-describe('SuggestionsScreen', () => {
+describe('Alerts', () => {
   it('lists what a due input is missing and links where to get it', async () => {
     const amcs: Suggestion = {
       ...JOB,
@@ -122,8 +122,8 @@ describe('SuggestionsScreen', () => {
       health: { reason: 'input_due', input: 'rbi_policy', period: '2026-10-07:5', items: ['https://example.test/statement'] },
     }
     stubApi([amcs, policy])
-    renderApp('/suggestions')
-    const list = within(await screen.findByRole('list', { name: 'Suggestions' }))
+    renderApp('/alerts')
+    const list = within(await screen.findByRole('list', { name: 'Alerts' }))
     const first = within(list.getByRole('listitem', { name: amcs.headline }))
     expect(first.getByText('AMCs without a file')).toBeInTheDocument()
     expect(first.getByText('kotak-mahindra, lic')).toBeInTheDocument()
@@ -145,13 +145,13 @@ describe('SuggestionsScreen', () => {
         recorded_at: '2026-11-18T10:15:02+05:30',
       },
     }])
-    renderApp('/suggestions')
+    renderApp('/alerts')
     const card = within(await screen.findByRole('listitem', { name: headline }))
     expect(card.getByText('Live stop reached')).toBeInTheDocument()
     expect(card.getByText(/Trade at 18 Nov 2026, 10:15 IST/)).toBeInTheDocument()
   })
 
-  it('shows a corporate action dispute and where to confirm the terms', async () => {
+  it('shows a corporate action dispute and its listed terms', async () => {
     const split: Suggestion = {
       ...JOB,
       headline: "Review TCS's split with ex-date 2 Jun 2026",
@@ -163,11 +163,11 @@ describe('SuggestionsScreen', () => {
       },
     }
     stubApi([split])
-    renderApp('/suggestions')
+    renderApp('/alerts')
     const card = within(await screen.findByRole('listitem', { name: split.headline }))
     expect(card.getByText('1:2 split, ex-date 2 Jun 2026')).toBeInTheDocument()
     expect(card.getByText('The source ratios differ.')).toBeInTheDocument()
-    expect(card.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/import')
+    expect(card.queryByText('Confirm on')).not.toBeInTheDocument()
     expect(card.getByText(/^Marked acted .*Confirmed on Import\.$/)).toBeInTheDocument()
   })
 
@@ -181,8 +181,8 @@ describe('SuggestionsScreen', () => {
       notifications: [...DELIVERED, { channel: 'telegram', status: 'failed', attempted_at: '2026-11-18T17:45:00+05:30', delivered_at: null, detail: 'Telegram answered HTTP 403: Forbidden: bot was blocked by the user' }],
     }
     stubApi([refused, copied])
-    renderApp('/suggestions')
-    const list = within(await screen.findByRole('list', { name: 'Suggestions' }))
+    renderApp('/alerts')
+    const list = within(await screen.findByRole('list', { name: 'Alerts' }))
     const job = within(list.getByRole('listitem', { name: 'The daily_bars job failed' }))
     expect(job.getByText(/delivered in app 18 Nov 2026, 17:35 IST, on Telegram 18 Nov 2026, 17:40 IST\./)).toBeInTheDocument()
     const rule = within(list.getByRole('listitem', { name: '9x21 down fired for HDFCBANK' }))
@@ -193,8 +193,8 @@ describe('SuggestionsScreen', () => {
 
   it('lists each suggestion with its action, rule, numbers and delivery', async () => {
     stubApi([RULE, JOB, ACTED])
-    renderApp('/suggestions')
-    const list = within(await screen.findByRole('list', { name: 'Suggestions' }))
+    renderApp('/alerts')
+    const list = within(await screen.findByRole('list', { name: 'Alerts' }))
     const rule = within(list.getByRole('listitem', { name: '9x21 down fired for HDFCBANK' }))
     expect(rule.getByText(/Consider trimming HDFCBANK/)).toBeInTheDocument()
     expect(rule.getByText('9x21 down, version 2')).toBeInTheDocument()
@@ -204,7 +204,7 @@ describe('SuggestionsScreen', () => {
 
     const job = within(list.getByRole('listitem', { name: 'The daily_bars job failed' }))
     expect(job.getByText('UpstoxError: 503 Service Unavailable')).toBeInTheDocument()
-    expect(job.getByRole('link', { name: 'System' })).toHaveAttribute('href', '/system')
+    expect(job.getByRole('link', { name: 'System' })).toHaveAttribute('href', '/settings/system')
 
     const acted = within(list.getByRole('listitem', { name: '9x21 down fired for INFY' }))
     expect(acted.getByText(/You acted on it, marked .*: Sold 5 myself on Groww\./)).toBeInTheDocument()
@@ -217,7 +217,7 @@ describe('SuggestionsScreen', () => {
   it('opens the working behind a rule suggestion', async () => {
     stubApi([RULE])
     const user = userEvent.setup()
-    renderApp('/suggestions')
+    renderApp('/alerts')
     await user.click(await screen.findByRole('button', { name: /9x21 down for HDFCBANK on 18 Nov 2026, how was this calculated/ }))
     const drawer = within(await screen.findByRole('dialog'))
     expect(drawer.getByText('EMA(9), 18 Nov 2026')).toBeInTheDocument()
@@ -227,8 +227,8 @@ describe('SuggestionsScreen', () => {
   it('filters by state and kind', async () => {
     const { reads } = stubApi([RULE, JOB, ACTED])
     const user = userEvent.setup()
-    renderApp('/suggestions')
-    await screen.findByRole('list', { name: 'Suggestions' })
+    renderApp('/alerts')
+    await screen.findByRole('list', { name: 'Alerts' })
     await user.click(within(screen.getByRole('group', { name: 'Kind' })).getByRole('button', { name: 'Data health' }))
     await waitFor(() => expect(screen.queryByRole('listitem', { name: '9x21 down fired for HDFCBANK' })).not.toBeInTheDocument())
     expect(screen.getByRole('listitem', { name: 'The daily_bars job failed' })).toBeInTheDocument()
@@ -242,7 +242,7 @@ describe('SuggestionsScreen', () => {
   it('snoozes for a day or a week, dismisses, and marks acted with a note', async () => {
     const { writes } = stubApi([RULE])
     const user = userEvent.setup()
-    renderApp('/suggestions')
+    renderApp('/alerts')
     const moves = within(await screen.findByRole('group', { name: 'Moves for 9x21 down fired for HDFCBANK' }))
     const before = Date.now()
     await user.click(moves.getByRole('button', { name: 'Snooze 1 week' }))
@@ -267,7 +267,7 @@ describe('SuggestionsScreen', () => {
   it('shows why a move was refused', async () => {
     stubApi([RULE], 'This suggestion was dismissed, so it cannot be marked acted.')
     const user = userEvent.setup()
-    renderApp('/suggestions')
+    renderApp('/alerts')
     await user.click(await screen.findByRole('button', { name: 'Mark acted' }))
     await user.click(screen.getByRole('button', { name: 'Save as acted' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('This suggestion was dismissed, so it cannot be marked acted.')
@@ -275,8 +275,8 @@ describe('SuggestionsScreen', () => {
 
   it('says when nothing has arrived yet', async () => {
     stubApi([])
-    renderApp('/suggestions')
-    expect(await screen.findByText('No suggestions yet')).toBeInTheDocument()
+    renderApp('/alerts')
+    expect(await screen.findByText('No alerts yet')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'rules' })).toHaveAttribute('href', '/rules')
   })
 })

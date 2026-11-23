@@ -6,7 +6,7 @@ import { AUTH_STATE, loginPath, useAuthState } from '../api/auth'
 import { setUnauthorizedHandler } from '../api/client'
 import { Button } from '../components/Button'
 import { Sheet } from '../components/Sheet'
-import { screenForPath } from '../screens/registry'
+import { destinationForPath } from '../screens/registry'
 import { useTheme, type Theme } from '../theme/theme'
 import styles from './AppShell.module.css'
 import { Disclaimer } from './Disclaimer'
@@ -18,7 +18,7 @@ export function AppShell() {
   const { theme, toggleTheme } = useTheme()
   const mobile = useSyncExternalStore(subscribeViewport, isMobile)
   const { pathname, search } = useLocation()
-  const screen = screenForPath(pathname)
+  const destination = destinationForPath(pathname)
   const auth = useAuthState()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -29,8 +29,8 @@ export function AppShell() {
   }, [pathname, search])
 
   useEffect(() => {
-    document.title = screen ? `${screen.label} · AlphaPulse` : 'AlphaPulse'
-  }, [screen])
+    document.title = destination ? `${destination.label} · AlphaPulse` : 'AlphaPulse'
+  }, [destination])
 
   // A session can end while the app is open: it expires, or another device logs out
   // everywhere. The api then answers 401, and the browser goes to log in and comes back here.

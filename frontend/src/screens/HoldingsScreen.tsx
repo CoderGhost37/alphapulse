@@ -47,7 +47,7 @@ function label(holding: Holding): string {
 function brokerNote(holding: Holding): string | null {
   const found = holding.reconciliation
   if (found?.status !== 'unreconciled') return null
-  return `Groww reported ${formatQuantity(found.broker_quantity)} units on ${formatIstDate(found.as_of)} and the open lots hold ${formatQuantity(found.lots_quantity ?? '0')}, so the sell preview is off until they agree. Enter the missing trades on Import.`
+  return `Groww reported ${formatQuantity(found.broker_quantity)} units on ${formatIstDate(found.as_of)} and the open lots hold ${formatQuantity(found.lots_quantity ?? '0')}, so the sell preview is off until they agree. Upload the Groww trade export on this page to add the missing trades.`
 }
 
 function priceSource(holding: Holding): string {
@@ -199,8 +199,8 @@ function incomeCalculation(holding: Pick<Holding, 'income' | 'income_tds' | 'xir
   return {
     title: 'Income received',
     result: { label: name, value: formatInr(holding.income) },
-    formula: 'Σ gross dividends and IDCW payouts entered on the Import screen. TDS is deducted from them and shown apart.',
-    inputs: paid.map((flow, index) => ({ name: `${index + 1}. ${flow.what}`, value: formatInr(flow.amount), source: 'Payouts entered on the Import screen', asOf: flow.on })),
+    formula: 'Σ gross dividends and IDCW payouts on record. TDS is deducted from them and shown apart.',
+    inputs: paid.map((flow, index) => ({ name: `${index + 1}. ${flow.what}`, value: formatInr(flow.amount), source: 'Payouts on record', asOf: flow.on })),
     steps: [
       { description: 'Gross payouts, added', expression: paid.length ? paid.map((flow) => formatInr(flow.amount)).join(' + ') : 'None entered', result: formatInr(holding.income) },
       { description: 'Tax deducted at source from them', result: formatInr(holding.income_tds) },
@@ -617,8 +617,8 @@ export function HoldingsScreen() {
       )}
       {data && data.accounts.length === 0 && (
         <EmptyState icon={Briefcase} title="No holdings yet">
-          Enter an account and its transactions on the <Link to="/import" className={styles.link}>Import</Link> screen.
-          Groww holdings arrive with the first Groww sync, and the Groww trade export is uploaded here after it; the CAS import waits for a real file from you.
+          Holdings arrive with the daily Groww sync. After the first one, upload the Groww trade export on this page so
+          each holding gets its buy dates and costs.
         </EmptyState>
       )}
       {data && data.accounts.length > 0 && table && (

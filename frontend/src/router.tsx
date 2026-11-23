@@ -1,12 +1,31 @@
 import { createBrowserRouter, createMemoryRouter, type RouteObject } from 'react-router'
 import { LoginScreen } from './screens/LoginScreen'
 import { NotFoundScreen } from './screens/NotFoundScreen'
-import { SCREENS } from './screens/registry'
-import type { Screen } from './screens/types'
+import { ENTRIES } from './screens/registry'
+import type { Entry } from './screens/types'
 import { AppShell } from './shell/AppShell'
+import { SectionTabs } from './shell/SectionTabs'
 
-function screenElement(screen: Screen) {
-  return <screen.component />
+function routesOf(entry: Entry): RouteObject[] {
+  switch (entry.kind) {
+    case 'screen':
+      return [entry.path === '/' ? { index: true, element: <entry.component /> } : { path: entry.path.slice(1), element: <entry.component /> }]
+    case 'tabs':
+      return [
+        {
+          path: entry.path.slice(1),
+          element: <SectionTabs section={entry} />,
+          children: entry.tabs.map((tab) =>
+            'segment' in tab ? { path: tab.segment, element: <tab.component /> } : { index: true, element: <tab.component /> },
+          ),
+        },
+      ]
+    case 'advanced': {
+      const routes: RouteObject[] = [{ path: entry.path.slice(1), element: <entry.component /> }]
+      if (entry.param) routes.push({ path: `${entry.path.slice(1)}/:${entry.param}`, element: <entry.component /> })
+      return routes
+    }
+  }
 }
 
 export const routes: RouteObject[] = [
@@ -15,15 +34,7 @@ export const routes: RouteObject[] = [
   {
     path: '/',
     element: <AppShell />,
-    children: [
-      ...SCREENS.flatMap((screen): RouteObject[] => {
-        if (screen.path === '/') return [{ index: true, element: screenElement(screen) }]
-        const routes: RouteObject[] = [{ path: screen.path.slice(1), element: screenElement(screen) }]
-        if ('param' in screen) routes.push({ path: `${screen.path.slice(1)}/:${screen.param}`, element: screenElement(screen) })
-        return routes
-      }),
-      { path: '*', element: <NotFoundScreen /> },
-    ],
+    children: [...ENTRIES.flatMap(routesOf), { path: '*', element: <NotFoundScreen /> }],
   },
 ]
 

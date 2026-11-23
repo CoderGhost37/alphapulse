@@ -92,7 +92,7 @@ afterEach(() => {
 describe('News', () => {
   it('lists items newest first with their source, IST time, summary, names and a safe outbound link', async () => {
     const asked = stubApi(() => page([RBI, UPSTOX, PIB]))
-    renderApp('/news')
+    renderApp('/market/news')
 
     const list = await screen.findByRole('list', { name: 'News items' })
     const items = within(list).getAllByRole('article')
@@ -119,7 +119,7 @@ describe('News', () => {
       page(query.get('source') === 'upstox' || query.get('isin') ? [UPSTOX] : [RBI, UPSTOX, PIB]),
     )
     const user = userEvent.setup()
-    const { router } = renderApp('/news')
+    const { router } = renderApp('/market/news')
 
     await screen.findByRole('list', { name: 'News items' })
     const sources = screen.getByRole('group', { name: 'Source' })
@@ -146,7 +146,7 @@ describe('News', () => {
 
   it('says why the feed is empty and that nothing is followed', async () => {
     stubApi(() => page([], { followed: [] }))
-    renderApp('/news')
+    renderApp('/market/news')
 
     expect(await screen.findByText('No news in the last 7 days')).toBeInTheDocument()
     expect(screen.getByText(/The news jobs have stored nothing yet/)).toBeInTheDocument()
@@ -158,7 +158,7 @@ describe('News', () => {
       query.get('offset') === '0' ? page([RBI], { total: 2, next_offset: 50 }) : page([PIB], { total: 2 }),
     )
     const user = userEvent.setup()
-    renderApp('/news')
+    renderApp('/market/news')
 
     await user.click(await screen.findByRole('button', { name: 'Show older items' }))
     const list = screen.getByRole('list', { name: 'News items' })
