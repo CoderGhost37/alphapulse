@@ -325,6 +325,10 @@
   outline-offset: 2px;
 }
 
+.sheetDetail {
+  margin: calc(-1 * var(--ap-space-5));
+}
+
 @media (max-width: 1160px) {
   .layout[data-detail="open"] {
     grid-template-columns: minmax(0, 1fr) 312px;

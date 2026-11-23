@@ -1,7 +1,7 @@
 .header {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: var(--ap-space-4);
 }
@@ -16,14 +16,15 @@
 
 .title {
   font-family: var(--ap-font-display);
-  font-size: clamp(30px, 4vw, 40px);
-  font-weight: 600;
-  line-height: 1.12;
-  letter-spacing: -0.045em;
+  font-size: clamp(38px, 4vw, 56px);
+  font-weight: 400;
+  line-height: 1.06;
+  letter-spacing: -0.04em;
   overflow-wrap: anywhere;
 }
 
 .description {
+  margin-top: var(--ap-space-1);
   color: var(--ap-text-secondary);
 }
 

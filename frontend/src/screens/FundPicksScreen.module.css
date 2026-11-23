@@ -81,9 +81,16 @@
   background: var(--ap-brand-text);
 }
 
+.table {
+  border-radius: var(--ap-radius-md);
+  background: var(--ap-surface);
+}
+
 .table th {
   background: var(--ap-elevated);
+  font-size: 12px;
   font-weight: 650;
+  line-height: 1.3;
 }
 
 .table td {

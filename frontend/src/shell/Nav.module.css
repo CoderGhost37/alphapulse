@@ -7,7 +7,7 @@
 .list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ap-space-1);
 }
 
 .logout {
@@ -23,7 +23,7 @@
   display: flex;
   align-items: center;
   gap: var(--ap-space-3);
-  height: 36px;
+  min-height: 44px;
   padding: 0 var(--ap-space-3);
   border-radius: var(--ap-radius-md);
   color: var(--ap-text-secondary);
@@ -57,7 +57,7 @@ button.link {
 .active:hover {
   background: var(--ap-brand-subtle);
   color: var(--ap-brand-text);
-  font-weight: 500;
+  font-weight: 650;
 }
 
 .active::before {

@@ -48,7 +48,7 @@
 }
 
 .why h4 {
-  margin-bottom: var(--ap-space-1);
+  margin: 0 0 var(--ap-space-1);
   font-size: 14px;
   font-weight: 650;
 }
@@ -67,6 +67,7 @@
 }
 
 .more h4 {
+  margin: 0;
   font-size: 13px;
   font-weight: 650;
 }

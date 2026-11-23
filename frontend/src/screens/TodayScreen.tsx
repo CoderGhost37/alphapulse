@@ -156,7 +156,11 @@ function Suggestions({ today }: { today: Ready }) {
       </div>
       {!docked && (
         <Sheet open={action !== null} onClose={() => setSelected(null)} title={DETAIL_TITLE}>
-          {action && <PickDetail action={action} month={today.month} portfolio={portfolio} />}
+          {action && (
+            <div className={styles.sheetDetail}>
+              <PickDetail action={action} month={today.month} portfolio={portfolio} />
+            </div>
+          )}
         </Sheet>
       )}
     </>
