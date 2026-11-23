@@ -5330,6 +5330,87 @@
         "title": "FundOut",
         "type": "object"
       },
+      "FundPicksOut": {
+        "properties": {
+          "entered": {
+            "items": {
+              "$ref": "#/components/schemas/PicksMoverOut"
+            },
+            "title": "Entered",
+            "type": "array"
+          },
+          "left": {
+            "items": {
+              "$ref": "#/components/schemas/PicksMoverOut"
+            },
+            "title": "Left",
+            "type": "array"
+          },
+          "method": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Method",
+            "type": "array"
+          },
+          "month": {
+            "$ref": "#/components/schemas/PicksMonthOut"
+          },
+          "months": {
+            "description": "Every stored month, newest first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "most_bought": {
+            "items": {
+              "$ref": "#/components/schemas/PicksMoverOut"
+            },
+            "title": "Most Bought",
+            "type": "array"
+          },
+          "most_sold": {
+            "items": {
+              "$ref": "#/components/schemas/PicksMoverOut"
+            },
+            "title": "Most Sold",
+            "type": "array"
+          },
+          "newer_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksMonthOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A later stored month that covers too few schemes to use."
+          },
+          "picks": {
+            "items": {
+              "$ref": "#/components/schemas/PicksPickOut"
+            },
+            "title": "Picks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "newer_month",
+          "months",
+          "picks",
+          "entered",
+          "left",
+          "most_bought",
+          "most_sold",
+          "method"
+        ],
+        "title": "FundPicksOut",
+        "type": "object"
+      },
       "FundSort": {
         "enum": [
           "name",
@@ -5588,6 +5669,15 @@
           "failed"
         ],
         "title": "HistoryWindowStatus",
+        "type": "string"
+      },
+      "HoldWhy": {
+        "enum": [
+          "within_band",
+          "under_one_share",
+          "no_price"
+        ],
+        "title": "HoldWhy",
         "type": "string"
       },
       "HoldingAccountOut": {
@@ -10302,6 +10392,1298 @@
           "metrics"
         ],
         "title": "PeerViewOut",
+        "type": "object"
+      },
+      "PicksAddOut": {
+        "properties": {
+          "action": {
+            "const": "add",
+            "title": "Action",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "current_weight_pct": {
+            "title": "Current Weight Pct",
+            "type": "string"
+          },
+          "held": {
+            "$ref": "#/components/schemas/PicksHeldOut"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "news": {
+            "description": "Up to 3 items from the last 14 days.",
+            "items": {
+              "$ref": "#/components/schemas/PicksNewsOut"
+            },
+            "title": "News",
+            "type": "array"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksPriceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksSectorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/PicksStandingOut"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "target_weight_pct": {
+            "title": "Target Weight Pct",
+            "type": "string"
+          },
+          "uncapped_weight_pct": {
+            "title": "Uncapped Weight Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "price",
+          "news",
+          "sector",
+          "action",
+          "standing",
+          "held",
+          "target_weight_pct",
+          "uncapped_weight_pct",
+          "current_weight_pct",
+          "shares",
+          "amount"
+        ],
+        "title": "PicksAddOut",
+        "type": "object"
+      },
+      "PicksBelowOneShareOut": {
+        "properties": {
+          "kind": {
+            "const": "below_one_share",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "PicksBelowOneShareOut",
+        "type": "object"
+      },
+      "PicksBuyOut": {
+        "properties": {
+          "action": {
+            "const": "buy",
+            "title": "Action",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "news": {
+            "description": "Up to 3 items from the last 14 days.",
+            "items": {
+              "$ref": "#/components/schemas/PicksNewsOut"
+            },
+            "title": "News",
+            "type": "array"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksPriceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksSectorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sizing": {
+            "discriminator": {
+              "mapping": {
+                "below_one_share": "#/components/schemas/PicksBelowOneShareOut",
+                "no_budget": "#/components/schemas/PicksNoBudgetOut",
+                "no_price": "#/components/schemas/PicksNoPriceOut",
+                "shares": "#/components/schemas/PicksSharesOut"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PicksSharesOut"
+              },
+              {
+                "$ref": "#/components/schemas/PicksBelowOneShareOut"
+              },
+              {
+                "$ref": "#/components/schemas/PicksNoPriceOut"
+              },
+              {
+                "$ref": "#/components/schemas/PicksNoBudgetOut"
+              }
+            ],
+            "title": "Sizing"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/PicksStandingOut"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "target_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when there is no budget to split.",
+            "title": "Target Value"
+          },
+          "target_weight_pct": {
+            "title": "Target Weight Pct",
+            "type": "string"
+          },
+          "uncapped_weight_pct": {
+            "title": "Uncapped Weight Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "price",
+          "news",
+          "sector",
+          "action",
+          "standing",
+          "target_weight_pct",
+          "uncapped_weight_pct",
+          "target_value",
+          "sizing"
+        ],
+        "title": "PicksBuyOut",
+        "type": "object"
+      },
+      "PicksCountsOut": {
+        "properties": {
+          "add": {
+            "title": "Add",
+            "type": "integer"
+          },
+          "buy": {
+            "title": "Buy",
+            "type": "integer"
+          },
+          "hold": {
+            "title": "Hold",
+            "type": "integer"
+          },
+          "keep": {
+            "title": "Keep",
+            "type": "integer"
+          },
+          "sell": {
+            "title": "Sell",
+            "type": "integer"
+          },
+          "trim": {
+            "title": "Trim",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sell",
+          "trim",
+          "buy",
+          "add",
+          "hold",
+          "keep"
+        ],
+        "title": "PicksCountsOut",
+        "type": "object"
+      },
+      "PicksHeldOut": {
+        "properties": {
+          "average_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Price"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At the last close. None with no close.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "quantity",
+          "average_price",
+          "value"
+        ],
+        "title": "PicksHeldOut",
+        "type": "object"
+      },
+      "PicksHoldOut": {
+        "properties": {
+          "action": {
+            "const": "hold",
+            "title": "Action",
+            "type": "string"
+          },
+          "current_weight_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Weight Pct"
+          },
+          "held": {
+            "$ref": "#/components/schemas/PicksHeldOut"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "news": {
+            "description": "Up to 3 items from the last 14 days.",
+            "items": {
+              "$ref": "#/components/schemas/PicksNewsOut"
+            },
+            "title": "News",
+            "type": "array"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksPriceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksSectorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "standing": {
+            "$ref": "#/components/schemas/PicksStandingOut"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "target_weight_pct": {
+            "title": "Target Weight Pct",
+            "type": "string"
+          },
+          "uncapped_weight_pct": {
+            "title": "Uncapped Weight Pct",
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/HoldWhy"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "price",
+          "news",
+          "sector",
+          "action",
+          "standing",
+          "held",
+          "target_weight_pct",
+          "uncapped_weight_pct",
+          "current_weight_pct",
+          "why"
+        ],
+        "title": "PicksHoldOut",
+        "type": "object"
+      },
+      "PicksKeepOut": {
+        "properties": {
+          "action": {
+            "const": "keep",
+            "title": "Action",
+            "type": "string"
+          },
+          "exit_rank": {
+            "description": "It is sold once it ranks below this.",
+            "title": "Exit Rank",
+            "type": "integer"
+          },
+          "held": {
+            "$ref": "#/components/schemas/PicksHeldOut"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "news": {
+            "description": "Up to 3 items from the last 14 days.",
+            "items": {
+              "$ref": "#/components/schemas/PicksNewsOut"
+            },
+            "title": "News",
+            "type": "array"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksPriceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksSectorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "standing": {
+            "$ref": "#/components/schemas/PicksStandingOut"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "price",
+          "news",
+          "sector",
+          "action",
+          "standing",
+          "held",
+          "exit_rank"
+        ],
+        "title": "PicksKeepOut",
+        "type": "object"
+      },
+      "PicksMonthOut": {
+        "properties": {
+          "imported_at": {
+            "format": "date-time",
+            "title": "Imported At",
+            "type": "string"
+          },
+          "month": {
+            "description": "The disclosed month, YYYY-MM.",
+            "title": "Month",
+            "type": "string"
+          },
+          "previous_month": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The month the change counts compare with.",
+            "title": "Previous Month"
+          },
+          "schemes_compared": {
+            "description": "Schemes read in both months.",
+            "title": "Schemes Compared",
+            "type": "integer"
+          },
+          "schemes_expected": {
+            "description": "Diversified equity schemes AMFI lists.",
+            "title": "Schemes Expected",
+            "type": "integer"
+          },
+          "schemes_read": {
+            "description": "Diversified equity schemes whose holdings were read.",
+            "title": "Schemes Read",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "previous_month",
+          "schemes_read",
+          "schemes_expected",
+          "schemes_compared",
+          "imported_at"
+        ],
+        "title": "PicksMonthOut",
+        "type": "object"
+      },
+      "PicksMoverOut": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "increased": {
+            "title": "Increased",
+            "type": "integer"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "net_buyers": {
+            "description": "Funds that added or increased, less those that cut.",
+            "title": "Net Buyers",
+            "type": "integer"
+          },
+          "previous_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Rank"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "reduced": {
+            "title": "Reduced",
+            "type": "integer"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "rank",
+          "previous_rank",
+          "net_buyers",
+          "added",
+          "increased",
+          "reduced",
+          "removed"
+        ],
+        "title": "PicksMoverOut",
+        "type": "object"
+      },
+      "PicksNewsOut": {
+        "properties": {
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NewsSource"
+          }
+        },
+        "required": [
+          "heading",
+          "link",
+          "published_at",
+          "source"
+        ],
+        "title": "PicksNewsOut",
+        "type": "object"
+      },
+      "PicksNoBudgetOut": {
+        "properties": {
+          "kind": {
+            "const": "no_budget",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "PicksNoBudgetOut",
+        "type": "object"
+      },
+      "PicksNoPriceOut": {
+        "properties": {
+          "kind": {
+            "const": "no_price",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "PicksNoPriceOut",
+        "type": "object"
+      },
+      "PicksPickOut": {
+        "properties": {
+          "held": {
+            "description": "In Groww's latest holdings.",
+            "title": "Held",
+            "type": "boolean"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "previous_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Rank"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksPriceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/PicksStandingOut"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "target_weight_pct": {
+            "title": "Target Weight Pct",
+            "type": "string"
+          },
+          "uncapped_weight_pct": {
+            "title": "Uncapped Weight Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rank",
+          "previous_rank",
+          "isin",
+          "name",
+          "symbol",
+          "target_weight_pct",
+          "uncapped_weight_pct",
+          "held",
+          "standing",
+          "price"
+        ],
+        "title": "PicksPickOut",
+        "type": "object"
+      },
+      "PicksPortfolioOut": {
+        "properties": {
+          "budget": {
+            "description": "What the list's weights are shares of: less kept stocks.",
+            "title": "Budget",
+            "type": "string"
+          },
+          "holdings_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Groww's latest sync. None before the first.",
+            "title": "Holdings As Of"
+          },
+          "kept_value": {
+            "title": "Kept Value",
+            "type": "string"
+          },
+          "left_alone": {
+            "description": "Gold and silver ETFs, which the rule leaves alone.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Alone",
+            "type": "array"
+          },
+          "stock_value": {
+            "description": "His priced stocks at the last close.",
+            "title": "Stock Value",
+            "type": "string"
+          },
+          "unpriced": {
+            "description": "Stocks with no close, left out of stock_value.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unpriced",
+            "type": "array"
+          }
+        },
+        "required": [
+          "holdings_as_of",
+          "stock_value",
+          "budget",
+          "kept_value",
+          "unpriced",
+          "left_alone"
+        ],
+        "title": "PicksPortfolioOut",
+        "type": "object"
+      },
+      "PicksPriceOut": {
+        "properties": {
+          "close": {
+            "description": "The last daily close, which share counts use.",
+            "title": "Close",
+            "type": "string"
+          },
+          "close_date": {
+            "format": "date",
+            "title": "Close Date",
+            "type": "string"
+          },
+          "month_high": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The highest it traded at in the fund month: buy at up to this.",
+            "title": "Month High"
+          },
+          "month_low": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lowest it traded at in the fund month.",
+            "title": "Month Low"
+          },
+          "within_range": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the close is at or under month_high. None when either is missing.",
+            "title": "Within Range"
+          }
+        },
+        "required": [
+          "close",
+          "close_date",
+          "month_low",
+          "month_high",
+          "within_range"
+        ],
+        "title": "PicksPriceOut",
+        "type": "object"
+      },
+      "PicksSectorOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "composite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composite"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "run_at": {
+            "format": "date-time",
+            "title": "Run At",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectorStage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "stage",
+          "composite",
+          "run_at"
+        ],
+        "title": "PicksSectorOut",
+        "type": "object"
+      },
+      "PicksSellOut": {
+        "properties": {
+          "action": {
+            "const": "sell",
+            "title": "Action",
+            "type": "string"
+          },
+          "held": {
+            "$ref": "#/components/schemas/PicksHeldOut"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "news": {
+            "description": "Up to 3 items from the last 14 days.",
+            "items": {
+              "$ref": "#/components/schemas/PicksNewsOut"
+            },
+            "title": "News",
+            "type": "array"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksPriceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksSectorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shares": {
+            "description": "Every share held, as Groww states the quantity.",
+            "title": "Shares",
+            "type": "string"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksStandingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when no fund holds it."
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "price",
+          "news",
+          "sector",
+          "action",
+          "standing",
+          "held",
+          "shares"
+        ],
+        "title": "PicksSellOut",
+        "type": "object"
+      },
+      "PicksSharesOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "kind": {
+            "const": "shares",
+            "title": "Kind",
+            "type": "string"
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "shares",
+          "amount"
+        ],
+        "title": "PicksSharesOut",
+        "type": "object"
+      },
+      "PicksStandingOut": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "amcs": {
+            "title": "Amcs",
+            "type": "integer"
+          },
+          "increased": {
+            "title": "Increased",
+            "type": "integer"
+          },
+          "previous_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Rank"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "reduced": {
+            "title": "Reduced",
+            "type": "integer"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "schemes": {
+            "description": "Funds holding it.",
+            "title": "Schemes",
+            "type": "integer"
+          },
+          "share_pct": {
+            "description": "Its share of all money the funds hold in stocks.",
+            "title": "Share Pct",
+            "type": "string"
+          },
+          "total_weight_pct": {
+            "description": "Each fund's percent in the stock, added up.",
+            "title": "Total Weight Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rank",
+          "previous_rank",
+          "total_weight_pct",
+          "schemes",
+          "amcs",
+          "share_pct",
+          "added",
+          "increased",
+          "reduced",
+          "removed"
+        ],
+        "title": "PicksStandingOut",
+        "type": "object"
+      },
+      "PicksTodayOut": {
+        "properties": {
+          "actions": {
+            "description": "Sell, trim, buy, add, hold, keep; largest amount first within each.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "add": "#/components/schemas/PicksAddOut",
+                  "buy": "#/components/schemas/PicksBuyOut",
+                  "hold": "#/components/schemas/PicksHoldOut",
+                  "keep": "#/components/schemas/PicksKeepOut",
+                  "sell": "#/components/schemas/PicksSellOut",
+                  "trim": "#/components/schemas/PicksTrimOut"
+                },
+                "propertyName": "action"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PicksBuyOut"
+                },
+                {
+                  "$ref": "#/components/schemas/PicksAddOut"
+                },
+                {
+                  "$ref": "#/components/schemas/PicksTrimOut"
+                },
+                {
+                  "$ref": "#/components/schemas/PicksHoldOut"
+                },
+                {
+                  "$ref": "#/components/schemas/PicksKeepOut"
+                },
+                {
+                  "$ref": "#/components/schemas/PicksSellOut"
+                }
+              ]
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PicksCountsOut"
+          },
+          "method": {
+            "description": "How the list and the actions are worked out.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Method",
+            "type": "array"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksMonthOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "portfolio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksPortfolioOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "no_fund_data"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "as_of",
+          "month",
+          "portfolio",
+          "counts",
+          "actions",
+          "method"
+        ],
+        "title": "PicksTodayOut",
+        "type": "object"
+      },
+      "PicksTrimOut": {
+        "properties": {
+          "action": {
+            "const": "trim",
+            "title": "Action",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "current_weight_pct": {
+            "title": "Current Weight Pct",
+            "type": "string"
+          },
+          "held": {
+            "$ref": "#/components/schemas/PicksHeldOut"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "news": {
+            "description": "Up to 3 items from the last 14 days.",
+            "items": {
+              "$ref": "#/components/schemas/PicksNewsOut"
+            },
+            "title": "News",
+            "type": "array"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksPriceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksSectorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/PicksStandingOut"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "target_weight_pct": {
+            "title": "Target Weight Pct",
+            "type": "string"
+          },
+          "uncapped_weight_pct": {
+            "title": "Uncapped Weight Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "price",
+          "news",
+          "sector",
+          "action",
+          "standing",
+          "held",
+          "target_weight_pct",
+          "uncapped_weight_pct",
+          "current_weight_pct",
+          "shares",
+          "amount"
+        ],
+        "title": "PicksTrimOut",
         "type": "object"
       },
       "PointReturnOut": {
@@ -17584,10 +18966,11 @@
         "type": "object"
       },
       "SuggestionKind": {
-        "description": "What a suggestion was built from: a rule's event, or a data-health check such as a failed\njob or an Upstox token near its expiry.",
+        "description": "What a suggestion was built from: a rule's event, a data-health check such as a failed\njob or an Upstox token near its expiry, or a month of fund holdings ingested.",
         "enum": [
           "rule",
-          "data_health"
+          "data_health",
+          "fund_picks"
         ],
         "title": "SuggestionKind",
         "type": "string"
@@ -26246,6 +27629,90 @@
         "summary": "Edit Payout",
         "tags": [
           "ledger"
+        ]
+      }
+    },
+    "/api/picks": {
+      "get": {
+        "description": "The month's 25 picks with their weights, the stocks that came on and went off the list,\nand the stocks most funds bought and sold. The current month unless `month` names another\nstored one.",
+        "operationId": "fund_picks_api_picks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "description": "YYYY-MM",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundPicksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fund Picks",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/picks/today": {
+      "get": {
+        "description": "What to do today to match the current fund picks: one action for each pick and for each\nstock in Groww's latest holdings, with the reasons.",
+        "operationId": "picks_today_api_picks_today_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksTodayOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Picks Today",
+        "tags": [
+          "picks"
         ]
       }
     },

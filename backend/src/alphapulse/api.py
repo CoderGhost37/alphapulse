@@ -34,6 +34,7 @@ from alphapulse.live_api import router as live_router
 from alphapulse.macro_api import router as macro_router
 from alphapulse.market_api import router as market_router
 from alphapulse.news_api import router as news_router
+from alphapulse.picks_api import router as picks_router
 from alphapulse.proposal_api import router as proposal_router
 from alphapulse.raw_store import RawStore
 from alphapulse.reports_api import router as reports_router
@@ -133,6 +134,7 @@ def create_app(settings: Settings, clock: Clock = utc_now, relay: Relay | None =
         exit_loads_router,
         rules_router,
         suggestions_router,
+        picks_router,
     ):
         app.include_router(router, dependencies=[Depends(require_session)])
     return app
