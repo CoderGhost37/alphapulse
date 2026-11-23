@@ -1,31 +1,12 @@
 import { LogOut } from 'lucide-react'
 import { NavLink, useNavigate } from 'react-router'
 import { useLogout } from '../api/auth'
-import { NAV_GROUPS, SCREENS, screensInGroup, type ScreenId } from '../screens/registry'
+import { NAV_GROUPS, screensInGroup } from '../screens/registry'
 import styles from './Nav.module.css'
 
-const PRIMARY_SCREENS = new Set<ScreenId>(['today', 'holdings', 'sectors', 'sources'])
-
-export function PrimaryNav() {
+export function Nav({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
   return (
-    <nav aria-label="Quick links" className={styles.primary}>
-      {SCREENS.filter((screen) => PRIMARY_SCREENS.has(screen.id)).map(({ id, path, label }) => (
-        <NavLink
-          key={id}
-          to={path}
-          end
-          className={styles.primaryLink}
-        >
-          {label}
-        </NavLink>
-      ))}
-    </nav>
-  )
-}
-
-export function Nav({ onNavigate }: { onNavigate?: () => void }) {
-  return (
-    <nav aria-label="Main" className={styles.nav}>
+    <nav aria-label="Main" className={styles.nav} data-compact={compact}>
       {NAV_GROUPS.map((group) => (
         <div key={group.id} className={styles.group} role="group" aria-labelledby={`nav-${group.id}`}>
           <p id={`nav-${group.id}`} className={styles.groupLabel}>
@@ -38,30 +19,33 @@ export function Nav({ onNavigate }: { onNavigate?: () => void }) {
                   to={path}
                   end={!param}
                   onClick={onNavigate}
+                  title={compact ? label : undefined}
                   className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
                 >
                   <Icon size={18} aria-hidden />
-                  {label}
+                  <span className={styles.label}>{label}</span>
                 </NavLink>
               </li>
             ))}
           </ul>
         </div>
       ))}
-      <LogoutItem onDone={onNavigate} />
+      <LogoutItem onDone={onNavigate} compact={compact} />
     </nav>
   )
 }
 
-function LogoutItem({ onDone }: { onDone?: () => void }) {
+function LogoutItem({ onDone, compact }: { onDone?: () => void; compact: boolean }) {
   const logout = useLogout()
   const navigate = useNavigate()
+  const label = logout.isPending ? 'Logging out' : 'Log out'
   return (
     <div className={styles.group}>
       <button
         type="button"
         className={styles.link}
         disabled={logout.isPending}
+        title={compact ? label : undefined}
         onClick={() =>
           logout.mutate(undefined, {
             onSuccess: () => {
@@ -72,7 +56,7 @@ function LogoutItem({ onDone }: { onDone?: () => void }) {
         }
       >
         <LogOut size={18} aria-hidden />
-        {logout.isPending ? 'Logging out' : 'Log out'}
+        <span className={styles.label}>{label}</span>
       </button>
       {logout.isError && (
         <p className={styles.problem} role="alert">

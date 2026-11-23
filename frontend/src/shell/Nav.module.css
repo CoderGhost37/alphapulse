@@ -80,38 +80,31 @@ button.link {
   background: var(--ap-brand-text);
 }
 
-.primary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ap-space-1);
-  min-width: 0;
+.nav[data-compact="true"] {
+  gap: var(--ap-space-3);
 }
 
-.primaryLink {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  padding-inline: var(--ap-space-3);
-  border-radius: var(--ap-radius-md);
-  color: var(--ap-text-secondary);
-  font-size: 13px;
-  font-weight: 550;
-  text-decoration: none;
+.nav[data-compact="true"] .group + .group {
+  padding-top: var(--ap-space-2);
+  border-top: 1px solid var(--ap-border);
 }
 
-.primaryLink:hover {
-  color: var(--ap-brand-text);
-  background: var(--ap-elevated);
+.nav[data-compact="true"] .groupLabel,
+.nav[data-compact="true"] .label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-@media (max-width: 760px) {
-  .primaryLink {
-    min-height: 44px;
-    padding-inline: var(--ap-space-2);
-  }
+.nav[data-compact="true"] .link {
+  justify-content: center;
+  padding-inline: 0;
 }
 
-.primaryLink[aria-current="page"] {
-  background: var(--ap-brand-subtle);
-  color: var(--ap-brand-text);
+.nav[data-compact="true"] .group ul {
+  margin-top: 0;
 }

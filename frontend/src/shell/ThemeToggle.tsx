@@ -5,15 +5,17 @@ import type { Theme } from '../theme/theme'
 interface ThemeToggleProps {
   theme: Theme
   onToggle: () => void
+  compact?: boolean
 }
 
-export function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
+export function ThemeToggle({ theme, onToggle, compact = false }: ThemeToggleProps) {
   const next = theme === 'dark' ? 'light' : 'dark'
+  const label = `Switch to ${next} theme`
   const Icon = theme === 'dark' ? Sun : Moon
   return (
-    <Button variant="ghost" onClick={onToggle} aria-label={`Switch to ${next} theme`}>
+    <Button variant="ghost" onClick={onToggle} aria-label={label} title={compact ? label : undefined}>
       <Icon size={16} aria-hidden />
-      <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+      {!compact && <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>}
     </Button>
   )
 }
