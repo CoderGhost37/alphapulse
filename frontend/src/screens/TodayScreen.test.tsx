@@ -536,13 +536,13 @@ describe('Today', () => {
     const items = list.getAllByRole('listitem')
     const read = items.map((item) => [
       item.querySelector('p')?.textContent,
-      within(item).getByRole('link').getAttribute('href'),
+      within(item).queryByRole('link')?.getAttribute('href') ?? null,
     ])
     expect(read).toEqual([
       ['1 of 3 jobs failed on their last run', '/system'],
       ['Upstox token: expiring soon', '/system'],
       ['1 holding has a price more than 7 days old', '/holdings'],
-      ['RELIANCE: a corporate action is not confirmed', '/import'],
+      ['RELIANCE: a corporate action is not confirmed', null],
       ['1 scheme held has its tax class to review, so the sell preview cannot estimate its tax', '/settings'],
       ['2 of 3 tax rules need review', '/settings'],
     ])
@@ -582,6 +582,10 @@ describe('Today', () => {
     ])
     expect(list.getAllByRole('listitem')[0]).toHaveTextContent('approve the API key on the Groww Cloud keys page')
     expect(list.getAllByRole('listitem')[1]).toHaveTextContent('RELIANCE, Groww 9 against lots 6')
+    expect(within(list.getAllByRole('listitem')[1]).getByRole('link', { name: 'Fix on Holdings, Groww trade export' })).toHaveAttribute(
+      'href',
+      '/holdings',
+    )
     const yourBook = await card('Portfolio')
     expect(yourBook.getByText(/Groww lists 3 holdings with no lots yet/)).toBeInTheDocument()
   })
@@ -665,8 +669,8 @@ describe('Today', () => {
     expect(pe.getByText('Download the table as CSV.')).toBeInTheDocument()
     expect(pe.getByRole('link', { name: 'Upload on Market' })).toHaveAttribute('href', '/market')
     const book = await card('Portfolio')
-    expect(await book.findByText(/No holdings yet: enter them on/)).toBeInTheDocument()
-    expect(book.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/import')
+    expect(await book.findByText('No holdings yet. They arrive with the daily Groww sync.')).toBeInTheDocument()
+    expect(book.queryByRole('link', { name: 'Import' })).not.toBeInTheDocument()
     expect(await (await card('Needs attention')).findByText('Nothing needs you')).toBeInTheDocument()
     expect(await (await card('Suggestions')).findByText('Nothing open')).toBeInTheDocument()
     expect(await (await card('Watchlist movers')).findByText('Nothing is on the watchlist')).toBeInTheDocument()

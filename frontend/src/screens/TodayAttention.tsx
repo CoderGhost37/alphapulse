@@ -17,8 +17,8 @@ interface Item {
   status: Status
   title: string
   detail: ReactNode
-  to: string
-  where: string
+  /** Where it is fixed, when the app has a place for it. */
+  fix?: { to: string; where: string }
 }
 
 function names(rows: readonly Holding[], describe: (row: Holding) => string = holdingLabel): string {
@@ -46,8 +46,7 @@ function holdingItems(rows: readonly Holding[]): Item[] {
       status: 'error',
       title: `${plural(unpriced.length, 'holding has', 'holdings have')} no price, so the total leaves ${unpriced.length === 1 ? 'it' : 'them'} out`,
       detail: names(unpriced),
-      to: '/holdings',
-      where: 'Holdings',
+      fix: { to: '/holdings', where: 'Holdings' },
     })
   }
   const stale = held.filter((row) => row.price?.stale)
@@ -57,8 +56,7 @@ function holdingItems(rows: readonly Holding[]): Item[] {
       status: 'stale',
       title: `${plural(stale.length, 'holding has', 'holdings have')} a price more than 7 days old`,
       detail: names(stale, (row) => `${holdingLabel(row)}, ${row.price?.kind === 'nav' ? 'NAV' : 'close'} of ${formatIstDate(row.price?.day)}`),
-      to: '/holdings',
-      where: 'Holdings',
+      fix: { to: '/holdings', where: 'Holdings' },
     })
   }
   for (const row of rows.filter((holding) => holding.pending_actions.length > 0)) {
@@ -67,8 +65,6 @@ function holdingItems(rows: readonly Holding[]): Item[] {
       status: 'warning',
       title: `${holdingLabel(row)}: a corporate action is not confirmed`,
       detail: row.pending_actions.join(' '),
-      to: '/import',
-      where: 'Import',
     })
   }
   for (const row of rows.filter((holding) => holding.issues.length > 0)) {
@@ -77,8 +73,7 @@ function holdingItems(rows: readonly Holding[]): Item[] {
       status: 'error',
       title: `${holdingLabel(row)}: the ledger does not add up`,
       detail: row.issues.join(' '),
-      to: '/import',
-      where: 'Import',
+      fix: { to: '/holdings', where: 'Holdings, Groww trade export' },
     })
   }
   const unreconciled = rows.filter((row) => row.reconciliation?.status === 'unreconciled')
@@ -91,8 +86,7 @@ function holdingItems(rows: readonly Holding[]): Item[] {
         unreconciled,
         (row) => `${holdingLabel(row)}, Groww ${row.reconciliation?.broker_quantity} against lots ${row.reconciliation?.lots_quantity}`,
       ),
-      to: '/import',
-      where: 'Import',
+      fix: { to: '/holdings', where: 'Holdings, Groww trade export' },
     })
   }
   const unsettled = held.filter((row) => row.class_confirmed === false)
@@ -102,8 +96,7 @@ function holdingItems(rows: readonly Holding[]): Item[] {
       status: 'warning',
       title: `${plural(unsettled.length, 'scheme held has its', 'schemes held have their')} tax class to review, so the sell preview cannot estimate ${unsettled.length === 1 ? 'its' : 'their'} tax`,
       detail: `${names(unsettled)}. A SEBI category that does not settle the tax class needs one set with Set class under Scheme tax classes.`,
-      to: '/settings',
-      where: 'Settings',
+      fix: { to: '/settings', where: 'Settings' },
     })
   }
   return items
@@ -117,8 +110,7 @@ function withoutLotsItem(book: Holdings): Item | null {
     status: 'estimated',
     title: `${plural(count, 'Groww holding has', 'Groww holdings have')} no lots yet`,
     detail: 'Holdings shows their quantity and value, but no cost, gain or tax preview until the Groww trade export is imported.',
-    to: '/holdings',
-    where: 'Holdings',
+    fix: { to: '/holdings', where: 'Holdings' },
   }
 }
 
@@ -149,8 +141,7 @@ export function AttentionCard() {
       status: 'error',
       title: `${failed.length} of ${jobs.data.length} jobs failed on their last run`,
       detail: failed.map((job) => job.name).join(', '),
-      to: '/system',
-      where: 'System',
+      fix: { to: '/system', where: 'System' },
     })
   }
   const upstox = connections.data?.find((connection) => connection.provider === 'upstox')
@@ -160,8 +151,7 @@ export function AttentionCard() {
       status: STATES[upstox.state].status,
       title: `Upstox token: ${STATES[upstox.state].label.toLowerCase()}`,
       detail: `${upstox.detail ? `${upstox.detail} ` : ''}${daysLeft(upstox.days_left).trim()} ${TODO.upstox[upstox.state] ?? ''}`.trim(),
-      to: '/system',
-      where: 'System, Connections',
+      fix: { to: '/system', where: 'System, Connections' },
     })
   }
   const groww = connections.data?.find((connection) => connection.provider === 'groww')
@@ -171,8 +161,7 @@ export function AttentionCard() {
       status: STATES[groww.state].status,
       title: `Groww sync: ${STATES[groww.state].label.toLowerCase()}`,
       detail: `${groww.detail ? `${groww.detail} ` : ''}${TODO.groww[groww.state] ?? ''}`.trim(),
-      to: '/system',
-      where: 'System, Connections',
+      fix: { to: '/system', where: 'System, Connections' },
     })
   }
   if (holdings.data) {
@@ -187,8 +176,7 @@ export function AttentionCard() {
       status: 'warning',
       title: `${review.length} of ${rules.data.rules.length} tax rules need review`,
       detail: 'A lot under such a rule shows no term, and the sell preview does not estimate its tax.',
-      to: '/settings',
-      where: 'Settings, Tax rules',
+      fix: { to: '/settings', where: 'Settings, Tax rules' },
     })
   }
 
@@ -204,7 +192,7 @@ export function AttentionCard() {
   return (
     <Card
       title="Needs attention"
-      description="Failed jobs, the Upstox token, the Groww sync, holdings that do not match Groww, stale prices, unconfirmed corporate actions, tax classes to review on holdings, and tax rules that need review. Each links to where it is fixed."
+      description="Failed jobs, the Upstox token, the Groww sync, holdings that do not match Groww, stale prices, unconfirmed corporate actions, tax classes to review on holdings, and tax rules that need review. Most link to where they are fixed."
     >
       {pending && <p role="status">Checking.</p>}
       {items.length + errors.length > 0 && (
@@ -218,9 +206,11 @@ export function AttentionCard() {
               <div className={styles.attentionText}>
                 <p className={styles.attentionTitle}>{item.title}</p>
                 {item.detail && <p className={styles.attentionDetail}>{item.detail}</p>}
-                <Link className={styles.link} to={item.to}>
-                  Fix on {item.where}
-                </Link>
+                {item.fix && (
+                  <Link className={styles.link} to={item.fix.to}>
+                    Fix on {item.fix.where}
+                  </Link>
+                )}
               </div>
             </li>
           ))}

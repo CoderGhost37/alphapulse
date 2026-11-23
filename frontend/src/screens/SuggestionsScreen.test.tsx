@@ -151,7 +151,7 @@ describe('SuggestionsScreen', () => {
     expect(card.getByText(/Trade at 18 Nov 2026, 10:15 IST/)).toBeInTheDocument()
   })
 
-  it('shows a corporate action dispute and where to confirm the terms', async () => {
+  it('shows a corporate action dispute and its listed terms', async () => {
     const split: Suggestion = {
       ...JOB,
       headline: "Review TCS's split with ex-date 2 Jun 2026",
@@ -167,7 +167,7 @@ describe('SuggestionsScreen', () => {
     const card = within(await screen.findByRole('listitem', { name: split.headline }))
     expect(card.getByText('1:2 split, ex-date 2 Jun 2026')).toBeInTheDocument()
     expect(card.getByText('The source ratios differ.')).toBeInTheDocument()
-    expect(card.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/import')
+    expect(card.queryByText('Confirm on')).not.toBeInTheDocument()
     expect(card.getByText(/^Marked acted .*Confirmed on Import\.$/)).toBeInTheDocument()
   })
 

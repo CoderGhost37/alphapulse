@@ -176,10 +176,6 @@ function HealthWorking({ suggestion }: { suggestion: Suggestion }) {
             <dd>{health.dispute}</dd>
           </div>
         )}
-        <div>
-          <dt>Confirm on</dt>
-          <dd><Link to="/import" className={styles.link}>Import</Link></dd>
-        </div>
       </dl>
     )
   }

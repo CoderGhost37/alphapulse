@@ -145,13 +145,7 @@ function BookCard() {
       {holdings.isError && <p role="alert">{holdings.error.message}</p>}
       {holdings.data && held.length === 0 && unlotted === 0 && (
         <EmptyState icon={Briefcase} title="Nothing held" compact>
-          <p>
-            No holdings yet: enter them on{' '}
-            <Link className={styles.link} to="/import">
-              Import
-            </Link>
-            .
-          </p>
+          <p>No holdings yet. They arrive with the daily Groww sync.</p>
         </EmptyState>
       )}
       {holdings.data && held.length > 0 && <BookFigures book={holdings.data} />}
@@ -343,7 +337,6 @@ function ResearchLead() {
               </dl>
               <nav className={styles.researchLinks} aria-label="Research details">
                 <Link className={styles.link} to="/candidates">Candidates <ArrowRight size={14} aria-hidden /></Link>
-                <Link className={styles.link} to="/sources">Sources</Link>
               </nav>
             </>
           )}

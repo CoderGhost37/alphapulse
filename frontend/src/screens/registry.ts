@@ -1,42 +1,34 @@
 import {
   Briefcase,
-  ClipboardCheck,
   Eye,
   Funnel,
   FileSearch,
-  FileText,
   Globe,
   Landmark,
   HeartPulse,
   Inbox,
   Layers,
   LayoutDashboard,
-  Lightbulb,
   ListChecks,
   NotebookPen,
   Newspaper,
   Receipt,
   Settings,
   SlidersHorizontal,
-  Upload,
 } from 'lucide-react'
 import { CandidatesScreen } from './CandidatesScreen'
 import { DossierScreen } from './DossierScreen'
 import { FundsScreen } from './FundsScreen'
 import { HoldingsScreen } from './HoldingsScreen'
-import { ImportScreen } from './ImportScreen'
 import { JournalScreen } from './JournalScreen'
 import { MarketScreen } from './MarketScreen'
 import { NewsScreen } from './NewsScreen'
-import { ReviewScreen } from './ReviewScreen'
 import { RulesScreen } from './RulesScreen'
 import { SectorsScreen } from './SectorsScreen'
 import { SettingsScreen } from './SettingsScreen'
-import { SourcesScreen } from './SourcesScreen'
 import { SuggestionsScreen } from './SuggestionsScreen'
 import { SystemScreen } from './SystemScreen'
 import { TaxDeskScreen } from './TaxDeskScreen'
-import { ThemesScreen } from './ThemesScreen'
 import { TodayScreen } from './TodayScreen'
 import { UniverseScreen } from './UniverseScreen'
 import { WatchlistScreen } from './WatchlistScreen'
@@ -86,14 +78,6 @@ export const SCREENS = [
     icon: Receipt,
     group: 'portfolio',
     component: TaxDeskScreen,
-  },
-  {
-    id: 'import',
-    path: '/import',
-    label: 'Import',
-    icon: Upload,
-    group: 'portfolio',
-    component: ImportScreen,
   },
   {
     id: 'suggestions',
@@ -168,30 +152,6 @@ export const SCREENS = [
     icon: NotebookPen,
     group: 'research',
     component: JournalScreen,
-  },
-  {
-    id: 'sources',
-    path: '/sources',
-    label: 'Sources',
-    icon: FileText,
-    group: 'research',
-    component: SourcesScreen,
-  },
-  {
-    id: 'themes',
-    path: '/themes',
-    label: 'Themes',
-    icon: Lightbulb,
-    group: 'research',
-    component: ThemesScreen,
-  },
-  {
-    id: 'review',
-    path: '/review',
-    label: 'Review',
-    icon: ClipboardCheck,
-    group: 'research',
-    component: ReviewScreen,
   },
   {
     id: 'news',

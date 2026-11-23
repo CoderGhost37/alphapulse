@@ -733,7 +733,8 @@ function PreviewCard({ show }: { show: Open }) {
       )}
       {data && choices.length === 0 && (
         <EmptyState icon={Receipt} title="Nothing held">
-          Enter an account and its buys on the <Link to="/import" className={styles.link}>Import</Link> screen first.
+          Holdings arrive with the daily Groww sync, and their buys come from the Groww trade export uploaded on{' '}
+          <Link to="/holdings" className={styles.link}>Holdings</Link>.
         </EmptyState>
       )}
       {choices.length > 0 && (

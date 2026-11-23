@@ -113,8 +113,8 @@ export function NewsScreen() {
           </div>
           {first.followed.length === 0 && (
             <p className={styles.hint}>
-              No name is held, on the watchlist or in research, so Upstox is asked for nothing. Enter a holding on
-              Import, or add a name on the Watchlist or Candidates screen.
+              No name is held, on the watchlist or in research, so Upstox is asked for nothing. Holdings arrive with the
+              daily Groww sync, and you can add a name on the Watchlist or Candidates screen.
             </p>
           )}
           {items.length === 0 ? (

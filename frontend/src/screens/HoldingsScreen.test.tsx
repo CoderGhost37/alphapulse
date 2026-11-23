@@ -390,11 +390,13 @@ describe('Holdings', () => {
     expect(screen.getAllByText(/Groww also lists 2 holdings with no lots yet/).length).toBeGreaterThan(0)
   })
 
-  it('points to the Import screen when nothing is held', async () => {
+  it('says where holdings come from when nothing is held', async () => {
     stubApi({ as_of: '2026-11-20', accounts: [], totals: totals({ value: null, invested: '0', gain: null }) })
     renderApp('/holdings')
     const empty = (await screen.findByText('No holdings yet')).parentElement
     expect(empty).not.toBeNull()
-    expect(within(empty!).getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/import')
+    expect(empty).toHaveTextContent('Holdings arrive with the daily Groww sync.')
+    expect(empty).toHaveTextContent('upload the Groww trade export on this page')
+    expect(within(empty!).queryByRole('link')).not.toBeInTheDocument()
   })
 })
