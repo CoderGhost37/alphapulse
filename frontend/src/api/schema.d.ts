@@ -1173,6 +1173,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream Live */
+        get: operations["stream_live_api_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/macro/series": {
         parameters: {
             query?: never;
@@ -4422,6 +4439,15 @@ export interface components {
              */
             factors: components["schemas"]["FactorWeightOut"][];
         };
+        /** FeedEvent */
+        FeedEvent: {
+            feed: components["schemas"]["FeedOut"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "feed";
+        };
         /**
          * FeedHealth
          * @enum {string}
@@ -7471,6 +7497,38 @@ export interface components {
              */
             status: "not_verified";
         };
+        /** QuoteOut */
+        QuoteOut: {
+            /**
+             * Previous Close
+             * @description The close the 1-day change is from.
+             */
+            previous_close: string | null;
+            /** Price */
+            price: string;
+            /**
+             * Quantity
+             * @description Last traded quantity. Null for an index.
+             */
+            quantity: number | null;
+            /** Traded At */
+            traded_at: string | null;
+        };
+        /** QuotesEvent */
+        QuotesEvent: {
+            /**
+             * Quotes
+             * @description The names whose quote changed since the last event. Keyed by symbol, `isin:<ISIN>` or `index:<code>`.
+             */
+            quotes: {
+                [key: string]: components["schemas"]["QuoteOut"];
+            };
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "quotes";
+        };
         /** RangeOut */
         RangeOut: {
             /**
@@ -9528,6 +9586,22 @@ export interface components {
              * @description Percent of the book, 2 places.
              */
             weight: string;
+        };
+        /** SnapshotEvent */
+        SnapshotEvent: {
+            feed: components["schemas"]["FeedOut"];
+            /**
+             * Quotes
+             * @description Every quote Redis holds, replacing what the client has. Keyed by symbol, `isin:<ISIN>` or `index:<code>`.
+             */
+            quotes: {
+                [key: string]: components["schemas"]["QuoteOut"];
+            };
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "snapshot";
         };
         /** SnapshotSeriesOut */
         SnapshotSeriesOut: {
@@ -14220,6 +14294,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    stream_live_api_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
         };

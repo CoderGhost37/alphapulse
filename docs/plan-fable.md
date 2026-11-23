@@ -408,6 +408,7 @@ AlphaPulse calls Upstox with plain `httpx2`, not the official `upstox-python-sdk
 25. Redis, watchlist model and screen.
 26. Feed process (Upstox v3 WebSocket) with calendar, reconnect and snapshot healing.
 27. Server-sent events stream and live tiles.
+   - **Built (23 Nov 2026).** `GET /api/live` relays the feed's quotes from Redis as server-sent events: a snapshot, then changed quotes at most once a second per name, and the feed's health when it changes. The Market and Today index tiles and the Watchlist's Close and 1 day cells show the live trade, the last trade with stale since, or the close, each labelled. Holdings stay end of day for now. See PROGRESS for the known behaviour.
 28. Tick rules, intraday bars, stop and trailing-stop suggestions.
 
 **Phase 6: research depth.**

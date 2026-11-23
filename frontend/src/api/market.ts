@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import type { StoredClose } from '../lib/shownPrice'
 import { api } from './client'
 import type { components } from './schema'
 
@@ -8,6 +9,11 @@ export type StripFlow = components['schemas']['StripFlowOut']
 export type FlowDay = components['schemas']['FlowDayOut']
 export type FlowFigure = components['schemas']['FlowFigureOut']
 export type MarketFlows = components['schemas']['FlowsOut']
+
+/** An index's latest stored close, for `useShownPrice`. */
+export function indexClose(index: StripIndex): StoredClose | null {
+  return index.day === null || index.close === null ? null : { close: index.close, day: index.day }
+}
 
 export const PARTICIPANT_LABELS: Record<StripFlow['participant'], string> = {
   fii: 'FII',
