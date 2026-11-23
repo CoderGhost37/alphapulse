@@ -167,7 +167,6 @@ describe('logging out', () => {
     const user = userEvent.setup()
     const { requests } = stubApi({ loggedIn: true })
     const { router } = renderApp('/themes')
-    await user.click(screen.getByRole('button', { name: 'Browse' }))
     const nav = screen.getByRole('navigation', { name: 'Main' })
 
     await user.click(within(nav).getByRole('button', { name: 'Log out' }))

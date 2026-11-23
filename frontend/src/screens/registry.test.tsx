@@ -1,6 +1,6 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { renderApp } from '../test/renderApp'
 import { NAV_GROUPS, SCREENS } from './registry'
 
@@ -41,9 +41,8 @@ describe('screen registry', () => {
 })
 
 describe('navigation', () => {
-  it('links to every registered screen and to nothing else', async () => {
+  it('links to every registered screen and to nothing else', () => {
     renderApp('/')
-    await userEvent.click(screen.getByRole('button', { name: 'Browse' }))
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const links = within(nav).getAllByRole('link')
     expect(links.map((a) => a.getAttribute('href')).sort()).toEqual(
@@ -54,18 +53,16 @@ describe('navigation', () => {
     }
   })
 
-  it('groups links under their group labels', async () => {
+  it('groups links under their group labels', () => {
     renderApp('/')
-    await userEvent.click(screen.getByRole('button', { name: 'Browse' }))
     const nav = screen.getByRole('navigation', { name: 'Main' })
     for (const group of NAV_GROUPS) {
       expect(within(nav).getByRole('group', { name: group.label })).toBeInTheDocument()
     }
   })
 
-  it('marks the current screen', async () => {
+  it('marks the current screen', () => {
     renderApp('/holdings')
-    await userEvent.click(screen.getByRole('button', { name: 'Browse' }))
     const nav = screen.getByRole('navigation', { name: 'Main' })
     expect(within(nav).getByRole('link', { name: 'Holdings' })).toHaveAttribute(
       'aria-current',
@@ -76,12 +73,53 @@ describe('navigation', () => {
 
   it('moves between screens when a link is followed', async () => {
     renderApp('/')
-    await userEvent.click(screen.getByRole('button', { name: 'Browse' }))
     const nav = screen.getByRole('navigation', { name: 'Main' })
     await userEvent.click(within(nav).getByRole('link', { name: 'Tax lot desk' }))
     expect(screen.getByRole('heading', { level: 1, name: 'Tax lot desk' })).toBeInTheDocument()
     expect(document.title).toBe('Tax lot desk · AlphaPulse')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the desktop sidebar collapsed after remount and preserves named links', async () => {
+    const user = userEvent.setup()
+    const { unmount } = renderApp('/holdings')
+    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('link', { name: 'Holdings' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    unmount()
+
+    renderApp('/holdings')
+    await user.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('opens a phone menu, closes after navigation, and never mounts it on desktop', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('innerWidth', 390)
+    renderApp('/')
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+    const dialog = screen.getByRole('dialog', { name: 'Browse AlphaPulse' })
+    await user.click(within(dialog).getByRole('link', { name: 'Tax lot desk' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Tax lot desk' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+    act(() => {
+      vi.stubGlobal('innerWidth', 1280)
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+
+    act(() => {
+      vi.stubGlobal('innerWidth', 390)
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false')
   })
 })
 

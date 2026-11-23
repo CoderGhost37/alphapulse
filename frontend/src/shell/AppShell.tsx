@@ -1,22 +1,22 @@
-import { Menu } from 'lucide-react'
+import { Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { AUTH_STATE, loginPath, useAuthState } from '../api/auth'
 import { setUnauthorizedHandler } from '../api/client'
 import { Button } from '../components/Button'
 import { Sheet } from '../components/Sheet'
 import { screenForPath } from '../screens/registry'
-import { useTheme } from '../theme/theme'
+import { useTheme, type Theme } from '../theme/theme'
 import styles from './AppShell.module.css'
 import { Disclaimer } from './Disclaimer'
 import { Logo } from './Logo'
-import { Nav, PrimaryNav } from './Nav'
+import { Nav } from './Nav'
 import { ThemeToggle } from './ThemeToggle'
 
 export function AppShell() {
   const { theme, toggleTheme } = useTheme()
-  const [menuOpen, setMenuOpen] = useState(false)
+  const mobile = useSyncExternalStore(subscribeViewport, isMobile)
   const { pathname, search } = useLocation()
   const screen = screenForPath(pathname)
   const auth = useAuthState()
@@ -46,39 +46,109 @@ export function AppShell() {
   if (auth.data?.authenticated === false) return <Navigate to={loginPath(pathname + search)} replace />
 
   return (
-    <div className={styles.shell}>
+    <div className={mobile ? styles.mobile : styles.shell}>
       <a className={styles.skip} href="#content">
         Skip to content
       </a>
 
-      <header className={styles.masthead}>
-        <div className={styles.mastheadInner}>
-          <Logo />
-          <PrimaryNav />
-          <div className={styles.utilities}>
-            <ThemeToggle theme={theme} onToggle={toggleTheme} />
-            <Button
-              variant="secondary"
-              onClick={() => setMenuOpen(true)}
-              className={styles.browse}
-              aria-haspopup="dialog"
-              aria-expanded={menuOpen}
-            >
-              <Menu size={16} aria-hidden />
-              <span>Browse</span>
-            </Button>
-          </div>
-        </div>
-      </header>
+      {mobile ? (
+        <MobileHeader theme={theme} onToggleTheme={toggleTheme} />
+      ) : (
+        <DesktopSidebar theme={theme} onToggleTheme={toggleTheme} />
+      )}
 
-      <main id="content" className={styles.content} tabIndex={-1}>
-        <Outlet />
-      </main>
-      <Disclaimer />
-
-      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title="Browse AlphaPulse" side="left">
-        <Nav onNavigate={() => setMenuOpen(false)} />
-      </Sheet>
+      <div className={styles.column}>
+        <main id="content" className={styles.content} tabIndex={-1}>
+          <Outlet />
+        </main>
+        <Disclaimer />
+      </div>
     </div>
+  )
+}
+
+const COLLAPSED_KEY = 'alphapulse.sidebarCollapsed'
+
+function isMobile() {
+  return window.innerWidth <= 760
+}
+
+function subscribeViewport(listener: () => void) {
+  window.addEventListener('resize', listener)
+  return () => window.removeEventListener('resize', listener)
+}
+
+function readCollapsed() {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+interface NavigationChromeProps {
+  theme: Theme
+  onToggleTheme: () => void
+}
+
+function DesktopSidebar({ theme, onToggleTheme }: NavigationChromeProps) {
+  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const navId = useId()
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose
+  const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar'
+
+  function toggleSidebar() {
+    const next = !collapsed
+    setCollapsed(next)
+    try {
+      localStorage.setItem(COLLAPSED_KEY, String(next))
+    } catch {
+      // The choice still applies in this tab when browser storage is blocked.
+    }
+  }
+
+  return (
+    <aside className={styles.sidebar} data-collapsed={collapsed}>
+      <div className={styles.sidebarTop}>
+        <Logo compact={collapsed} />
+        <Button
+          variant="ghost"
+          className={styles.sidebarToggle}
+          onClick={toggleSidebar}
+          aria-label={label}
+          aria-controls={navId}
+          aria-expanded={!collapsed}
+          title={label}
+        >
+          <ToggleIcon size={18} aria-hidden />
+        </Button>
+      </div>
+      <div className={styles.sidebarLinks} id={navId}>
+        <Nav compact={collapsed} />
+      </div>
+      <div className={styles.sidebarFoot}>
+        <ThemeToggle theme={theme} onToggle={onToggleTheme} compact={collapsed} />
+      </div>
+    </aside>
+  )
+}
+
+function MobileHeader({ theme, onToggleTheme }: NavigationChromeProps) {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <header className={styles.mobileHeader}>
+      <Logo />
+      <div className={styles.utilities}>
+        <ThemeToggle theme={theme} onToggle={onToggleTheme} compact />
+        <Button variant="secondary" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}>
+          <Menu size={16} aria-hidden />
+          Menu
+        </Button>
+      </div>
+      <Sheet open={open} onClose={() => setOpen(false)} title="Browse AlphaPulse" side="left">
+        <Nav onNavigate={() => setOpen(false)} />
+      </Sheet>
+    </header>
   )
 }
