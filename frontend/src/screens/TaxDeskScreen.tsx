@@ -734,7 +734,7 @@ function PreviewCard({ show }: { show: Open }) {
       {data && choices.length === 0 && (
         <EmptyState icon={Receipt} title="Nothing held">
           Holdings arrive with the daily Groww sync, and their buys come from the Groww trade export uploaded on{' '}
-          <Link to="/holdings" className={styles.link}>Holdings</Link>.
+          <Link to="/portfolio" className={styles.link}>Holdings</Link>.
         </EmptyState>
       )}
       {choices.length > 0 && (
@@ -940,7 +940,7 @@ export function TaxDeskScreen() {
   const [year, setYear] = useState<number | null>(null)
   return (
     <Page>
-      <PageHeader title="Tax lot desk" description="What a sale would cost in tax before you place it yourself, and the gains you have realised this year. Every figure opens its working." />
+      <PageHeader title="Tax" description="What a sale would cost in tax before you place it yourself, and the gains you have realised this year. Every figure opens its working." />
       <p role="note" className={desk.disclaimer}>
         {DISCLAIMER}
       </p>

@@ -131,7 +131,7 @@ function BookCard() {
           : 'Valued at the latest stored Upstox close or AMFI NAV.'
       }
       actions={
-        <Link className={styles.link} to="/holdings">
+        <Link className={styles.link} to="/portfolio">
           Holdings
         </Link>
       }
@@ -160,19 +160,19 @@ function SuggestionsCard() {
   const open = suggestions.data?.counts.open ?? 0
   return (
     <Card
-      title="Suggestions"
+      title="Alerts"
       description={`What your rules and the data health checks ask you to consider, the newest ${TOP_SUGGESTIONS} open first.`}
       actions={
-        <Link className={styles.link} to="/suggestions">
-          Inbox
+        <Link className={styles.link} to="/alerts">
+          All alerts
         </Link>
       }
     >
-      {suggestions.isPending && <p role="status">Loading the suggestions.</p>}
+      {suggestions.isPending && <p role="status">Loading the alerts.</p>}
       {suggestions.isError && <p role="alert">{suggestions.error.message}</p>}
       {suggestions.data && open === 0 && (
         <EmptyState icon={Inbox} title="Nothing open" compact>
-          <p>A suggestion arrives when one of your rules fires, a job fails or the Upstox token nears its expiry.</p>
+          <p>An alert arrives when one of your rules fires, a job fails or the Upstox token nears its expiry.</p>
         </EmptyState>
       )}
       {suggestions.data && open > 0 && (
@@ -180,7 +180,7 @@ function SuggestionsCard() {
           <p className={styles.funnelLine}>
             <strong className="tabular">{formatQuantity(String(open))}</strong> open
           </p>
-          <ol className={styles.suggestionList} aria-label="Newest open suggestions">
+          <ol className={styles.suggestionList} aria-label="Newest open alerts">
             {suggestions.data.suggestions.map((suggestion) => (
               <li key={suggestion.id} className={styles.suggestion}>
                 <strong>{suggestion.headline}</strong>
@@ -280,7 +280,7 @@ function HeadlinesCard() {
       title="Headlines"
       description={`The newest Upstox news of the last ${NEWS_DAYS} days on names held, watched or in research, up to ${HEADLINES}.`}
       actions={
-        <Link className={styles.link} to="/news">
+        <Link className={styles.link} to="/market/news">
           All news
         </Link>
       }
@@ -308,7 +308,7 @@ export function TodayScreen() {
         title="Today"
         actions={
           <Button variant="primary" asChild>
-            <Link to="/holdings">View holdings <ArrowRight size={15} aria-hidden /></Link>
+            <Link to="/portfolio">View holdings <ArrowRight size={15} aria-hidden /></Link>
           </Button>
         }
       />

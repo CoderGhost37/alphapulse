@@ -437,7 +437,7 @@ describe('Today', () => {
     const xirr = book.getByText('XIRR, a year').closest('div') as HTMLElement
     expect(xirr).toHaveTextContent('Up ▲+18.50%')
     expect(xirr).toHaveTextContent('closed by the value on 21 Nov 2026')
-    expect(book.getByRole('link', { name: 'Holdings' })).toHaveAttribute('href', '/holdings')
+    expect(book.getByRole('link', { name: 'Holdings' })).toHaveAttribute('href', '/portfolio')
   })
 
   it('says why the book has no value when nothing is priced', async () => {
@@ -470,9 +470,9 @@ describe('Today', () => {
       within(item).queryByRole('link')?.getAttribute('href') ?? null,
     ])
     expect(read).toEqual([
-      ['1 of 3 jobs failed on their last run', '/system'],
-      ['Upstox token: expiring soon', '/system'],
-      ['1 holding has a price more than 7 days old', '/holdings'],
+      ['1 of 3 jobs failed on their last run', '/settings/system'],
+      ['Upstox token: expiring soon', '/settings/system'],
+      ['1 holding has a price more than 7 days old', '/portfolio'],
       ['RELIANCE: a corporate action is not confirmed', null],
       ['1 scheme held has its tax class to review, so the sell preview cannot estimate its tax', '/settings'],
       ['2 of 3 tax rules need review', '/settings'],
@@ -513,27 +513,27 @@ describe('Today', () => {
     ])
     expect(list.getAllByRole('listitem')[0]).toHaveTextContent('approve the API key on the Groww Cloud keys page')
     expect(list.getAllByRole('listitem')[1]).toHaveTextContent('RELIANCE, Groww 9 against lots 6')
-    expect(within(list.getAllByRole('listitem')[1]).getByRole('link', { name: 'Fix on Holdings, Groww trade export' })).toHaveAttribute(
+    expect(within(list.getAllByRole('listitem')[1]).getByRole('link', { name: 'Fix on Portfolio, Groww trade export' })).toHaveAttribute(
       'href',
-      '/holdings',
+      '/portfolio',
     )
     const yourBook = await card('Portfolio')
     expect(yourBook.getByText(/Groww lists 3 holdings with no lots yet/)).toBeInTheDocument()
   })
 
-  it('shows the open suggestions count and the newest three, linked to the inbox', async () => {
+  it('shows the open suggestions count and the newest three, linked to Alerts', async () => {
     const asked = stubApi(FULL)
     renderApp('/')
 
-    const suggestions = await card('Suggestions')
+    const suggestions = await card('Alerts')
     expect(await suggestions.findByText('open')).toHaveTextContent('4 open')
-    const newest = within(suggestions.getByRole('list', { name: 'Newest open suggestions' }))
+    const newest = within(suggestions.getByRole('list', { name: 'Newest open alerts' }))
     expect(newest.getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent)).toEqual([
       'The job_1 job failed',
       'The job_2 job failed',
       'The job_3 job failed',
     ])
-    expect(suggestions.getByRole('link', { name: 'Inbox' })).toHaveAttribute('href', '/suggestions')
+    expect(suggestions.getByRole('link', { name: 'All alerts' })).toHaveAttribute('href', '/alerts')
     expect(asked).toContain('/api/suggestions?state=open&limit=3')
   })
 
@@ -561,7 +561,7 @@ describe('Today', () => {
       'Portfolio',
       'Market',
       'Needs attention',
-      'Suggestions',
+      'Alerts',
       'Watchlist movers',
       'Headlines',
     ])
@@ -577,7 +577,7 @@ describe('Today', () => {
     expect(headlines.getByRole('link', { name: /^Story 1\b/ })).toHaveAttribute('href', 'https://upstox.com/news/1')
     expect(headlines.queryByText('Summary 1')).not.toBeInTheDocument()
     expect(asked).toContain('/api/news?days=7&source=upstox&limit=10')
-    expect(headlines.getByRole('link', { name: 'All news' })).toHaveAttribute('href', '/news')
+    expect(headlines.getByRole('link', { name: 'All news' })).toHaveAttribute('href', '/market/news')
   })
 
   it('says why each section is empty', async () => {
@@ -594,7 +594,7 @@ describe('Today', () => {
     expect(await book.findByText('No holdings yet. They arrive with the daily Groww sync.')).toBeInTheDocument()
     expect(book.queryByRole('link', { name: 'Import' })).not.toBeInTheDocument()
     expect(await (await card('Needs attention')).findByText('Nothing needs you')).toBeInTheDocument()
-    expect(await (await card('Suggestions')).findByText('Nothing open')).toBeInTheDocument()
+    expect(await (await card('Alerts')).findByText('Nothing open')).toBeInTheDocument()
     expect(await (await card('Watchlist movers')).findByText('Nothing is on the watchlist')).toBeInTheDocument()
     const headlines = await card('Headlines')
     expect(await headlines.findByText('No headlines in the last 7 days')).toBeInTheDocument()
@@ -612,7 +612,7 @@ describe('Today', () => {
     stubApi(FULL, ['strip', 'holdings', 'watchlist', 'news', 'suggestions'])
     renderApp('/')
 
-    expect(await (await card('Suggestions')).findByRole('alert')).toHaveTextContent('The suggestions could not be loaded.')
+    expect(await (await card('Alerts')).findByRole('alert')).toHaveTextContent('The suggestions could not be loaded.')
     expect(await (await card('Market')).findByRole('alert')).toHaveTextContent('The market strip could not be loaded.')
     expect(await (await card('Portfolio')).findByRole('alert')).toHaveTextContent('The holdings could not be loaded.')
     expect(await (await card('Watchlist movers')).findByRole('alert')).toHaveTextContent('The watchlist could not be loaded.')

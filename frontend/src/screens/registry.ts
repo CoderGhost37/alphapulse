@@ -1,21 +1,5 @@
-import {
-  Briefcase,
-  Eye,
-  Funnel,
-  FileSearch,
-  Globe,
-  Landmark,
-  HeartPulse,
-  Inbox,
-  Layers,
-  LayoutDashboard,
-  ListChecks,
-  NotebookPen,
-  Newspaper,
-  Receipt,
-  Settings,
-  SlidersHorizontal,
-} from 'lucide-react'
+import { Bell, Briefcase, Globe, LayoutDashboard, Settings } from 'lucide-react'
+import { AdvancedListScreen } from './AdvancedListScreen'
 import { CandidatesScreen } from './CandidatesScreen'
 import { DossierScreen } from './DossierScreen'
 import { FundsScreen } from './FundsScreen'
@@ -32,164 +16,158 @@ import { TaxDeskScreen } from './TaxDeskScreen'
 import { TodayScreen } from './TodayScreen'
 import { UniverseScreen } from './UniverseScreen'
 import { WatchlistScreen } from './WatchlistScreen'
-import type { NavGroup, Screen } from './types'
-
-export const NAV_GROUPS: readonly { id: NavGroup; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'portfolio', label: 'Portfolio' },
-  { id: 'signals', label: 'Signals' },
-  { id: 'research', label: 'Research' },
-  { id: 'system', label: 'System' },
-]
+import type { Destination, Entry, SidebarTabs, Tab } from './types'
 
 /**
- * The one list of v1 screens, in navigation order. The router and the nav both read it,
- * so a screen cannot exist in one and not the other.
+ * The one list of screens. The sidebar shows the `screen` and `tabs` entries in this order,
+ * the router serves every entry and tab, and Settings, Advanced lists the `advanced` entries.
  */
-export const SCREENS = [
+export const ENTRIES: readonly Entry[] = [
   {
+    kind: 'screen',
     id: 'today',
     path: '/',
     label: 'Today',
     icon: LayoutDashboard,
-    group: 'overview',
     component: TodayScreen,
   },
   {
-    id: 'holdings',
-    path: '/holdings',
-    label: 'Holdings',
+    kind: 'tabs',
+    id: 'portfolio',
+    path: '/portfolio',
+    label: 'Portfolio',
     icon: Briefcase,
-    group: 'portfolio',
-    component: HoldingsScreen,
+    tabs: [
+      { id: 'holdings', label: 'Holdings', component: HoldingsScreen },
+      { id: 'tax', segment: 'tax', label: 'Tax', component: TaxDeskScreen },
+    ],
   },
   {
-    id: 'watchlist',
-    path: '/watchlist',
-    label: 'Watchlist',
-    icon: Eye,
-    group: 'portfolio',
-    component: WatchlistScreen,
-  },
-  {
-    id: 'tax-lots',
-    path: '/tax-lots',
-    label: 'Tax lot desk',
-    icon: Receipt,
-    group: 'portfolio',
-    component: TaxDeskScreen,
-  },
-  {
-    id: 'suggestions',
-    path: '/suggestions',
-    label: 'Suggestions',
-    icon: Inbox,
-    group: 'signals',
-    component: SuggestionsScreen,
-  },
-  {
-    id: 'rules',
-    path: '/rules',
-    label: 'Rules',
-    icon: SlidersHorizontal,
-    group: 'signals',
-    component: RulesScreen,
-  },
-  {
-    id: 'dossier',
-    path: '/dossier',
-    label: 'Dossier',
-    icon: FileSearch,
-    group: 'research',
-    component: DossierScreen,
-    param: 'isin',
-  },
-  {
-    id: 'funds',
-    path: '/funds',
-    label: 'Funds',
-    icon: Landmark,
-    group: 'research',
-    component: FundsScreen,
-    param: 'code',
-  },
-  {
+    kind: 'tabs',
     id: 'market',
     path: '/market',
     label: 'Market',
     icon: Globe,
-    group: 'research',
-    component: MarketScreen,
+    tabs: [
+      { id: 'market', label: 'Market', component: MarketScreen },
+      { id: 'news', segment: 'news', label: 'News', component: NewsScreen },
+    ],
   },
   {
-    id: 'sectors',
-    path: '/sectors',
-    label: 'Sectors',
-    icon: Layers,
-    group: 'research',
-    component: SectorsScreen,
+    kind: 'screen',
+    id: 'alerts',
+    path: '/alerts',
+    label: 'Alerts',
+    icon: Bell,
+    component: SuggestionsScreen,
   },
   {
-    id: 'screen',
-    path: '/screen',
-    label: 'Screen',
-    icon: Funnel,
-    group: 'research',
-    component: UniverseScreen,
-  },
-  {
-    id: 'candidates',
-    path: '/candidates',
-    label: 'Candidates',
-    icon: ListChecks,
-    group: 'research',
-    component: CandidatesScreen,
-  },
-  {
-    id: 'journal',
-    path: '/journal',
-    label: 'Journal',
-    icon: NotebookPen,
-    group: 'research',
-    component: JournalScreen,
-  },
-  {
-    id: 'news',
-    path: '/news',
-    label: 'News',
-    icon: Newspaper,
-    group: 'research',
-    component: NewsScreen,
-  },
-  {
-    id: 'system',
-    path: '/system',
-    label: 'System',
-    icon: HeartPulse,
-    group: 'system',
-    component: SystemScreen,
-  },
-  {
+    kind: 'tabs',
     id: 'settings',
     path: '/settings',
     label: 'Settings',
     icon: Settings,
-    group: 'system',
-    component: SettingsScreen,
+    tabs: [
+      { id: 'settings', label: 'Settings', component: SettingsScreen },
+      { id: 'system', segment: 'system', label: 'System', component: SystemScreen },
+      { id: 'advanced', segment: 'advanced', label: 'Advanced', component: AdvancedListScreen },
+    ],
   },
-] as const satisfies readonly Screen[]
+  {
+    kind: 'advanced',
+    id: 'dossier',
+    path: '/dossier',
+    label: 'Dossier',
+    purpose: 'One company on one page: how it compares with others in its sector, what its price assumes and its warning signs.',
+    component: DossierScreen,
+    param: 'isin',
+  },
+  {
+    kind: 'advanced',
+    id: 'funds',
+    path: '/funds',
+    label: 'Funds',
+    purpose: 'Every mutual fund scheme, compared on what it costs and how it has returned.',
+    component: FundsScreen,
+    param: 'code',
+  },
+  {
+    kind: 'advanced',
+    id: 'watchlist',
+    path: '/watchlist',
+    label: 'Watchlist',
+    purpose: 'The companies you keep an eye on, with their latest prices.',
+    component: WatchlistScreen,
+  },
+  {
+    kind: 'advanced',
+    id: 'rules',
+    path: '/rules',
+    label: 'Rules',
+    purpose: 'The rules that raise alerts, and each time one did.',
+    component: RulesScreen,
+  },
+  {
+    kind: 'advanced',
+    id: 'sectors',
+    path: '/sectors',
+    label: 'Sectors',
+    purpose: 'How each sector scores, and which sector each company belongs to.',
+    component: SectorsScreen,
+  },
+  {
+    kind: 'advanced',
+    id: 'screen',
+    path: '/screen',
+    label: 'Screen',
+    purpose: 'Narrows the Nifty 500 down to a short list worth a closer look.',
+    component: UniverseScreen,
+  },
+  {
+    kind: 'advanced',
+    id: 'candidates',
+    path: '/candidates',
+    label: 'Candidates',
+    purpose: 'The companies you are looking into, with your notes and decision on each.',
+    component: CandidatesScreen,
+  },
+  {
+    kind: 'advanced',
+    id: 'journal',
+    path: '/journal',
+    label: 'Journal',
+    purpose: 'Every research decision you took, and how the price moved after it.',
+    component: JournalScreen,
+  },
+]
 
-export type ScreenId = (typeof SCREENS)[number]['id']
+export const SIDEBAR = ENTRIES.filter((entry) => entry.kind !== 'advanced')
 
-export function screenForPath(pathname: string): Screen | undefined {
-  const normalised = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  return SCREENS.find(
-    (screen) =>
-      screen.path === normalised ||
-      ('param' in screen && normalised.startsWith(`${screen.path}/`) && !normalised.slice(screen.path.length + 1).includes('/')),
-  )
+export const ADVANCED = ENTRIES.filter((entry) => entry.kind === 'advanced')
+
+export function tabPath(section: SidebarTabs, tab: Tab): string {
+  return 'segment' in tab ? `${section.path}/${tab.segment}` : section.path
 }
 
-export function screensInGroup(group: NavGroup): Screen[] {
-  return SCREENS.filter((screen) => screen.group === group)
+/** Every address with a screen: each sidebar screen, each tab and each advanced screen. */
+export const DESTINATIONS: readonly Destination[] = ENTRIES.flatMap((entry): Destination[] => {
+  switch (entry.kind) {
+    case 'screen':
+      return [{ path: entry.path, label: entry.label }]
+    case 'tabs':
+      return entry.tabs.map((tab) => ({ path: tabPath(entry, tab), label: tab.label }))
+    case 'advanced':
+      return [{ path: entry.path, label: entry.label, param: entry.param }]
+  }
+})
+
+export function destinationForPath(pathname: string): Destination | undefined {
+  const normalised = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  return DESTINATIONS.find(
+    (destination) =>
+      destination.path === normalised ||
+      (destination.param !== undefined &&
+        normalised.startsWith(`${destination.path}/`) &&
+        !normalised.slice(destination.path.length + 1).includes('/')),
+  )
 }

@@ -123,7 +123,7 @@ export function NewsScreen() {
                 ? 'Upstox has sent nothing for this name. It sends each name’s latest few items.'
                 : source
                   ? 'This source has sent nothing in that time.'
-                  : 'The news jobs have stored nothing yet. The System screen shows their runs.'}
+                  : 'The news jobs have stored nothing yet. The System tab under Settings shows their runs.'}
             </EmptyState>
           ) : (
             <NewsList items={items} sources={first.sources} />

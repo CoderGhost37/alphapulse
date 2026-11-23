@@ -61,13 +61,13 @@ function healthRow(name: string) {
 describe('System screen health', () => {
   it('says it is checking while the first reading is on its way', () => {
     vi.stubGlobal('fetch', () => new Promise(() => {}))
-    renderApp('/system')
+    renderApp('/settings/system')
     expect(screen.getByRole('status')).toHaveTextContent('Checking the API.')
   })
 
   it('shows a healthy api and database with the IST time of the check', async () => {
     const fetchMock = stubFetch(healthResponse({ status: 'ok', database: 'ok' }))
-    renderApp('/system')
+    renderApp('/settings/system')
 
     await waitFor(() => expect(healthRow('API').getByText('OK')).toBeInTheDocument())
     expect(healthRow('Database').getByText('OK')).toBeInTheDocument()
@@ -79,7 +79,7 @@ describe('System screen health', () => {
 
   it('shows a reachable api with a failing database as degraded, not as an outage', async () => {
     stubFetch(healthResponse({ status: 'degraded', database: 'error' }, 503))
-    renderApp('/system')
+    renderApp('/settings/system')
 
     await waitFor(() => expect(healthRow('API').getByText('Degraded')).toBeInTheDocument())
     expect(healthRow('Database').getByText('Error')).toBeInTheDocument()
@@ -88,7 +88,7 @@ describe('System screen health', () => {
 
   it('shows an outage when the api cannot be reached', async () => {
     stubFetch(new TypeError('Failed to fetch'))
-    renderApp('/system')
+    renderApp('/settings/system')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The browser could not reach the API.')
     expect(healthRow('API').getByText('Unreachable')).toBeInTheDocument()
@@ -98,7 +98,7 @@ describe('System screen health', () => {
 
   it('shows an outage when a proxy answers with an error and no health reading', async () => {
     stubFetch(new Response('', { status: 504 }))
-    renderApp('/system')
+    renderApp('/settings/system')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 504')
     expect(healthRow('API').getByText('Unreachable')).toBeInTheDocument()
@@ -106,7 +106,7 @@ describe('System screen health', () => {
 
   it('recovers when the api comes back and the reader checks again', async () => {
     stubFetch(new TypeError('Failed to fetch'), healthResponse({ status: 'ok', database: 'ok' }))
-    renderApp('/system')
+    renderApp('/settings/system')
     await screen.findByRole('alert')
 
     await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
@@ -117,7 +117,7 @@ describe('System screen health', () => {
 
   it('does not present an old reading as current after the api goes away', async () => {
     stubFetch(healthResponse({ status: 'ok', database: 'ok' }), new TypeError('Failed to fetch'))
-    renderApp('/system')
+    renderApp('/settings/system')
     await waitFor(() => expect(healthRow('API').getByText('OK')).toBeInTheDocument())
 
     await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
@@ -130,7 +130,7 @@ describe('System screen health', () => {
 
   it('opens the calculation behind the status with its source and time', async () => {
     stubFetch(healthResponse({ status: 'ok', database: 'ok' }))
-    renderApp('/system')
+    renderApp('/settings/system')
     await waitFor(() => expect(healthRow('API').getByText('OK')).toBeInTheDocument())
 
     await userEvent.click(screen.getByRole('button', { name: /how was this calculated/i }))
@@ -143,7 +143,7 @@ describe('System screen health', () => {
 
 describe('System screen sections without data', () => {
   it('lists every section from the plan as a labelled empty state with its build item', () => {
-    renderApp('/system')
+    renderApp('/settings/system')
     const titles = SYSTEM_SECTIONS.map((s) => s.title)
     expect(titles).toEqual(['Rate limits', 'Reconciliation', 'Notification log'])
     for (const section of SYSTEM_SECTIONS) {
@@ -168,7 +168,7 @@ describe('System screen OpenAI spend', () => {
       return healthResponse({ status: 'ok', database: 'ok' })
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderApp('/system')
+    renderApp('/settings/system')
 
     const card = within(await screen.findByRole('region', { name: 'OpenAI spend' }))
     const figures = within(await card.findByLabelText('OpenAI spend this month'))

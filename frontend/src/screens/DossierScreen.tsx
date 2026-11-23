@@ -190,7 +190,7 @@ function DossierNews({ isin }: { isin: string }) {
     <Card
       title="News"
       description={`The last ${NEWS_DAYS} days from Upstox, as sent. AlphaPulse never fetches the articles.`}
-      actions={<Link to={`/news?isin=${isin}`}>All news</Link>}
+      actions={<Link to={`/market/news?isin=${isin}`}>All news</Link>}
     >
       {news.isPending && <p className={styles.hint}>Loading the news.</p>}
       {news.isError && (

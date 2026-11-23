@@ -267,7 +267,7 @@ describe('Dossier', () => {
     )
     expect(within(item).queryByRole('list', { name: 'Names' })).not.toBeInTheDocument()
     expect(panel.getByText(/Upstox is asked only about names held, on the watchlist/)).toBeInTheDocument()
-    expect(panel.getByRole('link', { name: 'All news' })).toHaveAttribute('href', `/news?isin=${ISIN}`)
+    expect(panel.getByRole('link', { name: 'All news' })).toHaveAttribute('href', `/market/news?isin=${ISIN}`)
   })
 
   it('compares each metric with the sector median and ranks it', async () => {

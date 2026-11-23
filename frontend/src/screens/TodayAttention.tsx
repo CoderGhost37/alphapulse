@@ -46,7 +46,7 @@ function holdingItems(rows: readonly Holding[]): Item[] {
       status: 'error',
       title: `${plural(unpriced.length, 'holding has', 'holdings have')} no price, so the total leaves ${unpriced.length === 1 ? 'it' : 'them'} out`,
       detail: names(unpriced),
-      fix: { to: '/holdings', where: 'Holdings' },
+      fix: { to: '/portfolio', where: 'Portfolio' },
     })
   }
   const stale = held.filter((row) => row.price?.stale)
@@ -56,7 +56,7 @@ function holdingItems(rows: readonly Holding[]): Item[] {
       status: 'stale',
       title: `${plural(stale.length, 'holding has', 'holdings have')} a price more than 7 days old`,
       detail: names(stale, (row) => `${holdingLabel(row)}, ${row.price?.kind === 'nav' ? 'NAV' : 'close'} of ${formatIstDate(row.price?.day)}`),
-      fix: { to: '/holdings', where: 'Holdings' },
+      fix: { to: '/portfolio', where: 'Portfolio' },
     })
   }
   for (const row of rows.filter((holding) => holding.pending_actions.length > 0)) {
@@ -73,7 +73,7 @@ function holdingItems(rows: readonly Holding[]): Item[] {
       status: 'error',
       title: `${holdingLabel(row)}: the ledger does not add up`,
       detail: row.issues.join(' '),
-      fix: { to: '/holdings', where: 'Holdings, Groww trade export' },
+      fix: { to: '/portfolio', where: 'Portfolio, Groww trade export' },
     })
   }
   const unreconciled = rows.filter((row) => row.reconciliation?.status === 'unreconciled')
@@ -86,7 +86,7 @@ function holdingItems(rows: readonly Holding[]): Item[] {
         unreconciled,
         (row) => `${holdingLabel(row)}, Groww ${row.reconciliation?.broker_quantity} against lots ${row.reconciliation?.lots_quantity}`,
       ),
-      fix: { to: '/holdings', where: 'Holdings, Groww trade export' },
+      fix: { to: '/portfolio', where: 'Portfolio, Groww trade export' },
     })
   }
   const unsettled = held.filter((row) => row.class_confirmed === false)
@@ -110,7 +110,7 @@ function withoutLotsItem(book: Holdings): Item | null {
     status: 'estimated',
     title: `${plural(count, 'Groww holding has', 'Groww holdings have')} no lots yet`,
     detail: 'Holdings shows their quantity and value, but no cost, gain or tax preview until the Groww trade export is imported.',
-    fix: { to: '/holdings', where: 'Holdings' },
+    fix: { to: '/portfolio', where: 'Portfolio' },
   }
 }
 
@@ -141,7 +141,7 @@ export function AttentionCard() {
       status: 'error',
       title: `${failed.length} of ${jobs.data.length} jobs failed on their last run`,
       detail: failed.map((job) => job.name).join(', '),
-      fix: { to: '/system', where: 'System' },
+      fix: { to: '/settings/system', where: 'Settings, System' },
     })
   }
   const upstox = connections.data?.find((connection) => connection.provider === 'upstox')
@@ -151,7 +151,7 @@ export function AttentionCard() {
       status: STATES[upstox.state].status,
       title: `Upstox token: ${STATES[upstox.state].label.toLowerCase()}`,
       detail: `${upstox.detail ? `${upstox.detail} ` : ''}${daysLeft(upstox.days_left).trim()} ${TODO.upstox[upstox.state] ?? ''}`.trim(),
-      fix: { to: '/system', where: 'System, Connections' },
+      fix: { to: '/settings/system', where: 'Settings, System' },
     })
   }
   const groww = connections.data?.find((connection) => connection.provider === 'groww')
@@ -161,7 +161,7 @@ export function AttentionCard() {
       status: STATES[groww.state].status,
       title: `Groww sync: ${STATES[groww.state].label.toLowerCase()}`,
       detail: `${groww.detail ? `${groww.detail} ` : ''}${TODO.groww[groww.state] ?? ''}`.trim(),
-      fix: { to: '/system', where: 'System, Connections' },
+      fix: { to: '/settings/system', where: 'Settings, System' },
     })
   }
   if (holdings.data) {

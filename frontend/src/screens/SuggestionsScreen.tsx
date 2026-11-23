@@ -155,7 +155,7 @@ function HealthWorking({ suggestion }: { suggestion: Suggestion }) {
         <div>
           <dt>Fix it on</dt>
           <dd>
-            <Link to="/system" className={styles.link}>
+            <Link to="/settings/system" className={styles.link}>
               System
             </Link>
           </dd>
@@ -215,7 +215,7 @@ function HealthWorking({ suggestion }: { suggestion: Suggestion }) {
       <div>
         <dt>Fix it on</dt>
         <dd>
-          <Link to="/system" className={styles.link}>
+          <Link to="/settings/system" className={styles.link}>
             System
           </Link>
         </dd>
@@ -358,22 +358,22 @@ export function SuggestionsScreen() {
   return (
     <Page>
       <PageHeader
-        title="Suggestions"
+        title="Alerts"
         description="What your rules and the data health checks ask you to consider, open first and newest first. Each opens the rule and the numbers behind it. You place every order yourself."
       />
       <Card title="Inbox" description="Snooze one to put it away for a while, dismiss it, or mark that you acted on it yourself.">
         <Filter label="State" values={STATES} chosen={state} names={STATE_NAMES} counts={data?.counts} onChoose={setState} />
         <Filter label="Kind" values={KINDS} chosen={kind} names={KIND_NAMES} onChoose={setKind} />
-        {suggestions.isPending && <p className={styles.hint}>Loading the suggestions.</p>}
+        {suggestions.isPending && <p className={styles.hint}>Loading the alerts.</p>}
         {suggestions.isError && (
           <p role="alert" className={styles.error}>
             {suggestions.error.message}
           </p>
         )}
         {data && data.suggestions.length === 0 && (
-          <EmptyState icon={Inbox} title={state ? `Nothing ${STATE_NAMES[state].toLowerCase()}` : 'No suggestions yet'} compact>
+          <EmptyState icon={Inbox} title={state ? `Nothing ${STATE_NAMES[state].toLowerCase()}` : 'No alerts yet'} compact>
             <p>
-              A suggestion arrives when one of your{' '}
+              An alert arrives when one of your{' '}
               <Link to="/rules" className={styles.link}>
                 rules
               </Link>{' '}
@@ -382,7 +382,7 @@ export function SuggestionsScreen() {
           </EmptyState>
         )}
         {data && data.suggestions.length > 0 && (
-          <ul className={styles.list} aria-label="Suggestions">
+          <ul className={styles.list} aria-label="Alerts">
             {data.suggestions.map((suggestion) => (
               <SuggestionItem key={suggestion.id} suggestion={suggestion} specs={specs} show={setCalculation} />
             ))}

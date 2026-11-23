@@ -289,7 +289,7 @@ describe('Tax lot desk', () => {
   it('sends the holding, quantity and price, and shows lots, tax and the waiting line', async () => {
     const posted = stubApi()
     const user = userEvent.setup()
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
 
     const result = await runPreview(user, '2400')
 
@@ -309,7 +309,7 @@ describe('Tax lot desk', () => {
   it('opens the working of a rule’s tax with its source and verified date', async () => {
     stubApi()
     const user = userEvent.setup()
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
     const result = await runPreview(user)
 
     await user.click(result.getByRole('button', { name: `Tax under rule ${RULE.code}, how was this calculated` }))
@@ -353,7 +353,7 @@ describe('Tax lot desk', () => {
     }
     stubApi(loss)
     const user = userEvent.setup()
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
     const result = await runPreview(user)
 
     expect(result.getByRole('button', { name: 'Estimated tax, how was this calculated' })).toHaveTextContent('₹0.00')
@@ -372,7 +372,7 @@ describe('Tax lot desk', () => {
   it('shows cannot estimate with the reason and no total, still showing the gain', async () => {
     stubApi(CANNOT)
     const user = userEvent.setup()
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
     const result = await runPreview(user)
 
     expect(result.getByRole('button', { name: 'Estimated tax, how was this calculated' })).toHaveTextContent('Cannot estimate')
@@ -402,7 +402,7 @@ describe('Tax lot desk', () => {
     }
     stubApi(locked)
     const user = userEvent.setup()
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
     const result = await runPreview(user)
 
     expect(result.getByText(/still locked, the last until 15 Mar 2027/)).toBeInTheDocument()
@@ -458,7 +458,7 @@ describe('Tax lot desk', () => {
     }
     stubApi(funded)
     const user = userEvent.setup()
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
     const result = await runPreview(user)
 
     expect(result.getByRole('button', { name: 'Exit load, how was this calculated' })).toHaveTextContent('₹18.00')
@@ -490,7 +490,7 @@ describe('Tax lot desk', () => {
     window.innerWidth = 320
     window.dispatchEvent(new Event('resize'))
     const user = userEvent.setup()
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
     const result = await runPreview(user)
 
     expect(result.getByRole('table', { name: 'Lots used' })).toHaveAttribute('role', 'table')
@@ -499,7 +499,7 @@ describe('Tax lot desk', () => {
   it('shows a refusal in words', async () => {
     stubApi({ detail: 'The account holds 50 units, fewer than the 60 asked.' }, 422)
     const user = userEvent.setup()
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
     const form = within(await screen.findByRole('form', { name: 'Sell preview' }))
     await user.selectOptions(form.getByRole('combobox', { name: 'Holding' }), '1|INE009A01021')
     await user.type(form.getByRole('textbox', { name: 'Quantity' }), '60')
@@ -511,7 +511,7 @@ describe('Tax lot desk', () => {
   it('shows the year’s realised gains by class and term with the tax after set-off and its working', async () => {
     stubApi()
     const user = userEvent.setup()
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
 
     const card = within(await screen.findByRole('region', { name: 'Realised gains, FY 2026-27' }))
     expect(await card.findByText('Listed equity shares, short-term')).toBeInTheDocument()
@@ -540,7 +540,7 @@ describe('Tax lot desk', () => {
     }
     stubApi(PREVIEW, 200, (fy) => (fy === '2024' ? earlier : REALISED))
     const user = userEvent.setup()
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
 
     const picker = await screen.findByRole('combobox', { name: 'Financial year' })
     expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['FY 2024-25', 'FY 2025-26', 'FY 2026-27'])
@@ -567,7 +567,7 @@ describe('Tax lot desk', () => {
       },
     }
     stubApi(PREVIEW, 200, () => quiet)
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
 
     const card = within(await screen.findByRole('region', { name: 'Realised gains, FY 2026-27' }))
     expect(await card.findByText('Losses carried in from your profile: ₹30,000.00 short-term, ₹0.00 long-term.')).toBeInTheDocument()
@@ -583,7 +583,7 @@ describe('Tax lot desk', () => {
       year: { ...REALISED.year, tax: { ...REALISED.year.tax, cannot_estimate: reasons, complete: false, total: null } },
     }
     stubApi(PREVIEW, 200, () => partial)
-    renderApp('/tax-lots')
+    renderApp('/portfolio/tax')
 
     const card = within(await screen.findByRole('region', { name: 'Realised gains, FY 2026-27' }))
     expect(await card.findByRole('button', { name: 'Tax on realised gains after set-off, how was this calculated' })).toHaveTextContent('Cannot estimate')

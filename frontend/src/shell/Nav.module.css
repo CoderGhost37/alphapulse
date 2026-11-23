@@ -4,27 +4,18 @@
   gap: var(--ap-space-5);
 }
 
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ap-space-1);
-}
-
-.groupLabel {
-  padding: 0 var(--ap-space-3);
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ap-text-muted);
-}
-
-.group ul {
+.list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: var(--ap-space-1);
+}
+
+.logout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-1);
+  padding-top: var(--ap-space-3);
+  border-top: 1px solid var(--ap-border);
 }
 
 .link {
@@ -84,12 +75,6 @@ button.link {
   gap: var(--ap-space-3);
 }
 
-.nav[data-compact="true"] .group + .group {
-  padding-top: var(--ap-space-2);
-  border-top: 1px solid var(--ap-border);
-}
-
-.nav[data-compact="true"] .groupLabel,
 .nav[data-compact="true"] .label {
   position: absolute;
   width: 1px;
@@ -103,8 +88,4 @@ button.link {
 .nav[data-compact="true"] .link {
   justify-content: center;
   padding-inline: 0;
-}
-
-.nav[data-compact="true"] .group ul {
-  margin-top: 0;
 }

@@ -108,7 +108,7 @@ describe('login screen', () => {
 
   it('says what to run when no password is set, and offers no form', async () => {
     stubApi({ passwordSet: false })
-    const { router } = renderApp('/system')
+    const { router } = renderApp('/settings/system')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     const notice = await screen.findByRole('alert')
@@ -139,9 +139,9 @@ describe('login screen', () => {
 
   it('goes straight on when already logged in', async () => {
     stubApi({ loggedIn: true })
-    const { router } = renderApp('/login?next=%2Fsystem')
+    const { router } = renderApp('/login?next=%2Fsettings%2Fsystem')
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/system'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/system'))
   })
 })
 
@@ -152,12 +152,12 @@ describe('a session that ends while the app is open', () => {
     await screen.findByRole('heading', { name: 'Journal', level: 1 })
 
     fake.loggedIn = false
-    await router.navigate('/system')
+    await router.navigate('/settings/system')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
-    expect(router.state.location.search).toBe('?next=%2Fsystem')
+    expect(router.state.location.search).toBe('?next=%2Fsettings%2Fsystem')
     await logIn()
-    await waitFor(() => expect(router.state.location.pathname).toBe('/system'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/system'))
   })
 })
 
@@ -177,7 +177,7 @@ describe('logging out', () => {
   it('logs out everywhere from the System screen', async () => {
     const user = userEvent.setup()
     const { requests } = stubApi({ loggedIn: true })
-    const { router } = renderApp('/system')
+    const { router } = renderApp('/settings/system')
     const card = within(await screen.findByRole('region', { name: 'Sessions' }))
 
     await user.click(card.getByRole('button', { name: 'Log out everywhere' }))
@@ -190,7 +190,7 @@ describe('logging out', () => {
 
 describe('where to return after logging in', () => {
   it('keeps a path inside the app and refuses anything else', () => {
-    expect(safeNext('/system?tab=jobs')).toBe('/system?tab=jobs')
+    expect(safeNext('/settings/system?tab=jobs')).toBe('/settings/system?tab=jobs')
     for (const unsafe of [null, '', 'https://evil.example', '//evil.example', '/\\evil.example', 'system', '/login', '/login?next=%2F']) {
       expect(safeNext(unsafe)).toBe('/')
     }
