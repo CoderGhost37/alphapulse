@@ -151,6 +151,26 @@ describe('SuggestionsScreen', () => {
     expect(card.getByText(/Trade at 18 Nov 2026, 10:15 IST/)).toBeInTheDocument()
   })
 
+  it('shows a corporate action dispute and where to confirm the terms', async () => {
+    const split: Suggestion = {
+      ...JOB,
+      headline: "Review TCS's split with ex-date 2 Jun 2026",
+      state: 'acted',
+      note: 'Confirmed on Import.',
+      health: {
+        reason: 'action_pending', isin: 'INE467B01029', type: 'split', ex_date: '2026-06-02',
+        source: 'upstox', ratio_from: 1, ratio_to: 2, dispute: 'The source ratios differ.',
+      },
+    }
+    stubApi([split])
+    renderApp('/suggestions')
+    const card = within(await screen.findByRole('listitem', { name: split.headline }))
+    expect(card.getByText('1:2 split, ex-date 2 Jun 2026')).toBeInTheDocument()
+    expect(card.getByText('The source ratios differ.')).toBeInTheDocument()
+    expect(card.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/import')
+    expect(card.getByText(/^Marked acted .*Confirmed on Import\.$/)).toBeInTheDocument()
+  })
+
   it('says which channels took a suggestion and why one did not', async () => {
     const copied: Suggestion = {
       ...JOB,

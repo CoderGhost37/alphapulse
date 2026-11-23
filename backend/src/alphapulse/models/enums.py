@@ -618,7 +618,7 @@ class SuggestionState(StrEnum):
     # Out of the way until `snoozed_until`, then shown as open again.
     SNOOZED = "snoozed"
     DISMISSED = "dismissed"
-    # Kushagra says he acted on it himself.
+    # Kushagra acted on it or the app verified its resolution.
     ACTED = "acted"
 
 

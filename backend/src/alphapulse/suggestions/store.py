@@ -5,17 +5,19 @@ Only a live suggestion, open or snoozed, can move. A snooze that has run out sho
 the inbox never needs a job to wake it.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, case
+from sqlalchemy import ColumnElement, and_, case, select
 from sqlalchemy.orm import Session
 
 from alphapulse.models import AuditLog, Suggestion
-from alphapulse.models.enums import SuggestionState
+from alphapulse.models.enums import CorporateActionType, SuggestionState
 from alphapulse.models.rules import SUGGESTION_NOTE_LENGTH
-from alphapulse.suggestions.build import LIVE
+
+LIVE = (SuggestionState.OPEN, SuggestionState.SNOOZED)
+ACTION_PREFIX = "action_pending:"
 
 
 class SuggestionNotFoundError(LookupError):
@@ -79,6 +81,7 @@ def _move(
     *,
     until: datetime | None = None,
     note: str | None = None,
+    actor: str = "user",
 ) -> Suggestion:
     suggestion = session.get(Suggestion, suggestion_id, with_for_update=True)
     if suggestion is None:
@@ -95,7 +98,7 @@ def _move(
     session.add(
         AuditLog(
             occurred_at=now,
-            actor="user",
+            actor=actor,
             action=f"suggestion_{move.value}",
             entity_type="suggestion",
             entity_id=str(suggestion.id),
@@ -105,6 +108,20 @@ def _move(
     )
     session.flush()
     return suggestion
+
+
+def action_key(instrument_id: int, kind: CorporateActionType, ex_date: date) -> str:
+    return f"{ACTION_PREFIX}{instrument_id}:{kind.value}:{ex_date.isoformat()}"
+
+
+def resolve(session: Session, key: str, note: str, now: datetime) -> None:
+    suggestion_id = session.scalar(
+        select(Suggestion.id)
+        .where(Suggestion.key == key, Suggestion.state.in_(LIVE))
+        .with_for_update()
+    )
+    if suggestion_id is not None:
+        _move(session, suggestion_id, Move.ACT, now, note=note, actor="system")
 
 
 def snooze(session: Session, suggestion_id: int, until: datetime, *, now: datetime) -> Suggestion:

@@ -61,7 +61,8 @@ function StateLine({ suggestion }: { suggestion: Suggestion }) {
     case 'acted':
       return (
         <p className={styles.stateLine}>
-          You acted on it, marked {formatIstDateTime(suggestion.state_changed_at)}
+          {suggestion.health?.reason === 'action_pending' ? 'Marked acted' : 'You acted on it, marked'}{' '}
+          {formatIstDateTime(suggestion.state_changed_at)}
           {suggestion.note ? `: ${suggestion.note}` : '.'}
         </p>
       )
@@ -157,6 +158,26 @@ function HealthWorking({ suggestion }: { suggestion: Suggestion }) {
               System
             </Link>
           </dd>
+        </div>
+      </dl>
+    )
+  }
+  if (health.reason === 'action_pending') {
+    return (
+      <dl className={styles.facts}>
+        <div>
+          <dt>Listed terms</dt>
+          <dd>{health.ratio_from}:{health.ratio_to} {health.type}, ex-date {formatIstDate(health.ex_date)}</dd>
+        </div>
+        {health.dispute && (
+          <div className={styles.wide}>
+            <dt>Dispute</dt>
+            <dd>{health.dispute}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Confirm on</dt>
+          <dd><Link to="/import" className={styles.link}>Import</Link></dd>
         </div>
       </dl>
     )
