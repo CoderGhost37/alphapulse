@@ -159,6 +159,26 @@ function HealthWorking({ suggestion }: { suggestion: Suggestion }) {
       </dl>
     )
   }
+  if (health.reason === 'action_pending') {
+    return (
+      <dl className={styles.facts}>
+        <div>
+          <dt>Listed terms</dt>
+          <dd>{health.ratio_from}:{health.ratio_to} {health.type}, ex-date {formatIstDate(health.ex_date)}</dd>
+        </div>
+        {health.dispute && (
+          <div className={styles.wide}>
+            <dt>Dispute</dt>
+            <dd>{health.dispute}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Confirm on</dt>
+          <dd><Link to="/import" className={styles.link}>Import</Link></dd>
+        </div>
+      </dl>
+    )
+  }
   if (health.reason === 'input_due') {
     if (health.items.length === 0) return null
     return (

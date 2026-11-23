@@ -223,6 +223,62 @@
         "title": "ActionFileOut",
         "type": "object"
       },
+      "ActionPending": {
+        "additionalProperties": false,
+        "properties": {
+          "dispute": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispute"
+          },
+          "ex_date": {
+            "format": "date",
+            "title": "Ex Date",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "ratio_from": {
+            "title": "Ratio From",
+            "type": "integer"
+          },
+          "ratio_to": {
+            "title": "Ratio To",
+            "type": "integer"
+          },
+          "reason": {
+            "const": "action_pending",
+            "default": "action_pending",
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "type": {
+            "$ref": "#/components/schemas/CorporateActionType"
+          }
+        },
+        "required": [
+          "isin",
+          "type",
+          "ex_date",
+          "ratio_from",
+          "ratio_to",
+          "source",
+          "dispute"
+        ],
+        "title": "ActionPending",
+        "type": "object"
+      },
       "ActivityInputsOut": {
         "properties": {
           "activity_status": {
@@ -6386,6 +6442,7 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "action_pending": "#/components/schemas/ActionPending",
                     "input_due": "#/components/schemas/InputDueOut",
                     "job_failed": "#/components/schemas/JobFailedOut",
                     "login_expiring": "#/components/schemas/LoginExpiringOut"
@@ -6401,6 +6458,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/InputDueOut"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ActionPending"
                   }
                 ]
               },
@@ -6427,7 +6487,7 @@
                 "type": "null"
               }
             ],
-            "description": "What Kushagra did, when he marked it acted.",
+            "description": "What was done to resolve the suggestion.",
             "title": "Note"
           },
           "notifications": {

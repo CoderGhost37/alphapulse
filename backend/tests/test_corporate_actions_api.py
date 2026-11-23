@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from alphapulse.api import create_app
 from alphapulse.models.enums import ListedAction
 from alphapulse.settings import Settings
+from alphapulse.suggestions.build import build
 
 HEADER = '"SYMBOL","COMPANY NAME","SERIES","PURPOSE","FACE VALUE","EX-DATE","RECORD DATE"'
 
@@ -91,6 +92,7 @@ def test_a_file_that_is_not_nses_is_refused_and_stores_nothing(client: TestClien
 
 def test_a_bonus_from_a_file_prefills_the_ledger_and_is_flagged_until_confirmed(
     client: TestClient,
+    clean_ops: Engine,
 ) -> None:
     ok(
         send(
@@ -135,6 +137,22 @@ def test_a_bonus_from_a_file_prefills_the_ledger_and_is_flagged_until_confirmed(
         "quantity and the close are on different bases and the value is wrong."
     ]
 
+    with Session(clean_ops) as session, session.begin():
+        assert build(session, NOW, []) == 1
+        assert build(session, NOW, []) == 0
+    (reminder,) = ok(client.get("/api/suggestions"))["suggestions"]
+    assert reminder["state"] == "open"
+    assert reminder["health"] == {
+        "reason": "action_pending",
+        "isin": TCS,
+        "type": "bonus",
+        "ex_date": "2025-01-15",
+        "ratio_from": 1,
+        "ratio_to": 1,
+        "source": "nse_file",
+        "dispute": None,
+    }
+
     entered = ok(
         client.post(
             "/api/corporate-actions",
@@ -154,3 +172,9 @@ def test_a_bonus_from_a_file_prefills_the_ledger_and_is_flagged_until_confirmed(
     )
     holding = ok(client.get("/api/holdings"))["accounts"][0]["holdings"][0]
     assert (holding["pending_actions"], holding["quantity"]) == ([], "20")
+    (resolved,) = ok(client.get("/api/suggestions"))["suggestions"]
+    assert (resolved["id"], resolved["state"], resolved["note"]) == (
+        reminder["id"],
+        "acted",
+        "Confirmed on Import.",
+    )

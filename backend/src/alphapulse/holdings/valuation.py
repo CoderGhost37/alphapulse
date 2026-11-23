@@ -46,7 +46,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.holdings.broker import BrokerBook, Check, broker_book, check
-from alphapulse.ledger.actions import listed
+from alphapulse.ledger.actions import pending
 from alphapulse.ledger.rebuild import book_of, day_text, describe
 from alphapulse.lots.engine import LotBook, through_demerger
 from alphapulse.lots.store import Holding, InstrumentHolding, SchemeHolding, holdings
@@ -400,20 +400,18 @@ def _pending_actions(
     held that are not entered. Stored closes are adjusted for them, so the quantity and the
     close are on different bases.
     """
-    pending: dict[tuple[str, date, int, int], str] = {}
-    for item in sorted(listed(session, holding.instrument_id), key=lambda item: item.ex_date):
-        if item.entered_id is not None or not first_trade < item.ex_date <= today:
-            continue
+    messages = []
+    for item in pending(session, holding.instrument_id, first_held_on=first_trade, today=today):
         who = "Upstox lists" if item.source is Source.UPSTOX else "An uploaded NSE file states"
         disputed = f" {item.dispute}." if item.dispute else ""
-        pending.setdefault(
-            (item.type.value, item.ex_date, item.ratio_from, item.ratio_to),
+        entered = "is not entered" if item.entered_id is None else "differs from the entry"
+        messages.append(
             f"{who} a {item.ratio_from}:{item.ratio_to} {item.type.value} with ex-date "
-            f"{day_text(item.ex_date)} that is not entered.{disputed} Stored closes are adjusted "
+            f"{day_text(item.ex_date)} that {entered}.{disputed} Stored closes are adjusted "
             "for it, so until it is confirmed on the Import screen the quantity and the close are "
-            "on different bases and the value is wrong.",
+            "on different bases and the value is wrong."
         )
-    return list(pending.values())
+    return messages
 
 
 DEMERGER_NO_RATE = (
@@ -464,7 +462,7 @@ def _value(
     dividends = [row for row in _cash_flows(session, holding) if row.kind is CashFlowKind.DIVIDEND]
     pending: list[str] = []
     issues = [describe(issue, book) for issue in book.issues]
-    starts = [flow.on for flow in flows] + [lot.available_from for lot in book.lots]
+    starts = [lot.available_from for lot in book.lots]
     if isinstance(holding, InstrumentHolding) and starts:
         pending = _pending_actions(session, holding, min(starts), today)
         if quantity != quantity.to_integral_value():

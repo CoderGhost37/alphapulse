@@ -10,13 +10,15 @@ every channel. Each suggestion's `key` names its source, so building again adds 
   that Upstox refused, fails the `upstox_token_check` run, which brings a `job_run` suggestion.
 - `input_due:<input>:<period>`: a file only Kushagra can supply has fallen due
   (`suggestions.inputs`), unless a reminder for that input is still open or snoozed.
+- `action_pending:<instrument>:<type>:<ex-date>`: a listed split or bonus needs confirmation.
+  An action that no longer needs confirmation closes any live reminder.
 
 The words are fixed per condition and say what to consider, never an order. They carry no
 figures: the screen shows the event's inputs, or the finding's detail, through its formatters.
 """
 
 from collections.abc import Collection, Mapping
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -27,6 +29,9 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.jobs.job import JobContext
+from alphapulse.ledger.actions import pending
+from alphapulse.ledger.rebuild import day_text
+from alphapulse.lots.store import InstrumentHolding, first_held, holdings
 from alphapulse.models import AlertEvent, Instrument, JobRun, Lot, ProviderStatus, Suggestion
 from alphapulse.models.enums import (
     JobStatus,
@@ -39,10 +44,9 @@ from alphapulse.models.enums import (
 from alphapulse.settings import Settings
 from alphapulse.suggestions import inputs
 from alphapulse.suggestions.channels import deliver, notify
-from alphapulse.suggestions.health import InputDue, JobFailed, LoginExpiring
+from alphapulse.suggestions.health import ActionPending, InputDue, JobFailed, LoginExpiring
+from alphapulse.suggestions.store import ACTION_PREFIX, LIVE, action_key, resolve
 from alphapulse.upstox.token_check import REMINDER_DAYS, days_left
-
-LIVE = (SuggestionState.OPEN, SuggestionState.SNOOZED)
 
 
 class Lean(StrEnum):
@@ -232,6 +236,57 @@ def _inputs_due(session: Session, now: datetime, amc_store: Path | None) -> int:
     return added
 
 
+def _actions_pending(session: Session, now: datetime) -> int:
+    starts: dict[int, date] = {}
+    for holding in holdings(session):
+        if isinstance(holding, InstrumentHolding):
+            start = first_held(session, holding)
+            if start is not None:
+                starts[holding.instrument_id] = min(start, starts.get(holding.instrument_id, start))
+
+    today = now.astimezone(IST).date()
+    pending_keys = set()
+    added = 0
+    for instrument in session.scalars(select(Instrument).where(Instrument.id.in_(starts))):
+        name = instrument.symbol or instrument.name
+        for item in pending(
+            session, instrument.id, first_held_on=starts[instrument.id], today=today
+        ):
+            key = action_key(instrument.id, item.type, item.ex_date)
+            pending_keys.add(key)
+            if _exists(session, key):
+                continue
+            detail = ActionPending(
+                isin=instrument.isin,
+                type=item.type,
+                ex_date=item.ex_date,
+                ratio_from=item.ratio_from,
+                ratio_to=item.ratio_to,
+                source=item.source,
+                dispute=item.dispute,
+            )
+            suggestion = _new(
+                SuggestionKind.DATA_HEALTH,
+                key,
+                f"Review {name}'s {item.type.value} with ex-date {day_text(item.ex_date)}",
+                "Check the terms and confirm the action under Corporate actions on Import. "
+                "Until then the holding's value and tax preview may use the wrong share count.",
+                now,
+            )
+            suggestion.detail = detail.model_dump(mode="json")
+            _add(session, suggestion, now)
+            added += 1
+
+    live = session.scalars(
+        select(Suggestion.key).where(
+            Suggestion.key.startswith(ACTION_PREFIX), Suggestion.state.in_(LIVE)
+        )
+    )
+    for key in set(live) - pending_keys:
+        resolve(session, key, "The action is no longer pending.", now)
+    return added
+
+
 def build(
     session: Session, now: datetime, jobs: Collection[str], *, amc_store: Path | None = None
 ) -> int:
@@ -244,6 +299,7 @@ def build(
         + _failed_jobs(session, now, jobs)
         + _expiring_login(session, now)
         + _inputs_due(session, now, amc_store)
+        + _actions_pending(session, now)
     )
 
 
