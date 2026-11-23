@@ -229,21 +229,12 @@ def news(session: Session, heading: str, published: datetime, source: NewsSource
     return item
 
 
-def test_a_policy_statement_in_rbis_feed_is_due_for_two_weeks(session: Session) -> None:
+def test_no_rbi_policy_reminder_is_built(session: Session) -> None:
+    # Kushagra uploads no PDFs, so a policy statement in RBI's feed asks nothing of him.
     published = at(2026, 10, 7)
-    item = news(
-        session, "Monetary Policy Statement, 2026-27", published, NewsSource.RBI_PRESS_RELEASES
-    )
-    news(
-        session, "Auction of State Government Securities", published, NewsSource.RBI_PRESS_RELEASES
-    )
-    news(session, "Monetary policy statement explained", published, NewsSource.PIB_PRESS_RELEASES)
+    news(session, "Monetary Policy Statement, 2026-27", published, NewsSource.RBI_PRESS_RELEASES)
 
-    (found,) = inputs.rbi_policy(session, published + timedelta(days=1))
-
-    assert found.headline == "RBI published a monetary policy statement on 7 Oct 2026"
-    assert found.items == (item.link,)
-    assert inputs.rbi_policy(session, published + timedelta(days=15)) == []
+    assert inputs.due(session, published + timedelta(days=1), None) == []
 
 
 def groww_holds(session: Session, symbol: str, isin: str, quantity: str) -> None:

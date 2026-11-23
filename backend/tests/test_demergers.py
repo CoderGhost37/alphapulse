@@ -496,8 +496,8 @@ def test_the_cash_for_a_fraction_of_a_share_is_entered_as_a_sell_of_the_fraction
     (spun,) = [row for row in group.holdings if row.label == "SPUNCO"]
     assert spun.issues == (
         "The lots hold 2.5, and a demat holds whole shares. A bonus or demerger allotted the 0.5 "
-        "of a share and the company paid cash for it: enter that on the Import screen as a sell "
-        "of 0.5 on the day the cash came, at the cash divided by 0.5.",
+        "of a share and the company paid cash for it: record that as a sell of 0.5 on the day "
+        "the cash came, at the cash divided by 0.5.",
     )
 
     with pytest.raises(InvalidEntryError, match="must be a whole number"):

@@ -133,8 +133,8 @@ def test_a_bonus_from_a_file_prefills_the_ledger_and_is_flagged_until_confirmed(
     )
     assert holding["pending_actions"] == [
         "An uploaded NSE file states a 1:1 bonus with ex-date 15 Jan 2025 that is not entered. "
-        "Stored closes are adjusted for it, so until it is confirmed on the Import screen the "
-        "quantity and the close are on different bases and the value is wrong."
+        "Stored closes are adjusted for it, so until it is confirmed the quantity and the close "
+        "are on different bases and the value is wrong."
     ]
 
     with Session(clean_ops) as session, session.begin():
@@ -176,5 +176,5 @@ def test_a_bonus_from_a_file_prefills_the_ledger_and_is_flagged_until_confirmed(
     assert (resolved["id"], resolved["state"], resolved["note"]) == (
         reminder["id"],
         "acted",
-        "Confirmed on Import.",
+        "The action was confirmed.",
     )

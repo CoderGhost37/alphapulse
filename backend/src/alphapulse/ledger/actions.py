@@ -326,7 +326,7 @@ def add_action(
         suggestions.resolve(
             session,
             suggestions.action_key(instrument.id, type, ex_date),
-            "Confirmed on Import.",
+            "The action was confirmed.",
             now,
         )
     return row

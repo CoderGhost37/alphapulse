@@ -295,8 +295,8 @@ def _actions_pending(session: Session, now: datetime) -> int:
                 SuggestionKind.DATA_HEALTH,
                 key,
                 f"Review {name}'s {item.type.value} with ex-date {day_text(item.ex_date)}",
-                "Check the terms and confirm the action under Corporate actions on Import. "
-                "Until then the holding's value and tax preview may use the wrong share count.",
+                "Check the terms and confirm the action. Until it is confirmed, the holding's "
+                "value and tax preview may use the wrong share count.",
                 now,
             )
             suggestion.detail = detail.model_dump(mode="json")

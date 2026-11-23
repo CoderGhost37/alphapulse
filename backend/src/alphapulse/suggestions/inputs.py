@@ -19,8 +19,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.holdings.broker import Reconciliation, checks
-from alphapulse.models import CapList, IndexImport, IndexValuation, Instrument, NewsItem
-from alphapulse.models.enums import NewsSource
+from alphapulse.models import CapList, IndexImport, IndexValuation, Instrument
 from alphapulse.universe.importer import NIFTY_500
 
 NIFTY_50 = "NIFTY 50"
@@ -36,9 +35,6 @@ CAP_LIST_DUE_DAY = 6
 # The Nifty 500 is reconstituted from the last working day of March and of September, and a
 # file imported a few days before it takes effect still describes the new list.
 INDEX_SLACK = timedelta(days=10)
-# How long after RBI publishes a policy statement the reminder is still worth sending.
-POLICY_WINDOW = timedelta(days=14)
-POLICY_HEADING = "monetary policy statement"
 # How many names a reminder lists. The inbox and Telegram both show them.
 ITEMS_SHOWN = 12
 
@@ -48,7 +44,6 @@ class ManualInput(StrEnum):
     NIFTY_PE = "nifty_pe"
     CAP_LIST = "cap_list"
     NIFTY_500_LIST = "nifty_500_list"
-    RBI_POLICY = "rbi_policy"
     GROWW_TRADES = "groww_trades"
 
 
@@ -189,30 +184,6 @@ def nifty_500_list(session: Session, today: date) -> Due | None:
     )
 
 
-def rbi_policy(session: Session, now: datetime) -> list[Due]:
-    """Each policy statement RBI's press release feed carried in the last two weeks."""
-    items = session.scalars(
-        select(NewsItem)
-        .where(
-            NewsItem.source == NewsSource.RBI_PRESS_RELEASES,
-            NewsItem.heading.ilike(f"%{POLICY_HEADING}%"),
-            NewsItem.published_at > now - POLICY_WINDOW,
-        )
-        .order_by(NewsItem.published_at, NewsItem.id)
-    )
-    return [
-        Due(
-            ManualInput.RBI_POLICY,
-            f"{item.published_at.astimezone(IST).date().isoformat()}:{item.id}",
-            "RBI published a monetary policy statement on "
-            f"{_shown(item.published_at.astimezone(IST).date())}",
-            "Open RBI's page, save the statement's PDF and upload it to Sources.",
-            (item.link,),
-        )
-        for item in items
-    ]
-
-
 def groww_trades(session: Session) -> Due | None:
     """The holdings whose lots do not add up to what Groww holds. The period is a digest of
     them and their quantities, so a trade brings a new reminder and a standing gap does not.
@@ -242,7 +213,7 @@ def groww_trades(session: Session) -> Due | None:
         f"{count} Groww {'holding does' if count == 1 else 'holdings do'} not match "
         f"{'its' if count == 1 else 'their'} lots",
         "Export your order history from Groww, from before the first trade that is missing to "
-        "today, and import it so each holding has its lots.",
+        "today, and upload it on Portfolio so each holding has its lots.",
         _listed(sorted(names[instrument_id] for instrument_id in found)),
     )
 
@@ -257,5 +228,4 @@ def due(session: Session, now: datetime, amc_store: Path | None) -> list[Due]:
         lambda: nifty_500_list(session, today),
         lambda: groww_trades(session),
     )
-    found = [reminder for reminder in (read() for read in single) if reminder is not None]
-    return [*found, *rbi_policy(session, now)]
+    return [reminder for reminder in (read() for read in single) if reminder is not None]
