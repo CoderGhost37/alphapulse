@@ -20,7 +20,7 @@ from alphapulse.models.enums import (
 )
 from alphapulse.rules_api import RuleEventOut, event_out
 from alphapulse.suggestions import store
-from alphapulse.suggestions.health import HEALTH, InputDue, JobFailed, LoginExpiring
+from alphapulse.suggestions.health import HEALTH, ActionPending, InputDue, JobFailed, LoginExpiring
 from alphapulse.suggestions.store import (
     InvalidMoveError,
     MoveRefusedError,
@@ -83,21 +83,25 @@ class InboxSuggestionOut(BaseModel):
     action: str = Field(description="What to consider doing, in words. Never an order.")
     created_at: IstDatetime
     state_changed_at: IstDatetime
-    note: str | None = Field(description="What Kushagra did, when he marked it acted.")
+    note: str | None = Field(description="What was done to resolve the suggestion.")
     event: RuleEventOut | None = Field(
         description="For a rule suggestion: the event, the rule as it was and every input."
     )
     health: (
-        Annotated[JobFailedOut | LoginExpiringOut | InputDueOut, Field(discriminator="reason")]
+        Annotated[
+            JobFailedOut | LoginExpiringOut | InputDueOut | ActionPending,
+            Field(discriminator="reason"),
+        ]
         | None
     ) = Field(description="For a data-health suggestion: what was found.")
     notifications: list[NotificationOut]
 
 
-OUTS: dict[type, type[JobFailedOut | LoginExpiringOut | InputDueOut]] = {
+OUTS: dict[type, type[JobFailedOut | LoginExpiringOut | InputDueOut | ActionPending]] = {
     JobFailed: JobFailedOut,
     LoginExpiring: LoginExpiringOut,
     InputDue: InputDueOut,
+    ActionPending: ActionPending,
 }
 
 

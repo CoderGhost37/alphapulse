@@ -4,25 +4,31 @@
     alphapulse:live:quotes  channel  one message per frame: {"snapshot": bool, "quotes": {...}}
     alphapulse:live:feed    string   FeedStatus JSON, expiring STATUS_TTL after its last write
 
-The feed process is the only writer (`LiveWriter`). The api, and later the SSE relay and tick
-rules, only read (`LiveReader`). A missing status means no feed process is alive.
+The feed process is the only writer (`LiveWriter`). The api only reads: `LiveReader` for a
+request, `listen` for the SSE relay. A missing status means no feed process is alive.
 """
 
 import json
-from collections.abc import Mapping, Set
+from collections.abc import AsyncIterator, Mapping, Set
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
+import anyio
 from pydantic import AwareDatetime, BaseModel, Field
 from redis import Redis
+from redis.asyncio import Redis as AsyncRedis
+from redis.asyncio.client import PubSub
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from alphapulse.upstox.feed_wire import SegmentStatus
 
 QUOTES = "alphapulse:live:quotes"
 STATUS = "alphapulse:live:feed"
 STATUS_TTL = timedelta(seconds=20)
+SUBSCRIBE_TIMEOUT = timedelta(seconds=5)
 
 
 @dataclass(frozen=True, order=True)
@@ -147,3 +153,54 @@ class LiveReader:
             Symbol.parse(_text(field)): Quote.model_validate_json(value)
             for field, value in self._redis.hgetall(QUOTES).items()
         }
+
+
+class _Frame(BaseModel, frozen=True):
+    snapshot: bool
+    quotes: dict[str, Quote]
+
+
+class LiveListener:
+    """The SSE relay's view of the live plane. Open one with `listen`."""
+
+    def __init__(self, redis: AsyncRedis, pubsub: PubSub) -> None:
+        self._redis = redis
+        self._pubsub = pubsub
+
+    async def status(self) -> FeedStatus | None:
+        raw = await self._redis.get(STATUS)
+        return None if raw is None else FeedStatus.model_validate_json(raw)
+
+    async def quotes(self) -> dict[Symbol, Quote]:
+        fields = await self._redis.hgetall(QUOTES)
+        return {
+            Symbol.parse(_text(field)): Quote.model_validate_json(value)
+            for field, value in fields.items()
+        }
+
+    async def published(self, timeout: float) -> dict[Symbol, Quote]:
+        """The quotes of the next frame published within `timeout` seconds, or none."""
+        message = await self._pubsub.get_message(ignore_subscribe_messages=True, timeout=timeout)
+        if message is None or message["type"] != "message":
+            return {}
+        frame = _Frame.model_validate_json(message["data"])
+        return {Symbol.parse(text): quote for text, quote in frame.quotes.items()}
+
+
+@asynccontextmanager
+async def listen(redis: AsyncRedis) -> AsyncIterator[LiveListener]:
+    """Subscribes before anything is read, so a quote published between reading the hash and
+    hearing the channel is heard rather than lost.
+    """
+    pubsub = redis.pubsub()
+    try:
+        await pubsub.subscribe(QUOTES)
+        # Only the confirmation proves the server sends what is published from now on.
+        if await pubsub.get_message(timeout=SUBSCRIBE_TIMEOUT.total_seconds()) is None:
+            raise RedisTimeoutError("no confirmation of SUBSCRIBE")
+        yield LiveListener(redis, pubsub)
+    finally:
+        # Shielded: a stream usually ends by cancellation, which would otherwise interrupt the
+        # close and leave the connection open.
+        with anyio.CancelScope(shield=True):
+            await pubsub.aclose()  # type: ignore[no-untyped-call]

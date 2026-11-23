@@ -1,11 +1,11 @@
 """What a data-health suggestion found, as its `detail` column stores it."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from alphapulse.models.enums import Provider
+from alphapulse.models.enums import CorporateActionType, Provider, Source
 
 
 class _Detail(BaseModel):
@@ -41,5 +41,18 @@ class InputDue(_Detail):
     items: list[str]
 
 
-Health = Annotated[JobFailed | LoginExpiring | InputDue, Field(discriminator="reason")]
+class ActionPending(_Detail):
+    reason: Literal["action_pending"] = "action_pending"
+    isin: str
+    type: CorporateActionType
+    ex_date: date
+    ratio_from: int
+    ratio_to: int
+    source: Source
+    dispute: str | None
+
+
+Health = Annotated[
+    JobFailed | LoginExpiring | InputDue | ActionPending, Field(discriminator="reason")
+]
 HEALTH: TypeAdapter[Health] = TypeAdapter(Health)

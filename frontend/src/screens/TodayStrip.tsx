@@ -1,9 +1,11 @@
 import { Link } from 'react-router'
-import { PARTICIPANT_LABELS, useMarketStrip, type StripFlow, type StripIndex } from '../api/market'
+import { useShownPrice } from '../api/live'
+import { indexClose, PARTICIPANT_LABELS, useMarketStrip, type StripFlow, type StripIndex } from '../api/market'
 import { SOURCE_LABELS } from '../api/macro'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
 import { formatIstDate, formatQuantity } from '../lib/format'
+import { isStale, oneDay, shownLabel } from '../lib/shownPrice'
 import { TodayValuationTile } from './NiftyValuation'
 import styles from './TodayScreen.module.css'
 
@@ -12,23 +14,25 @@ import styles from './TodayScreen.module.css'
 const SHOWN = ['NIFTY 50', 'SENSEX'] as const
 
 function IndexTile({ index }: { index: StripIndex }) {
+  const shown = useShownPrice(`index:${index.code}`, indexClose(index))
+  const change = shown && oneDay(shown, index.change_1d)
   return (
     <li className={styles.stripTile}>
       <h3 className={styles.stripName}>{index.name}</h3>
-      {index.day === null || index.close === null ? (
+      {shown === null ? (
         <p className={styles.stripMissing}>{index.missing}</p>
       ) : (
         <>
-          <p className={`${styles.stripLevel} tabular`}>{formatQuantity(index.close, { decimals: 2 })}</p>
+          <p className={`${styles.stripLevel} tabular`}>{formatQuantity(shown.price, { decimals: 2 })}</p>
           <p className={styles.stripChange}>
-            {index.change_1d?.percent != null ? (
-              <Change kind="percent" value={index.change_1d.percent} />
+            {change?.percent != null ? (
+              <Change kind="percent" value={change.percent} />
             ) : (
-              <span className={styles.muted}>{index.change_1d?.reason ?? 'No 1-day change'}</span>
+              <span className={styles.muted}>{change?.reason ?? 'No 1-day change'}</span>
             )}
           </p>
-          <p className={styles.stripAsOf}>
-            Close of {formatIstDate(index.day)} · {SOURCE_LABELS[index.source]}
+          <p className={isStale(shown) ? styles.stripStale : styles.stripAsOf}>
+            {shownLabel(shown)} · {SOURCE_LABELS[index.source]}
           </p>
           {index.stale && <p className={styles.stripStale}>{index.stale}</p>}
         </>
@@ -67,7 +71,7 @@ export function TodayStrip() {
   return (
     <Card
       title="Market"
-      description="End-of-day closes, the latest FII and DII net buying in the NSE cash market, in rupees crore, and Nifty 50 P/E against its own history."
+      description="Index levels live in market hours and the latest close otherwise, the latest FII and DII net buying in the NSE cash market, in rupees crore, and Nifty 50 P/E against its own history."
       actions={
         <Link className={styles.link} to="/market">
           Full strip on Market

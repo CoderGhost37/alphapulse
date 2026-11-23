@@ -200,6 +200,12 @@ export function formatIstMonth(value: string | null | undefined): string {
   return `${MONTHS[Number(dateOnly[2]) - 1]} ${dateOnly[1]}`
 }
 
+/** The IST market date of an instant, `2026-11-23`, to compare with a stored session's day. */
+export function istDateOf(value: Instant): string {
+  const parts = istParts(value)
+  return `${parts.year}-${parts.month!.padStart(2, '0')}-${parts.day!.padStart(2, '0')}`
+}
+
 /** `15:29:58 IST` from an ISO string, epoch milliseconds or a Date. Seconds are kept because feed freshness is judged in seconds. */
 export function formatIstTime(value: Instant | null | undefined): string {
   if (value == null) return MISSING

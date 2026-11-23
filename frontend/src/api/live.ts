@@ -1,0 +1,119 @@
+import { useSyncExternalStore } from 'react'
+import { shownPrice, type Shown, type StoredClose } from '../lib/shownPrice'
+import { api } from './client'
+import type { components } from './schema'
+
+export type LiveQuote = components['schemas']['QuoteOut']
+export type Feed = components['schemas']['FeedOut']
+export type LiveEvent =
+  | components['schemas']['SnapshotEvent']
+  | components['schemas']['QuotesEvent']
+  | components['schemas']['FeedEvent']
+
+/** A followed name as the feed keys it: a share or ETF by ISIN, an index by its strip code. */
+export type LiveSymbol = `isin:${string}` | `index:${string}`
+
+interface LiveState {
+  quotes: Readonly<Record<string, LiveQuote>>
+  /** Null until a snapshot arrives, and again once the stream has failed twice running. */
+  feed: Feed | null
+}
+
+const EMPTY: LiveState = { quotes: {}, feed: null }
+const BACKOFF_MS = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000] as const
+
+let state = EMPTY
+let source: EventSource | null = null
+let retry: ReturnType<typeof setTimeout> | null = null
+// Failed connects since the last snapshot.
+let failures = 0
+const listeners = new Set<() => void>()
+
+function publish(next: LiveState) {
+  state = next
+  for (const listener of listeners) listener()
+}
+
+function apply(event: LiveEvent) {
+  switch (event.type) {
+    case 'snapshot':
+      failures = 0
+      publish({ quotes: event.quotes, feed: event.feed })
+      break
+    case 'quotes':
+      publish({ ...state, quotes: { ...state.quotes, ...event.quotes } })
+      break
+    case 'feed':
+      publish({ ...state, feed: event.feed })
+      break
+  }
+}
+
+function disconnect() {
+  source?.close()
+  source = null
+  if (retry !== null) clearTimeout(retry)
+  retry = null
+}
+
+function connect() {
+  if (source !== null || retry !== null || document.hidden) return
+  const opened = new EventSource('/api/live')
+  opened.onmessage = (message: MessageEvent<string>) => apply(JSON.parse(message.data) as LiveEvent)
+  // EventSource gives up for good on a 401 or a proxy's 502, so every reconnect is ours.
+  opened.onerror = () => {
+    disconnect()
+    // The stream also ends on schedule every 10 minutes, so only a second failure in a row
+    // means the feed's state is unknown.
+    if (failures > 0 && state.feed !== null) publish({ ...state, feed: null })
+    const wait = BACKOFF_MS[Math.min(failures, BACKOFF_MS.length - 1)]
+    failures += 1
+    retry = setTimeout(() => {
+      retry = null
+      connect()
+    }, wait)
+    // A plain request shows whether the session ended: a 401 there sends the app to the login.
+    void api.GET('/api/feed').catch(() => undefined)
+  }
+  source = opened
+}
+
+function onVisibility() {
+  if (document.hidden) disconnect()
+  else connect()
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  if (listeners.size === 1) {
+    document.addEventListener('visibilitychange', onVisibility)
+    connect()
+  }
+  return () => {
+    listeners.delete(listener)
+    // Deferred so moving between screens, which unmounts one tile as the next mounts, keeps the
+    // stream open.
+    queueMicrotask(() => {
+      if (listeners.size > 0) return
+      document.removeEventListener('visibilitychange', onVisibility)
+      disconnect()
+      failures = 0
+      state = EMPTY
+    })
+  }
+}
+
+/** The feed's latest quote for one name, or null when Redis has none. Re-renders only on its own change. */
+export function useLiveQuote(symbol: LiveSymbol): LiveQuote | null {
+  return useSyncExternalStore(subscribe, () => state.quotes[symbol] ?? null)
+}
+
+/** The feed's state as of the stream's latest word, or null when it is unknown. */
+export function useLiveFeed(): Feed | null {
+  return useSyncExternalStore(subscribe, () => state.feed)
+}
+
+/** The price a tile shows for a name, from its stored close and the feed's latest quote. */
+export function useShownPrice(symbol: LiveSymbol, stored: StoredClose | null): Shown | null {
+  return shownPrice(stored, useLiveQuote(symbol), useLiveFeed())
+}

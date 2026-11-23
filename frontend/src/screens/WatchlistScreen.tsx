@@ -1,6 +1,7 @@
 import Big from 'big.js'
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { useShownPrice } from '../api/live'
 import {
   useAddToWatchlist,
   useEditWatchlistEntry,
@@ -23,6 +24,7 @@ import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { StatusBadge } from '../components/StatusBadge'
 import { formatExact, formatInr, formatIstDate, formatPercent, formatRatio } from '../lib/format'
+import { isStale, oneDay, shownLabel } from '../lib/shownPrice'
 import { ArrivesWith } from './ArrivesWith'
 import styles from './WatchlistScreen.module.css'
 import { STATE_NAMES } from './candidateLabels'
@@ -38,11 +40,7 @@ const NOTE_LENGTH = 500
 const BARS_NEXT_RUN = 'Bars arrive with the next daily bars run.'
 const ASSET_CLASS_NAMES: Record<WatchlistRow['asset_class'], string> = { equity: 'Equity', gold: 'Gold ETF', silver: 'Silver ETF' }
 
-const LIVE = [
-  { item: 26, what: 'the feed process: prices from the Upstox WebSocket in market hours' },
-  { item: 27, what: 'live tiles with a "stale since" marker' },
-  { item: 28, what: 'stop and trailing-stop suggestions for the short-term book' },
-]
+const STOPS = [{ item: 28, what: 'stop and trailing-stop suggestions for the short-term book, from the same feed' }]
 
 type ChangeKey = 'change_1d' | 'change_1m' | 'change_3m'
 type IndicatorKey = 'rsi_14' | 'atr_14' | 'ema_50' | 'ema_200'
@@ -420,46 +418,68 @@ function Company({ row }: { row: WatchlistRow }) {
   )
 }
 
+function useRowPrice(row: WatchlistRow) {
+  const prices = row.prices
+  return useShownPrice(`isin:${row.isin}`, prices && { close: prices.close, day: prices.day })
+}
+
+function PriceCell({ row }: { row: WatchlistRow }) {
+  const shown = useRowPrice(row)
+  if (shown === null) return <span className={styles.muted}>No bars</span>
+  const stale = shown.kind === 'close' ? row.prices?.stale != null : isStale(shown)
+  return (
+    <div className={styles.close}>
+      <span>{formatInr(shown.price)}</span>
+      <span className={styles.day}>
+        {shown.kind === 'close' ? formatIstDate(shown.day) : shownLabel(shown)} {stale && <StatusBadge status="stale" />}
+      </span>
+    </div>
+  )
+}
+
+/** The stored 1-day change, or the feed's own while the row shows a trade newer than the close. */
+function OneDayCell({ row, stored }: { row: WatchlistRow; stored: ReactNode }) {
+  const shown = useRowPrice(row)
+  if (shown === null || shown.kind === 'close') return stored
+  const change = oneDay(shown, null)
+  if (change?.percent == null) {
+    return (
+      <span className={styles.muted} title={change?.reason ?? undefined}>
+        –<span className="sr-only">{change?.reason}</span>
+      </span>
+    )
+  }
+  return <Change kind="percent" value={change.percent} />
+}
+
 function columns(show: (calculation: Calculation) => void): readonly Column<WatchlistRow>[] {
   const missing = (row: WatchlistRow, title: string, reason: string | null | undefined) => (
     <Figure open={() => show(missingCalculation(title, label(row), reason ?? 'No value.'))} label={`${title} for ${label(row)}: no value, why`}>
       <span className={styles.muted}>–</span>
     </Figure>
   )
+  const storedChange = (row: WatchlistRow, key: ChangeKey, span: string) => {
+    const prices = row.prices
+    if (!prices) return <span className={styles.muted}>–</span>
+    const change = prices[key]
+    if (change.percent === null) return missing(row, `Change over ${span}`, change.reason)
+    return (
+      <Figure open={() => show(changeCalculation(row, prices, change, span))} label={`Change over ${span} for ${label(row)}, how was this calculated`}>
+        <Change kind="percent" value={change.percent} />
+      </Figure>
+    )
+  }
   return [
     { id: 'company', header: 'Company', sortable: true, cell: (row) => <Company row={row} /> },
-    {
-      id: 'close',
-      header: 'Close',
-      numeric: true,
-      sortable: true,
-      cell: (row) =>
-        row.prices ? (
-          <div className={styles.close}>
-            <span>{formatInr(row.prices.close)}</span>
-            <span className={styles.day}>
-              {formatIstDate(row.prices.day)} {row.prices.stale && <StatusBadge status="stale" />}
-            </span>
-          </div>
-        ) : (
-          <span className={styles.muted}>No bars</span>
-        ),
-    },
+    { id: 'close', header: 'Close', numeric: true, sortable: true, cell: (row) => <PriceCell row={row} /> },
     ...CHANGES.map(({ key, header, span }) => ({
       id: key,
       header,
       numeric: true,
       sortable: true,
       cell: (row: WatchlistRow) => {
-        const prices = row.prices
-        if (!prices) return <span className={styles.muted}>–</span>
-        const change = prices[key]
-        if (change.percent === null) return missing(row, `Change over ${span}`, change.reason)
-        return (
-          <Figure open={() => show(changeCalculation(row, prices, change, span))} label={`Change over ${span} for ${label(row)}, how was this calculated`}>
-            <Change kind="percent" value={change.percent} />
-          </Figure>
-        )
+        const stored = storedChange(row, key, span)
+        return key === 'change_1d' ? <OneDayCell row={row} stored={stored} /> : stored
       },
     })),
     ...(['high', 'low'] as const).map((side) => ({
@@ -702,11 +722,12 @@ export function WatchlistScreen() {
             )
           })}
           <AddForm watched={data.watched} cap={data.cap} />
-          <Card title="Live tiles" description="Prices during market hours arrive with the live feed. Until then every row is end of day.">
-            <ArrivesWith arrives={LIVE} />
+          <Card title="Stops" description="Stops for the short-term book are not built yet.">
+            <ArrivesWith arrives={STOPS} />
           </Card>
           <p className={styles.hint}>
-            Readings use the bars stored up to {formatIstDate(data.as_of)}, the whole history for every indicator.
+            In market hours the Close and 1 day columns show the feed's latest trade, marked Live, or Last trade while the feed is not live. Every other reading, and the sort order, use the
+            bars stored up to {formatIstDate(data.as_of)}, the whole history for every indicator.
           </p>
         </>
       )}
