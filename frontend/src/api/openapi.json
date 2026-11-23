@@ -11951,13 +11951,6 @@
             "title": "Disclaimer",
             "type": "string"
           },
-          "estimate": {
-            "$ref": "#/components/schemas/TaxEstimateOut"
-          },
-          "exemption": {
-            "$ref": "#/components/schemas/ExemptionUsedOut",
-            "description": "What the profile and these sells used of the 112A exemption."
-          },
           "financial_year": {
             "description": "2026 is FY 2026-27.",
             "title": "Financial Year",
@@ -11986,16 +11979,27 @@
             "format": "date",
             "title": "Start",
             "type": "string"
+          },
+          "year": {
+            "$ref": "#/components/schemas/RealisedYearOut"
+          },
+          "years": {
+            "description": "Financial years with a stored sell or switch-out, and the current one.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Years",
+            "type": "array"
           }
         },
         "required": [
           "financial_year",
           "start",
           "before",
+          "years",
           "parts",
           "groups",
-          "estimate",
-          "exemption",
+          "year",
           "profile",
           "disclaimer"
         ],
@@ -12073,6 +12077,18 @@
             "title": "Sale Transaction Id",
             "type": "integer"
           },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The section of the part's rule; null with no rule.",
+            "title": "Section"
+          },
           "sold_on": {
             "format": "date",
             "title": "Sold On",
@@ -12138,9 +12154,71 @@
           "key",
           "name",
           "symbol",
-          "tax_asset_class"
+          "tax_asset_class",
+          "section"
         ],
         "title": "RealisedPartOut",
+        "type": "object"
+      },
+      "RealisedYearOut": {
+        "properties": {
+          "covered_total": {
+            "description": "Tax, surcharge and cess on what can be estimated, even when the total is null.",
+            "title": "Covered Total",
+            "type": "string"
+          },
+          "long_carried_in": {
+            "title": "Long Carried In",
+            "type": "string"
+          },
+          "profile_items": {
+            "description": "The profile's gains realised outside this ledger; the sells are the parts.",
+            "items": {
+              "$ref": "#/components/schemas/YearItemOut"
+            },
+            "title": "Profile Items",
+            "type": "array"
+          },
+          "profile_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the profile's figures are left out.",
+            "title": "Profile Note"
+          },
+          "rules": {
+            "description": "The set-off rules, with their passages.",
+            "items": {
+              "$ref": "#/components/schemas/SetOffRuleOut"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "short_carried_in": {
+            "description": "The profile's short-term loss carried in.",
+            "title": "Short Carried In",
+            "type": "string"
+          },
+          "tax": {
+            "$ref": "#/components/schemas/YearTaxOut",
+            "description": "The year after set-off, as a preview's without its sale."
+          }
+        },
+        "required": [
+          "profile_note",
+          "short_carried_in",
+          "long_carried_in",
+          "profile_items",
+          "tax",
+          "covered_total",
+          "rules"
+        ],
+        "title": "RealisedYearOut",
         "type": "object"
       },
       "Reason": {
@@ -27780,7 +27858,7 @@
     },
     "/api/tax/realised": {
       "get": {
-        "description": "Gains from the sells already entered in a financial year, by asset class and term, with\ntheir tax estimated as a preview's is, after the profile's realised 112A gains.",
+        "description": "Gains from the sells already entered in a financial year, by asset class and term, and\nthe year's tax after set-off with the profile's figures, as a preview works it without its\nsale.",
         "operationId": "realised_gains_api_tax_realised_get",
         "parameters": [
           {
@@ -27792,7 +27870,7 @@
               "anyOf": [
                 {
                   "maximum": 2100,
-                  "minimum": 2023,
+                  "minimum": 2000,
                   "type": "integer"
                 },
                 {
@@ -27827,6 +27905,60 @@
           }
         },
         "summary": "Realised Gains",
+        "tags": [
+          "tax"
+        ]
+      }
+    },
+    "/api/tax/realised.csv": {
+      "get": {
+        "description": "The realised parts of a financial year as CSV, the rows of `GET /api/tax/realised`.",
+        "operationId": "realised_gains_csv_api_tax_realised_csv_get",
+        "parameters": [
+          {
+            "description": "The first year of the financial year; now if null.",
+            "in": "query",
+            "name": "fy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 2000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first year of the financial year; now if null.",
+              "title": "Fy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "One row per sold part of a lot, with exact decimals and no totals."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Realised Gains Csv",
         "tags": [
           "tax"
         ]

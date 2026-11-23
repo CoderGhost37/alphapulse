@@ -1,6 +1,6 @@
 import type { Calculation } from '../components/CalculationDrawer'
 import { DataTable, type Column } from '../components/DataTable'
-import type { ChargeLine, YearView } from '../api/taxDesk'
+import type { ChargeLine, YearTax, YearView } from '../api/taxDesk'
 import { formatInr, formatIstDate, signOfDecimal } from '../lib/format'
 import styles from './Ledger.module.css'
 import { Figure } from './TaxFigure'
@@ -46,14 +46,44 @@ function effectText(year: YearView): string {
   return `This sale adds ${formatInr(year.sale_tax)} to the year’s tax.`
 }
 
+/** A year's set-off steps, its gains by charge and what it carries forward. */
+export function YearTaxLines({ tax, caption, stepsLabel }: { tax: YearTax; caption: string; stepsLabel: string }) {
+  const forward = [
+    { value: tax.short_carried_forward, term: 'short-term' },
+    { value: tax.long_carried_forward, term: 'long-term' },
+  ].filter(({ value }) => signOfDecimal(value, 4) === 'up')
+  return (
+    <>
+      {tax.steps.length > 0 ? (
+        <ol aria-label={stepsLabel}>
+          {tax.steps.map((step) => (
+            <li key={`${step.loss}-${step.against.section}-${step.against.rate_percent}-${step.against.term}`}>{stepText(step)}.</li>
+          ))}
+        </ol>
+      ) : (
+        <p className={styles.hint}>No loss is set off this year.</p>
+      )}
+      <DataTable
+        caption={caption}
+        columns={chargeColumns()}
+        rows={tax.charges}
+        rowKey={(line) => `${line.charge.term}-${line.charge.rate_from}-${line.charge.rate_percent}-${line.charge.section}`}
+        stacked
+        empty={<p className={styles.hint}>No gain is left to tax this year.</p>}
+      />
+      <p className={styles.hint}>
+        {forward.length === 0
+          ? 'Nothing is carried forward.'
+          : `Carried forward: ${forward.map(({ value, term }) => `${formatInr(value)} ${term}`).join(', ')}, for up to eight tax years.`}
+      </p>
+    </>
+  )
+}
+
 export function YearSection({ year, name, profileAsOf, show }: { year: YearView; name: string; profileAsOf: string; show: Open }) {
   const fy = financialYear(year.financial_year)
   const withSale = year.with_sale
   const carry = carryText(year)
-  const forward = [
-    { value: withSale.short_carried_forward, term: 'short-term' },
-    { value: withSale.long_carried_forward, term: 'long-term' },
-  ].filter(({ value }) => signOfDecimal(value, 4) === 'up')
   return (
     <section className={styles.reasons} aria-label="The year after set-off">
       <h3 className={styles.subhead}>{fy} after set-off</h3>
@@ -71,29 +101,10 @@ export function YearSection({ year, name, profileAsOf, show }: { year: YearView;
         </ul>
       )}
       {year.profile_note && <p className={styles.hint}>{year.profile_note}</p>}
-      {withSale.steps.length > 0 ? (
-        <ol aria-label="Losses set off, with the sale">
-          {withSale.steps.map((step) => (
-            <li key={`${step.loss}-${step.against.section}-${step.against.rate_percent}-${step.against.term}`}>{stepText(step)}.</li>
-          ))}
-        </ol>
-      ) : (
-        <p className={styles.hint}>No loss is set off this year.</p>
-      )}
-      <DataTable
-        caption={`Gains of ${fy}, with the sale`}
-        columns={chargeColumns()}
-        rows={withSale.charges}
-        rowKey={(line) => `${line.charge.term}-${line.charge.rate_from}-${line.charge.rate_percent}-${line.charge.section}`}
-        stacked
-        empty={<p className={styles.hint}>No gain is left to tax this year.</p>}
-      />
+      <YearTaxLines tax={withSale} caption={`Gains of ${fy}, with the sale`} stepsLabel="Losses set off, with the sale" />
       <p className={styles.hint}>
         Year’s tax with the sale {withSale.total === null ? 'cannot be estimated' : formatInr(withSale.total)}, without it{' '}
-        {year.without_sale.total === null ? 'cannot be estimated' : formatInr(year.without_sale.total)}.{' '}
-        {forward.length === 0
-          ? 'Nothing is carried forward.'
-          : `Carried forward: ${forward.map(({ value, term }) => `${formatInr(value)} ${term}`).join(', ')}, for up to eight tax years.`}
+        {year.without_sale.total === null ? 'cannot be estimated' : formatInr(year.without_sale.total)}.
       </p>
       <p className={styles.hint}>
         Gains and losses of the year: {year.items.map((item) => `${item.what} ${formatInr(item.gain, { signed: true })}`).join('; ') || 'none'}. Set-off rules read on{' '}

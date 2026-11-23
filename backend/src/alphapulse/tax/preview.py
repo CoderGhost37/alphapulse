@@ -76,8 +76,14 @@ from alphapulse.lots.store import (
     holdings,
     stored_lots,
 )
-from alphapulse.models import Account, Instrument, Scheme
-from alphapulse.models.enums import TaxAssetClass, TaxRateKind, TaxRuleStatus, TaxTerm
+from alphapulse.models import Account, Instrument, Scheme, Transaction
+from alphapulse.models.enums import (
+    TaxAssetClass,
+    TaxRateKind,
+    TaxRuleStatus,
+    TaxTerm,
+    TransactionType,
+)
 from alphapulse.tax.estimate import Estimate, Taxed, estimate, indexation_reason
 from alphapulse.tax.exit_loads import Applied, Schedule, applied, load_amount, schedule_of
 from alphapulse.tax.profile import TaxProfile, tax_profile
@@ -239,9 +245,9 @@ def _profile_part(profile: TaxProfile, year: int) -> tuple[Decimal, str | None]:
     if profile.financial_year == year:
         return profile.realised_ltcg_equity, None
     return Decimal(0), (
-        f"The profile's realised gains are for FY {profile.financial_year}-"
-        f"{(profile.financial_year + 1) % 100:02d}, not FY {year}-{(year + 1) % 100:02d}, so "
-        "they are left out."
+        f"The profile's realised gains and carried-forward losses are for FY "
+        f"{profile.financial_year}-{(profile.financial_year + 1) % 100:02d}, not FY {year}-"
+        f"{(year + 1) % 100:02d}, so they are left out."
     )
 
 
@@ -366,6 +372,55 @@ def _name(target: Instrument | Scheme) -> str:
 
 
 @dataclass(frozen=True)
+class YearInputs:
+    """A financial year's gains and losses before any sale: the profile's realised figures and
+    carried-forward losses when the profile is for that year, then every stored sell.
+    """
+
+    financial_year: int
+    # Why the profile's figures are left out, when it is for another year.
+    profile_note: str | None
+    short_carried_in: Decimal
+    long_carried_in: Decimal
+    items: tuple[YearItem, ...]
+
+    def tax(self, profile: TaxProfile, extra: Sequence[YearItem] = ()) -> YearTax:
+        return year_tax(
+            [*self.items, *extra],
+            profile,
+            short_carried=self.short_carried_in,
+            long_carried=self.long_carried_in,
+        )
+
+
+def year_inputs(
+    profile: TaxProfile, rules: Sequence[Rule], day: date, sells: Sequence[RealisedItem]
+) -> YearInputs:
+    """`day` picks the stored rates for the profile's figures and names the financial year."""
+    year = financial_year(day)
+    _, note = _profile_part(profile, year)
+    counted = note is None
+    return YearInputs(
+        financial_year=year,
+        profile_note=note,
+        short_carried_in=profile.short_term_loss_carried if counted else Decimal(0),
+        long_carried_in=profile.long_term_loss_carried if counted else Decimal(0),
+        items=(
+            *(profile_items(profile, rules, day) if counted else []),
+            *(
+                _item(
+                    "sells",
+                    f"{_name(r.target)}, sold {day_text(r.item.match.sold_on)}: {r.item.origin}",
+                    r.item,
+                    profile,
+                )
+                for r in sells
+            ),
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class YearView:
     """The sale's financial year with and without the sale: every gain and loss, set off
     under `setoff.SET_OFF_RULES`, and what is carried forward.
@@ -401,35 +456,15 @@ def year_view(
     sells: Sequence[RealisedItem],
     sale: Sequence[YearItem],
 ) -> YearView:
-    year = financial_year(day)
-    _, note = _profile_part(profile, year)
-    counted = note is None
-    others = [
-        *(profile_items(profile, rules, day) if counted else []),
-        *(
-            _item(
-                "sells",
-                f"{_name(r.target)}, sold {day_text(r.item.match.sold_on)}: {r.item.origin}",
-                r.item,
-                profile,
-            )
-            for r in sells
-        ),
-    ]
-    short_in = profile.short_term_loss_carried if counted else Decimal(0)
-    long_in = profile.long_term_loss_carried if counted else Decimal(0)
-
-    def work(items: Sequence[YearItem]) -> YearTax:
-        return year_tax(items, profile, short_carried=short_in, long_carried=long_in)
-
+    base = year_inputs(profile, rules, day, sells)
     return YearView(
-        financial_year=year,
-        profile_note=note,
-        short_carried_in=short_in,
-        long_carried_in=long_in,
-        items=(*others, *sale),
-        without_sale=work(others),
-        with_sale=work([*others, *sale]),
+        financial_year=base.financial_year,
+        profile_note=base.profile_note,
+        short_carried_in=base.short_carried_in,
+        long_carried_in=base.long_carried_in,
+        items=(*base.items, *sale),
+        without_sale=base.tax(profile),
+        with_sale=base.tax(profile, sale),
     )
 
 
@@ -816,27 +851,27 @@ class RealisedYear:
     before: date
     items: tuple[RealisedItem, ...]
     groups: tuple[RealisedGroup, ...]
-    estimate: Estimate
-    exemption: ExemptionUsed
+    inputs: YearInputs
+    # The year after set-off, as a preview's without its sale.
+    tax: YearTax
     profile: TaxProfile
     profile_updated_at: datetime
 
 
-def realised_year(session: Session, year: int) -> RealisedYear:
-    """Gains from stored sells in the financial year, by asset class and term, with their tax
-    estimated as a preview's is, after what the profile says was realised elsewhere.
+def realised_year(session: Session, year: int, today: date) -> RealisedYear:
+    """Gains from stored sells in the financial year, by asset class and term, and the year's
+    tax after set-off with the profile's figures, as a preview on `today` works it without its
+    sale.
     """
     rules = stored_rules(session)
     profile, updated_at = tax_profile(session)
     items = realised_items(session, rules, year)
-    from_profile, note = _profile_part(profile, year)
-    before_sells = ExemptionUsed(year, from_profile, note, Decimal(0), 0, None)
-    figures = estimate([r.item.taxed() for r in items], profile, before_sells.used)
+    start, before = year_bounds(year)
+    inputs = year_inputs(profile, rules, min(max(today, start), before - timedelta(days=1)), items)
     groups: dict[tuple[TaxAssetClass | None, TaxTerm | None], list[Decimal]] = {}
     for r in items:
         groups.setdefault((r.tax_class.asset_class, r.item.term.term), []).append(r.item.gain)
     order = {klass: index for index, klass in enumerate(TaxAssetClass)}
-    start, before = year_bounds(year)
     return RealisedYear(
         financial_year=year,
         start=start,
@@ -852,8 +887,19 @@ def realised_year(session: Session, year: int) -> RealisedYear:
                 ),
             )
         ),
-        estimate=figures,
-        exemption=exemption_used(profile, year, items),
+        inputs=inputs,
+        tax=inputs.tax(profile),
         profile=profile,
         profile_updated_at=updated_at,
     )
+
+
+DISPOSALS = (TransactionType.SELL, TransactionType.SWITCH_OUT)
+
+
+def realised_years(session: Session, today: date) -> list[int]:
+    """Financial years with a stored sell or switch-out, and the current one, oldest first."""
+    days = session.scalars(
+        select(Transaction.trade_date).where(Transaction.type.in_(DISPOSALS)).distinct()
+    )
+    return sorted({financial_year(today), *(financial_year(day) for day in days)})
