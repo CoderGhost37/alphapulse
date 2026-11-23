@@ -29,7 +29,7 @@ from alphapulse.picks.ingest import fund_holdings
 from alphapulse.rules.evaluate import evaluate_rules
 from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
-from alphapulse.suggestions.build import build_suggestions
+from alphapulse.suggestions.build import build_suggestions, picks_prices
 from alphapulse.tax.rules import tax_rules_recheck
 from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
@@ -266,6 +266,19 @@ JOBS: Mapping[str, Job] = {
             # after they are stored.
             schedule="*/5 * * * *",
             run=build_suggestions,
+        ),
+        Job(
+            name="picks_prices",
+            description="While the live feed is up in the session, checks the last trade of "
+            "each fund pick he would buy or add today. Tells him once per stock and fund month "
+            "when it trades at or below the month's low, and once when a stock the monthly "
+            "digest said to wait on is back at or below the month's high. Copies it to Telegram "
+            "at once, with any other suggestion waiting to go.",
+            # Every minute of the session, so an alert reaches Telegram within about two
+            # minutes of the trade. The `suggestions` job's five minutes would be too slow.
+            schedule="* 9-15 * * mon-fri",
+            run=picks_prices,
+            trading_days_only=True,
         ),
         Job(
             name="fii_dii",

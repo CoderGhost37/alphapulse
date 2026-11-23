@@ -56,6 +56,14 @@ class PicksDigest(BaseModel):
     # Every sell, trim, buy and add, in Today's order.
     lines: list[PicksDigestLine]
 
+    def waiting(self) -> frozenset[str]:
+        """ISINs it told him to wait on: a buy or add whose close was above the month's high."""
+        return frozenset(
+            line.isin
+            for line in self.lines
+            if line.action in ("buy", "add") and line.within is False
+        )
+
 
 def _label(name: str, symbol: str | None) -> str:
     return symbol or name
