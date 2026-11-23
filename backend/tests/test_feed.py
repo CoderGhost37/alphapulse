@@ -645,8 +645,8 @@ def test_a_fresh_live_stop_reaches_the_inbox_once_and_leaves_the_daily_condition
             )
         )
         session.flush()
-        assert build(session, rig.clock.now, []) == 2
+        assert build(session, rig.clock.now, {}) == 2
         headlines = {row.headline for row in session.scalars(select(Suggestion))}
         assert any("reached the stop in Bank watch" in headline for headline in headlines)
         assert any("Bank watch fired for" in headline for headline in headlines)
-        assert build(session, rig.clock.now, []) == 0
+        assert build(session, rig.clock.now, {}) == 0

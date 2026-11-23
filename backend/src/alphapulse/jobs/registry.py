@@ -179,6 +179,7 @@ JOBS: Mapping[str, Job] = {
             # Before the 07:30 and 08:00 Upstox jobs, so a dead token shows first.
             schedule="0 7 * * *",
             run=upstox_token_check,
+            blocks_picks=True,
             catch_up=timedelta(hours=12),
         ),
         Job(
@@ -190,6 +191,7 @@ JOBS: Mapping[str, Job] = {
             # The plan's holdings sync: before the open, and after the close and the 16:00 bars.
             schedule="50 8 * * *; 30 16 * * *",
             run=groww_holdings,
+            blocks_picks=True,
             trading_days_only=True,
             catch_up=timedelta(hours=3),
         ),
@@ -202,6 +204,7 @@ JOBS: Mapping[str, Job] = {
             # The build runs by hand once a month. Hourly picks it up without anyone asking.
             schedule="10 * * * *",
             run=fund_holdings,
+            blocks_picks=True,
         ),
         Job(
             name="upstox_instruments",
@@ -233,6 +236,7 @@ JOBS: Mapping[str, Job] = {
             # the 17:00 run, or the next day's, picks up whatever is missing.
             schedule="0 16,17 * * mon-fri",
             run=daily_bars,
+            blocks_picks=True,
             trading_days_only=True,
             # Covers a long weekend, such as a Friday holiday.
             catch_up=timedelta(days=4),

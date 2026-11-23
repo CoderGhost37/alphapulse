@@ -126,7 +126,7 @@ def test_each_rule_event_becomes_one_suggestion_and_building_again_adds_none(
     fired = session.scalars(select(AlertEvent).order_by(AlertEvent.session)).all()
     assert [e.session for e in fired] == up_crossings(DAYS[0], DAYS[-1])
 
-    assert build(session, NOW, JOBS.keys()) == len(fired)
+    assert build(session, NOW, JOBS) == len(fired)
     built = suggestions(session)
     assert [s.alert_event_id for s in built] == [e.id for e in fired]
     first = built[0]
@@ -139,9 +139,9 @@ def test_each_rule_event_becomes_one_suggestion_and_building_again_adds_none(
         (NotificationChannel.IN_APP, NotificationStatus.DELIVERED, NOW)
     ]
 
-    assert build(session, NOW + timedelta(minutes=5), JOBS.keys()) == 0
+    assert build(session, NOW + timedelta(minutes=5), JOBS) == 0
     evaluate(session, NOW + timedelta(hours=1))
-    assert build(session, NOW + timedelta(hours=1), JOBS.keys()) == 0
+    assert build(session, NOW + timedelta(hours=1), JOBS) == 0
     assert len(suggestions(session)) == len(fired)
 
 
@@ -153,7 +153,7 @@ def test_the_words_follow_the_signal_and_whether_the_name_is_held(session: Sessi
     down = PriceCross(direction=Direction.DOWN, level=LEVEL)
     rules.create(session, cross_rule(abc, name="Down", condition=down), now=saved)
     evaluate(session, NOW)
-    build(session, NOW, JOBS.keys())
+    build(session, NOW, JOBS)
 
     actions = {s.headline: s.action for s in suggestions(session)}
     assert actions["Up fired for ABC"] == (
@@ -169,7 +169,7 @@ def test_a_failed_job_brings_one_suggestion_until_it_is_dealt_with(session: Sess
     run = fail(session, "rules", NOW, "RuntimeError: no bars")
     fail(session, "a_job_since_removed", NOW)
 
-    assert build(session, NOW, JOBS.keys()) == 1
+    assert build(session, NOW, JOBS) == 1
     [found] = suggestions(session)
     assert found.kind is SuggestionKind.DATA_HEALTH
     assert found.headline == "The rules job failed"
@@ -181,21 +181,22 @@ def test_a_failed_job_brings_one_suggestion_until_it_is_dealt_with(session: Sess
         "job": "rules",
         "run_id": run.id,
         "error": "RuntimeError: no bars",
+        "blocks_picks": False,
     }
 
     # Failing again while the first is open adds nothing.
     fail(session, "rules", NOW + timedelta(hours=1))
-    assert build(session, NOW + timedelta(hours=1), JOBS.keys()) == 0
+    assert build(session, NOW + timedelta(hours=1), JOBS) == 0
 
     # Once it is dealt with, the next build sees the job still failing.
     store.dismiss(session, found.id, now=NOW + timedelta(hours=2))
-    assert build(session, NOW + timedelta(hours=2), JOBS.keys()) == 1
+    assert build(session, NOW + timedelta(hours=2), JOBS) == 1
     latest = suggestions(session)[-1]
     store.act(session, latest.id, "Reran it", now=NOW + timedelta(hours=3))
 
     # A job that has since succeeded needs nothing.
     succeed(session, "rules", NOW + timedelta(hours=4))
-    assert build(session, NOW + timedelta(hours=4), JOBS.keys()) == 0
+    assert build(session, NOW + timedelta(hours=4), JOBS) == 0
     assert len(suggestions(session)) == 2
 
 
@@ -217,14 +218,14 @@ def test_an_expiring_upstox_token_is_reminded_at_14_3_and_1_days_and_on_the_day(
 ) -> None:
     expires_at = NOW + timedelta(days=20)
     login(session, LoginStatus.OK, expires_at)
-    assert build(session, NOW, JOBS.keys()) == 0
+    assert build(session, NOW, JOBS) == 0
 
     headlines = []
     for days_before in (14, 10, 3, 2, 1, 0):
         at = expires_at - timedelta(days=days_before, hours=1)
         login(session, LoginStatus.EXPIRING, expires_at)
-        build(session, at, JOBS.keys())
-        build(session, at, JOBS.keys())
+        build(session, at, JOBS)
+        build(session, at, JOBS)
         headlines = [s.headline for s in suggestions(session)]
     assert headlines == [
         "The Upstox token expires within 14 days",
@@ -239,14 +240,14 @@ def test_an_expiring_upstox_token_is_reminded_at_14_3_and_1_days_and_on_the_day(
 
     # Expired or refused, the token check's failed run says so instead.
     login(session, LoginStatus.REJECTED, expires_at)
-    assert build(session, expires_at - timedelta(hours=2), JOBS.keys()) == 0
+    assert build(session, expires_at - timedelta(hours=2), JOBS) == 0
     login(session, LoginStatus.EXPIRING, expires_at)
-    assert build(session, expires_at + timedelta(minutes=1), JOBS.keys()) == 0
+    assert build(session, expires_at + timedelta(minutes=1), JOBS) == 0
 
 
 def open_suggestion(session: Session) -> Suggestion:
     fail(session, "rules", NOW)
-    build(session, NOW, JOBS.keys())
+    build(session, NOW, JOBS)
     return suggestions(session)[0]
 
 
@@ -276,7 +277,7 @@ def test_a_dismissed_or_acted_suggestion_cannot_move(session: Session) -> None:
         store.snooze(session, found.id, NOW + timedelta(days=1), now=NOW)
 
     fail(session, "rules", NOW + timedelta(hours=1))
-    build(session, NOW + timedelta(hours=1), JOBS.keys())
+    build(session, NOW + timedelta(hours=1), JOBS)
     second = suggestions(session)[-1]
     store.act(session, second.id, "  Restarted the worker.  ", now=NOW + timedelta(hours=2))
     assert (second.state, second.note) == (SuggestionState.ACTED, "Restarted the worker.")
@@ -288,7 +289,7 @@ def test_a_dismissed_or_acted_suggestion_cannot_move(session: Session) -> None:
 
 def open_suggestion_again(session: Session) -> Suggestion:
     fail(session, "daily_bars", NOW)
-    build(session, NOW, JOBS.keys())
+    build(session, NOW, JOBS)
     return suggestions(session)[-1]
 
 
@@ -372,7 +373,7 @@ def test_an_expiring_token_reminder_is_copied_to_telegram_once(
     expires_at = datetime(2027, 9, 3, 3, 30, tzinfo=NOW.tzinfo)
     at = expires_at - timedelta(days=14, hours=1)
     login(session, LoginStatus.EXPIRING, expires_at)
-    build(session, at, JOBS.keys())
+    build(session, at, JOBS)
 
     assert copy(session, telegram_on, telegram, at) == 1
     assert copy(session, telegram_on, telegram, at + timedelta(minutes=5)) == 0
@@ -393,7 +394,7 @@ def test_a_rule_suggestion_and_a_failed_job_are_copied_without_the_error(
     rules.create(session, cross_rule(abc), now=evening(DAYS[0]) - timedelta(hours=8))
     evaluate(session, NOW)
     fail(session, "daily_bars", NOW, error="RuntimeError: boom at 10.50")
-    added = build(session, NOW, JOBS.keys())
+    added = build(session, NOW, JOBS)
 
     assert copy(session, telegram_on, telegram, NOW) == added
     assert telegram.texts[0] == (
@@ -412,8 +413,8 @@ def test_a_refused_message_is_recorded_and_goes_again_on_the_next_run(
     session: Session, telegram: FakeTelegram, telegram_on: Settings
 ) -> None:
     fail(session, "daily_bars", NOW)
-    fail(session, "rules", NOW)
-    build(session, NOW, JOBS.keys())
+    fail(session, "groww_holdings", NOW)
+    build(session, NOW, JOBS)
     telegram.refusal = httpx2.Response(
         403, json={"ok": False, "description": "Forbidden: bot was blocked by the user"}
     )
@@ -439,8 +440,8 @@ def test_only_open_suggestions_of_the_last_day_are_copied(
     session: Session, telegram: FakeTelegram, telegram_on: Settings
 ) -> None:
     fail(session, "daily_bars", NOW)
-    fail(session, "rules", NOW)
-    build(session, NOW, JOBS.keys())
+    fail(session, "groww_holdings", NOW)
+    build(session, NOW, JOBS)
     first, second = suggestions(session)
     store.dismiss(session, first.id, now=NOW)
 
@@ -454,7 +455,7 @@ def test_telegram_off_sends_nothing_and_half_set_says_so_on_one_suggestion(
 ) -> None:
     fail(session, "daily_bars", NOW)
     fail(session, "rules", NOW)
-    build(session, NOW, JOBS.keys())
+    build(session, NOW, JOBS)
 
     assert copy(session, Settings(), telegram, NOW) == 0
     assert sent(session, NotificationChannel.TELEGRAM) == []
@@ -470,20 +471,28 @@ def test_telegram_off_sends_nothing_and_half_set_says_so_on_one_suggestion(
 def test_a_large_evening_goes_out_ten_a_run(
     session: Session, telegram: FakeTelegram, telegram_on: Settings
 ) -> None:
-    for job in sorted(JOBS)[:12]:
-        fail(session, job, NOW)
-    build(session, NOW, JOBS.keys())
+    for n in range(3):
+        company = add_instrument(session, f"INE000A0101{n}", f"C{n}")
+        rules.create(
+            session,
+            cross_rule(company, name=f"Close above 115.5 on C{n}"),
+            now=evening(DAYS[0]) - timedelta(hours=8),
+        )
+    evaluate(session, NOW)
+    added = build(session, NOW, JOBS)
+    assert added > 10
 
     assert copy(session, telegram_on, telegram, NOW) == 10
-    assert copy(session, telegram_on, telegram, NOW + timedelta(minutes=5)) == 2
-    assert len(telegram.texts) == len(set(telegram.texts)) == 12
+    assert copy(session, telegram_on, telegram, NOW + timedelta(minutes=5)) == added - 10
+    assert len(telegram.texts) == added
+    assert sent(session, NotificationChannel.TELEGRAM) == [("delivered", None)] * added
 
 
 def test_a_detail_it_cannot_read_still_sends_the_headline_and_action(
     session: Session, telegram: FakeTelegram, telegram_on: Settings
 ) -> None:
     fail(session, "daily_bars", NOW)
-    build(session, NOW, JOBS.keys())
+    build(session, NOW, JOBS)
     (found,) = suggestions(session)
     found.detail = {"reason": "from_a_later_version"}
     session.flush()

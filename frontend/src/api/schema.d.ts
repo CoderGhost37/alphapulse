@@ -5343,6 +5343,8 @@ export interface components {
             note: string | null;
             /** Notifications */
             notifications: components["schemas"]["NotificationOut"][];
+            /** @description For a fund picks suggestion: the month and the orders as it was built. */
+            picks: components["schemas"]["PicksDigest"] | null;
             /** Snoozed Until */
             snoozed_until: string | null;
             /** @description A snooze that has run out shows as open. */
@@ -7062,6 +7064,52 @@ export interface components {
             sell: number;
             /** Trim */
             trim: number;
+        };
+        /** PicksDigest */
+        PicksDigest: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Entered */
+            entered: string[];
+            /** Holdings As Of */
+            holdings_as_of: string | null;
+            /** Left */
+            left: string[];
+            /** Lines */
+            lines: components["schemas"]["PicksDigestLine"][];
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Previous Month */
+            previous_month: string | null;
+            /** Schemes Expected */
+            schemes_expected: number;
+            /** Schemes Read */
+            schemes_read: number;
+        };
+        /** PicksDigestLine */
+        PicksDigestLine: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "sell" | "trim" | "buy" | "add";
+            /** Amount */
+            amount: string | null;
+            /** Close */
+            close: string | null;
+            /** Name */
+            name: string;
+            /** Shares */
+            shares: string | null;
+            /** Up To */
+            up_to: string | null;
+            /** Within */
+            within: boolean | null;
         };
         /** PicksHeldOut */
         PicksHeldOut: {

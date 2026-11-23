@@ -1,4 +1,4 @@
-"""What the Suggestions inbox and the Today screen read, and Kushagra's moves on a suggestion:
+"""What the Alerts inbox and the Today screen read, and Kushagra's moves on a suggestion:
 snooze, dismiss, or mark that he acted on it himself.
 """
 
@@ -18,6 +18,7 @@ from alphapulse.models.enums import (
     SuggestionKind,
     SuggestionState,
 )
+from alphapulse.picks.digest import PicksDigest
 from alphapulse.rules_api import RuleEventOut, event_out
 from alphapulse.suggestions import store
 from alphapulse.suggestions.health import HEALTH, ActionPending, InputDue, JobFailed, LoginExpiring
@@ -94,6 +95,9 @@ class InboxSuggestionOut(BaseModel):
         ]
         | None
     ) = Field(description="For a data-health suggestion: what was found.")
+    picks: PicksDigest | None = Field(
+        description="For a fund picks suggestion: the month and the orders as it was built."
+    )
     notifications: list[NotificationOut]
 
 
@@ -156,7 +160,10 @@ def _outs(db: Db, rows: list[Suggestion], now: datetime) -> list[InboxSuggestion
     for row in rows:
         state = shown(row, now)
         health = None
-        if row.detail is not None:
+        picks = None
+        if row.kind is SuggestionKind.FUND_PICKS:
+            picks = PicksDigest.model_validate(row.detail)
+        elif row.detail is not None:
             detail = HEALTH.validate_python(row.detail)
             out = OUTS[type(detail)]
             health = out.model_validate(detail.model_dump())
@@ -173,6 +180,7 @@ def _outs(db: Db, rows: list[Suggestion], now: datetime) -> list[InboxSuggestion
                 note=row.note,
                 event=None if row.alert_event_id is None else events[row.alert_event_id],
                 health=health,
+                picks=picks,
                 notifications=sent.get(row.id, []),
             )
         )

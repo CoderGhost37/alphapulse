@@ -12,13 +12,17 @@ every channel. Each suggestion's `key` names its source, so building again adds 
   (`suggestions.inputs`), unless a reminder for that input is still open or snoozed.
 - `action_pending:<instrument>:<type>:<ex-date>`: a listed split or bonus needs confirmation.
   An action that no longer needs confirmation closes any live reminder.
+- `fund_picks:<month>:<file>`: the current month of fund holdings, by the first 12 hex digits
+  of its file's SHA-256, once Groww has synced within `PICKS_SYNC_DAYS`. A newer file or month
+  closes the live one, so the inbox holds one.
 
 The words are fixed per condition and say what to consider, never an order. They carry no
-figures: the screen shows the event's inputs, or the finding's detail, through its formatters.
+figures: the screen shows the event's inputs, the finding's detail or the fund picks digest
+through its formatters.
 """
 
-from collections.abc import Collection, Mapping
-from datetime import date, datetime
+from collections.abc import Mapping
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -28,7 +32,8 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
-from alphapulse.jobs.job import JobContext
+from alphapulse.holdings.broker import broker_book
+from alphapulse.jobs.job import Job, JobContext
 from alphapulse.ledger.actions import pending
 from alphapulse.ledger.rebuild import day_text
 from alphapulse.lots.store import InstrumentHolding, first_held, holdings
@@ -42,6 +47,8 @@ from alphapulse.models.enums import (
     SuggestionKind,
     SuggestionState,
 )
+from alphapulse.picks import read
+from alphapulse.picks.digest import digest, month_name
 from alphapulse.settings import Settings
 from alphapulse.suggestions import inputs
 from alphapulse.suggestions.channels import deliver, notify
@@ -76,6 +83,14 @@ LOGIN_ACTION = (
     "server, then run the token check on System."
 )
 REMINDER_WORDS = {14: "within 14 days", 3: "within 3 days", 1: "by tomorrow", 0: "today"}
+PICKS_PREFIX = "fund_picks:"
+# Without a recent Groww sync the digest would tell him to buy what he already owns. Three days
+# covers a long weekend, since Groww syncs on trading days only.
+PICKS_SYNC_DAYS = 3
+PICKS_ACTION = (
+    "Consider these changes to follow what India's fund managers hold. The prices come from "
+    "stored closes and the funds' month, and you place every order yourself."
+)
 
 
 def lean(rule: Mapping[str, Any]) -> Lean:
@@ -153,7 +168,7 @@ def _exists(session: Session, key: str) -> bool:
     return session.scalar(select(Suggestion.id).where(Suggestion.key == key)) is not None
 
 
-def _failed_jobs(session: Session, now: datetime, jobs: Collection[str]) -> int:
+def _failed_jobs(session: Session, now: datetime, jobs: Mapping[str, Job]) -> int:
     latest = session.scalars(
         select(JobRun)
         .where(JobRun.status.in_([JobStatus.SUCCEEDED, JobStatus.FAILED]))
@@ -177,7 +192,11 @@ def _failed_jobs(session: Session, now: datetime, jobs: Collection[str]) -> int:
         if run.error is None or run.finished_at is None:
             raise RuntimeError(f"failed run {run.id} has no error or finish time")
         detail = JobFailed(
-            job=run.job_name, run_id=run.id, error=run.error, failed_at=run.finished_at
+            job=run.job_name,
+            run_id=run.id,
+            error=run.error,
+            failed_at=run.finished_at,
+            blocks_picks=jobs[run.job_name].blocks_picks,
         )
         suggestion = _new(
             SuggestionKind.DATA_HEALTH, key, f"The {run.job_name} job failed", JOB_ACTION, now
@@ -294,10 +313,44 @@ def _actions_pending(session: Session, now: datetime) -> int:
     return added
 
 
+def _fund_picks(session: Session, now: datetime) -> int:
+    month = read.current_month(session)
+    if month is None:
+        return 0
+    key = f"{PICKS_PREFIX}{month.month:%Y-%m}:{month.file_sha256[:12]}"
+    if _exists(session, key):
+        return 0
+    broker = broker_book(session)
+    if broker is not None and now.astimezone(IST).date() - broker.as_of > timedelta(
+        days=PICKS_SYNC_DAYS
+    ):
+        return 0
+    today = read.today(session, now)
+    if today is None:
+        return 0
+    live = session.scalars(
+        select(Suggestion.key).where(
+            Suggestion.key.startswith(PICKS_PREFIX), Suggestion.state.in_(LIVE)
+        )
+    )
+    for old in list(live):
+        resolve(session, old, "A newer list replaced this one.", now)
+    suggestion = _new(
+        SuggestionKind.FUND_PICKS,
+        key,
+        f"{month_name(month.month)} fund picks are ready",
+        PICKS_ACTION,
+        now,
+    )
+    suggestion.detail = digest(today).model_dump(mode="json")
+    _add(session, suggestion, now)
+    return 1
+
+
 def build(
-    session: Session, now: datetime, jobs: Collection[str], *, amc_store: Path | None = None
+    session: Session, now: datetime, jobs: Mapping[str, Job], *, amc_store: Path | None = None
 ) -> int:
-    """Add every suggestion not yet built, in the caller's transaction. `jobs` names the
+    """Add every suggestion not yet built, in the caller's transaction. `jobs` are the
     registered jobs, whose failures count, and `amc_store` the mutual fund consensus store the
     AMC reminder reads. Returns the suggestions added.
     """
@@ -307,6 +360,7 @@ def build(
         + _expiring_login(session, now)
         + _inputs_due(session, now, amc_store)
         + _actions_pending(session, now)
+        + _fund_picks(session, now)
     )
 
 
@@ -318,6 +372,6 @@ def build_suggestions(context: JobContext) -> int:
     # session commits only with the run's success.
     settings = Settings()
     with Session(context.engine) as session:
-        added = build(session, context.started_at, JOBS.keys(), amc_store=settings.mf_consensus_dir)
+        added = build(session, context.started_at, JOBS, amc_store=settings.mf_consensus_dir)
         session.commit()
         return added + deliver(session, settings, context.started_at)

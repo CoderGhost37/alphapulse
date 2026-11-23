@@ -41,7 +41,7 @@ def client(clean_ops: Engine, tmp_path: Path, clock: FakeClock) -> Iterator[Test
         rules.create(session, cross_rule(abc), now=evening(DAYS[0]) - timedelta(hours=8))
         evaluate(session, NOW)
         fail(session, "daily_bars", NOW - timedelta(hours=2), "UpstoxError: 503")
-        build(session, NOW, JOBS.keys())
+        build(session, NOW, JOBS)
         session.commit()
     with api_client(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
         yield client

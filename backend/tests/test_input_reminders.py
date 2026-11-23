@@ -83,7 +83,7 @@ def headlines(session: Session) -> list[str]:
 
 def test_nothing_is_due_for_an_input_never_supplied(session: Session, tmp_path: Path) -> None:
     assert inputs.due(session, at(2027, 7, 20), tmp_path) == []
-    assert build(session, at(2027, 7, 20), JOBS.keys(), amc_store=tmp_path) == 0
+    assert build(session, at(2027, 7, 20), JOBS, amc_store=tmp_path) == 0
 
 
 @pytest.mark.parametrize(
@@ -303,10 +303,10 @@ def test_each_due_input_is_reminded_once_and_not_while_one_is_open(session: Sess
     pe_days(session, date(2026, 10, 30))
     december, january = at(2026, 12, 3), at(2027, 1, 3)
 
-    assert build(session, december, JOBS.keys()) == 1
-    assert build(session, december + timedelta(days=5), JOBS.keys()) == 0
+    assert build(session, december, JOBS) == 1
+    assert build(session, december + timedelta(days=5), JOBS) == 0
     # A new month falls due while November's reminder is still open: no second one.
-    assert build(session, january, JOBS.keys()) == 0
+    assert build(session, january, JOBS) == 0
     (reminder,) = suggestions(session)
     assert reminder.detail == {
         "reason": "input_due",
@@ -316,8 +316,8 @@ def test_each_due_input_is_reminded_once_and_not_while_one_is_open(session: Sess
     }
 
     store.dismiss(session, reminder.id, now=january)
-    assert build(session, january, JOBS.keys()) == 1
-    assert build(session, january, JOBS.keys()) == 0
+    assert build(session, january, JOBS) == 1
+    assert build(session, january, JOBS) == 0
     assert headlines(session) == [
         "The Nifty 50 P/E file for November 2026 is due",
         "The Nifty 50 P/E file for December 2026 is due",
@@ -327,7 +327,7 @@ def test_each_due_input_is_reminded_once_and_not_while_one_is_open(session: Sess
 def test_a_reminders_telegram_copy_lists_what_is_missing(session: Session, tmp_path: Path) -> None:
     held = store_with(tmp_path, alpha=("2026-10", "2026-11"), beta=("2026-10",))
 
-    assert build(session, at(2026, 12, 12), JOBS.keys(), amc_store=held) == 1
+    assert build(session, at(2026, 12, 12), JOBS, amc_store=held) == 1
 
     (reminder,) = suggestions(session)
     assert telegram_text(reminder) == (

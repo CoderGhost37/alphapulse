@@ -138,8 +138,8 @@ def test_a_bonus_from_a_file_prefills_the_ledger_and_is_flagged_until_confirmed(
     ]
 
     with Session(clean_ops) as session, session.begin():
-        assert build(session, NOW, []) == 1
-        assert build(session, NOW, []) == 0
+        assert build(session, NOW, {}) == 1
+        assert build(session, NOW, {}) == 0
     (reminder,) = ok(client.get("/api/suggestions"))["suggestions"]
     assert reminder["state"] == "open"
     assert reminder["health"] == {
