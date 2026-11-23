@@ -219,6 +219,7 @@ const REALISED: Realised = {
   financial_year: 2026,
   start: '2026-04-01',
   before: '2027-04-01',
+  years: [2024, 2025, 2026],
   parts: [
     {
       ...LOT,
@@ -231,11 +232,25 @@ const REALISED: Realised = {
       name: 'Infosys Ltd',
       symbol: 'INFY',
       tax_asset_class: 'listed_equity_share',
+      section: STCG_111A.section,
     },
   ],
   groups: [{ tax_asset_class: 'listed_equity_share', term: 'short', gain: '1192.0000', parts: 1 }],
-  estimate: { ...ESTIMATE, total: '247.9360', covered_total: '247.9360' },
-  exemption: { financial_year: 2026, from_profile: '0.0000', profile_note: null, from_sells: '0', sells: 0, used: '0', unknown: null },
+  year: {
+    profile_note: null,
+    short_carried_in: '0.0000',
+    long_carried_in: '0.0000',
+    profile_items: [],
+    tax: {
+      ...NO_TAX,
+      charges: [{ charge: STCG_111A, gains: '1192.0000', netted: '0.0000', set_off: '0.0000', remaining: '1192.0000', exemption_used: '0.0000', taxable: '1192.0000', tax: '238.4000' }],
+      tax: '238.4000',
+      cess: '9.5360',
+      total: '247.9360',
+    },
+    covered_total: '247.9360',
+    rules: [SET_OFF_RULE],
+  },
   profile: PREVIEW.profile,
   disclaimer: PREVIEW.disclaimer,
 }
@@ -244,14 +259,14 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-function stubApi(answer: Preview | { detail: string } = PREVIEW, status = 200) {
+function stubApi(answer: Preview | { detail: string } = PREVIEW, status = 200, realised: (fy: string | null) => Realised = () => REALISED) {
   const posted: unknown[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: Request) => {
       const url = new URL(request.url)
       if (url.pathname === '/api/holdings') return json(HOLDINGS)
-      if (url.pathname === '/api/tax/realised') return json(REALISED)
+      if (url.pathname === '/api/tax/realised') return json(realised(url.searchParams.get('fy')))
       if (url.pathname === '/api/tax/preview' && request.method === 'POST') {
         posted.push(await request.json())
         return json(answer, status)
@@ -493,13 +508,87 @@ describe('Tax lot desk', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The account holds 50 units, fewer than the 60 asked.')
   })
 
-  it('shows the year’s realised gains by class and term with the estimated tax', async () => {
+  it('shows the year’s realised gains by class and term with the tax after set-off and its working', async () => {
     stubApi()
+    const user = userEvent.setup()
     renderApp('/tax-lots')
 
     const card = within(await screen.findByRole('region', { name: 'Realised gains, FY 2026-27' }))
     expect(await card.findByText('Listed equity shares, short-term')).toBeInTheDocument()
-    expect(card.getByRole('button', { name: 'Estimated tax on realised gains, how was this calculated' })).toHaveTextContent('₹247.94')
-    expect(within(card.getByRole('table', { name: 'Realised parts of lots' })).getByText('INFY, sold 1 Sep 2026')).toBeInTheDocument()
+    expect(within(card.getByRole('table', { name: 'Gains of FY 2026-27, after set-off' })).getByText('₹238.40')).toBeInTheDocument()
+    const parts = within(card.getByRole('table', { name: 'Realised parts of lots' }))
+    expect(parts.getByText('INFY, sold 1 Sep 2026')).toBeInTheDocument()
+    expect(parts.getByText(STCG_111A.section)).toBeInTheDocument()
+    expect(card.getByRole('link', { name: 'Download the parts as CSV' })).toHaveAttribute('href', '/api/tax/realised.csv?fy=2026')
+    expect(card.queryByRole('table', { name: 'Realised tax by rule' })).not.toBeInTheDocument()
+
+    await user.click(card.getByRole('button', { name: 'Tax on realised gains after set-off, how was this calculated' }))
+    const working = within(await screen.findByRole('dialog', { name: 'How was this calculated' }))
+    expect(working.getByText('Tax on realised gains, FY 2026-27 after set-off')).toBeInTheDocument()
+    expect(working.getByText('Sold this year: INFY, sold 1 Sep 2026: Buy on 20 Nov 2025 (transaction 1)')).toBeInTheDocument()
+  })
+
+  it('picks another financial year from the years with a sell', async () => {
+    const earlier: Realised = {
+      ...REALISED,
+      financial_year: 2024,
+      start: '2024-04-01',
+      before: '2025-04-01',
+      parts: [],
+      groups: [],
+      year: { ...REALISED.year, profile_note: 'The profile’s realised gains and carried-forward losses are for FY 2026-27, not FY 2024-25, so they are left out.', tax: NO_TAX, covered_total: '0.0000' },
+    }
+    stubApi(PREVIEW, 200, (fy) => (fy === '2024' ? earlier : REALISED))
+    const user = userEvent.setup()
+    renderApp('/tax-lots')
+
+    const picker = await screen.findByRole('combobox', { name: 'Financial year' })
+    expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['FY 2024-25', 'FY 2025-26', 'FY 2026-27'])
+    await user.selectOptions(picker, '2024')
+
+    const card = within(await screen.findByRole('region', { name: 'Realised gains, FY 2024-25' }))
+    expect(await card.findByText('No sell entered from 1 Apr 2024 to 1 Apr 2025, the day after the year.')).toBeInTheDocument()
+    expect(card.getByRole('button', { name: 'Tax on realised gains after set-off, how was this calculated' })).toHaveTextContent('₹0.00')
+    expect(card.getByText(/not FY 2024-25, so they are left out\./)).toBeInTheDocument()
+    expect(card.queryByText(/Losses carried in from your profile/)).not.toBeInTheDocument()
+  })
+
+  it('carries the profile’s losses forward when nothing is sold, with the rule on carrying them', async () => {
+    const quiet: Realised = {
+      ...REALISED,
+      parts: [],
+      groups: [],
+      year: {
+        ...REALISED.year,
+        short_carried_in: '30000.0000',
+        tax: { ...NO_TAX, losses: [{ loss: 'short_carried', amount: '30000.0000', set_off: '0.0000', carried_forward: '30000.0000' }], short_carried_forward: '30000.0000' },
+        covered_total: '0.0000',
+        rules: [SET_OFF_RULE, { ...SET_OFF_RULE, code: 'carry_forward.return_filed', says: 'Only a loss determined in a return filed by the due date is carried forward.' }],
+      },
+    }
+    stubApi(PREVIEW, 200, () => quiet)
+    renderApp('/tax-lots')
+
+    const card = within(await screen.findByRole('region', { name: 'Realised gains, FY 2026-27' }))
+    expect(await card.findByText('Losses carried in from your profile: ₹30,000.00 short-term, ₹0.00 long-term.')).toBeInTheDocument()
+    expect(card.getByText('Carried forward: ₹30,000.00 short-term, for up to eight tax years.')).toBeInTheDocument()
+    expect(card.getByText('Only a loss determined in a return filed by the due date is carried forward.')).toBeInTheDocument()
+    expect(card.queryByRole('link', { name: 'Download the parts as CSV' })).not.toBeInTheDocument()
+  })
+
+  it('says what it can estimate when a part cannot be, and the first three reasons', async () => {
+    const reasons = ['First reason.', 'Second reason.', 'Third reason.', 'Fourth reason.', 'Fifth reason.']
+    const partial: Realised = {
+      ...REALISED,
+      year: { ...REALISED.year, tax: { ...REALISED.year.tax, cannot_estimate: reasons, complete: false, total: null } },
+    }
+    stubApi(PREVIEW, 200, () => partial)
+    renderApp('/tax-lots')
+
+    const card = within(await screen.findByRole('region', { name: 'Realised gains, FY 2026-27' }))
+    expect(await card.findByRole('button', { name: 'Tax on realised gains after set-off, how was this calculated' })).toHaveTextContent('Cannot estimate')
+    expect(card.getByText('₹247.94 on the parts that can be estimated.')).toBeInTheDocument()
+    const listed = within(card.getByRole('list', { name: 'Why the year cannot be estimated' })).getAllByRole('listitem')
+    expect(listed.map((item) => item.textContent)).toEqual(['Cannot estimate: First reason.', 'Cannot estimate: Second reason.', 'Cannot estimate: Third reason.', 'And 2 more, each in the working.'])
   })
 })

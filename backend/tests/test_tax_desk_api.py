@@ -1,3 +1,5 @@
+import csv
+import io
 from collections.abc import Iterator
 from datetime import date, timedelta
 from pathlib import Path
@@ -7,7 +9,7 @@ import pytest
 from api_client import api_client
 from conftest import FakeClock
 from fastapi.testclient import TestClient
-from ledger_seed import ELSS_CODE, NOW, RELIANCE, close, instrument, nav, scheme
+from ledger_seed import ELSS_CODE, NOW, RELIANCE, TCS, close, instrument, nav, scheme
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
@@ -190,8 +192,115 @@ def test_realised_gains_for_the_year_by_class_and_term(client: TestClient) -> No
     ]
     (part,) = body["parts"]
     assert (part["sold_on"], part["account"]["id"], part["key"]) == ("2026-09-01", demat, RELIANCE)
-    assert body["estimate"]["total"] == "247.9360"
-    assert earlier["parts"] == [] and earlier["estimate"]["total"] == "0.0000"
+    assert part["section"].startswith("111A")
+    assert body["years"] == [2026]
+    assert body["year"]["tax"]["total"] == "247.9360"
+    assert earlier["parts"] == [] and earlier["year"]["tax"]["total"] == "0.0000"
+
+
+def profile_with(client: TestClient, **fields: str) -> None:
+    saved = ok(client.get("/api/tax/profile"))
+    changed = {name: value for name, value in saved.items() if name != "updated_at"}
+    ok(client.put("/api/tax/profile", json=changed | fields))
+
+
+def test_the_realised_year_is_a_same_day_previews_year_without_its_sale(
+    client: TestClient,
+) -> None:
+    demat = account(client, "demat", "Groww", "Main")
+    add(client, demat, isin=RELIANCE, price="1300")
+    add(client, demat, isin=RELIANCE, type="sell", trade_date="2026-09-01", quantity="4")
+    profile_with(
+        client,
+        realised_stcg_equity="10000",
+        realised_ltcg_equity="200000",
+        short_term_loss_carried="2000",
+        long_term_loss_carried="5000",
+    )
+
+    realised = ok(client.get("/api/tax/realised"))["year"]
+    previewed = ok(
+        client.post(
+            "/api/tax/preview", json={"account_id": demat, "target": RELIANCE, "quantity": "6"}
+        )
+    )["year"]
+
+    assert realised["tax"] == previewed["without_sale"]
+    assert [(item["source"], item["gain"]) for item in realised["profile_items"]] == [
+        ("profile", "10000.0000"),
+        ("profile", "200000.0000"),
+    ]
+    assert (realised["short_carried_in"], realised["long_carried_in"]) == ("2000.0000", "5000.0000")
+    assert realised["covered_total"] == realised["tax"]["total"]
+    assert {rule["code"] for rule in realised["rules"]} >= {"set_off.short_term"}
+
+
+def test_a_realised_part_that_cannot_be_estimated_nulls_the_years_total(
+    client: TestClient,
+) -> None:
+    demat = account(client, "demat", "Groww", "Main")
+    add(client, demat, isin=RELIANCE, price="1000", fees="0")
+    add(
+        client,
+        demat,
+        isin=RELIANCE,
+        price="1000",
+        fees="0",
+        stt_paid=False,
+        trade_date="2026-06-02",
+    )
+    add(
+        client,
+        demat,
+        isin=RELIANCE,
+        type="sell",
+        trade_date="2026-09-01",
+        quantity="20",
+        price="1300",
+        fees="0",
+    )
+
+    body = ok(client.get("/api/tax/realised"))
+
+    # The first lot: 10 x 300 = 3,000 short-term under 111A at 20% = 600, cess 24. The second
+    # has no STT on its purchase, so its 3,000 cannot be estimated and the year has no total.
+    tax = body["year"]["tax"]
+    assert (tax["complete"], tax["total"], body["year"]["covered_total"]) == (
+        False,
+        None,
+        "624.0000",
+    )
+    assert len(tax["cannot_estimate"]) == 1 and "STT" in tax["cannot_estimate"][0]
+    assert body["groups"] == [
+        {"tax_asset_class": "listed_equity_share", "term": "short", "gain": "6000.0000", "parts": 2}
+    ]
+    assert [part["tax"] for part in body["parts"]] == ["estimated", "cannot_estimate"]
+
+
+def test_a_year_before_the_stored_rules_shows_its_gains_and_cannot_estimate(
+    client: TestClient,
+) -> None:
+    demat = account(client, "demat", "Groww", "Main")
+    add(client, demat, isin=RELIANCE, trade_date="2021-06-01", price="1000", fees="0")
+    add(
+        client,
+        demat,
+        isin=RELIANCE,
+        type="sell",
+        trade_date="2022-09-01",
+        quantity="4",
+        price="1300",
+        fees="0",
+    )
+
+    body = ok(client.get("/api/tax/realised", params={"fy": 2022}))
+
+    assert body["years"] == [2022, 2026]
+    assert [(group["term"], group["gain"]) for group in body["groups"]] == [(None, "1200.0000")]
+    (part,) = body["parts"]
+    assert (part["tax"], part["section"]) == ("cannot_estimate", None)
+    assert body["year"]["tax"]["total"] is None
+    assert body["year"]["covered_total"] == "0.0000"
 
 
 def test_a_preview_sends_the_year_after_set_off_as_exact_text(client: TestClient) -> None:
@@ -239,3 +348,63 @@ def test_a_preview_sends_the_year_after_set_off_as_exact_text(client: TestClient
     codes = {rule["code"] for rule in year["rules"]}
     assert {"set_off.short_term", "carry_forward.before_2026"} <= codes
     assert all(rule["sources"] and rule["status"] == "verified" for rule in year["rules"])
+
+
+def test_the_realised_parts_download_as_csv_with_exact_text(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    with Session(clean_ops) as session, session.begin():
+        instrument(session, TCS, "=TCS")
+    demat = account(client, "demat", "Groww", "Main")
+    add(client, demat, isin=RELIANCE)
+    add(
+        client,
+        demat,
+        isin=RELIANCE,
+        type="sell",
+        trade_date="2026-09-01",
+        quantity="4",
+        price="1300",
+        fees="4",
+    )
+    add(client, demat, isin=TCS, price="500", fees="0")
+    add(
+        client,
+        demat,
+        isin=TCS,
+        type="sell",
+        trade_date="2026-10-01",
+        quantity="2",
+        price="400",
+        fees="0",
+    )
+
+    response = client.get("/api/tax/realised.csv")
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="realised-gains-fy-2026-27.csv"'
+    )
+    header, *rows = csv.reader(io.StringIO(response.text))
+    assert header[:3] == ["sold_on", "sale_transaction_id", "account"]
+    assert len(rows) == 2
+    reliance, tcs = (dict(zip(header, row, strict=True)) for row in rows)
+    # RELIANCE: 4 x 1,300 = 5,200 less 4 sale fees, 4 x 1,000 cost and 4 of the 10 buying fees.
+    assert {
+        name: reliance[name] for name in ("account", "quantity", "proceeds", "cost", "gain")
+    } == {
+        "account": "Groww demat, Main",
+        "quantity": "4",
+        "proceeds": "5200.0000",
+        "cost": "4000.0000",
+        "gain": "1192.0000",
+    }
+    assert (reliance["term"], reliance["stt_paid"], reliance["tax"]) == (
+        "short",
+        "true",
+        "estimated",
+    )
+    assert reliance["section"].startswith("111A") and reliance["cannot_estimate"] == ""
+    # TCS: 2 x 400 = 800 against 2 x 500 = 1,000, a loss of 200; its name would run as a formula.
+    assert (tcs["gain"], tcs["name"], tcs["symbol"]) == ("-200.0000", "'=TCS Ltd", "'=TCS")
