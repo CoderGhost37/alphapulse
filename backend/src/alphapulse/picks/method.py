@@ -385,7 +385,8 @@ def _held_pick(pick: Pick, held: Held, budget: Decimal) -> Add | Trim | Hold:
     current = value * 100 / budget
     shown = current.quantize(HUNDREDTH)
     gap = pick.target_weight_pct - current
-    count = math.floor(abs(gap) * budget / 100 / held.close.price)
+    # From rupees, not from `gap`: a percentage round trip turns an exact share into 0.99.
+    count = math.floor(abs(pick.target_weight_pct * budget / 100 - value) / held.close.price)
     if abs(gap) < BAND_PCT:
         return Hold(pick, held, HoldWhy.WITHIN_BAND, shown)
     if count == 0:
