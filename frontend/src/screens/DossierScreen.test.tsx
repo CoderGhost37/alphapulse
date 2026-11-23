@@ -248,6 +248,9 @@ describe('Dossier', () => {
     ])
     expect(tabs.getByRole('tab', { name: 'Research' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('heading', { name: 'Peer view' })).toBeInTheDocument()
+    const ownership = within(screen.getByRole('region', { name: 'Fund ownership' }))
+    expect(ownership.getByRole('button', { name: 'Load ownership' })).toBeEnabled()
+    expect(vi.mocked(fetch).mock.calls.every(([request]) => request instanceof Request && new URL(request.url).origin === window.location.origin)).toBe(true)
 
     await user.click(tabs.getByRole('tab', { name: /^Chart/ }))
     expect(screen.getByRole('tabpanel')).toHaveTextContent('the candle chart and its indicators are not built yet')

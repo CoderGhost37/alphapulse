@@ -40,6 +40,7 @@ import styles from './DossierScreen.module.css'
 import { BUCKETS } from './bucketLabels'
 import { STATE_NAMES } from './candidateLabels'
 import { NewsList } from './NewsList'
+import { FundOwnershipCard } from './FundOwnershipCard'
 import { ReportsConsensus } from './ResearchReports'
 
 const SEARCH_LIMIT = 20
@@ -290,6 +291,7 @@ function Research({ dossier }: { dossier: Dossier }) {
       <Peers dossier={dossier} />
       <Valuation dossier={dossier} />
       <ReportsCard dossier={dossier} />
+      <FundOwnershipCard isin={dossier.isin} symbol={dossier.symbol} />
       <RedFlags flags={dossier.red_flags} />
       <ThesisCard dossier={dossier} />
     </div>
