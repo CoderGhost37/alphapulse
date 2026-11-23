@@ -12,6 +12,9 @@ import httpx2
 import pytest
 from conftest import FakeClock
 from ledger_seed import BUY, SELL, demat, entry, trade
+from picks_seed import ingest, month, standard_rows
+from picks_seed import instrument as fund_instrument
+from picks_seed import isin as fund_isin
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from test_upstox_client import fake_jwt
@@ -238,6 +241,19 @@ def test_a_share_with_units_left_is_followed_and_a_sold_out_one_is_not(
 
     assert rows(harness.run_upstox()) == 0
     assert harness.upstox.asked == [[held]]
+
+
+def test_a_fund_pick_down_to_rank_35_is_followed_though_neither_held_nor_watched(
+    harness: Harness, tmp_path: Path
+) -> None:
+    with Session(harness.engine) as session:
+        for i in (1, 35, 36):
+            fund_instrument(session, i)
+        session.commit()
+    ingest(harness.engine, tmp_path / "funds", month("2026-10", standard_rows()), NOW)
+
+    assert rows(harness.run_upstox()) == 0
+    assert harness.upstox.asked == [[fund_isin(1), fund_isin(35)]]
 
 
 def test_names_go_thirty_to_a_call_and_every_page_is_read(harness: Harness) -> None:
