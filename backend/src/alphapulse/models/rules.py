@@ -1,11 +1,12 @@
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base, Price
 from alphapulse.models.enums import (
+    AlertTrigger,
     NotificationChannel,
     NotificationStatus,
     RuleCadence,
@@ -127,13 +128,16 @@ class AlertRuleState(Base):
 
 class AlertEvent(Base):
     """A rule firing for one name on one session, with the rule as it was and the exact inputs.
-    The dedupe key is the rule, the name and the session, so a rerun never fires twice.
+    A condition and a stop can each fire once per rule, name and session.
     Suggestions (main plan items 21 and 22) are built from these rows.
     """
 
     __tablename__ = "alert_event"
     __table_args__ = (
-        UniqueConstraint("rule_id", "instrument_id", "session", name="uq_alert_event_dedupe"),
+        UniqueConstraint(
+            "rule_id", "instrument_id", "session", "trigger", name="uq_alert_event_dedupe"
+        ),
+        CheckConstraint("(trigger = 'stop') = (traded_at IS NOT NULL)", name="trigger_trade"),
         Index("ix_alert_event_session", "session"),
     )
 
@@ -143,6 +147,8 @@ class AlertEvent(Base):
     instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"))
     # The IST trading day of the bar that fired it.
     session: Mapped[date]
+    trigger: Mapped[AlertTrigger] = mapped_column(server_default=text("'condition'"))
+    traded_at: Mapped[datetime | None]
     recorded_at: Mapped[datetime]
     job_run_id: Mapped[int | None] = mapped_column(ForeignKey("job_run.id"))
     # The rule's name, condition, parameters, scope, book, cooldown and stop when it fired.

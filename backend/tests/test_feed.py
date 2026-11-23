@@ -18,16 +18,31 @@ from alphapulse.clock import IST
 from alphapulse.feed import Feed, feed_window, load_watch
 from alphapulse.live import Backoff, FeedStatus, Idle, LiveReader, LiveWriter, Quote, Symbol
 from alphapulse.market_calendar import Calendar, SpecialSession
-from alphapulse.models import Account, Instrument, Lot, PriceBar, Transaction, WatchlistEntry
+from alphapulse.models import (
+    Account,
+    AlertEvent,
+    Instrument,
+    Lot,
+    PriceBar,
+    Suggestion,
+    Transaction,
+    WatchlistEntry,
+)
 from alphapulse.models.enums import (
     AccountKind,
+    AlertTrigger,
     AssetClass,
+    RuleScope,
     Source,
     Timeframe,
     TransactionType,
     WatchlistBook,
     WatchlistOrigin,
 )
+from alphapulse.rules import store
+from alphapulse.rules.conditions import Direction, PriceCross
+from alphapulse.rules.store import Draft
+from alphapulse.suggestions.build import build
 from alphapulse.upstox.market_indices import MARKET_INDICES
 
 MONDAY = date(2026, 11, 23)
@@ -549,3 +564,73 @@ def test_a_minute_rollover_stores_the_last_update_on_a_continuous_socket(
     rig.until_phase("live")
     send(2, 115)
     assert stored() == [(start, Decimal(106))]
+
+
+def test_a_fresh_live_stop_reaches_the_inbox_once_and_leaves_the_daily_condition_available(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 10, 0))
+    rig.until_phase("live")
+    with Session(rig.engine) as session, session.begin():
+        instrument = session.scalar(select(Instrument).where(Instrument.isin == HDFCBANK))
+        assert instrument is not None
+        store.create(
+            session,
+            Draft(
+                name="Bank watch",
+                condition=PriceCross(level=Decimal(110), direction=Direction.UP),
+                scope=RuleScope.INSTRUMENT,
+                instrument_id=instrument.id,
+                book=WatchlistBook.SHORT_TERM,
+                cooldown_sessions=0,
+                stop=Decimal(100),
+                enabled=True,
+            ),
+            now=rig.clock.now,
+        )
+
+    def trade(price: int, age: int) -> None:
+        at = rig.clock.now - timedelta(seconds=age)
+        rig.upstox.push({key(HDFCBANK): Tick(price, traded_ms=int(at.timestamp() * 1000))})
+        rig.step_until(lambda: rig.prices()[Symbol("isin", HDFCBANK)] == price)
+
+    rig.advance(seconds=25)
+    trade(105, 0)
+    rig.advance(seconds=10)
+    rig.feed.step()
+    trade(99, 31)
+    trade(101, 0)
+    with Session(rig.engine) as session:
+        assert not list(session.scalars(select(AlertEvent)))
+
+    trade(100, 2)
+    rig.upstox.drop()
+    rig.until_phase("backoff")
+    rig.advance(seconds=5)
+    rig.until_phase("live")
+    trade(98, 0)
+    with Session(rig.engine) as session, session.begin():
+        (stop,) = session.scalars(select(AlertEvent))
+        assert stop.trigger is AlertTrigger.STOP
+        assert stop.session == MONDAY
+        assert stop.traded_at is not None
+        assert stop.recorded_at - stop.traded_at == timedelta(seconds=2)
+        assert stop.evidence["comparison"]["left"]["value"] == "100.0"
+
+        session.add(
+            AlertEvent(
+                rule_id=stop.rule_id,
+                rule_version=stop.rule_version,
+                instrument_id=stop.instrument_id,
+                session=stop.session,
+                recorded_at=rig.clock.now,
+                rule=stop.rule,
+                evidence=stop.evidence,
+            )
+        )
+        session.flush()
+        assert build(session, rig.clock.now, []) == 2
+        headlines = {row.headline for row in session.scalars(select(Suggestion))}
+        assert any("reached the stop in Bank watch" in headline for headline in headlines)
+        assert any("Bank watch fired for" in headline for headline in headlines)
+        assert build(session, rig.clock.now, []) == 0

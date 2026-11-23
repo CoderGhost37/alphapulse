@@ -18,6 +18,7 @@ from alphapulse.http_body import problems
 from alphapulse.instruments import listings
 from alphapulse.models import AlertEvent, AlertRule, AlertRuleState, Instrument
 from alphapulse.models.enums import (
+    AlertTrigger,
     RuleCadence,
     RuleCondition,
     RulePhase,
@@ -169,6 +170,8 @@ class RuleSnapshotOut(BaseModel):
 
 class RuleEventOut(BaseModel):
     id: int
+    trigger: AlertTrigger
+    traded_at: IstDatetime | None
     session: date = Field(description="The IST session it fired on.")
     recorded_at: IstDatetime
     isin: str
@@ -264,6 +267,8 @@ def _evidence(stored: dict[str, Any]) -> RuleEvidenceOut:
 def event_out(event: AlertEvent, instrument: Instrument) -> RuleEventOut:
     return RuleEventOut(
         id=event.id,
+        trigger=event.trigger,
+        traded_at=event.traded_at,
         session=event.session,
         recorded_at=event.recorded_at,
         isin=instrument.isin,

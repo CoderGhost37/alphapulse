@@ -29,6 +29,7 @@ from alphapulse.clock import IST
 from alphapulse.jobs.job import JobContext
 from alphapulse.models import AlertEvent, Instrument, JobRun, Lot, ProviderStatus, Suggestion
 from alphapulse.models.enums import (
+    AlertTrigger,
     JobStatus,
     LoginStatus,
     Provider,
@@ -126,11 +127,17 @@ def _from_events(session: Session, now: datetime) -> int:
     ).all()
     for event, instrument in rows:
         name = instrument.symbol or instrument.name
+        if event.trigger is AlertTrigger.STOP:
+            headline = f"{name} reached the stop in {event.rule['name']}"
+            action = "Review the trade price, the saved stop and your position."
+        else:
+            headline = f"{event.rule['name']} fired for {name}"
+            action = ACTIONS[lean(event.rule), event.instrument_id in held].format(name=name)
         suggestion = _new(
             SuggestionKind.RULE,
             f"alert_event:{event.id}",
-            f"{event.rule['name']} fired for {name}",
-            ACTIONS[lean(event.rule), event.instrument_id in held].format(name=name),
+            headline,
+            action,
             now,
         )
         suggestion.alert_event_id = event.id

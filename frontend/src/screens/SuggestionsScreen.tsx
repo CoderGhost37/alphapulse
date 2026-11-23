@@ -83,7 +83,7 @@ function RuleWorking({ suggestion, specs, show }: { suggestion: Suggestion; spec
       </div>
       <div>
         <dt>Condition</dt>
-        <dd>{spec ? describeCondition(spec, event.rule.parameters) : event.rule.condition}</dd>
+        <dd>{event.trigger === 'stop' ? 'Live stop reached' : spec ? describeCondition(spec, event.rule.parameters) : event.rule.condition}</dd>
       </div>
       <div>
         <dt>Book</dt>
@@ -98,7 +98,9 @@ function RuleWorking({ suggestion, specs, show }: { suggestion: Suggestion; spec
       <div>
         <dt>Fired</dt>
         <dd>
-          Session of {formatIstDate(event.session)}, recorded {formatIstDateTime(event.recorded_at)}
+          {event.traded_at
+            ? `Trade at ${formatIstDateTime(event.traded_at)}`
+            : `Session of ${formatIstDate(event.session)}`}, recorded {formatIstDateTime(event.recorded_at)}
         </dd>
       </div>
       <div className={styles.wide}>
