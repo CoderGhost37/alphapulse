@@ -125,12 +125,9 @@ def year_forms(month: str) -> set[str]:
     """The calendar year and the April-to-March financial year, as a year dropdown writes them."""
     end = month_end(month)
     start = end.year if end.month >= 4 else end.year - 1
-    return {
-        str(end.year),
-        f"{start}{start + 1}",
-        f"{start}{(start + 1) % 100:02d}",
-        f"fy{start}{(start + 1) % 100:02d}",
-    }
+    long, short = f"{start}{start + 1}", f"{start % 100:02d}{(start + 1) % 100:02d}"
+    middle = f"{start}{(start + 1) % 100:02d}"
+    return {str(end.year), long, middle, short, f"fy{long}", f"fy{middle}", f"fy{short}"}
 
 
 def file_name(href: str) -> str:
@@ -170,12 +167,15 @@ def names_month(text: str, month: str) -> bool:
             continue
         before, after = found[max(0, i - 2) : i], found[i + 1 : i + 3]
         if year in before + after:
-            days = [x for x in (before[-1:] + after[:1]) if x.isdigit() and len(x) <= 2]
-            if not any(int(day) < 28 for day in days):
-                return True
+            days = before[-1:] + after[:1]
         elif after[:1] == [short] and not (
             len(after) > 1 and len(after[1]) == 4 and after[1].isdigit()
         ):
+            # The number after the month is the year here, so only the one before can be a day.
+            days = before[-1:]
+        else:
+            continue
+        if not any(day.isdigit() and len(day) <= 2 and int(day) < 28 for day in days):
             return True
     return False
 
@@ -246,8 +246,15 @@ CHALLENGES = (
         ),
         "Akamai block",
     ),
-    (re.compile(r"captcha", re.IGNORECASE), "captcha"),
 )
+CAPTCHA = re.compile(r"captcha", re.IGNORECASE)
+# What a page says when it asks for a captcha, as against a form's "protected by reCAPTCHA" note.
+CAPTCHA_ASK = re.compile(
+    r"\b(solve|complete|enter|type)\b.{0,60}captcha|verify (that )?you are (a )?human|are you a robot",
+    re.IGNORECASE | re.DOTALL,
+)
+# A challenge page says little else; an AMC's page says much more.
+SHORT_PAGE = 1000
 
 
 def challenge(url: str, status: int | None, title: str, text: str) -> str | None:
@@ -256,6 +263,12 @@ def challenge(url: str, status: int | None, title: str, text: str) -> str | None
     for pattern, name in CHALLENGES:
         if pattern.search(seen):
             return name
+    if (
+        CAPTCHA.search(title)
+        or CAPTCHA_ASK.search(text[:5000])
+        or (len(text.strip()) < SHORT_PAGE and CAPTCHA.search(text))
+    ):
+        return "captcha"
     if status is not None and status >= 400:
         return f"HTTP {status}"
     return None

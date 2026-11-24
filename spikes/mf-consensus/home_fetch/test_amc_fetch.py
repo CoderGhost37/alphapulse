@@ -185,6 +185,8 @@ def test_a_generic_download_button_is_read_with_its_row() -> None:
         ("WOC Dividend Yeild Fund_Sept 2026.xlsx", "2026-09", True),
         ("Navi_Flexi_Cap_Fund_1st_31st_October_2026_20261109191526.xlsx", "2026-10", True),
         ("Fortnightly Portfolio - Aug 15, 2026.xlsx", "2026-08", False),
+        ("Fortnightly Portfolio 15 Oct 26.xlsx", "2026-10", False),
+        ("Monthly Portfolio 31 Oct 26.xlsx", "2026-10", True),
         ("Monthly Portfolio- Oct 31 2026.xlsx", "2026-11", False),
         ("Monthly Portfolio- Oct 31 2025.xlsx", "2026-10", False),
         ("Bajaj-Finserv-2026-10.xlsx", "2026-10", False),
@@ -256,6 +258,28 @@ CLOUDFRONT = "403 ERROR\nThe request could not be satisfied.\nRequest blocked. W
             "https://www.licmf.com/downloads/monthly-portfolio",
             200,
             "Monthly Portfolio | LIC Mutual Fund",
+            "Monthly Portfolio Fortnightly Portfolio\n" * 40
+            + "This site is protected by reCAPTCHA and the Google Privacy Policy and Terms of Service apply.",
+            None,
+        ),
+        (
+            "https://www.kotakmf.com/Information/forms-and-downloads",
+            200,
+            "Kotak Mutual Fund",
+            "Please complete the security check. Enter the characters shown in the CAPTCHA.",
+            "captcha",
+        ),
+        (
+            "https://www.kotakmf.com/Information/forms-and-downloads",
+            200,
+            "hCaptcha challenge",
+            "",
+            "captcha",
+        ),
+        (
+            "https://www.licmf.com/downloads/monthly-portfolio",
+            200,
+            "Monthly Portfolio | LIC Mutual Fund",
             "Monthly Portfolio Fortnightly Portfolio Consolidated Portfolio",
             None,
         ),
@@ -275,6 +299,7 @@ def test_the_month_is_the_one_just_ended() -> None:
 def test_a_year_dropdown_may_write_the_financial_year() -> None:
     assert {"2026", "20262027", "202627"} <= year_forms("2026-10")
     assert {"2027", "20262027"} <= year_forms("2027-03")
+    assert {"fy20262027", "fy2627", "2627"} <= year_forms("2026-10")
 
 
 @pytest.fixture
