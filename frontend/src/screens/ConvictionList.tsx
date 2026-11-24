@@ -1,0 +1,183 @@
+import { ChevronDown } from 'lucide-react'
+import { Fragment, useId, useState, type ReactNode } from 'react'
+import { useConvictionStock, useFundConviction, type ConvictionMonth, type ConvictionRow, type ConvictionScheme } from '../api/picks'
+import { DataTable, type Column } from '../components/DataTable'
+import tableStyles from '../components/DataTable.module.css'
+import { LoadFailed } from '../components/LoadFailed'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
+import { formatMonthName, formatPercent, formatPoints } from '../lib/format'
+import styles from './FundPicksScreen.module.css'
+
+const STATUS: Record<ConvictionScheme['status'], string> = {
+  increased: 'Bought more',
+  added: 'Bought for the first time',
+  held: 'Held',
+  reduced: 'Sold some',
+  removed: 'Sold out',
+}
+
+/** The fifth list on Fund picks: the stocks fund managers kept buying in `month`. */
+export function ConvictionList({ month }: { month: string }) {
+  const reading = useFundConviction(month)
+  if (reading.isPending) return <p role="status">Loading the bought more list.</p>
+  if (reading.isError) return <LoadFailed message={reading.error.message} onRetry={() => void reading.refetch()} retrying={reading.isFetching} />
+  if (reading.data.kind === 'missing') {
+    return <p className={styles.empty}>No scheme by scheme changes are stored for {formatMonthName(month)}, so this list cannot be shown for it.</p>
+  }
+  const { conviction } = reading.data
+  return (
+    <>
+      <Compared month={conviction.month} />
+      {conviction.stocks.length === 0 ? (
+        <p className={styles.empty}>No stock was bought more by schemes of enough fund houses in {formatMonthName(month)}.</p>
+      ) : (
+        <Stocks month={conviction.month.month} rows={conviction.stocks} />
+      )}
+      <div className={styles.note}>
+        {conviction.rule.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function shortAmc(name: string): string {
+  return name.replace(/ Mutual Fund$/, '')
+}
+
+function Compared({ month }: { month: ConvictionMonth }) {
+  return (
+    <p className={styles.compared}>
+      Compared {month.schemes_compared} of {month.schemes_expected} equity schemes with {formatMonthName(month.previous_month)}.
+      {month.amcs_not_compared.length > 0 && ` Not compared: ${month.amcs_not_compared.map(shortAmc).join(', ')}.`}
+    </p>
+  )
+}
+
+function Stocks({ month, rows }: { month: string; rows: readonly ConvictionRow[] }) {
+  const [open, setOpen] = useState<string | null>(null)
+  const holdings = rows.every((row) => row.held !== null)
+  const headers = ['Rank', 'Company', 'Schemes buying more', 'Points added', 'Largest buy', 'Cut', ...(holdings ? ['You hold it'] : [])]
+  return (
+    <div className={styles.table}>
+      <Table containerProps={{ role: 'region', 'aria-label': `Stocks funds bought more of in ${formatMonthName(month)}`, tabIndex: 0 }}>
+        <TableCaption className="sr-only">Stocks funds bought more of in {formatMonthName(month)}</TableCaption>
+        <TableHeader>
+          <TableRow>
+            {headers.map((header) => (
+              <TableHead key={header} scope="col" className={['Points added', 'Cut'].includes(header) ? tableStyles.numeric : undefined}>
+                {header}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => (
+            <StockRows
+              key={row.isin}
+              row={row}
+              month={month}
+              holdings={holdings}
+              span={headers.length}
+              open={open === row.isin}
+              onToggle={() => setOpen(open === row.isin ? null : row.isin)}
+            />
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+
+function StockRows({
+  row,
+  month,
+  holdings,
+  span,
+  open,
+  onToggle,
+}: {
+  row: ConvictionRow
+  month: string
+  holdings: boolean
+  span: number
+  open: boolean
+  onToggle: () => void
+}) {
+  const detailId = useId()
+  const largest = row.largest
+  return (
+    <Fragment>
+      <TableRow>
+        <TableCell>
+          <strong className={styles.rank}>{row.rank}</strong>
+        </TableCell>
+        <TableCell>
+          <button type="button" className={styles.opener} aria-expanded={open} aria-controls={detailId} onClick={onToggle}>
+            <ChevronDown size={16} aria-hidden className={styles.openerIcon} />
+            <span className={styles.company}>{row.name}</span>
+          </button>
+        </TableCell>
+        <TableCell>
+          {row.buying_schemes} of {row.holders} holders
+          <span className={styles.sub}>
+            {row.buying_amcs} fund houses{row.sectoral_buying > 0 ? `, ${row.sectoral_buying} sectoral or thematic` : ''}
+          </span>
+        </TableCell>
+        <TableCell className={`${tableStyles.numeric} tabular`}>{figure(formatPoints(row.rise_pct))}</TableCell>
+        <TableCell>
+          {largest.scheme}, {formatPercent(largest.previous_weight_pct)} to {formatPercent(largest.weight_pct)}
+        </TableCell>
+        <TableCell className={`${tableStyles.numeric} tabular`}>{figure(row.cut)}</TableCell>
+        {holdings && <TableCell>{row.held ? 'Yes' : 'No'}</TableCell>}
+      </TableRow>
+      {open && (
+        <TableRow id={detailId}>
+          <TableCell colSpan={span} className={styles.detail}>
+            <Schemes isin={row.isin} name={row.name} month={month} />
+          </TableCell>
+        </TableRow>
+      )}
+    </Fragment>
+  )
+}
+
+function figure(value: ReactNode) {
+  return <span className={styles.figure}>{value}</span>
+}
+
+const SCHEME_COLUMNS: Column<ConvictionScheme>[] = [
+  {
+    id: 'scheme',
+    header: 'Scheme',
+    cell: (row) => (
+      <>
+        <span className={styles.company}>{row.scheme}</span>
+        <span className={styles.sub}>
+          {shortAmc(row.amc)} · {row.category}
+        </span>
+      </>
+    ),
+  },
+  { id: 'status', header: 'What it did', cell: (row) => (row.conviction ? <strong>{STATUS[row.status]}</strong> : STATUS[row.status]) },
+  { id: 'before', header: 'Before', numeric: true, cell: (row) => figure(formatPercent(row.previous_weight_pct)) },
+  { id: 'after', header: 'After', numeric: true, cell: (row) => figure(formatPercent(row.weight_pct)) },
+  { id: 'rise', header: 'Points', numeric: true, cell: (row) => figure(formatPoints(row.weight_change_pct)) },
+  { id: 'shares', header: 'Shares', numeric: true, cell: (row) => figure(formatPercent(row.shares_change_pct, { signed: true, decimals: 1 })) },
+]
+
+function Schemes({ isin, name, month }: { isin: string; name: string; month: string }) {
+  const reading = useConvictionStock(isin, month)
+  if (reading.isPending) return <p role="status">Loading the schemes that hold {name}.</p>
+  if (reading.isError) return <LoadFailed message={reading.error.message} onRetry={() => void reading.refetch()} retrying={reading.isFetching} />
+  const bought = reading.data.schemes.filter((row) => row.conviction).length
+  return (
+    <DataTable
+      caption={`${bought} of ${reading.data.schemes.length} compared schemes that hold ${name} bought more`}
+      columns={SCHEME_COLUMNS}
+      rows={reading.data.schemes}
+      rowKey={(row) => `${row.category}|${row.scheme}`}
+    />
+  )
+}
