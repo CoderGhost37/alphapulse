@@ -1,0 +1,533 @@
+{
+ "kotak-mahindra": {
+  "source": "The archive has the page only as an Angular shell: the Portfolios dropdown's option label is in its state, its files load after a choice. The file names are the ones Kushagra saved, with the Kotak- prefix he added.",
+  "links": [
+   [
+    "Consolidated & Fortnightly Portfolio",
+    ""
+   ],
+   [
+    "Kotak-ConsolidatedSEBIPortfolioSeptember2026.xlsx",
+    ""
+   ],
+   [
+    "Kotak-ConsolidatedSEBIPortfolioOctober2026.xlsx",
+    ""
+   ]
+  ]
+ },
+ "lic": {
+  "source": "File addresses the Wayback Machine holds under licmf.com/assets (CDX, 24 Nov 2026); the page lists them only after a tab and a form. Plus the names Kushagra saved.",
+  "links": [
+   [
+    "",
+    "https://www.licmf.com/assets/pdf/statuary_disclosure_new/21/LIC%20MF%20Monthly%20Debt%20Portfolio_Aug-26.xlsx"
+   ],
+   [
+    "",
+    "https://www.licmf.com/assets/pdf/statuary_disclosure_new/21/LIC%20MF%20Monthly%20Debt%20Portfolio_Oct-26.xlsx"
+   ],
+   [
+    "",
+    "https://www.licmf.com/assets/pdf/statuary_disclosure_new/21/LIC%20MF%20Monthly%20Debt%20Portfolio_Sep_26.xlsx"
+   ],
+   [
+    "",
+    "https://www.licmf.com/assets/pdf/statuary_disclosure_new/21/LIC%20MF%20Monthly%20Equity%20Portfolio_Aug-26.xlsx"
+   ],
+   [
+    "",
+    "https://www.licmf.com/assets/pdf/statuary_disclosure_new/21/LIC%20MF%20Monthly%20Equity%20Portfolio_Jul-26.xlsx"
+   ],
+   [
+    "",
+    "https://www.licmf.com/assets/pdf/statuary_disclosure_new/21/LIC%20MF%20Monthly%20Equity%20Portfolio_Sep_26.xlsx"
+   ],
+   [
+    "",
+    "https://www.licmf.com/assets/downloads/portfolio/monthly/2025/7/LETAXP04-08-2025-14:50:17.xlsx"
+   ],
+   [
+    "LIC MF Monthly Debt Portfolio_Oct-26.xlsx",
+    ""
+   ],
+   [
+    "LIC MF Monthly Debt Portfolio_Sep_26.xlsx",
+    ""
+   ],
+   [
+    "LIC MF Monthly Equity Portfolio_Sep_26.xlsx",
+    ""
+   ],
+   [
+    "LIC MF Monthly Equity Portfolio_Oct-26.xlsx",
+    ""
+   ]
+  ]
+ },
+ "whiteoak-capital": {
+  "source": "The page is a Next.js app whose list the archive never captured; each file is a button labelled Download <title> that saves it under its name. These are the names Kushagra's browser saved for every scheme in September and October 2026, and one file address the archive holds on content.whiteoakamc.com.",
+  "links": [
+   [
+    "Download WOC Aggressive Hybrid Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Arbitrage Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Balanced Advantage Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Balanced Hybrid Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Banking and Financial Services Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Consumption Opportunities Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Digital Bharat Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Dividend Yeild Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC ELSS Tax Saver Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC ESG BIC Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Equity Savings Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Flexicap Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Large and Midcap Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Largecap Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Liquid Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Mid Cap Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Multi Asset Allocation Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Multi Cap Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Pharma and Healthcare Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Quality Equity Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Special Opportunities Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Ultra Short Duration Fund_Sept 2026",
+    ""
+   ],
+   [
+    "Download WOC Aggressive Hybrid Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Arbitrage Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Balanced Advantage Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Balanced Hybrid Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Banking and Financial Services Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Consumption Opportunities Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Digital Bharat Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Diversified Equity Small Cap Active FOF_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Dividend Yield Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC ELSS Tax Saver Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC ESG BIC Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Equity Savings Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Flexicap Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Large and Midcap Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Largecap Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Liquid Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Mid Cap Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Multi Asset Allocation Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Multi Cap Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Pharma and Healthcare Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Quality Equity Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Special Opportunities Fund_Oct 2026",
+    ""
+   ],
+   [
+    "Download WOC Ultra Short Duration Fund_Oct 2026",
+    ""
+   ],
+   [
+    "",
+    "https://content.whiteoakamc.com/WOC_Dividend_Yield_Fund_Oct_2026_0e1a68eefa.xlsx"
+   ]
+  ]
+ },
+ "edelweiss": {
+  "source": "File addresses the Wayback Machine holds under edelweissmf.com/Files (CDX, 24 Nov 2026), in the old and the new folder layout, and a SIF file the page also lists. Plus the names Kushagra saved.",
+  "links": [
+   [
+    "",
+    "https://www.edelweissmf.com/Files/MF/Statutory/Portfolio_of_schemes/Monthly_Portfolio_and_RiskoMeter/EDEL_Portfolio_Monthly_Notes_30Jun2026_10072026123257.xlsx"
+   ],
+   [
+    "",
+    "https://www.edelweissmf.com/Files/MF/Statutory/Portfolio_of_schemes/Monthly_Portfolio_and_RiskoMeter/EDEL_Portfolio_Monthly_Notes_31Jul2026_10082026130139.xlsx"
+   ],
+   [
+    "",
+    "https://www.edelweissmf.com/Files/MONTHLY%20PORTFOLIO%20OF%20SCHEME/Monthly%20Portfolio%20and%20Risk-o-Meter/2025/Dec/published/EDEL_Portfolio%20Monthly%20Notes%2031-Dec-2025_09012026_050035_PM.xlsx"
+   ],
+   [
+    "",
+    "https://www.edelweissmf.com/Files/SIF/Statutory/Portfolio_of_Schemes/Monthly_Portfolio_of_Investment_Strategy/Edelweiss_MF_Altiva_Equity_Hybrid_Long_Short_Fund_Portfolio_Monthly_Notes_31May2026_10062026143057.xlsx"
+   ],
+   [
+    "EDEL_Portfolio_Monthly_Notes_30Sep2026_09102026151145.xlsx",
+    ""
+   ],
+   [
+    "EDEL_Portfolio_Monthly_Notes_31Oct2026_09112026141159.xlsx",
+    ""
+   ]
+  ]
+ },
+ "bajaj-finserv": {
+  "source": "File addresses the Wayback Machine holds on media.bajajamc.com (CDX, 24 Nov 2026). The page lists them under Portfolio, Monthly Portfolio, after a year and a month are chosen. Kushagra's saved copies were renamed Bajaj-Finserv-<month>.xlsx, so the addresses are the test.",
+  "links": [
+   [
+    "",
+    "https://media.bajajamc.com/wp-content/uploads/2026/08/Bajaj-Finserv-Mutual-Fund_Monthly-Portfolio-as-on-31-Jul-2026.xls"
+   ],
+   [
+    "",
+    "https://media.bajajamc.com/wp-content/uploads/2026/09/Bajaj-Finserv-Banking-and-PSU-Debt-Fund_Fortnightly-Portfolio-as-on-15-Sep-2026.xlsx"
+   ],
+   [
+    "",
+    "https://media.bajajamc.com/wp-content/uploads/2026/09/Bajaj-Finserv-Mutual-Fund_Monthly-Portfolio-as-on-31-Aug-2026.xls"
+   ],
+   [
+    "",
+    "https://media.bajajamc.com/wp-content/uploads/2026/10/Bajaj-Finserv-Banking-and-PSU-Debt-Fund_Fortnightly-Portfolio-as-on-15-Oct-2026.xlsx"
+   ],
+   [
+    "",
+    "https://media.bajajamc.com/wp-content/uploads/2026/10/Bajaj-Finserv-Mutual-Fund_Monthly-Portfolio-as-on-30-Sep2026-1.xls"
+   ],
+   [
+    "",
+    "https://media.bajajamc.com/wp-content/uploads/2026/10/Performance-update-_as-a-part-of-portfolio-30th_Sep_2026_Final.xlsx"
+   ],
+   [
+    "",
+    "https://media.bajajamc.com/wp-content/uploads/2026/11/Bajaj-Finserv-Mutual-Fund_Monthly-Portfolio-as-on-31-Oct-2026.xls"
+   ]
+  ]
+ },
+ "groww": {
+  "source": "Anchors (text, href) of the 2026-2027 portfolio folder in the Wayback Machine's copy of growwmf.in/statutory-disclosure/portfolio of 26 Aug 2026. Plus the names Kushagra saved.",
+  "links": [
+   [
+    "Monthly Portfolio- May 31, 2026.xlsx",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Monthly%20Portfolio-%20May%2031,%202026.xlsx"
+   ],
+   [
+    "Monthly Portfolio- June 30, 2026.xlsx",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Monthly%20Portfolio-%20June%2030,%202026.xlsx"
+   ],
+   [
+    "Monthly Portfolio- July 31 2026.xlsx",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Monthly%20Portfolio-%20July%2031%202026.xlsx"
+   ],
+   [
+    "Monthly Portfolio- Apr 30, 2026.xlsx",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Monthly%20Portfolio-%20Apr%2030,%202026.xlsx"
+   ],
+   [
+    "Fortnightly Portfolio- Jun 30, 2026.xlsx",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Fortnightly%20Portfolio-%20Jun%2030,%202026.xlsx"
+   ],
+   [
+    "Fortnightly Portfolio- Jun 15, 2026.xlsx",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Fortnightly%20Portfolio-%20Jun%2015,%202026.xlsx"
+   ],
+   [
+    "Fortnightly Portfolio- Jul 15, 2026.xlsx",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Fortnightly%20Portfolio-%20Jul%2015,%202026.xlsx"
+   ],
+   [
+    "Fortnightly Portfolio- Apr 15, 2026.xls",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Fortnightly%20Portfolio-%20Apr%2015,%202026.xls"
+   ],
+   [
+    "Fortnightly Portfolio - May 31, 2026.xlsx",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Fortnightly%20Portfolio%20-%20May%2031,%202026.xlsx"
+   ],
+   [
+    "Fortnightly Portfolio - May 15, 2026.xlsx",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Fortnightly%20Portfolio%20-%20May%2015,%202026.xlsx"
+   ],
+   [
+    "Fortnightly Portfolio - July 31, 2026.xlsx",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Fortnightly%20Portfolio%20-%20July%2031,%202026.xlsx"
+   ],
+   [
+    "Fortnightly Portfolio - Aug 15, 2026.xlsx",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Fortnightly%20Portfolio%20-%20Aug%2015,%202026.xlsx"
+   ],
+   [
+    "Fortnightly Portfolio - 30 April, 2026.xls",
+    "https://assets-netstorage.growwmf.in/compliance_docs/Statutory%20Disclosure/Portfolio/2026%20-2027/Fortnightly%20Portfolio%20-%2030%20April,%202026.xls"
+   ],
+   [
+    "Groww-Monthly-Portfolio--Sep-30-2026.xlsx",
+    ""
+   ],
+   [
+    "Groww-Monthly-Portfolio--Oct-31-2026.xlsx",
+    ""
+   ]
+  ]
+ },
+ "navi": {
+  "source": "Every document Navi's listing returned for the Monthly portfolio of September and October 2026 (title, url), saved on 21 Nov 2026 in raw/navi/work/.",
+  "links": [
+   [
+    "Navi Flexi Cap Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Flexi_Cap_Fund_1st_30th_September_2026_20261009174229.xlsx"
+   ],
+   [
+    "Navi Nifty IT Index Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_IT_Index_Fund_1st_30th_September_2026_20261009174228.xlsx"
+   ],
+   [
+    "Navi Nifty SmallCap250 Momentum Qlty 100 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_SmallCap250_Momentum_Qlty_100_1st_30th_September_2026_20261009174228.xlsx"
+   ],
+   [
+    "Navi Large & Midcap Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Large_Midcap_Fund_1st_30th_September_2026_20261009174228.xlsx"
+   ],
+   [
+    "Navi Aggressive Hybrid Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Aggressive_Hybrid_Fund_1st_30th_September_2026_20261009174227.xlsx"
+   ],
+   [
+    "Navi Total Stock Market US Specific Equity Passive FoF 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Total_Stock_Market_US_Specific_Equity_Passive_FoF_1st_30th_September_2026_20261009174226.xlsx"
+   ],
+   [
+    "Navi Nifty REITs and Realty Index Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_REITs_and_Realty_Index_Fund_1st_30th_September_2026_20261009174226.xlsx"
+   ],
+   [
+    "Navi BSE Sensex Index Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_BSE_Sensex_Index_Fund_1st_30th_September_2026_20261009174226.xlsx"
+   ],
+   [
+    "Navi Liquid Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Liquid_Fund_1st_30th_September_2026_20261009174225.xlsx"
+   ],
+   [
+    "Navi Nifty 500 Multicap 50 25 25 Index 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_500_Multicap_50_25_25_Index_1st_30th_September_2026_20261009174225.xlsx"
+   ],
+   [
+    "Navi Nifty MidSmallcap 400 Index Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_MidSmallcap_400_Index_Fund_1st_30th_September_2026_20261009174225.xlsx"
+   ],
+   [
+    "Navi Nifty Bank Index Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_Bank_Index_Fund_1st_30th_September_2026_20261009174224.xlsx"
+   ],
+   [
+    "Navi Nifty Midcap 150 Index fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_Midcap_150_Index_fund_1st_30th_September_2026_20261009174224.xlsx"
+   ],
+   [
+    "Navi Nifty India Manufacturing Indx Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_India_Manufacturing_Indx_Fund_1st_30th_September_2026_20261009174224.xlsx"
+   ],
+   [
+    "Navi Nifty Next 50 Index Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_Next_50_Index_Fund_1st_30th_September_2026_20261009174223.xlsx"
+   ],
+   [
+    "Navi ELSS Tax Saver Nifty 50 Index Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_ELSS_Tax_Saver_Nifty_50_Index_Fund_1st_30th_September_2026_20261009174223.xlsx"
+   ],
+   [
+    "Navi Nifty 50 Index Fund 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_50_Index_Fund_1st_30th_September_2026_20261009174222.xlsx"
+   ],
+   [
+    "Navi Nasdaq100 US Specific Equity Passive FOF 1st – 30th September 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nasdaq100_US_Specific_Equity_Passive_FOF_1st_30th_September_2026_20261009174222.xlsx"
+   ],
+   [
+    "Navi Total Stock Market US Specific Equity Passive FoF 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Total_Stock_Market_US_Specific_Equity_Passive_FoF_1st_31st_October_2026_20261109191534.xlsx"
+   ],
+   [
+    "Navi Nifty SmallCap250 Momentum Qlty 100 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_SmallCap250_Momentum_Qlty_100_1st_31st_October_2026_20261109191533.xlsx"
+   ],
+   [
+    "Navi Nifty REITs and Realty Index Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_REITs_and_Realty_Index_Fund_1st_31st_October_2026_20261109191533.xlsx"
+   ],
+   [
+    "Navi Nifty Next 50 Index Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_Next_50_Index_Fund_1st_31st_October_2026_20261109191532.xlsx"
+   ],
+   [
+    "Navi Nifty Midcap 150 Index fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_Midcap_150_Index_fund_1st_31st_October_2026_20261109191532.xlsx"
+   ],
+   [
+    "Navi Nifty MidSmallcap 400 Index Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_MidSmallcap_400_Index_Fund_1st_31st_October_2026_20261109191531.xlsx"
+   ],
+   [
+    "Navi Nifty India Manufacturing Indx Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_India_Manufacturing_Indx_Fund_1st_31st_October_2026_20261109191531.xlsx"
+   ],
+   [
+    "Navi Nifty Bank Index Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_Bank_Index_Fund_1st_31st_October_2026_20261109191530.xlsx"
+   ],
+   [
+    "Navi Nifty IT Index Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_IT_Index_Fund_1st_31st_October_2026_20261109191530.xlsx"
+   ],
+   [
+    "Navi Nifty 500 Multicap 50 25 25 Index 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_500_Multicap_50_25_25_Index_1st_31st_October_2026_20261109191529.xlsx"
+   ],
+   [
+    "Navi Nifty 50 Index Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nifty_50_Index_Fund_1st_31st_October_2026_20261109191529.xlsx"
+   ],
+   [
+    "Navi Nasdaq100 US Specific Equity Passive FOF 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Nasdaq100_US_Specific_Equity_Passive_FOF_1st_31st_October_2026_20261109191528.xlsx"
+   ],
+   [
+    "Navi Liquid Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Liquid_Fund_1st_31st_October_2026_20261109191528.xlsx"
+   ],
+   [
+    "Navi Large & Midcap Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Large_Midcap_Fund_1st_31st_October_2026_20261109191527.xlsx"
+   ],
+   [
+    "Navi Flexi Cap Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Flexi_Cap_Fund_1st_31st_October_2026_20261109191526.xlsx"
+   ],
+   [
+    "Navi ELSS Tax Saver Nifty 50 Index Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_ELSS_Tax_Saver_Nifty_50_Index_Fund_1st_31st_October_2026_20261109191526.xlsx"
+   ],
+   [
+    "Navi BSE Sensex Index Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_BSE_Sensex_Index_Fund_1st_31st_October_2026_20261109191525.xlsx"
+   ],
+   [
+    "Navi Aggressive Hybrid Fund 1st – 31st October 2026",
+    "https://public-assets.prod.navi-tech.in/navi-website-assests/documents/Navi_Aggressive_Hybrid_Fund_1st_31st_October_2026_20261109191524.xlsx"
+   ]
+  ]
+ }
+}

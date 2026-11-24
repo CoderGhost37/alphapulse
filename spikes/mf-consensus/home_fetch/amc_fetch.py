@@ -1,0 +1,812 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["playwright==1.64.1"]
+# ///
+"""Download the seven blocked AMCs' monthly portfolio files on Kushagra's Mac and copy them to
+the VPS store.
+
+    uv run amc_fetch.py                  # the month just ended
+    uv run amc_fetch.py --check          # open each page, say what it would download
+    uv run amc_fetch.py --month 2026-11 --only groww
+
+Kotak, LIC, WhiteOak, Edelweiss, Bajaj Finserv, Groww and Navi refuse the VPS, so this runs
+from his home connection in his installed Google Chrome, doing what he does by hand: open the
+AMC's portfolio page, pick the month, click the file. It opens each page at most once a day and
+only for an AMC the VPS does not yet hold for the month. A page that shows a bot challenge or an
+error is recorded as blocked for the run; nothing here tries to get past it.
+
+An AMC's files are copied only when every file it needs was found and each one is a real
+spreadsheet, and they land in raw/<slug>/<month>/ in one move, so the store and the monthly
+reminder never see half an AMC. If the month's build already ran on the VPS, its
+run_month.sh is run again so the late files join it. Otherwise the monthly run takes them.
+"""
+
+import argparse
+import calendar
+import datetime
+import io
+import json
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import urllib.parse
+import zipfile
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import Any, NamedTuple
+
+HOST = "kushagra-vps"
+# Paths on the VPS, relative to the home directory ssh starts in.
+REPO = "code/alphapulse"
+STORE = f"{REPO}/.data/mf-consensus"
+LOGS = Path.home() / "Library/Logs/alphapulse-amc-fetch"
+PROFILE = Path.home() / "Library/Application Support/alphapulse-amc-fetch/chrome-profile"
+STAGING = Path.home() / "Library/Caches/alphapulse-amc-fetch"
+MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+SSH = ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20")
+# Pages of a paged list read before giving up on a file.
+MAX_VIEWS = 5
+
+
+class Link(NamedTuple):
+    """Something on a page a person could click: its label and, for a plain link, its address."""
+
+    text: str
+    href: str
+
+
+@dataclass(frozen=True)
+class Want:
+    """One file an AMC's month needs. `pattern` and `avoid` are read against the link's label and
+    file name with case, spaces and punctuation taken out, and & read as "and"."""
+
+    name: str
+    pattern: str
+    avoid: str = ""
+
+
+@dataclass(frozen=True)
+class Amc:
+    slug: str
+    page: str
+    wants: tuple[Want, ...]
+    # What a person does on the page before the files show: a tab, a section, a dropdown.
+    show: Callable[[Any, list[str]], None] | None = None
+    filtered: bool = False
+
+
+class Status(StrEnum):
+    PRESENT = "already on the VPS"
+    VISITED_TODAY = "page already opened today"
+    BLOCKED = "blocked"
+    INCOMPLETE = "not every file found"
+    BAD_FILE = "a download was not a spreadsheet"
+    FAILED = "failed"
+    WOULD_DOWNLOAD = "would download"
+    DOWNLOADED = "downloaded"
+    STORED = "stored on the VPS"
+
+
+@dataclass
+class Visit:
+    slug: str
+    status: Status
+    detail: str = ""
+    files: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+    seen: list[str] = field(default_factory=list)
+
+
+def shift(month: str, by: int) -> str:
+    year, index = divmod(int(month[:4]) * 12 + int(month[5:]) - 1 + by, 12)
+    return f"{year}-{index + 1:02d}"
+
+
+def last_month(today: datetime.date) -> str:
+    return shift(f"{today:%Y-%m}", -1)
+
+
+def month_end(month: str) -> datetime.date:
+    year, number = int(month[:4]), int(month[5:])
+    return datetime.date(year, number, calendar.monthrange(year, number)[1])
+
+
+def month_words(number: int) -> set[str]:
+    words = {calendar.month_name[number].lower(), calendar.month_abbr[number].lower()}
+    return words | ({"sept"} if number == 9 else set())
+
+
+def year_forms(month: str) -> set[str]:
+    """The calendar year and the April-to-March financial year, as a year dropdown writes them."""
+    end = month_end(month)
+    start = end.year if end.month >= 4 else end.year - 1
+    return {
+        str(end.year),
+        f"{start}{start + 1}",
+        f"{start}{(start + 1) % 100:02d}",
+        f"fy{start}{(start + 1) % 100:02d}",
+    }
+
+
+def file_name(href: str) -> str:
+    return urllib.parse.unquote(urllib.parse.urlsplit(href).path.rsplit("/", 1)[-1])
+
+
+def label(link: Link) -> str:
+    return f"{link.text} {file_name(link.href)}"
+
+
+def squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower().replace("&", "and"))
+
+
+def tokens(text: str) -> list[str]:
+    """Words and numbers, split also where a name runs words or a date together."""
+    text = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", urllib.parse.unquote(text))
+    text = re.sub(r"(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])", " ", text)
+    found = re.findall(r"[a-z]+|\d+", text.lower())
+    return [
+        word
+        for i, word in enumerate(found)
+        if not (word in ("st", "nd", "rd", "th") and i and found[i - 1].isdigit())
+    ]
+
+
+def names_month(text: str, month: str) -> bool:
+    """Whether the text dates a file to this month's end: "31 Oct 2026", "October2026", "Sep_26".
+
+    A day before the 28th beside the month marks a mid-month file, which does not count.
+    """
+    end = month_end(month)
+    words, year, short = month_words(end.month), str(end.year), f"{end.year % 100:02d}"
+    found = tokens(text)
+    for i, word in enumerate(found):
+        if word not in words:
+            continue
+        before, after = found[max(0, i - 2) : i], found[i + 1 : i + 3]
+        if year in before + after:
+            days = [x for x in (before[-1:] + after[:1]) if x.isdigit() and len(x) <= 2]
+            if not any(int(day) < 28 for day in days):
+                return True
+        elif after[:1] == [short] and not (
+            len(after) > 1 and len(after[1]) == 4 and after[1].isdigit()
+        ):
+            return True
+    return False
+
+
+SPREADSHEET_LINK = re.compile(r"\.(xlsx|xls)$", re.IGNORECASE)
+OTHER_DOCUMENT = re.compile(r"\.(pdf|docx?|pptx?|csv|jpe?g|png)$", re.IGNORECASE)
+
+
+def preference(link: Link) -> int:
+    name = file_name(link.href).lower()
+    return 0 if name.endswith(".xlsx") else 1 if name.endswith(".xls") else 2
+
+
+def match(wants: Iterable[Want], links: Iterable[Link], month: str) -> dict[str, Link]:
+    """The link each want takes this month, keyed by the want's name. A want with no link is left out."""
+    usable = [
+        link
+        for link in links
+        if not OTHER_DOCUMENT.search(file_name(link.href))
+        and squash(link.text) != "pdf"
+        and names_month(label(link), month)
+    ]
+    chosen: dict[str, Link] = {}
+    for want in wants:
+        hits = [
+            link
+            for link in usable
+            if re.search(want.pattern, squash(label(link)))
+            and not (want.avoid and re.search(want.avoid, squash(label(link))))
+        ]
+        if hits:
+            chosen[want.name] = min(hits, key=preference)
+    return chosen
+
+
+def spreadsheet_suffix(body: bytes) -> str | None:
+    """.xlsx or .xls when the bytes are a whole workbook, None for anything else, such as an HTML page."""
+    if body.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        return ".xls"
+    if not body.startswith(b"PK\x03\x04"):
+        return None
+    try:
+        with zipfile.ZipFile(io.BytesIO(body)) as archive:
+            members = set(archive.namelist())
+            if archive.testzip() is not None:
+                return None
+    except zipfile.BadZipFile:
+        return None
+    return ".xlsx" if "[Content_Types].xml" in members and "xl/workbook.xml" in members else None
+
+
+CHALLENGES = (
+    (re.compile(r"perfdrive\.com|radware", re.IGNORECASE), "Radware bot check"),
+    (
+        re.compile(
+            r"attention required!? \| cloudflare|just a moment\.\.\.|cf-chl|challenges\.cloudflare\.com",
+            re.IGNORECASE,
+        ),
+        "Cloudflare challenge",
+    ),
+    (
+        re.compile(r"the request could not be satisfied|request blocked", re.IGNORECASE),
+        "CloudFront block",
+    ),
+    (
+        re.compile(
+            r"access denied.{0,400}reference ?#|errors\.edgesuite\.net", re.IGNORECASE | re.DOTALL
+        ),
+        "Akamai block",
+    ),
+    (re.compile(r"captcha", re.IGNORECASE), "captcha"),
+)
+
+
+def challenge(url: str, status: int | None, title: str, text: str) -> str | None:
+    """Why a page is not the AMC's page: a bot check, a block or an error. None when it looks like the page."""
+    seen = f"{url}\n{title}\n{text[:5000]}"
+    for pattern, name in CHALLENGES:
+        if pattern.search(seen):
+            return name
+    if status is not None and status >= 400:
+        return f"HTTP {status}"
+    return None
+
+
+def presence_script(slugs: Iterable[str], month: str) -> str:
+    """A shell command that prints each slug whose month folder holds a file, and @built when the
+    month's build has run."""
+    lines = [f"cd {shlex.quote(STORE)} || exit 3"]
+    for slug in slugs:
+        folder = shlex.quote(f"raw/{slug}/{month}")
+        lines.append(f'[ -n "$(ls -A {folder} 2>/dev/null)" ] && echo {shlex.quote(slug)}')
+    lines.append(f"[ -f {shlex.quote(f'out/fund-consensus-{month}.json')} ] && echo @built")
+    lines.append("exit 0")
+    return "\n".join(lines)
+
+
+def parse_presence(output: str) -> tuple[set[str], bool]:
+    found = {line.strip() for line in output.splitlines() if line.strip()}
+    return found - {"@built"}, "@built" in found
+
+
+def to_visit(
+    amcs: Iterable[Amc], present: set[str], visited: dict[str, str], today: datetime.date
+) -> tuple[list[Amc], list[Visit]]:
+    """The AMCs to open today, and a line for each one left alone."""
+    todo, skipped = [], []
+    for amc in amcs:
+        if amc.slug in present:
+            skipped.append(Visit(amc.slug, Status.PRESENT))
+        elif visited.get(amc.slug) == today.isoformat():
+            skipped.append(Visit(amc.slug, Status.VISITED_TODAY, "the next run opens it again"))
+        else:
+            todo.append(amc)
+    return todo, skipped
+
+
+STORE_SCRIPT = """set -eu
+store="$1" slug="$2" month="$3"
+stage="$store/incoming/$slug-$month"
+dest="$store/raw/$slug/$month"
+rm -rf "$stage"
+mkdir -p "$stage" "$store/raw/$slug"
+tar -xf - -C "$stage"
+if [ -d "$dest" ] && [ -n "$(ls -A "$dest")" ]; then rm -rf "$stage"; echo present; exit 0; fi
+rmdir "$dest" 2>/dev/null || true
+mv "$stage" "$dest"
+echo stored
+"""
+
+
+def ssh(
+    command: str, data: bytes | None = None, timeout: int = 120
+) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        [*SSH, HOST, command], input=data, capture_output=True, timeout=timeout, check=False
+    )
+
+
+def vps_presence(slugs: list[str], month: str) -> tuple[set[str], bool]:
+    done = ssh(presence_script(slugs, month))
+    if done.returncode != 0:
+        raise RuntimeError(
+            f"ssh {HOST} failed ({done.returncode}): {done.stderr.decode(errors='replace').strip()[:300]}"
+        )
+    return parse_presence(done.stdout.decode())
+
+
+def upload(slug: str, month: str, files: list[Path]) -> str:
+    """Copies one AMC's files into raw/<slug>/<month>/ in one move. Returns 'stored', or 'present'
+    when the folder filled meanwhile, in which case nothing there is touched."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for path in files:
+            archive.add(path, arcname=path.name)
+    command = (
+        "sh -c "
+        + shlex.quote(STORE_SCRIPT)
+        + " _ "
+        + " ".join(shlex.quote(x) for x in (STORE, slug, month))
+    )
+    done = ssh(command, buffer.getvalue(), timeout=600)
+    if done.returncode != 0:
+        raise RuntimeError(done.stderr.decode(errors="replace").strip()[:300])
+    return done.stdout.decode().strip()
+
+
+def rebuild(month: str) -> tuple[bool, str]:
+    """Runs the month's build again on the VPS, as MANUAL_DOWNLOADS.md says to after copying files."""
+    command = (
+        f'export PATH="$HOME/.local/bin:$PATH" && cd {shlex.quote(REPO + "/spikes/mf-consensus")} && '
+        f"./run_month.sh ../../.data/mf-consensus {month} {shift(month, -1)}"
+    )
+    done = ssh(command, timeout=3600)
+    tail = "\n".join(
+        (done.stdout + done.stderr).decode(errors="replace").strip().splitlines()[-15:]
+    )
+    return done.returncode == 0, tail
+
+
+# Every element a person could click, with its own label and, when that label is only "Download"
+# or an icon, the text of the row around it.
+COLLECT = """() => Array.from(document.querySelectorAll('a, button, [role=button]')).map((el, index) => {
+  const own = [el.innerText || '', el.getAttribute('aria-label') || '', el.getAttribute('title') || ''].join(' ').trim();
+  let row = '';
+  for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
+    const text = (up.innerText || '').trim();
+    if (text.length > (el.innerText || '').trim().length + 2) { row = text.length <= 400 ? text : ''; break; }
+  }
+  return {index, own, row, href: el.href || ''};
+})"""
+CLICKABLE = "a, button, [role=button]"
+
+
+def links_on(page: Any) -> list[tuple[int, Link]]:
+    found = []
+    for item in page.evaluate(COLLECT):
+        own = " ".join(item["own"].split())
+        generic = len(squash(own + file_name(item["href"]))) < 12
+        text = f"{own} {' '.join(item['row'].split())}" if generic else own
+        found.append((item["index"], Link(text, item["href"])))
+    return found
+
+
+def settle(page: Any, timeout: int = 15_000) -> None:
+    try:
+        page.wait_for_load_state("networkidle", timeout=timeout)
+    except Exception:
+        page.wait_for_timeout(2_000)
+
+
+def click(page: Any, target: Any, what: str, notes: list[str]) -> bool:
+    """Clicks the first visible element the locator finds, as a person clicks a tab or a heading."""
+    for element in target.all():
+        if element.is_visible():
+            element.click()
+            settle(page)
+            return True
+    notes.append(f"nothing visible: {what}")
+    return False
+
+
+def choose(page: Any, option: re.Pattern[str], notes: list[str], opener: str | None = None) -> bool:
+    """Picks an option in a dropdown, a native one or one drawn by the page's script."""
+    for select in page.locator("select").all():
+        if not select.is_visible():
+            continue
+        for text in select.locator("option").all_inner_texts():
+            if option.search(text):
+                select.select_option(label=text.strip())
+                settle(page)
+                return True
+    shown = page.get_by_text(option)
+    if any(element.is_visible() for element in shown.all()):
+        return click(page, shown, option.pattern, notes)
+    if opener:
+        for trigger in page.get_by_text(opener, exact=True).all()[:8]:
+            if trigger.is_visible():
+                trigger.click()
+                page.wait_for_timeout(1_000)
+                if any(element.is_visible() for element in shown.all()):
+                    return click(page, shown, option.pattern, notes)
+    notes.append(f"no dropdown offers {option.pattern!r}")
+    return False
+
+
+def fill_filters(page: Any, month: str) -> bool:
+    """Picks the month's year, then the month, in every visible dropdown that offers them, and
+    presses the form's submit button if there is one. True when it picked anything."""
+    picked = False
+    for wanted in (year_forms(month), month_words(month_end(month).month)):
+        for select in page.locator("select").all():
+            if not select.is_visible():
+                continue
+            for text in select.locator("option").all_inner_texts():
+                if squash(text) in wanted:
+                    try:
+                        select.select_option(label=text.strip(), timeout=10_000)
+                    except Exception:
+                        continue
+                    picked = True
+                    settle(page)
+                    break
+    if picked:
+        for button in page.get_by_role(
+            "button", name=re.compile(r"^\s*(submit|search|go|apply|view)\s*$", re.IGNORECASE)
+        ).all():
+            if button.is_visible():
+                button.click()
+                settle(page)
+                break
+    return picked
+
+
+def next_view(page: Any) -> bool:
+    pattern = re.compile(r"^\s*(next|next page|›|»|>)\s*$", re.IGNORECASE)
+    for control in [
+        *page.get_by_role("button", name=pattern).all(),
+        *page.get_by_role("link", name=pattern).all(),
+    ]:
+        if control.is_visible() and control.is_enabled():
+            control.click()
+            settle(page)
+            return True
+    return False
+
+
+def download(page: Any, index: int, link: Link, folder: Path) -> Path:
+    """Clicks the link as a person would and saves what the browser downloads, named by the site."""
+    element = page.locator(CLICKABLE).nth(index)
+    if element.is_visible():
+        # A link that opens a new tab downloads in this one instead, so the download is seen here.
+        element.evaluate("el => el.removeAttribute('target')")
+        with page.expect_download(timeout=120_000) as caught:
+            element.click()
+    else:
+        with page.expect_download(timeout=120_000) as caught:
+            try:
+                page.goto(link.href, referer=page.url)
+            except Exception as error:
+                if "download is starting" not in str(error).lower():
+                    raise
+    saved = caught.value
+    path = folder / Path(saved.suggested_filename).name
+    saved.save_as(path)
+    return path
+
+
+def visit(page: Any, amc: Amc, month: str, folder: Path, check: bool) -> Visit:
+    response = page.goto(amc.page, wait_until="domcontentloaded", timeout=90_000)
+    settle(page)
+    blocked = challenge(
+        page.url, response.status if response else None, page.title(), page.inner_text("body")
+    )
+    if blocked:
+        return Visit(amc.slug, Status.BLOCKED, blocked)
+    notes: list[str] = []
+    if amc.show:
+        amc.show(page, notes)
+    taken: dict[str, Link] = {}
+    files: list[Path] = []
+    seen: list[str] = []
+    for attempt in (month, shift(month, 1)) if amc.filtered else (month,):
+        # Some sites file a month under the month it was published in.
+        picked = fill_filters(page, attempt) if amc.filtered else False
+        for _ in range(MAX_VIEWS):
+            on_page = links_on(page)
+            seen += [
+                f"{link.text} {link.href}".strip()
+                for _, link in on_page
+                if SPREADSHEET_LINK.search(file_name(link.href)) or "portfolio" in link.text.lower()
+            ]
+            remaining = [want for want in amc.wants if want.name not in taken]
+            for name, link in match(remaining, [link for _, link in on_page], month).items():
+                taken[name] = link
+                if not check:
+                    # Found again, since a download can redraw the list.
+                    index = next(
+                        (i for i, found in links_on(page) if found == link),
+                        next(i for i, found in on_page if found == link),
+                    )
+                    files.append(download(page, index, link, folder))
+                    blocked = challenge(page.url, None, page.title(), page.inner_text("body"))
+                    if blocked:
+                        return Visit(amc.slug, Status.BLOCKED, f"{blocked} after a download")
+            if len(taken) == len(amc.wants) or not next_view(page):
+                break
+        if len(taken) == len(amc.wants) or not picked:
+            break
+    missing = [want.name for want in amc.wants if want.name not in taken]
+    if missing:
+        return Visit(
+            amc.slug,
+            Status.INCOMPLETE,
+            "; ".join(notes),
+            missing=missing,
+            seen=list(dict.fromkeys(seen))[:40],
+        )
+    if check:
+        return Visit(
+            amc.slug,
+            Status.WOULD_DOWNLOAD,
+            files=[f"{name}: {link.text} {link.href}".strip() for name, link in taken.items()],
+        )
+    stored = []
+    for path in files:
+        suffix = spreadsheet_suffix(path.read_bytes())
+        if suffix is None:
+            return Visit(amc.slug, Status.BAD_FILE, f"{path.name} is not an xlsx or xls workbook")
+        if path.suffix.lower() != suffix:
+            path = path.rename(path.with_suffix(suffix))
+        stored.append(path.name)
+    return Visit(amc.slug, Status.DOWNLOADED, files=stored)
+
+
+def kotak(page: Any, notes: list[str]) -> None:
+    choose(
+        page,
+        re.compile(r"Consolidated\s*&\s*Fortnightly Portfolio", re.IGNORECASE),
+        notes,
+        opener="Please Select",
+    )
+
+
+def lic(page: Any, notes: list[str]) -> None:
+    if click(page, page.locator("a.consolidated-tab"), "the Consolidated Portfolio tab", notes):
+        choose(page, re.compile(r"equity", re.IGNORECASE), notes)
+
+
+def edelweiss(page: Any, notes: list[str]) -> None:
+    tab = page.locator(
+        "li.tabmenu", has_text=re.compile(r"Portfolio of scheme\(s\)", re.IGNORECASE)
+    )
+    click(page, tab, "the Portfolio of scheme(s) tab", notes)
+
+
+def bajaj(page: Any, notes: list[str]) -> None:
+    click(page, page.locator('li[data-tab="portfolio"] a'), "the Portfolio tab", notes)
+    section = page.locator(".bd-accordion-header", has_text="Monthly Portfolio")
+    click(page, section, "the Monthly Portfolio section", notes)
+
+
+def whiteoak(page: Any, notes: list[str]) -> None:
+    click(page, page.get_by_text("Monthly", exact=True), "the Monthly tab", notes)
+
+
+def navi(page: Any, notes: list[str]) -> None:
+    if not page.locator('[data-item="portfolio_portfolio-monthly"] select').first.is_visible():
+        click(page, page.get_by_text("Monthly", exact=True), "the Monthly section", notes)
+
+
+def scheme(name: str, pattern: str, avoid: str = r"fortnight|halfyear") -> Want:
+    return Want(name, pattern, avoid)
+
+
+AMCS = (
+    Amc(
+        "kotak-mahindra",
+        "https://www.kotakmf.com/Information/forms-and-downloads",
+        (Want("consolidated SEBI portfolio", r"consolidated(sebi)?portfolio", r"fortnight"),),
+        kotak,
+        filtered=True,
+    ),
+    Amc(
+        "lic",
+        "https://www.licmf.com/downloads/monthly-portfolio",
+        (Want("monthly equity portfolio", r"monthlyequityportfolio"),),
+        lic,
+        filtered=True,
+    ),
+    Amc(
+        "whiteoak-capital",
+        "https://mf.whiteoakamc.com/regulatory-disclosures/scheme-portfolios",
+        (
+            scheme("Banking and Financial Services", r"banking(and)?financial"),
+            scheme("Consumption Opportunities", r"consumption"),
+            scheme("Digital Bharat", r"digitalbharat"),
+            scheme("Dividend Yield", r"dividend"),
+            scheme("ELSS Tax Saver", r"elss"),
+            scheme("ESG Best in Class", r"esg"),
+            scheme("Flexi Cap", r"flexicap"),
+            scheme("Large and Mid Cap", r"large(and)?midcap"),
+            scheme("Large Cap", r"largecap"),
+            scheme("Mid Cap", r"(?<!large)(?<!and)midcap"),
+            scheme("Multi Cap", r"multicap"),
+            scheme("Pharma and Healthcare", r"pharma"),
+            scheme("Quality Equity", r"qualityequity"),
+            scheme("Special Opportunities", r"specialopportunit"),
+        ),
+        whiteoak,
+        filtered=True,
+    ),
+    Amc(
+        "edelweiss",
+        "https://www.edelweissmf.com/statutory#Portfolio-of-Schemes",
+        (Want("consolidated monthly portfolio", r"edelportfoliomonthlynotes"),),
+        edelweiss,
+        filtered=True,
+    ),
+    Amc(
+        "bajaj-finserv",
+        "https://www.bajajamc.com/downloads?statutory-disclosures=",
+        (Want("consolidated monthly portfolio", r"mutualfundmonthlyportfolio"),),
+        bajaj,
+        filtered=True,
+    ),
+    Amc(
+        "groww",
+        "https://growwmf.in/statutory-disclosure/portfolio",
+        (Want("consolidated monthly portfolio", r"monthlyportfolio", r"fortnight"),),
+    ),
+    Amc(
+        "navi",
+        "https://navi.com/mutual-fund/downloads/portfolio",
+        (
+            Want("Flexi Cap", r"naviflexicap"),
+            Want("Large & Midcap", r"navilarge(and)?midcap"),
+            Want("ELSS Tax Saver Nifty 50 Index", r"navielsstaxsavernifty50index"),
+        ),
+        navi,
+        filtered=True,
+    ),
+)
+
+
+def notify(message: str) -> None:
+    if sys.platform == "darwin":
+        script = (
+            "-e",
+            "on run argv",
+            "-e",
+            'display notification (item 1 of argv) with title "AlphaPulse AMC files"',
+            "-e",
+            "end run",
+        )
+        subprocess.run(["osascript", *script, message], check=False, capture_output=True)
+
+
+def render(month: str, check: bool, results: list[Visit], after: str) -> str:
+    lines = [
+        f"{datetime.datetime.now():%Y-%m-%d %H:%M} AMC portfolio files for {month}{' (check only)' if check else ''}"
+    ]
+    for result in results:
+        lines.append(
+            f"  {result.slug}: {result.status}{f' ({result.detail})' if result.detail else ''}"
+        )
+        lines += [f"      {name}" for name in result.files]
+        lines += [f"      missing: {name}" for name in result.missing]
+        if result.missing and result.seen:
+            lines.append("      files and portfolio links the page showed:")
+            lines += [f"        {text[:200]}" for text in result.seen]
+    if after:
+        lines.append(after)
+    return "\n".join(lines) + "\n"
+
+
+def load_visits(path: Path) -> dict[str, str]:
+    try:
+        return dict(json.loads(path.read_text()))
+    except (OSError, ValueError):
+        return {}
+
+
+def run(amcs: list[Amc], month: str, check: bool, logs: Path) -> int:
+    today = datetime.date.today()
+    if check:
+        present, built = set(), False
+    else:
+        try:
+            present, built = vps_presence([amc.slug for amc in amcs], month)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            message = f"Could not reach the VPS, so no page was opened: {error}"
+            with (logs / f"{today}-{month}.txt").open("a") as log:
+                log.write(message + "\n")
+            print(message)
+            notify(message)
+            return 1
+    visits_path = logs / "visits.json"
+    visited = load_visits(visits_path)
+    todo, results = to_visit(amcs, present, visited, today)
+    if todo:
+        from playwright.sync_api import sync_playwright
+
+        PROFILE.mkdir(parents=True, exist_ok=True)
+        with sync_playwright() as playwright:
+            # The installed Google Chrome, in a window, as it comes: no flags and no changed identity.
+            context = playwright.chromium.launch_persistent_context(
+                str(PROFILE), channel="chrome", headless=False, accept_downloads=True
+            )
+            for amc in todo:
+                visited[amc.slug] = today.isoformat()
+                visits_path.write_text(json.dumps(visited, indent=1) + "\n")
+                folder = STAGING / month / amc.slug
+                shutil.rmtree(folder, ignore_errors=True)
+                folder.mkdir(parents=True)
+                page = context.new_page()
+                try:
+                    result = visit(page, amc, month, folder, check)
+                except Exception as error:
+                    result = Visit(
+                        amc.slug,
+                        Status.FAILED,
+                        f"{type(error).__name__}: {str(error).splitlines()[0][:200]}",
+                    )
+                if result.status in (
+                    Status.BLOCKED,
+                    Status.INCOMPLETE,
+                    Status.FAILED,
+                    Status.BAD_FILE,
+                ):
+                    try:
+                        page.screenshot(path=str(logs / f"{today}-{amc.slug}.png"), full_page=True)
+                    except Exception:
+                        pass
+                page.close()
+                if result.status is Status.DOWNLOADED:
+                    try:
+                        outcome = upload(amc.slug, month, sorted(folder.iterdir()))
+                        result.status = Status.STORED if outcome == "stored" else Status.PRESENT
+                    except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                        result.status, result.detail = (
+                            Status.FAILED,
+                            f"copy to the VPS failed: {error}",
+                        )
+                results.append(result)
+            context.close()
+    after = ""
+    if any(result.status is Status.STORED for result in results):
+        if built:
+            ok, tail = rebuild(month)
+            after = f"The {month} build had already run, so run_month.sh ran again: {'it passed' if ok else 'it FAILED'}.\n{tail}"
+        else:
+            after = (
+                f"The {month} build has not run yet; the monthly run on the VPS takes these files."
+            )
+    report = render(month, check, sorted(results, key=lambda r: r.slug), after)
+    with (logs / f"{today}-{month}.txt").open("a") as log:
+        log.write(report)
+    print(report, end="")
+    if not check:
+        trouble = [
+            r.slug for r in results if r.status in (Status.BLOCKED, Status.FAILED, Status.BAD_FILE)
+        ]
+        stored = [r.slug for r in results if r.status is Status.STORED]
+        if trouble or stored or "FAILED" in after:
+            notify(
+                f"{month}: stored {', '.join(stored) or 'none'}; could not get {', '.join(trouble) or 'none'}. Report in {logs}."
+            )
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument(
+        "--month", help="YYYY-MM, the month the portfolios are for. Default: the month just ended."
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="open each page and print what would be downloaded, downloading nothing",
+    )
+    parser.add_argument("--only", choices=[amc.slug for amc in AMCS])
+    args = parser.parse_args()
+    month = args.month or last_month(datetime.date.today())
+    if not MONTH.fullmatch(month):
+        parser.error("--month must be YYYY-MM")
+    LOGS.mkdir(parents=True, exist_ok=True)
+    return run(
+        [amc for amc in AMCS if not args.only or amc.slug == args.only], month, args.check, LOGS
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())

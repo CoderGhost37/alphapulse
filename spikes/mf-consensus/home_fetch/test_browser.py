@@ -1,0 +1,220 @@
+"""The browser half of amc_fetch.py against a local stand-in for the AMC pages: opening a page,
+the steps before the list shows, the year and month dropdowns, clicking each file, and a block.
+
+    AMC_FETCH_CHROMIUM=/path/to/chrome uv run --with pytest --with playwright==1.64.1 pytest test_browser.py
+
+Skipped without AMC_FETCH_CHROMIUM. The Mac runs the installed Google Chrome instead.
+"""
+
+import http.server
+import io
+import os
+import threading
+import urllib.parse
+import zipfile
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from amc_fetch import Amc, Status, Want, navi, scheme, visit, whiteoak
+
+CHROMIUM = os.environ.get("AMC_FETCH_CHROMIUM")
+pytestmark = pytest.mark.skipif(not CHROMIUM, reason="AMC_FETCH_CHROMIUM is not set")
+
+
+def workbook() -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("xl/workbook.xml", "<workbook/>")
+    return buffer.getvalue()
+
+
+PAGES = {
+    # Plain links that open a new tab, as growwmf.in lists its files.
+    "/groww": """<ul>
+      <li><a target="_blank" href="/files/Fortnightly%20Portfolio%20-%20Oct%2031,%202026.xlsx">Fortnightly Portfolio - Oct 31, 2026.xlsx</a></li>
+      <li><a target="_blank" href="/files/Monthly%20Portfolio-%20Oct%2031%202026.xlsx">Monthly Portfolio- Oct 31 2026.xlsx</a></li>
+      <li><a target="_blank" href="/files/Monthly%20Portfolio-%20Sep%2030%202026.xlsx">Monthly Portfolio- Sep 30 2026.xlsx</a></li></ul>""",
+    # A tab, then buttons that fetch the file and save it under a name, as WhiteOak's page does.
+    "/whiteoak": """<button onclick="document.getElementById('list').style.display='block'">Monthly</button>
+      <div id="list" style="display:none">
+      <div>WOC Mid Cap Fund_Oct 2026 <button aria-label="Download WOC Mid Cap Fund_Oct 2026" onclick="save('WOC Mid Cap Fund_Oct 2026.xlsx')">D</button></div>
+      <div>WOC Large and Midcap Fund_Oct 2026 <button aria-label="Download WOC Large and Midcap Fund_Oct 2026" onclick="save('WOC Large and Midcap Fund_Oct 2026.xlsx')">D</button></div>
+      <div>WOC Liquid Fund_Oct 2026 <button aria-label="Download WOC Liquid Fund_Oct 2026" onclick="save('WOC Liquid Fund_Oct 2026.xlsx')">D</button></div></div>
+      <script>function save(name) { fetch('/files/' + encodeURIComponent(name)).then(r => r.blob()).then(b => {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); }); }</script>""",
+    # A closed section with year and month dropdowns whose rows say only Download, as navi.com does.
+    "/navi": """<div class="cs-accordion-header" onclick="document.getElementById('m').style.display='block'"><span>Monthly</span></div>
+      <div id="m" style="display:none"><div data-item="portfolio_portfolio-monthly">
+      <select name="financial_year"><option value="">Select Financial Year</option><option>2025-2026</option><option>2026-2027</option></select>
+      <select name="duration"><option value="">Select Month</option><option>September</option><option>October</option><option selected>November</option></select></div>
+      <div id="out"></div></div>
+      <script>document.querySelectorAll('select').forEach(s => s.addEventListener('change', () => {
+        const fy = document.querySelector('[name=financial_year]').value, m = document.querySelector('[name=duration]').value;
+        document.getElementById('out').innerHTML = fy === '2026-2027' && m === 'October' ? ['Flexi_Cap', 'Large_Midcap', 'ELSS_Tax_Saver_Nifty_50_Index'].map(n =>
+          `<div class="document-item"><h4>Navi ${n.replaceAll('_', ' ')} Fund 1st – 31st October 2026</h4><a href="/files/Navi_${n}_Fund_1st_31st_October_2026.xlsx">Download</a></div>`).join('') : '';
+      }));</script>""",
+    "/html-as-file": """<a href="/fake/Monthly%20Portfolio-%20Oct%2031%202026.xlsx">Monthly Portfolio- Oct 31 2026.xlsx</a>""",
+}
+
+
+class Site(http.server.BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+        if path in PAGES:
+            self.answer(
+                200,
+                "text/html",
+                f"<!doctype html><title>AMC</title><body>{PAGES[path]}</body>".encode(),
+            )
+        elif path == "/blocked":
+            self.answer(
+                403,
+                "text/html",
+                b"<title>Attention Required! | Cloudflare</title><body>Sorry, you have been blocked</body>",
+            )
+        elif path.startswith("/files/"):
+            self.send_response(200)
+            self.send_header(
+                "Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            )
+            self.send_header(
+                "Content-Disposition",
+                f'attachment; filename="{urllib.parse.quote(path.rsplit("/", 1)[-1])}"',
+            )
+            body = workbook()
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif path.startswith("/fake/"):
+            self.send_response(200)
+            self.send_header(
+                "Content-Disposition", 'attachment; filename="Monthly Portfolio- Oct 31 2026.xlsx"'
+            )
+            self.end_headers()
+            self.wfile.write(b"<!doctype html><title>Just a moment...</title>")
+        else:
+            self.answer(404, "text/plain", b"no")
+
+    def answer(self, status: int, kind: str, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: Any) -> None:
+        pass
+
+
+@pytest.fixture(scope="module")
+def base() -> Iterator[str]:
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Any]:
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        launched = playwright.chromium.launch(executable_path=CHROMIUM, headless=True)
+        yield launched
+        launched.close()
+
+
+@pytest.fixture
+def page(browser: Any) -> Iterator[Any]:
+    context = browser.new_context(accept_downloads=True)
+    yield context.new_page()
+    context.close()
+
+
+GROWW = (Want("consolidated monthly portfolio", r"monthlyportfolio", r"fortnight"),)
+WHITEOAK = (
+    scheme("Mid Cap", r"(?<!large)(?<!and)midcap"),
+    scheme("Large and Mid Cap", r"large(and)?midcap"),
+)
+NAVI = (
+    Want("Flexi Cap", r"naviflexicap"),
+    Want("Large & Midcap", r"navilarge(and)?midcap"),
+    Want("ELSS", r"navielsstaxsavernifty50index"),
+)
+
+
+def test_a_link_that_opens_a_tab_is_downloaded_and_named_by_the_site(
+    base: str, page: Any, tmp_path: Path
+) -> None:
+    result = visit(page, Amc("groww", f"{base}/groww", GROWW), "2026-10", tmp_path, check=False)
+    assert (result.status, result.files) == (
+        Status.DOWNLOADED,
+        ["Monthly Portfolio- Oct 31 2026.xlsx"],
+    )
+    assert [path.name for path in tmp_path.iterdir()] == ["Monthly Portfolio- Oct 31 2026.xlsx"]
+
+
+def test_buttons_behind_a_tab_save_each_scheme(base: str, page: Any, tmp_path: Path) -> None:
+    result = visit(
+        page,
+        Amc("whiteoak-capital", f"{base}/whiteoak", WHITEOAK, whiteoak, filtered=True),
+        "2026-10",
+        tmp_path,
+        check=False,
+    )
+    assert result.status is Status.DOWNLOADED
+    assert sorted(result.files) == [
+        "WOC Large and Midcap Fund_Oct 2026.xlsx",
+        "WOC Mid Cap Fund_Oct 2026.xlsx",
+    ]
+
+
+def test_the_year_and_month_are_chosen_and_rows_read_by_their_title(
+    base: str, page: Any, tmp_path: Path
+) -> None:
+    result = visit(
+        page,
+        Amc("navi", f"{base}/navi", NAVI, navi, filtered=True),
+        "2026-10",
+        tmp_path,
+        check=False,
+    )
+    assert result.status is Status.DOWNLOADED
+    assert len(result.files) == 3
+
+
+def test_check_mode_downloads_nothing(base: str, page: Any, tmp_path: Path) -> None:
+    result = visit(
+        page,
+        Amc("navi", f"{base}/navi", NAVI, navi, filtered=True),
+        "2026-10",
+        tmp_path,
+        check=True,
+    )
+    assert result.status is Status.WOULD_DOWNLOAD and len(result.files) == 3
+    assert not any(tmp_path.iterdir())
+
+
+def test_a_month_not_listed_is_incomplete_and_says_what_the_page_showed(
+    base: str, page: Any, tmp_path: Path
+) -> None:
+    result = visit(page, Amc("groww", f"{base}/groww", GROWW), "2026-11", tmp_path, check=False)
+    assert result.status is Status.INCOMPLETE and result.missing == [
+        "consolidated monthly portfolio"
+    ]
+    assert any("Monthly Portfolio- Oct 31 2026" in line for line in result.seen)
+
+
+def test_a_challenge_page_is_left_alone(base: str, page: Any, tmp_path: Path) -> None:
+    result = visit(page, Amc("groww", f"{base}/blocked", GROWW), "2026-10", tmp_path, check=False)
+    assert (result.status, result.detail) == (Status.BLOCKED, "Cloudflare challenge")
+
+
+def test_a_page_saved_as_xlsx_is_refused(base: str, page: Any, tmp_path: Path) -> None:
+    result = visit(
+        page, Amc("groww", f"{base}/html-as-file", GROWW), "2026-10", tmp_path, check=False
+    )
+    assert result.status is Status.BAD_FILE
