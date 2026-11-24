@@ -11,7 +11,7 @@ import { useTheme, type Theme } from '../theme/theme'
 import styles from './AppShell.module.css'
 import { Disclaimer } from './Disclaimer'
 import { Logo } from './Logo'
-import { Nav } from './Nav'
+import { AccountActions, Nav } from './Nav'
 import { ThemeToggle } from './ThemeToggle'
 
 export function AppShell() {
@@ -132,7 +132,10 @@ function DesktopSidebar({ theme, onToggleTheme }: NavigationChromeProps) {
         <Nav compact={collapsed} />
       </div>
       <div className={styles.sidebarFoot}>
-        <ThemeToggle theme={theme} onToggle={onToggleTheme} compact={collapsed} />
+        <AccountActions compact={collapsed} />
+        <div className={styles.sidebarTheme}>
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} compact={collapsed} />
+        </div>
       </div>
     </aside>
   )
@@ -152,7 +155,10 @@ function MobileHeader({ theme, onToggleTheme }: NavigationChromeProps) {
         </Button>
       </div>
       <Sheet open={open} onClose={() => setOpen(false)} title="Browse AlphaPulse" side="left">
-        <Nav onNavigate={() => setOpen(false)} />
+        <div className={styles.menu}>
+          <Nav onNavigate={() => setOpen(false)} />
+          <AccountActions onDone={() => setOpen(false)} />
+        </div>
       </Sheet>
     </header>
   )

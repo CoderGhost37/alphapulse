@@ -162,13 +162,13 @@ describe('a session that ends while the app is open', () => {
 })
 
 describe('logging out', () => {
-  it('logs out from the nav and lands on the login screen', async () => {
+  it('logs out from the sidebar and lands on the login screen', async () => {
     const user = userEvent.setup()
     const { requests } = stubApi({ loggedIn: true })
     const { router } = renderApp('/journal')
-    const nav = screen.getByRole('navigation', { name: 'Main' })
+    const sidebar = screen.getByRole('complementary')
 
-    await user.click(within(nav).getByRole('button', { name: 'Log out' }))
+    await user.click(within(sidebar).getByRole('button', { name: 'Log out' }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     expect(requests().some((r) => r.method === 'POST' && new URL(r.url).pathname === '/api/auth/logout')).toBe(true)

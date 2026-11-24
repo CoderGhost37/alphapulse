@@ -10,12 +10,10 @@
   gap: var(--ap-space-1);
 }
 
-.logout {
+.actions {
   display: flex;
   flex-direction: column;
   gap: var(--ap-space-1);
-  padding-top: var(--ap-space-3);
-  border-top: 1px solid var(--ap-border);
 }
 
 .link {
@@ -81,7 +79,8 @@ button.link {
   gap: var(--ap-space-3);
 }
 
-.nav[data-compact="true"] .label {
+.nav[data-compact="true"] .label,
+.actions[data-compact="true"] .label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -91,7 +90,8 @@ button.link {
   white-space: nowrap;
 }
 
-.nav[data-compact="true"] .link {
+.nav[data-compact="true"] .link,
+.actions[data-compact="true"] .link {
   justify-content: center;
   padding-inline: 0;
 }

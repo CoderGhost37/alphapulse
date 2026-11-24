@@ -184,6 +184,80 @@ describe('an unlocked portfolio', () => {
 
 })
 
+describe('the sidebar foot', () => {
+  function sidebar() {
+    return within(screen.getByRole('complementary'))
+  }
+
+  it('offers Lock portfolio only while the portfolio is unlocked, and locks from there', async () => {
+    const user = userEvent.setup()
+    const api = stubApi(UNLOCKED)
+    renderApp('/picks')
+
+    await user.click(await sidebar().findByRole('button', { name: 'Lock portfolio' }))
+
+    await waitFor(() => expect(mainNav().getByRole('link', { name: 'Today, locked' })).toBeInTheDocument())
+    expect(api.asked).toContain('POST /api/auth/portfolio/lock')
+    expect(sidebar().queryByRole('button', { name: 'Lock portfolio' })).not.toBeInTheDocument()
+    expect(sidebar().queryByRole('button', { name: /unlock/i })).not.toBeInTheDocument()
+    expect(sidebar().getByRole('button', { name: 'Log out' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['locked', LOCKED],
+    ['not set', NO_LOCK],
+  ])('offers no Lock portfolio while the lock is %s', async (_, state) => {
+    stubApi(state)
+    renderApp('/settings/advanced')
+
+    expect(await screen.findByRole('list', { name: 'Advanced screens' })).toBeInTheDocument()
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled())
+    expect(sidebar().getByRole('button', { name: 'Log out' })).toBeInTheDocument()
+    expect(sidebar().queryByRole('button', { name: 'Lock portfolio' })).not.toBeInTheDocument()
+  })
+
+  it('names both buttons in the icon rail', async () => {
+    const user = userEvent.setup()
+    stubApi(UNLOCKED)
+    renderApp('/picks')
+    await sidebar().findByRole('button', { name: 'Lock portfolio' })
+
+    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+
+    for (const name of ['Lock portfolio', 'Log out']) {
+      const button = sidebar().getByRole('button', { name })
+      expect(button).toHaveAttribute('aria-label', name)
+      expect(button).toHaveAttribute('title', name)
+    }
+  })
+
+  it('says so when the lock did not take', async () => {
+    const user = userEvent.setup()
+    stubApi(UNLOCKED)
+    renderApp('/picks')
+    const button = await sidebar().findByRole('button', { name: 'Lock portfolio' })
+    vi.mocked(fetch).mockImplementationOnce(async () => json({ detail: 'Down.' }, 500))
+
+    await user.click(button)
+
+    expect(await sidebar().findByRole('alert')).toHaveTextContent('Not locked: The api answered HTTP 500.')
+    expect(sidebar().getByRole('button', { name: 'Lock portfolio' })).toBeInTheDocument()
+  })
+
+  it('offers both in the phone menu', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('innerWidth', 390)
+    stubApi(UNLOCKED)
+    renderApp('/picks')
+
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+
+    const menu = within(screen.getByRole('dialog', { name: 'Browse AlphaPulse' }))
+    expect(await menu.findByRole('button', { name: 'Lock portfolio' })).toBeInTheDocument()
+    expect(menu.getByRole('button', { name: 'Log out' })).toBeInTheDocument()
+  })
+})
+
 describe('with no portfolio lock set', () => {
   it('shows every screen and says how to set one', async () => {
     const api = stubApi(NO_LOCK)

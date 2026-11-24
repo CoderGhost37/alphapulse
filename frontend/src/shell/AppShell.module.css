@@ -48,11 +48,11 @@
 .sidebarFoot {
   display: flex;
   flex: none;
-  align-items: center;
   padding: var(--ap-space-3);
 }
 
 .sidebarTop {
+  align-items: center;
   justify-content: space-between;
   gap: var(--ap-space-2);
   border-bottom: 1px solid var(--ap-border);
@@ -76,11 +76,28 @@
 }
 
 .sidebarFoot {
+  flex-direction: column;
+  gap: var(--ap-space-2);
   border-top: 1px solid var(--ap-border);
 }
 
-.sidebar[data-collapsed="true"] .sidebarFoot {
+.sidebarTheme {
+  display: flex;
+}
+
+.sidebar[data-collapsed="true"] .sidebarTheme {
   justify-content: center;
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-3);
+}
+
+.menu > :last-child {
+  padding-top: var(--ap-space-3);
+  border-top: 1px solid var(--ap-border);
 }
 
 .mobileHeader {
