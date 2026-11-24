@@ -57,7 +57,7 @@ NoteText = Annotated[str, StringConstraints(max_length=4000)]
 Isin = Annotated[str, StringConstraints(pattern=r"^IN[A-Z0-9]{10}$")]
 
 
-def _guard[T](write: Callable[[], T]) -> T:
+def guard[T](write: Callable[[], T]) -> T:
     try:
         return write()
     except NotFoundError as error:
@@ -367,7 +367,7 @@ def create_account(body: LedgerAccountIn, db: Db, now: Now) -> LedgerAccountOut:
     """A demat (broker and a label of Kushagra's choosing) or a folio (AMC and folio number).
     No password, PIN or login is ever asked for or stored. Audited as `account_create`.
     """
-    row = _guard(
+    row = guard(
         lambda: accounts.create_account(db, body.kind, body.institution, body.number, now=now)
     )
     db.commit()
@@ -379,7 +379,7 @@ def rename_account(
     account_id: int, body: LedgerAccountRenameIn, db: Db, now: Now
 ) -> LedgerAccountOut:
     """Rename an account. Its kind stays. Audited as `account_rename` with before and after."""
-    row = _guard(
+    row = guard(
         lambda: accounts.rename_account(
             db, account_id, institution=body.institution, number=body.number, now=now
         )
@@ -409,7 +409,7 @@ def add_transaction(body: LedgerTransactionIn, db: Db, now: Now) -> LedgerTransa
     target: InstrumentRef | SchemeRef = (
         InstrumentRef(body.isin) if body.isin is not None else SchemeRef(body.amfi_code or 0)
     )
-    row = _guard(
+    row = guard(
         lambda: transactions.add_transaction(db, body.account_id, target, body.entry(), now=now)
     )
     db.commit()
@@ -424,7 +424,7 @@ def edit_transaction(
     account and what it holds stay. Refused when the rebuilt lots would leave any sell beyond
     what they hold. Audited as `transaction_edit`; the same values again change nothing.
     """
-    row = _guard(lambda: transactions.edit_transaction(db, transaction_id, body.entry(), now=now))
+    row = guard(lambda: transactions.edit_transaction(db, transaction_id, body.entry(), now=now))
     db.commit()
     return _transaction_out(db, row)
 
@@ -438,7 +438,7 @@ def delete_transaction(transaction_id: int, db: Db, now: Now) -> Response:
     """Delete a manual transaction and rebuild its holding's lots. Refused when a sell needed
     its units. Audited as `transaction_delete`.
     """
-    _guard(lambda: transactions.delete_transaction(db, transaction_id, now=now))
+    guard(lambda: transactions.delete_transaction(db, transaction_id, now=now))
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -458,7 +458,7 @@ def add_payout(body: PayoutIn, db: Db, now: Now) -> PayoutOut:
     target: InstrumentRef | SchemeRef = (
         InstrumentRef(body.isin) if body.isin is not None else SchemeRef(body.amfi_code or 0)
     )
-    row = _guard(lambda: payouts.add_payout(db, body.account_id, target, body.entry(), now=now))
+    row = guard(lambda: payouts.add_payout(db, body.account_id, target, body.entry(), now=now))
     db.commit()
     return _payout_out(db, row)
 
@@ -468,7 +468,7 @@ def edit_payout(payout_id: int, body: PayoutFields, db: Db, now: Now) -> PayoutO
     """Replace a manual payout's date, amount and TDS. Its account and holding stay. Audited as
     `payout_edit`; the same values again change nothing.
     """
-    row = _guard(lambda: payouts.edit_payout(db, payout_id, body.entry(), now=now))
+    row = guard(lambda: payouts.edit_payout(db, payout_id, body.entry(), now=now))
     db.commit()
     return _payout_out(db, row)
 
@@ -478,7 +478,7 @@ def edit_payout(payout_id: int, body: PayoutFields, db: Db, now: Now) -> PayoutO
 )
 def delete_payout(payout_id: int, db: Db, now: Now) -> Response:
     """Delete a manual payout. Audited as `payout_delete`."""
-    _guard(lambda: payouts.delete_payout(db, payout_id, now=now))
+    guard(lambda: payouts.delete_payout(db, payout_id, now=now))
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -647,7 +647,7 @@ def add_action(body: LedgerActionIn, db: Db, now: Now) -> LedgerActionOut:
             cost_share_percent=share,
         )
 
-    row = _guard(add)
+    row = guard(add)
     db.commit()
     return _action_out(db, row)
 
@@ -662,6 +662,6 @@ def delete_action(action_id: int, db: Db, now: Now) -> Response:
     both companies for a demerger. Refused when a later sell needed the units it added. Audited
     as `corporate_action_delete`.
     """
-    _guard(lambda: actions.delete_action(db, action_id, now=now))
+    guard(lambda: actions.delete_action(db, action_id, now=now))
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

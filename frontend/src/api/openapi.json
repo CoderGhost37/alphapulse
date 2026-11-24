@@ -29879,6 +29879,69 @@
         ]
       }
     },
+    "/api/suggestions/{suggestion_id}/confirm-action": {
+      "post": {
+        "description": "Confirm the split or bonus a live `action_pending` suggestion found, on the terms it\nstored, and mark the suggestion acted. Every account's lots of the share are rebuilt as\n`POST /api/corporate-actions` rebuilds them, audited as `corporate_action_add` and\n`suggestion_act`. Refused when the sources disagree on the terms.",
+        "operationId": "confirm_action_api_suggestions__suggestion_id__confirm_action_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxSuggestionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Confirm Action",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
     "/api/suggestions/{suggestion_id}/dismiss": {
       "post": {
         "description": "Dismiss an open or snoozed suggestion, audited as `suggestion_dismiss`.",
