@@ -61,3 +61,23 @@ export function useMoveSuggestion() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: SUGGESTIONS }),
   })
 }
+
+/** Confirms the split or bonus an action_pending suggestion found, on the terms it stored. */
+export function useConfirmAction() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: number) => {
+      const { error, response } = await api.POST('/api/suggestions/{suggestion_id}/confirm-action', {
+        params: { path: { suggestion_id: id } },
+      })
+      if (error || !response.ok) throw refusal(error, 'The action could not be confirmed.')
+    },
+    // The lots are rebuilt with the action, so holdings and realised gains are read again.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: SUGGESTIONS }),
+        queryClient.invalidateQueries({ queryKey: ['holdings'] }),
+        queryClient.invalidateQueries({ queryKey: ['tax', 'realised'] }),
+      ]),
+  })
+}
