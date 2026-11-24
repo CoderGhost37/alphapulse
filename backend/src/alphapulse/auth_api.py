@@ -210,9 +210,9 @@ def auth_state(request: Request, response: Response) -> AuthStateOut:
     openapi_extra=_PASSWORD_BODY,
 )
 def log_in(request: Request, body: Annotated[bytes, Depends(_login_body)]) -> Response:
-    """Starts a 30-day session in an HttpOnly cookie. After 5 failures within 15 minutes every
-    login is refused for 15 minutes, the right password included. No refusal repeats what was
-    sent.
+    """Starts a 30-day session in an HttpOnly cookie. An address with 5 failures within 15
+    minutes is refused, the right password included, until the oldest of them is 15 minutes
+    old; other addresses are not. No refusal repeats what was sent.
     """
     password = _sent_password(body)
     now = _now(request)
@@ -270,8 +270,9 @@ def log_out_everywhere(request: Request) -> Response:
 )
 def unlock_portfolio(request: Request, body: Annotated[bytes, Depends(_login_body)]) -> Response:
     """Opens the portfolio routes to this browser for 12 hours, in an HttpOnly cookie of its
-    own that ends with the session. After 5 failures within 15 minutes every unlock is refused
-    for 15 minutes, the right password included. No refusal repeats what was sent.
+    own that ends with the session. An address with 5 failures within 15 minutes is refused,
+    the right password included, until the oldest of them is 15 minutes old; other addresses
+    are not. No refusal repeats what was sent.
     """
     password = _sent_password(body)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)

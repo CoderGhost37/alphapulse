@@ -23724,7 +23724,7 @@
     },
     "/api/auth/login": {
       "post": {
-        "description": "Starts a 30-day session in an HttpOnly cookie. After 5 failures within 15 minutes every\nlogin is refused for 15 minutes, the right password included. No refusal repeats what was\nsent.",
+        "description": "Starts a 30-day session in an HttpOnly cookie. An address with 5 failures within 15\nminutes is refused, the right password included, until the oldest of them is 15 minutes\nold; other addresses are not. No refusal repeats what was sent.",
         "operationId": "log_in_api_auth_login_post",
         "requestBody": {
           "content": {
@@ -23907,7 +23907,7 @@
     },
     "/api/auth/portfolio/unlock": {
       "post": {
-        "description": "Opens the portfolio routes to this browser for 12 hours, in an HttpOnly cookie of its\nown that ends with the session. After 5 failures within 15 minutes every unlock is refused\nfor 15 minutes, the right password included. No refusal repeats what was sent.",
+        "description": "Opens the portfolio routes to this browser for 12 hours, in an HttpOnly cookie of its\nown that ends with the session. An address with 5 failures within 15 minutes is refused,\nthe right password included, until the oldest of them is 15 minutes old; other addresses\nare not. No refusal repeats what was sent.",
         "operationId": "unlock_portfolio_api_auth_portfolio_unlock_post",
         "requestBody": {
           "content": {

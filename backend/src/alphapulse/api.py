@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from redis import Redis
 from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy.exc import SQLAlchemyError
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from alphapulse.auth_api import require_csrf_header, require_portfolio_unlock, require_session
 from alphapulse.auth_api import router as auth_router
@@ -107,6 +108,9 @@ PORTFOLIO_ROUTERS = (
 )
 
 
+TRUSTED_PROXIES = ["127.0.0.1", "::1"]
+
+
 class Health(BaseModel):
     status: Literal["ok", "degraded"]
     database: Literal["ok", "error"]
@@ -128,6 +132,11 @@ def create_app(settings: Settings, clock: Clock = utc_now, relay: Relay | None =
     app = FastAPI(
         title="AlphaPulse", lifespan=lifespan, dependencies=[Depends(require_csrf_header)]
     )
+    # The login throttle counts failures by client address, so only the local proxies (vite
+    # preview, under Caddy or tailscale serve) may name it. From any other peer
+    # X-Forwarded-For is ignored, and from a local one its rightmost non-local entry wins, the
+    # address the outermost proxy saw rather than one the client wrote.
+    app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=TRUSTED_PROXIES)
 
     @app.get("/healthz")
     def healthz(response: Response) -> Health:
@@ -166,6 +175,9 @@ def run(settings: Settings) -> None:
         host=settings.api_host,
         port=settings.api_port,
         log_config=None,
+        # create_app applies the same middleware with a fixed list, which FORWARDED_ALLOW_IPS
+        # must not widen.
+        proxy_headers=False,
         # An open live stream would otherwise hold a restart until systemd's stop timeout.
         timeout_graceful_shutdown=5,
     )

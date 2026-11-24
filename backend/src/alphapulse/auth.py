@@ -11,9 +11,11 @@ be replayed.
 import base64
 import hashlib
 import hmac
+import ipaddress
 import secrets
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 
 from sqlalchemy import CursorResult, Delete, delete, func, or_, select
@@ -39,9 +41,11 @@ SESSION_LIFETIME = timedelta(days=30)
 UNLOCK_LIFETIME = timedelta(hours=12)
 # A request extends its session at most this often, so reads do not write on every call.
 SESSION_SLIDE_EVERY = timedelta(hours=1)
+# Each source address may fail this many times in any window; after that its tries are refused
+# until the oldest of them leaves the window. Nothing refuses every source at once, so a
+# stranger's guesses can never keep Kushagra out.
 FAILURE_LIMIT = 5
 FAILURE_WINDOW = timedelta(minutes=15)
-LOCKOUT = timedelta(minutes=15)
 NO_PASSWORD = "Set a password with `alphapulse auth set-password`."  # noqa: S105 (a message)
 NO_PORTFOLIO_LOCK = "No portfolio lock is set. Set one with `alphapulse auth set-portfolio-lock`."
 # Whoever is given the login password would otherwise hold the portfolio password too.
@@ -168,7 +172,6 @@ def set_password(
     else:
         credential.password_hash = encoded
         credential.set_at = now
-        credential.locked_until = None
     ended = _delete(db, delete(AuthSession))
     db.execute(delete(AuthFailure))
     _audit(
@@ -190,38 +193,54 @@ class Status:
     password_set: bool
     password_set_at: datetime | None
     live_sessions: int
-    locked_until: datetime | None
+    logins_refused: dict[str, datetime]
     portfolio_lock_set_at: datetime | None
     live_unlocks: int
-    unlocks_refused_until: datetime | None
+    unlocks_refused: dict[str, datetime]
 
 
 def status(db: Session, now: datetime) -> Status:
     credential = db.get(AuthCredential, _CREDENTIAL_ID)
     live = db.scalar(select(func.count()).where(AuthSession.expires_at > now)) or 0
-    locked = credential.locked_until if credential else None
     lock = db.get(PortfolioLock, _CREDENTIAL_ID)
     unlocks = db.scalar(select(func.count()).where(PortfolioUnlock.expires_at > now)) or 0
-    refused = lock.locked_until if lock else None
     return Status(
         password_set=credential is not None,
         password_set_at=credential.set_at if credential else None,
         live_sessions=live,
-        locked_until=locked if locked and locked > now else None,
+        logins_refused=_refused_sources(db, _LOGIN, now),
         portfolio_lock_set_at=lock.set_at if lock else None,
         live_unlocks=unlocks,
-        unlocks_refused_until=refused if refused and refused > now else None,
+        unlocks_refused=_refused_sources(db, _PORTFOLIO, now),
     )
 
 
 @dataclass(frozen=True)
 class Client:
-    """Where a login came from, for the audit log. `forwarded_for` is whatever the proxy (or
-    the caller) put in X-Forwarded-For, so it is a hint, never an identity.
+    """Where a request came from. `address` is the peer, or the address a local proxy says it
+    saw (see `api.TRUSTED_PROXIES`). `forwarded_for` is the raw X-Forwarded-For, kept for the
+    audit log as a hint, never an identity.
     """
 
     address: str | None
     forwarded_for: str | None = None
+
+    @property
+    def source(self) -> str:
+        """The key failures are counted under. An IPv6 address counts as its /64, the block one
+        connection is usually given, so that a guesser cannot step through it for fresh tries.
+        """
+        if self.address is None:
+            return "unknown"
+        try:
+            ip = ipaddress.ip_address(self.address)
+        except ValueError:
+            return self.address[:200]
+        if isinstance(ip, ipaddress.IPv6Address):
+            if ip.ipv4_mapped is not None:
+                return str(ip.ipv4_mapped)
+            return str(ipaddress.IPv6Network((ip, 64), strict=False))
+        return str(ip)
 
     def details(self) -> dict[str, object]:
         return {"client": self.address, "forwarded_for": self.forwarded_for}
@@ -258,6 +277,26 @@ _PORTFOLIO = _Gate(
 )
 
 
+def _refused_until(failed_at: Sequence[datetime]) -> datetime | None:
+    """When a source may try again, given its failures within the window, newest first."""
+    if len(failed_at) < FAILURE_LIMIT:
+        return None
+    return failed_at[FAILURE_LIMIT - 1] + FAILURE_WINDOW
+
+
+def _refused_sources(db: Session, gate: _Gate, now: datetime) -> dict[str, datetime]:
+    rows = db.execute(
+        select(gate.failures.source, gate.failures.failed_at)
+        .where(gate.failures.failed_at > now - FAILURE_WINDOW)
+        .order_by(gate.failures.failed_at.desc())
+    ).all()
+    by_source: dict[str, list[datetime]] = {}
+    for source, failed_at in rows:
+        by_source.setdefault(source, []).append(failed_at)
+    refused = {source: _refused_until(times) for source, times in by_source.items()}
+    return {source: until for source, until in refused.items() if until is not None}
+
+
 def _check(
     db: Session,
     gate: _Gate,
@@ -266,35 +305,41 @@ def _check(
     client: Client,
     now: datetime,
 ) -> None:
-    """Checks a password under its throttle. On a match it clears the throttle and returns,
-    leaving the commit to the caller. Otherwise it records the failure, commits and raises.
+    """Checks a password under its source's throttle. On a match it clears that source's
+    failures and returns, leaving the commit to the caller. Otherwise it records the failure,
+    commits and raises. A refused try records nothing, so it cannot extend its own refusal.
 
     The caller holds the credential row's lock, so concurrent attempts are checked one at a
-    time and each sees the failures before it; parallel guesses cannot outrun the limit.
+    time and each sees the failures before it; parallel guesses cannot outrun the limit. That
+    also bounds the table: every row is a failure from the last window, and each one cost a
+    scrypt hash under that lock.
     """
-    if credential.locked_until is not None and credential.locked_until > now:
-        raise LockedOutError(credential.locked_until, now)
+    source = client.source
+    failures = gate.failures
+    earlier = db.scalars(
+        select(failures.failed_at)
+        .where(failures.source == source, failures.failed_at > now - FAILURE_WINDOW)
+        .order_by(failures.failed_at.desc())
+    ).all()
+    until = _refused_until(earlier)
+    if until is not None:
+        raise LockedOutError(until, now)
     if verify_password(password, credential.password_hash):
-        credential.locked_until = None
-        db.execute(delete(gate.failures))
+        db.execute(delete(failures).where(failures.source == source))
         return
 
-    db.execute(delete(gate.failures).where(gate.failures.failed_at <= now - FAILURE_WINDOW))
-    db.add(gate.failures(failed_at=now, client=(client.address or "")[:200] or None))
-    db.flush()
-    failures = db.scalar(select(func.count()).select_from(gate.failures)) or 0
-    _audit(db, gate.actor, gate.failed, {**client.details(), "failures": failures})
-    if failures >= FAILURE_LIMIT:
-        credential.locked_until = now + LOCKOUT
-        db.execute(delete(gate.failures))
+    db.execute(delete(failures).where(failures.failed_at <= now - FAILURE_WINDOW))
+    db.add(failures(failed_at=now, source=source))
+    recent = [now, *earlier]
+    details = {**client.details(), "source": source}
+    _audit(db, gate.actor, gate.failed, {**details, "failures": len(recent)})
+    until = _refused_until(recent)
+    if until is not None:
         _audit(
-            db,
-            gate.actor,
-            gate.locked_out,
-            {**client.details(), "until": credential.locked_until.isoformat()},
+            db, gate.actor, gate.locked_out, {**details, "until": until.astimezone(UTC).isoformat()}
         )
         db.commit()
-        raise LockedOutError(credential.locked_until, now)
+        raise LockedOutError(until, now)
     db.commit()
     raise WrongPasswordError
 
@@ -392,7 +437,6 @@ def set_portfolio_lock(
     else:
         lock.password_hash = encoded
         lock.set_at = now
-        lock.locked_until = None
     ended = _delete(db, delete(PortfolioUnlock))
     db.execute(delete(PortfolioUnlockFailure))
     _audit(

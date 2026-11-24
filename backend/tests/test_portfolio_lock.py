@@ -19,11 +19,14 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_auth_api import (
     CSRF,
+    KUSHAGRA,
     OPEN_ROUTES,
     PASSWORD,
     PORTFOLIO_ROUTES,
     START,
+    STRANGER,
     audit,
+    browser,
     gates,
     log_in,
     set_password,
@@ -238,7 +241,12 @@ def test_the_login_password_does_not_unlock(clean_ops: Engine, locked: TestClien
     [failed] = [e for e in audit(clean_ops) if e.action == "auth.portfolio_unlock_failed"]
     assert (failed.actor, failed.after) == (
         "unlock",
-        {"client": "testclient", "forwarded_for": "100.64.0.7", "failures": 1},
+        {
+            "client": "testclient",
+            "forwarded_for": "100.64.0.7",
+            "source": "testclient",
+            "failures": 1,
+        },
     )
     logged = json.dumps([entry.after for entry in audit(clean_ops)])
     assert PASSWORD not in logged
@@ -277,7 +285,7 @@ def test_an_unlock_without_the_csrf_header_is_refused(locked: TestClient) -> Non
 # The unlock throttle
 
 
-def test_five_failed_unlocks_refuse_every_unlock_for_fifteen_minutes(
+def test_five_failed_unlocks_refuse_that_address_for_fifteen_minutes(
     clean_ops: Engine, locked: TestClient, clock: FakeClock
 ) -> None:
     assert [unlock(locked, f"guess-{n}") for n in range(4)] == [403] * 4
@@ -296,6 +304,23 @@ def test_five_failed_unlocks_refuse_every_unlock_for_fifteen_minutes(
     assert unlock(locked) == 204
     assert locked.get("/api/holdings").status_code == 200
     assert actions(clean_ops).count("auth.portfolio_locked_out") == 1
+
+
+def test_a_guests_failed_unlocks_never_refuse_kushagras_address(
+    clean_ops: Engine, app: FastAPI
+) -> None:
+    set_password(clean_ops)
+    set_lock(clean_ops)
+
+    with browser(app, STRANGER) as guest:
+        assert log_in(guest) == 204
+        assert [unlock(guest, f"guess-{n}") for n in range(5)] == [403] * 4 + [429]
+        assert unlock(guest) == 429
+
+    with browser(app, KUSHAGRA) as kushagra:
+        assert log_in(kushagra) == 204
+        assert unlock(kushagra) == 204
+        assert kushagra.get("/api/holdings").status_code == 200
 
 
 def test_a_login_does_not_clear_the_failed_unlocks(

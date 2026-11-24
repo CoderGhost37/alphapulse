@@ -516,15 +516,15 @@ def auth_status(settings: Settings) -> int:
         return 0
     print(f"Password set {found.password_set_at.astimezone(IST):%d %b %Y %H:%M} IST.")
     print(f"Live sessions: {found.live_sessions}.")
-    if found.locked_until is not None:
-        print(f"Logins refused until {found.locked_until.astimezone(IST):%H:%M} IST.")
+    for source, until in found.logins_refused.items():
+        print(f"Logins from {source} refused until {until.astimezone(IST):%H:%M} IST.")
     if found.portfolio_lock_set_at is None:
         print(f"{auth.NO_PORTFOLIO_LOCK} Until then anyone who logs in sees the portfolio.")
         return 0
     print(f"Portfolio lock set {found.portfolio_lock_set_at.astimezone(IST):%d %b %Y %H:%M} IST.")
     print(f"Live unlocks: {found.live_unlocks}.")
-    if found.unlocks_refused_until is not None:
-        print(f"Unlocks refused until {found.unlocks_refused_until.astimezone(IST):%H:%M} IST.")
+    for source, until in found.unlocks_refused.items():
+        print(f"Unlocks from {source} refused until {until.astimezone(IST):%H:%M} IST.")
     return 0
 
 
