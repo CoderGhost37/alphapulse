@@ -552,7 +552,6 @@ def spun_off(client: TestClient, clean_ops: Engine, tmp_path: Path, bonus_on: da
     ok(client.post("/api/corporate-actions", json=demerger))
 
 
-@pytest.mark.xfail(strict=True, reason="a same-day allotment counts as held for the bonus")
 def test_a_bonus_on_the_day_a_demerger_allots_the_shares_is_not_pending(
     client: TestClient, clean_ops: Engine, tmp_path: Path
 ) -> None:
