@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
+from alphapulse.auth_api import BookVisible
 from alphapulse.http_body import problems
 from alphapulse.models.enums import NewsSource, SectorStage
 from alphapulse.picks import method, read
@@ -35,6 +36,8 @@ from alphapulse.picks.method import (
 from alphapulse.system_api import Db, IstDatetime, Now
 
 router = APIRouter(prefix="/api/picks", tags=["picks"])
+# What the list means for his own holdings, which api.py puts behind the portfolio lock.
+today_router = APIRouter(prefix="/api/picks", tags=["picks"])
 
 MONEY = Decimal("0.0001")
 MonthText = Annotated[str, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="YYYY-MM")]
@@ -236,7 +239,9 @@ class PicksPickOut(BaseModel):
     symbol: str | None
     target_weight_pct: str
     uncapped_weight_pct: str
-    held: bool = Field(description="In Groww's latest holdings.")
+    held: bool | None = Field(
+        description="In Groww's latest holdings. Null while the portfolio is locked."
+    )
     standing: PicksStandingOut
     price: PicksPriceOut | None
 
@@ -454,7 +459,7 @@ def _counts(actions: list[PicksActionOut]) -> PicksCountsOut:
     return PicksCountsOut(**{kind: names.count(kind) for kind in PicksCountsOut.model_fields})
 
 
-@router.get("/today")
+@today_router.get("/today")
 def picks_today(db: Db, now: Now) -> PicksTodayOut:
     """What to do today to match the current fund picks: one action for each pick and for each
     stock in Groww's latest holdings, with the reasons.
@@ -491,10 +496,12 @@ def picks_today(db: Db, now: Now) -> PicksTodayOut:
 
 
 @router.get("", responses=problems(404))
-def fund_picks(db: Db, now: Now, month: MonthText | None = None) -> FundPicksOut:
+def fund_picks(
+    db: Db, now: Now, book_visible: BookVisible, month: MonthText | None = None
+) -> FundPicksOut:
     """The month's 25 picks with their weights, the stocks that came on and went off the list,
     and the stocks most funds bought and sold. The current month unless `month` names another
-    stored one.
+    stored one. Which of them he holds is left out while the portfolio is locked.
     """
     asked = None if month is None else date.fromisoformat(f"{month}-01")
     found = read.fund_picks(db, now, asked)
@@ -519,7 +526,7 @@ def fund_picks(db: Db, now: Now, month: MonthText | None = None) -> FundPicksOut
                 symbol=pick.ranked.stock.symbol,
                 target_weight_pct=str(pick.target_weight_pct),
                 uncapped_weight_pct=str(pick.uncapped_weight_pct),
-                held=pick.ranked.stock.isin in found.held,
+                held=pick.ranked.stock.isin in found.held if book_visible else None,
                 standing=_standing(pick.ranked),
                 price=_price(found.context, pick.ranked.stock.instrument_id),
             )

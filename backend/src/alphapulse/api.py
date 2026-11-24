@@ -10,7 +10,7 @@ from redis import Redis
 from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy.exc import SQLAlchemyError
 
-from alphapulse.auth_api import require_csrf_header, require_session
+from alphapulse.auth_api import require_csrf_header, require_portfolio_unlock, require_session
 from alphapulse.auth_api import router as auth_router
 from alphapulse.backtest_api import router as backtest_router
 from alphapulse.candidates_api import router as candidates_router
@@ -35,6 +35,7 @@ from alphapulse.macro_api import router as macro_router
 from alphapulse.market_api import router as market_router
 from alphapulse.news_api import router as news_router
 from alphapulse.picks_api import router as picks_router
+from alphapulse.picks_api import today_router as picks_today_router
 from alphapulse.proposal_api import router as proposal_router
 from alphapulse.raw_store import RawStore
 from alphapulse.reports_api import router as reports_router
@@ -43,7 +44,9 @@ from alphapulse.screen_api import router as screen_router
 from alphapulse.sectors_api import router as sectors_router
 from alphapulse.settings import Settings
 from alphapulse.suggestions_api import router as suggestions_router
+from alphapulse.system_api import records_router
 from alphapulse.system_api import router as system_router
+from alphapulse.tax_api import profile_router as tax_profile_router
 from alphapulse.tax_api import router as tax_router
 from alphapulse.tax_desk_api import router as tax_desk_router
 from alphapulse.themes_api import router as themes_router
@@ -53,6 +56,55 @@ from alphapulse.valuation_api import router as valuation_router
 from alphapulse.watchlist_api import router as watchlist_router
 
 log = logging.getLogger(__name__)
+
+# Every router is in exactly one of these two groups. tests/test_auth_api.py walks the routes
+# to keep it so, and names each portfolio route.
+
+# A login is enough. None of these returns Kushagra's book: his holdings, their quantities and
+# values, his trades, gains and tax, or what to do about a holding. A route here that could
+# name a holding takes `BookVisible` and leaves it out while the portfolio is locked.
+OPEN_ROUTERS = (
+    system_router,
+    fund_router,
+    fund_explorer_router,
+    macro_router,
+    universe_router,
+    documents_router,
+    themes_router,
+    extraction_router,
+    sectors_router,
+    backtest_router,
+    screen_router,
+    candidates_router,
+    proposal_router,
+    reports_router,
+    dossier_router,
+    journal_router,
+    tax_router,
+    watchlist_router,
+    feed_router,
+    live_router,
+    instruments_router,
+    news_router,
+    market_router,
+    valuation_router,
+    corporate_actions_router,
+    picks_router,
+)
+# His book. Once a portfolio lock is set these also need this browser's unlock.
+PORTFOLIO_ROUTERS = (
+    holdings_router,
+    ledger_router,
+    trades_router,
+    tax_desk_router,
+    tax_profile_router,
+    exit_loads_router,
+    picks_today_router,
+    rules_router,
+    suggestions_router,
+    connections_router,
+    records_router,
+)
 
 
 class Health(BaseModel):
@@ -99,44 +151,12 @@ def create_app(settings: Settings, clock: Clock = utc_now, relay: Relay | None =
     # files. On the raw data volume because the API can always write there.
     app.state.pdf_scratch = settings.raw_data_dir / "scratch"
     app.include_router(auth_router)
-    # Every other route needs a session. tests/test_auth_api.py walks the routes to keep it so.
-    for router in (
-        system_router,
-        fund_router,
-        fund_explorer_router,
-        macro_router,
-        universe_router,
-        documents_router,
-        themes_router,
-        extraction_router,
-        sectors_router,
-        backtest_router,
-        screen_router,
-        candidates_router,
-        proposal_router,
-        reports_router,
-        dossier_router,
-        journal_router,
-        tax_router,
-        tax_desk_router,
-        watchlist_router,
-        connections_router,
-        feed_router,
-        live_router,
-        instruments_router,
-        news_router,
-        market_router,
-        valuation_router,
-        ledger_router,
-        trades_router,
-        corporate_actions_router,
-        holdings_router,
-        exit_loads_router,
-        rules_router,
-        suggestions_router,
-        picks_router,
-    ):
+    for router in OPEN_ROUTERS:
         app.include_router(router, dependencies=[Depends(require_session)])
+    for router in PORTFOLIO_ROUTERS:
+        app.include_router(
+            router, dependencies=[Depends(require_session), Depends(require_portfolio_unlock)]
+        )
     return app
 
 

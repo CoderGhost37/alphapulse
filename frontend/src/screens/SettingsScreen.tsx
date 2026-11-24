@@ -3,9 +3,11 @@ import { Card } from '../components/Card'
 import { EmptyState } from '../components/EmptyState'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
+import { PortfolioOnly } from '../shell/PortfolioGate'
 import { ArrivesWith } from './ArrivesWith'
 import { EtfsCard } from './EtfsCard'
 import { ExitLoadsCard } from './ExitLoadsCard'
+import { PortfolioLockCard } from './PortfolioLockCard'
 import { SchemeClassesCard } from './SchemeClassesCard'
 import styles from './Settings.module.css'
 import { TaxProfileCard } from './TaxProfileCard'
@@ -40,10 +42,15 @@ export function SettingsScreen() {
         title="Settings"
         description="Your tax profile, the tax rules the app uses, each fund's tax class, the exit loads you entered and the gold and silver ETFs you track. Parts that are not built yet say so."
       />
-      <TaxProfileCard />
+      <PortfolioLockCard />
+      <PortfolioOnly>
+        <TaxProfileCard />
+      </PortfolioOnly>
       <TaxRulesCard />
       <SchemeClassesCard />
-      <ExitLoadsCard />
+      <PortfolioOnly>
+        <ExitLoadsCard />
+      </PortfolioOnly>
       <EtfsCard />
       <div className={styles.grid}>
         {PLANNED.map((section) => (

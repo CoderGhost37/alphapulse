@@ -948,11 +948,37 @@
             "description": "False until `alphapulse auth set-password` is run.",
             "title": "Password Set",
             "type": "boolean"
+          },
+          "portfolio_lock_set": {
+            "description": "False until `alphapulse auth set-portfolio-lock` is run. Until then a login shows the portfolio too.",
+            "title": "Portfolio Lock Set",
+            "type": "boolean"
+          },
+          "portfolio_unlocked": {
+            "description": "Whether this browser has the portfolio unlocked now.",
+            "title": "Portfolio Unlocked",
+            "type": "boolean"
+          },
+          "unlocked_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When that unlock ends. Using the portfolio does not extend it.",
+            "title": "Unlocked Until"
           }
         },
         "required": [
           "password_set",
-          "authenticated"
+          "authenticated",
+          "portfolio_lock_set",
+          "portfolio_unlocked",
+          "unlocked_until"
         ],
         "title": "AuthStateOut",
         "type": "object"
@@ -3910,7 +3936,7 @@
                 "type": "null"
               }
             ],
-            "description": "The daily bars stored, null when none."
+            "description": "The daily bars stored, null when none. While the portfolio is locked, null for an ETF that is not tracked, because bars are stored for every ETF he holds."
           },
           "isin": {
             "title": "Isin",
@@ -9321,9 +9347,16 @@
             ]
           },
           "held": {
-            "description": "Units left in an open lot now.",
-            "title": "Held",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Units left in an open lot now. Null while the portfolio is locked.",
+            "title": "Held"
           },
           "isin": {
             "title": "Isin",
@@ -9381,7 +9414,7 @@
             "type": "string"
           },
           "names": {
-            "description": "The names Upstox returned the item for.",
+            "description": "The names Upstox returned the item for. While the portfolio is locked, only those followed for a reason other than holding them.",
             "items": {
               "$ref": "#/components/schemas/NewsNameOut"
             },
@@ -9461,7 +9494,7 @@
       "NewsPageOut": {
         "properties": {
           "followed": {
-            "description": "Names held, on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.",
+            "description": "Names held, on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for. While the portfolio is locked, a name followed only because it is held is left out.",
             "items": {
               "$ref": "#/components/schemas/NewsFollowedOut"
             },
@@ -11418,9 +11451,16 @@
       "PicksPickOut": {
         "properties": {
           "held": {
-            "description": "In Groww's latest holdings.",
-            "title": "Held",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In Groww's latest holdings. Null while the portfolio is locked.",
+            "title": "Held"
           },
           "isin": {
             "title": "Isin",
@@ -22249,9 +22289,16 @@
             "$ref": "#/components/schemas/AssetClass"
           },
           "has_bars": {
-            "description": "Daily bars are stored. Without them a watched name gets its bars on the next daily bars run.",
-            "title": "Has Bars",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Daily bars are stored. Without them a watched name gets its bars on the next daily bars run. Null while the portfolio is locked, because bars are stored for every name he holds.",
+            "title": "Has Bars"
           },
           "isin": {
             "title": "Isin",
@@ -23733,7 +23780,7 @@
                 "required": [
                   "password"
                 ],
-                "title": "LoginIn",
+                "title": "PasswordIn",
                 "type": "object"
               }
             }
@@ -23813,7 +23860,7 @@
     },
     "/api/auth/logout": {
       "post": {
-        "description": "Ends this browser's session, if it has one, and clears the cookie either way.",
+        "description": "Ends this browser's session, if it has one, and with it the portfolio unlock made\nunder it. Clears both cookies either way.",
         "operationId": "log_out_api_auth_logout_post",
         "responses": {
           "204": {
@@ -23828,7 +23875,7 @@
     },
     "/api/auth/logout-everywhere": {
       "post": {
-        "description": "Ends every session on every device, this one included.",
+        "description": "Ends every session on every device, this one included, and every portfolio unlock.",
         "operationId": "log_out_everywhere_api_auth_logout_everywhere_post",
         "responses": {
           "204": {
@@ -23856,6 +23903,159 @@
           }
         },
         "summary": "Log Out Everywhere",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/portfolio/lock": {
+      "post": {
+        "description": "Ends this browser's portfolio unlock, if it has one, and clears its cookie either way.",
+        "operationId": "lock_portfolio_api_auth_portfolio_lock_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Lock Portfolio",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/portfolio/unlock": {
+      "post": {
+        "description": "Opens the portfolio routes to this browser for 12 hours, in an HttpOnly cookie of its\nown that ends with the session. After 5 failures within 15 minutes every unlock is refused\nfor 15 minutes, the right password included. No refusal repeats what was sent.",
+        "operationId": "unlock_portfolio_api_auth_portfolio_unlock_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "password": {
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "title": "Password",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "password"
+                ],
+                "title": "PasswordIn",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Unlock Portfolio",
         "tags": [
           "auth"
         ]
@@ -27658,7 +27858,7 @@
     },
     "/api/news": {
       "get": {
-        "description": "Items published in the last `days` days, newest first. An item from a source that sends\nno time counts from when it was first fetched.",
+        "description": "Items published in the last `days` days, newest first. An item from a source that sends\nno time counts from when it was first fetched. While the portfolio is locked, an item\nUpstox sent for a name shows only when one of its names is followed for a reason other\nthan holding it.",
         "operationId": "list_news_api_news_get",
         "parameters": [
           {
@@ -28001,7 +28201,7 @@
     },
     "/api/picks": {
       "get": {
-        "description": "The month's 25 picks with their weights, the stocks that came on and went off the list,\nand the stocks most funds bought and sold. The current month unless `month` names another\nstored one.",
+        "description": "The month's 25 picks with their weights, the stocks that came on and went off the list,\nand the stocks most funds bought and sold. The current month unless `month` names another\nstored one. Which of them he holds is left out while the portfolio is locked.",
         "operationId": "fund_picks_api_picks_get",
         "parameters": [
           {
@@ -31820,7 +32020,7 @@
     },
     "/api/watchlist/instruments": {
       "get": {
-        "description": "What a manual add takes, and whether each is watched now: every instrument with stored\ndaily bars or in Upstox's latest instruments file, and every share, REIT or InvIT Upstox\nlists that has no instrument yet. A fund unit is here only once tracked as a gold or silver\nETF, which gives it an instrument.",
+        "description": "What a manual add takes, and whether each is watched now: every instrument with stored\ndaily bars or in Upstox's latest instruments file, and every share, REIT or InvIT Upstox\nlists that has no instrument yet. A fund unit is here only once tracked as a gold or silver\nETF, which gives it an instrument. While the portfolio is locked, only what Upstox lists,\nand without `has_bars`.",
         "operationId": "get_watchable_api_watchlist_instruments_get",
         "responses": {
           "200": {

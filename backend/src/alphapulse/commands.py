@@ -3,6 +3,7 @@
 import getpass
 import sys
 import time
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
@@ -425,9 +426,10 @@ def telegram_test(settings: Settings, *, transport: httpx2.BaseTransport | None 
     return 0
 
 
-def _read_new_password(from_stdin: bool) -> str:
-    """The password from a hidden prompt typed twice, or one piped line. Never an argument or
-    an environment variable, so it stays out of shell history and process listings.
+def _read_new_password(from_stdin: bool, check: Callable[[str], None], prompt: str) -> str:
+    """The password from a hidden prompt typed twice, or one piped line, held to `check`. Never
+    an argument or an environment variable, so it stays out of shell history and process
+    listings.
     """
     if from_stdin:
         if sys.stdin.isatty():
@@ -439,8 +441,8 @@ def _read_new_password(from_stdin: bool) -> str:
         raise auth.PasswordRuleError(
             "Run this at a terminal, or pipe the password with --from-stdin."
         )
-    first = getpass.getpass("New password: ")
-    auth.check_password_rules(first)
+    first = getpass.getpass(prompt)
+    check(first)
     if getpass.getpass("Again: ") != first:
         raise auth.PasswordRuleError("The two passwords differ.")
     return first
@@ -448,21 +450,56 @@ def _read_new_password(from_stdin: bool) -> str:
 
 def set_password(settings: Settings, *, from_stdin: bool) -> int:
     """Sets the login password and ends every session."""
-    try:
-        password = _read_new_password(from_stdin)
-        auth.check_password_rules(password)
-    except auth.PasswordRuleError as refused:
-        print(f"Password not set. {refused}", file=sys.stderr)
-        return 1
     engine = create_db_engine(settings)
     try:
+        password = _read_new_password(from_stdin, auth.check_password_rules, "New password: ")
         with Session(engine) as session:
             result = auth.set_password(
                 session, password, utc_now(), via="stdin" if from_stdin else "terminal"
             )
+    except auth.PasswordRuleError as refused:
+        print(f"Password not set. {refused}", file=sys.stderr)
+        return 1
     finally:
         engine.dispose()
     print(f"Password set. Ended {result.sessions_ended} session(s); log in again in the browser.")
+    return 0
+
+
+def set_portfolio_lock(settings: Settings, *, from_stdin: bool) -> int:
+    """Sets the portfolio password and ends every unlock."""
+    engine = create_db_engine(settings)
+    try:
+        password = _read_new_password(
+            from_stdin, auth.check_portfolio_password_rules, "New portfolio password: "
+        )
+        with Session(engine) as session:
+            result = auth.set_portfolio_lock(
+                session, password, utc_now(), via="stdin" if from_stdin else "terminal"
+            )
+    except auth.PasswordRuleError as refused:
+        print(f"Portfolio lock not set. {refused}", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(
+        f"Portfolio lock set. Ended {result.unlocks_ended} unlock(s); the portfolio screens "
+        "now ask for this password."
+    )
+    return 0
+
+
+def clear_portfolio_lock(settings: Settings) -> int:
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            cleared = auth.clear_portfolio_lock(session)
+    finally:
+        engine.dispose()
+    if cleared:
+        print("Portfolio lock cleared. Anyone who logs in sees the portfolio.")
+    else:
+        print("No portfolio lock was set; nothing changed.")
     return 0
 
 
@@ -481,6 +518,13 @@ def auth_status(settings: Settings) -> int:
     print(f"Live sessions: {found.live_sessions}.")
     if found.locked_until is not None:
         print(f"Logins refused until {found.locked_until.astimezone(IST):%H:%M} IST.")
+    if found.portfolio_lock_set_at is None:
+        print(f"{auth.NO_PORTFOLIO_LOCK} Until then anyone who logs in sees the portfolio.")
+        return 0
+    print(f"Portfolio lock set {found.portfolio_lock_set_at.astimezone(IST):%d %b %Y %H:%M} IST.")
+    print(f"Live unlocks: {found.live_unlocks}.")
+    if found.unlocks_refused_until is not None:
+        print(f"Unlocks refused until {found.unlocks_refused_until.astimezone(IST):%H:%M} IST.")
     return 0
 
 

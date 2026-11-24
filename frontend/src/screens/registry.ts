@@ -31,6 +31,7 @@ export const ENTRIES: readonly Entry[] = [
     label: 'Today',
     icon: CalendarDays,
     component: TodayScreen,
+    locked: true,
   },
   {
     kind: 'screen',
@@ -47,8 +48,8 @@ export const ENTRIES: readonly Entry[] = [
     label: 'Portfolio',
     icon: Briefcase,
     tabs: [
-      { id: 'holdings', label: 'Holdings', component: HoldingsScreen },
-      { id: 'tax', segment: 'tax', label: 'Tax', component: TaxDeskScreen },
+      { id: 'holdings', label: 'Holdings', component: HoldingsScreen, locked: true },
+      { id: 'tax', segment: 'tax', label: 'Tax', component: TaxDeskScreen, locked: true },
     ],
   },
   {
@@ -69,6 +70,7 @@ export const ENTRIES: readonly Entry[] = [
     label: 'Alerts',
     icon: Bell,
     component: SuggestionsScreen,
+    locked: true,
   },
   {
     kind: 'tabs',
@@ -115,6 +117,7 @@ export const ENTRIES: readonly Entry[] = [
     label: 'Rules',
     purpose: 'The rules that raise alerts, and each time one did.',
     component: RulesScreen,
+    locked: true,
   },
   {
     kind: 'advanced',
@@ -153,6 +156,11 @@ export const ENTRIES: readonly Entry[] = [
 export const SIDEBAR = ENTRIES.filter((entry) => entry.kind !== 'advanced')
 
 export const ADVANCED = ENTRIES.filter((entry) => entry.kind === 'advanced')
+
+/** Whether everything the entry leads to sits behind the portfolio lock. */
+export function showsOnlyPortfolio(entry: Entry): boolean {
+  return entry.kind === 'tabs' ? entry.tabs.every((tab) => tab.locked) : entry.locked === true
+}
 
 export function tabPath(section: SidebarTabs, tab: Tab): string {
   return 'segment' in tab ? `${section.path}/${tab.segment}` : section.path

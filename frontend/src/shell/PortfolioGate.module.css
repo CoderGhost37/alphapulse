@@ -1,0 +1,50 @@
+.note {
+  margin: 0;
+  max-width: 60ch;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ap-text-secondary);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-2);
+  max-width: 420px;
+  margin-top: var(--ap-space-4);
+}
+
+.field {
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-2);
+}
+
+.input {
+  flex: 1 1 200px;
+  width: auto;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--ap-loss);
+}
+
+.problem {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ap-loss);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .input,
+  .row button {
+    min-height: 44px;
+  }
+}

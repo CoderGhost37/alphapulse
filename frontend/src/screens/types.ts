@@ -8,8 +8,16 @@ export interface Plan {
   arrives: readonly { item: number; what: string }[]
 }
 
+/**
+ * Set on a screen that shows the portfolio: holdings, trades, gains, tax, or what to do about
+ * a holding. The router puts it behind the portfolio lock.
+ */
+interface Lockable {
+  locked?: true
+}
+
 /** The first tab of a section, shown at the section's own path. */
-export interface FirstTab {
+export interface FirstTab extends Lockable {
   id: string
   label: string
   component: ComponentType
@@ -23,7 +31,7 @@ export interface LaterTab extends FirstTab {
 export type Tab = FirstTab | LaterTab
 
 /** A sidebar link to one screen. */
-export interface SidebarScreen {
+export interface SidebarScreen extends Lockable {
   kind: 'screen'
   id: string
   path: string
@@ -43,7 +51,7 @@ export interface SidebarTabs {
 }
 
 /** A screen kept out of the sidebar, still at its own path, and listed on Settings, Advanced. */
-export interface AdvancedScreen {
+export interface AdvancedScreen extends Lockable {
   kind: 'advanced'
   id: string
   path: string

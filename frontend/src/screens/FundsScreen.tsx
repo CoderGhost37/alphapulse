@@ -23,6 +23,7 @@ import { DataTable, type Column } from '../components/DataTable'
 import { LineChart } from '../components/LineChart'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
+import { PortfolioOnly } from '../shell/PortfolioGate'
 import { Sheet } from '../components/Sheet'
 import {
   changeBetween,
@@ -318,7 +319,9 @@ function SchemeSheet({ fund, show }: { fund: FundDetail; show: (calculation: Cal
           </p>
         )}
       </section>
-      <ExitLoadSection code={scheme.amfi_code} />
+      <PortfolioOnly>
+        <ExitLoadSection code={scheme.amfi_code} />
+      </PortfolioOnly>
       <NavChart fund={fund} />
       <RollingSection fund={fund} show={show} />
       <TerSection fund={fund} show={show} />

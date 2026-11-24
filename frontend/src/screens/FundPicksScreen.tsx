@@ -131,7 +131,7 @@ function ListBody({ picks, list }: { picks: FundPicks; list: ListId }) {
     case 'top':
       return (
         <>
-          <Table caption={`${formatMonthName(picks.month.month)} top ${picks.picks.length} stocks`} columns={topColumns(before)} rows={picks.picks} />
+          <Table caption={`${formatMonthName(picks.month.month)} top ${picks.picks.length} stocks`} columns={topColumns(before, picks.picks)} rows={picks.picks} />
           <p className={styles.note}>
             {before ? `Arrows show places gained or lost since ${before}. ` : ''}Bought more and sold some show how many schemes changed their holdings
             in {now}.
@@ -220,8 +220,10 @@ function company(row: { name: string }) {
   return <span className={styles.company}>{row.name}</span>
 }
 
-function topColumns(before: string | null): Column<FundPick>[] {
-  return [
+function topColumns(before: string | null, rows: readonly FundPick[]): Column<FundPick>[] {
+  // The api leaves `held` out while the portfolio is locked, and the column goes with it.
+  const holdings = rows.every((row) => row.held !== null)
+  const columns: Column<FundPick>[] = [
     { id: 'rank', header: 'Rank', cell: (row) => <RankCell row={row} before={before} /> },
     { id: 'company', header: 'Company', cell: company },
     { id: 'target', header: 'Target share', numeric: true, cell: (row) => figure(formatPercent(row.target_weight_pct)) },
@@ -229,8 +231,9 @@ function topColumns(before: string | null): Column<FundPick>[] {
     { id: 'bought', header: 'Bought more', numeric: true, cell: (row) => figure(row.standing.added + row.standing.increased) },
     { id: 'sold', header: 'Sold some', numeric: true, cell: (row) => figure(row.standing.reduced + row.standing.removed) },
     { id: 'price', header: 'Last price', numeric: true, cell: (row) => figure(formatRupees(row.price?.close)) },
-    { id: 'held', header: 'You hold it', cell: (row) => (row.held ? 'Yes' : 'No') },
   ]
+  if (holdings) columns.push({ id: 'held', header: 'You hold it', cell: (row) => (row.held ? 'Yes' : 'No') })
+  return columns
 }
 
 function moverColumns(before: string | null, net: string, netOf: (row: PicksMover) => number): Column<PicksMover>[] {

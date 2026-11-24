@@ -27,6 +27,7 @@ import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState } from '../components/EmptyState'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
+import { PortfolioOnly } from '../shell/PortfolioGate'
 import { StatusBadge, type Status } from '../components/StatusBadge'
 import { formatCrore, formatIstDate, formatIstDateTime } from '../lib/format'
 import { ActivityCard } from './ActivityCard'
@@ -412,9 +413,11 @@ function ImportSummary({ record }: { record: ImportRecord }) {
       <div>
         <dt>Raw file</dt>
         <dd>
-          <a href={rawContentUrl(record.artifact.id)} target="_blank" rel="noreferrer">
-            {record.artifact.name}
-          </a>{' '}
+          <PortfolioOnly fallback={record.artifact.name}>
+            <a href={rawContentUrl(record.artifact.id)} target="_blank" rel="noreferrer">
+              {record.artifact.name}
+            </a>
+          </PortfolioOnly>{' '}
           ({SOURCE_LABELS.nse_indices}, #{record.artifact.id})
         </dd>
       </div>

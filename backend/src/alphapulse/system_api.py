@@ -263,6 +263,10 @@ Now = Annotated[datetime, Depends(current_time)]
 JobName = Annotated[str, Depends(known_job)]
 
 router = APIRouter(prefix="/api")
+# Raw downloads and the audit log hold his book: Groww's holdings as sent, the trade exports,
+# the requests made for held names and every ledger edit. api.py puts them behind the
+# portfolio lock.
+records_router = APIRouter(prefix="/api")
 
 
 @router.get("/jobs", tags=["jobs"])
@@ -393,7 +397,7 @@ def remove_market_day(day: date, db: Db) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/raw-artifacts", tags=["raw data"])
+@records_router.get("/raw-artifacts", tags=["raw data"])
 def list_raw_artifacts(
     db: Db,
     source: Source | None = None,
@@ -420,7 +424,7 @@ def _artifact(db: Session, artifact_id: int) -> RawArtifact:
     return artifact
 
 
-@router.get("/raw-artifacts/{artifact_id}", tags=["raw data"])
+@records_router.get("/raw-artifacts/{artifact_id}", tags=["raw data"])
 def get_raw_artifact(artifact_id: int, db: Db) -> RawArtifactOut:
     return RawArtifactOut.of(_artifact(db, artifact_id))
 
@@ -432,7 +436,7 @@ def _download_name(artifact: RawArtifact, extension: str) -> str:
     return f"{name or f'raw-artifact-{artifact.id}'}{extension}"
 
 
-@router.get(
+@records_router.get(
     "/raw-artifacts/{artifact_id}/content",
     tags=["raw data"],
     response_class=PlainTextResponse,
@@ -470,7 +474,7 @@ def raw_artifact_content(artifact_id: int, db: Db, request: Request) -> Response
     return PlainTextResponse(redact(content.decode("utf-8", errors="replace")), headers=headers)
 
 
-@router.get("/audit-log", tags=["audit"])
+@records_router.get("/audit-log", tags=["audit"])
 def list_audit_log(
     db: Db,
     entity_type: str | None = None,

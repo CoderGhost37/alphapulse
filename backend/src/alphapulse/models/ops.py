@@ -314,3 +314,53 @@ class AuthFailure(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     failed_at: Mapped[datetime]
     client: Mapped[str | None] = mapped_column(String(200))
+
+
+class PortfolioLock(Base):
+    """The second secret, which the routes that return Kushagra's book need on top of a login.
+    `alphapulse auth set-portfolio-lock` writes it. With no row the book needs only a login.
+    """
+
+    __tablename__ = "portfolio_lock"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="one_row"),
+        CheckConstraint("starts_with(password_hash, 'scrypt$')", name="password_hash_scheme"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    set_at: Mapped[datetime]
+    # Unlocks are refused until then, after too many failures.
+    locked_until: Mapped[datetime | None]
+
+
+class PortfolioUnlock(Base):
+    """One browser session's unlock of the book. Only the SHA-256 of the cookie's token is
+    stored. It ends with its session, so logging out locks the book too.
+    """
+
+    __tablename__ = "portfolio_unlock"
+    __table_args__ = (
+        CheckConstraint("octet_length(token_sha256) = 32", name="token_sha256_length"),
+        CheckConstraint("expires_at > created_at", name="expires_after_created"),
+        Index("ix_portfolio_unlock_auth_session_id", "auth_session_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_sha256: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    auth_session_id: Mapped[int] = mapped_column(ForeignKey("auth_session.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+
+
+class PortfolioUnlockFailure(Base):
+    """A failed unlock, counted for its own throttle. Kept apart from `auth_failure` so that a
+    login, which a guest can do, never clears this count.
+    """
+
+    __tablename__ = "portfolio_unlock_failure"
+    __table_args__ = (Index("ix_portfolio_unlock_failure_failed_at", "failed_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    failed_at: Mapped[datetime]
+    client: Mapped[str | None] = mapped_column(String(200))

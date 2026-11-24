@@ -31,6 +31,8 @@ from alphapulse.tax.schemes import (
 )
 
 router = APIRouter(prefix="/api/tax", tags=["tax"])
+# His slab rate, realised gains and carried losses, which api.py puts behind the portfolio lock.
+profile_router = APIRouter(prefix="/api/tax", tags=["tax"])
 
 _CENT = Decimal("0.01")
 # A percent or an amount as written, without trailing zeros: 12.5, 125000.
@@ -208,12 +210,12 @@ def list_tax_rules(db: Db) -> TaxRulesOut:
     )
 
 
-@router.get("/profile")
+@profile_router.get("/profile")
 def get_tax_profile(db: Db) -> TaxProfileOut:
     return _profile_out(db)
 
 
-@router.put("/profile", responses=problems(422))
+@profile_router.put("/profile", responses=problems(422))
 def set_tax_profile(body: TaxProfileIn, db: Db, now: Now) -> TaxProfileOut:
     """Replace the tax profile, audited. The same values again change nothing."""
     try:

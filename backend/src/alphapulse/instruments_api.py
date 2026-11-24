@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 
+from alphapulse.auth_api import BookVisible
 from alphapulse.clock import IST
 from alphapulse.http_body import problems
 from alphapulse.instruments import listings, tracking
@@ -35,7 +36,10 @@ class EtfOut(BaseModel):
         description="The class Kushagra gave it, null when he never tracked it."
     )
     tracked_at: IstDatetime | None = Field(description="Null when not tracked.")
-    bars: BarsOut | None = Field(description="The daily bars stored, null when none.")
+    bars: BarsOut | None = Field(
+        description="The daily bars stored, null when none. While the portfolio is locked, "
+        "null for an ETF that is not tracked, because bars are stored for every ETF he holds."
+    )
 
 
 class TrackIn(BaseModel):
@@ -65,7 +69,7 @@ def _bars(db: Db, instrument_ids: list[int]) -> dict[int, BarsOut]:
     }
 
 
-def _etfs(db: Db, isin: str | None = None) -> list[EtfOut]:
+def _etfs(db: Db, book_visible: bool, isin: str | None = None) -> list[EtfOut]:
     found = db.execute(
         select(UpstoxInstrument, Instrument)
         .outerjoin(Instrument, Instrument.isin == UpstoxInstrument.isin)
@@ -77,7 +81,14 @@ def _etfs(db: Db, isin: str | None = None) -> list[EtfOut]:
         )
         .order_by(UpstoxInstrument.trading_symbol)
     ).all()
-    bars = _bars(db, [instrument.id for _, instrument in found if instrument is not None])
+    bars = _bars(
+        db,
+        [
+            instrument.id
+            for _, instrument in found
+            if instrument is not None and (book_visible or instrument.tracked_at is not None)
+        ],
+    )
     return [
         EtfOut(
             isin=listing.isin or "",
@@ -93,16 +104,16 @@ def _etfs(db: Db, isin: str | None = None) -> list[EtfOut]:
 
 
 @router.get("/etfs")
-def get_etfs(db: Db) -> list[EtfOut]:
+def get_etfs(db: Db, book_visible: BookVisible) -> list[EtfOut]:
     """Every fund unit (ISIN starting INF) in Upstox's latest instruments file, and every
     tracked ETF it no longer lists. Upstox marks none as gold or silver, so each class is
     Kushagra's.
     """
-    return _etfs(db)
+    return _etfs(db, book_visible)
 
 
 @router.put("/{isin}/tracking", responses=problems(404, 422))
-def track_etf(isin: str, body: TrackIn, db: Db, now: Now) -> EtfOut:
+def track_etf(isin: str, body: TrackIn, db: Db, now: Now, book_visible: BookVisible) -> EtfOut:
     """Track a listed fund unit as a gold or silver ETF, so the daily bars job fetches it from
     its next run, backfilling from 2000. Audited. The same class again changes nothing.
     """
@@ -113,11 +124,11 @@ def track_etf(isin: str, body: TrackIn, db: Db, now: Now) -> EtfOut:
     except TrackRefusedError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     db.commit()
-    return _etfs(db, isin)[0]
+    return _etfs(db, book_visible, isin)[0]
 
 
 @router.delete("/{isin}/tracking", responses=problems(404))
-def untrack_etf(isin: str, db: Db, now: Now) -> EtfOut:
+def untrack_etf(isin: str, db: Db, now: Now, book_visible: BookVisible) -> EtfOut:
     """Stop tracking an ETF. Its class and stored bars stay, and a watched one is still
     fetched. Audited.
     """
@@ -126,4 +137,4 @@ def untrack_etf(isin: str, db: Db, now: Now) -> EtfOut:
     except NotTrackedError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None
     db.commit()
-    return _etfs(db, isin)[0]
+    return _etfs(db, book_visible, isin)[0]

@@ -20,6 +20,7 @@ import { EmptyState } from '../components/EmptyState'
 import { LineChart } from '../components/LineChart'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
+import { PortfolioOnly } from '../shell/PortfolioGate'
 import { formatIstDate, formatIstDateTime } from '../lib/format'
 import styles from './MarketScreen.module.css'
 import { FlowsCard, MarketStripCard } from './MarketStripCard'
@@ -236,9 +237,11 @@ function EditionNote({ edition }: { edition: SeriesEdition }) {
       <div>
         <dt>Source file</dt>
         <dd>
-          <a href={rawContentUrl(edition.artifact.id)} target="_blank" rel="noreferrer">
-            #{edition.artifact.id}
-          </a>
+          <PortfolioOnly fallback={`#${edition.artifact.id}`}>
+            <a href={rawContentUrl(edition.artifact.id)} target="_blank" rel="noreferrer">
+              #{edition.artifact.id}
+            </a>
+          </PortfolioOnly>
         </dd>
       </div>
       <div className={styles.wide}>

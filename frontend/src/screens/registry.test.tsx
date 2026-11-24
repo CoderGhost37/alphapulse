@@ -79,7 +79,20 @@ describe('sidebar', () => {
     const links = mainNav().getAllByRole('link')
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual(SIDEBAR)
     expect(mainNav().queryAllByRole('group')).toHaveLength(0)
-    expect(mainNav().getByRole('button', { name: 'Log out' })).toBeInTheDocument()
+    expect(mainNav().queryAllByRole('button')).toHaveLength(0)
+  })
+
+  it('keeps Log out at the foot of the sidebar, named in the icon rail too', async () => {
+    renderApp('/picks')
+    const sidebar = within(screen.getByRole('complementary'))
+    expect(sidebar.getByRole('button', { name: 'Log out' })).not.toHaveAttribute('title')
+    expect(sidebar.queryByRole('button', { name: 'Lock portfolio' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+
+    const logout = sidebar.getByRole('button', { name: 'Log out' })
+    expect(logout).toHaveAttribute('aria-label', 'Log out')
+    expect(logout).toHaveAttribute('title', 'Log out')
   })
 
   it('marks the current entry', () => {
@@ -126,6 +139,18 @@ describe('sidebar', () => {
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute('aria-expanded', 'true')
   })
 
+  it('keeps the logo word and every label in the collapsed rail, where they are faded, not removed', async () => {
+    renderApp('/picks')
+    const sidebar = screen.getByRole('complementary')
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+
+    expect(sidebar).toHaveTextContent('AlphaPulse')
+    expect(mainNav().getAllByRole('link').map((link) => link.textContent)).toEqual(SIDEBAR.map(([label]) => label))
+    const theme = within(sidebar).getByRole('button', { name: 'Switch to dark theme' })
+    expect(theme).toHaveTextContent('Dark')
+    expect(theme).toHaveAttribute('title', 'Switch to dark theme')
+  })
+
   it('opens a phone menu, closes after navigation, and never mounts it on desktop', async () => {
     const user = userEvent.setup()
     vi.stubGlobal('innerWidth', 390)
@@ -135,6 +160,7 @@ describe('sidebar', () => {
     await user.click(screen.getByRole('button', { name: 'Menu' }))
     const dialog = screen.getByRole('dialog', { name: 'Browse AlphaPulse' })
     expect(within(dialog).getAllByRole('link').map((link) => link.textContent)).toEqual(SIDEBAR.map(([label]) => label))
+    expect(within(dialog).getByRole('button', { name: 'Log out' })).toBeInTheDocument()
     await user.click(within(dialog).getByRole('link', { name: 'Portfolio' }))
     expect(screen.getByRole('heading', { level: 1, name: 'Holdings' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -199,9 +225,10 @@ describe('Settings, Advanced', () => {
 })
 
 describe('routes', () => {
-  it.each(PAGES)('renders %s at %s with its title', (label, path) => {
+  // A screen that shows the portfolio waits for the login state, so its heading is awaited.
+  it.each(PAGES)('renders %s at %s with its title', async (label, path) => {
     renderApp(path)
-    expect(screen.getByRole('heading', { level: 1, name: label })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: label })).toBeInTheDocument()
     expect(document.title).toBe(`${label} · AlphaPulse`)
   })
 

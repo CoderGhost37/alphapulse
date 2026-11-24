@@ -7,6 +7,7 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 ## Layout
 
 - `backend/` is the Python 3.12 package `alphapulse`, managed with uv.
+- `backend/src/alphapulse/api.py` puts every router in `OPEN_ROUTERS`, which need a login, or `PORTFOLIO_ROUTERS`, which also need the portfolio unlock. `tests/test_auth_api.py` names every portfolio route and `tests/test_portfolio_lock.py` tests the lock.
 - `backend/src/alphapulse/processes.py` registers the long-running processes `api`, `worker` and `feed`. Compose, the commands below and the docs follow it. `tests/test_processes.py` checks that they agree.
 - `backend/src/alphapulse/jobs/registry.py` lists every scheduled job in `JOBS`. The worker and the API read it.
 - `backend/src/alphapulse/settings.py` holds every setting in one typed `Settings` model, read from env vars of the same name.
@@ -19,7 +20,7 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 - `backend/src/alphapulse/groww/` is everything Groww: `client.py` and `sync.py` are the holdings sync, and `trade_file.py` and `trade_import.py` import the stocks trade export Kushagra uploads, which sends Groww nothing.
 - `backend/src/alphapulse/documents/` is the Sources library. Only `_pdfium_child.py` imports pypdfium2, which Ruff enforces. Read PDFs with `pdf_text.read_pdf`.
 - `frontend/` is Vite, React and TypeScript, managed with bun. It imports `docs/brand/tokens.css` directly. Do not copy the tokens.
-- `frontend/src/screens/registry.ts` lists every screen once, as a sidebar screen, a sidebar entry with tabs, or an advanced screen kept outside the sidebar. The router, the sidebar, the tab bars and Settings, Advanced all read it. Add a screen there.
+- `frontend/src/screens/registry.ts` lists every screen once, as a sidebar screen, a sidebar entry with tabs, or an advanced screen kept outside the sidebar. The router, the sidebar, the tab bars and Settings, Advanced all read it. Add a screen there, with `locked: true` when it shows the portfolio, so the router puts it behind `PortfolioGate`.
 - `frontend/src/screens/pickSentences.ts` words every fund picks action. Add an action or a sizing kind there, and the compiler names each sentence that must handle it.
 - Show money, quantities, percentages and IST times only through `frontend/src/lib/format.ts`. Show gains and losses only through the `Change` component. Money stays a string in the frontend and never goes through a JS number.
 - `frontend/src/api/schema.d.ts` and `openapi.json` are generated. After a backend route change run `bun run gen:api` and commit the result.
@@ -51,6 +52,7 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 - Store timestamps as UTC `timestamptz`. Market dates, sessions and schedules are IST: use `alphapulse.clock.IST`. Ruff's DTZ rules reject naive datetimes.
 - Code that reads the time takes an `alphapulse.clock.Clock`. Tests pass a fixed one. Never patch time or sleep long.
 - No order code. The app sends suggestions and Kushagra places every order himself. `tests/test_no_order_code.py` fails on any broker order method, SDK class or REST path. Do not weaken it. Groww is reached only through `alphapulse/groww/client.py`, whose transport sends its login and holdings read and nothing else; never add the Groww SDK or another Groww URL.
+- A route that returns Kushagra's book (his holdings, their quantities and values, his trades, gains and tax, or what to do about a holding) goes in a `PORTFOLIO_ROUTERS` router. An open route that could name a holding takes `BookVisible` from `alphapulse.auth_api` and leaves it out while the portfolio is locked. In the frontend, wrap a part of an open screen that reads a portfolio route in `PortfolioOnly`.
 - Add a job: write `def my_job(context: JobContext) -> int` that returns rows changed and is safe to rerun, then add a `Job(...)` to `JOBS`. Its schedule is a crontab line in IST.
 - Never type holiday dates from memory. Load them from a source with `import_holiday_list` or `alphapulse calendar import`.
 - No scraping. Use only broker APIs under their terms, AMFI's public files, official RSS feeds, files Kushagra uploads, and the monthly portfolio files each AMC publishes on its own website (Kushagra, 21 Nov 2026; fetched once a month into a store, see `spikes/mf-consensus/README.md`).
