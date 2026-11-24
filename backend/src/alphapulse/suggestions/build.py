@@ -12,9 +12,10 @@ every channel. Each suggestion's `key` names its source, so building again adds 
   (`suggestions.inputs`), unless a reminder for that input is still open or snoozed.
 - `action_pending:<instrument>:<type>:<ex-date>`: a listed split or bonus needs confirmation.
   An action that no longer needs confirmation closes any live reminder.
-- `fund_picks:<month>:<file>`: the current month of fund holdings, by the first 12 hex digits
-  of its file's SHA-256, once Groww has synced within `PICKS_SYNC_DAYS`. A newer file or month
-  closes the live digest, so the inbox holds one.
+- `fund_picks:<month>:<file>:v<wording>`: the current month of fund holdings, by the first 12
+  hex digits of its file's SHA-256 and `picks.message.DIGEST_WORDING`, once Groww has synced
+  within `PICKS_SYNC_DAYS`. A newer file, month or wording closes the live digest, so the inbox
+  holds one.
 
 The words are fixed per condition and say what to consider, never an order. They carry no
 figures: the screen shows the event's inputs, the finding's detail or the fund picks digest
@@ -327,7 +328,7 @@ def _fund_picks(session: Session, now: datetime) -> int:
         )
     )
     for old in list(live):
-        resolve(session, old, "A newer list replaced this one.", now)
+        resolve(session, old, "A newer digest replaced this one.", now)
     detail = digest(today)
     suggestion = _new(
         SuggestionKind.FUND_PICKS,

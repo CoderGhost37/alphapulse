@@ -151,7 +151,7 @@ def test_an_ingested_month_brings_one_fund_picks_suggestion(world: World) -> Non
     built(world)
 
     (found,) = picks(world)
-    assert found.key == f"fund_picks:2026-10:{sha(world, date(2026, 10, 1))[:12]}"
+    assert found.key == f"fund_picks:2026-10:{sha(world, date(2026, 10, 1))[:12]}:v2"
     assert (found.headline, found.action, found.state) == (
         "October 2026 fund picks are ready",
         PICKS_ACTION,
@@ -175,9 +175,44 @@ def test_a_corrected_file_closes_the_old_suggestion_and_brings_one_new_one(world
     assert built(world, NOW + timedelta(minutes=5)) == 1
 
     old, new = picks(world)
-    assert (old.state, old.note) == (SuggestionState.ACTED, "A newer list replaced this one.")
+    assert (old.state, old.note) == (SuggestionState.ACTED, "A newer digest replaced this one.")
     assert new.state is SuggestionState.OPEN
-    assert new.key == f"fund_picks:2026-10:{sha(world, date(2026, 10, 1))[:12]}"
+    assert new.key == f"fund_picks:2026-10:{sha(world, date(2026, 10, 1))[:12]}:v2"
+
+
+def test_a_digest_sent_in_the_old_words_is_sent_once_more_in_the_new_ones(
+    world: World, telegram: FakeTelegram, telegram_on: Settings
+) -> None:
+    ready(world)
+    old_key = f"fund_picks:2026-10:{sha(world, date(2026, 10, 1))[:12]}"
+    sent_at = NOW - timedelta(hours=20)
+    with Session(world.engine) as session:
+        old = stored(session, old_key, STORED_DIGEST, sent_at)
+        session.add(
+            Notification(
+                suggestion_id=old.id,
+                channel=NotificationChannel.TELEGRAM,
+                status=NotificationStatus.DELIVERED,
+                attempted_at=sent_at,
+                delivered_at=sent_at,
+            )
+        )
+        session.commit()
+
+    built(world)
+    built(world, NOW + timedelta(minutes=5))
+    assert messages(world, telegram_on, telegram) == 1
+
+    old, new = picks(world)
+    assert (old.key, old.state, old.note) == (
+        old_key,
+        SuggestionState.ACTED,
+        "A newer digest replaced this one.",
+    )
+    assert (new.key, new.state) == (f"{old_key}:v2", SuggestionState.OPEN)
+    (text,) = telegram.texts
+    assert text.startswith("October 2026 fund picks are ready")
+    assert "- S30 at the market, about ₹400 (4 shares)." in text.split("\n")
 
 
 def test_a_new_month_closes_last_months_suggestion(world: World) -> None:

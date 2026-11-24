@@ -16,6 +16,10 @@ PICKS_ACTION = (
     "market, about the last close, and you place each one yourself."
 )
 PICKS_WHERE = "Open Today in AlphaPulse for why."
+# Raise it when the digest's words change: the next `suggestions` run then sends the current
+# month again under a new key, and closes the copy in the old words. 2 since 25 Nov 2026, when
+# the October digest still told him to wait on 17 of 22 buys and adds.
+DIGEST_WORDING = 2
 
 
 class _PriceAlert(BaseModel):
@@ -54,7 +58,8 @@ MESSAGE: TypeAdapter[PicksDigest | PicksGoodPrice | PicksBackInRange] = TypeAdap
 
 
 def digest_key(month: date, file_sha256: str) -> str:
-    return f"fund_picks:{month:%Y-%m}:{file_sha256[:12]}"
+    """Once per month file and wording."""
+    return f"fund_picks:{month:%Y-%m}:{file_sha256[:12]}:v{DIGEST_WORDING}"
 
 
 def headline(digest: PicksDigest) -> str:

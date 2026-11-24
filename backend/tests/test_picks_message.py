@@ -35,9 +35,9 @@ STORED_BACK_IN_RANGE = {
 }
 
 
-def test_the_digest_has_one_key_per_month_file() -> None:
-    assert (
-        digest_key(date(2026, 10, 1), "0123456789abcdef" * 4) == "fund_picks:2026-10:0123456789ab"
+def test_the_digest_has_one_key_per_month_file_and_wording() -> None:
+    assert digest_key(date(2026, 10, 1), "0123456789abcdef" * 4) == (
+        "fund_picks:2026-10:0123456789ab:v2"
     )
 
 
