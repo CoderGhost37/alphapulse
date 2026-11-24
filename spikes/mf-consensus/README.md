@@ -14,7 +14,7 @@ AMCs publish each month's portfolios by about the 10th of the next month. For a 
 uv run fetch_month.py --data ../../.data/mf-consensus --month 2026-11
 ```
 
-It prints the AMCs it could not reach, each with its portfolio page. Visit those once and save their files into `.data/mf-consensus/raw/<amc_slug>/2026-11/`. A file already in the store is never fetched again, so the command is safe to rerun.
+It prints the AMCs it could not reach, each with its portfolio page. Visit those once and save their files into `.data/mf-consensus/raw/<amc_slug>/2026-11/`. A file already in the store is never fetched again, so the command is safe to rerun. It also lists the seven AMCs that refuse the VPS; their files come from Kushagra's Mac (see [The seven AMCs from the Mac](#the-seven-amcs-from-the-mac)), so their folders are usually filled already.
 2. Refresh AMFI's scheme list: download `https://www.amfiindia.com/spages/NAVAll.txt` to `.data/mf-consensus/NAVAll.txt`.
 3. Parse both months, build and check, from this folder:
 
@@ -43,7 +43,7 @@ Only two sources feed the holdings:
 - Each AMC's own monthly portfolio disclosure, the statement SEBI requires it to publish. AMFI's portfolio disclosure page links to every AMC's copy.
 - AMFI's `NAVAll.txt`, which names every scheme and its SEBI category.
 
-No aggregator site is read, and no fetcher runs on a schedule. Kushagra allowed AMC sites as a source on 21 Nov 2026 ("You can visit the AMC's website, directly"), and asked that the files be stored so a run does not need a browser.
+No aggregator site is read, and each file is fetched once into the store. Kushagra allowed AMC sites as a source on 21 Nov 2026 ("You can visit the AMC's website, directly"), and asked that the files be stored so a run does not need a browser.
 
 **The store** is `.data/mf-consensus/raw/<amc_slug>/<month>/`, with `raw/<amc_slug>/manifest.json` recording each file's address, size and SHA-256 and the AMC's portfolio page. Parsing, building and checking read only the store. `fetch_month.py --record` adds files saved by hand or unzipped to the manifests, and `--verify` fails when a stored file is missing, changed or in no manifest. `run_month.sh` runs both first.
 
@@ -53,7 +53,27 @@ Two limits follow from that rule. A scheme launched this month has no file to su
 
 Tested by fetching October 2026 into an empty store that knew only September: 20 of the 41 AMCs were reached, and every October file the store holds for those 20 came back byte for byte, with no other file fetched. `--check` repeats the address part of that test without downloading. The other 21 need one visit a month. Some renamed a file between the two months (Abakkus, AlphaGrep, Franklin Templeton, UTI) or added or dropped one (Aditya Birla Sun Life, Bandhan, NJ). The rest list files through a form, a script or a browser: Axis, Bank of India, Invesco, ITI, Jio BlackRock, JM Financial, Mahindra Manulife, Mirae, Quant, Quantum, SBI, Sundaram, The Wealth Company and Trust. Each `manifest.json` says how October's file was reached. In October that meant decoding the file list with the site's own script for Mahindra Manulife and JM Financial, and pressing the page's download button in a headless browser for Axis and ITI.
 
-Seven AMC sites refuse a server's address even in a real browser: Kotak, Edelweiss, Bajaj Finserv, WhiteOak, Groww, Navi and LIC (checked 21 Nov 2026). The spike does not work around a site's block. Kushagra downloads their files on his own machine each month, they are copied into the same `raw/<amc_slug>/<month>/` folders, and `--record` adds them to the manifests. Their September and October 2026 files went in this way on 23 Nov 2026. `fetch_month.py` lists these seven for a visit every month, because a file saved by hand has no address to follow.
+Seven AMC sites refuse a server's address even in a real browser: Kotak, Edelweiss, Bajaj Finserv, WhiteOak, Groww, Navi and LIC (checked 21 Nov 2026). The spike does not work around a site's block. Their files come from Kushagra's Mac instead, where the pages open in a normal browser, and land in the same `raw/<amc_slug>/<month>/` folders; `--record` adds them to the manifests. September and October 2026 went in by hand on 23 Nov 2026. `fetch_month.py` lists these seven for a visit every month, because a file saved from the Mac has no address to follow.
+
+### The seven AMCs from the Mac
+
+`home_fetch/amc_fetch.py` runs on Kushagra's Mac at 08:30 on each day from the 8th to the 20th, from a LaunchAgent, for the month just ended. It asks the VPS over `ssh kushagra-vps` which of the seven have no file for the month yet, and opens only those AMCs' pages, each at most once a day, in his installed Google Chrome. On each page it does what he does by hand: a tab or section, the year and month, then a click on each file. It keeps a download only when it is a whole xlsx or xls workbook, and copies an AMC's files only when every file that AMC needs was found, in one move into `raw/<slug>/<month>/`. A page that shows a bot check, a block or an error is recorded as blocked for that run; nothing retries it or tries to get past it, and the monthly reminder keeps naming that AMC.
+
+What it takes per AMC, from `MANUAL_DOWNLOADS.md`: Kotak's consolidated SEBI workbook, LIC's Monthly Equity Portfolio, Edelweiss's, Bajaj Finserv's and Groww's consolidated monthly workbook, the 14 WhiteOak equity schemes' files, and Navi's Flexi Cap, Large & Midcap and ELSS Tax Saver Nifty 50 Index files. Fortnightly, half-yearly, debt and other schemes' files are never taken.
+
+The hand-off to the build: files that land before the monthly run (09:30 IST on the 11th) are in that run. Files that land after it, when `out/fund-consensus-<month>.json` already exists, make the Mac run `run_month.sh <store> <month> <previous>` on the VPS, which records them and rebuilds; the `fund_holdings` job then replaces the month.
+
+Install on the Mac, from a checkout of this repo (it needs uv, Google Chrome, and Tailscale up so `ssh kushagra-vps` works):
+
+```
+cd spikes/mf-consensus/home_fetch
+./install-mac.sh
+uv run amc_fetch.py --check
+```
+
+`--check` opens each page and prints what it would download, without downloading or asking the VPS anything, and it counts as that day's visit. `./install-mac.sh uninstall` removes the schedule. Each run appends a report to `~/Library/Logs/alphapulse-amc-fetch/<date>-<month>.txt`, with a screenshot of any page where a file was missing or a block showed, and a macOS notification says what was stored and what could not be got. When a file is missing, the report lists the file links the page did show, which is what a fix to the AMC's rule needs.
+
+The rules were written from the Wayback Machine's copies of each page and the file names in the store, without opening the live sites, which refuse the VPS. `home_fetch/fixtures/links.json` holds those links, and `test_amc_fetch.py` checks each rule picks exactly September's and October's files from them. `test_browser.py` drives the browser half against a local stand-in of the pages in headless Chromium. Least certain, because their lists appear only after script runs that the archive never captured: Kotak (a dropdown whose files load on choice), Edelweiss and LIC (a tab, then a form), and WhiteOak (buttons that save each file, possibly over several pages). The first `--check` on the Mac shows which rules hold.
 
 For a file saved by hand, store the consolidated workbook when the AMC has one. When it publishes one file per scheme (WhiteOak, Navi) or splits equity from debt (LIC), store only the files of schemes AMFI lists under an equity category. Debt, hybrid, index and fund of funds files stay out.
 
@@ -62,6 +82,8 @@ For a file saved by hand, store the consolidated workbook when the AMC has one. 
 | File | What it does |
 |---|---|
 | `fetch_month.py` | Fetches a new month's files into the store over plain HTTP, records and verifies the store, and lists the AMCs that need a visit. |
+| `home_fetch/amc_fetch.py` | Runs on Kushagra's Mac: downloads the seven blocked AMCs' files in his Chrome and copies them to the VPS store. `install-mac.sh` schedules it. |
+| `home_fetch/test_amc_fetch.py` | Tests each AMC's rule against archived links, the month and visit logic, the spreadsheet check and the copy to the store. Run `uv run --with pytest pytest test_amc_fetch.py` in `home_fetch/`. |
 | `scheme_master.py` | Reads AMFI's NAV file into one row per scheme with its category tab. |
 | `sheets.py` | Reads xlsx, xls, xlsb, csv and HTML-table files as plain rows, one sheet at a time. |
 | `portfolio.py` | Finds each portfolio statement on a sheet by its ISIN header row and keeps the equity rows. |
