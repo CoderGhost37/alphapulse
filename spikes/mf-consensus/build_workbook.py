@@ -14,8 +14,6 @@ diversified categories and marks the base list for analysis.
 import argparse
 import calendar
 import csv
-import json
-import os
 import pathlib
 import re
 import sys
@@ -23,7 +21,8 @@ from collections import Counter, defaultdict
 
 import xlsxwriter
 
-from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, Stock, corporate_action_ratios, fund_consensus, positions, renamed_isins, scheme_changes, stock_table
+from app_files import write_app_files
+from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, Stock, corporate_action_ratios, fund_consensus, positions, renamed_isins, scheme_change_document, scheme_changes, stock_table
 from scheme_master import RANKED_TABS, TAB_ORDER
 from selection import MAX_PER_INDUSTRY_GROUP, MIN_SCHEMES_PCT, PORTFOLIO_SIZE, Candidate, Draft, Scored, draft, score
 
@@ -655,11 +654,11 @@ def main() -> int:
             stock, counts = stocks[row["isin"]], row["counts"]
             writer.writerow([i + 1, stock.isin, stock.name, stock.industry, int(bool(row["top_in"])), len(row["top_in"]), f"{row['total']:.2f}", row["schemes"], row["amcs"], f"{row['value_crore']:.2f}", f"{row['share']:.4f}", counts.get(ADDED, 0), counts.get(INCREASED, 0), counts.get(REDUCED, 0), counts.get(REMOVED, 0)])
     document = fund_consensus(args.month, previous_month, current, previous, changes, stocks, RANKED_TABS, expected)
-    json_path = path.parent / f"fund-consensus-{args.month}.json"
-    # AlphaPulse's hourly job reads this folder, so it must never see a half-written file.
-    partial = path.parent / f".{json_path.name}.partial"
-    partial.write_text(json.dumps(document, indent=1) + "\n")
-    os.replace(partial, json_path)
+    by_scheme = None
+    if previous_month and changes:
+        equity_amcs = {row["amc"] for row in master if row["tab"]}
+        by_scheme = scheme_change_document(args.month, previous_month, current, previous, changes, multiples, stocks, RANKED_TABS, expected, equity_amcs)
+    write_app_files(path.parent, args.month, document, by_scheme)
     draft_csv = path.parent / f"draft-20-{args.month}.csv"
     # A draft from an earlier build must not outlive the data that withheld it.
     draft_csv.unlink(missing_ok=True)
