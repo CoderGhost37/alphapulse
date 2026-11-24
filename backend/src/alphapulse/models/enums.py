@@ -633,3 +633,15 @@ class NotificationChannel(StrEnum):
 class NotificationStatus(StrEnum):
     DELIVERED = "delivered"
     FAILED = "failed"
+
+
+class SchemeChangeStatus(StrEnum):
+    """What one fund scheme did with a stock against the previous month, as the mutual fund
+    consensus build judged it on split-adjusted share counts. The app never judges it again.
+    """
+
+    ADDED = "added"
+    INCREASED = "increased"
+    REDUCED = "reduced"
+    REMOVED = "removed"
+    HELD = "held"
