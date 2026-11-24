@@ -24,6 +24,7 @@ run_month.sh is run again so the late files join it. Otherwise the monthly run t
 import argparse
 import calendar
 import datetime
+import hashlib
 import io
 import json
 import re
@@ -34,7 +35,7 @@ import sys
 import tarfile
 import urllib.parse
 import zipfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -86,6 +87,7 @@ class Status(StrEnum):
     BLOCKED = "blocked"
     INCOMPLETE = "not every file found"
     BAD_FILE = "a download was not a spreadsheet"
+    SAME_FILE = "two downloads were the same file"
     FAILED = "failed"
     WOULD_DOWNLOAD = "would download"
     DOWNLOADED = "downloaded"
@@ -371,25 +373,32 @@ def rebuild(month: str) -> tuple[bool, str]:
 
 # Every element a person could click, with its own label and, when that label is only "Download"
 # or an icon, the text of the row around it.
-COLLECT = """() => Array.from(document.querySelectorAll('a, button, [role=button]')).map((el, index) => {
+COLLECT = """(elements) => elements.map((el) => {
   const own = [el.innerText || '', el.getAttribute('aria-label') || '', el.getAttribute('title') || ''].join(' ').trim();
   let row = '';
   for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
     const text = (up.innerText || '').trim();
     if (text.length > (el.innerText || '').trim().length + 2) { row = text.length <= 400 ? text : ''; break; }
   }
-  return {index, own, row, href: el.href || ''};
+  const visible = !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  return {own, row, href: typeof el.href === 'string' ? el.href : '', visible};
 })"""
 CLICKABLE = "a, button, [role=button]"
 
 
-def links_on(page: Any) -> list[tuple[int, Link]]:
+def links_on(page: Any) -> list[tuple[Any, Link]]:
+    """Each element a person could click, with what it says. The labels are read from the same
+    elements that are clicked, so an element in a shadow root cannot shift a click onto its
+    neighbour. A hidden element with no address is left out: nothing can open it."""
+    handles = page.locator(CLICKABLE).element_handles()
     found = []
-    for item in page.evaluate(COLLECT):
+    for handle, item in zip(handles, page.evaluate(COLLECT, handles), strict=True):
+        if not item["visible"] and not item["href"].startswith(("http://", "https://")):
+            continue
         own = " ".join(item["own"].split())
         generic = len(squash(own + file_name(item["href"]))) < 12
         text = f"{own} {' '.join(item['row'].split())}" if generic else own
-        found.append((item["index"], Link(text, item["href"])))
+        found.append((handle, Link(text, item["href"])))
     return found
 
 
@@ -435,23 +444,56 @@ def choose(page: Any, option: re.Pattern[str], notes: list[str], opener: str | N
     return False
 
 
+def pick_native(page: Any, wanted: set[str]) -> bool:
+    """Picks the wanted value in every visible native dropdown that offers it."""
+    picked = False
+    for select in page.locator("select").all():
+        if not select.is_visible():
+            continue
+        for text in select.locator("option").all_inner_texts():
+            if squash(text) in wanted:
+                try:
+                    select.select_option(label=text.strip(), timeout=10_000)
+                except Exception:
+                    continue
+                picked = True
+                settle(page)
+                break
+    return picked
+
+
+# Dropdowns a page's script draws, such as Angular Material's mat-select, and their options.
+DRAWN_DROPDOWN = "[role=combobox], [aria-haspopup=listbox], mat-select"
+DRAWN_OPTION = "[role=option], mat-option"
+
+
+def pick_drawn(page: Any, wanted: set[str]) -> bool:
+    """Opens each visible dropdown the page draws and clicks the option that names the wanted value,
+    as a person would."""
+    for control in page.locator(DRAWN_DROPDOWN).all():
+        if not control.is_visible():
+            continue
+        try:
+            control.click(timeout=5_000)
+        except Exception:
+            continue
+        page.wait_for_timeout(500)
+        for option in page.locator(DRAWN_OPTION).all():
+            if option.is_visible() and squash(option.inner_text()) in wanted:
+                option.click()
+                settle(page)
+                return True
+        page.keyboard.press("Escape")
+    return False
+
+
 def fill_filters(page: Any, month: str) -> bool:
-    """Picks the month's year, then the month, in every visible dropdown that offers them, and
-    presses the form's submit button if there is one. True when it picked anything."""
+    """Picks the month's year, then the month, in the dropdowns that offer them, and presses the
+    form's submit button if there is one. True when it picked anything."""
     picked = False
     for wanted in (year_forms(month), month_words(month_end(month).month)):
-        for select in page.locator("select").all():
-            if not select.is_visible():
-                continue
-            for text in select.locator("option").all_inner_texts():
-                if squash(text) in wanted:
-                    try:
-                        select.select_option(label=text.strip(), timeout=10_000)
-                    except Exception:
-                        continue
-                    picked = True
-                    settle(page)
-                    break
+        if pick_native(page, wanted) or pick_drawn(page, wanted):
+            picked = True
     if picked:
         for button in page.get_by_role(
             "button", name=re.compile(r"^\s*(submit|search|go|apply|view)\s*$", re.IGNORECASE)
@@ -476,9 +518,28 @@ def next_view(page: Any) -> bool:
     return False
 
 
-def download(page: Any, index: int, link: Link, folder: Path) -> Path:
-    """Clicks the link as a person would and saves what the browser downloads, named by the site."""
-    element = page.locator(CLICKABLE).nth(index)
+def safe_name(suggested: str, fallback: str) -> str:
+    """The site's name for a download as one plain file name, or the link's words when the site
+    gives none."""
+    for name in (suggested.replace("\\", "/").rsplit("/", 1)[-1], fallback):
+        name = " ".join(re.sub(r'[\x00-\x1f/\\:*?"<>|]+', " ", name).split()).lstrip(". ")
+        if name:
+            return name[:150].strip()
+    return "download"
+
+
+def free_path(folder: Path, name: str) -> Path:
+    """A path in the folder for the name that no file holds yet."""
+    path, number = folder / name, 2
+    while path.exists():
+        path = folder / f"{Path(name).stem}-{number}{Path(name).suffix}"
+        number += 1
+    return path
+
+
+def download(page: Any, element: Any, link: Link, folder: Path) -> Path:
+    """Clicks the element as a person would and saves what the browser downloads under the site's
+    name, or a name like it when another file already has that one."""
     if element.is_visible():
         # A link that opens a new tab downloads in this one instead, so the download is seen here.
         element.evaluate("el => el.removeAttribute('target')")
@@ -492,51 +553,62 @@ def download(page: Any, index: int, link: Link, folder: Path) -> Path:
                 if "download is starting" not in str(error).lower():
                     raise
     saved = caught.value
-    path = folder / Path(saved.suggested_filename).name
+    path = free_path(folder, safe_name(saved.suggested_filename, file_name(link.href) or link.text))
     saved.save_as(path)
     return path
 
 
-def visit(page: Any, amc: Amc, month: str, folder: Path, check: bool) -> Visit:
+def open_page(page: Any, amc: Amc, notes: list[str]) -> str | None:
+    """Opens the AMC's page and does what a person does there before the files show. Returns what
+    blocked the page, if anything did."""
     response = page.goto(amc.page, wait_until="domcontentloaded", timeout=90_000)
     settle(page)
     blocked = challenge(
         page.url, response.status if response else None, page.title(), page.inner_text("body")
     )
-    if blocked:
-        return Visit(amc.slug, Status.BLOCKED, blocked)
-    notes: list[str] = []
-    if amc.show:
+    if not blocked and amc.show:
         amc.show(page, notes)
-    taken: dict[str, Link] = {}
-    files: list[Path] = []
-    seen: list[str] = []
+    return blocked
+
+
+def views(page: Any, amc: Amc, month: str) -> Iterator[int]:
+    """Shows each view of the file list a person would read, in turn, and numbers it: the month's
+    list and each further page of it, then the same for the next month, since some sites file a
+    month under the month it was published in."""
+    number = 0
     for attempt in (month, shift(month, 1)) if amc.filtered else (month,):
-        # Some sites file a month under the month it was published in.
         picked = fill_filters(page, attempt) if amc.filtered else False
         for _ in range(MAX_VIEWS):
-            on_page = links_on(page)
-            seen += [
-                f"{link.text} {link.href}".strip()
-                for _, link in on_page
-                if SPREADSHEET_LINK.search(file_name(link.href)) or "portfolio" in link.text.lower()
-            ]
-            remaining = [want for want in amc.wants if want.name not in taken]
-            for name, link in match(remaining, [link for _, link in on_page], month).items():
-                taken[name] = link
-                if not check:
-                    # Found again, since a download can redraw the list.
-                    index = next(
-                        (i for i, found in links_on(page) if found == link),
-                        next(i for i, found in on_page if found == link),
-                    )
-                    files.append(download(page, index, link, folder))
-                    blocked = challenge(page.url, None, page.title(), page.inner_text("body"))
-                    if blocked:
-                        return Visit(amc.slug, Status.BLOCKED, f"{blocked} after a download")
-            if len(taken) == len(amc.wants) or not next_view(page):
+            yield number
+            number += 1
+            if not next_view(page):
                 break
-        if len(taken) == len(amc.wants) or not picked:
+        if not picked:
+            break
+
+
+def visit(page: Any, amc: Amc, month: str, folder: Path, check: bool) -> Visit:
+    """Finds every file the AMC's month needs, and only then downloads them, so a month the page
+    does not fully list yet costs no download."""
+    notes: list[str] = []
+    blocked = open_page(page, amc, notes)
+    if blocked:
+        return Visit(amc.slug, Status.BLOCKED, blocked)
+    taken: dict[str, Link] = {}
+    found_in: dict[str, int] = {}
+    seen: list[str] = []
+    last = 0
+    for last in views(page, amc, month):
+        on_page = [link for _, link in links_on(page)]
+        seen += [
+            f"{link.text} {link.href}".strip()
+            for link in on_page
+            if SPREADSHEET_LINK.search(file_name(link.href)) or "portfolio" in link.text.lower()
+        ]
+        remaining = [want for want in amc.wants if want.name not in taken]
+        for name, link in match(remaining, on_page, month).items():
+            taken[name], found_in[name] = link, last
+        if len(taken) == len(amc.wants):
             break
     missing = [want.name for want in amc.wants if want.name not in taken]
     if missing:
@@ -553,14 +625,47 @@ def visit(page: Any, amc: Amc, month: str, folder: Path, check: bool) -> Visit:
             Status.WOULD_DOWNLOAD,
             files=[f"{name}: {link.text} {link.href}".strip() for name, link in taken.items()],
         )
-    stored = []
+    walk: Iterable[int] = [last]
+    if set(found_in.values()) != {last}:
+        # Some files were on an earlier view, so the page is read again from the start.
+        blocked = open_page(page, amc, notes)
+        if blocked:
+            return Visit(amc.slug, Status.BLOCKED, blocked)
+        walk = views(page, amc, month)
+    files: list[Path] = []
+    for number in walk:
+        for name in [name for name, view in found_in.items() if view == number]:
+            # Found again each time, since a download can redraw the list.
+            element = next((el for el, link in links_on(page) if link == taken[name]), None)
+            if element is None:
+                return Visit(amc.slug, Status.INCOMPLETE, f"{name} left the page", missing=[name])
+            files.append(download(page, element, taken[name], folder))
+            blocked = challenge(page.url, None, page.title(), page.inner_text("body"))
+            if blocked:
+                return Visit(amc.slug, Status.BLOCKED, f"{blocked} after a download")
+        if len(files) == len(amc.wants):
+            break
+    if len(files) < len(amc.wants):
+        return Visit(
+            amc.slug, Status.INCOMPLETE, "the page changed between reading and downloading"
+        )
+    stored, digests = [], set()
     for path in files:
-        suffix = spreadsheet_suffix(path.read_bytes())
+        body = path.read_bytes()
+        suffix = spreadsheet_suffix(body)
         if suffix is None:
             return Visit(amc.slug, Status.BAD_FILE, f"{path.name} is not an xlsx or xls workbook")
         if path.suffix.lower() != suffix:
-            path = path.rename(path.with_suffix(suffix))
+            stem = path.stem if path.suffix.lower() in (".xls", ".xlsx") else path.name
+            path = path.rename(free_path(folder, stem + suffix))
+        digests.add(hashlib.sha256(body).hexdigest())
         stored.append(path.name)
+    if len(digests) < len(amc.wants):
+        return Visit(
+            amc.slug,
+            Status.SAME_FILE,
+            f"{len(amc.wants)} files wanted, but the downloads hold {len(digests)} different ones",
+        )
     return Visit(amc.slug, Status.DOWNLOADED, files=stored)
 
 

@@ -20,6 +20,7 @@ from amc_fetch import (
     match,
     names_month,
     rebuild,
+    safe_name,
     spreadsheet_suffix,
     to_visit,
     upload,
@@ -300,6 +301,25 @@ def test_a_year_dropdown_may_write_the_financial_year() -> None:
     assert {"2026", "20262027", "202627"} <= year_forms("2026-10")
     assert {"2027", "20262027"} <= year_forms("2027-03")
     assert {"fy20262027", "fy2627", "2627"} <= year_forms("2026-10")
+
+
+@pytest.mark.parametrize(
+    ("suggested", "fallback", "name"),
+    [
+        ("Monthly Portfolio- Oct 31 2026.xlsx", "x", "Monthly Portfolio- Oct 31 2026.xlsx"),
+        ("../../etc/WOC Mid Cap.xlsx", "x", "WOC Mid Cap.xlsx"),
+        ("", "Download WOC Mid Cap Fund_Oct 2026", "Download WOC Mid Cap Fund_Oct 2026"),
+        (".", "Navi Flexi Cap", "Navi Flexi Cap"),
+        ("..", "Navi Flexi Cap", "Navi Flexi Cap"),
+        (".xlsx", "Navi Flexi Cap", "xlsx"),
+        ("", "", "download"),
+        ("", "Download / ? *", "Download"),
+    ],
+)
+def test_a_download_is_saved_under_a_plain_file_name(
+    suggested: str, fallback: str, name: str
+) -> None:
+    assert safe_name(suggested, fallback) == name
 
 
 @pytest.fixture
