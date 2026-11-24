@@ -331,7 +331,6 @@ def action_reminders(client: TestClient) -> list[Any]:
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="a bonus while flat is still listed as pending")
 def test_a_bonus_while_the_holding_was_flat_is_not_pending_and_its_reminder_closes(
     client: TestClient, clean_ops: Engine
 ) -> None:
@@ -355,20 +354,8 @@ def test_a_bonus_while_the_holding_was_flat_is_not_pending_and_its_reminder_clos
     ("rows", "is_pending"),
     [
         ([("buy", "2024-06-10", "10"), ("sell", "2025-01-15", "10")], True),
-        pytest.param(
-            [("buy", "2024-06-10", "10"), ("sell", "2025-01-14", "10")],
-            False,
-            marks=pytest.mark.xfail(
-                strict=True, reason="a bonus while flat is still listed as pending"
-            ),
-        ),
-        pytest.param(
-            [("buy", "2024-06-10", "10"), ("sell", "2024-11-19", "10")],
-            False,
-            marks=pytest.mark.xfail(
-                strict=True, reason="a bonus while flat is still listed as pending"
-            ),
-        ),
+        ([("buy", "2024-06-10", "10"), ("sell", "2025-01-14", "10")], False),
+        ([("buy", "2024-06-10", "10"), ("sell", "2024-11-19", "10")], False),
         ([("buy", "2025-01-15", "10")], False),
     ],
     ids=["sold-on-the-ex-date", "sold-the-day-before", "sold-months-before", "bought-on-it"],
@@ -418,7 +405,6 @@ def test_a_bonus_after_a_sell_the_ledger_cannot_cover_stays_pending(
     assert [r["health"]["ex_date"] for r in action_reminders(client)] == ["2025-01-15"]
 
 
-@pytest.mark.xfail(strict=True, reason="a bonus while flat is still listed as pending")
 def test_a_bonus_after_a_split_holding_was_sold_in_full_is_not_pending(
     client: TestClient, clean_ops: Engine
 ) -> None:

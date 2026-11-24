@@ -26,8 +26,9 @@ figures: the screen shows the event's inputs, the finding's detail or the fund p
 through its formatters.
 """
 
+from collections import defaultdict
 from collections.abc import Mapping
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -43,7 +44,7 @@ from alphapulse.jobs.job import Job, JobContext
 from alphapulse.ledger.actions import pending
 from alphapulse.ledger.rebuild import day_text
 from alphapulse.live import Live, LiveReader
-from alphapulse.lots.store import InstrumentHolding, first_held, holdings
+from alphapulse.lots.store import InstrumentHolding, holdings
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import AlertEvent, Instrument, JobRun, Lot, ProviderStatus, Suggestion
 from alphapulse.models.enums import (
@@ -266,21 +267,17 @@ def _inputs_due(session: Session, now: datetime, amc_store: Path | None) -> int:
 
 
 def _actions_pending(session: Session, now: datetime) -> int:
-    starts: dict[int, date] = {}
+    accounts: dict[int, list[int]] = defaultdict(list)
     for holding in holdings(session):
         if isinstance(holding, InstrumentHolding):
-            start = first_held(session, holding)
-            if start is not None:
-                starts[holding.instrument_id] = min(start, starts.get(holding.instrument_id, start))
+            accounts[holding.instrument_id].append(holding.account_id)
 
     today = now.astimezone(IST).date()
     pending_keys = set()
     added = 0
-    for instrument in session.scalars(select(Instrument).where(Instrument.id.in_(starts))):
+    for instrument in session.scalars(select(Instrument).where(Instrument.id.in_(accounts))):
         name = instrument.symbol or instrument.name
-        for item in pending(
-            session, instrument.id, first_held_on=starts[instrument.id], today=today
-        ):
+        for item in pending(session, instrument.id, accounts=accounts[instrument.id], today=today):
             key = action_key(instrument.id, item.type, item.ex_date)
             pending_keys.add(key)
             if _exists(session, key):
