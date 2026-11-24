@@ -42,7 +42,7 @@ import urllib.parse
 import zipfile
 from collections import defaultdict
 
-AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+AGENT = "AlphaPulse/0.1 (private portfolio reader)"
 SUFFIXES = (".xlsx", ".xlsb", ".xls", ".zip")
 # A quoted link, also when the page holds it inside escaped text (\\"...\\").
 FILE_LINK = re.compile(r"""["']([^"'<>\\]+?\.(?:xlsx|xlsb|xls|zip)(?:\?[^"'<>\\]*)?)\\?["']""", re.IGNORECASE)

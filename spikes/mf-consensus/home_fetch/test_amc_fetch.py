@@ -3,6 +3,8 @@
 import datetime
 import io
 import json
+import os
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -14,12 +16,16 @@ from amc_fetch import (
     STORE,
     Link,
     Status,
+    Visit,
     challenge,
     file_name,
     last_month,
     match,
     names_month,
+    notice,
     rebuild,
+    run,
+    safe_name,
     spreadsheet_suffix,
     to_visit,
     upload,
@@ -185,6 +191,8 @@ def test_a_generic_download_button_is_read_with_its_row() -> None:
         ("WOC Dividend Yeild Fund_Sept 2026.xlsx", "2026-09", True),
         ("Navi_Flexi_Cap_Fund_1st_31st_October_2026_20261109191526.xlsx", "2026-10", True),
         ("Fortnightly Portfolio - Aug 15, 2026.xlsx", "2026-08", False),
+        ("Fortnightly Portfolio 15 Oct 26.xlsx", "2026-10", False),
+        ("Monthly Portfolio 31 Oct 26.xlsx", "2026-10", True),
         ("Monthly Portfolio- Oct 31 2026.xlsx", "2026-11", False),
         ("Monthly Portfolio- Oct 31 2025.xlsx", "2026-10", False),
         ("Bajaj-Finserv-2026-10.xlsx", "2026-10", False),
@@ -256,6 +264,28 @@ CLOUDFRONT = "403 ERROR\nThe request could not be satisfied.\nRequest blocked. W
             "https://www.licmf.com/downloads/monthly-portfolio",
             200,
             "Monthly Portfolio | LIC Mutual Fund",
+            "Monthly Portfolio Fortnightly Portfolio\n" * 40
+            + "This site is protected by reCAPTCHA and the Google Privacy Policy and Terms of Service apply.",
+            None,
+        ),
+        (
+            "https://www.kotakmf.com/Information/forms-and-downloads",
+            200,
+            "Kotak Mutual Fund",
+            "Please complete the security check. Enter the characters shown in the CAPTCHA.",
+            "captcha",
+        ),
+        (
+            "https://www.kotakmf.com/Information/forms-and-downloads",
+            200,
+            "hCaptcha challenge",
+            "",
+            "captcha",
+        ),
+        (
+            "https://www.licmf.com/downloads/monthly-portfolio",
+            200,
+            "Monthly Portfolio | LIC Mutual Fund",
             "Monthly Portfolio Fortnightly Portfolio Consolidated Portfolio",
             None,
         ),
@@ -275,40 +305,84 @@ def test_the_month_is_the_one_just_ended() -> None:
 def test_a_year_dropdown_may_write_the_financial_year() -> None:
     assert {"2026", "20262027", "202627"} <= year_forms("2026-10")
     assert {"2027", "20262027"} <= year_forms("2027-03")
+    assert {"fy20262027", "fy2627", "2627"} <= year_forms("2026-10")
 
 
-@pytest.fixture
-def vps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A stand-in for `ssh kushagra-vps`: the command runs under sh in a home directory of its own."""
-    home = tmp_path / "home"
-    home.mkdir()
-    fake = tmp_path / "ssh"
-    fake.write_text(f'#!/bin/sh\nshift\ncd {home} && exec sh -c "$1"\n')
-    fake.chmod(0o755)
-    monkeypatch.setattr(amc_fetch, "SSH", (str(fake),))
-    return home
-
-
-def test_the_vps_says_which_amcs_it_holds_and_whether_the_month_was_built(vps: Path) -> None:
+def test_the_vps_says_which_amcs_it_holds(vps: Path) -> None:
     store = vps / STORE
     (store / "raw/groww/2026-11").mkdir(parents=True)
     (store / "raw/groww/2026-11/Monthly Portfolio- Nov 30 2026.xlsx").write_bytes(b"x")
     (store / "raw/lic/2026-11").mkdir(parents=True)
-    (store / "out").mkdir()
-    assert vps_presence(["groww", "lic", "navi"], "2026-11") == ({"groww"}, False)
-    (store / "out/fund-consensus-2026-11.json").write_text("{}")
-    assert vps_presence(["groww", "lic", "navi"], "2026-11") == ({"groww"}, True)
+    assert vps_presence(["groww", "lic", "navi"], "2026-11") == {"groww"}
 
 
-def test_a_page_is_opened_only_for_an_amc_missing_and_not_opened_today() -> None:
+def test_a_page_is_opened_only_for_an_amc_missing_and_not_opened_today_for_the_month() -> None:
     today = datetime.date(2026, 12, 9)
-    todo, skipped = to_visit(AMCS, {"groww"}, {"lic": "2026-12-09", "navi": "2026-12-08"}, today)
-    assert "groww" not in [amc.slug for amc in todo] and "lic" not in [amc.slug for amc in todo]
-    assert "navi" in [amc.slug for amc in todo]
+    visited = {
+        "2026-11 lic": "2026-12-09",
+        "2026-11 navi": "2026-12-08",
+        "2026-10 bajaj-finserv": "2026-12-09",
+    }
+    todo, skipped = to_visit(AMCS, {"groww"}, visited, today, "2026-11")
+    opened = [amc.slug for amc in todo]
+    assert "groww" not in opened and "lic" not in opened
+    assert "navi" in opened and "bajaj-finserv" in opened
     assert {(visit.slug, visit.status) for visit in skipped} == {
         ("groww", Status.PRESENT),
         ("lic", Status.VISITED_TODAY),
     }
+
+
+@pytest.mark.parametrize(
+    ("suggested", "fallback", "name"),
+    [
+        ("Monthly Portfolio- Oct 31 2026.xlsx", "x", "Monthly Portfolio- Oct 31 2026.xlsx"),
+        ("../../etc/WOC Mid Cap.xlsx", "x", "WOC Mid Cap.xlsx"),
+        ("", "Download WOC Mid Cap Fund_Oct 2026", "Download WOC Mid Cap Fund_Oct 2026"),
+        (".", "Navi Flexi Cap", "Navi Flexi Cap"),
+        ("..", "Navi Flexi Cap", "Navi Flexi Cap"),
+        (".xlsx", "Navi Flexi Cap", "xlsx"),
+        ("", "", "download"),
+        ("", "Download / ? *", "Download"),
+    ],
+)
+def test_a_download_is_saved_under_a_plain_file_name(
+    suggested: str, fallback: str, name: str
+) -> None:
+    assert safe_name(suggested, fallback) == name
+
+
+def test_the_notification_names_what_was_stored_what_is_not_listed_and_what_failed() -> None:
+    results = [
+        Visit("groww", Status.STORED),
+        Visit("navi", Status.INCOMPLETE, missing=["ELSS"]),
+        Visit("lic", Status.BLOCKED, "Cloudflare challenge"),
+        Visit("kotak-mahindra", Status.PRESENT),
+    ]
+    text = notice("2026-11", results, "")
+    assert text is not None
+    assert "stored groww" in text and "not listed yet: navi" in text and "could not get lic" in text
+    assert "kotak" not in text
+    assert notice("2026-11", [Visit("navi", Status.INCOMPLETE)], "") is not None
+    assert notice("2026-11", [Visit("lic", Status.BLOCKED)], "") is not None
+    assert (
+        notice("2026-11", [Visit("groww", Status.PRESENT), Visit("lic", Status.VISITED_TODAY)], "")
+        is None
+    )
+
+
+def test_a_scheduled_run_woken_outside_the_morning_opens_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(amc_fetch, "SSH", ("false",))
+
+    def browse() -> None:
+        raise AssertionError("the browser was opened")
+
+    afternoon = datetime.datetime(2026, 12, 9, 14, 5)
+    assert run(list(AMCS), "2026-11", tmp_path, scheduled=True, now=afternoon, browse=browse) == 0
+    assert not (tmp_path / "visits.json").exists()
+    assert "outside" in (tmp_path / "2026-12-09-2026-11.txt").read_text()
 
 
 def test_files_land_in_the_month_folder_in_one_move_and_never_overwrite(
@@ -330,9 +404,34 @@ def test_files_land_in_the_month_folder_in_one_move_and_never_overwrite(
     assert not any((vps / STORE / "incoming").iterdir())
 
 
-def test_a_late_month_is_rebuilt_with_the_existing_monthly_command(vps: Path) -> None:
+def test_a_folder_filled_while_the_files_were_on_their_way_is_left_alone(
+    vps: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another copy lands in the month folder just before this one's move, so the move must not nest
+    this copy inside it."""
+    folder = vps / STORE / "raw/navi/2026-11"
+    shims = tmp_path / "shims"
+    shims.mkdir()
+    real_mv = shutil.which("mv")
+    (shims / "mv").write_text(
+        f'#!/bin/sh\nmkdir -p "{folder}" && echo other > "{folder}/Other.xlsx"\nexec {real_mv} "$@"\n'
+    )
+    (shims / "mv").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shims}:{os.environ['PATH']}")
+    local = tmp_path / "local"
+    local.mkdir()
+    (local / "Navi Flexi Cap.xlsx").write_bytes(b"mine")
+    assert upload("navi", "2026-11", [local / "Navi Flexi Cap.xlsx"]) == "present"
+    assert sorted(path.name for path in folder.iterdir()) == ["Other.xlsx"]
+    assert not any((vps / STORE / "incoming").iterdir())
+
+
+def test_the_vps_decides_whether_late_files_need_a_rebuild(vps: Path) -> None:
     spike = vps / REPO / "spikes/mf-consensus"
     spike.mkdir(parents=True)
     (spike / "run_month.sh").write_text('#!/bin/sh\necho "run_month $*"\n')
     (spike / "run_month.sh").chmod(0o755)
-    assert rebuild("2026-11") == (True, "run_month ../../.data/mf-consensus 2026-11 2026-10")
+    assert rebuild("2026-11") == (
+        True,
+        "run_month --if-late ../../.data/mf-consensus 2026-11 2026-10",
+    )
