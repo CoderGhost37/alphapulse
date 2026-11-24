@@ -5,7 +5,7 @@ import os
 import pathlib
 
 
-def _replace(path: pathlib.Path, text: str) -> None:
+def _write_atomically(path: pathlib.Path, text: str) -> None:
     # The jobs read this folder every hour, so they must never see a half-written file.
     partial = path.parent / f".{path.name}.partial"
     partial.write_text(text)
@@ -16,9 +16,9 @@ def write_app_files(folder: pathlib.Path, month: str, consensus: dict[str, objec
     """Writes `fund-consensus-<month>.json` and, for a month compared with an earlier one,
     `fund-scheme-changes-<month>.json`. Without a comparison a change file from an earlier build is removed.
     """
-    _replace(folder / f"fund-consensus-{month}.json", json.dumps(consensus, indent=1) + "\n")
+    _write_atomically(folder / f"fund-consensus-{month}.json", json.dumps(consensus, indent=1) + "\n")
     changes_path = folder / f"fund-scheme-changes-{month}.json"
     if scheme_changes is None:
         changes_path.unlink(missing_ok=True)
     else:
-        _replace(changes_path, json.dumps(scheme_changes, separators=(",", ":")) + "\n")
+        _write_atomically(changes_path, json.dumps(scheme_changes, separators=(",", ":")) + "\n")

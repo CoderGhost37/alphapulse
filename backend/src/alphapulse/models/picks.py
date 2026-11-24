@@ -106,14 +106,10 @@ class FundChangeMonth(Base):
         CheckConstraint("file_sha256 ~ '^[0-9a-f]{64}$'", name="sha256_is_lowercase_hex"),
     )
 
-    # The first day of the disclosed month.
     month: Mapped[date] = mapped_column(primary_key=True)
     previous_month: Mapped[date]
-    # AMFI's count of equity schemes.
     schemes_expected: Mapped[int]
-    # Schemes read in both months, counted from the file's schemes.
     schemes_compared: Mapped[int]
-    # Fund houses with an equity scheme in AMFI's list and none compared.
     amcs_not_compared: Mapped[list[str]] = mapped_column(ARRAY(String))
     file_sha256: Mapped[str] = mapped_column(String(64))
     imported_at: Mapped[datetime]
@@ -167,11 +163,9 @@ class FundSchemeChange(Base):
         ForeignKey("fund_change_month.month", ondelete="CASCADE"), primary_key=True
     )
     isin: Mapped[str] = mapped_column(String(12), primary_key=True)
-    # The SEBI category as the build names it, and AMFI's scheme name.
     category: Mapped[str] = mapped_column(primary_key=True)
     scheme: Mapped[str] = mapped_column(primary_key=True)
     amc: Mapped[str]
-    # Outside the sectoral and thematic category.
     diversified: Mapped[bool]
     status: Mapped[SchemeChangeStatus]
     previous_weight_pct: Mapped[WeightPct | None]

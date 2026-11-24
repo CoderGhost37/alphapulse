@@ -126,7 +126,7 @@ def test_a_listed_stock_shows_its_largest_buy_fund_houses_and_sectoral_buyers() 
 
     (found,) = conviction_list(STOCKS, changes, {stock(1).isin: Tally(310, 40, 5)})
 
-    assert (found.amcs, len(found.buys), found.sectoral, found.tally) == (
+    assert (found.amcs, len(found.buys), found.sectoral_buys, found.tally) == (
         3,
         4,
         1,

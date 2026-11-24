@@ -56,7 +56,6 @@ class SchemeChange:
     category: str
     scheme: str
     amc: str
-    # Outside the sectoral and thematic category.
     diversified: bool
     status: SchemeChangeStatus
     previous_weight_pct: Decimal | None
@@ -97,18 +96,14 @@ class Tally:
 
     # Schemes compared that held it the month before: every status but added.
     holders: int
-    # Reduced or removed.
     cut: int
-    # Added: bought for the first time.
     first_bought: int
 
 
 @dataclass(frozen=True)
 class Conviction:
     stock: Stock
-    # 1 has the most points added.
     rank: int
-    # Largest rise first.
     buys: tuple[ConvictionBuy, ...]
     tally: Tally
 
@@ -121,8 +116,7 @@ class Conviction:
         return len({b.change.amc for b in self.buys})
 
     @property
-    def sectoral(self) -> int:
-        """Buying schemes that are sectoral or thematic."""
+    def sectoral_buys(self) -> int:
         return sum(1 for b in self.buys if not b.change.diversified)
 
     @property

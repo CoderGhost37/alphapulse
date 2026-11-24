@@ -668,7 +668,7 @@ def fund_conviction(
                 rise_pct=str(row.rise_pct),
                 buying_schemes=len(row.buys),
                 buying_amcs=row.amcs,
-                sectoral_buying=row.sectoral,
+                sectoral_buying=row.sectoral_buys,
                 holders=row.tally.holders,
                 cut=row.tally.cut,
                 first_bought=row.tally.first_bought,

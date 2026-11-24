@@ -16,7 +16,6 @@ const STATUS: Record<ConvictionScheme['status'], string> = {
   removed: 'Sold out',
 }
 
-/** The fifth list on Fund picks: the stocks fund managers kept buying in `month`. */
 export function ConvictionList({ month }: { month: string }) {
   const reading = useFundConviction(month)
   if (reading.isPending) return <p role="status">Loading the bought more list.</p>

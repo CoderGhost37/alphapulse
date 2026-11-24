@@ -374,7 +374,6 @@ class ChangeMonth:
 class Conviction:
     month: ChangeMonth
     stocks: tuple[conviction.Conviction, ...]
-    # ISINs in Groww's latest holdings.
     held: frozenset[str]
 
 
@@ -386,7 +385,6 @@ class ConvictionStock:
 
 
 def change_month(session: Session, month: date | None = None) -> ChangeMonth | None:
-    """The stored change month asked for, or the newest one."""
     query = select(FundChangeMonth).order_by(FundChangeMonth.month.desc()).limit(1)
     if month is not None:
         query = query.where(FundChangeMonth.month == month)

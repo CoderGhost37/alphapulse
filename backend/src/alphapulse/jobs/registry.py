@@ -213,7 +213,6 @@ JOBS: Mapping[str, Job] = {
             "every equity fund scheme did with each stock against the previous month, with its "
             "weight in both months. A file already stored writes nothing; a corrected one "
             "replaces its month.",
-            # Beside fund_holdings, but separate: the conviction list never moves a pick.
             schedule="20 * * * *",
             run=fund_scheme_changes,
         ),
