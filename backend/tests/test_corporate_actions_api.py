@@ -614,9 +614,6 @@ def test_a_parent_issue_counts_against_a_spun_off_bonus_only_up_to_its_ex_date(
     )
 
 
-@pytest.mark.xfail(
-    strict=True, reason="a bonus that changed no lot leaves the holding unreconciled"
-)
 def test_a_bonus_entered_while_nothing_was_held_leaves_the_holding_reconciled(
     client: TestClient, clean_ops: Engine
 ) -> None:
