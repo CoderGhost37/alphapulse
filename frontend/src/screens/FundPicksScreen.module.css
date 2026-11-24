@@ -98,6 +98,7 @@
 
 .figure {
   font-family: var(--ap-font-mono);
+  white-space: nowrap;
 }
 
 .rank {
