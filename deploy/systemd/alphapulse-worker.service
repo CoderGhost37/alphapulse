@@ -1,8 +1,7 @@
 [Unit]
 Description=AlphaPulse worker (scheduler and jobs; the only process with secrets)
-After=alphapulse-postgres.service alphapulse-redis.service
+After=alphapulse-postgres.service
 Requires=alphapulse-postgres.service
-Wants=alphapulse-redis.service
 
 [Service]
 WorkingDirectory=%h/code/alphapulse/backend

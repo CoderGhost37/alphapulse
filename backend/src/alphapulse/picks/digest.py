@@ -14,8 +14,8 @@ from alphapulse.picks import method
 from alphapulse.picks.method import Add, BelowOneShare, Buy, Hold, Keep, Sell, Shares, Trim
 from alphapulse.picks.read import Today
 
-# One Telegram message stays short enough to read on a phone.
-LINES_SHOWN = 12
+# One Telegram message stays short enough to read on a phone, and every kind of order shows.
+LINES_PER_ACTION = 5
 MONEY = Decimal("0.0001")
 HEADINGS = {"sell": "Sell", "trim": "Trim", "buy": "Buy", "add": "Add"}
 
@@ -165,7 +165,9 @@ def _words(line: PicksDigestLine) -> str:
 
 
 def telegram_body(detail: PicksDigest) -> list[str]:
-    """The message's middle paragraphs. At most LINES_SHOWN order lines, then "and N more"."""
+    """The message's middle paragraphs. At most LINES_PER_ACTION lines of each kind of order,
+    then "and N more".
+    """
     compared = (
         f"compared with {month_name(detail.previous_month)}"
         if detail.previous_month
@@ -187,14 +189,15 @@ def telegram_body(detail: PicksDigest) -> list[str]:
     paragraphs.append(
         f"For your stocks as Groww had them on {on.day} {calendar.month_abbr[on.month]} {on.year}:"
     )
-    shown = detail.lines[:LINES_SHOWN]
     for action, heading in HEADINGS.items():
-        group = [f"- {_words(line)}" for line in shown if line.action == action]
-        if group:
-            paragraphs.append("\n".join([heading, *group]))
+        group = [line for line in detail.lines if line.action == action]
+        if not group:
+            continue
+        shown = [f"- {_words(line)}" for line in group[:LINES_PER_ACTION]]
+        if len(group) > LINES_PER_ACTION:
+            shown.append(f"- and {len(group) - LINES_PER_ACTION} more")
+        paragraphs.append("\n".join([heading, *shown]))
     tail = []
-    if len(detail.lines) > LINES_SHOWN:
-        tail.append(f"and {len(detail.lines) - LINES_SHOWN} more")
     steady = detail.counts.get("hold", 0) + detail.counts.get("keep", 0)
     if steady:
         tail.append(f"{steady} {'holding needs' if steady == 1 else 'holdings need'} no change.")

@@ -1,6 +1,5 @@
-"""The feed process: one Upstox market data socket for the market strip's indices, the held
-and watched names and the fund picks, writing each name's latest quote to Redis and closed
-watchlist bars to Postgres.
+"""The feed process: one Upstox market data socket for the market strip's indices and the held
+and watched names, writing each name's latest quote to Redis and closed watchlist bars to Postgres.
 
 One thread and one state machine, advanced only by `Feed.step()`. Time comes only from the
 clock, and a step blocks only in a socket read or in `wait`, so a test steps the feed with a
@@ -41,7 +40,6 @@ from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import Instrument, WatchlistEntry
 from alphapulse.news.store import held_instruments
-from alphapulse.picks.read import pick_isins
 from alphapulse.rules.live_stops import LiveStops
 from alphapulse.settings import Settings
 from alphapulse.upstox.errors import UpstoxLoginMissingError, UpstoxLoginRejectedError
@@ -102,16 +100,8 @@ def load_watch(session: Session) -> Watch:
         )
     }
     watched = [isin for isin in watchlist if isin not in held]
-    # Bounded by the exit rank and his Groww holdings, so not capped. A held name over its cap
-    # stays out, as does a pick Upstox does not list.
-    listed_picks = session.scalars(
-        select(Instrument.isin)
-        .where(Instrument.isin.in_(pick_isins(session)))
-        .order_by(Instrument.isin)
-    )
-    picks = [isin for isin in listed_picks if isin not in held and isin not in watchlist]
     keys = {index.key.wire(): Symbol("index", index.code) for index in MARKET_INDICES}
-    for isin in held[:HELD_CAP] + watched[:WATCHED_CAP] + picks:
+    for isin in held[:HELD_CAP] + watched[:WATCHED_CAP]:
         keys[EquityKey(isin).wire()] = Symbol("isin", isin)
     return Watch(
         keys=keys,
