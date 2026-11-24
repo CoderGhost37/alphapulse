@@ -6,6 +6,7 @@ from datetime import date
 
 import pytest
 
+from alphapulse.picks.digest import PicksDigest, telegram_body
 from alphapulse.picks.message import MESSAGE, PicksBackInRange, PicksGoodPrice, digest_key
 
 # As the picks_prices job stored them, until 24 and 25 Nov 2026.
@@ -52,3 +53,40 @@ def test_a_price_alert_stored_before_they_were_dropped_still_reads(
 
     assert isinstance(found, kind)
     assert (found.name, found.isin) == (stored["name"], stored["isin"])
+
+
+def _line(action: str, n: int) -> dict[str, object]:
+    return {
+        "action": action,
+        "isin": f"INE{n:09d}",
+        "name": f"{action.upper()}{n}",
+        "shares": "1",
+        "amount": "100.0000",
+        "close": "100.00",
+    }
+
+
+def test_the_telegram_digest_shows_every_kind_of_order_however_many_sells() -> None:
+    sells = [_line("sell", n) for n in range(8)]
+    buys = [_line("buy", n) for n in range(8, 11)]
+    digest = PicksDigest.model_validate(
+        {
+            "message": "digest",
+            "month": "2026-10-01",
+            "file_sha256": "0" * 64,
+            "previous_month": "2026-09-01",
+            "schemes_read": 328,
+            "schemes_expected": 333,
+            "entered": [],
+            "left": [],
+            "holdings_as_of": "2026-11-23",
+            "counts": {"sell": 8, "buy": 3},
+            "lines": [*sells, *buys],
+        }
+    )
+
+    text = "\n\n".join(telegram_body(digest))
+
+    assert "SELL4" in text and "SELL5" not in text
+    assert "- and 3 more" in text
+    assert all(f"BUY{n}" in text for n in range(8, 11))

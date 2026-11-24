@@ -240,7 +240,7 @@ def test_the_digest_waits_for_a_groww_sync_of_the_last_three_days(world: World) 
     assert len(picks(world)) == 1
 
 
-def test_the_telegram_message_names_coverage_changes_and_at_most_12_orders(
+def test_the_telegram_message_names_coverage_changes_and_at_most_5_orders_of_each_kind(
     world: World, telegram: FakeTelegram, telegram_on: Settings
 ) -> None:
     ready(world)
@@ -259,9 +259,9 @@ def test_the_telegram_message_names_coverage_changes_and_at_most_12_orders(
     ]
     buys = paragraphs[5].split("\n")
     assert buys[:2] == ["Buy", "- S30 at the market, about ₹400 (4 shares)."]
-    assert len(buys) == 1 + 11
+    assert buys[1 + 5 :] == ["- and 20 more"]
     assert paragraphs[6:] == [
-        "and 14 more\n1 holding needs no change.",
+        "1 holding needs no change.",
         PICKS_ACTION,
         "Open Today in AlphaPulse for why.",
     ]
