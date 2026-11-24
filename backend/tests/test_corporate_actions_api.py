@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -8,13 +9,14 @@ from api_client import api_client
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from ledger_seed import NOW, RELIANCE, TCS, close, instrument, listed_action
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_suggestions import fail
 
 from alphapulse.api import create_app
 from alphapulse.jobs.registry import JOBS
-from alphapulse.models.enums import ListedAction
+from alphapulse.models import Transaction
+from alphapulse.models.enums import ListedAction, Source, TransactionType
 from alphapulse.settings import Settings
 from alphapulse.suggestions.build import build
 
@@ -293,3 +295,140 @@ def test_only_a_live_pending_action_suggestion_can_be_confirmed(
     ok(client.post(f"/api/suggestions/{reminder['id']}/dismiss"))
     assert confirm(client, reminder["id"]).status_code == 409
     assert ok(client.get("/api/corporate-actions", params={"isin": TCS})) == []
+
+
+def trades(client: TestClient, isin: str, *rows: tuple[str, str, str]) -> None:
+    """Record each (type, trade date, quantity) in one demat account, opened once."""
+    accounts = ok(client.get("/api/accounts"))
+    account = (
+        accounts[0]
+        if accounts
+        else ok(
+            client.post(
+                "/api/accounts", json={"kind": "demat", "institution": "Groww", "number": "A"}
+            )
+        )
+    )
+    for type_, on, quantity in rows:
+        item = {
+            "account_id": account["id"],
+            "isin": isin,
+            "type": type_,
+            "trade_date": on,
+            "quantity": quantity,
+            "price": "3800",
+            "fees": "0",
+            "stt_paid": True,
+        }
+        ok(client.post("/api/transactions", json=item))
+
+
+def action_reminders(client: TestClient) -> list[Any]:
+    return [
+        s
+        for s in ok(client.get("/api/suggestions"))["suggestions"]
+        if s["health"] is not None and s["health"]["reason"] == "action_pending"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="a bonus while flat is still listed as pending")
+def test_a_bonus_while_the_holding_was_flat_is_not_pending_and_its_reminder_closes(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    reminder = pending(client, clean_ops, TCS, TCS_BONUS, "2024-06-10")
+
+    trades(client, TCS, ("sell", "2024-11-19", "10"), ("buy", "2025-03-01", "5"))
+    with Session(clean_ops) as session, session.begin():
+        assert build(session, NOW, {}) == 0
+
+    (holding,) = ok(client.get("/api/holdings"))["accounts"][0]["holdings"]
+    assert (holding["quantity"], holding["pending_actions"]) == ("5", [])
+    (closed,) = action_reminders(client)
+    assert (closed["id"], closed["state"], closed["note"]) == (
+        reminder["id"],
+        "acted",
+        "The action is no longer pending.",
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "is_pending"),
+    [
+        ([("buy", "2024-06-10", "10"), ("sell", "2025-01-15", "10")], True),
+        pytest.param(
+            [("buy", "2024-06-10", "10"), ("sell", "2025-01-14", "10")],
+            False,
+            marks=pytest.mark.xfail(
+                strict=True, reason="a bonus while flat is still listed as pending"
+            ),
+        ),
+        pytest.param(
+            [("buy", "2024-06-10", "10"), ("sell", "2024-11-19", "10")],
+            False,
+            marks=pytest.mark.xfail(
+                strict=True, reason="a bonus while flat is still listed as pending"
+            ),
+        ),
+        ([("buy", "2025-01-15", "10")], False),
+    ],
+    ids=["sold-on-the-ex-date", "sold-the-day-before", "sold-months-before", "bought-on-it"],
+)
+def test_a_bonus_is_pending_only_when_shares_were_held_at_the_start_of_its_ex_date(
+    client: TestClient,
+    clean_ops: Engine,
+    rows: list[tuple[str, str, str]],
+    is_pending: bool,
+) -> None:
+    ok(send(client, nse_csv(TCS_BONUS)), 201)
+    trades(client, TCS, *rows)
+
+    with Session(clean_ops) as session, session.begin():
+        assert build(session, NOW, {}) == int(is_pending)
+
+    assert [r["health"]["ex_date"] for r in action_reminders(client)] == (
+        ["2025-01-15"] if is_pending else []
+    )
+
+
+def test_a_bonus_after_a_sell_the_ledger_cannot_cover_stays_pending(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    ok(send(client, nse_csv(TCS_BONUS)), 201)
+    trades(client, TCS, ("buy", "2024-06-10", "10"))
+    with Session(clean_ops) as session, session.begin():
+        bought = session.scalars(select(Transaction)).one()
+        # Past the ledger's own refusal, as a bad import could leave: buys are missing, so
+        # what was held after it is unknown.
+        session.add(
+            Transaction(
+                account_id=bought.account_id,
+                instrument_id=bought.instrument_id,
+                type=TransactionType.SELL,
+                trade_date=date(2024, 11, 19),
+                quantity=Decimal(15),
+                price=Decimal(3800),
+                amount=Decimal(57000),
+                source=Source.MANUAL,
+                source_ref="made-up-oversell",
+            )
+        )
+        session.flush()
+        assert build(session, NOW, {}) == 1
+
+    assert [r["health"]["ex_date"] for r in action_reminders(client)] == ["2025-01-15"]
+
+
+@pytest.mark.xfail(strict=True, reason="a bonus while flat is still listed as pending")
+def test_a_bonus_after_a_split_holding_was_sold_in_full_is_not_pending(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    ok(send(client, nse_csv(TCS_BONUS)), 201)
+    trades(client, TCS, ("buy", "2024-06-10", "10"))
+    split = {"isin": TCS, "type": "split", "ex_date": "2024-09-02", "ratio_from": 1, "ratio_to": 2}
+    ok(client.post("/api/corporate-actions", json=split))
+    trades(client, TCS, ("sell", "2024-11-19", "20"))
+
+    with Session(clean_ops) as session, session.begin():
+        assert build(session, NOW, {}) == 0
+
+    assert action_reminders(client) == []
