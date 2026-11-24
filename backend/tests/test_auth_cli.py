@@ -11,10 +11,11 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from alphapulse import auth, commands
-from alphapulse.models import AuditLog, AuthCredential, AuthSession
+from alphapulse.models import AuditLog, AuthCredential, AuthSession, PortfolioLock
 from alphapulse.settings import Settings
 
 PASSWORD = "test-password-not-real"
+LOCK = "test-lock"
 CLI = str(Path(sys.executable).parent / "alphapulse")
 EARLIER = datetime(2026, 11, 1, tzinfo=UTC)
 
@@ -206,3 +207,135 @@ def test_the_cli_sets_a_piped_password_and_reports_status(clean_ops: Engine) -> 
     after = run("status")
     assert "Password set" in after.stdout
     assert "Live sessions: 0." in after.stdout
+
+
+# The portfolio lock
+
+
+def lock(engine: Engine) -> PortfolioLock | None:
+    with Session(engine) as db:
+        return db.get(PortfolioLock, 1)
+
+
+def test_set_portfolio_lock_hashes_what_was_typed_twice_and_audits_without_it(
+    clean_ops: Engine, typed: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    typed += [LOCK, LOCK]
+
+    assert commands.set_portfolio_lock(Settings(), from_stdin=False) == 0
+
+    stored = lock(clean_ops)
+    assert stored is not None
+    assert auth.verify_password(LOCK, stored.password_hash)
+    output = capsys.readouterr()
+    assert "Portfolio lock set. Ended 0 unlock(s)" in output.out
+    assert LOCK not in output.out + output.err
+    entry = audit(clean_ops)[-1]
+    assert (entry.actor, entry.action) == ("cli", "auth.portfolio_lock_set")
+    assert entry.after == {"replaced": False, "unlocks_ended": 0, "via": "terminal"}
+    everything = json.dumps([e.after for e in audit(clean_ops)])
+    assert LOCK not in everything
+    assert "scrypt" not in everything
+
+
+def test_a_portfolio_password_under_six_characters_is_refused_before_the_second_prompt(
+    clean_ops: Engine, typed: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    typed += ["five5"]
+
+    assert commands.set_portfolio_lock(Settings(), from_stdin=False) == 1
+
+    assert lock(clean_ops) is None
+    assert "Portfolio lock not set." in capsys.readouterr().err
+
+
+def test_six_characters_are_enough_for_the_portfolio_password(
+    clean_ops: Engine, typed: list[str]
+) -> None:
+    typed += ["sixsix", "sixsix"]
+
+    assert commands.set_portfolio_lock(Settings(), from_stdin=False) == 0
+    assert lock(clean_ops) is not None
+
+
+def test_two_different_portfolio_passwords_are_refused(
+    clean_ops: Engine, typed: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    typed += [LOCK, LOCK + "!"]
+
+    assert commands.set_portfolio_lock(Settings(), from_stdin=False) == 1
+
+    assert lock(clean_ops) is None
+    assert "The two passwords differ." in capsys.readouterr().err
+
+
+def test_the_portfolio_password_cannot_be_the_login_password(
+    clean_ops: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with Session(clean_ops) as db:
+        auth.set_password(db, PASSWORD, EARLIER, via="terminal")
+    monkeypatch.setattr(sys, "stdin", Pipe(PASSWORD + "\n"))
+
+    assert commands.set_portfolio_lock(Settings(), from_stdin=True) == 1
+
+    assert lock(clean_ops) is None
+    assert "must differ" in capsys.readouterr().err
+
+
+def test_the_login_password_cannot_be_the_portfolio_password(
+    clean_ops: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with Session(clean_ops) as db:
+        auth.set_portfolio_lock(db, PASSWORD, EARLIER, via="terminal")
+    monkeypatch.setattr(sys, "stdin", Pipe(PASSWORD + "\n"))
+
+    assert commands.set_password(Settings(), from_stdin=True) == 1
+
+    assert credential(clean_ops) is None
+    assert "must differ" in capsys.readouterr().err
+
+
+def test_clearing_the_portfolio_lock_says_what_it_did(
+    clean_ops: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with Session(clean_ops) as db:
+        auth.set_portfolio_lock(db, LOCK, EARLIER, via="terminal")
+
+    assert commands.clear_portfolio_lock(Settings()) == 0
+    assert lock(clean_ops) is None
+    assert "Portfolio lock cleared." in capsys.readouterr().out
+
+    assert commands.clear_portfolio_lock(Settings()) == 0
+    assert "No portfolio lock was set" in capsys.readouterr().out
+
+
+def test_the_cli_sets_a_piped_portfolio_password_reports_it_and_clears_it(
+    clean_ops: Engine,
+) -> None:
+    def run(*args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [CLI, "auth", *args], input=stdin, capture_output=True, text=True, check=False
+        )
+
+    assert run("set-password", "--from-stdin", stdin=PASSWORD + "\n").returncode == 0
+    before = run("status")
+    assert "No portfolio lock is set." in before.stdout
+    assert "alphapulse auth set-portfolio-lock" in before.stdout
+
+    assert run("set-portfolio-lock", "--password", LOCK).returncode == 2
+    assert lock(clean_ops) is None
+
+    piped = run("set-portfolio-lock", "--from-stdin", stdin=LOCK + "\n")
+    assert piped.returncode == 0, piped.stderr
+    assert LOCK not in piped.stdout + piped.stderr
+    stored = lock(clean_ops)
+    assert stored is not None
+    assert auth.verify_password(LOCK, stored.password_hash)
+    assert audit(clean_ops)[-1].after == {"replaced": False, "unlocks_ended": 0, "via": "stdin"}
+
+    after = run("status")
+    assert "Portfolio lock set" in after.stdout
+    assert "Live unlocks: 0." in after.stdout
+
+    assert run("clear-portfolio-lock").returncode == 0
+    assert lock(clean_ops) is None

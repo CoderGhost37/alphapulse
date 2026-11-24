@@ -164,13 +164,26 @@ def main(argv: Sequence[str] | None = None) -> None:
         "set-password",
         help="Set the login password, typed twice at a hidden prompt. Ends every session.",
     )
-    set_password.add_argument(
-        "--from-stdin",
-        action="store_true",
-        help="For CI and scripts: read one line from piped standard input. Refused at a terminal.",
+    set_portfolio_lock = auth_actions.add_parser(
+        "set-portfolio-lock",
+        help="Set the portfolio password, typed twice at a hidden prompt. From then on Today, "
+        "Portfolio and Alerts ask for it on top of the login. Ends every unlock.",
+    )
+    for sets_password in (set_password, set_portfolio_lock):
+        sets_password.add_argument(
+            "--from-stdin",
+            action="store_true",
+            help="For CI and scripts: read one line from piped standard input. Refused at a "
+            "terminal.",
+        )
+    auth_actions.add_parser(
+        "clear-portfolio-lock",
+        help="Remove the portfolio lock, so anyone who logs in sees the portfolio again.",
     )
     auth_actions.add_parser(
-        "status", help="Say whether a password is set and how many sessions are live."
+        "status",
+        help="Say whether a password and a portfolio lock are set, and how many sessions and "
+        "unlocks are live.",
     )
 
     tax = subcommands.add_parser("tax", help="Work with capital-gains tax data.")
@@ -225,6 +238,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     elif args.command == "auth":
         if args.action == "status":
             sys.exit(commands.auth_status(settings))
+        if args.action == "clear-portfolio-lock":
+            sys.exit(commands.clear_portfolio_lock(settings))
+        if args.action == "set-portfolio-lock":
+            sys.exit(commands.set_portfolio_lock(settings, from_stdin=args.from_stdin))
         sys.exit(commands.set_password(settings, from_stdin=args.from_stdin))
     elif args.command == "tax":
         if args.action == "seed-rules":
