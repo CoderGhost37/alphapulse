@@ -11,7 +11,10 @@ every channel. Each suggestion's `key` names its source, so building again adds 
 - `input_due:<input>:<period>`: a file only Kushagra can supply has fallen due
   (`suggestions.inputs`), unless a reminder for that input is still open or snoozed.
 - `action_pending:<instrument>:<type>:<ex-date>`: a listed split or bonus needs confirmation.
-  An action that no longer needs confirmation closes any live reminder.
+  An action that no longer needs confirmation closes any live reminder. One that needs it
+  again after the system closed its reminder brings a new one, keyed with `:2`, `:3` and on,
+  while one Kushagra closed himself stays closed. A live reminder takes the latest terms and
+  dispute.
 - `fund_picks:<month>:<file>:v<wording>`: the current month of fund holdings, by the first 12
   hex digits of its file's SHA-256 and `picks.message.DIGEST_WORDING`, once Groww has synced
   within `PICKS_SYNC_DAYS`. A newer file, month or wording closes the live digest, so the inbox
@@ -55,7 +58,14 @@ from alphapulse.settings import Settings
 from alphapulse.suggestions import inputs
 from alphapulse.suggestions.channels import deliver, notify
 from alphapulse.suggestions.health import ActionPending, InputDue, JobFailed, LoginExpiring
-from alphapulse.suggestions.store import ACTION_PREFIX, LIVE, action_key, resolve
+from alphapulse.suggestions.store import (
+    ACTION_PREFIX,
+    LIVE,
+    action_key,
+    action_reminders,
+    closed_by_system,
+    resolve,
+)
 from alphapulse.upstox.token_check import REMINDER_DAYS, days_left
 
 
@@ -271,10 +281,6 @@ def _actions_pending(session: Session, now: datetime) -> int:
     for instrument in session.scalars(select(Instrument).where(Instrument.id.in_(accounts))):
         name = instrument.symbol or instrument.name
         for item in pending(session, instrument.id, accounts=accounts[instrument.id], today=today):
-            key = action_key(instrument.id, item.type, item.ex_date)
-            pending_keys.add(key)
-            if _exists(session, key):
-                continue
             detail = ActionPending(
                 isin=instrument.isin,
                 type=item.type,
@@ -283,7 +289,20 @@ def _actions_pending(session: Session, now: datetime) -> int:
                 ratio_to=item.ratio_to,
                 source=item.source,
                 dispute=item.dispute,
-            )
+            ).model_dump(mode="json")
+            reminders = action_reminders(session, instrument.id, item.type, item.ex_date)
+            latest = reminders[-1] if reminders else None
+            if latest is not None and latest.state in LIVE:
+                pending_keys.add(latest.key)
+                if latest.detail != detail:
+                    latest.detail = detail
+                continue
+            if latest is not None and not closed_by_system(session, latest):
+                continue
+            key = action_key(instrument.id, item.type, item.ex_date)
+            if reminders:
+                key = f"{key}:{len(reminders) + 1}"
+            pending_keys.add(key)
             suggestion = _new(
                 SuggestionKind.DATA_HEALTH,
                 key,
@@ -292,7 +311,7 @@ def _actions_pending(session: Session, now: datetime) -> int:
                 "value and tax preview may use the wrong share count.",
                 now,
             )
-            suggestion.detail = detail.model_dump(mode="json")
+            suggestion.detail = detail
             _add(session, suggestion, now)
             added += 1
 

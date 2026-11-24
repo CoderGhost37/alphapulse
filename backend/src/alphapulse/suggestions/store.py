@@ -9,7 +9,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, case, select
+from sqlalchemy import ColumnElement, and_, case, or_, select
 from sqlalchemy.orm import Session
 
 from alphapulse.models import AuditLog, Suggestion
@@ -118,6 +118,35 @@ def _move(
 
 def action_key(instrument_id: int, kind: CorporateActionType, ex_date: date) -> str:
     return f"{ACTION_PREFIX}{instrument_id}:{kind.value}:{ex_date.isoformat()}"
+
+
+def action_reminders(
+    session: Session, instrument_id: int, kind: CorporateActionType, ex_date: date
+) -> list[Suggestion]:
+    """Every reminder of one pending split or bonus, oldest first: `action_key`, then the key
+    with `:2`, `:3` and on for each time it came back after the system closed the one before.
+    """
+    key = action_key(instrument_id, kind, ex_date)
+    return list(
+        session.scalars(
+            select(Suggestion)
+            .where(
+                or_(Suggestion.key == key, Suggestion.key.startswith(f"{key}:", autoescape=True))
+            )
+            .order_by(Suggestion.id)
+        )
+    )
+
+
+def closed_by_system(session: Session, suggestion: Suggestion) -> bool:
+    """Whether the system, not Kushagra, made the suggestion's latest move."""
+    actor = session.scalar(
+        select(AuditLog.actor)
+        .where(AuditLog.entity_type == "suggestion", AuditLog.entity_id == str(suggestion.id))
+        .order_by(AuditLog.id.desc())
+        .limit(1)
+    )
+    return actor == "system"
 
 
 def resolve(session: Session, key: str, note: str, now: datetime) -> None:

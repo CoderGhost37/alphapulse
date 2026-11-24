@@ -487,7 +487,6 @@ def test_confirm_is_refused_when_the_listed_ratio_changed_after_the_reminder(
     assert ok(client.get("/api/corporate-actions", params={"isin": TCS})) == []
 
 
-@pytest.mark.xfail(strict=True, reason="an open reminder keeps the detail it was built with")
 def test_an_open_reminder_shows_a_dispute_found_after_it_was_built(
     client: TestClient, clean_ops: Engine, tmp_path: Path
 ) -> None:
@@ -510,7 +509,6 @@ def sell_id(session: Session) -> int:
     ).one()
 
 
-@pytest.mark.xfail(strict=True, reason="a reminder the system closed never comes back")
 def test_a_reminder_the_system_closed_comes_back_when_the_action_is_pending_again(
     client: TestClient, clean_ops: Engine
 ) -> None:

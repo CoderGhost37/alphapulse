@@ -331,12 +331,8 @@ def add_action(
         now=now,
     )
     if match is not None:
-        suggestions.resolve(
-            session,
-            suggestions.action_key(instrument.id, type, ex_date),
-            "The action was confirmed.",
-            now,
-        )
+        for reminder in suggestions.action_reminders(session, instrument.id, type, ex_date):
+            suggestions.resolve(session, reminder.key, "The action was confirmed.", now)
     return row
 
 
