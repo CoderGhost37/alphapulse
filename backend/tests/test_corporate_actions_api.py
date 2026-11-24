@@ -571,13 +571,7 @@ def test_a_bonus_on_the_day_a_demerger_allots_the_shares_is_not_pending(
 @pytest.mark.parametrize(
     ("oversold_on", "is_pending"),
     [
-        pytest.param(
-            date(2024, 9, 2),
-            False,
-            marks=pytest.mark.xfail(
-                strict=True, reason="a parent oversell after the ex-date unsettles the allotment"
-            ),
-        ),
+        (date(2024, 9, 2), False),
         (date(2024, 5, 2), True),
     ],
     ids=["after-the-ex-date", "before-the-ex-date"],

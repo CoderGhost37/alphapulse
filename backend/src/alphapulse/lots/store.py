@@ -175,9 +175,9 @@ def held_at_start_of(session: Session, holding: InstrumentHolding, day: date) ->
     that ex-date finds it: after every trade and every demerger allotment before the day. A
     sale on the day itself comes after. Shares a demerger allots on the day do not count, as
     the ledger refuses a company's own action on that day. A ledger that does not add up by
-    then cannot say what was held, so it counts as held.
+    then, its own or one that allotted it shares, cannot say what was held, so it counts as held.
     """
-    book = replay(event for event in _events(session, holding) if _before_actions_on(event, day))
+    book = replay(_events(session, holding, before=day))
     if any(issue.kind not in NOT_BLOCKING for issue in book.issues):
         return True
     return any(lot.remaining_quantity > 0 for lot in book.lots)
@@ -338,7 +338,10 @@ def _row_key(row: Lot) -> _RowKey:
     return (row.transaction_id, row.corporate_action_id, row.parent_lot_id)
 
 
-def _events(session: Session, holding: Holding) -> list[Event]:
+def _events(session: Session, holding: Holding, before: date | None = None) -> list[Event]:
+    """The holding's ledger events, or with `before` only those that come before a split or
+    bonus with that ex-date, read from the ledgers that allotted it shares cut off the same way.
+    """
     instrument_id, scheme_id = _target(holding)
     rows = session.scalars(
         select(Transaction).where(
@@ -350,7 +353,7 @@ def _events(session: Session, holding: Holding) -> list[Event]:
     events: list[Event] = [_transaction_event(row) for row in rows]
     if not isinstance(holding, InstrumentHolding):
         return events
-    allotments = _allotments(session, holding)
+    allotments = _allotments(session, holding, before)
     events.extend(allotments)
     starts = [row.trade_date for row in rows] + [allotment.ex_date for allotment in allotments]
     if starts:
@@ -362,12 +365,17 @@ def _events(session: Session, holding: Holding) -> list[Event]:
             )
         )
         events.extend(_action_event(action) for action in actions)
-    return events
+    if before is None:
+        return events
+    return [event for event in events if _before_actions_on(event, before)]
 
 
-def _allotments(session: Session, holding: InstrumentHolding) -> list[Allotment]:
+def _allotments(
+    session: Session, holding: InstrumentHolding, before: date | None = None
+) -> list[Allotment]:
     """What each demerger into the holding's instrument allotted it, from a replay of the
-    holding that demerged. A demerger that found nothing held there allots nothing.
+    holding that demerged, cut off `before` as `_events` is. A demerger that found nothing
+    held there allots nothing.
     """
     rows = session.scalars(
         select(CorporateAction)
@@ -379,7 +387,9 @@ def _allotments(session: Session, holding: InstrumentHolding) -> list[Allotment]
     )
     found = []
     for row in rows:
-        book = read_book(session, InstrumentHolding(holding.account_id, row.instrument_id))
+        book = replay(
+            _events(session, InstrumentHolding(holding.account_id, row.instrument_id), before)
+        )
         entitlements = tuple(item for item in book.entitlements if item.action == row.id)
         if not entitlements:
             continue
