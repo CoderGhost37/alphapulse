@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
@@ -11,6 +12,7 @@ from picks_seed import isin, month, row, standard_rows
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_picks_api import NOW, SYNC_DAY, World, october
+from test_picks_message import STORED_BACK_IN_RANGE, STORED_GOOD_PRICE
 from test_suggestions import CHAT_ID, TELEGRAM_TOKEN, FakeTelegram, fail, login, sent
 
 from alphapulse.api import create_app
@@ -77,6 +79,61 @@ def messages(world: World, settings: Settings, telegram: FakeTelegram, at: datet
         return deliver(session, settings, at, transport=httpx2.MockTransport(telegram))
 
 
+# A buy line as the digest stored it before 24 Nov 2026, while the month's high was a limit.
+WAITED = {
+    "action": "buy",
+    "isin": isin(3),
+    "name": "S3",
+    "shares": "4.000000",
+    "amount": "520.0000",
+    "close": "130.00000000",
+    "up_to": "120.00000000",
+    "within": False,
+}
+STORED_DIGEST = {
+    "message": "digest",
+    "month": "2026-10-01",
+    "file_sha256": "0123456789abcdef" * 4,
+    "previous_month": "2026-09-01",
+    "schemes_read": 330,
+    "schemes_expected": 333,
+    "entered": [],
+    "left": [],
+    "holdings_as_of": SYNC_DAY.isoformat(),
+    "counts": {"sell": 0, "trim": 0, "buy": 1, "add": 0, "hold": 0, "keep": 0},
+    "lines": [WAITED],
+}
+
+
+def stored(session: Session, key: str, detail: dict[str, object], at: datetime) -> Suggestion:
+    """A fund picks suggestion as an earlier build stored it."""
+    headline = {
+        "digest": "October 2026 fund picks are ready",
+        "good_price": f"Good price: {detail.get('name')}",
+        "back_in_range": f"Back in range: {detail.get('name')}",
+    }[str(detail["message"])]
+    suggestion = Suggestion(
+        kind=SuggestionKind.FUND_PICKS,
+        key=key,
+        headline=headline,
+        action=PICKS_ACTION,
+        created_at=at,
+        state=SuggestionState.OPEN,
+        state_changed_at=at,
+        detail=detail,
+    )
+    session.add(suggestion)
+    session.flush()
+    return suggestion
+
+
+def inbox_picks(world: World) -> list[dict[str, Any]]:
+    app = create_app(Settings(raw_data_dir=world.store), clock=FakeClock(NOW, timedelta(0)))
+    with api_client(app) as client:
+        body = client.get("/api/suggestions").json()
+    return [s for s in body["suggestions"] if s["kind"] == "fund_picks"]
+
+
 def ready(world: World) -> None:
     """October's 40 stocks, with stock 30 new at the top and 25 pushed off, and Groww holding
     stock 25 (now kept) and 100 shares of stock 40 (now sold).
@@ -120,7 +177,7 @@ def test_a_corrected_file_closes_the_old_suggestion_and_brings_one_new_one(world
     old, new = picks(world)
     assert (old.state, old.note) == (SuggestionState.ACTED, "A newer list replaced this one.")
     assert new.state is SuggestionState.OPEN
-    assert new.key.endswith(sha(world, date(2026, 10, 1))[:12])
+    assert new.key == f"fund_picks:2026-10:{sha(world, date(2026, 10, 1))[:12]}"
 
 
 def test_a_new_month_closes_last_months_suggestion(world: World) -> None:
@@ -192,12 +249,7 @@ def test_the_message_without_a_groww_snapshot_says_holdings_are_not_synced(
 def test_the_inbox_shows_the_digest_as_it_was_built(world: World) -> None:
     ready(world)
     built(world)
-    app = create_app(Settings(raw_data_dir=world.store), clock=FakeClock(NOW, timedelta(0)))
-
-    with api_client(app) as client:
-        body = client.get("/api/suggestions").json()
-
-    (found,) = [s for s in body["suggestions"] if s["kind"] == "fund_picks"]
+    (found,) = inbox_picks(world)
     assert found["health"] is None
     digest = found["picks"]
     assert (digest["message"], digest["file_sha256"]) == ("digest", sha(world, date(2026, 10, 1)))
@@ -222,52 +274,39 @@ def test_the_inbox_shows_the_digest_as_it_was_built(world: World) -> None:
 def test_a_digest_stored_while_the_month_high_was_a_limit_still_shows_in_the_inbox(
     world: World,
 ) -> None:
-    waited = {
-        "action": "buy",
-        "isin": isin(3),
-        "name": "S3",
-        "shares": "4.000000",
-        "amount": "520.0000",
-        "close": "130.00000000",
-        "up_to": "120.00000000",
-        "within": False,
-    }
     with Session(world.engine) as session:
-        session.add(
-            Suggestion(
-                kind=SuggestionKind.FUND_PICKS,
-                key="fund_picks:2026-10:0123456789ab",
-                headline="October 2026 fund picks are ready",
-                action=PICKS_ACTION,
-                created_at=NOW,
-                state=SuggestionState.OPEN,
-                state_changed_at=NOW,
-                detail={
-                    "message": "digest",
-                    "month": "2026-10-01",
-                    "file_sha256": "0123456789abcdef" * 4,
-                    "previous_month": "2026-09-01",
-                    "schemes_read": 330,
-                    "schemes_expected": 333,
-                    "entered": [],
-                    "left": [],
-                    "holdings_as_of": SYNC_DAY.isoformat(),
-                    "counts": {"sell": 0, "trim": 0, "buy": 1, "add": 0, "hold": 0, "keep": 0},
-                    "lines": [waited],
-                },
-            )
-        )
+        stored(session, "fund_picks:2026-10:0123456789ab", STORED_DIGEST, NOW)
         session.commit()
-    app = create_app(Settings(raw_data_dir=world.store), clock=FakeClock(NOW, timedelta(0)))
 
-    with api_client(app) as client:
-        body = client.get("/api/suggestions").json()
-
-    (found,) = [s for s in body["suggestions"] if s["kind"] == "fund_picks"]
+    (found,) = inbox_picks(world)
     assert found["headline"] == "October 2026 fund picks are ready"
     assert found["picks"]["lines"] == [
-        {k: v for k, v in waited.items() if k not in ("up_to", "within")}
+        {k: v for k, v in WAITED.items() if k not in ("up_to", "within")}
     ]
+
+
+@pytest.mark.parametrize(
+    ("detail", "headline"),
+    [
+        (STORED_GOOD_PRICE, "Good price: State Bank of India"),
+        (STORED_BACK_IN_RANGE, "Back in range: Eternal"),
+    ],
+)
+def test_a_price_alert_stored_before_they_were_dropped_shows_in_the_inbox_and_is_never_sent(
+    world: World,
+    telegram: FakeTelegram,
+    telegram_on: Settings,
+    detail: dict[str, object],
+    headline: str,
+) -> None:
+    with Session(world.engine) as session:
+        stored(session, f"picks_price:2026-10:{detail['message']}:{detail['isin']}", detail, NOW)
+        session.commit()
+
+    assert messages(world, telegram_on, telegram) == 0
+
+    (found,) = inbox_picks(world)
+    assert (found["headline"], found["picks"]["message"]) == (headline, detail["message"])
 
 
 def test_telegram_gets_fund_picks_login_expiry_amc_files_and_failures_of_jobs_that_block_picks(

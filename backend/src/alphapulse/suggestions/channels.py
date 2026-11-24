@@ -41,9 +41,6 @@ TELEGRAM_WINDOW = timedelta(hours=24)
 # Telegram asks a bot for about one message a second to one chat. A larger evening goes out
 # over the job's next runs.
 TELEGRAM_BATCH = 10
-# A price alert says "Now". One that Telegram did not take within this long stays in the inbox
-# only, so a retry never reports a price that has moved on.
-PRICE_ALERT_WINDOW = timedelta(minutes=10)
 WHERE = "Open Alerts in AlphaPulse for the detail."
 
 
@@ -76,11 +73,18 @@ def notify(session: Session, suggestion: Suggestion, now: datetime) -> None:
 
 def wants_telegram(suggestion: Suggestion) -> bool:
     """The whole Telegram policy. Everything is in the inbox; this picks what also reaches his
-    phone: the fund picks, his own rules' alerts, the Upstox login running out, the AMC files
+    phone: the fund picks digest, his own rules' alerts, the Upstox login running out, the AMC files
     only he can fetch, and failures of the jobs the picks depend on.
     """
     match suggestion.kind:
-        case SuggestionKind.FUND_PICKS | SuggestionKind.RULE:
+        case SuggestionKind.FUND_PICKS:
+            try:
+                picks = message.MESSAGE.validate_python(suggestion.detail)
+            except ValidationError:
+                return True
+            # A price alert stored before 25 Nov 2026 said "Now" about a price long gone.
+            return isinstance(picks, PicksDigest)
+        case SuggestionKind.RULE:
             return True
         case SuggestionKind.DATA_HEALTH:
             try:
@@ -113,7 +117,7 @@ def telegram_text(suggestion: Suggestion) -> str:
             picks = message.MESSAGE.validate_python(suggestion.detail)
         except ValidationError:
             picks = None
-        if isinstance(picks, PicksDigest | message.PicksGoodPrice):
+        if isinstance(picks, PicksDigest):
             return message.telegram_text(picks, suggestion.headline, suggestion.action)
     lines = [suggestion.headline]
     try:
@@ -146,24 +150,7 @@ def _pending(session: Session, now: datetime) -> list[Suggestion]:
         )
         .order_by(Suggestion.id)
     )
-    return [
-        suggestion
-        for suggestion in found
-        if wants_telegram(suggestion) and not _expired(suggestion, now)
-    ][:TELEGRAM_BATCH]
-
-
-def _expired(suggestion: Suggestion, now: datetime) -> bool:
-    if suggestion.kind is not SuggestionKind.FUND_PICKS:
-        return False
-    try:
-        found = message.MESSAGE.validate_python(suggestion.detail)
-    except ValidationError:
-        return False
-    return (
-        isinstance(found, message.PicksGoodPrice | message.PicksBackInRange)
-        and suggestion.created_at <= now - PRICE_ALERT_WINDOW
-    )
+    return [suggestion for suggestion in found if wants_telegram(suggestion)][:TELEGRAM_BATCH]
 
 
 def _claim(session: Session, suggestion: Suggestion) -> bool:

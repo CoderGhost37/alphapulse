@@ -7098,8 +7098,7 @@ export interface components {
         };
         /**
          * PicksBackInRange
-         * @description Never built since 24 Nov 2026, when the month's high stopped being a buy limit. Kept so
-         *     the alerts stored before then still read.
+         * @description Built until 24 Nov 2026, when the month's high stopped being a buy limit.
          */
         PicksBackInRange: {
             /**
@@ -7244,8 +7243,8 @@ export interface components {
         };
         /**
          * PicksGoodPrice
-         * @description The last trade is at or below the lowest price of the fund month. A reminder of a buy or
-         *     add still to place, never a price to wait for.
+         * @description Built until 25 Nov 2026, when a trade at or below the fund month's low stopped being
+         *     worth an alert.
          */
         PicksGoodPrice: {
             /**

@@ -15,11 +15,6 @@ every channel. Each suggestion's `key` names its source, so building again adds 
 - `fund_picks:<month>:<file>`: the current month of fund holdings, by the first 12 hex digits
   of its file's SHA-256, once Groww has synced within `PICKS_SYNC_DAYS`. A newer file or month
   closes the live digest, so the inbox holds one.
-- `picks_price:<month>:good_price:<isin>`: a fund pick he would buy or add today traded at or
-  below the fund month's low (`picks.prices`), once per stock and fund month. Built by the
-  `picks_prices` job rather than this one, so it reaches Telegram within the minute.
-
-`picks.message.key` makes every fund picks key.
 
 The words are fixed per condition and say what to consider, never an order. They carry no
 figures: the screen shows the event's inputs, the finding's detail or the fund picks digest
@@ -33,7 +28,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from redis import Redis
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
@@ -43,9 +37,7 @@ from alphapulse.holdings.broker import broker_book
 from alphapulse.jobs.job import Job, JobContext
 from alphapulse.ledger.actions import pending
 from alphapulse.ledger.rebuild import day_text
-from alphapulse.live import Live, LiveReader
 from alphapulse.lots.store import InstrumentHolding, holdings
-from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import AlertEvent, Instrument, JobRun, Lot, ProviderStatus, Suggestion
 from alphapulse.models.enums import (
     AlertTrigger,
@@ -56,7 +48,7 @@ from alphapulse.models.enums import (
     SuggestionKind,
     SuggestionState,
 )
-from alphapulse.picks import message, prices, read
+from alphapulse.picks import message, read
 from alphapulse.picks.digest import digest
 from alphapulse.settings import Settings
 from alphapulse.suggestions import inputs
@@ -337,47 +329,16 @@ def _fund_picks(session: Session, now: datetime) -> int:
     for old in list(live):
         resolve(session, old, "A newer list replaced this one.", now)
     detail = digest(today)
-    headline, action = message.words(detail)
-    suggestion = _new(SuggestionKind.FUND_PICKS, message.key(detail), headline, action, now)
+    suggestion = _new(
+        SuggestionKind.FUND_PICKS,
+        message.digest_key(detail.month, detail.file_sha256),
+        message.headline(detail),
+        message.PICKS_ACTION,
+        now,
+    )
     suggestion.detail = detail.model_dump(mode="json")
     _add(session, suggestion, now)
     return 1
-
-
-def price_alerts(session: Session, live: LiveReader, now: datetime) -> int:
-    """Adds each fund picks price alert due at `now`, in the caller's transaction. Nothing
-    unless the feed is live. Returns the alerts added.
-    """
-    status = live.status()
-    if status is None or not isinstance(status.phase, Live):
-        return 0
-    quotes = live.quotes()
-    today = read.today(session, now)
-    # Yesterday's holdings may miss a stock he bought since, and the alert would tell him to
-    # buy it again. A failed morning sync already reaches him as a failed job.
-    if today is None or today.holdings_as_of != now.astimezone(IST).date():
-        return 0
-    month = today.consensus.month.month
-    this_month = (
-        Suggestion.kind == SuggestionKind.FUND_PICKS,
-        Suggestion.detail["month"].astext == month.isoformat(),
-    )
-    sent = set(session.scalars(select(Suggestion.key).where(*this_month)))
-    alerts = prices.due(
-        month,
-        today.advice,
-        today.context.month_ranges,
-        quotes,
-        load_calendar(session),
-        now,
-        sent,
-    )
-    for alert in alerts:
-        headline, action = message.words(alert)
-        suggestion = _new(SuggestionKind.FUND_PICKS, message.key(alert), headline, action, now)
-        suggestion.detail = alert.model_dump(mode="json")
-        _add(session, suggestion, now)
-    return len(alerts)
 
 
 def build(
@@ -408,16 +369,3 @@ def build_suggestions(context: JobContext) -> int:
         added = build(session, context.started_at, JOBS, amc_store=settings.mf_consensus_dir)
         session.commit()
         return added + deliver(session, settings, context.started_at)
-
-
-def picks_prices(context: JobContext) -> int:
-    settings = Settings()
-    redis = Redis.from_url(settings.redis_url, socket_timeout=5)
-    try:
-        # Its own session, as in build_suggestions: the alerts are committed before any is sent.
-        with Session(context.engine) as session:
-            added = price_alerts(session, LiveReader(redis), context.started_at)
-            session.commit()
-            return added + deliver(session, settings, context.started_at)
-    finally:
-        redis.close()

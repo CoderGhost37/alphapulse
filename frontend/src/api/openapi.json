@@ -10559,7 +10559,7 @@
       },
       "PicksBackInRange": {
         "additionalProperties": false,
-        "description": "Never built since 24 Nov 2026, when the month's high stopped being a buy limit. Kept so\nthe alerts stored before then still read.",
+        "description": "Built until 24 Nov 2026, when the month's high stopped being a buy limit.",
         "properties": {
           "action": {
             "enum": [
@@ -10958,7 +10958,7 @@
       },
       "PicksGoodPrice": {
         "additionalProperties": false,
-        "description": "The last trade is at or below the lowest price of the fund month. A reminder of a buy or\nadd still to place, never a price to wait for.",
+        "description": "Built until 25 Nov 2026, when a trade at or below the fund month's low stopped being\nworth an alert.",
         "properties": {
           "action": {
             "enum": [
