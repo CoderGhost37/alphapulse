@@ -331,13 +331,53 @@ def add_action(
         now=now,
     )
     if match is not None:
-        suggestions.resolve(
-            session,
-            suggestions.action_key(instrument.id, type, ex_date),
-            "The action was confirmed.",
-            now,
-        )
+        for reminder in suggestions.action_reminders(session, instrument.id, type, ex_date):
+            suggestions.resolve(session, reminder.key, "The action was confirmed.", now)
     return row
+
+
+def confirm_pending(
+    session: Session,
+    instrument: Instrument,
+    type: CorporateActionType,
+    ex_date: date,
+    ratio_from: int,
+    ratio_to: int,
+    *,
+    now: datetime,
+) -> CorporateAction:
+    """Confirm a split or bonus on the terms a reminder stored when it was built. Refused
+    unless `pending` still finds it now, for every account that holds the instrument, on the
+    same terms and with no dispute: trades or sources may have changed since.
+    """
+    accounts = [holding.account_id for holding in instrument_holdings(session, instrument.id)]
+    found = next(
+        (
+            item
+            for item in pending(
+                session, instrument.id, accounts=accounts, today=now.astimezone(IST).date()
+            )
+            if (item.type, item.ex_date) == (type, ex_date)
+        ),
+        None,
+    )
+    stored = f"{ratio_from}:{ratio_to} {type.value} with ex-date {day_text(ex_date)}"
+    if found is None:
+        raise LedgerRefusedError(
+            f"The {stored} is no longer pending for {_name(instrument)}: no account held a "
+            "share at the start of its ex-date, or it is entered. It is not entered."
+        )
+    if found.dispute is not None:
+        raise LedgerRefusedError(
+            f"The sources disagree on this {type.value}: {found.dispute}. Its terms cannot be "
+            "confirmed from the inbox."
+        )
+    if (found.ratio_from, found.ratio_to) != (ratio_from, ratio_to):
+        raise LedgerRefusedError(
+            f"The sources now state {found.ratio_from}:{found.ratio_to}, not the {stored} this "
+            "reminder holds. It is not entered."
+        )
+    return add_action(session, instrument, type, ex_date, ratio_from, ratio_to, now=now)
 
 
 def delete_action(session: Session, action_id: int, *, now: datetime) -> None:

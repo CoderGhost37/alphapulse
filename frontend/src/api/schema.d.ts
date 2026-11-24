@@ -2008,7 +2008,8 @@ export interface paths {
          * @description Confirm the split or bonus a live `action_pending` suggestion found, on the terms it
          *     stored, and mark the suggestion acted. Every account's lots of the share are rebuilt as
          *     `POST /api/corporate-actions` rebuilds them, audited as `corporate_action_add` and
-         *     `suggestion_act`. Refused when the sources disagree on the terms.
+         *     `suggestion_act`. Refused unless the action is still pending now, on the same terms, and
+         *     the sources agree on them.
          */
         post: operations["confirm_action_api_suggestions__suggestion_id__confirm_action_post"];
         delete?: never;

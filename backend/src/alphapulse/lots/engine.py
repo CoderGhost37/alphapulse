@@ -265,7 +265,9 @@ NOT_BLOCKING = frozenset({IssueKind.ACTION_ON_EMPTY_POSITION})
 
 @dataclass(frozen=True)
 class Issue:
-    """Why the ledger does not add up. Any issue leaves the holding unreconciled."""
+    """Why the ledger does not add up. Any issue not in `NOT_BLOCKING` leaves the holding
+    unreconciled.
+    """
 
     kind: IssueKind
     event: Event

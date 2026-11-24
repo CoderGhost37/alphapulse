@@ -49,6 +49,13 @@ const CHANNEL_NAMES = { in_app: 'in app', telegram: 'on Telegram' } as const
 
 type Show = (calculation: Calculation) => void
 
+/** A split turns every `from` shares held into `to`; a bonus adds `to` new shares for every `from` held. */
+function actionTerms({ type, ratio_from: from, ratio_to: to }: { type: string; ratio_from: number; ratio_to: number }): string {
+  const held = from === 1 ? 'each share held' : `every ${from} shares held`
+  if (type === 'split') return `${held} ${from === 1 ? 'becomes' : 'become'} ${to}`
+  return `${to} new ${to === 1 ? 'share' : 'shares'} for ${held}`
+}
+
 function isLive(suggestion: Suggestion): boolean {
   return suggestion.state === 'open' || suggestion.state === 'snoozed'
 }
@@ -170,7 +177,9 @@ function HealthWorking({ suggestion }: { suggestion: Suggestion }) {
       <dl className={styles.facts}>
         <div>
           <dt>Listed terms</dt>
-          <dd>{health.ratio_from}:{health.ratio_to} {health.type}, ex-date {formatIstDate(health.ex_date)}</dd>
+          <dd>
+            {health.type === 'split' ? 'Split' : 'Bonus'}, {actionTerms(health)}, ex-date {formatIstDate(health.ex_date)}
+          </dd>
         </div>
         {health.dispute && (
           <div className={styles.wide}>
@@ -263,7 +272,7 @@ function Moves({ suggestion }: { suggestion: Suggestion }) {
         <div className={styles.moves} role="group" aria-label={`Moves for ${suggestion.headline}`}>
           {pending && !pending.dispute && (
             <Button variant="primary" disabled={busy} onClick={() => confirm.mutate(id)}>
-              Confirm {pending.ratio_from}:{pending.ratio_to} {pending.type}
+              Confirm {pending.type}: {actionTerms(pending)}
             </Button>
           )}
           <Button variant="ghost" disabled={busy} onClick={() => snooze(1)}>

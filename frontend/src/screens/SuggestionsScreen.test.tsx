@@ -184,7 +184,7 @@ describe('Alerts', () => {
     stubApi([split])
     renderApp('/alerts')
     const card = within(await screen.findByRole('listitem', { name: split.headline }))
-    expect(card.getByText('1:2 split, ex-date 2 Jun 2026')).toBeInTheDocument()
+    expect(card.getByText('Split, each share held becomes 2, ex-date 2 Jun 2026')).toBeInTheDocument()
     expect(card.getByText('The source ratios differ.')).toBeInTheDocument()
     expect(card.queryByText('Confirm on')).not.toBeInTheDocument()
     expect(card.getByText(/^Marked acted .*Confirmed on Import\.$/)).toBeInTheDocument()
@@ -297,16 +297,33 @@ describe('Alerts', () => {
     const user = userEvent.setup()
     renderApp('/alerts')
     const moves = within(await screen.findByRole('group', { name: `Moves for ${BONUS.headline}` }))
-    await user.click(moves.getByRole('button', { name: 'Confirm 1:1 bonus' }))
+    await user.click(moves.getByRole('button', { name: 'Confirm bonus: 1 new share for each share held' }))
     await waitFor(() => expect(writes).toHaveLength(1))
     expect(writes[0]).toEqual({ key: 'POST /api/suggestions/13/confirm-action', body: null })
+  })
+
+  it('words the terms by what the shares held get, whatever the ratio', async () => {
+    const bonus: Suggestion = { ...BONUS, health: { ...BONUS_TERMS, ratio_from: 2, ratio_to: 1 } }
+    const split: Suggestion = {
+      ...BONUS,
+      id: 14,
+      headline: "Review INFY's split with ex-date 3 Nov 2026",
+      health: { ...BONUS_TERMS, type: 'split', ratio_from: 1, ratio_to: 5 },
+    }
+    stubApi([bonus, split])
+    renderApp('/alerts')
+    const bonusCard = within(await screen.findByRole('listitem', { name: bonus.headline }))
+    expect(bonusCard.getByRole('button', { name: 'Confirm bonus: 1 new share for every 2 shares held' })).toBeInTheDocument()
+    expect(bonusCard.getByText('Bonus, 1 new share for every 2 shares held, ex-date 3 Nov 2026')).toBeInTheDocument()
+    const splitCard = within(screen.getByRole('listitem', { name: split.headline }))
+    expect(splitCard.getByRole('button', { name: 'Confirm split: each share held becomes 5' })).toBeInTheDocument()
   })
 
   it('shows why a confirmation was refused', async () => {
     stubApi([BONUS], 'This suggestion was acted, so it cannot be confirmed.')
     const user = userEvent.setup()
     renderApp('/alerts')
-    await user.click(await screen.findByRole('button', { name: 'Confirm 1:1 bonus' }))
+    await user.click(await screen.findByRole('button', { name: 'Confirm bonus: 1 new share for each share held' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('This suggestion was acted, so it cannot be confirmed.')
   })
 

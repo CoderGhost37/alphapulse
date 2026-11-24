@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from alphapulse.lots.engine import Issue, LotBook
+from alphapulse.lots.engine import NOT_BLOCKING, Issue, LotBook
 
 SHARE_TOLERANCE = Decimal(0)
 FUND_UNIT_TOLERANCE = Decimal("0.001")
@@ -29,7 +29,8 @@ class Reconciliation:
 
     @property
     def reconciled(self) -> bool:
-        return not self.issues and abs(self.difference) <= self.tolerance
+        blocking = any(issue.kind not in NOT_BLOCKING for issue in self.issues)
+        return not blocking and abs(self.difference) <= self.tolerance
 
 
 def reconcile(book: LotBook, reported: Decimal, as_of: date, tolerance: Decimal) -> Reconciliation:
