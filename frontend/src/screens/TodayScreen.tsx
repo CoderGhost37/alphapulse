@@ -1,29 +1,17 @@
-import { ChevronDown, ChevronRight, Layers, ListChecks, X } from 'lucide-react'
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { ChevronDown, ChevronRight, Layers, ListChecks } from 'lucide-react'
+import { useId, useState } from 'react'
 import { usePicksToday, type PickAction, type PicksMonth, type PicksPortfolio, type PicksToday } from '../api/picks'
 import { EmptyState } from '../components/EmptyState'
 import { LoadFailed } from '../components/LoadFailed'
+import { Modal } from '../components/Modal'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
-import { Sheet } from '../components/Sheet'
-import { formatRupees } from '../lib/format'
 import { PickDetail } from './PickDetail'
 import { ACTION_TAG, cashSentence, countSummary, coverageLine, type GroupKind, GROUPS, isQuiet, orderLine, pricesLine, priceSentence, type QuietAction, quietNote, staleHoldingsNote } from './pickSentences'
 import styles from './TodayScreen.module.css'
 
 /** Rows shown in a group before "Show N more". */
 const SHOWN = 5
-const DETAIL_TITLE = 'Recommendation details'
-
-// Wide enough for the list and the detail panel side by side, as in the approved mockup.
-function isDocked() {
-  return window.innerWidth > 950
-}
-
-function subscribeViewport(listener: () => void) {
-  window.addEventListener('resize', listener)
-  return () => window.removeEventListener('resize', listener)
-}
 
 export function TodayScreen() {
   const today = usePicksToday()
@@ -34,7 +22,6 @@ export function TodayScreen() {
       <PageHeader
         title="Today"
         description={ready ? [coverageLine(ready.month), pricesLine(ready.actions)].filter(Boolean).join(' ') : undefined}
-        actions={ready?.portfolio.holdings_as_of ? <StockValue value={ready.portfolio.stock_value} /> : undefined}
       />
       {today.isPending && <p role="status">Loading today’s suggestions.</p>}
       {today.isError && <LoadFailed message={today.error.message} onRetry={() => void today.refetch()} retrying={today.isFetching} />}
@@ -48,25 +35,13 @@ export function TodayScreen() {
   )
 }
 
-function StockValue({ value }: { value: string }) {
-  return (
-    <dl className={styles.stockValue}>
-      <dt>Your stock value in Groww</dt>
-      <dd>{formatRupees(value)}</dd>
-    </dl>
-  )
-}
-
 interface Ready extends PicksToday {
   month: PicksMonth
   portfolio: PicksPortfolio
 }
 
 function Suggestions({ today }: { today: Ready }) {
-  const docked = useSyncExternalStore(subscribeViewport, isDocked)
   const [selected, setSelected] = useState<string | null>(null)
-  const rows = useRef(new Map<string, HTMLButtonElement>())
-  const panelId = useId()
   const action = today.actions.find((candidate) => candidate.isin === selected) ?? null
   const summary = countSummary(today.counts)
   const quiet = today.actions.filter(isQuiet)
@@ -74,32 +49,8 @@ function Suggestions({ today }: { today: Ready }) {
   const stale = staleHoldingsNote(today.as_of, portfolio.holdings_as_of)
   const cash = cashSentence(today.actions)
 
-  function close() {
-    const row = selected === null ? undefined : rows.current.get(selected)
-    setSelected(null)
-    row?.focus()
-  }
-
-  useEffect(() => {
-    if (!docked || selected === null) return
-    const opener = rows.current.get(selected)
-    function onKey(event: globalThis.KeyboardEvent) {
-      if (event.key !== 'Escape') return
-      setSelected(null)
-      opener?.focus()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [docked, selected])
-
   const row = (pick: PickAction) => ({
     selected: pick.isin === selected,
-    docked,
-    panelId,
-    register: (element: HTMLButtonElement | null) => {
-      if (element) rows.current.set(pick.isin, element)
-      else rows.current.delete(pick.isin)
-    },
     onOpen: () => setSelected(pick.isin),
   })
 
@@ -117,45 +68,20 @@ function Suggestions({ today }: { today: Ready }) {
           {cash && ` ${cash}`}
         </p>
       </div>
-      <div className={styles.layout} data-detail={docked && action ? 'open' : 'closed'}>
-        <div className={styles.groups}>
-          {GROUPS.map((kind) => {
-            const members = today.actions.filter((pick) => pick.action === kind)
-            return members.length === 0 ? null : <Group key={kind} kind={kind} members={members} portfolio={portfolio} row={row} />
-          })}
-          {quiet.length > 0 && <NoChange actions={quiet} row={row} />}
-          {portfolio.unpriced.length > 0 && (
-            <p className={styles.quietLine}>No price is on file yet for {listed(portfolio.unpriced)}, so your stock value leaves them out.</p>
-          )}
-          {portfolio.left_alone.length > 0 && (
-            <p className={styles.quietLine}>Gold and silver ETFs stay as they are: {listed(portfolio.left_alone)}.</p>
-          )}
-        </div>
-        {docked && action && (
-          <aside
-            id={panelId}
-            className={styles.panel}
-            aria-label={DETAIL_TITLE}
-          >
-            <header className={styles.panelHead}>
-              <h2>{DETAIL_TITLE}</h2>
-              <button type="button" className={styles.close} aria-label="Close" onClick={close}>
-                <X size={18} aria-hidden />
-              </button>
-            </header>
-            <PickDetail action={action} month={today.month} portfolio={portfolio} />
-          </aside>
-        )}
-      </div>
-      {!docked && (
-        <Sheet open={action !== null} onClose={() => setSelected(null)} title={DETAIL_TITLE}>
-          {action && (
-            <div className={styles.sheetDetail}>
-              <PickDetail action={action} month={today.month} portfolio={portfolio} />
-            </div>
-          )}
-        </Sheet>
+      {GROUPS.map((kind) => {
+        const members = today.actions.filter((pick) => pick.action === kind)
+        return members.length === 0 ? null : <Group key={kind} kind={kind} members={members} portfolio={portfolio} row={row} />
+      })}
+      {quiet.length > 0 && <NoChange actions={quiet} row={row} />}
+      {portfolio.unpriced.length > 0 && (
+        <p className={styles.quietLine}>No price is on file yet for {listed(portfolio.unpriced)}, so your stock value leaves them out.</p>
       )}
+      {portfolio.left_alone.length > 0 && (
+        <p className={styles.quietLine}>Gold and silver ETFs stay as they are: {listed(portfolio.left_alone)}.</p>
+      )}
+      <Modal open={action !== null} onClose={() => setSelected(null)} title="Recommendation details">
+        {action && <PickDetail action={action} month={today.month} portfolio={portfolio} />}
+      </Modal>
     </>
   )
 }
@@ -166,19 +92,15 @@ function listed(names: readonly string[]): string {
 
 interface RowProps {
   selected: boolean
-  docked: boolean
-  panelId: string
-  register: (element: HTMLButtonElement | null) => void
   onOpen: () => void
 }
 
 function rowButton(props: RowProps) {
   return {
     type: 'button' as const,
-    ref: props.register,
     onClick: props.onOpen,
     'data-selected': props.selected,
-    ...(props.docked ? { 'aria-expanded': props.selected, 'aria-controls': props.selected ? props.panelId : undefined } : { 'aria-haspopup': 'dialog' as const }),
+    'aria-haspopup': 'dialog' as const,
   }
 }
 
