@@ -30,7 +30,6 @@
 }
 
 .method p {
-  max-width: 75ch;
   color: var(--ap-text-secondary);
 }
 
