@@ -61,7 +61,7 @@ describe('Today', () => {
     ['Trim', 'Reliance Industries', '84 shares about ₹1,08,000', 'Trim at the market, about ₹1,287.', 'Target 6.2% of your stocks. You hold 25.74%.'],
     ['Buy', 'ICICI Bank', '39 shares about ₹54,700', 'Buy at up to ₹1,438. Last close ₹1,402.', 'Target 10% of your stocks. You hold 0%.'],
     ['Add', 'HDFC Bank', '43 shares about ₹42,400', 'Add at up to ₹1,012. Last close ₹987.', 'Target 10% of your stocks. You hold 3.67%.'],
-  ])('shows a %s row and its Why in the detail panel', async (kind, name, size, priceText, why) => {
+  ])('shows a %s row and its Why in the details dialog', async (kind, name, size, priceText, why) => {
     const user = userEvent.setup()
     stubToday(today(ALL))
     renderApp('/')
@@ -70,10 +70,9 @@ describe('Today', () => {
     expect(button).toHaveTextContent(size)
     expect(button).toHaveTextContent(priceText)
     await user.click(button)
-    const panel = within(screen.getByRole('complementary', { name: 'Recommendation details' }))
-    expect(panel.getByRole('heading', { level: 3, name })).toBeInTheDocument()
-    expect(panel.getByRole('region', { name: 'Why' })).toHaveTextContent(why)
-    expect(button).toHaveAttribute('aria-expanded', 'true')
+    const dialog = within(screen.getByRole('dialog', { name: 'Recommendation details' }))
+    expect(dialog.getByRole('heading', { level: 3, name })).toBeInTheDocument()
+    expect(dialog.getByRole('region', { name: 'Why' })).toHaveTextContent(why)
   })
 
   it.each([
@@ -89,7 +88,7 @@ describe('Today', () => {
     const button = screen.getByRole('button', { name: new RegExp(name) })
     expect(button).toHaveTextContent(note)
     await user.click(button)
-    expect(within(screen.getByRole('complementary', { name: 'Recommendation details' })).getByRole('region', { name: 'Why' })).toHaveTextContent(why)
+    expect(within(screen.getByRole('dialog', { name: 'Recommendation details' })).getByRole('region', { name: 'Why' })).toHaveTextContent(why)
   })
 
   it('shows the sector, recent news and the prices behind a suggestion', async () => {
@@ -97,7 +96,7 @@ describe('Today', () => {
     stubToday(today(ALL))
     renderApp('/')
     await user.click(row(await group('Buy'), 'ICICI Bank'))
-    const panel = within(screen.getByRole('complementary', { name: 'Recommendation details' }))
+    const panel = within(screen.getByRole('dialog', { name: 'Recommendation details' }))
     expect(panel.getByRole('region', { name: 'Sector' })).toHaveTextContent(
       'Financial Services has been beating the Nifty 500 for more than 8 weeks. Its score against other sectors is +0.84, where 0 is average.',
     )
@@ -177,36 +176,9 @@ describe('Today', () => {
   })
 })
 
-describe('Today by keyboard', () => {
-  it('opens the panel from a row and returns focus to it on Escape', async () => {
+describe('Today details dialog', () => {
+  it('opens from a row by keyboard, keeps focus inside and returns it to the row on Escape', async () => {
     const user = userEvent.setup()
-    stubToday(today(ALL))
-    renderApp('/')
-    const button = row(await group('Buy'), 'ICICI Bank')
-    button.focus()
-    await user.keyboard('{Enter}')
-    expect(screen.getByRole('complementary', { name: 'Recommendation details' })).toBeInTheDocument()
-    expect(button).toHaveAttribute('aria-expanded', 'true')
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('complementary', { name: 'Recommendation details' })).not.toBeInTheDocument()
-    expect(button).toHaveFocus()
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-  })
-
-  it('closes the panel from its Close button and returns focus to the row', async () => {
-    const user = userEvent.setup()
-    stubToday(today(ALL))
-    renderApp('/')
-    const button = row(await group('Trim'), 'Reliance Industries')
-    await user.click(button)
-    await user.click(within(screen.getByRole('complementary', { name: 'Recommendation details' })).getByRole('button', { name: 'Close' }))
-    expect(screen.queryByRole('complementary', { name: 'Recommendation details' })).not.toBeInTheDocument()
-    expect(button).toHaveFocus()
-  })
-
-  it('opens a sheet on a phone that keeps focus inside and returns it on close', async () => {
-    const user = userEvent.setup()
-    vi.stubGlobal('innerWidth', 390)
     stubToday(today([sell('Hindustan Unilever', { news: ICICI.news }), buy('ICICI Bank')]))
     renderApp('/')
     const button = row(await group('Sell'), 'Hindustan Unilever')
@@ -224,5 +196,28 @@ describe('Today by keyboard', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await waitFor(() => expect(button).toHaveFocus())
+  })
+
+  it('closes from its Close button and returns focus to the row', async () => {
+    const user = userEvent.setup()
+    stubToday(today(ALL))
+    renderApp('/')
+    const button = row(await group('Trim'), 'Reliance Industries')
+    await user.click(button)
+    await user.click(within(screen.getByRole('dialog', { name: 'Recommendation details' })).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(button).toHaveFocus())
+  })
+
+  it('closes when the backdrop is clicked', async () => {
+    const user = userEvent.setup()
+    stubToday(today(ALL))
+    renderApp('/')
+    await user.click(row(await group('Buy'), 'ICICI Bank'))
+    screen.getByRole('dialog', { name: 'Recommendation details' })
+    const backdrop = document.querySelector('[data-slot="modal-overlay"]')
+    if (!(backdrop instanceof HTMLElement)) throw new Error('Modal backdrop is missing')
+    await user.click(backdrop)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 })
