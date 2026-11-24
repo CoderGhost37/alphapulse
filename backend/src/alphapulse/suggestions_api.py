@@ -1,5 +1,6 @@
 """What the Alerts inbox and the Today screen read, and Kushagra's moves on a suggestion:
-snooze, dismiss, or mark that he acted on it himself.
+snooze, dismiss, mark that he acted on it himself, or confirm the split or bonus it found
+pending.
 """
 
 from datetime import datetime
@@ -10,6 +11,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 from sqlalchemy import case, func, select
 
 from alphapulse.http_body import problems
+from alphapulse.ledger import actions, transactions
+from alphapulse.ledger_api import guard
 from alphapulse.models import AlertEvent, Instrument, Notification, Suggestion
 from alphapulse.models.enums import (
     NotificationChannel,
@@ -270,4 +273,36 @@ def act_on_suggestion(suggestion_id: int, body: ActIn, db: Db, now: Now) -> Inbo
         suggestion = store.act(db, suggestion_id, body.note, now=now)
     except Refusals as error:
         raise _refused(error) from None
+    return _answer(db, suggestion, now)
+
+
+@router.post("/{suggestion_id}/confirm-action", responses=problems(404, 409, 422))
+def confirm_action(suggestion_id: int, db: Db, now: Now) -> InboxSuggestionOut:
+    """Confirm the split or bonus a live `action_pending` suggestion found, on the terms it
+    stored, and mark the suggestion acted. Every account's lots of the share are rebuilt as
+    `POST /api/corporate-actions` rebuilds them, audited as `corporate_action_add` and
+    `suggestion_act`. Refused when the sources disagree on the terms.
+    """
+    try:
+        terms = store.pending_action(db, suggestion_id)
+        # Before the action is added, which would otherwise mark it acted by the system.
+        suggestion = store.act(
+            db,
+            suggestion_id,
+            f"Confirmed the {terms.ratio_from}:{terms.ratio_to} {terms.type.value}.",
+            now=now,
+        )
+    except Refusals as error:
+        raise _refused(error) from None
+    guard(
+        lambda: actions.add_action(
+            db,
+            transactions.resolve_instrument(db, terms.isin),
+            terms.type,
+            terms.ex_date,
+            terms.ratio_from,
+            terms.ratio_to,
+            now=now,
+        )
+    )
     return _answer(db, suggestion, now)

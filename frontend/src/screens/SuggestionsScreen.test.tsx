@@ -67,6 +67,25 @@ const ACTED: Suggestion = {
   state_changed_at: '2026-11-19T10:15:00+05:30',
 }
 
+const BONUS_TERMS = {
+  reason: 'action_pending',
+  isin: 'INE040A01034',
+  type: 'bonus',
+  ex_date: '2026-11-03',
+  source: 'upstox',
+  ratio_from: 1,
+  ratio_to: 1,
+  dispute: null,
+} as const
+
+const BONUS: Suggestion = {
+  ...JOB,
+  id: 13,
+  headline: "Review HDFCBANK's bonus with ex-date 3 Nov 2026",
+  action: 'Check the terms and confirm the action. Until it is confirmed, the holding\'s value and tax preview may use the wrong share count.',
+  health: BONUS_TERMS,
+}
+
 function inbox(rows: Suggestion[]): Suggestions {
   const count = (state: Suggestion['state']) => rows.filter((row) => row.state === state).length
   return {
@@ -271,6 +290,37 @@ describe('Alerts', () => {
     await user.click(await screen.findByRole('button', { name: 'Mark acted' }))
     await user.click(screen.getByRole('button', { name: 'Save as acted' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('This suggestion was dismissed, so it cannot be marked acted.')
+  })
+
+  it('confirms a pending bonus on the terms the suggestion lists', async () => {
+    const { writes } = stubApi([BONUS])
+    const user = userEvent.setup()
+    renderApp('/alerts')
+    const moves = within(await screen.findByRole('group', { name: `Moves for ${BONUS.headline}` }))
+    await user.click(moves.getByRole('button', { name: 'Confirm 1:1 bonus' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]).toEqual({ key: 'POST /api/suggestions/13/confirm-action', body: null })
+  })
+
+  it('shows why a confirmation was refused', async () => {
+    stubApi([BONUS], 'This suggestion was acted, so it cannot be confirmed.')
+    const user = userEvent.setup()
+    renderApp('/alerts')
+    await user.click(await screen.findByRole('button', { name: 'Confirm 1:1 bonus' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This suggestion was acted, so it cannot be confirmed.')
+  })
+
+  it('offers no confirmation when the sources disagree on the terms', async () => {
+    const disputed: Suggestion = {
+      ...BONUS,
+      health: { ...BONUS_TERMS, dispute: 'Upstox lists a 1:1 bonus; an NSE file lists a 1:2 bonus.' },
+    }
+    stubApi([disputed])
+    renderApp('/alerts')
+    const card = within(await screen.findByRole('listitem', { name: BONUS.headline }))
+    expect(card.queryByRole('button', { name: /^Confirm/ })).not.toBeInTheDocument()
+    expect(card.getByText('The sources disagree on the terms, so check them before the action is confirmed.')).toBeInTheDocument()
+    expect(card.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
   })
 
   it('says when nothing has arrived yet', async () => {

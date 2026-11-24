@@ -80,6 +80,7 @@ PORTFOLIO_ROUTES = {
     ("POST", "/api/suggestions/{suggestion_id}/snooze"),
     ("POST", "/api/suggestions/{suggestion_id}/dismiss"),
     ("POST", "/api/suggestions/{suggestion_id}/act"),
+    ("POST", "/api/suggestions/{suggestion_id}/confirm-action"),
     ("GET", "/api/connections"),
     ("GET", "/api/raw-artifacts"),
     ("GET", "/api/raw-artifacts/{artifact_id}"),

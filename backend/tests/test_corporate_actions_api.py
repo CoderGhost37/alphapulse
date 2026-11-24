@@ -10,8 +10,10 @@ from fastapi.testclient import TestClient
 from ledger_seed import NOW, RELIANCE, TCS, close, instrument, listed_action
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
+from test_suggestions import fail
 
 from alphapulse.api import create_app
+from alphapulse.jobs.registry import JOBS
 from alphapulse.models.enums import ListedAction
 from alphapulse.settings import Settings
 from alphapulse.suggestions.build import build
@@ -178,3 +180,116 @@ def test_a_bonus_from_a_file_prefills_the_ledger_and_is_flagged_until_confirmed(
         "acted",
         "The action was confirmed.",
     )
+
+
+def pending(client: TestClient, clean_ops: Engine, isin: str, line: str, bought_on: str) -> Any:
+    """The inbox's suggestion to confirm the action an uploaded NSE file line states, for a
+    holding of 10 shares bought on `bought_on`.
+    """
+    ok(send(client, nse_csv(line)), 201)
+    demat = ok(
+        client.post("/api/accounts", json={"kind": "demat", "institution": "Groww", "number": "A"})
+    )
+    bought = {
+        "account_id": demat["id"],
+        "isin": isin,
+        "type": "buy",
+        "trade_date": bought_on,
+        "quantity": "10",
+        "price": "3800",
+        "fees": "0",
+        "stt_paid": True,
+    }
+    ok(client.post("/api/transactions", json=bought))
+    with Session(clean_ops) as session, session.begin():
+        build(session, NOW, {})
+    (suggestion,) = [
+        s
+        for s in ok(client.get("/api/suggestions"))["suggestions"]
+        if s["health"]["reason"] == "action_pending"
+    ]
+    return suggestion
+
+
+TCS_BONUS = '"TCS","Tata Consultancy","EQ","Bonus 1:1","1","15-Jan-2025","15-Jan-2025"'
+
+
+def confirm(client: TestClient, suggestion_id: int) -> Any:
+    return client.post(f"/api/suggestions/{suggestion_id}/confirm-action")
+
+
+def test_a_pending_bonus_confirmed_from_the_inbox_is_entered_on_its_stored_terms(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    reminder = pending(client, clean_ops, TCS, TCS_BONUS, "2024-06-10")
+
+    confirmed = ok(confirm(client, reminder["id"]))
+
+    assert (confirmed["id"], confirmed["state"], confirmed["note"]) == (
+        reminder["id"],
+        "acted",
+        "Confirmed the 1:1 bonus.",
+    )
+    (entered,) = ok(client.get("/api/corporate-actions", params={"isin": TCS}))
+    assert {k: entered[k] for k in ("type", "ex_date", "ratio_from", "ratio_to")} == {
+        "type": "bonus",
+        "ex_date": "2025-01-15",
+        "ratio_from": 1,
+        "ratio_to": 1,
+    }
+    (sheet,) = ok(client.get(f"/api/holdings/{TCS}/lots"))["accounts"]
+    assert sorted(
+        (lot["acquired_on"], lot["remaining_quantity"], lot["unit_cost"])
+        for lot in sheet["open_lots"]
+    ) == [("2024-06-10", "10", "3800.00000000"), ("2025-01-15", "10", "0.00000000")]
+    acts = ok(client.get("/api/audit-log", params={"entity_type": "suggestion"}))["entries"]
+    assert [(a["actor"], a["action"]) for a in acts] == [("user", "suggestion_act")]
+
+    assert confirm(client, reminder["id"]).status_code == 409
+    with Session(clean_ops) as session, session.begin():
+        assert build(session, NOW, {}) == 0
+    (after,) = ok(client.get("/api/suggestions"))["suggestions"]
+    assert (after["state"], after["note"]) == ("acted", "Confirmed the 1:1 bonus.")
+    assert len(ok(client.get("/api/corporate-actions", params={"isin": TCS}))) == 1
+
+
+def test_a_disputed_pending_action_is_refused_and_left_open(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    reminder = pending(
+        client,
+        clean_ops,
+        RELIANCE,
+        '"RELIANCE","Reliance Industries Limited","EQ","Face Value Split (Sub-Division) - From '
+        'Rs 10/- Per Share To Rs 2/- Per Share","10","02-Jun-2026","02-Jun-2026"',
+        "2025-01-10",
+    )
+    assert reminder["health"]["dispute"] is not None
+
+    response = confirm(client, reminder["id"])
+
+    assert response.status_code == 409
+    assert "disagree" in response.json()["detail"]
+    assert ok(client.get("/api/corporate-actions", params={"isin": RELIANCE})) == []
+    (left,) = ok(client.get("/api/suggestions"))["suggestions"]
+    assert (left["id"], left["state"]) == (reminder["id"], "open")
+
+
+def test_only_a_live_pending_action_suggestion_can_be_confirmed(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    reminder = pending(client, clean_ops, TCS, TCS_BONUS, "2024-06-10")
+    with Session(clean_ops) as session, session.begin():
+        fail(session, "daily_bars", NOW)
+        build(session, NOW, {"daily_bars": JOBS["daily_bars"]})
+    (failed,) = [
+        s
+        for s in ok(client.get("/api/suggestions"))["suggestions"]
+        if s["health"]["reason"] == "job_failed"
+    ]
+
+    assert confirm(client, 999_999).status_code == 404
+    assert confirm(client, failed["id"]).status_code == 422
+    ok(client.post(f"/api/suggestions/{reminder['id']}/dismiss"))
+    assert confirm(client, reminder["id"]).status_code == 409
+    assert ok(client.get("/api/corporate-actions", params={"isin": TCS})) == []

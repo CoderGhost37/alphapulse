@@ -13,8 +13,9 @@ from sqlalchemy import ColumnElement, and_, case, select
 from sqlalchemy.orm import Session
 
 from alphapulse.models import AuditLog, Suggestion
-from alphapulse.models.enums import CorporateActionType, SuggestionState
+from alphapulse.models.enums import CorporateActionType, SuggestionKind, SuggestionState
 from alphapulse.models.rules import SUGGESTION_NOTE_LENGTH
+from alphapulse.suggestions.health import HEALTH, ActionPending
 
 LIVE = (SuggestionState.OPEN, SuggestionState.SNOOZED)
 ACTION_PREFIX = "action_pending:"
@@ -73,6 +74,17 @@ def _snapshot(suggestion: Suggestion) -> dict[str, Any]:
     }
 
 
+def _live(session: Session, suggestion_id: int, verb: str) -> Suggestion:
+    suggestion = session.get(Suggestion, suggestion_id, with_for_update=True)
+    if suggestion is None:
+        raise SuggestionNotFoundError(f"No suggestion has the id {suggestion_id}.")
+    if suggestion.state not in LIVE:
+        raise MoveRefusedError(
+            f"This suggestion was {suggestion.state.value}, so it cannot be {verb}."
+        )
+    return suggestion
+
+
 def _move(
     session: Session,
     suggestion_id: int,
@@ -83,13 +95,7 @@ def _move(
     note: str | None = None,
     actor: str = "user",
 ) -> Suggestion:
-    suggestion = session.get(Suggestion, suggestion_id, with_for_update=True)
-    if suggestion is None:
-        raise SuggestionNotFoundError(f"No suggestion has the id {suggestion_id}.")
-    if suggestion.state not in LIVE:
-        raise MoveRefusedError(
-            f"This suggestion was {suggestion.state.value}, so it cannot be {VERBS[move]}."
-        )
+    suggestion = _live(session, suggestion_id, VERBS[move])
     before = _snapshot(suggestion)
     suggestion.state = TARGETS[move]
     suggestion.state_changed_at = now
@@ -122,6 +128,24 @@ def resolve(session: Session, key: str, note: str, now: datetime) -> None:
     )
     if suggestion_id is not None:
         _move(session, suggestion_id, Move.ACT, now, note=note, actor="system")
+
+
+def pending_action(session: Session, suggestion_id: int) -> ActionPending:
+    """The terms of the split or bonus a live suggestion says is pending, as it stored them,
+    for Kushagra to confirm. Refused when the sources disagree on them.
+    """
+    suggestion = _live(session, suggestion_id, "confirmed")
+    detail = None
+    if suggestion.kind is SuggestionKind.DATA_HEALTH and suggestion.detail is not None:
+        detail = HEALTH.validate_python(suggestion.detail)
+    if not isinstance(detail, ActionPending):
+        raise InvalidMoveError("Only a pending split or bonus can be confirmed.")
+    if detail.dispute is not None:
+        raise MoveRefusedError(
+            f"The sources disagree on this {detail.type.value}: {detail.dispute}. Its terms "
+            "cannot be confirmed from the inbox."
+        )
+    return detail
 
 
 def snooze(session: Session, suggestion_id: int, until: datetime, *, now: datetime) -> Suggestion:

@@ -3,6 +3,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useRules, type ConditionSpec } from '../api/rules'
 import {
+  useConfirmAction,
   useMoveSuggestion,
   useSuggestions,
   type Suggestion,
@@ -227,6 +228,9 @@ function HealthWorking({ suggestion }: { suggestion: Suggestion }) {
 
 function Moves({ suggestion }: { suggestion: Suggestion }) {
   const move = useMoveSuggestion()
+  const confirm = useConfirmAction()
+  const busy = move.isPending || confirm.isPending
+  const pending = suggestion.health?.reason === 'action_pending' ? suggestion.health : null
   const [acting, setActing] = useState(false)
   const [note, setNote] = useState('')
   const noteId = useId()
@@ -257,13 +261,18 @@ function Moves({ suggestion }: { suggestion: Suggestion }) {
         </form>
       ) : (
         <div className={styles.moves} role="group" aria-label={`Moves for ${suggestion.headline}`}>
-          <Button variant="ghost" disabled={move.isPending} onClick={() => snooze(1)}>
+          {pending && !pending.dispute && (
+            <Button variant="primary" disabled={busy} onClick={() => confirm.mutate(id)}>
+              Confirm {pending.ratio_from}:{pending.ratio_to} {pending.type}
+            </Button>
+          )}
+          <Button variant="ghost" disabled={busy} onClick={() => snooze(1)}>
             Snooze 1 day
           </Button>
-          <Button variant="ghost" disabled={move.isPending} onClick={() => snooze(7)}>
+          <Button variant="ghost" disabled={busy} onClick={() => snooze(7)}>
             Snooze 1 week
           </Button>
-          <Button variant="ghost" disabled={move.isPending} onClick={() => move.mutate({ kind: 'dismiss', id })}>
+          <Button variant="ghost" disabled={busy} onClick={() => move.mutate({ kind: 'dismiss', id })}>
             Dismiss
           </Button>
           <Button variant="ghost" onClick={() => setActing(true)}>
@@ -271,9 +280,17 @@ function Moves({ suggestion }: { suggestion: Suggestion }) {
           </Button>
         </div>
       )}
+      {pending?.dispute && (
+        <p className={styles.stateLine}>The sources disagree on the terms, so check them before the action is confirmed.</p>
+      )}
       {move.isError && (
         <p role="alert" className={styles.error}>
           {move.error.message}
+        </p>
+      )}
+      {confirm.isError && (
+        <p role="alert" className={styles.error}>
+          {confirm.error.message}
         </p>
       )}
     </>
