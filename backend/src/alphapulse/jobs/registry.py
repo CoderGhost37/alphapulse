@@ -271,9 +271,8 @@ JOBS: Mapping[str, Job] = {
             name="picks_prices",
             description="While the live feed is up in the session, checks the last trade of "
             "each fund pick he would buy or add today. Tells him once per stock and fund month "
-            "when it trades at or below the month's low, and once when a stock the monthly "
-            "digest said to wait on is back at or below the month's high. Copies it to Telegram "
-            "at once, with any other suggestion waiting to go.",
+            "when it trades at or below the month's low, as a reminder of a buy he has not placed "
+            "yet. Copies it to Telegram at once, with any other suggestion waiting to go.",
             # Every minute of the session, so an alert reaches Telegram within about two
             # minutes of the trade. The `suggestions` job's five minutes would be too slow.
             schedule="* 9-15 * * mon-fri",

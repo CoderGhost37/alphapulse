@@ -234,12 +234,36 @@ def test_price_carries_the_last_close_and_the_fund_months_low_and_high(world: Wo
         "close_date": "2026-11-20",
         "month_low": "80.00000000",
         "month_high": "120.00000000",
-        "within_range": True,
     }
-    assert actions[isin(3)]["price"]["within_range"] is False
     buy = actions[isin(2)]
     assert isinstance(buy["target_value"], str) and isinstance(buy["sizing"]["amount"], str)
     assert buy["sizing"]["shares"] == int(Decimal(buy["target_value"]) // 100)
+
+
+def test_a_pick_far_above_its_fund_months_high_is_a_buy_at_the_last_close(world: World) -> None:
+    world.stocks(40)
+    with Session(world.engine) as session:
+        bar(session, world.ids[3], CLOSE_DAY + timedelta(days=1), "130", "125", "131")
+        session.commit()
+    october(world)
+    world.holds([(40, "1000")])
+    above = {
+        "close": "130.00000000",
+        "close_date": "2026-11-21",
+        "month_low": "80.00000000",
+        "month_high": "120.00000000",
+    }
+
+    buy = by_isin(today(world))[isin(3)]
+    (listed,) = [p for p in get(world, "/api/picks")["picks"] if p["isin"] == isin(3)]
+
+    assert (buy["action"], buy["price"], listed["price"]) == ("buy", above, above)
+    assert buy["sizing"] == {
+        "kind": "shares",
+        "shares": int(Decimal(buy["target_value"]) // 130),
+        "amount": buy["sizing"]["amount"],
+    }
+    assert Decimal(buy["sizing"]["amount"]) == buy["sizing"]["shares"] * 130
 
 
 def test_an_action_carries_its_news_and_its_sectors_reading(world: World) -> None:

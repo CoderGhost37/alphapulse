@@ -21,7 +21,9 @@ HEADINGS = {"sell": "Sell", "trim": "Trim", "buy": "Buy", "add": "Add"}
 
 
 class PicksDigestLine(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    # Lines stored before 24 Nov 2026 also carry `up_to` and `within`, from when the fund
+    # month's high was a buy limit.
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     action: Literal["sell", "trim", "buy", "add"]
     isin: str
@@ -32,10 +34,6 @@ class PicksDigestLine(BaseModel):
     # Shares at the last close, or a buy's target when it could not be sized.
     amount: Decimal | None
     close: Decimal | None
-    # A buy's or add's ceiling: the fund month's high.
-    up_to: Decimal | None
-    # Whether the close is at or under up_to.
-    within: bool | None
 
 
 class PicksDigest(BaseModel):
@@ -56,29 +54,12 @@ class PicksDigest(BaseModel):
     # Every sell, trim, buy and add, in Today's order.
     lines: list[PicksDigestLine]
 
-    def waiting(self) -> frozenset[str]:
-        """ISINs it told him to wait on: a buy or add whose close was above the month's high."""
-        return frozenset(
-            line.isin
-            for line in self.lines
-            if line.action in ("buy", "add") and line.within is False
-        )
-
 
 def _label(name: str, symbol: str | None) -> str:
     return symbol or name
 
 
-def _line(today: Today, action: method.Action) -> PicksDigestLine | None:
-    context = today.context
-
-    def ceiling(
-        instrument_id: int | None, close: Decimal | None
-    ) -> tuple[Decimal | None, bool | None]:
-        found = None if instrument_id is None else context.month_ranges.get(instrument_id)
-        high = None if found is None else found.high
-        return high, method.within_range(close, high)
-
+def _line(action: method.Action) -> PicksDigestLine | None:
     match action:
         case Sell(held=held):
             close = None if held.close is None else held.close.price
@@ -89,8 +70,6 @@ def _line(today: Today, action: method.Action) -> PicksDigestLine | None:
                 shares=held.quantity,
                 amount=None if held.value is None else held.value.quantize(MONEY),
                 close=close,
-                up_to=None,
-                within=None,
             )
         case Trim(pick=pick, shares=shares):
             stock = pick.ranked.stock
@@ -101,12 +80,9 @@ def _line(today: Today, action: method.Action) -> PicksDigestLine | None:
                 shares=Decimal(shares.count),
                 amount=shares.amount.quantize(MONEY),
                 close=shares.close.price,
-                up_to=None,
-                within=None,
             )
         case Add(pick=pick, shares=shares):
             stock = pick.ranked.stock
-            up_to, within = ceiling(stock.instrument_id, shares.close.price)
             return PicksDigestLine(
                 action="add",
                 isin=stock.isin,
@@ -114,15 +90,12 @@ def _line(today: Today, action: method.Action) -> PicksDigestLine | None:
                 shares=Decimal(shares.count),
                 amount=shares.amount.quantize(MONEY),
                 close=shares.close.price,
-                up_to=up_to,
-                within=within,
             )
         case Buy(pick=pick, target_value=target, sizing=sizing):
             if target is None:
                 return None
             stock = pick.ranked.stock
             close = sizing.close.price if isinstance(sizing, Shares | BelowOneShare) else None
-            up_to, within = ceiling(stock.instrument_id, close)
             return PicksDigestLine(
                 action="buy",
                 isin=stock.isin,
@@ -130,8 +103,6 @@ def _line(today: Today, action: method.Action) -> PicksDigestLine | None:
                 shares=Decimal(sizing.count) if isinstance(sizing, Shares) else None,
                 amount=(sizing.amount if isinstance(sizing, Shares) else target).quantize(MONEY),
                 close=close,
-                up_to=up_to,
-                within=within,
             )
         case Hold() | Keep():
             return None
@@ -153,7 +124,7 @@ def digest(today: Today) -> PicksDigest:
         left=[_label(r.stock.name, r.stock.symbol) for r in today.consensus.left()],
         holdings_as_of=today.holdings_as_of,
         counts=counts,
-        lines=[line for a in today.advice.actions if (line := _line(today, a)) is not None],
+        lines=[line for a in today.advice.actions if (line := _line(a)) is not None],
     )
 
 
@@ -181,24 +152,16 @@ def _shares(count: Decimal) -> str:
 
 
 def _words(line: PicksDigestLine) -> str:
-    about = "" if line.amount is None else f"about {inr(line.amount)}"
-    match line.action:
-        case "sell" | "trim":
-            shares = "" if line.shares is None else f" ({_shares(line.shares)})"
-            price = "" if line.close is None else f", {about}{shares}"
-            return f"{line.name} at the market{price or shares}."
-        case "buy" | "add":
-            ceiling = "" if line.up_to is None else f" up to {inr(line.up_to, 2)}"
-            if line.close is None:
-                return f"{line.name}{ceiling}, {about}. No price on file yet."
-            if line.shares is None:
-                return (
-                    f"{line.name}{ceiling}: one share at {inr(line.close, 2)} is more than its "
-                    f"{inr(line.amount or Decimal(0))} share."
-                )
-            wait = ", wait for it" if line.within is False else ""
-            now = f"Last close {inr(line.close, 2)}{wait}."
-            return f"{line.name}{ceiling}, {about} ({_shares(line.shares)}). {now}"
+    about = "" if line.amount is None else f", about {inr(line.amount)}"
+    shares = "" if line.shares is None else f" ({_shares(line.shares)})"
+    if line.close is None:
+        return f"{line.name} at the market{about}{shares}. No price on file yet."
+    if line.shares is None:
+        return (
+            f"{line.name}: one share at {inr(line.close, 2)} is more than its "
+            f"{inr(line.amount or Decimal(0))} share."
+        )
+    return f"{line.name} at the market{about}{shares}."
 
 
 def telegram_body(detail: PicksDigest) -> list[str]:

@@ -27,6 +27,7 @@ from alphapulse.models.enums import (
     SuggestionState,
 )
 from alphapulse.picks import message
+from alphapulse.picks.digest import PicksDigest
 from alphapulse.settings import Settings
 from alphapulse.suggestions.health import HEALTH, ActionPending, InputDue, JobFailed, LoginExpiring
 from alphapulse.suggestions.inputs import ManualInput
@@ -112,7 +113,7 @@ def telegram_text(suggestion: Suggestion) -> str:
             picks = message.MESSAGE.validate_python(suggestion.detail)
         except ValidationError:
             picks = None
-        if picks is not None:
+        if isinstance(picks, PicksDigest | message.PicksGoodPrice):
             return message.telegram_text(picks, suggestion.headline, suggestion.action)
     lines = [suggestion.headline]
     try:

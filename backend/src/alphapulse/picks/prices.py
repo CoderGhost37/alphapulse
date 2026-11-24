@@ -1,9 +1,9 @@
-"""Which fund picks price alerts are due, as a pure function of today's advice, the fund month's
-price range, the stocks the digest said to wait on, and the live quotes.
+"""Which good price alerts are due, as a pure function of today's advice, the fund month's
+price range and the live quotes.
 
 Only a pick he would buy or add today, sized by the same `advise` as the Today screen, and only
-from a fresh trade in today's session. Each level fires once per stock and fund month: `sent`
-holds the keys already stored. A good price already sent makes back in range say nothing new.
+from a fresh trade in today's session. It fires once per stock and fund month: `sent` holds the
+keys already stored.
 """
 
 from collections.abc import Mapping, Set
@@ -13,7 +13,7 @@ from typing import Literal
 from alphapulse.clock import IST
 from alphapulse.live import Quote, Symbol
 from alphapulse.market_calendar import Calendar
-from alphapulse.picks.message import PicksBackInRange, PicksGoodPrice, PriceAlert, price_key
+from alphapulse.picks.message import PicksGoodPrice, price_key
 from alphapulse.picks.method import Add, Advice, Buy, Shares
 from alphapulse.picks.read import MonthRange
 
@@ -39,13 +39,12 @@ def due(
     month: date,
     advice: Advice,
     ranges: Mapping[int, MonthRange],
-    waiting: Set[str],
     quotes: Mapping[Symbol, Quote],
     calendar: Calendar,
     now: datetime,
     sent: Set[str],
-) -> list[PriceAlert]:
-    found: list[PriceAlert] = []
+) -> list[PicksGoodPrice]:
+    found: list[PicksGoodPrice] = []
     for action in advice.actions:
         match action:
             case Buy(pick=pick, sizing=Shares(count=count)):
@@ -57,46 +56,23 @@ def due(
         stock = pick.ranked.stock
         span = None if stock.instrument_id is None else ranges.get(stock.instrument_id)
         quote = quotes.get(Symbol("isin", stock.isin))
-        if span is None or quote is None:
+        if span is None or quote is None or quote.price > span.low:
             continue
         at = _fresh(quote, calendar, now)
-        if at is None:
+        if at is None or price_key(month, stock.isin) in sent:
             continue
-        good = price_key("good_price", month, stock.isin)
-        if quote.price <= span.low:
-            if good not in sent:
-                found.append(
-                    PicksGoodPrice(
-                        message="good_price",
-                        month=month,
-                        isin=stock.isin,
-                        name=stock.name,
-                        action=verb,
-                        price=quote.price,
-                        traded_at=at,
-                        shares=count,
-                        amount=count * quote.price,
-                        month_low=span.low,
-                    )
-                )
-        elif (
-            stock.isin in waiting
-            and quote.price <= span.high
-            and good not in sent
-            and price_key("back_in_range", month, stock.isin) not in sent
-        ):
-            found.append(
-                PicksBackInRange(
-                    message="back_in_range",
-                    month=month,
-                    isin=stock.isin,
-                    name=stock.name,
-                    action=verb,
-                    price=quote.price,
-                    traded_at=at,
-                    shares=count,
-                    amount=count * quote.price,
-                    month_high=span.high,
-                )
+        found.append(
+            PicksGoodPrice(
+                message="good_price",
+                month=month,
+                isin=stock.isin,
+                name=stock.name,
+                action=verb,
+                price=quote.price,
+                traded_at=at,
+                shares=count,
+                amount=count * quote.price,
+                month_low=span.low,
             )
+        )
     return found

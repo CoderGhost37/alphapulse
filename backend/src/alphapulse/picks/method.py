@@ -36,10 +36,11 @@ METHOD: tuple[str, ...] = (
     f"{BAND_PCT}% of your stock money away from its share, and sell a stock only after it falls "
     f"below rank {EXIT_RANK}, so a stock at the edge of the list does not make you trade every "
     "month.",
-    "Fund managers publish what they hold, not what they paid. A fund that bought more of a "
-    "stock did so inside the month its holdings are from, so buy at up to that month's highest "
-    "price: above it you would pay more than any fund that bought that month could have. Share "
-    "counts use the last closing price, and a sale is at the market, about the last close.",
+    "Every order is at the market, about the last close, as soon as the month's list is out, "
+    "and share counts use that close. The low and high of the month the funds disclosed are "
+    "shown as context, never as a limit, because on ten years of daily prices waiting for a "
+    "price at or under that high has not helped, and skipping the stocks that never came back "
+    "cost more.",
 )
 
 HUNDREDTH = Decimal("0.01")
@@ -207,15 +208,6 @@ def consensus(month: Month, stocks: Iterable[Stock]) -> Consensus:
 class Close:
     day: date
     price: Decimal
-
-
-def within_range(close: Decimal | None, month_high: Decimal | None) -> bool | None:
-    """Whether the last close is at or under the fund month's high, the most a fund could have
-    paid. None when either is missing.
-    """
-    if close is None or month_high is None:
-        return None
-    return close <= month_high
 
 
 @dataclass(frozen=True)

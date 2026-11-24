@@ -61,10 +61,8 @@ class PicksPriceOut(BaseModel):
     close_date: date
     month_low: str | None = Field(description="The lowest it traded at in the fund month.")
     month_high: str | None = Field(
-        description="The highest it traded at in the fund month: buy at up to this."
-    )
-    within_range: bool | None = Field(
-        description="Whether the close is at or under month_high. None when either is missing."
+        description="The highest it traded at in the fund month, shown for context and never a "
+        "buy limit."
     )
 
 
@@ -305,13 +303,11 @@ def _price(context: read.Context, instrument_id: int | None) -> PicksPriceOut | 
     if close is None or instrument_id is None:
         return None
     found = context.month_ranges.get(instrument_id)
-    high = None if found is None else found.high
     return PicksPriceOut(
         close=str(close.price),
         close_date=close.day,
         month_low=None if found is None else str(found.low),
-        month_high=None if high is None else str(high),
-        within_range=method.within_range(close.price, high),
+        month_high=None if found is None else str(found.high),
     )
 
 

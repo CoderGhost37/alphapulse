@@ -60,8 +60,8 @@ describe('Today', () => {
   it.each([
     ['Sell', 'Hindustan Unilever', 'All 18 shares about ₹43,400', 'Sell at the market, about ₹2,410.', 'A stock is kept down to rank 35, so your target is 0%. You hold 6.2%.'],
     ['Trim', 'Reliance Industries', '84 shares about ₹1,08,000', 'Trim at the market, about ₹1,287.', 'Target 6.2% of your stocks. You hold 25.74%.'],
-    ['Buy', 'ICICI Bank', '39 shares about ₹54,700', 'Buy at up to ₹1,438. Last close ₹1,402.', 'Target 10% of your stocks. You hold 0%.'],
-    ['Add', 'HDFC Bank', '43 shares about ₹42,400', 'Add at up to ₹1,012. Last close ₹987.', 'Target 10% of your stocks. You hold 3.67%.'],
+    ['Buy', 'ICICI Bank', '39 shares about ₹54,700', 'Buy at the market, about ₹1,402.', 'Target 10% of your stocks. You hold 0%.'],
+    ['Add', 'HDFC Bank', '43 shares about ₹42,400', 'Add at the market, about ₹987.', 'Target 10% of your stocks. You hold 3.67%.'],
   ])('shows a %s row and its Why in the details dialog', async (kind, name, size, priceText, why) => {
     const user = userEvent.setup()
     stubToday(today(ALL))
@@ -105,18 +105,18 @@ describe('Today', () => {
     expect(panel.getByText('19 Nov')).toBeInTheDocument()
     const prices = panel.getByRole('region', { name: 'Prices behind this suggestion' })
     expect(prices).toHaveTextContent('Last close₹1,402.00October low₹1,318.00October high₹1,438.60')
-    expect(prices).toHaveTextContent('We use October’s highest trade as your limit because the funds that bought more did so during that month.')
+    expect(prices).toHaveTextContent('The October low and high are where it traded while the funds bought it, shown for context and not as a limit.')
   })
 
-  it('says to wait when the price is above the month range, and says when no range is on file', async () => {
+  it('buys at the market above the month range, and still when no range is on file', async () => {
     const user = userEvent.setup()
     stubToday(today([buy('Eternal', { price: price('331.00', '318.90') }), buy('Coforge', { price: price('1695.00', null) })]))
     renderApp('/')
     const buys = await group('Buy')
-    expect(row(buys, 'Eternal')).toHaveTextContent('Last close ₹331. Wait for ₹318 or lower.')
-    expect(row(buys, 'Coforge')).toHaveTextContent('Last close ₹1,695.')
+    expect(row(buys, 'Eternal')).toHaveTextContent('Buy at the market, about ₹331.')
+    expect(row(buys, 'Coforge')).toHaveTextContent('Buy at the market, about ₹1,695.')
     await user.click(row(buys, 'Coforge'))
-    expect(screen.getByText('No October prices are on file for this stock, so there is no price limit yet.')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Prices behind this suggestion' })).toHaveTextContent('The market price may change before you place your order.')
   })
 
   it.each([

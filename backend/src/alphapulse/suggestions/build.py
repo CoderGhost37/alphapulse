@@ -15,8 +15,8 @@ every channel. Each suggestion's `key` names its source, so building again adds 
 - `fund_picks:<month>:<file>`: the current month of fund holdings, by the first 12 hex digits
   of its file's SHA-256, once Groww has synced within `PICKS_SYNC_DAYS`. A newer file or month
   closes the live digest, so the inbox holds one.
-- `picks_price:<month>:<level>:<isin>`: a fund pick he would buy or add today traded at a good
-  price or back in range (`picks.prices`), once per stock, level and fund month. Built by the
+- `picks_price:<month>:good_price:<isin>`: a fund pick he would buy or add today traded at or
+  below the fund month's low (`picks.prices`), once per stock and fund month. Built by the
   `picks_prices` job rather than this one, so it reaches Telegram within the minute.
 
 `picks.message.key` makes every fund picks key.
@@ -57,7 +57,7 @@ from alphapulse.models.enums import (
     SuggestionState,
 )
 from alphapulse.picks import message, prices, read
-from alphapulse.picks.digest import PicksDigest, digest
+from alphapulse.picks.digest import digest
 from alphapulse.settings import Settings
 from alphapulse.suggestions import inputs
 from alphapulse.suggestions.channels import deliver, notify
@@ -362,23 +362,11 @@ def price_alerts(session: Session, live: LiveReader, now: datetime) -> int:
         Suggestion.kind == SuggestionKind.FUND_PICKS,
         Suggestion.detail["month"].astext == month.isoformat(),
     )
-    latest_digest = session.scalar(
-        select(Suggestion.detail)
-        .where(*this_month, Suggestion.detail["message"].astext == "digest")
-        .order_by(Suggestion.id.desc())
-        .limit(1)
-    )
-    waiting = (
-        frozenset()
-        if latest_digest is None
-        else PicksDigest.model_validate(latest_digest).waiting()
-    )
     sent = set(session.scalars(select(Suggestion.key).where(*this_month)))
     alerts = prices.due(
         month,
         today.advice,
         today.context.month_ranges,
-        waiting,
         quotes,
         load_calendar(session),
         now,

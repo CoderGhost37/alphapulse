@@ -1,9 +1,8 @@
 import Big from 'big.js'
-import type { ActionKind, PickAction, PickPrice, PickSector, PicksCounts, PicksMonth, PicksPortfolio, Sizing } from '../api/picks'
+import type { ActionKind, PickAction, PickSector, PicksCounts, PicksMonth, PicksPortfolio, Sizing } from '../api/picks'
 import type { SectorStage } from '../api/sectors'
 import {
   formatAboutInr,
-  formatInr,
   formatIstDate,
   formatMonthName,
   formatRupees,
@@ -78,12 +77,11 @@ function heldValue(value: string | null): string {
   return value === null ? 'no price on file yet' : `about ${formatAboutInr(value)}`
 }
 
-/** The "price to look for" sentence. */
+/** The price sentence. Every order is at the market, about the last close. */
 export function priceSentence(action: PickAction): string {
   switch (action.action) {
     case 'buy':
     case 'add':
-      return limitSentence(ACTION_TAG[action.action], action.price)
     case 'sell':
     case 'trim':
       return action.price === null
@@ -93,16 +91,6 @@ export function priceSentence(action: PickAction): string {
     case 'keep':
       return 'No change needed.'
   }
-}
-
-function limitSentence(verb: string, price: PickPrice | null): string {
-  if (price === null) return 'No price on file yet.'
-  if (price.within_range === null || price.month_high === null) return `Last close ${formatRupees(price.close)}.`
-  // Within a rupee of each other, whole rupees can show "now" above a limit it is under.
-  const close = new Big(price.close).minus(price.month_high).abs().lt(1)
-  const now = `Last close ${close ? formatInr(price.close) : formatRupees(price.close)}.`
-  const limit = close ? formatInr(price.month_high) : formatRupees(price.month_high, { round: 'down' })
-  return price.within_range ? `${verb} at up to ${limit}. ${now}` : `${now} Wait for ${limit} or lower.`
 }
 
 const STALE_AFTER_DAYS = 3
@@ -191,6 +179,8 @@ export function quietNote(action: QuietAction): string {
   }
 }
 
+const MARKET_MOVES = 'The market price may change before you place your order.'
+
 /** The line under the price grid, saying what the prices are for. */
 export function pricesNote(action: PickAction, month: PicksMonth): string {
   const name = formatMonthName(month.month, { year: false })
@@ -198,11 +188,11 @@ export function pricesNote(action: PickAction, month: PicksMonth): string {
     case 'buy':
     case 'add':
       return action.price?.month_high == null
-        ? `No ${name} prices are on file for this stock, so there is no price limit yet.`
-        : `We use ${name}’s highest trade as your limit because the funds that bought more did so during that month.`
+        ? MARKET_MOVES
+        : `The ${name} low and high are where it traded while the funds bought it, shown for context and not as a limit. ${MARKET_MOVES}`
     case 'sell':
     case 'trim':
-      return 'The market price may change before you place your order.'
+      return MARKET_MOVES
     case 'hold':
     case 'keep':
       return 'Nothing to place for this stock this month.'

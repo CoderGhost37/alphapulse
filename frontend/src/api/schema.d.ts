@@ -7098,7 +7098,8 @@ export interface components {
         };
         /**
          * PicksBackInRange
-         * @description The digest said to wait, and the last trade is at or below the fund month's high.
+         * @description Never built since 24 Nov 2026, when the month's high stopped being a buy limit. Kept so
+         *     the alerts stored before then still read.
          */
         PicksBackInRange: {
             /**
@@ -7240,14 +7241,11 @@ export interface components {
             name: string;
             /** Shares */
             shares: string | null;
-            /** Up To */
-            up_to: string | null;
-            /** Within */
-            within: boolean | null;
         };
         /**
          * PicksGoodPrice
-         * @description The last trade is at or below the lowest price of the fund month.
+         * @description The last trade is at or below the lowest price of the fund month. A reminder of a buy or
+         *     add still to place, never a price to wait for.
          */
         PicksGoodPrice: {
             /**
@@ -7509,7 +7507,7 @@ export interface components {
             close_date: string;
             /**
              * Month High
-             * @description The highest it traded at in the fund month: buy at up to this.
+             * @description The highest it traded at in the fund month, shown for context and never a buy limit.
              */
             month_high: string | null;
             /**
@@ -7517,11 +7515,6 @@ export interface components {
              * @description The lowest it traded at in the fund month.
              */
             month_low: string | null;
-            /**
-             * Within Range
-             * @description Whether the close is at or under month_high. None when either is missing.
-             */
-            within_range: boolean | null;
         };
         /** PicksSectorOut */
         PicksSectorOut: {

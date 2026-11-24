@@ -122,7 +122,7 @@ function Group({ kind, members, portfolio, row }: { kind: GroupKind; members: Pi
         <div className={styles.columns} aria-hidden>
           <span>Company</span>
           <span>Shares and value</span>
-          <span>Price to look for</span>
+          <span>Price</span>
           <span />
         </div>
         {shown.map((pick) => {
