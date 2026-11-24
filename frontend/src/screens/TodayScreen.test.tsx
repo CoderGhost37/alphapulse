@@ -37,13 +37,14 @@ function row(scope: ReturnType<typeof within>, name: string) {
 }
 
 describe('Today', () => {
-  it('heads the page with the month, his stock value and the counts', async () => {
+  it('heads the page with the month and the counts, and not his stock value', async () => {
     stubToday(today(ALL))
     renderApp('/')
     expect(
       await screen.findByText('October 2026 list from 472 of 480 fund schemes. Prices are closing prices from 21 Nov 2026.'),
     ).toBeInTheDocument()
-    expect(screen.getByText('Your stock value in Groww').nextElementSibling).toHaveTextContent('₹7,00,000')
+    expect(screen.queryByText(/Your stock value in Groww/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/7,00,000/)).not.toBeInTheDocument()
     expect(screen.getByText('1 to sell, 1 to trim, 1 to buy, 1 to add').parentElement).toHaveTextContent(
       '1 to sell, 1 to trim, 1 to buy, 1 to add, 1 needs no change. Keep 1 more just outside the list.',
     )
@@ -132,7 +133,6 @@ describe('Today', () => {
     stubToday(today([buy('ICICI Bank', { sizing: { kind: 'no_budget' }, target_value: null })], { portfolio: { ...PORTFOLIO, holdings_as_of: null, stock_value: '0.0000' } }))
     renderApp('/')
     expect(await screen.findByText('Your Groww holdings are not synced yet, so buys show no share counts.')).toBeInTheDocument()
-    expect(screen.queryByText('Your stock value in Groww')).not.toBeInTheDocument()
     expect(row(await group('Buy'), 'ICICI Bank')).toHaveTextContent('No share count Groww holdings are not synced yet')
   })
 

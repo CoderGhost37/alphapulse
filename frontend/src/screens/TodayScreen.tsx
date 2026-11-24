@@ -6,7 +6,6 @@ import { LoadFailed } from '../components/LoadFailed'
 import { Modal } from '../components/Modal'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
-import { formatRupees } from '../lib/format'
 import { PickDetail } from './PickDetail'
 import { ACTION_TAG, cashSentence, countSummary, coverageLine, type GroupKind, GROUPS, isQuiet, orderLine, pricesLine, priceSentence, type QuietAction, quietNote, staleHoldingsNote } from './pickSentences'
 import styles from './TodayScreen.module.css'
@@ -23,7 +22,6 @@ export function TodayScreen() {
       <PageHeader
         title="Today"
         description={ready ? [coverageLine(ready.month), pricesLine(ready.actions)].filter(Boolean).join(' ') : undefined}
-        actions={ready?.portfolio.holdings_as_of ? <StockValue value={ready.portfolio.stock_value} /> : undefined}
       />
       {today.isPending && <p role="status">Loading today’s suggestions.</p>}
       {today.isError && <LoadFailed message={today.error.message} onRetry={() => void today.refetch()} retrying={today.isFetching} />}
@@ -34,15 +32,6 @@ export function TodayScreen() {
       )}
       {ready && <Suggestions today={ready} />}
     </Page>
-  )
-}
-
-function StockValue({ value }: { value: string }) {
-  return (
-    <dl className={styles.stockValue}>
-      <dt>Your stock value in Groww</dt>
-      <dd>{formatRupees(value)}</dd>
-    </dl>
   )
 }
 
