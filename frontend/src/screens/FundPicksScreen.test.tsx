@@ -41,7 +41,7 @@ describe('Fund picks', () => {
     expect(await screen.findByRole('table', { name: 'October 2026 top 4 stocks' })).toBeInTheDocument()
     expect(screen.getByText(/472 of 480 schemes read, compared with September 2026\./)).toBeInTheDocument()
     const method = within(screen.getByRole('region', { name: 'How this list is made' }))
-    expect(method.getByText('Buy at up to the fund month’s highest price.')).toBeInTheDocument()
+    expect(method.getByText('Every order is at the market, about the last close.')).toBeInTheDocument()
 
     const icici = rowOf('ICICI Bank')
     expect(icici.getByText('10.00%')).toBeInTheDocument()

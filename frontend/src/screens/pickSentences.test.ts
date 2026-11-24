@@ -5,23 +5,18 @@ import { cashSentence, countSummary, coverageLine, orderLine, priceSentence, pri
 const NOT_SYNCED = { ...PORTFOLIO, holdings_as_of: null }
 
 describe('the price sentence', () => {
-  it('gives the month high as the limit when the price is inside the range', () => {
-    expect(priceSentence(buy('ICICI Bank'))).toBe('Buy at up to ₹1,438. Last close ₹1,402.')
-    expect(priceSentence(add('HDFC Bank'))).toBe('Add at up to ₹1,012. Last close ₹987.')
+  it('buys and adds at the market, about the last close', () => {
+    expect(priceSentence(buy('ICICI Bank'))).toBe('Buy at the market, about ₹1,402.')
+    expect(priceSentence(add('HDFC Bank'))).toBe('Add at the market, about ₹987.')
   })
 
-  it('says to wait when the price is above the range', () => {
-    expect(priceSentence(buy('Eternal', { price: price('331.00', '318.90') }))).toBe('Last close ₹331. Wait for ₹318 or lower.')
-    expect(priceSentence(buy('Near Co', { price: price('100.80', '100.85') }))).toBe('Buy at up to ₹100.85. Last close ₹100.80.')
-    expect(priceSentence(buy('Near Co', { price: price('100.90', '100.85') }))).toBe('Last close ₹100.90. Wait for ₹100.85 or lower.')
-  })
-
-  it('gives only the price when no month range is on file', () => {
-    expect(priceSentence(buy('Eternal', { price: price('331.00', null) }))).toBe('Last close ₹331.')
+  it('buys at the market however far the price is above the fund month’s high', () => {
+    expect(priceSentence(buy('Eternal', { price: price('331.00', '318.90') }))).toBe('Buy at the market, about ₹331.')
+    expect(priceSentence(buy('Coforge', { price: price('1695.00', null) }))).toBe('Buy at the market, about ₹1,695.')
   })
 
   it('says when no price is on file at all', () => {
-    expect(priceSentence(buy('Eternal', { price: null }))).toBe('No price on file yet.')
+    expect(priceSentence(buy('Eternal', { price: null }))).toBe('Buy at the market. No price on file yet.')
   })
 
   it('sells and trims at the market', () => {
@@ -121,11 +116,11 @@ describe('the quiet notes and price notes', () => {
     expect(quietNote(keep('TCS'))).toBe('Rank 29')
   })
 
-  it('explains the limit for a buy, or that there is none', () => {
-    expect(pricesNote(buy('ICICI Bank'), OCTOBER)).toBe('We use October’s highest trade as your limit because the funds that bought more did so during that month.')
-    expect(pricesNote(buy('Eternal', { price: price('331.00', null) }), OCTOBER)).toBe(
-      'No October prices are on file for this stock, so there is no price limit yet.',
+  it('shows the fund month’s range as context, never as a limit', () => {
+    expect(pricesNote(buy('ICICI Bank'), OCTOBER)).toBe(
+      'The October low and high are where it traded while the funds bought it, shown for context and not as a limit. The market price may change before you place your order.',
     )
+    expect(pricesNote(buy('Eternal', { price: price('331.00', null) }), OCTOBER)).toBe('The market price may change before you place your order.')
     expect(pricesNote(sell('Cipla'), OCTOBER)).toBe('The market price may change before you place your order.')
   })
 })

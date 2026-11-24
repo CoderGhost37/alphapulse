@@ -209,7 +209,7 @@ export function fundPicks(overrides: Partial<FundPicks> = {}): FundPicks {
     left: [mover(27, 'Tata Steel', { previous_rank: 22 })],
     most_bought: [mover(9, 'Kotak Mahindra Bank', { net_buyers: 42 })],
     most_sold: [mover(10, 'Infosys', { net_buyers: -15, added: 1, increased: 37, reduced: 41, removed: 12 })],
-    method: ['The list is the 25 Indian stocks that India’s diversified equity funds hold the most.', 'Buy at up to the fund month’s highest price.'],
+    method: ['The list is the 25 Indian stocks that India’s diversified equity funds hold the most.', 'Every order is at the market, about the last close.'],
     ...overrides,
   }
 }
