@@ -33,7 +33,7 @@ from alphapulse.live import (
 from alphapulse.market_calendar import Calendar
 from alphapulse.models import Suggestion
 from alphapulse.models.enums import JobStatus, SuggestionKind, SuggestionState
-from alphapulse.picks.message import PicksBackInRange, PicksGoodPrice, price_key
+from alphapulse.picks.message import PicksGoodPrice, price_key
 from alphapulse.picks.method import Advice, Held, advise, consensus
 from alphapulse.picks.prices import due
 from alphapulse.picks.read import MonthRange
@@ -59,15 +59,13 @@ def alerts(
     quotes: dict[int, Quote],
     *,
     now: datetime = NOW,
-    waiting: frozenset[str] = frozenset(),
     sent: frozenset[str] = frozenset(),
     holdings: list[Held] | None = None,
-) -> list[PicksGoodPrice | PicksBackInRange]:
+) -> list[PicksGoodPrice]:
     return due(
         OCTOBER,
         advice(holdings),
         RANGES,
-        waiting,
         {Symbol("isin", isin(i)): q for i, q in quotes.items()},
         Calendar.of(),
         now,
@@ -107,27 +105,19 @@ def test_a_pick_he_now_holds_within_its_band_alerts_nothing() -> None:
     assert alerts({1: quote("70", NOW)}, holdings=holdings) == []
 
 
-def test_back_in_range_is_only_for_a_stock_the_digest_said_to_wait_on() -> None:
-    found = alerts({2: quote("119.50", NOW), 3: quote("119.50", NOW)}, waiting=frozenset({isin(2)}))
+def test_a_trade_above_the_month_low_alerts_nothing_however_high_it_is() -> None:
+    found = alerts({2: quote("119.50", NOW), 3: quote("80.01", NOW), 4: quote("150", NOW)})
 
-    assert [(type(a), a.isin) for a in found] == [(PicksBackInRange, isin(2))]
-    assert isinstance(found[0], PicksBackInRange)
-    assert found[0].month_high == D(120)
+    assert found == []
 
 
-def test_a_waited_stock_at_its_low_is_one_good_price_not_two_alerts() -> None:
-    found = alerts({2: quote("79", NOW)}, waiting=frozenset({isin(2)}))
+def test_a_good_price_fires_once_per_stock_and_fund_month() -> None:
+    sent = frozenset({price_key(OCTOBER, isin(2))})
 
-    assert [type(a) for a in found] == [PicksGoodPrice]
-
-
-def test_each_level_fires_once_and_a_sent_good_price_silences_back_in_range() -> None:
-    good, back = (price_key(level, OCTOBER, isin(2)) for level in ("good_price", "back_in_range"))
-    waiting = frozenset({isin(2)})
-
-    assert alerts({2: quote("79", NOW)}, waiting=waiting, sent=frozenset({good})) == []
-    assert alerts({2: quote("100", NOW)}, waiting=waiting, sent=frozenset({back})) == []
-    assert alerts({2: quote("100", NOW)}, waiting=waiting, sent=frozenset({good})) == []
+    assert alerts({2: quote("79", NOW)}, sent=sent) == []
+    assert [a.isin for a in alerts({2: quote("79", NOW), 3: quote("79", NOW)}, sent=sent)] == [
+        isin(3)
+    ]
 
 
 @pytest.fixture
@@ -209,9 +199,10 @@ def price_suggestions(world: World) -> list[Suggestion]:
 
 GOOD_PRICE = (
     "Good price: Stock 1 Limited\n"
-    "Now ₹80.00. That is at or below ₹80.00, the lowest price it traded at in October, the "
-    "month funds disclosed. No fund could have paid less that month.\n"
-    "It is on your buy list: about ₹320 (4 shares).\n"
+    "Now ₹80.00, at or below ₹80.00, the lowest price it traded at in October, the month funds "
+    "disclosed.\n"
+    "If you have not bought it yet, it is on your buy list: about ₹320 (4 shares).\n"
+    "Buys on the list are at the market, so this is a reminder, not a price to wait for.\n"
     "You place the order yourself. Open Today in AlphaPulse for why."
 )
 
@@ -286,32 +277,59 @@ def test_nothing_is_said_while_the_feed_is_not_live(
     assert price_suggestions(world) == []
 
 
-def test_back_in_range_follows_the_digest_that_said_to_wait(
-    world: World, redis: Redis, telegram: FakeTelegram, telegram_on: Settings
+def test_a_pick_far_above_the_month_high_brings_no_price_alert_after_the_digest(
+    world: World, redis: Redis
 ) -> None:
     ready(world)
     with Session(world.engine) as session:
         bar(session, world.ids[2], date(2026, 11, 21), "130", "125", "131")
-        session.commit()
-    feed(redis, {2: ("119.50", NOW), 3: ("119.50", NOW)}, Live())
-    assert check(world, redis) == 0
-    with Session(world.engine) as session:
         build(session, NOW, JOBS)
         session.commit()
-    telegram.texts.clear()
+    feed(redis, {2: ("119.50", NOW), 3: ("119.50", NOW)}, Live())
 
-    assert check(world, redis) == 1
+    assert check(world, redis) == 0
+    assert price_suggestions(world) == []
 
-    assert [s.key for s in price_suggestions(world)] == [
-        f"picks_price:2026-10:back_in_range:{isin(2)}"
-    ]
-    backs = [t for t in sent_texts(world, telegram_on, telegram) if t.startswith("Back")]
-    assert backs == [
-        "Back in range: Stock 2 Limited\n"
-        "Now ₹119.50. The October list said to wait for ₹120.00 or lower.\n"
-        "It is on your buy list: about ₹359 (3 shares).\n"
-        "You place the order yourself. Open Today in AlphaPulse for why."
-    ]
+
+def test_a_back_in_range_alert_stored_before_the_buy_limit_went_still_shows_in_the_inbox(
+    world: World, telegram: FakeTelegram, telegram_on: Settings
+) -> None:
+    with Session(world.engine) as session:
+        session.add(
+            Suggestion(
+                kind=SuggestionKind.FUND_PICKS,
+                key=f"picks_price:2026-10:back_in_range:{isin(2)}",
+                headline="Back in range: Stock 2 Limited",
+                action="You place the order yourself.",
+                created_at=NOW - timedelta(minutes=11),
+                state=SuggestionState.OPEN,
+                state_changed_at=NOW - timedelta(minutes=11),
+                detail={
+                    "message": "back_in_range",
+                    "month": "2026-10-01",
+                    "isin": isin(2),
+                    "name": "Stock 2 Limited",
+                    "action": "buy",
+                    "price": "119.50",
+                    "traded_at": (NOW - timedelta(minutes=11)).isoformat(),
+                    "shares": 3,
+                    "amount": "358.50",
+                    "month_high": "120.00",
+                },
+            )
+        )
+        session.commit()
+
+    with world.client() as client:
+        inbox = client.get("/api/suggestions").json()["suggestions"]
+
+    (shown,) = [s for s in inbox if s["kind"] == "fund_picks"]
+    assert (shown["headline"], shown["picks"]["message"], shown["picks"]["month_high"]) == (
+        "Back in range: Stock 2 Limited",
+        "back_in_range",
+        "120.00",
+    )
+    assert sent_texts(world, telegram_on, telegram) == []
 
 
 def test_a_new_digest_leaves_a_price_alert_open(world: World, redis: Redis) -> None:

@@ -7098,7 +7098,8 @@ export interface components {
         };
         /**
          * PicksBackInRange
-         * @description The digest said to wait, and the last trade is at or below the fund month's high.
+         * @description Never built since 24 Nov 2026, when the month's high stopped being a buy limit. Kept so
+         *     the alerts stored before then still read.
          */
         PicksBackInRange: {
             /**
@@ -7247,7 +7248,8 @@ export interface components {
         };
         /**
          * PicksGoodPrice
-         * @description The last trade is at or below the lowest price of the fund month.
+         * @description The last trade is at or below the lowest price of the fund month. A reminder of a buy or
+         *     add still to place, never a price to wait for.
          */
         PicksGoodPrice: {
             /**
