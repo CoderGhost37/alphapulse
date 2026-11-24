@@ -139,6 +139,18 @@ describe('sidebar', () => {
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute('aria-expanded', 'true')
   })
 
+  it('keeps the logo word and every label in the collapsed rail, where they are faded, not removed', async () => {
+    renderApp('/picks')
+    const sidebar = screen.getByRole('complementary')
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+
+    expect(sidebar).toHaveTextContent('AlphaPulse')
+    expect(mainNav().getAllByRole('link').map((link) => link.textContent)).toEqual(SIDEBAR.map(([label]) => label))
+    const theme = within(sidebar).getByRole('button', { name: 'Switch to dark theme' })
+    expect(theme).toHaveTextContent('Dark')
+    expect(theme).toHaveAttribute('title', 'Switch to dark theme')
+  })
+
   it('opens a phone menu, closes after navigation, and never mounts it on desktop', async () => {
     const user = userEvent.setup()
     vi.stubGlobal('innerWidth', 390)

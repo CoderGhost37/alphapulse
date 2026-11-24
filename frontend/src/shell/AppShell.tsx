@@ -134,7 +134,7 @@ function DesktopSidebar({ theme, onToggleTheme }: NavigationChromeProps) {
       <div className={styles.sidebarFoot}>
         <AccountActions compact={collapsed} />
         <div className={styles.sidebarTheme}>
-          <ThemeToggle theme={theme} onToggle={onToggleTheme} compact={collapsed} />
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} rail={collapsed} />
         </div>
       </div>
     </aside>

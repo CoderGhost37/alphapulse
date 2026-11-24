@@ -28,65 +28,113 @@
   clip-path: none;
 }
 
+/*
+ * Collapsing animates the width and fades the labels. Every icon sits on one vertical line,
+ * the middle of the collapsed rail, in both states, so that none of them moves sideways and
+ * nothing jumps when the animation ends. Only the collapse button travels, from beside the
+ * logo to under it.
+ */
 .sidebar {
+  --rail: 72px;
+  /* The rail's middle, inside its 1px right border. */
+  --rail-axis: calc((var(--rail) - 1px) / 2);
+  /* What puts an 18px icon on that line inside the 12px sidebar padding. Nav.module.css reads it. */
+  --nav-inset: calc(var(--rail-axis) - var(--ap-space-3) - 9px);
   position: sticky;
   top: 0;
   display: flex;
   flex-direction: column;
   width: 240px;
   height: 100dvh;
+  overflow: hidden;
   background: var(--ap-surface);
   border-top: 3px solid var(--ap-brand);
   border-right: 1px solid var(--ap-border);
+  transition: width var(--ap-duration) var(--ap-ease);
 }
 
 .sidebar[data-collapsed="true"] {
-  width: 72px;
-}
-
-.sidebarTop,
-.sidebarFoot {
-  display: flex;
-  flex: none;
-  padding: var(--ap-space-3);
+  width: var(--rail);
 }
 
 .sidebarTop {
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ap-space-2);
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  height: 60px;
+  /* The 28px logo mark, centred on the line. */
+  padding: var(--ap-space-4) 0 0 calc(var(--rail-axis) - 14px);
   border-bottom: 1px solid var(--ap-border);
+  transition: height var(--ap-duration) var(--ap-ease);
 }
 
+/* Room for the collapse button under the logo mark. */
 .sidebar[data-collapsed="true"] .sidebarTop {
-  flex-direction: column;
+  height: 100px;
 }
 
-.sidebarToggle {
-  min-width: 36px;
-  padding-inline: var(--ap-space-2);
+.sidebar .sidebarToggle {
+  position: absolute;
+  top: var(--ap-space-3);
+  right: var(--ap-space-3);
+  width: 36px;
+  padding-inline: 0;
+  transition:
+    background var(--ap-duration-fast) var(--ap-ease),
+    border-color var(--ap-duration-fast) var(--ap-ease),
+    top var(--ap-duration) var(--ap-ease),
+    right var(--ap-duration) var(--ap-ease);
+}
+
+.sidebar[data-collapsed="true"] .sidebarToggle {
+  top: 52px;
+  right: calc(var(--rail-axis) - 18px);
 }
 
 .sidebarLinks {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
   padding: var(--ap-space-3);
 }
 
 .sidebarFoot {
+  display: flex;
+  flex: none;
   flex-direction: column;
   gap: var(--ap-space-2);
+  padding: var(--ap-space-3);
   border-top: 1px solid var(--ap-border);
 }
 
-.sidebarTheme {
-  display: flex;
+/* The theme toggle is a 16px icon inside a 1px border, so the same inset centres it. */
+.sidebarTheme button {
+  justify-content: flex-start;
+  gap: var(--ap-space-3);
+  width: 100%;
+  padding-inline: var(--nav-inset);
 }
 
-.sidebar[data-collapsed="true"] .sidebarTheme {
-  justify-content: center;
+.sidebarTheme span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: opacity var(--ap-duration) var(--ap-ease);
+}
+
+.sidebar[data-collapsed="true"] .sidebarTheme span {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .sidebarTop,
+  .sidebar .sidebarToggle,
+  .sidebarTheme span {
+    transition: none;
+  }
 }
 
 .menu {
