@@ -29843,7 +29843,7 @@
     },
     "/api/suggestions/{suggestion_id}/confirm-action": {
       "post": {
-        "description": "Confirm the split or bonus a live `action_pending` suggestion found, on the terms it\nstored, and mark the suggestion acted. Every account's lots of the share are rebuilt as\n`POST /api/corporate-actions` rebuilds them, audited as `corporate_action_add` and\n`suggestion_act`. Refused when the sources disagree on the terms.",
+        "description": "Confirm the split or bonus a live `action_pending` suggestion found, on the terms it\nstored, and mark the suggestion acted. Every account's lots of the share are rebuilt as\n`POST /api/corporate-actions` rebuilds them, audited as `corporate_action_add` and\n`suggestion_act`. Refused unless the action is still pending now, on the same terms, and\nthe sources agree on them.",
         "operationId": "confirm_action_api_suggestions__suggestion_id__confirm_action_post",
         "parameters": [
           {

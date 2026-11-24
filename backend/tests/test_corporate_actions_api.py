@@ -16,7 +16,7 @@ from test_suggestions import fail
 
 from alphapulse.api import create_app
 from alphapulse.jobs.registry import JOBS
-from alphapulse.models import Instrument, Transaction
+from alphapulse.models import Instrument, ListedActionSnapshot, Transaction
 from alphapulse.models.enums import ListedAction, Source, TransactionType
 from alphapulse.settings import Settings
 from alphapulse.suggestions.build import build
@@ -425,7 +425,6 @@ def tcs_row(session: Session) -> Instrument:
     return session.scalars(select(Instrument).where(Instrument.isin == TCS)).one()
 
 
-@pytest.mark.xfail(strict=True, reason="Confirm enters the terms the reminder froze")
 def test_confirm_is_refused_once_the_action_is_no_longer_pending(
     client: TestClient, clean_ops: Engine
 ) -> None:
@@ -444,7 +443,6 @@ def test_confirm_is_refused_once_the_action_is_no_longer_pending(
     assert (left["id"], left["state"]) == (reminder["id"], "open")
 
 
-@pytest.mark.xfail(strict=True, reason="Confirm enters the terms the reminder froze")
 def test_confirm_is_refused_when_the_sources_came_to_disagree_after_the_reminder(
     client: TestClient, clean_ops: Engine, tmp_path: Path
 ) -> None:
@@ -460,6 +458,33 @@ def test_confirm_is_refused_when_the_sources_came_to_disagree_after_the_reminder
 
 
 BONUS_DAY = date(2025, 1, 15)
+
+
+def test_confirm_is_refused_when_the_listed_ratio_changed_after_the_reminder(
+    client: TestClient, clean_ops: Engine, tmp_path: Path
+) -> None:
+    with Session(clean_ops) as session, session.begin():
+        listed_action(session, tmp_path, tcs_row(session), ListedAction.BONUS, BONUS_DAY, (1, 1))
+    trades(client, TCS, ("buy", "2024-06-10", "10"))
+    with Session(clean_ops) as session, session.begin():
+        build(session, NOW, {})
+    (reminder,) = action_reminders(client)
+    with Session(clean_ops) as session, session.begin():
+        earlier = session.scalars(
+            select(ListedActionSnapshot).where(ListedActionSnapshot.kind == ListedAction.BONUS)
+        ).one()
+        earlier.known_from -= timedelta(days=1)
+        session.flush()
+        listed_action(session, tmp_path, tcs_row(session), ListedAction.BONUS, BONUS_DAY, (1, 2))
+
+    response = confirm(client, reminder["id"])
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "The sources now state 1:2, not the 1:1 bonus with ex-date 15 Jan 2025 this reminder "
+        "holds. It is not entered."
+    )
+    assert ok(client.get("/api/corporate-actions", params={"isin": TCS})) == []
 
 
 @pytest.mark.xfail(strict=True, reason="an open reminder keeps the detail it was built with")

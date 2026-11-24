@@ -281,7 +281,8 @@ def confirm_action(suggestion_id: int, db: Db, now: Now) -> InboxSuggestionOut:
     """Confirm the split or bonus a live `action_pending` suggestion found, on the terms it
     stored, and mark the suggestion acted. Every account's lots of the share are rebuilt as
     `POST /api/corporate-actions` rebuilds them, audited as `corporate_action_add` and
-    `suggestion_act`. Refused when the sources disagree on the terms.
+    `suggestion_act`. Refused unless the action is still pending now, on the same terms, and
+    the sources agree on them.
     """
     try:
         terms = store.pending_action(db, suggestion_id)
@@ -295,7 +296,7 @@ def confirm_action(suggestion_id: int, db: Db, now: Now) -> InboxSuggestionOut:
     except Refusals as error:
         raise _refused(error) from None
     guard(
-        lambda: actions.add_action(
+        lambda: actions.confirm_pending(
             db,
             transactions.resolve_instrument(db, terms.isin),
             terms.type,
