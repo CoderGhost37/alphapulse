@@ -1,4 +1,3 @@
-import Big from 'big.js'
 import type { FundPick, FundPicks, PicksMonth, PicksMover, PicksPortfolio, PicksToday, PickAction, PickPrice } from '../api/picks'
 import type { ActionOf } from '../screens/pickSentences'
 
@@ -45,7 +44,6 @@ export function price(close: string, high: string | null, low: string | null = n
     close_date: '2026-11-21',
     month_low: high === null ? null : (low ?? close),
     month_high: high,
-    within_range: high === null ? null : new Big(close).lte(high),
   }
 }
 

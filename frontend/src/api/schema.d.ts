@@ -7241,10 +7241,6 @@ export interface components {
             name: string;
             /** Shares */
             shares: string | null;
-            /** Up To */
-            up_to: string | null;
-            /** Within */
-            within: boolean | null;
         };
         /**
          * PicksGoodPrice
@@ -7511,7 +7507,7 @@ export interface components {
             close_date: string;
             /**
              * Month High
-             * @description The highest it traded at in the fund month: buy at up to this.
+             * @description The highest it traded at in the fund month, shown for context and never a buy limit.
              */
             month_high: string | null;
             /**
@@ -7519,11 +7515,6 @@ export interface components {
              * @description The lowest it traded at in the fund month.
              */
             month_low: string | null;
-            /**
-             * Within Range
-             * @description Whether the close is at or under month_high. None when either is missing.
-             */
-            within_range: boolean | null;
         };
         /** PicksSectorOut */
         PicksSectorOut: {

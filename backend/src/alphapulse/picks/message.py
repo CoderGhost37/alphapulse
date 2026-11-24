@@ -14,8 +14,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter
 from alphapulse.picks.digest import PicksDigest, inr, month_name, telegram_body
 
 PICKS_ACTION = (
-    "Consider these changes to follow what India's fund managers hold. The prices come from "
-    "stored closes and the funds' month, and you place every order yourself."
+    "Consider these changes to follow what India's fund managers hold. Every order is at the "
+    "market, about the last close, and you place each one yourself."
 )
 PRICE_ACTION = "You place the order yourself."
 PICKS_WHERE = "Open Today in AlphaPulse for why."

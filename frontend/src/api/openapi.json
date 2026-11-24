@@ -10892,7 +10892,6 @@
         "type": "object"
       },
       "PicksDigestLine": {
-        "additionalProperties": false,
         "properties": {
           "action": {
             "enum": [
@@ -10944,28 +10943,6 @@
               }
             ],
             "title": "Shares"
-          },
-          "up_to": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Up To"
-          },
-          "within": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Within"
           }
         },
         "required": [
@@ -10974,9 +10951,7 @@
           "name",
           "shares",
           "amount",
-          "close",
-          "up_to",
-          "within"
+          "close"
         ],
         "title": "PicksDigestLine",
         "type": "object"
@@ -11611,7 +11586,7 @@
                 "type": "null"
               }
             ],
-            "description": "The highest it traded at in the fund month: buy at up to this.",
+            "description": "The highest it traded at in the fund month, shown for context and never a buy limit.",
             "title": "Month High"
           },
           "month_low": {
@@ -11625,26 +11600,13 @@
             ],
             "description": "The lowest it traded at in the fund month.",
             "title": "Month Low"
-          },
-          "within_range": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Whether the close is at or under month_high. None when either is missing.",
-            "title": "Within Range"
           }
         },
         "required": [
           "close",
           "close_date",
           "month_low",
-          "month_high",
-          "within_range"
+          "month_high"
         ],
         "title": "PicksPriceOut",
         "type": "object"

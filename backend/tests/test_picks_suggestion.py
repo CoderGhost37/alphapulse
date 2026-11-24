@@ -166,7 +166,7 @@ def test_the_telegram_message_names_coverage_changes_and_at_most_12_orders(
         "Sell\n- S40 at the market, about ₹10,000 (100 shares).",
     ]
     buys = paragraphs[5].split("\n")
-    assert buys[:2] == ["Buy", "- S30 up to ₹120.00, about ₹400 (4 shares). Last close ₹100.00."]
+    assert buys[:2] == ["Buy", "- S30 at the market, about ₹400 (4 shares)."]
     assert len(buys) == 1 + 11
     assert paragraphs[6:] == [
         "and 14 more\n1 holding needs no change.",
@@ -215,10 +215,59 @@ def test_the_inbox_shows_the_digest_as_it_was_built(world: World) -> None:
         "shares": "100.000000",
         "amount": "10000.0000",
         "close": "100.00000000",
-        "up_to": None,
-        "within": None,
     }
     assert len(digest["lines"]) == 26
+
+
+def test_a_digest_stored_while_the_month_high_was_a_limit_still_shows_in_the_inbox(
+    world: World,
+) -> None:
+    waited = {
+        "action": "buy",
+        "isin": isin(3),
+        "name": "S3",
+        "shares": "4.000000",
+        "amount": "520.0000",
+        "close": "130.00000000",
+        "up_to": "120.00000000",
+        "within": False,
+    }
+    with Session(world.engine) as session:
+        session.add(
+            Suggestion(
+                kind=SuggestionKind.FUND_PICKS,
+                key="fund_picks:2026-10:0123456789ab",
+                headline="October 2026 fund picks are ready",
+                action=PICKS_ACTION,
+                created_at=NOW,
+                state=SuggestionState.OPEN,
+                state_changed_at=NOW,
+                detail={
+                    "message": "digest",
+                    "month": "2026-10-01",
+                    "file_sha256": "0123456789abcdef" * 4,
+                    "previous_month": "2026-09-01",
+                    "schemes_read": 330,
+                    "schemes_expected": 333,
+                    "entered": [],
+                    "left": [],
+                    "holdings_as_of": SYNC_DAY.isoformat(),
+                    "counts": {"sell": 0, "trim": 0, "buy": 1, "add": 0, "hold": 0, "keep": 0},
+                    "lines": [waited],
+                },
+            )
+        )
+        session.commit()
+    app = create_app(Settings(raw_data_dir=world.store), clock=FakeClock(NOW, timedelta(0)))
+
+    with api_client(app) as client:
+        body = client.get("/api/suggestions").json()
+
+    (found,) = [s for s in body["suggestions"] if s["kind"] == "fund_picks"]
+    assert found["headline"] == "October 2026 fund picks are ready"
+    assert found["picks"]["lines"] == [
+        {k: v for k, v in waited.items() if k not in ("up_to", "within")}
+    ]
 
 
 def test_telegram_gets_fund_picks_login_expiry_amc_files_and_failures_of_jobs_that_block_picks(
