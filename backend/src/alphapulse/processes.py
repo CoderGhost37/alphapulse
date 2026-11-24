@@ -29,7 +29,7 @@ PROCESSES: dict[str, Process] = {
         Process("worker", "Scheduler and jobs. Reads broker secrets and API keys.", worker.run),
         Process(
             "feed",
-            "Live quotes for held, watched and fund pick names. Reads only the Upstox token.",
+            "Live quotes for held and watched names. Reads only the Upstox token.",
             feed.run,
         ),
     )
