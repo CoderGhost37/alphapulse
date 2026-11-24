@@ -114,9 +114,9 @@ export interface paths {
         put?: never;
         /**
          * Log In
-         * @description Starts a 30-day session in an HttpOnly cookie. After 5 failures within 15 minutes every
-         *     login is refused for 15 minutes, the right password included. No refusal repeats what was
-         *     sent.
+         * @description Starts a 30-day session in an HttpOnly cookie. An address with 5 failures within 15
+         *     minutes is refused, the right password included, until the oldest of them is 15 minutes
+         *     old; other addresses are not. No refusal repeats what was sent.
          */
         post: operations["log_in_api_auth_login_post"];
         delete?: never;
@@ -198,8 +198,9 @@ export interface paths {
         /**
          * Unlock Portfolio
          * @description Opens the portfolio routes to this browser for 12 hours, in an HttpOnly cookie of its
-         *     own that ends with the session. After 5 failures within 15 minutes every unlock is refused
-         *     for 15 minutes, the right password included. No refusal repeats what was sent.
+         *     own that ends with the session. An address with 5 failures within 15 minutes is refused,
+         *     the right password included, until the oldest of them is 15 minutes old; other addresses
+         *     are not. No refusal repeats what was sent.
          */
         post: operations["unlock_portfolio_api_auth_portfolio_unlock_post"];
         delete?: never;

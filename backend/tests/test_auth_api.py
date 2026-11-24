@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -259,6 +260,7 @@ def test_a_wrong_password_is_refused_and_audited_without_the_password(
     assert failed.after == {
         "client": "testclient",
         "forwarded_for": "100.64.0.7",
+        "source": "testclient",
         "failures": 1,
     }
     logged = json.dumps([entry.after for entry in audit(clean_ops)])
@@ -293,29 +295,119 @@ def test_a_malformed_login_gets_one_fixed_answer(
 
 # The throttle
 
+KUSHAGRA = "203.0.113.99"
+STRANGER = "198.51.100.7"
 
-def test_five_failures_lock_logins_for_fifteen_minutes_even_for_the_right_password(
-    clean_ops: Engine, client: TestClient, clock: FakeClock
+
+@contextmanager
+def browser(app: FastAPI, address: str) -> Iterator[TestClient]:
+    """A browser at `address` as the deployed chain delivers it: through vite preview on
+    loopback, which passes on the X-Forwarded-For that Caddy set to the address it saw.
+    """
+    headers = {**CSRF, "x-forwarded-for": address}
+    with TestClient(app, headers=headers, client=("127.0.0.1", 50000)) as client:
+        yield client
+
+
+def test_five_failures_refuse_an_address_until_the_oldest_is_fifteen_minutes_old(
+    clean_ops: Engine, app: FastAPI, clock: FakeClock
 ) -> None:
     set_password(clean_ops)
 
-    assert [log_in(client, f"wrong-guess-{n}") for n in range(4)] == [401] * 4
-    clock.now += timedelta(minutes=10)
-    fifth = client.post("/api/auth/login", json={"password": "wrong-guess-5"})
-    assert fifth.status_code == 429
-    assert fifth.json() == {"detail": "Too many failed logins. Try again in 15 minutes."}
-    assert fifth.headers["retry-after"] == "900"
+    with browser(app, KUSHAGRA) as client:
+        assert [log_in(client, f"wrong-guess-{n}") for n in range(4)] == [401] * 4
+        clock.now += timedelta(minutes=10)
+        fifth = client.post("/api/auth/login", json={"password": "wrong-guess-5"})
+        assert fifth.status_code == 429
+        assert fifth.json() == {"detail": "Too many failed logins. Try again in 5 minutes."}
+        assert fifth.headers["retry-after"] == "300"
 
-    clock.now += timedelta(minutes=14, seconds=30)
-    refused = client.post("/api/auth/login", json={"password": PASSWORD})
-    assert refused.status_code == 429
-    assert refused.json() == {"detail": "Too many failed logins. Try again in 1 minute."}
-    assert refused.headers["retry-after"] == "30"
-    assert client.get("/api/jobs").status_code == 401
+        clock.now += timedelta(minutes=4, seconds=30)
+        refused = client.post("/api/auth/login", json={"password": PASSWORD})
+        assert refused.status_code == 429
+        assert refused.json() == {"detail": "Too many failed logins. Try again in 1 minute."}
+        assert refused.headers["retry-after"] == "30"
+        assert client.get("/api/jobs").status_code == 401
 
-    clock.now += timedelta(seconds=30)
-    assert log_in(client) == 204
-    assert client.get("/api/jobs").status_code == 200
+        clock.now += timedelta(seconds=30)
+        assert log_in(client) == 204
+        assert client.get("/api/jobs").status_code == 200
+
+
+def test_a_strangers_failures_never_refuse_kushagras_address(
+    clean_ops: Engine, app: FastAPI
+) -> None:
+    set_password(clean_ops)
+
+    with browser(app, STRANGER) as stranger:
+        assert [log_in(stranger, f"wrong-guess-{n}") for n in range(6)] == [401] * 4 + [429] * 2
+        assert log_in(stranger) == 429
+
+    with browser(app, KUSHAGRA) as kushagra:
+        assert log_in(kushagra) == 204
+        assert kushagra.get("/api/jobs").status_code == 200
+
+
+def test_x_forwarded_for_counts_only_from_a_local_proxy(clean_ops: Engine, app: FastAPI) -> None:
+    """A client that reaches the api itself cannot name Kushagra's address to frame him, nor a
+    fresh one each try to dodge its own count.
+    """
+    set_password(clean_ops)
+
+    for n in range(5):
+        headers = {**CSRF, "x-forwarded-for": KUSHAGRA if n % 2 else f"192.0.2.{n}"}
+        with TestClient(app, headers=headers, client=(STRANGER, 40000 + n)) as direct:
+            log_in(direct, f"wrong-guess-{n}")
+
+    with TestClient(app, headers=CSRF, client=(STRANGER, 50000)) as direct:
+        assert log_in(direct) == 429
+    with browser(app, KUSHAGRA) as kushagra:
+        assert log_in(kushagra) == 204
+
+
+def test_behind_a_local_proxy_the_address_it_saw_counts_not_what_the_client_wrote(
+    clean_ops: Engine, app: FastAPI
+) -> None:
+    set_password(clean_ops)
+
+    with browser(app, f"{KUSHAGRA}, {STRANGER}") as stranger:
+        for n in range(5):
+            log_in(stranger, f"wrong-guess-{n}")
+        assert log_in(stranger) == 429
+
+    with browser(app, KUSHAGRA) as kushagra:
+        assert log_in(kushagra) == 204
+    [lock_out] = [entry for entry in audit(clean_ops) if entry.action == "auth.locked_out"]
+    assert lock_out.after is not None
+    assert (lock_out.after["client"], lock_out.after["source"]) == (STRANGER, STRANGER)
+
+
+def test_an_ipv6_address_counts_as_its_slash_64(clean_ops: Engine, app: FastAPI) -> None:
+    set_password(clean_ops)
+
+    for n in range(5):
+        with browser(app, f"2001:db8:1:2::{n + 1}") as client:
+            log_in(client, f"wrong-guess-{n}")
+
+    with browser(app, "2001:db8:1:2:ffff::1") as same_block:
+        assert log_in(same_block) == 429
+    with browser(app, "2001:db8:1:3::1") as next_block:
+        assert log_in(next_block) == 204
+
+
+def test_the_lock_out_survives_a_restart(clean_ops: Engine, clock: FakeClock) -> None:
+    set_password(clean_ops)
+    settings = Settings(auth_cookie_secure=False)
+
+    with browser(create_app(settings, clock=clock), STRANGER) as stranger:
+        for n in range(5):
+            log_in(stranger, f"wrong-guess-{n}")
+
+    restarted = create_app(settings, clock=clock)
+    with browser(restarted, STRANGER) as stranger:
+        assert log_in(stranger) == 429
+    with browser(restarted, KUSHAGRA) as kushagra:
+        assert log_in(kushagra) == 204
 
 
 def test_a_lock_out_is_audited_with_the_client_and_its_end(
@@ -332,6 +424,7 @@ def test_a_lock_out_is_audited_with_the_client_and_its_end(
     assert locked.after == {
         "client": "testclient",
         "forwarded_for": None,
+        "source": "testclient",
         "until": (START + timedelta(minutes=15)).isoformat(),
     }
 
@@ -368,17 +461,6 @@ def test_after_a_lock_out_ends_the_count_starts_again(
 
     clock.now += timedelta(minutes=15)
     assert [log_in(client, f"wrong-guess-after-{n}") for n in range(5)] == [401] * 4 + [429]
-
-
-def test_the_lock_out_survives_a_restart(clean_ops: Engine, clock: FakeClock) -> None:
-    set_password(clean_ops)
-    settings = Settings(auth_cookie_secure=False)
-    with TestClient(create_app(settings, clock=clock), headers=CSRF) as first:
-        for n in range(5):
-            log_in(first, f"wrong-guess-{n}")
-
-    with TestClient(create_app(settings, clock=clock), headers=CSRF) as second:
-        assert log_in(second) == 429
 
 
 # Sessions

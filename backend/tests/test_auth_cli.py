@@ -11,6 +11,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from alphapulse import auth, commands
+from alphapulse.clock import IST
 from alphapulse.models import AuditLog, AuthCredential, AuthSession, PortfolioLock
 from alphapulse.settings import Settings
 
@@ -207,6 +208,26 @@ def test_the_cli_sets_a_piped_password_and_reports_status(clean_ops: Engine) -> 
     after = run("status")
     assert "Password set" in after.stdout
     assert "Live sessions: 0." in after.stdout
+
+
+def test_status_names_each_refused_address_and_when_it_may_try_again(
+    clean_ops: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = datetime.now(UTC)
+    with Session(clean_ops) as db:
+        auth.set_password(db, PASSWORD, now, via="stdin")
+        for n in range(5):
+            with pytest.raises((auth.WrongPasswordError, auth.LockedOutError)):
+                auth.log_in(db, f"wrong-guess-{n}", auth.Client("198.51.100.7"), now)
+        with pytest.raises(auth.WrongPasswordError):
+            auth.log_in(db, "wrong-guess-other", auth.Client("203.0.113.99"), now)
+
+    assert commands.auth_status(Settings()) == 0
+
+    until = (now + auth.FAILURE_WINDOW).astimezone(IST)
+    out = capsys.readouterr().out
+    assert f"Logins from 198.51.100.7 refused until {until:%H:%M} IST." in out
+    assert "203.0.113.99" not in out
 
 
 # The portfolio lock

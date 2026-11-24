@@ -282,8 +282,6 @@ class AuthCredential(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     password_hash: Mapped[str] = mapped_column(String(255))
     set_at: Mapped[datetime]
-    # Logins are refused until then, after too many failures.
-    locked_until: Mapped[datetime | None]
 
 
 class AuthSession(Base):
@@ -304,8 +302,9 @@ class AuthSession(Base):
 
 
 class AuthFailure(Base):
-    """A failed login, counted for the throttle. A success or a lock-out clears the count; the
-    audit log keeps every failure.
+    """A failed login in the throttle window, counted against its source address (see
+    `auth.Client.source`). A success from that source clears its rows; the audit log keeps
+    every failure.
     """
 
     __tablename__ = "auth_failure"
@@ -313,7 +312,7 @@ class AuthFailure(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     failed_at: Mapped[datetime]
-    client: Mapped[str | None] = mapped_column(String(200))
+    source: Mapped[str] = mapped_column(String(200))
 
 
 class PortfolioLock(Base):
@@ -330,8 +329,6 @@ class PortfolioLock(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     password_hash: Mapped[str] = mapped_column(String(255))
     set_at: Mapped[datetime]
-    # Unlocks are refused until then, after too many failures.
-    locked_until: Mapped[datetime | None]
 
 
 class PortfolioUnlock(Base):
@@ -354,8 +351,8 @@ class PortfolioUnlock(Base):
 
 
 class PortfolioUnlockFailure(Base):
-    """A failed unlock, counted for its own throttle. Kept apart from `auth_failure` so that a
-    login, which a guest can do, never clears this count.
+    """A failed unlock, counted against its source address for its own throttle. Kept apart
+    from `auth_failure` so that a login, which a guest can do, never clears this count.
     """
 
     __tablename__ = "portfolio_unlock_failure"
@@ -363,4 +360,4 @@ class PortfolioUnlockFailure(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     failed_at: Mapped[datetime]
-    client: Mapped[str | None] = mapped_column(String(200))
+    source: Mapped[str] = mapped_column(String(200))
