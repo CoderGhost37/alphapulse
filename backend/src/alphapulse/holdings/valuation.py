@@ -393,15 +393,14 @@ def solve(flows: Sequence[Flow], value: Decimal | None, today: date, missing: st
     return Xirr(None, reason, tuple(every), None)
 
 
-def _pending_actions(
-    session: Session, holding: InstrumentHolding, first_trade: date, today: date
-) -> list[str]:
-    """Splits and bonuses Upstox lists or an uploaded file states after the holding was first
-    held that are not entered. Stored closes are adjusted for them, so the quantity and the
-    close are on different bases.
+def _pending_actions(session: Session, holding: InstrumentHolding, today: date) -> list[str]:
+    """Splits and bonuses Upstox lists or an uploaded file states that are not entered and
+    found shares of the holding at the start of their ex-date. Stored closes are adjusted for
+    them, so the quantity and the close are on different bases.
     """
     messages = []
-    for item in pending(session, holding.instrument_id, first_held_on=first_trade, today=today):
+    accounts = [holding.account_id]
+    for item in pending(session, holding.instrument_id, accounts=accounts, today=today):
         who = "Upstox lists" if item.source is Source.UPSTOX else "An uploaded NSE file states"
         disputed = f" {item.dispute}." if item.dispute else ""
         entered = "is not entered" if item.entered_id is None else "differs from the entry"
@@ -462,9 +461,8 @@ def _value(
     dividends = [row for row in _cash_flows(session, holding) if row.kind is CashFlowKind.DIVIDEND]
     pending: list[str] = []
     issues = [describe(issue, book) for issue in book.issues]
-    starts = [lot.available_from for lot in book.lots]
-    if isinstance(holding, InstrumentHolding) and starts:
-        pending = _pending_actions(session, holding, min(starts), today)
+    if isinstance(holding, InstrumentHolding) and book.lots:
+        pending = _pending_actions(session, holding, today)
         if quantity != quantity.to_integral_value():
             issues.append(_fraction(quantity))
     no_rate = missing

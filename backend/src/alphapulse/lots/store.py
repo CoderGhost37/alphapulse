@@ -43,6 +43,7 @@ from alphapulse.lots.engine import (
     Kept,
     LotBook,
     Origin,
+    Reversal,
     Split,
     TransactionId,
     replay,
@@ -167,6 +168,28 @@ def first_held(session: Session, holding: Holding) -> date | None:
     if isinstance(holding, InstrumentHolding):
         starts += [allotment.ex_date for allotment in _allotments(session, holding)]
     return min(starts, default=None)
+
+
+def held_at_start_of(session: Session, holding: InstrumentHolding, day: date) -> bool:
+    """Whether the holding held a share at the start of `day`, where a split or bonus with
+    that ex-date finds it: after every trade before the day and every demerger allotment up to
+    it. A sale on the day itself comes after. A ledger that does not add up by then cannot say
+    what was held, so it counts as held.
+    """
+    book = replay(event for event in _events(session, holding) if _before_actions_on(event, day))
+    if any(issue.kind not in NOT_BLOCKING for issue in book.issues):
+        return True
+    return any(lot.remaining_quantity > 0 for lot in book.lots)
+
+
+def _before_actions_on(event: Event, day: date) -> bool:
+    match event:
+        case Acquisition() | Disposal() | Reversal():
+            return event.on < day
+        case Split() | Bonus() | Demerger():
+            return event.ex_date < day
+        case Allotment():
+            return event.ex_date <= day
 
 
 def clear_lots(session: Session, holdings: Iterable[Holding]) -> None:

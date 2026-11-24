@@ -20,6 +20,7 @@ on the day a demerger allots its own shares, since nothing says which comes firs
 """
 
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -34,7 +35,7 @@ from alphapulse.ledger.audit import audit
 from alphapulse.ledger.errors import InvalidEntryError, LedgerRefusedError, NotFoundError
 from alphapulse.ledger.rebuild import day_text, guarded, instrument_holdings
 from alphapulse.lots.engine import PERCENT_PLACES
-from alphapulse.lots.store import Holding, InstrumentHolding, clear_lots
+from alphapulse.lots.store import Holding, InstrumentHolding, clear_lots, held_at_start_of
 from alphapulse.models import CorporateAction, Instrument
 from alphapulse.models.enums import CorporateActionType, Source
 from alphapulse.suggestions import store as suggestions
@@ -110,15 +111,18 @@ def listed(session: Session, instrument_id: int) -> list[ListedSplitOrBonus]:
 
 
 def pending(
-    session: Session, instrument_id: int, *, first_held_on: date, today: date
+    session: Session, instrument_id: int, *, accounts: Collection[int], today: date
 ) -> list[ListedSplitOrBonus]:
-    """Find one pending action per type and ex-date after the first acquisition."""
+    """One listed split or bonus per type and ex-date up to today that is not entered, or is
+    entered with another ratio, and that found a share of the instrument held at the start of
+    its ex-date in one of the accounts. One that found none changes no lot.
+    """
     grouped: dict[tuple[CorporateActionType, date], list[ListedSplitOrBonus]] = defaultdict(list)
     for item in listed(session, instrument_id):
-        if first_held_on < item.ex_date <= today:
+        if item.ex_date <= today:
             grouped[item.type, item.ex_date].append(item)
     found = []
-    for candidates in grouped.values():
+    for (_, ex_date), candidates in grouped.items():
         item = candidates[0]
         entered = (
             None if item.entered_id is None else session.get_one(CorporateAction, item.entered_id)
@@ -132,7 +136,11 @@ def pending(
             item = replace(
                 item, dispute=f"{item.dispute}. {mismatch}" if item.dispute else mismatch
             )
-        found.append(item)
+        if any(
+            held_at_start_of(session, InstrumentHolding(account, instrument_id), ex_date)
+            for account in accounts
+        ):
+            found.append(item)
     return sorted(found, key=lambda item: item.ex_date)
 
 
