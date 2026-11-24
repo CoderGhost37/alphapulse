@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from api_client import api_client
+from api_client import api_client, lock_portfolio
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from picks_seed import bar, groww, ingest, instrument, isin, month, row, standard_rows
@@ -389,3 +389,21 @@ def test_today_costs_the_same_queries_for_5_and_for_50_holdings(world: World) ->
         return len(seen)
 
     assert count(5) == count(50)
+
+
+def test_a_locked_portfolio_keeps_the_fund_list_and_leaves_out_what_he_holds(
+    world: World,
+) -> None:
+    world.stocks(40)
+    october(world)
+    world.holds([(1, "50"), (2, "10"), (40, "10")])
+    held = {p["isin"] for p in get(world, "/api/picks")["picks"] if p["held"]}
+    assert held == {isin(1), isin(2)}
+
+    lock_portfolio(world.engine)
+
+    body = get(world, "/api/picks")
+    assert [p["rank"] for p in body["picks"]] == list(range(1, 26))
+    assert {p["held"] for p in body["picks"]} == {None}
+    with world.client() as client:
+        assert client.get("/api/picks/today").status_code == 423

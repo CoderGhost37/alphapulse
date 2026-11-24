@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import exists, func, or_, select
 
+from alphapulse.auth_api import BookVisible
 from alphapulse.models import (
     Candidate,
     Instrument,
@@ -19,7 +20,7 @@ from alphapulse.models import (
 )
 from alphapulse.models.enums import CandidateState, NewsSource
 from alphapulse.news.feeds import FEEDS
-from alphapulse.news.store import FOLLOWED_STATES, RETENTION, held_instruments
+from alphapulse.news.store import FOLLOWED_STATES, RETENTION, held_instruments, openly_followed
 from alphapulse.system_api import Db, IstDatetime, Now
 
 router = APIRouter(prefix="/api/news", tags=["news"])
@@ -34,7 +35,9 @@ class NewsNameOut(BaseModel):
 
 
 class NewsFollowedOut(NewsNameOut):
-    held: bool = Field(description="Units left in an open lot now.")
+    held: bool | None = Field(
+        description="Units left in an open lot now. Null while the portfolio is locked."
+    )
     watched: bool = Field(description="On the watchlist now.")
     candidate_state: CandidateState | None
 
@@ -51,7 +54,10 @@ class NewsItemOut(BaseModel):
         "first fetched the item."
     )
     fetched_at: IstDatetime
-    names: list[NewsNameOut] = Field(description="The names Upstox returned the item for.")
+    names: list[NewsNameOut] = Field(
+        description="The names Upstox returned the item for. While the portfolio is locked, "
+        "only those followed for a reason other than holding them."
+    )
 
 
 class NewsSourceOut(BaseModel):
@@ -67,7 +73,8 @@ class NewsPageOut(BaseModel):
     sources: list[NewsSourceOut]
     followed: list[NewsFollowedOut] = Field(
         description="Names held, on the watchlist or in research, candidate or watchlist "
-        "state, which Upstox's news is fetched for."
+        "state, which Upstox's news is fetched for. While the portfolio is locked, a name "
+        "followed only because it is held is left out."
     )
 
 
@@ -77,19 +84,16 @@ def _sources() -> list[NewsSourceOut]:
     ]
 
 
-def _followed(db: Db) -> list[NewsFollowedOut]:
+def _followed(db: Db, book_visible: bool) -> list[NewsFollowedOut]:
     watched = select(WatchlistEntry.instrument_id).where(WatchlistEntry.removed_at.is_(None))
     held = held_instruments()
+    reasons = [Instrument.id.in_(watched), Candidate.state.in_(FOLLOWED_STATES)]
+    if book_visible:
+        reasons.append(Instrument.id.in_(held))
     found = db.execute(
         select(Instrument, Candidate.state, Instrument.id.in_(watched), Instrument.id.in_(held))
         .outerjoin(Candidate, Candidate.instrument_id == Instrument.id)
-        .where(
-            or_(
-                Instrument.id.in_(held),
-                Instrument.id.in_(watched),
-                Candidate.state.in_(FOLLOWED_STATES),
-            )
-        )
+        .where(or_(*reasons))
         .order_by(Instrument.symbol, Instrument.isin)
     )
     return [
@@ -97,7 +101,7 @@ def _followed(db: Db) -> list[NewsFollowedOut]:
             isin=instrument.isin,
             symbol=instrument.symbol,
             name=instrument.name,
-            held=is_held,
+            held=is_held if book_visible else None,
             watched=on_watchlist,
             candidate_state=state,
         )
@@ -109,6 +113,7 @@ def _followed(db: Db) -> list[NewsFollowedOut]:
 def list_news(
     db: Db,
     now: Now,
+    book_visible: BookVisible,
     days: Annotated[int, Query(ge=1, le=RETENTION.days)] = 7,
     source: NewsSource | None = None,
     isin: Annotated[str | None, Query(pattern=r"^IN[A-Z0-9]{10}$")] = None,
@@ -116,9 +121,16 @@ def list_news(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> NewsPageOut:
     """Items published in the last `days` days, newest first. An item from a source that sends
-    no time counts from when it was first fetched.
+    no time counts from when it was first fetched. While the portfolio is locked, an item
+    Upstox sent for a name shows only when one of its names is followed for a reason other
+    than holding it.
     """
     statement = select(NewsItem).where(NewsItem.published_at >= now - timedelta(days=days))
+    linked = NewsItemInstrument.news_item_id == NewsItem.id
+    # Each condition a link must meet for its name to be shown.
+    nameable = () if book_visible else (NewsItemInstrument.instrument_id.in_(openly_followed(db)),)
+    if nameable:
+        statement = statement.where(or_(~exists().where(linked), exists().where(linked, *nameable)))
     if source is not None:
         statement = statement.where(NewsItem.source == source)
     if isin is not None:
@@ -126,10 +138,7 @@ def list_news(
         if instrument_id is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No instrument has the ISIN {isin}.")
         statement = statement.where(
-            exists().where(
-                NewsItemInstrument.news_item_id == NewsItem.id,
-                NewsItemInstrument.instrument_id == instrument_id,
-            )
+            exists().where(linked, NewsItemInstrument.instrument_id == instrument_id, *nameable)
         )
     total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
     items = list(
@@ -143,7 +152,7 @@ def list_news(
     for item_id, instrument in db.execute(
         select(NewsItemInstrument.news_item_id, Instrument)
         .join(Instrument, Instrument.id == NewsItemInstrument.instrument_id)
-        .where(NewsItemInstrument.news_item_id.in_([item.id for item in items]))
+        .where(NewsItemInstrument.news_item_id.in_([item.id for item in items]), *nameable)
         .order_by(Instrument.symbol, Instrument.isin)
     ):
         names[item_id].append(
@@ -167,5 +176,5 @@ def list_news(
         total=total,
         next_offset=offset + limit if offset + limit < total else None,
         sources=_sources(),
-        followed=_followed(db),
+        followed=_followed(db, book_visible),
     )

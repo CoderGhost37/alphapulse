@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from api_client import api_client
+from api_client import api_client, lock_portfolio
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select, update
@@ -232,3 +232,47 @@ def test_the_cli_needs_gold_or_silver(listed: Engine, capsys: pytest.CaptureFixt
         assert stopped.value.code == 2
     assert "--asset-class" in capsys.readouterr().err
     assert trail(listed) == []
+
+
+def test_a_locked_portfolio_shows_stored_bars_only_for_a_tracked_etf(
+    client: TestClient, listed: Engine
+) -> None:
+    client.put(f"/api/instruments/{GOLDBEES[0]}/tracking", json={"asset_class": "gold"})
+    with Session(listed) as session:
+        tracked = session.scalars(select(Instrument).where(Instrument.isin == GOLDBEES[0])).one()
+        # Bars are stored for an ETF he holds whether or not he tracks it.
+        held = Instrument(
+            isin=NIFTYBEES[0], symbol="NIFTYBEES", name="Nifty BeES", asset_class=AssetClass.EQUITY
+        )
+        session.add(held)
+        session.flush()
+        for instrument_id in (tracked.id, held.id):
+            session.add(
+                PriceBar(
+                    instrument_id=instrument_id,
+                    timeframe=Timeframe.DAY,
+                    starts_at=datetime(2026, 11, 20, tzinfo=IST),
+                    open=100,
+                    high=101,
+                    low=99,
+                    close=100,
+                    volume=5,
+                )
+            )
+        session.commit()
+    stored = {"sessions": 1, "first_day": "2026-11-20", "last_day": "2026-11-20"}
+    assert {symbol: row["bars"] for symbol, row in etfs(client).items()} == {
+        "GOLDBEES": stored,
+        "NIFTYBEES": stored,
+        "SILVERBEES": None,
+    }
+
+    lock_portfolio(listed)
+
+    assert {symbol: row["bars"] for symbol, row in etfs(client).items()} == {
+        "GOLDBEES": stored,
+        "NIFTYBEES": None,
+        "SILVERBEES": None,
+    }
+    untracked = client.delete(f"/api/instruments/{GOLDBEES[0]}/tracking")
+    assert untracked.json()["bars"] is None

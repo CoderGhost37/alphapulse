@@ -15,7 +15,13 @@ from sqlalchemy.orm import Session
 
 from alphapulse import auth
 from alphapulse.api import create_app
-from alphapulse.auth_api import CSRF_HEADER, require_csrf_header, require_session
+from alphapulse.auth_api import (
+    CSRF_HEADER,
+    book_visible,
+    require_csrf_header,
+    require_portfolio_unlock,
+    require_session,
+)
 from alphapulse.models import AuditLog, AuthSession
 from alphapulse.settings import Settings
 
@@ -32,6 +38,66 @@ OPEN_ROUTES = {
 }
 # FastAPI's own pages: the schema and its viewers, none under /api.
 FRAMEWORK_PATHS = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
+# The routes that return Kushagra's book. Once a portfolio lock is set they also need this
+# browser's unlock. A new route in a portfolio router belongs here.
+PORTFOLIO_ROUTES = {
+    ("GET", "/api/holdings"),
+    ("GET", "/api/holdings/{target}/lots"),
+    ("GET", "/api/accounts"),
+    ("POST", "/api/accounts"),
+    ("PATCH", "/api/accounts/{account_id}"),
+    ("GET", "/api/transactions"),
+    ("POST", "/api/transactions"),
+    ("PUT", "/api/transactions/{transaction_id}"),
+    ("DELETE", "/api/transactions/{transaction_id}"),
+    ("GET", "/api/payouts"),
+    ("POST", "/api/payouts"),
+    ("PUT", "/api/payouts/{payout_id}"),
+    ("DELETE", "/api/payouts/{payout_id}"),
+    ("GET", "/api/ledger/instruments"),
+    ("GET", "/api/ledger/schemes"),
+    ("GET", "/api/corporate-actions"),
+    ("GET", "/api/corporate-actions/listed"),
+    ("POST", "/api/corporate-actions"),
+    ("DELETE", "/api/corporate-actions/{action_id}"),
+    ("POST", "/api/ledger/trade-files"),
+    ("GET", "/api/tax/realised"),
+    ("GET", "/api/tax/realised.csv"),
+    ("POST", "/api/tax/preview"),
+    ("GET", "/api/tax/profile"),
+    ("PUT", "/api/tax/profile"),
+    ("GET", "/api/exit-loads"),
+    ("GET", "/api/exit-loads/{amfi_code}"),
+    ("PUT", "/api/exit-loads/{amfi_code}"),
+    ("DELETE", "/api/exit-loads/{amfi_code}"),
+    ("GET", "/api/picks/today"),
+    ("GET", "/api/rules"),
+    ("POST", "/api/rules"),
+    ("GET", "/api/rules/events"),
+    ("PUT", "/api/rules/{rule_id}"),
+    ("DELETE", "/api/rules/{rule_id}"),
+    ("GET", "/api/suggestions"),
+    ("POST", "/api/suggestions/{suggestion_id}/snooze"),
+    ("POST", "/api/suggestions/{suggestion_id}/dismiss"),
+    ("POST", "/api/suggestions/{suggestion_id}/act"),
+    ("GET", "/api/connections"),
+    ("GET", "/api/raw-artifacts"),
+    ("GET", "/api/raw-artifacts/{artifact_id}"),
+    ("GET", "/api/raw-artifacts/{artifact_id}/content"),
+    ("GET", "/api/audit-log"),
+}
+# Routes anyone logged in may read that could name a holding, so they read the lock and leave
+# it out. Each has a test of what it leaves out.
+REDACTING_ROUTES = {
+    ("GET", "/api/picks"),
+    ("GET", "/api/news"),
+    ("GET", "/api/live"),
+    ("GET", "/api/watchlist/instruments"),
+    ("GET", "/api/instruments/etfs"),
+    ("PUT", "/api/instruments/{isin}/tracking"),
+    ("DELETE", "/api/instruments/{isin}/tracking"),
+}
+NO_LOCK = {"portfolio_lock_set": False, "portfolio_unlocked": False, "unlocked_until": None}
 
 
 @pytest.fixture
@@ -104,7 +170,11 @@ def test_with_no_password_login_refuses_and_the_state_says_so(client: TestClient
     response = client.post("/api/auth/login", json={"password": PASSWORD})
 
     assert (response.status_code, response.json()) == (503, {"detail": auth.NO_PASSWORD})
-    assert client.get("/api/auth/state").json() == {"password_set": False, "authenticated": False}
+    assert client.get("/api/auth/state").json() == {
+        "password_set": False,
+        "authenticated": False,
+        **NO_LOCK,
+    }
 
 
 def test_health_answers_without_a_session(client: TestClient) -> None:
@@ -121,7 +191,11 @@ def test_a_protected_route_needs_a_session(clean_ops: Engine, client: TestClient
     client.cookies.set(auth.COOKIE_NAME, "not-a-session")
     response = client.get("/api/jobs")
     assert (response.status_code, response.json()) == (401, {"detail": "Log in to continue."})
-    assert client.get("/api/auth/state").json() == {"password_set": True, "authenticated": False}
+    assert client.get("/api/auth/state").json() == {
+        "password_set": True,
+        "authenticated": False,
+        **NO_LOCK,
+    }
 
 
 def test_logging_in_sets_a_strict_http_only_cookie_and_opens_the_api(
@@ -138,7 +212,11 @@ def test_logging_in_sets_a_strict_http_only_cookie_and_opens_the_api(
         assert attribute in cookie
     assert "Secure" not in cookie
     assert client.get("/api/jobs").status_code == 200
-    assert client.get("/api/auth/state").json() == {"password_set": True, "authenticated": True}
+    assert client.get("/api/auth/state").json() == {
+        "password_set": True,
+        "authenticated": True,
+        **NO_LOCK,
+    }
 
 
 def test_only_the_tokens_hash_is_stored(clean_ops: Engine, client: TestClient) -> None:
@@ -460,11 +538,11 @@ def _calls(dependant: Dependant) -> Iterator[object]:
         yield from _calls(sub)
 
 
-def unguarded(app: FastAPI) -> set[tuple[str, str]]:
-    """Each (method, path) without the session gate. Routes are walked with the dependencies
-    their routers were included with, which `app.routes` alone does not show.
+def gates(app: FastAPI) -> dict[tuple[str, str], set[object]]:
+    """Each (method, path) with every dependency it runs under. Routes are walked with the
+    dependencies their routers were included with, which `app.routes` alone does not show.
     """
-    found: set[tuple[str, str]] = set()
+    found: dict[tuple[str, str], set[object]] = {}
     walked: set[str] = set()
     for route in iter_route_contexts(app.routes):
         if not isinstance(route.original_route, APIRoute):
@@ -472,16 +550,42 @@ def unguarded(app: FastAPI) -> set[tuple[str, str]]:
             continue
         assert route.path is not None
         walked.add(route.path)
-        calls = list(_calls(route.dependant))
+        calls = set(_calls(route.dependant))
         assert require_csrf_header in calls, route.path
-        if require_session not in calls:
-            found |= {(method, route.path) for method in route.methods or ()}
+        for method in route.methods or ():
+            found[method, route.path] = calls
     assert walked == set(app.openapi()["paths"]), "the walk missed a route"
     return found
 
 
+def unguarded(app: FastAPI) -> set[tuple[str, str]]:
+    return {route for route, calls in gates(app).items() if require_session not in calls}
+
+
 def test_every_route_but_the_open_ones_needs_a_session() -> None:
     assert unguarded(create_app(Settings())) == OPEN_ROUTES
+
+
+def test_the_portfolio_routes_and_only_they_need_the_unlock() -> None:
+    """With the test above, every route is in exactly one class: open to a logged-out browser,
+    behind the login, or behind the login and the portfolio unlock.
+    """
+    found = gates(create_app(Settings()))
+
+    locked = {route for route, calls in found.items() if require_portfolio_unlock in calls}
+    assert locked == PORTFOLIO_ROUTES
+    assert all(require_session in found[route] for route in locked)
+
+
+def test_only_the_redacting_routes_read_the_lock_without_needing_the_unlock() -> None:
+    found = gates(create_app(Settings()))
+
+    reads = {
+        route
+        for route, calls in found.items()
+        if book_visible in calls and require_portfolio_unlock not in calls
+    }
+    assert reads == REDACTING_ROUTES
 
 
 def test_the_route_walk_sees_a_router_included_without_the_gate() -> None:

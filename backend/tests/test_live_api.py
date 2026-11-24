@@ -8,10 +8,11 @@ from typing import Any
 
 import httpx2 as httpx
 import pytest
-from api_client import api_client
+from api_client import api_client, lock_portfolio
 from fastapi.testclient import TestClient
 from redis import Redis
 from sqlalchemy import Engine
+from test_news import follow
 
 from alphapulse.api import create_app
 from alphapulse.live import Backoff, FeedStatus, Live, LiveWriter, Phase, Quote, Symbol
@@ -185,3 +186,30 @@ def test_streams_over_the_cap_are_refused_until_one_closes(engine: Engine, redis
             list(stream)
         with client.stream("GET", "/api/live") as again:
             assert next(events(again))["type"] == "snapshot"
+
+
+def test_a_stream_opened_while_the_portfolio_is_locked_carries_no_name_he_only_holds(
+    clean_ops: Engine, redis: Redis
+) -> None:
+    [watched] = follow(clean_ops, 1)
+    lock_portfolio(clean_ops)
+    writer = LiveWriter(redis)
+    index = Quote(price=Decimal("25800.6"), previous_close=None, traded_at=None, quantity=None)
+    writer.write_quotes(
+        {RELIANCE: quote("1377.50"), Symbol("isin", watched): quote("412.00"), NIFTY: index},
+        snapshot=True,
+    )
+    writer.write_status(status(Live()))
+
+    with client_for(FAST) as client, client.stream("GET", "/api/live") as response:
+        stream = events(response)
+        first = next(stream)
+        writer.write_quotes({RELIANCE: quote("1380.00")}, snapshot=False)
+        writer.write_quotes({Symbol("isin", watched): quote("413.00")}, snapshot=False)
+        second = next(stream)
+
+    assert set(first["quotes"]) == {f"isin:{watched}", "index:NIFTY 50"}
+    assert first["feed"]["health"] == "live"
+    assert {symbol: q["price"] for symbol, q in second["quotes"].items()} == {
+        f"isin:{watched}": "413.00"
+    }

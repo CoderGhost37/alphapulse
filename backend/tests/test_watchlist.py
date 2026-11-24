@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from api_client import api_client
+from api_client import api_client, lock_portfolio
 from company_seed import NOW
 from conftest import FakeClock
 from fastapi.testclient import TestClient
@@ -357,6 +357,9 @@ def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
         yield client
 
 
+WATCHABLE = "/api/watchlist/instruments"
+
+
 def exact(value: Decimal) -> str:
     return f"{value:f}"
 
@@ -620,3 +623,20 @@ def test_routes_edit_and_remove_and_say_why_they_refuse(
             "watchlist_edit",
             "watchlist_remove",
         ]
+
+
+def test_a_locked_portfolio_does_not_say_which_names_have_bars_stored(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    with Session(clean_ops) as session:
+        list_on_upstox(session, "INE00NEWCO01", "NEWCO", "NEW COMPANY LTD")
+        list_on_upstox(session, SERIES_ISIN, "SERIES", "Series Ltd")
+        session.commit()
+    before = {row["symbol"]: row["has_bars"] for row in client.get(WATCHABLE).json()}
+    assert (before["SERIES"], before["NEWCO"], before["S1"]) == (True, False, True)
+
+    lock_portfolio(clean_ops)
+
+    # Bars are stored for every name he holds, so only what Upstox lists is offered.
+    locked = {row["symbol"]: row["has_bars"] for row in client.get(WATCHABLE).json()}
+    assert locked == {"NEWCO": None, "SERIES": None}

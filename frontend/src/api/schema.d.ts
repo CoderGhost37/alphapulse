@@ -136,7 +136,8 @@ export interface paths {
         put?: never;
         /**
          * Log Out
-         * @description Ends this browser's session, if it has one, and clears the cookie either way.
+         * @description Ends this browser's session, if it has one, and with it the portfolio unlock made
+         *     under it. Clears both cookies either way.
          */
         post: operations["log_out_api_auth_logout_post"];
         delete?: never;
@@ -156,9 +157,51 @@ export interface paths {
         put?: never;
         /**
          * Log Out Everywhere
-         * @description Ends every session on every device, this one included.
+         * @description Ends every session on every device, this one included, and every portfolio unlock.
          */
         post: operations["log_out_everywhere_api_auth_logout_everywhere_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/portfolio/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lock Portfolio
+         * @description Ends this browser's portfolio unlock, if it has one, and clears its cookie either way.
+         */
+        post: operations["lock_portfolio_api_auth_portfolio_lock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/portfolio/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unlock Portfolio
+         * @description Opens the portfolio routes to this browser for 12 hours, in an HttpOnly cookie of its
+         *     own that ends with the session. After 5 failures within 15 minutes every unlock is refused
+         *     for 15 minutes, the right password included. No refusal repeats what was sent.
+         */
+        post: operations["unlock_portfolio_api_auth_portfolio_unlock_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1323,7 +1366,9 @@ export interface paths {
         /**
          * List News
          * @description Items published in the last `days` days, newest first. An item from a source that sends
-         *     no time counts from when it was first fetched.
+         *     no time counts from when it was first fetched. While the portfolio is locked, an item
+         *     Upstox sent for a name shows only when one of its names is followed for a reason other
+         *     than holding it.
          */
         get: operations["list_news_api_news_get"];
         put?: never;
@@ -1396,7 +1441,7 @@ export interface paths {
          * Fund Picks
          * @description The month's 25 picks with their weights, the stocks that came on and went off the list,
          *     and the stocks most funds bought and sold. The current month unless `month` names another
-         *     stored one.
+         *     stored one. Which of them he holds is left out while the portfolio is locked.
          */
         get: operations["fund_picks_api_picks_get"];
         put?: never;
@@ -2551,7 +2596,8 @@ export interface paths {
          * @description What a manual add takes, and whether each is watched now: every instrument with stored
          *     daily bars or in Upstox's latest instruments file, and every share, REIT or InvIT Upstox
          *     lists that has no instrument yet. A fund unit is here only once tracked as a gold or silver
-         *     ETF, which gives it an instrument.
+         *     ETF, which gives it an instrument. While the portfolio is locked, only what Upstox lists,
+         *     and without `has_bars`.
          */
         get: operations["get_watchable_api_watchlist_instruments_get"];
         put?: never;
@@ -3034,6 +3080,21 @@ export interface components {
              * @description False until `alphapulse auth set-password` is run.
              */
             password_set: boolean;
+            /**
+             * Portfolio Lock Set
+             * @description False until `alphapulse auth set-portfolio-lock` is run. Until then a login shows the portfolio too.
+             */
+            portfolio_lock_set: boolean;
+            /**
+             * Portfolio Unlocked
+             * @description Whether this browser has the portfolio unlocked now.
+             */
+            portfolio_unlocked: boolean;
+            /**
+             * Unlocked Until
+             * @description When that unlock ends. Using the portfolio does not extend it.
+             */
+            unlocked_until: string | null;
         };
         /** BacktestLatest */
         BacktestLatest: {
@@ -4230,7 +4291,7 @@ export interface components {
         EtfOut: {
             /** @description The class Kushagra gave it, null when he never tracked it. */
             asset_class: components["schemas"]["AssetClass"] | null;
-            /** @description The daily bars stored, null when none. */
+            /** @description The daily bars stored, null when none. While the portfolio is locked, null for an ETF that is not tracked, because bars are stored for every ETF he holds. */
             bars: components["schemas"]["BarsOut"] | null;
             /** Isin */
             isin: string;
@@ -6468,9 +6529,9 @@ export interface components {
             candidate_state: components["schemas"]["CandidateState"] | null;
             /**
              * Held
-             * @description Units left in an open lot now.
+             * @description Units left in an open lot now. Null while the portfolio is locked.
              */
-            held: boolean;
+            held: boolean | null;
             /** Isin */
             isin: string;
             /** Name */
@@ -6498,7 +6559,7 @@ export interface components {
             link: string;
             /**
              * Names
-             * @description The names Upstox returned the item for.
+             * @description The names Upstox returned the item for. While the portfolio is locked, only those followed for a reason other than holding them.
              */
             names: components["schemas"]["NewsNameOut"][];
             /**
@@ -6531,7 +6592,7 @@ export interface components {
         NewsPageOut: {
             /**
              * Followed
-             * @description Names held, on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for.
+             * @description Names held, on the watchlist or in research, candidate or watchlist state, which Upstox's news is fetched for. While the portfolio is locked, a name followed only because it is held is left out.
              */
             followed: components["schemas"]["NewsFollowedOut"][];
             /**
@@ -7361,9 +7422,9 @@ export interface components {
         PicksPickOut: {
             /**
              * Held
-             * @description In Groww's latest holdings.
+             * @description In Groww's latest holdings. Null while the portfolio is locked.
              */
-            held: boolean;
+            held: boolean | null;
             /** Isin */
             isin: string;
             /** Name */
@@ -11963,9 +12024,9 @@ export interface components {
             asset_class: components["schemas"]["AssetClass"];
             /**
              * Has Bars
-             * @description Daily bars are stored. Without them a watched name gets its bars on the next daily bars run.
+             * @description Daily bars are stored. Without them a watched name gets its bars on the next daily bars run. Null while the portfolio is locked, because bars are stored for every name he holds.
              */
-            has_bars: boolean;
+            has_bars: boolean | null;
             /** Isin */
             isin: string;
             /** Name */
@@ -12759,6 +12820,139 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    lock_portfolio_api_auth_portfolio_lock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unlock_portfolio_api_auth_portfolio_unlock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

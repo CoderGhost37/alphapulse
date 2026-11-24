@@ -4,6 +4,10 @@ Each stream opens with a `snapshot` of every followed name and the feed's state,
 `quotes` with the names that changed, at most one event per `Relay.flush`, and `feed` when
 the feed's health changes. A stream ends after `Relay.lifetime`, so the browser reconnects and
 the session gate runs again. This process holds no Upstox token and only reads Redis.
+
+The feed follows every name he holds, so the quotes' keys would list his holdings. A stream
+opened while the portfolio is locked carries only the indices and the names followed for a
+reason other than holding them.
 """
 
 import logging
@@ -17,9 +21,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field
 from redis.exceptions import RedisError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
+from alphapulse.auth_api import BookVisible
 from alphapulse.feed_api import FeedOut, feed_out
 from alphapulse.live import Quote, Symbol, listen
+from alphapulse.models import Instrument
+from alphapulse.news.store import openly_followed
 from alphapulse.screen_api import Exact
 from alphapulse.system_api import IstDatetime
 
@@ -67,8 +76,24 @@ class FeedEvent(BaseModel):
 LiveEvent = Annotated[SnapshotEvent | QuotesEvent | FeedEvent, Field(discriminator="type")]
 
 
-def _quotes_out(quotes: Mapping[Symbol, Quote]) -> dict[str, QuoteOut]:
-    return {str(s): QuoteOut.model_validate(q, from_attributes=True) for s, q in quotes.items()}
+def _nameable(request: Request, book_visible: BookVisible) -> frozenset[str] | None:
+    """The ISINs a stream may carry, read once as it opens. None for every ISIN."""
+    if book_visible:
+        return None
+    with Session(request.app.state.engine) as db:
+        return frozenset(
+            db.scalars(select(Instrument.isin).where(Instrument.id.in_(openly_followed(db))))
+        )
+
+
+def _quotes_out(
+    quotes: Mapping[Symbol, Quote], nameable: frozenset[str] | None
+) -> dict[str, QuoteOut]:
+    return {
+        str(symbol): QuoteOut.model_validate(quote, from_attributes=True)
+        for symbol, quote in quotes.items()
+        if nameable is None or symbol.kind == "index" or symbol.code in nameable
+    }
 
 
 def _what_tiles_show(feed: FeedOut) -> object:
@@ -90,13 +115,15 @@ router = APIRouter(prefix="/api", tags=["live"])
 
 
 @router.get("/live", response_class=EventSourceResponse, dependencies=[Depends(_stream_slot)])
-async def stream_live(request: Request) -> AsyncIterator[LiveEvent]:
+async def stream_live(
+    request: Request, nameable: Annotated[frozenset[str] | None, Depends(_nameable)]
+) -> AsyncIterator[LiveEvent]:
     relay: Relay = request.app.state.relay
     try:
         async with listen(request.app.state.live_redis) as listener:
             feed = feed_out(await listener.status())
             yield SnapshotEvent(
-                type="snapshot", quotes=_quotes_out(await listener.quotes()), feed=feed
+                type="snapshot", quotes=_quotes_out(await listener.quotes(), nameable), feed=feed
             )
             now = anyio.current_time()
             end = now + relay.lifetime.total_seconds()
@@ -110,9 +137,10 @@ async def stream_live(request: Request) -> AsyncIterator[LiveEvent]:
                 if now < flush_at:
                     continue
                 flush_at = now + relay.flush.total_seconds()
-                if pending:
-                    yield QuotesEvent(type="quotes", quotes=_quotes_out(pending))
-                    pending = {}
+                changed = _quotes_out(pending, nameable)
+                pending = {}
+                if changed:
+                    yield QuotesEvent(type="quotes", quotes=changed)
                 if now >= status_at:
                     status_at = now + relay.status_every.total_seconds()
                     latest = feed_out(await listener.status())

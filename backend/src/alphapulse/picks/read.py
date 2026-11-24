@@ -331,13 +331,21 @@ def fund_picks(session: Session, now: datetime, month: date | None = None) -> Fu
     )
 
 
-def pick_isins(session: Session) -> list[str]:
-    """ISINs of the current month's stocks down to the exit rank, and of every stock in Groww's
-    latest holdings: the names whose prices and news the picks need.
+def listed_isins(session: Session) -> set[str]:
+    """ISINs of the current month's stocks down to the exit rank. The funds' list is the same
+    whoever reads it, so it says nothing of his holdings.
     """
     month = current_month(session)
-    found = {h.isin for h in _book(session).stocks}
-    if month is not None:
-        ranked = _consensus(session, month).ranked[: method.EXIT_RANK]
-        found |= {r.stock.isin for r in ranked}
-    return sorted(found)
+    if month is None:
+        return set()
+    return {r.stock.isin for r in _consensus(session, month).ranked[: method.EXIT_RANK]}
+
+
+def book_isins(session: Session) -> set[str]:
+    """ISINs of every stock in Groww's latest holdings."""
+    return {h.isin for h in _book(session).stocks}
+
+
+def pick_isins(session: Session) -> list[str]:
+    """`listed_isins` and `book_isins`: the names whose prices and news the picks need."""
+    return sorted(listed_isins(session) | book_isins(session))

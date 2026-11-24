@@ -6,10 +6,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from api_client import api_client
+from api_client import api_client, lock_portfolio
 from conftest import FakeClock
 from fastapi.testclient import TestClient
+from ledger_seed import BUY, demat, entry, trade
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 from test_news import NOW, Harness, article, follow, rows
 
 from alphapulse.api import create_app
@@ -99,3 +101,42 @@ def test_an_unknown_name_is_not_found_and_bad_filters_are_refused(client: TestCl
     assert client.get(NEWS, params={"isin": "INE999999901"}).status_code == 404
     for params in ({"isin": "RELIANCE"}, {"days": 0}, {"days": 91}, {"source": "twitter"}):
         assert client.get(NEWS, params=params).status_code == 422
+
+
+def test_a_locked_portfolio_hides_the_names_followed_only_because_they_are_held(
+    clean_ops: Engine, tmp_path: Path
+) -> None:
+    harness = Harness(clean_ops, tmp_path)
+    [watched] = follow(harness.engine, 1)
+    [held] = follow(harness.engine, 1, watched=False, start=1)
+    with Session(harness.engine) as session, session.begin():
+        bought = entry(BUY, NOW.date() - timedelta(days=30), "5", "100")
+        trade(session, demat(session), held, bought)
+    harness.upstox.items = {
+        watched: [article(1, at=NOW - timedelta(hours=1))],
+        held: [article(1, at=NOW - timedelta(hours=1)), article(2, at=NOW - timedelta(hours=2))],
+    }
+    rows(harness.run_upstox())
+    rows(harness.run_rss())
+    clock = FakeClock(NOW, step=timedelta(0))
+    with api_client(create_app(Settings(raw_data_dir=tmp_path), clock=clock)) as client:
+        shown = read(client, source="upstox")
+        assert [i["heading"] for i in shown["items"]] == ["Story 1", "Story 2"]
+        assert [(f["isin"], f["held"]) for f in shown["followed"]] == [
+            (watched, False),
+            (held, True),
+        ]
+        everything = read(client)["total"]
+
+        lock_portfolio(clean_ops)
+
+        locked = read(client, source="upstox")
+        assert [i["heading"] for i in locked["items"]] == ["Story 1"]
+        assert [n["isin"] for n in locked["items"][0]["names"]] == [watched]
+        assert locked["total"] == 1
+        assert [(f["isin"], f["held"]) for f in locked["followed"]] == [(watched, None)]
+        assert read(client, isin=held, days=10)["items"] == []
+        assert [i["heading"] for i in read(client, isin=watched)["items"]] == ["Story 1"]
+        # The official feeds name no one, so they stay whole.
+        assert read(client)["total"] == everything - 1
+        assert held not in client.get(NEWS).text

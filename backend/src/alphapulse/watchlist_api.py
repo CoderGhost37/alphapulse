@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import exists, select
 
+from alphapulse.auth_api import BookVisible
 from alphapulse.clock import IST
 from alphapulse.http_body import problems
 from alphapulse.instruments import listings
@@ -167,9 +168,10 @@ class WatchableOut(BaseModel):
     asset_class: AssetClass
     sector_name: str | None
     watched: bool
-    has_bars: bool = Field(
+    has_bars: bool | None = Field(
         description="Daily bars are stored. Without them a watched name gets its bars on the "
-        "next daily bars run."
+        "next daily bars run. Null while the portfolio is locked, because bars are stored for "
+        "every name he holds."
     )
 
 
@@ -346,11 +348,12 @@ def get_watchlist(db: Db, now: Now) -> WatchlistOut:
 
 
 @router.get("/instruments")
-def get_watchable(db: Db) -> list[WatchableOut]:
+def get_watchable(db: Db, book_visible: BookVisible) -> list[WatchableOut]:
     """What a manual add takes, and whether each is watched now: every instrument with stored
     daily bars or in Upstox's latest instruments file, and every share, REIT or InvIT Upstox
     lists that has no instrument yet. A fund unit is here only once tracked as a gold or silver
-    ETF, which gives it an instrument.
+    ETF, which gives it an instrument. While the portfolio is locked, only what Upstox lists,
+    and without `has_bars`.
     """
     has_bars = exists().where(
         PriceBar.instrument_id == Instrument.id, PriceBar.timeframe == Timeframe.DAY
@@ -371,7 +374,7 @@ def get_watchable(db: Db) -> list[WatchableOut]:
         .outerjoin(InstrumentSector, InstrumentSector.instrument_id == Instrument.id)
         .outerjoin(Sector, Sector.code == InstrumentSector.sector_code)
         .outerjoin(WatchlistEntry, WatchlistEntry.instrument_id == Instrument.id)
-        .where(has_bars | on_upstox)
+        .where(has_bars | on_upstox if book_visible else on_upstox)
     ).all()
     rows = [
         WatchableOut(
@@ -381,7 +384,7 @@ def get_watchable(db: Db) -> list[WatchableOut]:
             asset_class=instrument.asset_class,
             sector_name=sector_name,
             watched=entry_id is not None and removed_at is None,
-            has_bars=bars,
+            has_bars=bars if book_visible else None,
         )
         for instrument, sector_name, removed_at, entry_id, bars in found
     ]
@@ -402,7 +405,7 @@ def get_watchable(db: Db) -> list[WatchableOut]:
             asset_class=AssetClass.EQUITY,
             sector_name=None,
             watched=False,
-            has_bars=False,
+            has_bars=False if book_visible else None,
         )
         for listing in shares
     ]

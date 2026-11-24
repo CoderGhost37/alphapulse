@@ -18,7 +18,7 @@ from alphapulse.models import (
 )
 from alphapulse.models.enums import CandidateState, NewsSource
 from alphapulse.models.research import NEWS_HEADING_LENGTH, NEWS_LINK_LENGTH, NEWS_SUMMARY_LENGTH
-from alphapulse.picks.read import pick_isins
+from alphapulse.picks.read import book_isins, listed_isins
 
 # The plan's feed shows 7 days; 90 bound the table and leave room to look back.
 RETENTION = timedelta(days=90)
@@ -54,21 +54,33 @@ def held_instruments() -> Select[int | None]:
     )
 
 
-def followed_instruments(session: Session) -> list[tuple[int, str]]:
-    """`(instrument id, ISIN)` of every share or ETF held, on the watchlist, in research,
-    candidate or watchlist state on the candidate board, or among the fund picks down to the
-    exit rank, by ISIN.
+def openly_followed(session: Session) -> Select[int]:
+    """Ids of the shares and ETFs followed for a reason other than his holding them: on the
+    watchlist, in research, candidate or watchlist state on the candidate board, or among the
+    fund picks down to the exit rank. While the portfolio is locked a route names only these.
     """
     watched = select(WatchlistEntry.instrument_id).where(WatchlistEntry.removed_at.is_(None))
     researched = select(Candidate.instrument_id).where(Candidate.state.in_(FOLLOWED_STATES))
+    return select(Instrument.id).where(
+        or_(
+            Instrument.id.in_(watched),
+            Instrument.id.in_(researched),
+            Instrument.isin.in_(listed_isins(session)),
+        )
+    )
+
+
+def followed_instruments(session: Session) -> list[tuple[int, str]]:
+    """`(instrument id, ISIN)` of every share or ETF followed openly or held, in an open lot
+    or in Groww's latest holdings, by ISIN.
+    """
     found = session.execute(
         select(Instrument.id, Instrument.isin)
         .where(
             or_(
+                Instrument.id.in_(openly_followed(session)),
                 Instrument.id.in_(held_instruments()),
-                Instrument.id.in_(watched),
-                Instrument.id.in_(researched),
-                Instrument.isin.in_(pick_isins(session)),
+                Instrument.isin.in_(book_isins(session)),
             )
         )
         .order_by(Instrument.isin)
