@@ -128,6 +128,23 @@ def test_a_holding_without_a_price_says_so_and_is_never_zero(
     assert by_label(session)["RELIANCE"].weight == D(100)
 
 
+def test_holdings_are_listed_largest_value_first_and_unpriced_last(
+    session: Session, reliance: Instrument
+) -> None:
+    tcs = instrument(session, TCS, "TCS")
+    instrument(session, GOLDBEES, "GOLDBEES")
+    account = demat(session)
+    trade(session, account, RELIANCE, entry(BUY, date(2025, 1, 10), "10", "1000"))
+    trade(session, account, TCS, entry(BUY, date(2025, 1, 10), "5", "4000"))
+    trade(session, account, GOLDBEES, entry(BUY, date(2025, 1, 10), "100", "60"))
+    close(session, reliance, YESTERDAY, "1100")
+    close(session, tcs, YESTERDAY, "4000")
+
+    [group] = portfolio(session, NOW).accounts
+
+    assert [row.label for row in group.holdings] == ["TCS", "RELIANCE", "GOLDBEES"]
+
+
 def test_a_price_more_than_seven_days_old_is_marked_stale(
     session: Session, reliance: Instrument
 ) -> None:

@@ -454,24 +454,6 @@ def test_a_candle_upstox_sends_in_another_shape_fails_its_target_only(harness: H
     assert harness.index_days() == expected(INDEX)
 
 
-def test_daily_bars_runs_after_the_close_on_trading_days_and_catches_up_a_long_weekend() -> None:
-    job = JOBS["daily_bars"]
-    tuesday = datetime(2026, 11, 17, 16, 30, tzinfo=IST)
-    slots: list[datetime] = []
-    slot = job.trigger.get_next_fire_time(None, tuesday)
-    while slot is not None and len(slots) < 4:
-        slots.append(slot.astimezone(IST))
-        slot = job.trigger.get_next_fire_time(None, slot + timedelta(seconds=1))
-    assert [s.strftime("%a %H:%M") for s in slots] == [
-        "Tue 17:00",
-        "Wed 16:00",
-        "Wed 17:00",
-        "Thu 16:00",
-    ]
-    assert job.trading_days_only
-    assert job.catch_up is not None and job.catch_up >= timedelta(days=3, hours=18)
-
-
 OUTSIDE = {
     eq(WATCHED): history(date(2025, 3, 3), THURSDAY, 400.0),
     eq(GOLD): history(date(2007, 3, 8), THURSDAY, 10.0),

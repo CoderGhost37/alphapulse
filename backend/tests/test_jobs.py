@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -311,3 +312,25 @@ def test_a_missed_slot_runs_once_on_start_within_its_grace_window(clean_ops: Eng
         datetime(2026, 11, 16, 16, 0, tzinfo=IST),
         JobTrigger.SCHEDULED,
     )
+
+
+def changes_nothing(context: JobContext) -> int:
+    return 0
+
+
+def test_daily_bars_asks_every_hour_on_a_holiday_morning(clean_ops: Engine) -> None:
+    bars = replace(JOBS["daily_bars"], run=changes_nothing)
+    with Session(clean_ops) as session:
+        tuesday = Holiday(datetime(2026, 11, 24).date(), "test holiday")  # noqa: DTZ001
+        import_holiday_list(session, 2026, [tuesday], Source.MANUAL, START)
+        session.commit()
+
+    for hour in (10, 11):
+        clock = FakeClock(datetime(2026, 11, 24, hour, 5, tzinfo=IST))
+        result = Runner(clean_ops, clock=clock).run_latest_slot(bars, timedelta(hours=1))
+        assert result is not None and result.status is JobStatus.SUCCEEDED
+
+    assert [run.scheduled_for for run in runs(clean_ops, "daily_bars")] == [
+        datetime(2026, 11, 24, 10, 0, tzinfo=IST),
+        datetime(2026, 11, 24, 11, 0, tzinfo=IST),
+    ]

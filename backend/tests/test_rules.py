@@ -383,9 +383,12 @@ def test_a_short_term_rule_with_a_stop_can_be_switched_on(session: Session) -> N
     assert rule.stop == D("101.5")
 
 
-def test_the_rules_job_runs_after_each_daily_bars_run_on_trading_days() -> None:
-    job = JOBS["rules"]
-    assert job.trading_days_only
-    bars = JOBS["daily_bars"]
-    assert job.schedule == "30 16,17 * * mon-fri"
-    assert bars.schedule == "0 16,17 * * mon-fri"
+def test_each_rules_run_follows_a_daily_bars_run_within_the_hour() -> None:
+    rules, bars = JOBS["rules"], JOBS["daily_bars"]
+    assert rules.trading_days_only
+    slot = rules.trigger.get_next_fire_time(None, datetime(2026, 11, 16, tzinfo=IST))
+    for _ in range(10):
+        assert slot is not None
+        latest_bars = bars.trigger.get_next_fire_time(None, slot - timedelta(hours=1))
+        assert latest_bars is not None and latest_bars < slot
+        slot = rules.trigger.get_next_fire_time(None, slot + timedelta(seconds=1))

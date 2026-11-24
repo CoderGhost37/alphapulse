@@ -188,7 +188,7 @@ JOBS: Mapping[str, Job] = {
             "writes Groww's quantity and average price for each ISIN for the day, replacing an "
             "earlier sync that day. Sends Groww only its login and its holdings read, never an "
             "order. Fails when Groww refuses the login or does not answer.",
-            # The plan's holdings sync: before the open, and after the close and the 16:00 bars.
+            # The plan's holdings sync: before the open, and after the close.
             schedule="50 8 * * *; 30 16 * * *",
             run=groww_holdings,
             blocks_picks=True,
@@ -232,13 +232,13 @@ JOBS: Mapping[str, Job] = {
             "ETFs, held names and the fund picks down to rank 35. A target with no bars is "
             "backfilled; one with bars reads from its latest stored day, and reads its whole "
             "history again if Upstox's close for that day has changed.",
-            # After the 15:30 IST close. Whether Upstox has the day's bar by 16:00 is unknown;
-            # the 17:00 run, or the next day's, picks up whatever is missing.
-            schedule="0 16,17 * * mon-fri",
+            # Upstox posts a session's bars the next morning: 20 Nov 2026's were missing at
+            # 01:26 IST and there by 13:20, 23 Nov's missing at 01:51 and there by 14:40. Every
+            # hour, holidays included, so a close lands within the hour it is posted. Until then
+            # a run asks Upstox only for the Nifty 500.
+            schedule="0 * * * *",
             run=daily_bars,
             blocks_picks=True,
-            trading_days_only=True,
-            # Covers a long weekend, such as a Friday holiday.
             catch_up=timedelta(days=4),
         ),
         Job(
@@ -248,8 +248,8 @@ JOBS: Mapping[str, Job] = {
             "into scope, and stores an event with every input for each session a rule fires "
             "on. Fires once per condition, then waits for the condition to clear and for the "
             "rule's cooldown.",
-            # Half an hour after each daily bars run. The 17:30 run picks up bars the 17:00
-            # retry brought; a session already evaluated never fires again.
+            # The previous session's bars arrive by the afternoon, so 16:30 sees them, and 17:30
+            # catches a late post. A session already evaluated never fires again.
             schedule="30 16,17 * * mon-fri",
             run=evaluate_rules,
             trading_days_only=True,

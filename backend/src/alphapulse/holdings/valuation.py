@@ -542,7 +542,11 @@ def _without_lots(
                 reconciliation=check(broker, instrument_id, None),
             )
         )
-    return sorted(rows, key=lambda row: row.label.lower())
+    return sorted(rows, key=_largest_first)
+
+
+def _largest_first(row: HoldingValue | WithoutLots) -> tuple[bool, Decimal, str]:
+    return row.value is None, -(row.value or Decimal(0)), row.label.lower()
 
 
 def portfolio(session: Session, now: datetime) -> Portfolio:
@@ -610,7 +614,7 @@ def portfolio(session: Session, now: datetime) -> Portfolio:
     groups = [
         AccountHoldings(
             account=accounts[account_id],
-            holdings=sorted(members, key=lambda row: (row.quantity == 0, row.label.lower())),
+            holdings=sorted(members, key=lambda row: (row.quantity == 0, *_largest_first(row))),
             totals=_totals(members, [flow for row in members for flow in row.flows], today),
             without_lots=[row for row in unlotted if row.account.id == account_id],
         )
