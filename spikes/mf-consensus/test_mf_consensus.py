@@ -1,11 +1,13 @@
 """Run with: uv run --with pytest pytest test_mf_consensus.py"""
 
+import http.server
 import os
 import subprocess
+import threading
 from pathlib import Path
 
 from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, Stock, classify, corporate_action_ratios, fund_consensus, renamed_isins, scheme_changes, stock_table
-from fetch_month import content_suffix, file_name, names_month, page_for, predict, shape
+from fetch_month import content_suffix, file_name, get, names_month, page_for, predict, shape
 from matching import match_scheme
 from portfolio import parse_blocks
 from scheme_master import RANKED_TABS, Scheme
@@ -308,6 +310,29 @@ def test_a_month_folder_in_the_address_moves_with_the_month() -> None:
     september = "https://a.example.com/Files/2026/Sep/Monthly-Portfolio-Disclosure-September-2026.zip"
     assert predict(september, "2026-09", "2026-10") == "https://a.example.com/Files/2026/Oct/Monthly-Portfolio-Disclosure-October-2026.zip"
     assert predict("https://a.example.com/2026-12/A Fund - 30 November 2026.xlsx", "2026-11", "2026-12") == "https://a.example.com/2027-01/A Fund - 31 December 2026.xlsx"
+
+
+def test_the_fetcher_says_who_it_is() -> None:
+    agents: list[str] = []
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            agents.append(self.headers.get("User-Agent", ""))
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert get(f"http://127.0.0.1:{server.server_address[1]}/portfolio") == b"ok"
+    finally:
+        server.shutdown()
+    assert agents == ["AlphaPulse/0.1 (private portfolio reader)"]
 
 
 RUN_MONTH = Path(__file__).parent / "run_month.sh"
