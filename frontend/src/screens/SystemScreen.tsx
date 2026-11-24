@@ -2,6 +2,7 @@ import { Card } from '../components/Card'
 import { EmptyState } from '../components/EmptyState'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
+import { PortfolioOnly } from '../shell/PortfolioGate'
 import { ArrivesWith } from './ArrivesWith'
 import { AuditCard } from './AuditCard'
 import { CalendarCard } from './CalendarCard'
@@ -23,13 +24,17 @@ export function SystemScreen() {
         description="What the app is doing, and whether you can trust what it shows. Parts that have no data yet say so instead of looking healthy."
       />
       <SystemHealth />
-      <ConnectionsCard />
+      <PortfolioOnly>
+        <ConnectionsCard />
+      </PortfolioOnly>
       <FeedCard />
       <JobsCard />
       <SpendCard />
       <CalendarCard />
-      <RawDataCard />
-      <AuditCard />
+      <PortfolioOnly>
+        <RawDataCard />
+        <AuditCard />
+      </PortfolioOnly>
       <SessionsCard />
       <div className={styles.grid}>
         {SYSTEM_SECTIONS.map((section) => (

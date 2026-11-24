@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { AUTH_STATE, loginPath, useAuthState } from '../api/auth'
-import { setUnauthorizedHandler } from '../api/client'
+import { setPortfolioLockedHandler, setUnauthorizedHandler } from '../api/client'
 import { Button } from '../components/Button'
 import { Sheet } from '../components/Sheet'
 import { destinationForPath } from '../screens/registry'
@@ -42,6 +42,11 @@ export function AppShell() {
     })
     return () => setUnauthorizedHandler(null)
   }, [navigate, queryClient])
+
+  useEffect(() => {
+    setPortfolioLockedHandler(() => void queryClient.invalidateQueries({ queryKey: AUTH_STATE }))
+    return () => setPortfolioLockedHandler(null)
+  }, [queryClient])
 
   if (auth.data?.authenticated === false) return <Navigate to={loginPath(pathname + search)} replace />
 

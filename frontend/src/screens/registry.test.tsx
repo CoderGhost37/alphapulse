@@ -199,9 +199,10 @@ describe('Settings, Advanced', () => {
 })
 
 describe('routes', () => {
-  it.each(PAGES)('renders %s at %s with its title', (label, path) => {
+  // A screen that shows the portfolio waits for the login state, so its heading is awaited.
+  it.each(PAGES)('renders %s at %s with its title', async (label, path) => {
     renderApp(path)
-    expect(screen.getByRole('heading', { level: 1, name: label })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: label })).toBeInTheDocument()
     expect(document.title).toBe(`${label} · AlphaPulse`)
   })
 

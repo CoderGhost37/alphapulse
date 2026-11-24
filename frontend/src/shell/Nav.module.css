@@ -33,6 +33,12 @@
     color var(--ap-duration-fast) var(--ap-ease);
 }
 
+.lock {
+  flex: none;
+  margin-left: auto;
+  color: var(--ap-text-muted);
+}
+
 button.link {
   width: 100%;
   font: inherit;
@@ -88,4 +94,12 @@ button.link {
 .nav[data-compact="true"] .link {
   justify-content: center;
   padding-inline: 0;
+}
+
+.nav[data-compact="true"] .lock {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 12px;
+  height: 12px;
 }

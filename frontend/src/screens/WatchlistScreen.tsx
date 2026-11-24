@@ -558,7 +558,7 @@ function AddForm({ watched, cap }: { watched: number; cap: number }) {
       { isin: chosen.isin, book, note },
       {
         onSuccess: () => {
-          setAdded(`${name} is on the watchlist.${chosen.has_bars ? '' : ` ${BARS_NEXT_RUN}`}`)
+          setAdded(`${name} is on the watchlist.${chosen.has_bars === false ? ` ${BARS_NEXT_RUN}` : ''}`)
           setChosen(null)
           setQuery('')
           setNote('')
@@ -616,7 +616,7 @@ function AddForm({ watched, cap }: { watched: number; cap: number }) {
                       {item.symbol ?? item.isin}
                       {item.sector_name ? ` · ${item.sector_name}` : ''}
                       {item.asset_class !== 'equity' ? ` · ${ASSET_CLASS_NAMES[item.asset_class]}` : ''}
-                      {item.watched ? ' · Watched' : item.has_bars ? '' : ' · No bars yet'}
+                      {item.watched ? ' · Watched' : item.has_bars === false ? ' · No bars yet' : ''}
                     </span>
                   </button>
                 </li>
