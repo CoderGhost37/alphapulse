@@ -3,6 +3,8 @@
 import datetime
 import io
 import json
+import os
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -303,6 +305,14 @@ def test_a_year_dropdown_may_write_the_financial_year() -> None:
     assert {"fy20262027", "fy2627", "2627"} <= year_forms("2026-10")
 
 
+def test_the_vps_says_which_amcs_it_holds(vps: Path) -> None:
+    store = vps / STORE
+    (store / "raw/groww/2026-11").mkdir(parents=True)
+    (store / "raw/groww/2026-11/Monthly Portfolio- Nov 30 2026.xlsx").write_bytes(b"x")
+    (store / "raw/lic/2026-11").mkdir(parents=True)
+    assert vps_presence(["groww", "lic", "navi"], "2026-11") == {"groww"}
+
+
 @pytest.mark.parametrize(
     ("suggested", "fallback", "name"),
     [
@@ -332,17 +342,6 @@ def vps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake.chmod(0o755)
     monkeypatch.setattr(amc_fetch, "SSH", (str(fake),))
     return home
-
-
-def test_the_vps_says_which_amcs_it_holds_and_whether_the_month_was_built(vps: Path) -> None:
-    store = vps / STORE
-    (store / "raw/groww/2026-11").mkdir(parents=True)
-    (store / "raw/groww/2026-11/Monthly Portfolio- Nov 30 2026.xlsx").write_bytes(b"x")
-    (store / "raw/lic/2026-11").mkdir(parents=True)
-    (store / "out").mkdir()
-    assert vps_presence(["groww", "lic", "navi"], "2026-11") == ({"groww"}, False)
-    (store / "out/fund-consensus-2026-11.json").write_text("{}")
-    assert vps_presence(["groww", "lic", "navi"], "2026-11") == ({"groww"}, True)
 
 
 def test_a_page_is_opened_only_for_an_amc_missing_and_not_opened_today() -> None:
@@ -375,9 +374,34 @@ def test_files_land_in_the_month_folder_in_one_move_and_never_overwrite(
     assert not any((vps / STORE / "incoming").iterdir())
 
 
-def test_a_late_month_is_rebuilt_with_the_existing_monthly_command(vps: Path) -> None:
+def test_a_folder_filled_while_the_files_were_on_their_way_is_left_alone(
+    vps: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another copy lands in the month folder just before this one's move, so the move must not nest
+    this copy inside it."""
+    folder = vps / STORE / "raw/navi/2026-11"
+    shims = tmp_path / "shims"
+    shims.mkdir()
+    real_mv = shutil.which("mv")
+    (shims / "mv").write_text(
+        f'#!/bin/sh\nmkdir -p "{folder}" && echo other > "{folder}/Other.xlsx"\nexec {real_mv} "$@"\n'
+    )
+    (shims / "mv").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shims}:{os.environ['PATH']}")
+    local = tmp_path / "local"
+    local.mkdir()
+    (local / "Navi Flexi Cap.xlsx").write_bytes(b"mine")
+    assert upload("navi", "2026-11", [local / "Navi Flexi Cap.xlsx"]) == "present"
+    assert sorted(path.name for path in folder.iterdir()) == ["Other.xlsx"]
+    assert not any((vps / STORE / "incoming").iterdir())
+
+
+def test_the_vps_decides_whether_late_files_need_a_rebuild(vps: Path) -> None:
     spike = vps / REPO / "spikes/mf-consensus"
     spike.mkdir(parents=True)
     (spike / "run_month.sh").write_text('#!/bin/sh\necho "run_month $*"\n')
     (spike / "run_month.sh").chmod(0o755)
-    assert rebuild("2026-11") == (True, "run_month ../../.data/mf-consensus 2026-11 2026-10")
+    assert rebuild("2026-11") == (
+        True,
+        "run_month --if-late ../../.data/mf-consensus 2026-11 2026-10",
+    )

@@ -1,5 +1,9 @@
 """Run with: uv run --with pytest pytest test_mf_consensus.py"""
 
+import os
+import subprocess
+from pathlib import Path
+
 from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, Stock, classify, corporate_action_ratios, fund_consensus, renamed_isins, scheme_changes, stock_table
 from fetch_month import content_suffix, file_name, names_month, page_for, predict, shape
 from matching import match_scheme
@@ -304,3 +308,57 @@ def test_a_month_folder_in_the_address_moves_with_the_month() -> None:
     september = "https://a.example.com/Files/2026/Sep/Monthly-Portfolio-Disclosure-September-2026.zip"
     assert predict(september, "2026-09", "2026-10") == "https://a.example.com/Files/2026/Oct/Monthly-Portfolio-Disclosure-October-2026.zip"
     assert predict("https://a.example.com/2026-12/A Fund - 30 November 2026.xlsx", "2026-11", "2026-12") == "https://a.example.com/2027-01/A Fund - 31 December 2026.xlsx"
+
+
+RUN_MONTH = Path(__file__).parent / "run_month.sh"
+
+
+def stub_uv(tmp_path: Path, body: str = "") -> dict[str, str]:
+    """A uv that logs each build step with the run_month.sh process that called it, instead of running it."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "uv").write_text(f'#!/bin/sh\necho "$PPID $*" >> "{tmp_path}/steps"\n{body}\n')
+    (bin_dir / "uv").chmod(0o755)
+    return {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+
+
+def run_month(data: Path, env: dict[str, str], *flags: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([str(RUN_MONTH), *flags, str(data), "2026-11", "2026-10"], env=env, capture_output=True, text=True, check=True)
+
+
+def steps(tmp_path: Path) -> list[str]:
+    log = tmp_path / "steps"
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def test_late_files_are_rebuilt_only_when_a_build_of_the_month_has_started_without_them(tmp_path: Path) -> None:
+    data = tmp_path / "store"
+    (data / "raw/groww/2026-11").mkdir(parents=True)
+    # Each build step drops a file into the store once, as the Mac's copy landing mid-build.
+    lands = data / "raw/navi/2026-11/Navi Flexi Cap.xlsx"
+    env = stub_uv(tmp_path, f'[ -n "$LAND" ] && [ ! -e "{lands}" ] && mkdir -p "{lands.parent}" && echo x > "{lands}"; true')
+
+    run_month(data, env, "--if-late")
+    assert steps(tmp_path) == []
+
+    run_month(data, {**env, "LAND": "1"})
+    built = len(steps(tmp_path))
+    assert built == 7
+
+    run_month(data, env, "--if-late")
+    assert len(steps(tmp_path)) == built * 2
+
+    run_month(data, env, "--if-late")
+    assert len(steps(tmp_path)) == built * 2
+
+
+def test_two_builds_of_the_store_take_turns(tmp_path: Path) -> None:
+    data = tmp_path / "store"
+    data.mkdir()
+    env = stub_uv(tmp_path, "sleep 0.05")
+    first = subprocess.Popen([str(RUN_MONTH), str(data), "2026-11", "2026-10"], env=env)
+    second = subprocess.Popen([str(RUN_MONTH), str(data), "2026-11", "2026-10"], env=env)
+    assert first.wait() == 0 and second.wait() == 0
+    callers = [line.split()[0] for line in steps(tmp_path)]
+    assert len(callers) == 14
+    assert callers[:7] == [callers[0]] * 7 and callers[7:] == [callers[7]] * 7

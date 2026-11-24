@@ -277,20 +277,13 @@ def challenge(url: str, status: int | None, title: str, text: str) -> str | None
 
 
 def presence_script(slugs: Iterable[str], month: str) -> str:
-    """A shell command that prints each slug whose month folder holds a file, and @built when the
-    month's build has run."""
+    """A shell command that prints each slug whose month folder holds a file."""
     lines = [f"cd {shlex.quote(STORE)} || exit 3"]
     for slug in slugs:
         folder = shlex.quote(f"raw/{slug}/{month}")
         lines.append(f'[ -n "$(ls -A {folder} 2>/dev/null)" ] && echo {shlex.quote(slug)}')
-    lines.append(f"[ -f {shlex.quote(f'out/fund-consensus-{month}.json')} ] && echo @built")
     lines.append("exit 0")
     return "\n".join(lines)
-
-
-def parse_presence(output: str) -> tuple[set[str], bool]:
-    found = {line.strip() for line in output.splitlines() if line.strip()}
-    return found - {"@built"}, "@built" in found
 
 
 def to_visit(
@@ -308,6 +301,9 @@ def to_visit(
     return todo, skipped
 
 
+# The move is one rename, which replaces an empty month folder and fails on one that holds a file,
+# so these files never land inside another copy's folder. The files are then touched, so
+# run_month.sh --if-late sees when they landed and not when they were downloaded.
 STORE_SCRIPT = """set -eu
 store="$1" slug="$2" month="$3"
 stage="$store/incoming/$slug-$month"
@@ -315,10 +311,15 @@ dest="$store/raw/$slug/$month"
 rm -rf "$stage"
 mkdir -p "$stage" "$store/raw/$slug"
 tar -xf - -C "$stage"
-if [ -d "$dest" ] && [ -n "$(ls -A "$dest")" ]; then rm -rf "$stage"; echo present; exit 0; fi
-rmdir "$dest" 2>/dev/null || true
-mv "$stage" "$dest"
-echo stored
+if mv -T "$stage" "$dest" 2>/dev/null; then
+    find "$dest" -type f -exec touch {} +
+    echo stored
+    exit 0
+fi
+rm -rf "$stage"
+if [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then echo present; exit 0; fi
+echo "could not move $slug's files into $dest" >&2
+exit 1
 """
 
 
@@ -330,13 +331,13 @@ def ssh(
     )
 
 
-def vps_presence(slugs: list[str], month: str) -> tuple[set[str], bool]:
+def vps_presence(slugs: list[str], month: str) -> set[str]:
     done = ssh(presence_script(slugs, month))
     if done.returncode != 0:
         raise RuntimeError(
             f"ssh {HOST} failed ({done.returncode}): {done.stderr.decode(errors='replace').strip()[:300]}"
         )
-    return parse_presence(done.stdout.decode())
+    return {line.strip() for line in done.stdout.decode().splitlines() if line.strip()}
 
 
 def upload(slug: str, month: str, files: list[Path]) -> str:
@@ -359,10 +360,11 @@ def upload(slug: str, month: str, files: list[Path]) -> str:
 
 
 def rebuild(month: str) -> tuple[bool, str]:
-    """Runs the month's build again on the VPS, as MANUAL_DOWNLOADS.md says to after copying files."""
+    """Asks the VPS to build the month again if a build already ran without these files. The VPS
+    decides, under the lock its builds share, so a build running now is waited for."""
     command = (
         f'export PATH="$HOME/.local/bin:$PATH" && cd {shlex.quote(REPO + "/spikes/mf-consensus")} && '
-        f"./run_month.sh ../../.data/mf-consensus {month} {shift(month, -1)}"
+        f"./run_month.sh --if-late ../../.data/mf-consensus {month} {shift(month, -1)}"
     )
     done = ssh(command, timeout=3600)
     tail = "\n".join(
@@ -820,10 +822,10 @@ def load_visits(path: Path) -> dict[str, str]:
 def run(amcs: list[Amc], month: str, check: bool, logs: Path) -> int:
     today = datetime.date.today()
     if check:
-        present, built = set(), False
+        present: set[str] = set()
     else:
         try:
-            present, built = vps_presence([amc.slug for amc in amcs], month)
+            present = vps_presence([amc.slug for amc in amcs], month)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             message = f"Could not reach the VPS, so no page was opened: {error}"
             with (logs / f"{today}-{month}.txt").open("a") as log:
@@ -882,13 +884,8 @@ def run(amcs: list[Amc], month: str, check: bool, logs: Path) -> int:
             context.close()
     after = ""
     if any(result.status is Status.STORED for result in results):
-        if built:
-            ok, tail = rebuild(month)
-            after = f"The {month} build had already run, so run_month.sh ran again: {'it passed' if ok else 'it FAILED'}.\n{tail}"
-        else:
-            after = (
-                f"The {month} build has not run yet; the monthly run on the VPS takes these files."
-            )
+        ok, tail = rebuild(month)
+        after = f"run_month.sh --if-late on the VPS {'passed' if ok else 'FAILED'}:\n{tail}"
     report = render(month, check, sorted(results, key=lambda r: r.slug), after)
     with (logs / f"{today}-{month}.txt").open("a") as log:
         log.write(report)
