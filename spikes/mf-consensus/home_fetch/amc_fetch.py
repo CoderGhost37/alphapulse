@@ -11,18 +11,21 @@ the VPS store.
 
 Kotak, LIC, WhiteOak, Edelweiss, Bajaj Finserv, Groww and Navi refuse the VPS, so this runs
 from his home connection in his installed Google Chrome, doing what he does by hand: open the
-AMC's portfolio page, pick the month, click the file. It opens each page at most once a day and
-only for an AMC the VPS does not yet hold for the month. A page that shows a bot challenge or an
-error is recorded as blocked for the run; nothing here tries to get past it.
+AMC's portfolio page, pick the month, click the file. It opens each page at most once a day for a
+month, only for an AMC the VPS does not yet hold for that month, and from the LaunchAgent
+(--scheduled) only when it starts between 07:00 and 11:00. A page that shows a bot challenge or
+an error is recorded as blocked for the run; nothing here tries to get past it.
 
-An AMC's files are copied only when every file it needs was found and each one is a real
-spreadsheet, and they land in raw/<slug>/<month>/ in one move, so the store and the monthly
-reminder never see half an AMC. If the month's build already ran on the VPS, its
-run_month.sh is run again so the late files join it. Otherwise the monthly run takes them.
+Nothing is downloaded until the page lists every file the AMC needs. An AMC's files are copied
+only when each one is a real spreadsheet and they are as many different files as it needs, and
+they land in raw/<slug>/<month>/ in one move, so the store and the monthly reminder never see
+half an AMC. Then run_month.sh --if-late on the VPS rebuilds the month if a build of it already
+ran without these files. Otherwise the monthly run takes them.
 """
 
 import argparse
 import calendar
+import contextlib
 import datetime
 import hashlib
 import io
@@ -52,6 +55,8 @@ MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 SSH = ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20")
 # Pages of a paged list read before giving up on a file.
 MAX_VIEWS = 5
+# A scheduled run opens pages only when it starts in this window of local time.
+MORNING = (datetime.time(7), datetime.time(11))
 
 
 class Link(NamedTuple):
@@ -286,15 +291,23 @@ def presence_script(slugs: Iterable[str], month: str) -> str:
     return "\n".join(lines)
 
 
+def visit_key(month: str, slug: str) -> str:
+    return f"{month} {slug}"
+
+
 def to_visit(
-    amcs: Iterable[Amc], present: set[str], visited: dict[str, str], today: datetime.date
+    amcs: Iterable[Amc],
+    present: set[str],
+    visited: dict[str, str],
+    today: datetime.date,
+    month: str,
 ) -> tuple[list[Amc], list[Visit]]:
     """The AMCs to open today, and a line for each one left alone."""
     todo, skipped = [], []
     for amc in amcs:
         if amc.slug in present:
             skipped.append(Visit(amc.slug, Status.PRESENT))
-        elif visited.get(amc.slug) == today.isoformat():
+        elif visited.get(visit_key(month, amc.slug)) == today.isoformat():
             skipped.append(Visit(amc.slug, Status.VISITED_TODAY, "the next run opens it again"))
         else:
             todo.append(amc)
@@ -794,9 +807,30 @@ def notify(message: str) -> None:
         subprocess.run(["osascript", *script, message], check=False, capture_output=True)
 
 
-def render(month: str, check: bool, results: list[Visit], after: str) -> str:
+def notice(month: str, results: list[Visit], after: str) -> str | None:
+    """The notification for a run: what was stored, what the pages do not list yet and what could
+    not be got. None when a run changed nothing and nothing went wrong."""
+    stored = [r.slug for r in results if r.status is Status.STORED]
+    unlisted = [r.slug for r in results if r.status is Status.INCOMPLETE]
+    trouble = [
+        r.slug
+        for r in results
+        if r.status in (Status.BLOCKED, Status.FAILED, Status.BAD_FILE, Status.SAME_FILE)
+    ]
+    parts = [
+        *([f"stored {', '.join(stored)}"] if stored else []),
+        *([f"not listed yet: {', '.join(unlisted)}"] if unlisted else []),
+        *([f"could not get {', '.join(trouble)}"] if trouble else []),
+        *(["the rebuild on the VPS FAILED"] if "FAILED" in after else []),
+    ]
+    return f"{month}: {'; '.join(parts)}. Report in {LOGS}." if parts else None
+
+
+def render(
+    month: str, check: bool, results: list[Visit], after: str, now: datetime.datetime
+) -> str:
     lines = [
-        f"{datetime.datetime.now():%Y-%m-%d %H:%M} AMC portfolio files for {month}{' (check only)' if check else ''}"
+        f"{now:%Y-%m-%d %H:%M} AMC portfolio files for {month}{' (check only)' if check else ''}"
     ]
     for result in results:
         lines.append(
@@ -819,35 +853,65 @@ def load_visits(path: Path) -> dict[str, str]:
         return {}
 
 
-def run(amcs: list[Amc], month: str, check: bool, logs: Path) -> int:
-    today = datetime.date.today()
-    if check:
-        present: set[str] = set()
-    else:
+@contextlib.contextmanager
+def chrome() -> Iterator[Any]:
+    """The installed Google Chrome, in a window, as it comes: no flags and no changed identity."""
+    from playwright.sync_api import sync_playwright
+
+    PROFILE.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as playwright:
+        context = playwright.chromium.launch_persistent_context(
+            str(PROFILE), channel="chrome", headless=False, accept_downloads=True
+        )
+        try:
+            yield context
+        finally:
+            context.close()
+
+
+def run(
+    amcs: list[Amc],
+    month: str,
+    logs: Path,
+    *,
+    check: bool = False,
+    scheduled: bool = False,
+    now: datetime.datetime | None = None,
+    browse: Callable[[], contextlib.AbstractContextManager[Any]] = chrome,
+) -> int:
+    now = now or datetime.datetime.now()
+    today = now.date()
+
+    def log(text: str) -> None:
+        with (logs / f"{today}-{month}.txt").open("a") as file:
+            file.write(text if text.endswith("\n") else text + "\n")
+        print(text, end="" if text.endswith("\n") else "\n")
+
+    if scheduled and not MORNING[0] <= now.time() < MORNING[1]:
+        # launchd runs a missed run when the Mac wakes, which could put Chrome over a meeting.
+        log(
+            f"{now:%Y-%m-%d %H:%M} started outside {MORNING[0]:%H:%M} to {MORNING[1]:%H:%M}, as after a"
+            " wake from sleep, so no page was opened. The next morning's run opens them."
+        )
+        return 0
+    present: set[str] = set()
+    if not check:
         try:
             present = vps_presence([amc.slug for amc in amcs], month)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             message = f"Could not reach the VPS, so no page was opened: {error}"
-            with (logs / f"{today}-{month}.txt").open("a") as log:
-                log.write(message + "\n")
-            print(message)
+            log(message)
             notify(message)
             return 1
     visits_path = logs / "visits.json"
     visited = load_visits(visits_path)
-    todo, results = to_visit(amcs, present, visited, today)
+    todo, results = to_visit(amcs, present, visited, today, month)
     if todo:
-        from playwright.sync_api import sync_playwright
-
-        PROFILE.mkdir(parents=True, exist_ok=True)
-        with sync_playwright() as playwright:
-            # The installed Google Chrome, in a window, as it comes: no flags and no changed identity.
-            context = playwright.chromium.launch_persistent_context(
-                str(PROFILE), channel="chrome", headless=False, accept_downloads=True
-            )
+        with browse() as context:
             for amc in todo:
-                visited[amc.slug] = today.isoformat()
-                visits_path.write_text(json.dumps(visited, indent=1) + "\n")
+                if not check:
+                    visited[visit_key(month, amc.slug)] = today.isoformat()
+                    visits_path.write_text(json.dumps(visited, indent=1) + "\n")
                 folder = STAGING / month / amc.slug
                 shutil.rmtree(folder, ignore_errors=True)
                 folder.mkdir(parents=True)
@@ -865,6 +929,7 @@ def run(amcs: list[Amc], month: str, check: bool, logs: Path) -> int:
                     Status.INCOMPLETE,
                     Status.FAILED,
                     Status.BAD_FILE,
+                    Status.SAME_FILE,
                 ):
                     try:
                         page.screenshot(path=str(logs / f"{today}-{amc.slug}.png"), full_page=True)
@@ -881,24 +946,14 @@ def run(amcs: list[Amc], month: str, check: bool, logs: Path) -> int:
                             f"copy to the VPS failed: {error}",
                         )
                 results.append(result)
-            context.close()
     after = ""
     if any(result.status is Status.STORED for result in results):
         ok, tail = rebuild(month)
         after = f"run_month.sh --if-late on the VPS {'passed' if ok else 'FAILED'}:\n{tail}"
-    report = render(month, check, sorted(results, key=lambda r: r.slug), after)
-    with (logs / f"{today}-{month}.txt").open("a") as log:
-        log.write(report)
-    print(report, end="")
-    if not check:
-        trouble = [
-            r.slug for r in results if r.status in (Status.BLOCKED, Status.FAILED, Status.BAD_FILE)
-        ]
-        stored = [r.slug for r in results if r.status is Status.STORED]
-        if trouble or stored or "FAILED" in after:
-            notify(
-                f"{month}: stored {', '.join(stored) or 'none'}; could not get {', '.join(trouble) or 'none'}. Report in {logs}."
-            )
+    log(render(month, check, sorted(results, key=lambda r: r.slug), after, now))
+    message = None if check else notice(month, results, after)
+    if message:
+        notify(message)
     return 0
 
 
@@ -913,13 +968,22 @@ def main() -> int:
         help="open each page and print what would be downloaded, downloading nothing",
     )
     parser.add_argument("--only", choices=[amc.slug for amc in AMCS])
+    parser.add_argument(
+        "--scheduled",
+        action="store_true",
+        help=f"as the LaunchAgent runs it: open nothing outside {MORNING[0]:%H:%M} to {MORNING[1]:%H:%M}",
+    )
     args = parser.parse_args()
     month = args.month or last_month(datetime.date.today())
     if not MONTH.fullmatch(month):
         parser.error("--month must be YYYY-MM")
     LOGS.mkdir(parents=True, exist_ok=True)
     return run(
-        [amc for amc in AMCS if not args.only or amc.slug == args.only], month, args.check, LOGS
+        [amc for amc in AMCS if not args.only or amc.slug == args.only],
+        month,
+        LOGS,
+        check=args.check,
+        scheduled=args.scheduled,
     )
 
 

@@ -10,6 +10,8 @@ logs="$HOME/Library/Logs/alphapulse-amc-fetch"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 domain="gui/$(id -u)"
 # Before the VPS's monthly run at 09:30 IST on the 11th, so files saved that morning join it.
+# launchd starts a run missed in sleep when the Mac wakes; amc_fetch.py --scheduled then opens
+# nothing unless it is between 07:00 and 11:00.
 hour=8
 minute=30
 
@@ -57,7 +59,7 @@ cat >"$plist" <<EOF
     <key>Label</key><string>$label</string>
     <key>ProgramArguments</key>
     <array>
-        <string>$uv</string><string>run</string><string>--quiet</string><string>$here/amc_fetch.py</string>
+        <string>$uv</string><string>run</string><string>--quiet</string><string>$here/amc_fetch.py</string><string>--scheduled</string>
     </array>
     <key>WorkingDirectory</key><string>$here</string>
     <key>EnvironmentVariables</key>
@@ -75,5 +77,6 @@ plutil -lint "$plist" >/dev/null
 launchctl bootout "$domain/$label" 2>/dev/null || true
 launchctl bootstrap "$domain" "$plist"
 echo "Installed $label: every day from the 8th to the 20th at $(printf '%02d:%02d' "$hour" "$minute"), for the month just ended."
+echo "A run that starts after a wake outside 07:00 to 11:00 opens nothing; the next morning's run does."
 echo "Reports and screenshots: $logs"
-echo "Try it once without downloading (it counts as that day's visit):  cd \"$here\" && uv run amc_fetch.py --check"
+echo "Try it once without downloading:  cd \"$here\" && uv run amc_fetch.py --check"

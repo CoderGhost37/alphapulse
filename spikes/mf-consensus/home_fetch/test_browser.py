@@ -6,8 +6,11 @@ the steps before the list shows, the year and month dropdowns, clicking each fil
 Skipped without AMC_FETCH_CHROMIUM. The Mac runs the installed Google Chrome instead.
 """
 
+import contextlib
+import datetime
 import http.server
 import io
+import json
 import os
 import threading
 import urllib.parse
@@ -16,8 +19,9 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import amc_fetch
 import pytest
-from amc_fetch import Amc, Status, Want, navi, scheme, visit, whiteoak
+from amc_fetch import STORE, Amc, Status, Want, navi, run, scheme, visit, whiteoak
 
 CHROMIUM = os.environ.get("AMC_FETCH_CHROMIUM")
 pytestmark = pytest.mark.skipif(not CHROMIUM, reason="AMC_FETCH_CHROMIUM is not set")
@@ -354,3 +358,36 @@ def test_files_on_different_pages_of_a_list_are_each_downloaded_once(
         "/files/WOC Large and Midcap Fund_Oct 2026.xlsx",
         "/files/WOC Mid Cap Fund_Oct 2026.xlsx",
     ]
+
+
+def test_a_check_records_no_visit_and_the_morning_run_stores_the_month(
+    base: str, browser: Any, vps: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(amc_fetch, "STAGING", tmp_path / "staging")
+    spike = vps / amc_fetch.REPO / "spikes/mf-consensus"
+    spike.mkdir(parents=True)
+    (vps / STORE / "raw").mkdir(parents=True)
+    (spike / "run_month.sh").write_text('#!/bin/sh\necho "no build of 2026-10 has run yet"\n')
+    (spike / "run_month.sh").chmod(0o755)
+    logs = tmp_path / "logs"
+    logs.mkdir()
+
+    @contextlib.contextmanager
+    def browse() -> Iterator[Any]:
+        context = browser.new_context(accept_downloads=True)
+        try:
+            yield context
+        finally:
+            context.close()
+
+    groww = Amc("groww", f"{base}/groww", GROWW)
+    morning = datetime.datetime(2026, 11, 9, 8, 30)
+    assert run([groww], "2026-10", logs, check=True, now=morning, browse=browse) == 0
+    assert not (logs / "visits.json").exists()
+
+    assert run([groww], "2026-10", logs, scheduled=True, now=morning, browse=browse) == 0
+    assert [path.name for path in (vps / STORE / "raw/groww/2026-10").iterdir()] == [
+        "Monthly Portfolio- Oct 31 2026.xlsx"
+    ]
+    assert json.loads((logs / "visits.json").read_text()) == {"2026-10 groww": "2026-11-09"}
+    assert "no build of 2026-10 has run yet" in (logs / "2026-11-09-2026-10.txt").read_text()

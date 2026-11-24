@@ -16,12 +16,15 @@ from amc_fetch import (
     STORE,
     Link,
     Status,
+    Visit,
     challenge,
     file_name,
     last_month,
     match,
     names_month,
+    notice,
     rebuild,
+    run,
     safe_name,
     spreadsheet_suffix,
     to_visit,
@@ -313,6 +316,23 @@ def test_the_vps_says_which_amcs_it_holds(vps: Path) -> None:
     assert vps_presence(["groww", "lic", "navi"], "2026-11") == {"groww"}
 
 
+def test_a_page_is_opened_only_for_an_amc_missing_and_not_opened_today_for_the_month() -> None:
+    today = datetime.date(2026, 12, 9)
+    visited = {
+        "2026-11 lic": "2026-12-09",
+        "2026-11 navi": "2026-12-08",
+        "2026-10 bajaj-finserv": "2026-12-09",
+    }
+    todo, skipped = to_visit(AMCS, {"groww"}, visited, today, "2026-11")
+    opened = [amc.slug for amc in todo]
+    assert "groww" not in opened and "lic" not in opened
+    assert "navi" in opened and "bajaj-finserv" in opened
+    assert {(visit.slug, visit.status) for visit in skipped} == {
+        ("groww", Status.PRESENT),
+        ("lic", Status.VISITED_TODAY),
+    }
+
+
 @pytest.mark.parametrize(
     ("suggested", "fallback", "name"),
     [
@@ -332,27 +352,37 @@ def test_a_download_is_saved_under_a_plain_file_name(
     assert safe_name(suggested, fallback) == name
 
 
-@pytest.fixture
-def vps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A stand-in for `ssh kushagra-vps`: the command runs under sh in a home directory of its own."""
-    home = tmp_path / "home"
-    home.mkdir()
-    fake = tmp_path / "ssh"
-    fake.write_text(f'#!/bin/sh\nshift\ncd {home} && exec sh -c "$1"\n')
-    fake.chmod(0o755)
-    monkeypatch.setattr(amc_fetch, "SSH", (str(fake),))
-    return home
+def test_the_notification_names_what_was_stored_what_is_not_listed_and_what_failed() -> None:
+    results = [
+        Visit("groww", Status.STORED),
+        Visit("navi", Status.INCOMPLETE, missing=["ELSS"]),
+        Visit("lic", Status.BLOCKED, "Cloudflare challenge"),
+        Visit("kotak-mahindra", Status.PRESENT),
+    ]
+    text = notice("2026-11", results, "")
+    assert text is not None
+    assert "stored groww" in text and "not listed yet: navi" in text and "could not get lic" in text
+    assert "kotak" not in text
+    assert notice("2026-11", [Visit("navi", Status.INCOMPLETE)], "") is not None
+    assert notice("2026-11", [Visit("lic", Status.BLOCKED)], "") is not None
+    assert (
+        notice("2026-11", [Visit("groww", Status.PRESENT), Visit("lic", Status.VISITED_TODAY)], "")
+        is None
+    )
 
 
-def test_a_page_is_opened_only_for_an_amc_missing_and_not_opened_today() -> None:
-    today = datetime.date(2026, 12, 9)
-    todo, skipped = to_visit(AMCS, {"groww"}, {"lic": "2026-12-09", "navi": "2026-12-08"}, today)
-    assert "groww" not in [amc.slug for amc in todo] and "lic" not in [amc.slug for amc in todo]
-    assert "navi" in [amc.slug for amc in todo]
-    assert {(visit.slug, visit.status) for visit in skipped} == {
-        ("groww", Status.PRESENT),
-        ("lic", Status.VISITED_TODAY),
-    }
+def test_a_scheduled_run_woken_outside_the_morning_opens_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(amc_fetch, "SSH", ("false",))
+
+    def browse() -> None:
+        raise AssertionError("the browser was opened")
+
+    afternoon = datetime.datetime(2026, 12, 9, 14, 5)
+    assert run(list(AMCS), "2026-11", tmp_path, scheduled=True, now=afternoon, browse=browse) == 0
+    assert not (tmp_path / "visits.json").exists()
+    assert "outside" in (tmp_path / "2026-12-09-2026-11.txt").read_text()
 
 
 def test_files_land_in_the_month_folder_in_one_move_and_never_overwrite(
