@@ -10844,6 +10844,18 @@
           "held": {
             "$ref": "#/components/schemas/PicksHeldOut"
           },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fund file's industry. None when no fund holds it.",
+            "title": "Industry"
+          },
           "isin": {
             "title": "Isin",
             "type": "string"
@@ -10887,6 +10899,17 @@
           "standing": {
             "$ref": "#/components/schemas/PicksStandingOut"
           },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan's step. None with no plan."
+          },
           "symbol": {
             "anyOf": [
               {
@@ -10911,9 +10934,11 @@
           "isin",
           "name",
           "symbol",
+          "industry",
           "price",
           "news",
           "sector",
+          "step",
           "action",
           "standing",
           "held",
@@ -11014,6 +11039,18 @@
             "title": "Action",
             "type": "string"
           },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fund file's industry. None when no fund holds it.",
+            "title": "Industry"
+          },
           "isin": {
             "title": "Isin",
             "type": "string"
@@ -11079,6 +11116,17 @@
           "standing": {
             "$ref": "#/components/schemas/PicksStandingOut"
           },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan's step. None with no plan."
+          },
           "symbol": {
             "anyOf": [
               {
@@ -11115,9 +11163,11 @@
           "isin",
           "name",
           "symbol",
+          "industry",
           "price",
           "news",
           "sector",
+          "step",
           "action",
           "standing",
           "target_weight_pct",
@@ -11451,6 +11501,18 @@
           "held": {
             "$ref": "#/components/schemas/PicksHeldOut"
           },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fund file's industry. None when no fund holds it.",
+            "title": "Industry"
+          },
           "isin": {
             "title": "Isin",
             "type": "string"
@@ -11489,6 +11551,17 @@
           },
           "standing": {
             "$ref": "#/components/schemas/PicksStandingOut"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan's step. None with no plan."
           },
           "symbol": {
             "anyOf": [
@@ -11517,9 +11590,11 @@
           "isin",
           "name",
           "symbol",
+          "industry",
           "price",
           "news",
           "sector",
+          "step",
           "action",
           "standing",
           "held",
@@ -11545,6 +11620,18 @@
           },
           "held": {
             "$ref": "#/components/schemas/PicksHeldOut"
+          },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fund file's industry. None when no fund holds it.",
+            "title": "Industry"
           },
           "isin": {
             "title": "Isin",
@@ -11585,6 +11672,17 @@
           "standing": {
             "$ref": "#/components/schemas/PicksStandingOut"
           },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan's step. None with no plan."
+          },
           "symbol": {
             "anyOf": [
               {
@@ -11601,15 +11699,38 @@
           "isin",
           "name",
           "symbol",
+          "industry",
           "price",
           "news",
           "sector",
+          "step",
           "action",
           "standing",
           "held",
           "exit_rank"
         ],
         "title": "PicksKeepOut",
+        "type": "object"
+      },
+      "PicksMatchOut": {
+        "properties": {
+          "pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sum over the picks of the smaller of his share and the target share, as percents of the budget, so kept stocks are outside it. From the plan's weights when there is a plan. None when a held pick has no close.",
+            "title": "Pct"
+          }
+        },
+        "required": [
+          "pct"
+        ],
+        "title": "PicksMatchOut",
         "type": "object"
       },
       "PicksMonthOut": {
@@ -11877,6 +11998,207 @@
         "title": "PicksPickOut",
         "type": "object"
       },
+      "PicksPlacedIn": {
+        "properties": {
+          "placed": {
+            "description": "True ticks the step as placed in Groww; false clears it.",
+            "title": "Placed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "placed"
+        ],
+        "title": "PicksPlacedIn",
+        "type": "object"
+      },
+      "PicksPlanOut": {
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "title": "Built At",
+            "type": "string"
+          },
+          "buy_charges": {
+            "description": "Estimated charges on the buys.",
+            "title": "Buy Charges",
+            "type": "string"
+          },
+          "buys": {
+            "description": "Buys and adds at the plan's prices.",
+            "title": "Buys",
+            "type": "string"
+          },
+          "cash_needed": {
+            "description": "Buys and their charges less the sales net of theirs. Negative is cash left over. Tax is never in it: Groww pays the whole sale money.",
+            "title": "Cash Needed",
+            "type": "string"
+          },
+          "exemption_used": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much of the yearly long-term exemption the sales use.",
+            "title": "Exemption Used"
+          },
+          "groww_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Groww's latest sync.",
+            "title": "Groww Synced At"
+          },
+          "holdings_as_of": {
+            "description": "The Groww sync it was built from.",
+            "format": "date",
+            "title": "Holdings As Of",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "list_changed_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day a corrected file for the month was stored after the plan was built. The plan keeps its steps.",
+            "title": "List Changed On"
+          },
+          "month": {
+            "description": "The fund month whose list it follows, YYYY-MM.",
+            "title": "Month",
+            "type": "string"
+          },
+          "next_list_due": {
+            "description": "About when the next month's list is due.",
+            "format": "date",
+            "title": "Next List Due",
+            "type": "string"
+          },
+          "rule_changed": {
+            "description": "The rule's constants changed after the plan was built. The plan keeps its steps.",
+            "title": "Rule Changed",
+            "type": "boolean"
+          },
+          "sale_charges": {
+            "description": "Estimated charges on the sales.",
+            "title": "Sale Charges",
+            "type": "string"
+          },
+          "sales": {
+            "description": "Sells and trims at the plan's prices.",
+            "title": "Sales",
+            "type": "string"
+          },
+          "steps_done": {
+            "description": "Steps ticked as placed or that Groww shows done.",
+            "title": "Steps Done",
+            "type": "integer"
+          },
+          "steps_total": {
+            "description": "Steps he can place.",
+            "title": "Steps Total",
+            "type": "integer"
+          },
+          "tax": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The estimated tax the sales that could be estimated add to the year, together. At least this much when tax_unestimated is above 0. None when the year's tax is not known.",
+            "title": "Tax"
+          },
+          "tax_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the tax profile's figures were left out, when it is for another year.",
+            "title": "Tax Note"
+          },
+          "tax_refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why tax is None.",
+            "title": "Tax Refused"
+          },
+          "tax_unestimated": {
+            "description": "Sales with no tax estimate.",
+            "title": "Tax Unestimated",
+            "type": "integer"
+          },
+          "trades_through": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest trade on file when the plan was built, which its tax rests on.",
+            "title": "Trades Through"
+          }
+        },
+        "required": [
+          "id",
+          "month",
+          "built_at",
+          "holdings_as_of",
+          "list_changed_on",
+          "rule_changed",
+          "next_list_due",
+          "groww_synced_at",
+          "trades_through",
+          "sales",
+          "sale_charges",
+          "buys",
+          "buy_charges",
+          "cash_needed",
+          "tax",
+          "tax_unestimated",
+          "tax_refused",
+          "exemption_used",
+          "tax_note",
+          "steps_done",
+          "steps_total"
+        ],
+        "title": "PicksPlanOut",
+        "type": "object"
+      },
       "PicksPortfolioOut": {
         "properties": {
           "budget": {
@@ -12054,6 +12376,18 @@
           "held": {
             "$ref": "#/components/schemas/PicksHeldOut"
           },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fund file's industry. None when no fund holds it.",
+            "title": "Industry"
+          },
           "isin": {
             "title": "Isin",
             "type": "string"
@@ -12106,6 +12440,17 @@
             ],
             "description": "None when no fund holds it."
           },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan's step. None with no plan."
+          },
           "symbol": {
             "anyOf": [
               {
@@ -12122,9 +12467,11 @@
           "isin",
           "name",
           "symbol",
+          "industry",
           "price",
           "news",
           "sector",
+          "step",
           "action",
           "standing",
           "held",
@@ -12227,10 +12574,235 @@
         "title": "PicksStandingOut",
         "type": "object"
       },
+      "PicksStepOut": {
+        "description": "One action as the stored plan sized it, its tax, and what Groww shows of it now.",
+        "properties": {
+          "can_tick": {
+            "description": "A step he can place and tick: a sale, an add, or a buy of at least one share. Holds, keeps and a buy below one share have nothing to place.",
+            "title": "Can Tick",
+            "type": "boolean"
+          },
+          "cash_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a buy or add: the sales net of charges less this and every earlier buy with charges, at the plan's prices. Negative is new money needed.",
+            "title": "Cash After"
+          },
+          "charges": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Estimated Groww charges on the step at the plan's price. None with nothing to place.",
+            "title": "Charges"
+          },
+          "drift_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest close against the plan's price.",
+            "title": "Drift Pct"
+          },
+          "expected_quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Groww's quantity once the step is done. None for a buy below one share.",
+            "title": "Expected Quantity"
+          },
+          "groww_differs": {
+            "description": "Groww's quantity moved, but not to done, or moved the wrong way.",
+            "title": "Groww Differs",
+            "type": "boolean"
+          },
+          "groww_done": {
+            "description": "Groww shows the step done: a sale at or below the expected quantity, a buy or add at or above it.",
+            "title": "Groww Done",
+            "type": "boolean"
+          },
+          "groww_quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Groww's quantity in its latest sync after the plan was built. None before any such sync.",
+            "title": "Groww Quantity"
+          },
+          "long_gain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sale's long-term gain, likewise.",
+            "title": "Long Gain"
+          },
+          "long_term_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first day within 60 days that some of a sale's short-term shares turn long-term.",
+            "title": "Long Term On"
+          },
+          "long_term_shares": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shares that turn long-term that day.",
+            "title": "Long Term Shares"
+          },
+          "placed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When he ticked it as placed in Groww. A note for him, sent nowhere.",
+            "title": "Placed At"
+          },
+          "plan_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The close the step was sized on.",
+            "title": "Plan Price"
+          },
+          "plan_price_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Price Day"
+          },
+          "short_gain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sale's short-term gain at the plan's price, before charges. None when not worked out.",
+            "title": "Short Gain"
+          },
+          "split_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The ex-date of a split or bonus after the plan was built, which changes the share count.",
+            "title": "Split Since"
+          },
+          "tax_refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a sale's tax is not estimated.",
+            "title": "Tax Refused"
+          },
+          "wait_saves": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tax for the year that selling on long_term_on instead would save, at the same price. None when it cannot be worked out soundly, such as in another financial year.",
+            "title": "Wait Saves"
+          }
+        },
+        "required": [
+          "can_tick",
+          "placed_at",
+          "charges",
+          "short_gain",
+          "long_gain",
+          "tax_refused",
+          "long_term_on",
+          "long_term_shares",
+          "wait_saves",
+          "expected_quantity",
+          "plan_price",
+          "plan_price_day",
+          "cash_after",
+          "groww_quantity",
+          "groww_done",
+          "groww_differs",
+          "split_since",
+          "drift_pct"
+        ],
+        "title": "PicksStepOut",
+        "type": "object"
+      },
       "PicksTodayOut": {
         "properties": {
           "actions": {
-            "description": "Sell, trim, buy, add, hold, keep; largest amount first within each.",
+            "description": "Sell, trim, buy, add, hold, keep; largest amount first within each. From the plan's stored lines when there is a plan, else the live advice.",
             "items": {
               "discriminator": {
                 "mapping": {
@@ -12275,6 +12847,9 @@
           "counts": {
             "$ref": "#/components/schemas/PicksCountsOut"
           },
+          "match": {
+            "$ref": "#/components/schemas/PicksMatchOut"
+          },
           "method": {
             "description": "How the list and the actions are worked out.",
             "items": {
@@ -12293,6 +12868,28 @@
               }
             ]
           },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksPlanOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The current plan. None before it is built."
+          },
+          "plan_waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanWaiting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no plan for the current list yet. None with a plan."
+          },
           "portfolio": {
             "anyOf": [
               {
@@ -12310,6 +12907,9 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "tracking": {
+            "$ref": "#/components/schemas/PicksTrackingOut"
           }
         },
         "required": [
@@ -12319,9 +12919,35 @@
           "portfolio",
           "counts",
           "actions",
+          "plan",
+          "plan_waiting",
+          "match",
+          "tracking",
           "method"
         ],
         "title": "PicksTodayOut",
+        "type": "object"
+      },
+      "PicksTrackingOut": {
+        "properties": {
+          "started_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day of his first plan.",
+            "title": "Started On"
+          }
+        },
+        "required": [
+          "started_on"
+        ],
+        "title": "PicksTrackingOut",
         "type": "object"
       },
       "PicksTrimOut": {
@@ -12341,6 +12967,18 @@
           },
           "held": {
             "$ref": "#/components/schemas/PicksHeldOut"
+          },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fund file's industry. None when no fund holds it.",
+            "title": "Industry"
           },
           "isin": {
             "title": "Isin",
@@ -12385,6 +13023,17 @@
           "standing": {
             "$ref": "#/components/schemas/PicksStandingOut"
           },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan's step. None with no plan."
+          },
           "symbol": {
             "anyOf": [
               {
@@ -12409,9 +13058,11 @@
           "isin",
           "name",
           "symbol",
+          "industry",
           "price",
           "news",
           "sector",
+          "step",
           "action",
           "standing",
           "held",
@@ -12423,6 +13074,19 @@
         ],
         "title": "PicksTrimOut",
         "type": "object"
+      },
+      "PlanWaiting": {
+        "description": "Why there is no plan for the current list yet.",
+        "enum": [
+          "no_groww_sync",
+          "stale_groww_sync",
+          "missing_close",
+          "no_stock_money",
+          "not_built",
+          "list_changed"
+        ],
+        "title": "PlanWaiting",
+        "type": "string"
       },
       "PointReturnOut": {
         "properties": {
@@ -28758,9 +29422,92 @@
         ]
       }
     },
+    "/api/picks/plan/{plan_id}/lines/{isin}/placed": {
+      "put": {
+        "description": "Tick a step of the current plan as placed in Groww, or clear the tick. A note for him:\nnothing is sent anywhere. Answers with the same body as `GET /api/picks/today`.",
+        "operationId": "set_step_placed_api_picks_plan__plan_id__lines__isin__placed_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+              "title": "Isin",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PicksPlacedIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksTodayOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Step Placed",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
     "/api/picks/today": {
       "get": {
-        "description": "What to do today to match the current fund picks: one action for each pick and for each\nstock in Groww's latest holdings, with the reasons.",
+        "description": "What to do to match the current fund picks: one action for each pick and for each stock\nin Groww's holdings, with the reasons. From the month's stored plan once it is built, with\nits costs, tax and what Groww shows of each step.",
         "operationId": "picks_today_api_picks_today_get",
         "responses": {
           "200": {

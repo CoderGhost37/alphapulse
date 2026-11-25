@@ -26,6 +26,7 @@ from alphapulse.macro.jobs import (
 )
 from alphapulse.news.jobs import news_rss, news_upstox
 from alphapulse.picks.ingest import fund_holdings
+from alphapulse.picks.plan_store import picks_plan
 from alphapulse.picks.scheme_changes import fund_scheme_changes
 from alphapulse.rules.evaluate import evaluate_rules
 from alphapulse.scoring.backtest import backtest_sectors
@@ -276,6 +277,18 @@ JOBS: Mapping[str, Job] = {
             # after they are stored.
             schedule="*/5 * * * *",
             run=build_suggestions,
+        ),
+        Job(
+            name="picks_plan",
+            description="Builds the month's fund picks plan from Groww's holdings once Groww has "
+            "synced since the previous trading session and every pick and holding has a close: "
+            "the day's actions, their share counts, estimated charges and the tax of the sales, "
+            "stored as they are. Builds again for a new month, and for a corrected file or rule "
+            "only while no step is ticked or done in Groww. Otherwise writes nothing.",
+            # Every ten minutes, so a plan follows soon after a new month, a Groww sync or a
+            # close lands. A run with nothing to build reads and writes nothing else.
+            schedule="*/10 * * * *",
+            run=picks_plan,
         ),
         Job(
             name="fii_dii",

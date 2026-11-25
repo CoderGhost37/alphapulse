@@ -151,6 +151,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         "catalogue and how many Nifty 500 members it lists. Exits 1 unless both are in place.",
     )
 
+    picks = subcommands.add_parser("picks", help="Work with the fund picks.")
+    picks.add_subparsers(dest="action", required=True).add_parser(
+        "rebuild-plan",
+        help="Build a new monthly plan from today's Groww holdings, whatever the state of the "
+        "current one, when Groww has synced since the previous trading session and every pick "
+        "and holding has a close. Ticks stay on the old plan. Exits 1 unless a plan is built.",
+    )
+
     telegram = subcommands.add_parser("telegram", help="Work with the Telegram bot.")
     telegram.add_subparsers(dest="action", required=True).add_parser(
         "test",
@@ -255,6 +263,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(commands.upstox_check(settings))
     elif args.command == "telegram":
         sys.exit(commands.telegram_test(settings))
+    elif args.command == "picks":
+        sys.exit(commands.rebuild_plan(settings))
     elif args.command == "corporate-actions":
         try:
             sys.exit(commands.import_corporate_actions(settings, args.file))

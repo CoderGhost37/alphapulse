@@ -1496,6 +1496,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/picks/plan/{plan_id}/lines/{isin}/placed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Step Placed
+         * @description Tick a step of the current plan as placed in Groww, or clear the tick. A note for him:
+         *     nothing is sent anywhere. Answers with the same body as `GET /api/picks/today`.
+         */
+        put: operations["set_step_placed_api_picks_plan__plan_id__lines__isin__placed_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/picks/today": {
         parameters: {
             query?: never;
@@ -1505,8 +1526,9 @@ export interface paths {
         };
         /**
          * Picks Today
-         * @description What to do today to match the current fund picks: one action for each pick and for each
-         *     stock in Groww's latest holdings, with the reasons.
+         * @description What to do to match the current fund picks: one action for each pick and for each stock
+         *     in Groww's holdings, with the reasons. From the month's stored plan once it is built, with
+         *     its costs, tax and what Groww shows of each step.
          */
         get: operations["picks_today_api_picks_today_get"];
         put?: never;
@@ -7294,6 +7316,11 @@ export interface components {
             /** Current Weight Pct */
             current_weight_pct: string;
             held: components["schemas"]["PicksHeldOut"];
+            /**
+             * Industry
+             * @description The fund file's industry. None when no fund holds it.
+             */
+            industry: string | null;
             /** Isin */
             isin: string;
             /** Name */
@@ -7308,6 +7335,8 @@ export interface components {
             /** Shares */
             shares: number;
             standing: components["schemas"]["PicksStandingOut"];
+            /** @description The plan's step. None with no plan. */
+            step: components["schemas"]["PicksStepOut"] | null;
             /** Symbol */
             symbol: string | null;
             /** Target Weight Pct */
@@ -7368,6 +7397,11 @@ export interface components {
              * @enum {string}
              */
             action: "buy";
+            /**
+             * Industry
+             * @description The fund file's industry. None when no fund holds it.
+             */
+            industry: string | null;
             /** Isin */
             isin: string;
             /** Name */
@@ -7382,6 +7416,8 @@ export interface components {
             /** Sizing */
             sizing: components["schemas"]["PicksSharesOut"] | components["schemas"]["PicksBelowOneShareOut"] | components["schemas"]["PicksNoPriceOut"] | components["schemas"]["PicksNoBudgetOut"];
             standing: components["schemas"]["PicksStandingOut"];
+            /** @description The plan's step. None with no plan. */
+            step: components["schemas"]["PicksStepOut"] | null;
             /** Symbol */
             symbol: string | null;
             /**
@@ -7521,6 +7557,11 @@ export interface components {
             /** Current Weight Pct */
             current_weight_pct: string | null;
             held: components["schemas"]["PicksHeldOut"];
+            /**
+             * Industry
+             * @description The fund file's industry. None when no fund holds it.
+             */
+            industry: string | null;
             /** Isin */
             isin: string;
             /** Name */
@@ -7533,6 +7574,8 @@ export interface components {
             price: components["schemas"]["PicksPriceOut"] | null;
             sector: components["schemas"]["PicksSectorOut"] | null;
             standing: components["schemas"]["PicksStandingOut"];
+            /** @description The plan's step. None with no plan. */
+            step: components["schemas"]["PicksStepOut"] | null;
             /** Symbol */
             symbol: string | null;
             /** Target Weight Pct */
@@ -7554,6 +7597,11 @@ export interface components {
              */
             exit_rank: number;
             held: components["schemas"]["PicksHeldOut"];
+            /**
+             * Industry
+             * @description The fund file's industry. None when no fund holds it.
+             */
+            industry: string | null;
             /** Isin */
             isin: string;
             /** Name */
@@ -7566,8 +7614,18 @@ export interface components {
             price: components["schemas"]["PicksPriceOut"] | null;
             sector: components["schemas"]["PicksSectorOut"] | null;
             standing: components["schemas"]["PicksStandingOut"];
+            /** @description The plan's step. None with no plan. */
+            step: components["schemas"]["PicksStepOut"] | null;
             /** Symbol */
             symbol: string | null;
+        };
+        /** PicksMatchOut */
+        PicksMatchOut: {
+            /**
+             * Pct
+             * @description The sum over the picks of the smaller of his share and the target share, as percents of the budget, so kept stocks are outside it. From the plan's weights when there is a plan. None when a held pick has no close.
+             */
+            pct: string | null;
         };
         /** PicksMonthOut */
         PicksMonthOut: {
@@ -7681,6 +7739,121 @@ export interface components {
             /** Uncapped Weight Pct */
             uncapped_weight_pct: string;
         };
+        /** PicksPlacedIn */
+        PicksPlacedIn: {
+            /**
+             * Placed
+             * @description True ticks the step as placed in Groww; false clears it.
+             */
+            placed: boolean;
+        };
+        /** PicksPlanOut */
+        PicksPlanOut: {
+            /**
+             * Built At
+             * Format: date-time
+             */
+            built_at: string;
+            /**
+             * Buy Charges
+             * @description Estimated charges on the buys.
+             */
+            buy_charges: string;
+            /**
+             * Buys
+             * @description Buys and adds at the plan's prices.
+             */
+            buys: string;
+            /**
+             * Cash Needed
+             * @description Buys and their charges less the sales net of theirs. Negative is cash left over. Tax is never in it: Groww pays the whole sale money.
+             */
+            cash_needed: string;
+            /**
+             * Exemption Used
+             * @description How much of the yearly long-term exemption the sales use.
+             */
+            exemption_used: string | null;
+            /**
+             * Groww Synced At
+             * @description Groww's latest sync.
+             */
+            groww_synced_at: string | null;
+            /**
+             * Holdings As Of
+             * Format: date
+             * @description The Groww sync it was built from.
+             */
+            holdings_as_of: string;
+            /** Id */
+            id: number;
+            /**
+             * List Changed On
+             * @description The day a corrected file for the month was stored after the plan was built. The plan keeps its steps.
+             */
+            list_changed_on: string | null;
+            /**
+             * Month
+             * @description The fund month whose list it follows, YYYY-MM.
+             */
+            month: string;
+            /**
+             * Next List Due
+             * Format: date
+             * @description About when the next month's list is due.
+             */
+            next_list_due: string;
+            /**
+             * Rule Changed
+             * @description The rule's constants changed after the plan was built. The plan keeps its steps.
+             */
+            rule_changed: boolean;
+            /**
+             * Sale Charges
+             * @description Estimated charges on the sales.
+             */
+            sale_charges: string;
+            /**
+             * Sales
+             * @description Sells and trims at the plan's prices.
+             */
+            sales: string;
+            /**
+             * Steps Done
+             * @description Steps ticked as placed or that Groww shows done.
+             */
+            steps_done: number;
+            /**
+             * Steps Total
+             * @description Steps he can place.
+             */
+            steps_total: number;
+            /**
+             * Tax
+             * @description The estimated tax the sales that could be estimated add to the year, together. At least this much when tax_unestimated is above 0. None when the year's tax is not known.
+             */
+            tax: string | null;
+            /**
+             * Tax Note
+             * @description Why the tax profile's figures were left out, when it is for another year.
+             */
+            tax_note: string | null;
+            /**
+             * Tax Refused
+             * @description Why tax is None.
+             */
+            tax_refused: string | null;
+            /**
+             * Tax Unestimated
+             * @description Sales with no tax estimate.
+             */
+            tax_unestimated: number;
+            /**
+             * Trades Through
+             * @description The newest trade on file when the plan was built, which its tax rests on.
+             */
+            trades_through: string | null;
+        };
         /** PicksPortfolioOut */
         PicksPortfolioOut: {
             /**
@@ -7767,6 +7940,11 @@ export interface components {
              */
             exit_rank: number;
             held: components["schemas"]["PicksHeldOut"];
+            /**
+             * Industry
+             * @description The fund file's industry. None when no fund holds it.
+             */
+            industry: string | null;
             /** Isin */
             isin: string;
             /** Name */
@@ -7785,6 +7963,8 @@ export interface components {
             shares: string;
             /** @description None when no fund holds it. */
             standing: components["schemas"]["PicksStandingOut"] | null;
+            /** @description The plan's step. None with no plan. */
+            step: components["schemas"]["PicksStepOut"] | null;
             /** Symbol */
             symbol: string | null;
         };
@@ -7832,11 +8012,104 @@ export interface components {
              */
             total_weight_pct: string;
         };
+        /**
+         * PicksStepOut
+         * @description One action as the stored plan sized it, its tax, and what Groww shows of it now.
+         */
+        PicksStepOut: {
+            /**
+             * Can Tick
+             * @description A step he can place and tick: a sale, an add, or a buy of at least one share. Holds, keeps and a buy below one share have nothing to place.
+             */
+            can_tick: boolean;
+            /**
+             * Cash After
+             * @description For a buy or add: the sales net of charges less this and every earlier buy with charges, at the plan's prices. Negative is new money needed.
+             */
+            cash_after: string | null;
+            /**
+             * Charges
+             * @description Estimated Groww charges on the step at the plan's price. None with nothing to place.
+             */
+            charges: string | null;
+            /**
+             * Drift Pct
+             * @description The latest close against the plan's price.
+             */
+            drift_pct: string | null;
+            /**
+             * Expected Quantity
+             * @description Groww's quantity once the step is done. None for a buy below one share.
+             */
+            expected_quantity: string | null;
+            /**
+             * Groww Differs
+             * @description Groww's quantity moved, but not to done, or moved the wrong way.
+             */
+            groww_differs: boolean;
+            /**
+             * Groww Done
+             * @description Groww shows the step done: a sale at or below the expected quantity, a buy or add at or above it.
+             */
+            groww_done: boolean;
+            /**
+             * Groww Quantity
+             * @description Groww's quantity in its latest sync after the plan was built. None before any such sync.
+             */
+            groww_quantity: string | null;
+            /**
+             * Long Gain
+             * @description A sale's long-term gain, likewise.
+             */
+            long_gain: string | null;
+            /**
+             * Long Term On
+             * @description The first day within 60 days that some of a sale's short-term shares turn long-term.
+             */
+            long_term_on: string | null;
+            /**
+             * Long Term Shares
+             * @description The shares that turn long-term that day.
+             */
+            long_term_shares: string | null;
+            /**
+             * Placed At
+             * @description When he ticked it as placed in Groww. A note for him, sent nowhere.
+             */
+            placed_at: string | null;
+            /**
+             * Plan Price
+             * @description The close the step was sized on.
+             */
+            plan_price: string | null;
+            /** Plan Price Day */
+            plan_price_day: string | null;
+            /**
+             * Short Gain
+             * @description A sale's short-term gain at the plan's price, before charges. None when not worked out.
+             */
+            short_gain: string | null;
+            /**
+             * Split Since
+             * @description The ex-date of a split or bonus after the plan was built, which changes the share count.
+             */
+            split_since: string | null;
+            /**
+             * Tax Refused
+             * @description Why a sale's tax is not estimated.
+             */
+            tax_refused: string | null;
+            /**
+             * Wait Saves
+             * @description The tax for the year that selling on long_term_on instead would save, at the same price. None when it cannot be worked out soundly, such as in another financial year.
+             */
+            wait_saves: string | null;
+        };
         /** PicksTodayOut */
         PicksTodayOut: {
             /**
              * Actions
-             * @description Sell, trim, buy, add, hold, keep; largest amount first within each.
+             * @description Sell, trim, buy, add, hold, keep; largest amount first within each. From the plan's stored lines when there is a plan, else the live advice.
              */
             actions: (components["schemas"]["PicksBuyOut"] | components["schemas"]["PicksAddOut"] | components["schemas"]["PicksTrimOut"] | components["schemas"]["PicksHoldOut"] | components["schemas"]["PicksKeepOut"] | components["schemas"]["PicksSellOut"])[];
             /**
@@ -7845,18 +8118,32 @@ export interface components {
              */
             as_of: string;
             counts: components["schemas"]["PicksCountsOut"];
+            match: components["schemas"]["PicksMatchOut"];
             /**
              * Method
              * @description How the list and the actions are worked out.
              */
             method: string[];
             month: components["schemas"]["PicksMonthOut"] | null;
+            /** @description The current plan. None before it is built. */
+            plan: components["schemas"]["PicksPlanOut"] | null;
+            /** @description Why there is no plan for the current list yet. None with a plan. */
+            plan_waiting: components["schemas"]["PlanWaiting"] | null;
             portfolio: components["schemas"]["PicksPortfolioOut"] | null;
             /**
              * Status
              * @enum {string}
              */
             status: "ready" | "no_fund_data";
+            tracking: components["schemas"]["PicksTrackingOut"];
+        };
+        /** PicksTrackingOut */
+        PicksTrackingOut: {
+            /**
+             * Started On
+             * @description The day of his first plan.
+             */
+            started_on: string | null;
         };
         /** PicksTrimOut */
         PicksTrimOut: {
@@ -7870,6 +8157,11 @@ export interface components {
             /** Current Weight Pct */
             current_weight_pct: string;
             held: components["schemas"]["PicksHeldOut"];
+            /**
+             * Industry
+             * @description The fund file's industry. None when no fund holds it.
+             */
+            industry: string | null;
             /** Isin */
             isin: string;
             /** Name */
@@ -7884,6 +8176,8 @@ export interface components {
             /** Shares */
             shares: number;
             standing: components["schemas"]["PicksStandingOut"];
+            /** @description The plan's step. None with no plan. */
+            step: components["schemas"]["PicksStepOut"] | null;
             /** Symbol */
             symbol: string | null;
             /** Target Weight Pct */
@@ -7891,6 +8185,12 @@ export interface components {
             /** Uncapped Weight Pct */
             uncapped_weight_pct: string;
         };
+        /**
+         * PlanWaiting
+         * @description Why there is no plan for the current list yet.
+         * @enum {string}
+         */
+        PlanWaiting: "no_groww_sync" | "stale_groww_sync" | "missing_close" | "no_stock_money" | "not_built" | "list_changed";
         /** PointReturnOut */
         PointReturnOut: {
             /** Cagr Percent */
@@ -16121,6 +16421,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_step_placed_api_picks_plan__plan_id__lines__isin__placed_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: number;
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PicksPlacedIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicksTodayOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };
