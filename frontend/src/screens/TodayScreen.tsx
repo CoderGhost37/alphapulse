@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, Layers } from 'lucide-react'
 import { useId, useState, type MouseEvent } from 'react'
 import { PlanChangedError, usePendingTicks, usePicksToday, useSetPlaced, type PickAction, type PicksMonth, type PicksPlan, type PicksPortfolio, type PicksToday } from '../api/picks'
+import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
 import { EmptyState } from '../components/EmptyState'
@@ -10,25 +11,34 @@ import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { formatPercent } from '../lib/format'
 import { PickDetail } from './PickDetail'
+import { RebuildPlanDialog } from './RebuildPlan'
 import {
   ACTION_TAG,
+  BUILD_BUTTON,
   CHARGES_NOTE,
+  EARLIER_SALES_TAX,
   KEPT_OUTSIDE,
   PREVIEW_NOTE,
+  REBUILD_BUTTON,
   STEPS,
+  STOCKS_ONLY_NOTE,
   SUGGESTION_NOTE,
   WORDS,
+  builtWithLine,
   cashAfterLine,
   cashLine,
+  cashNote,
   cashSentence,
   chargesLine,
   costLines,
+  countsCash,
   coverageLine,
   gainLine,
   growwNote,
   growwSyncedLine,
   holdingsAgeLine,
   isQuiet,
+  lateSplitNote,
   listSize,
   matchSentence,
   nextListLine,
@@ -82,6 +92,8 @@ interface RowContext {
   month: PicksMonth
   portfolio: PicksPortfolio
   size: number
+  // The plan counts money he stated was waiting in Groww.
+  withCash: boolean
   selected: string | null
   errors: Readonly<Record<string, string>>
   // Rows whose own tick is still being saved, with the value being saved.
@@ -94,6 +106,7 @@ function Checklist({ today }: { today: Ready }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [planNotice, setPlanNotice] = useState<string | null>(null)
+  const [rebuilding, setRebuilding] = useState(false)
   const pending = usePendingTicks()
   const setPlaced = useSetPlaced()
   const { plan, portfolio, month, actions } = today
@@ -101,6 +114,7 @@ function Checklist({ today }: { today: Ready }) {
   const quiet = actions.filter(isQuiet)
   const stale = plan ? stalePlanNote(today.as_of, plan.groww_synced_at) : staleHoldingsNote(today.as_of, portfolio.holdings_as_of)
   const size = listSize(today.counts)
+  const withCash = countsCash(plan)
 
   function tick(target: PickAction, placed: boolean) {
     if (!plan) return
@@ -117,7 +131,7 @@ function Checklist({ today }: { today: Ready }) {
     )
   }
 
-  const context: RowContext = { month, portfolio, size, selected, errors, pending, open: setSelected, tick }
+  const context: RowContext = { month, portfolio, size, withCash, selected, errors, pending, open: setSelected, tick }
 
   return (
     <>
@@ -132,12 +146,12 @@ function Checklist({ today }: { today: Ready }) {
         <Card title="How close you are" className={styles.match}>
           <p className={styles.matchLine}>
             {today.match.pct !== null && <strong className={styles.matchFigure}>{formatPercent(today.match.pct, { decimals: 0 })}</strong>}{' '}
-            <span>{matchSentence(today.match.pct, actions, plan !== null, portfolio.holdings_as_of !== null)}</span>
+            <span>{matchSentence(today.match.pct, actions, plan !== null, portfolio.holdings_as_of !== null, withCash)}</span>
           </p>
           <p className={styles.small}>{KEPT_OUTSIDE}</p>
         </Card>
       </div>
-      <PlanHead today={today} notice={planNotice} />
+      <PlanHead today={today} notice={planNotice} onRebuild={() => setRebuilding(true)} />
       {plan && <CostCard plan={plan} sales={actions.filter((pick) => pick.action === 'sell' || pick.action === 'trim')} />}
       {STEPS.map((step, index) => {
         const members = actions.filter((pick) => (step.kinds as readonly string[]).includes(pick.action))
@@ -154,8 +168,18 @@ function Checklist({ today }: { today: Ready }) {
       )}
       <Footer method={today.method} />
       <Modal open={action !== null} onClose={() => setSelected(null)} title="Recommendation details">
-        {action && <PickDetail action={action} month={month} size={size} />}
+        {action && <PickDetail action={action} month={month} size={size} withCash={withCash} />}
       </Modal>
+      <RebuildPlanDialog
+        plan={plan}
+        portfolio={portfolio}
+        actions={actions}
+        open={rebuilding}
+        onClose={() => {
+          setRebuilding(false)
+          setPlanNotice(null)
+        }}
+      />
     </>
   )
 }
@@ -164,12 +188,23 @@ function listed(names: readonly string[]): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-function PlanHead({ today, notice }: { today: Ready; notice: string | null }) {
+function PlanHead({ today, notice, onRebuild }: { today: Ready; notice: string | null; onRebuild: () => void }) {
   const { plan } = today
   const headingId = useId()
   const progressId = useId()
   const waiting = plan === null ? waitingNote(today.plan_waiting, today.waiting_for) : null
   const cash = plan === null ? cashSentence(today.actions) : null
+  const builtWith = plan === null ? null : builtWithLine(plan)
+  // A plan's warnings, each of which the rebuild clears, go in one banner with the button.
+  const warnings =
+    plan === null
+      ? []
+      : [lateSplitNote(plan), ...planChangedNotes(plan, today.month), plan.cash_stated ? null : STOCKS_ONLY_NOTE].filter((note) => note !== null)
+  const button = (
+    <Button className={styles.rebuild} onClick={onRebuild}>
+      {plan === null ? BUILD_BUTTON : REBUILD_BUTTON}
+    </Button>
+  )
   return (
     <section className={styles.planHead} aria-labelledby={headingId}>
       <h2 id={headingId} className={styles.planTitle}>
@@ -179,6 +214,7 @@ function PlanHead({ today, notice }: { today: Ready; notice: string | null }) {
         <li>{holdingsAgeLine(plan?.month ?? today.month.month, today.as_of)}</li>
         {plan && <li>{nextListLine(plan)}</li>}
         <li>{growwSyncedLine(plan ? plan.groww_synced_at : today.portfolio.holdings_as_of)}</li>
+        {builtWith && <li>{builtWith}</li>}
       </ul>
       {plan && (
         <div className={styles.progress}>
@@ -192,16 +228,23 @@ function PlanHead({ today, notice }: { today: Ready; notice: string | null }) {
           {notice}
         </p>
       )}
-      {plan && planChangedNotes(plan, today.month).map((note) => (
-        <p key={note} className={styles.banner}>
-          {note}
-        </p>
-      ))}
+      {plan !== null &&
+        (warnings.length > 0 ? (
+          <div className={styles.banner}>
+            {warnings.map((note) => (
+              <p key={note}>{note}</p>
+            ))}
+            {button}
+          </div>
+        ) : (
+          button
+        ))}
       {plan === null && (
         <div className={styles.banner}>
           <p>{PREVIEW_NOTE}</p>
           {waiting && <p>{waiting}</p>}
           {cash && <p>{cash}</p>}
+          {button}
         </div>
       )}
     </section>
@@ -210,6 +253,7 @@ function PlanHead({ today, notice }: { today: Ready; notice: string | null }) {
 
 function CostCard({ plan, sales }: { plan: PicksPlan; sales: readonly PickAction[] }) {
   const cash = cashLine(plan)
+  const why = cashNote(plan)
   const [taxLead, ...taxRest] = taxLines(plan, sales)
   return (
     <Card title="What the plan costs">
@@ -225,8 +269,10 @@ function CostCard({ plan, sales }: { plan: PicksPlan; sales: readonly PickAction
           <dd>{cash.value}</dd>
         </div>
       </dl>
+      {why && <p className={styles.small}>{why}</p>}
       <section className={styles.tax} aria-label="Tax">
         <p className={styles.taxLead}>{taxLead}</p>
+        {plan.earlier_sales_done && <p>{EARLIER_SALES_TAX}</p>}
         {taxRest.map((line) => (
           <p key={line}>{line}</p>
         ))}
@@ -286,7 +332,7 @@ function StepRow({ action, context }: { action: PickAction; context: RowContext 
             <strong>{size.lead}</strong> <span>{size.note}</span>
           </span>
         </span>
-        <span className={styles.reason}>{rowReason(action, context.month, context.size)}</span>
+        <span className={styles.reason}>{rowReason(action, context.month, context.size, context.withCash)}</span>
         {step && <StepMeta action={action} />}
         {note && <span className={styles.groww}>{note}</span>}
       </button>

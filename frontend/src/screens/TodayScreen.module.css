@@ -506,3 +506,7 @@
     gap: 0;
   }
 }
+
+.rebuild {
+  justify-self: start;
+}

@@ -17,13 +17,14 @@ import {
   pricesNote,
   sectorSentence,
   shareBar,
+  shareBarTitle,
   skipSentence,
   stepSentence,
   whyLines,
 } from './pickSentences'
 
 /** Everything behind one step: what to do, why, its money and tax, what Groww shows, the sector, news and prices. */
-export function PickDetail({ action, month, size }: { action: PickAction; month: PicksMonth; size: number }) {
+export function PickDetail({ action, month, size, withCash = false }: { action: PickAction; month: PicksMonth; size: number; withCash?: boolean }) {
   const name = formatMonthName(month.month, { year: false })
   const price = action.price
   const planPrice = planPriceLine(action.step)
@@ -41,11 +42,11 @@ export function PickDetail({ action, month, size }: { action: PickAction; month:
         {drift && <p className={styles.note}>{drift}</p>}
         {skip && <p className={styles.note}>{skip}</p>}
       </div>
-      {bar && <ShareBar held={bar.held} target={bar.target} planned={action.step !== null} />}
+      {bar && <ShareBar title={shareBarTitle(action, withCash)} held={bar.held} target={bar.target} planned={action.step !== null} />}
       <section className={styles.block} aria-label="Why">
         <h4>Why</h4>
         <ul className={styles.why}>
-          {whyLines(action, month, size).map((line) => (
+          {whyLines(action, month, size, withCash).map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
@@ -110,8 +111,8 @@ export function PickDetail({ action, month, size }: { action: PickAction; month:
   )
 }
 
-/** His share of his stock money against the target share, on one scale (mockup B). */
-function ShareBar({ held, target, planned }: { held: string; target: string; planned: boolean }) {
+/** His share against the target share, on one scale (mockup B). */
+function ShareBar({ title, held, target, planned }: { title: string; held: string; target: string; planned: boolean }) {
   const have = new Big(held)
   const want = new Big(target)
   const top = (have.gt(want) ? have : want).times('1.1')
@@ -119,7 +120,7 @@ function ShareBar({ held, target, planned }: { held: string; target: string; pla
   const style = { '--held': at(have), '--target': at(want) } as CSSProperties
   return (
     <section className={styles.block} aria-label="Your share and the target">
-      <h4>{planned ? 'Your share of your stock money when the plan was built' : 'Your share of your stock money'}</h4>
+      <h4>{title}</h4>
       <div className={styles.bar} style={style} aria-hidden>
         <i className={styles.held} />
         <i className={styles.mark} />

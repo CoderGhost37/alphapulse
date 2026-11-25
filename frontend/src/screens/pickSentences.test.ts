@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { add, buy, buyStep, hold, keep, OCTOBER, plan, PORTFOLIO, price, sell, standing, step, trim } from '../test/picks'
+import type { PlanRebuildRefused } from '../api/picks'
 import {
+  builtWithLine,
   cashAfterLine,
   cashLine,
+  cashNote,
   cashSentence,
+  costLines,
+  extraZeroCheck,
+  lateSplitNote,
+  readCash,
+  rebuildRefusedNote,
+  shareBarTitle,
   coverageLine,
   driftLine,
   gainLine,
@@ -198,7 +207,7 @@ describe('the reasons', () => {
       'Its target is 6.2% of your stock money. You held 25.74% of your stock money when the plan was built.',
     )
     expect(whyLines(sell('Old Co', { standing: null, step: step() }), OCTOBER, 25)).toContain(
-      'Its target is 0% of your stock money. You held 6.2% of your stock money when the plan was built.',
+      'Its target is 0%. You held 6.2% of your stocks when the plan was built.',
     )
     expect(whyLines(hold('Infosys', { step: step({ can_tick: false }) }), OCTOBER, 25)).toContain(
       'Its target is 3.7% of your stock money. You held 3.72% when the plan was built, close enough to leave as it is.',
@@ -230,7 +239,7 @@ describe('the reasons', () => {
   it('says a sell no scheme holds has a target of nothing', () => {
     expect(whyLines(sell('Old Co', { standing: null }), OCTOBER, 25)).toEqual([
       'No scheme we read holds it. None of the 472 schemes read for October 2026 has it.',
-      'Its target is 0% of your stock money. You hold 6.2%.',
+      'Its target is 0%. You hold 6.2%.',
     ])
     expect(whyLines(sell('Hindustan Unilever'), OCTOBER, 25)).toContain('It is the 140th most held stock. A stock is kept down to the 35th.')
   })
@@ -445,5 +454,97 @@ describe('the summary lines', () => {
     expect(pricesLine([buy('ICICI Bank', { step: buyStep({ plan_price_day: '2026-11-20' }) }), sell('Cipla', { step: step() })], true)).toBe(
       'The plan’s prices are the latest closes on file when it was built, up to 24 Nov 2026.',
     )
+  })
+})
+
+describe('the cash he states', () => {
+  it('reads the amount he types, commas and all, and never as a number', () => {
+    expect(readCash('54,000')).toEqual({ cash: '54000' })
+    expect(readCash('1,23,456.50')).toEqual({ cash: '123456.50' })
+    expect(readCash(' 0 ')).toEqual({ cash: '0' })
+    expect(readCash('007')).toEqual({ cash: '7' })
+    expect(readCash('99999999999999.99')).toEqual({ cash: '99999999999999.99' })
+  })
+
+  it('refuses an empty field, letters, signs and more than two decimal places', () => {
+    expect(readCash('')).toEqual({ problem: 'Enter the money waiting in Groww. Enter 0 if none of it is for stocks.' })
+    const shape = { problem: 'Use digits, commas and one decimal point with at most two places, such as 54,000.' }
+    for (const typed of ['54k', '₹54000', '-5', '1e3', '54000.', '.5', '1.234', '1.2.3', '5 000']) expect(readCash(typed)).toEqual(shape)
+    expect(readCash('123456789012345')).toEqual({ problem: 'That is more than the app can hold. Check the amount.' })
+  })
+
+  it('asks again when the amount is more than his stocks are worth', () => {
+    expect(extraZeroCheck('5400000', '600000.0000')).toBe('₹54,00,000 is more than your stocks are worth (about ₹6,00,000). Check for an extra zero.')
+    expect(extraZeroCheck('54000', '600000.0000')).toBeNull()
+    expect(extraZeroCheck('600000', '600000.0000')).toBeNull()
+  })
+
+  it('words each refusal of a rebuild', () => {
+    const refused = (overrides: Partial<PlanRebuildRefused>): PlanRebuildRefused => ({
+      detail: 'Refused.',
+      reason: 'plan_changed',
+      waiting_for: [],
+      name: null,
+      placed_at: null,
+      synced_at: null,
+      ...overrides,
+    })
+    expect(rebuildRefusedNote(refused({ reason: 'tick_after_sync', name: 'Cipla', placed_at: '2026-11-25T11:02:00+05:30', synced_at: '2026-11-25T08:50:00+05:30' }))).toBe(
+      'You ticked Cipla on 25 Nov 2026, 11:02 IST. Groww’s shares are from 25 Nov 2026, 08:50 IST. Rebuild after Groww’s next sync.',
+    )
+    expect(rebuildRefusedNote(refused({ reason: 'plan_changed' }))).toBe(
+      'The plan changed since this page loaded. The page now shows the current plan. Check it before you rebuild.',
+    )
+    expect(rebuildRefusedNote(refused({ reason: 'no_fund_list' }))).toBe('No fund list is loaded yet, so there is nothing to build a plan from.')
+    expect(rebuildRefusedNote(refused({ reason: 'split_pending', waiting_for: ['Tata Steel'] }))).toBe(
+      'A split or bonus is being applied to Tata Steel, so the plan waits until the prices and Groww’s share count both show it. Do not act on the share counts below until this clears.',
+    )
+    expect(rebuildRefusedNote(refused({ reason: 'stale_groww_sync' }))).toBe('A plan is made once Groww syncs again. Its last sync is older than the last trading day.')
+  })
+
+  it('says what money a plan was built with', () => {
+    expect(builtWithLine(plan({ cash_stated: true, cash: '54000.0000' }))).toBe('Built with ₹54,000 of money in Groww')
+    expect(builtWithLine(plan({ cash_stated: true, cash: '0.0000' }))).toBe('Built with no money in Groww')
+    expect(builtWithLine(plan())).toBeNull()
+  })
+
+  it('lists the money already in Groww between the buys’ charges and the total, only when he stated it', () => {
+    expect(costLines(plan({ cash_stated: true, cash: '54000.0000' })).map((line) => line.label)).toEqual([
+      'Sales',
+      'Charges on the sales',
+      'Buys',
+      'Charges on the buys',
+      'Money already in Groww',
+    ])
+    expect(costLines(plan()).map((line) => line.label)).not.toContain('Money already in Groww')
+  })
+
+  it('explains money left over, and a top-up the charges cause, when the plan counts cash', () => {
+    const stated = { cash_stated: true, cash: '54000.0000' }
+    expect(cashNote(plan({ ...stated, cash_needed: '-1200.0000' }))).toBe('Money can stay unspent when your stocks are already within 1 point of their targets.')
+    expect(cashNote(plan({ ...stated, cash_needed: '90.0000' }))).toBe('Charges come on top of the buys, so a small top-up can be needed.')
+    // More than the charges: they do not explain it.
+    expect(cashNote(plan({ ...stated, cash_needed: '5000.0000' }))).toBeNull()
+    expect(cashNote(plan({ cash_needed: '-1200.0000' }))).toBeNull()
+  })
+
+  it('warns of a split recorded after the plan was built', () => {
+    expect(lateSplitNote(plan({ late_split: ['Tata Steel'] }))).toBe(
+      'A split or bonus on Tata Steel was recorded after this plan was built. The plan is wrong for Tata Steel and its other amounts may be off. Rebuild it before you place any step.',
+    )
+    expect(lateSplitNote(plan())).toBeNull()
+  })
+
+  it('says a share is of his stocks and Groww money when the plan counts cash, and a sale’s of his stocks', () => {
+    expect(whyLines(trim('Reliance Industries', { step: step() }), OCTOBER, 25, true)).toContain(
+      'Its target is 6.2% of your stocks and Groww money. You held 25.74% of your stocks and Groww money when the plan was built.',
+    )
+    expect(rowReason(trim('Reliance Industries', { step: step() }), OCTOBER, 25, true)).toBe(
+      'It is the 4th most held stock, but it took more of your stocks and Groww money than its target share when the plan was built.',
+    )
+    expect(whyLines(sell('Old Co', { standing: null, step: step() }), OCTOBER, 25, true)).toContain('Its target is 0%. You held 6.2% of your stocks when the plan was built.')
+    expect(shareBarTitle(hold('Infosys', { step: step() }), true)).toBe('Your share of your stocks and Groww money when the plan was built')
+    expect(shareBarTitle(sell('Cipla', { step: step() }), true)).toBe('Your share of your stocks when the plan was built')
+    expect(matchSentence('41.20', [], true, true, true)).toBe('of your stocks and Groww money is already where the fund list puts it. This plan calls for no sales and no purchases.')
   })
 })
