@@ -80,7 +80,9 @@ function Coverage({ month }: { month: PicksMonth }) {
   return (
     <>
       <strong>{formatMonthName(month.month)}</strong> · {month.schemes_read} of {month.schemes_expected} schemes read
-      {month.previous_month ? `, compared with ${formatMonthName(month.previous_month)}.` : '.'}
+      {month.previous_month
+        ? `, ${month.schemes_compared} of them compared with ${formatMonthName(month.previous_month)}.`
+        : '.'}
     </>
   )
 }

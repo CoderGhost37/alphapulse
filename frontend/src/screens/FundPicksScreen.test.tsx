@@ -39,7 +39,7 @@ describe('Fund picks', () => {
     stubPicks(fundPicks())
     renderApp('/picks')
     expect(await screen.findByRole('table', { name: 'October 2026 top 4 stocks' })).toBeInTheDocument()
-    expect(screen.getByText(/472 of 480 schemes read, compared with September 2026\./)).toBeInTheDocument()
+    expect(screen.getByText(/472 of 480 schemes read, 465 of them compared with September 2026\./)).toBeInTheDocument()
     const method = within(screen.getByRole('region', { name: 'How this list is made' }))
     expect(method.getByText('Every order is at the market, about the last close.')).toBeInTheDocument()
 
