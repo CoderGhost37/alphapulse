@@ -17,17 +17,17 @@ interface Tick {
 }
 
 /**
- * Answers each read of Today in turn, the last one again after that, and each tick with
- * `placed(tick)`. Returns the ticks sent.
+ * Answers each read of Today in turn, the last one again after that, or with `reads()` each
+ * time, and each tick with `placed(tick)`. Returns the ticks sent.
  */
-function stubToday(reads: Answer[], placed: (tick: Tick) => Answer | Promise<Answer> = () => json({ detail: 'not stubbed' }, 500)) {
+function stubToday(reads: Answer[] | (() => Answer), placed: (tick: Tick) => Answer | Promise<Answer> = () => json({ detail: 'not stubbed' }, 500)) {
   const ticks: Tick[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: Request) => {
       const path = new URL(request.url).pathname
       if (path === '/api/picks/today') {
-        const answer = reads.length > 1 ? reads.shift() : reads[0]
+        const answer = typeof reads === 'function' ? reads() : reads.length > 1 ? reads.shift() : reads[0]
         return answer instanceof Response ? answer : json(answer)
       }
       if (request.method === 'PUT' && path.startsWith('/api/picks/plan/')) {
@@ -40,6 +40,34 @@ function stubToday(reads: Answer[], placed: (tick: Tick) => Answer | Promise<Ans
     }),
   )
   return ticks
+}
+
+const TICKED_AT = '2026-11-25T10:00:00+05:30'
+
+function isinOf(tick: Tick): string {
+  return tick.path.split('/')[6] ?? ''
+}
+
+/**
+ * A server that saves each tick as it arrives and answers reads with what is saved. `delay`
+ * holds back a tick's answer, which states what was saved when the tick arrived. `reads` counts
+ * the reads of Today.
+ */
+function stubServer(start: PicksToday, delay: (tick: Tick) => Promise<void> = async () => {}, reads = { count: 0 }) {
+  let saved = start
+  return stubToday(
+    () => {
+      reads.count += 1
+      return saved
+    },
+    async (tick) => {
+      const placed = (tick.body as { placed: boolean }).placed
+      saved = withPlaced(saved, saved.plan?.id ?? 0, isinOf(tick), placed ? TICKED_AT : null)
+      const answer = saved
+      await delay(tick)
+      return answer
+    },
+  )
 }
 
 const ICICI = buy('ICICI Bank', {
@@ -65,7 +93,7 @@ describe('Today with a plan', () => {
     stubToday([planned(ALL, { plan: plan({ steps_done: 1 }) })])
     renderApp('/')
     expect(
-      await screen.findByText('October 2026 list from 472 of 480 fund schemes. Prices are closing prices from 21 Nov 2026.'),
+      await screen.findByText('October 2026 list from 472 of 480 fund schemes. The plan’s prices are closing prices from 24 Nov 2026.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 2, name: 'Plan from the October 2026 fund list' })).toBeInTheDocument()
     expect(screen.getByText('Fund holdings as of 31 Oct 2026, 24 days old')).toBeInTheDocument()
@@ -110,10 +138,40 @@ describe('Today with a plan', () => {
     expect(row(await stepOf('Sell and trim'), 'Reliance Industries')).toHaveTextContent('Sell 84 shares about ₹1,08,000')
   })
 
-  it('says when a sale’s tax is not estimated', async () => {
-    stubToday([planned([sell('Cipla', { step: step({ short_gain: null, tax_refused: 'No trades in Cipla are on file.' }) })])])
+  it('says on the row when a sale is not in the tax estimate', async () => {
+    stubToday([
+      planned([
+        sell('Cipla', { step: step({ short_gain: null, tax_refused: 'No trades in Cipla are on file.' }) }),
+        trim('Reliance Industries', { step: step({ tax_refused: 'The lot bought on 2 Jan 2018 has no STT paid on its purchase.' }) }),
+      ]),
+    ])
     renderApp('/')
-    expect(row(await stepOf('Sell and trim'), 'Cipla')).toHaveTextContent('Tax not estimated')
+    const sales = await stepOf('Sell and trim')
+    expect(row(sales, 'Cipla')).toHaveTextContent('Not in the tax estimate')
+    expect(row(sales, 'Reliance Industries')).toHaveTextContent('Short-term gain Up ▲+₹3,100.00Not in the tax estimate')
+  })
+
+  it('leads a done step with Done and what the plan said', async () => {
+    stubToday([planned([buy('ICICI Bank', { step: buyStep({ groww_done: true, groww_quantity: '39.000000' }) }), sell('Cipla', { step: step({ placed_at: TICKED_AT }) })])])
+    renderApp('/')
+    expect(row(await stepOf('Buy and add'), 'ICICI Bank')).toHaveTextContent('Done The plan was to buy 39 shares.')
+    expect(row(await stepOf('Sell and trim'), 'Cipla')).toHaveTextContent('Done The plan was to sell all 18 shares.')
+  })
+
+  it('leads a buy Groww shows part done with the shares left to buy', async () => {
+    const user = userEvent.setup()
+    const partly = buy('ICICI Bank', {
+      sizing: { kind: 'shares', shares: 100, amount: '140200.0000' },
+      step: buyStep({ expected_quantity: '100.000000', groww_quantity: '60.000000', groww_differs: true, shares_left: '40.000000' }),
+    })
+    stubToday([planned([partly])])
+    renderApp('/')
+    const shown = row(await stepOf('Buy and add'), 'ICICI Bank')
+    expect(shown).toHaveTextContent('40 more shares to buy Groww shows 60 of the 100 shares the plan aims for.')
+    expect(shown).not.toHaveTextContent('Buy 100 shares')
+    expect(shown).not.toHaveTextContent('You hold none')
+    await user.click(shown)
+    expect(dialog().getByText('40 more shares to buy. Groww shows 60 of the 100 shares the plan aims for.')).toBeInTheDocument()
   })
 
   it('shows a buy’s size, charges and the cash left after it', async () => {
@@ -140,18 +198,26 @@ describe('Today with a plan', () => {
     stubToday([
       planned([
         sell('Cipla', { step: step({ groww_done: true, groww_quantity: '0' }) }),
-        sell('Hindustan Unilever', { step: step({ groww_differs: true, groww_quantity: '10' }) }),
-        trim('Reliance Industries', { step: step({ split_since: '2026-12-02', expected_quantity: '56' }) }),
+        sell('Hindustan Unilever', { step: step({ groww_differs: true, groww_quantity: '20' }) }),
+        trim('Reliance Industries', { step: step({ split_since: '2026-12-02', groww_differs: true, groww_quantity: '280', expected_quantity: '56' }) }),
       ]),
     ])
     const user = userEvent.setup()
     renderApp('/')
     const sales = await stepOf('Sell and trim')
     expect(row(sales, 'Cipla')).toHaveTextContent('Groww shows this step done.')
-    expect(row(sales, 'Hindustan Unilever')).toHaveTextContent('Groww shows 10 shares. This step ends at 0 shares.')
-    expect(row(sales, 'Reliance Industries')).toHaveTextContent('A split or bonus on 2 Dec 2026 changed the share count. Check it in Groww.')
+    expect(row(sales, 'Hindustan Unilever')).toHaveTextContent('Groww shows 20 shares. After this step you should hold 0 shares.')
+    expect(row(sales, 'Reliance Industries')).toHaveTextContent('A split or bonus on 2 Dec 2026 changed the share count. This step’s count is from before it.')
     await user.click(row(sales, 'Hindustan Unilever'))
-    expect(dialog().getByRole('region', { name: 'What Groww shows' })).toHaveTextContent('Groww shows 10 shares. Once this step is done it should show 0 shares.')
+    expect(dialog().getByRole('region', { name: 'What Groww shows' })).toHaveTextContent('Groww shows 20 shares. After this step you should hold 0 shares.')
+  })
+
+  it('warns about an old Groww sync, not an old plan', async () => {
+    const fresh = { plan: plan({ built_at: '2026-11-20T09:40:00+05:30', holdings_as_of: '2026-11-19', groww_synced_at: '2026-11-25T08:10:00+05:30' }) }
+    stubToday([planned(ALL, { ...fresh, portfolio: { ...PORTFOLIO, holdings_as_of: '2026-11-19' } })])
+    renderApp('/')
+    await stepOf('Sell and trim')
+    expect(screen.queryByText(/out of date/)).not.toBeInTheDocument()
   })
 
   it('shows a banner when the list was corrected after the plan was built', async () => {
@@ -184,14 +250,27 @@ describe('the cost card', () => {
   })
 
   it.each([
-    ['an estimate', plan(), 'Set aside for tax: about ₹6,150.'],
-    ['a floor', plan({ tax_unestimated: 2 }), 'Set aside for tax: at least ₹6,150, 2 sales not estimated.'],
-    ['no estimate', plan({ tax: null, exemption_used: null, tax_refused: 'No tax profile is set for 2026-27.' }), 'Tax not estimated: upload your trades on Portfolio, Tax.'],
-  ])('words the tax as %s', async (_, shown, lead) => {
+    ['an estimate', plan(), ['Set aside for tax: about ₹6,150.']],
+    [
+      'a negative figure with a sale left out',
+      plan({ tax: '-4160.0000', tax_unestimated: 1 }),
+      ['The sale that could be estimated lowers your tax for the year by about ₹4,160.', '1 sale is not in this figure.'],
+    ],
+    [
+      'no sale estimable',
+      plan({ tax: null, exemption_used: null, tax_unestimated: 2, tax_refused: 'The plan’s 2 sales have no tax estimate, so there is no total.' }),
+      ['Tax not estimated.', 'The plan’s 2 sales have no tax estimate, so there is no total.', 'Upload your trades on Portfolio, Tax to work it out there.'],
+    ],
+    [
+      'the profile’s reason',
+      plan({ tax: null, exemption_used: null, tax_refused: 'No single verified rule gives the rate for the profile’s short-term gains.' }),
+      ['Tax not estimated. No single verified rule gives the rate for the profile’s short-term gains.'],
+    ],
+  ])('words the tax with %s', async (_, shown, lines) => {
     stubToday([planned(ALL, { plan: shown })])
     renderApp('/')
     const tax = within(await costCard()).getByRole('region', { name: 'Tax' })
-    expect(tax.firstElementChild).toHaveTextContent(lead)
+    expect([...tax.children].slice(0, lines.length).map((line) => line.textContent)).toEqual(lines)
   })
 
   it('says how much new money the buys need, and shows the tax note', async () => {
@@ -206,11 +285,7 @@ describe('the cost card', () => {
 describe('the Placed tick', () => {
   it('ticks at once, sends the tick and shows the answer', async () => {
     const user = userEvent.setup()
-    const shown = planned(ALL)
-    const ticks = stubToday([shown], (tick) => {
-      const isin = tick.path.split('/')[6] ?? ''
-      return withPlaced(shown, isin, '2026-11-25T10:00:00+05:30')
-    })
+    const ticks = stubServer(planned(ALL))
     renderApp('/')
     const box = await screen.findByRole('checkbox', { name: 'Placed Hindustan Unilever in Groww' })
     expect(box).not.toBeChecked()
@@ -221,10 +296,32 @@ describe('the Placed tick', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('keeps two quick ticks when the first one’s answer comes last', async () => {
+    const user = userEvent.setup()
+    const start = planned(ALL)
+    let answerFirst = () => {}
+    const firstHeld = new Promise<void>((resolve) => (answerFirst = resolve))
+    const reads = { count: 0 }
+    const ticks = stubServer(start, (tick) => (isinOf(tick) === ALL[0]?.isin ? firstHeld : Promise.resolve()), reads)
+    renderApp('/')
+    const first = await screen.findByRole('checkbox', { name: 'Placed Hindustan Unilever in Groww' })
+    const second = screen.getByRole('checkbox', { name: 'Placed ICICI Bank in Groww' })
+    await user.click(first)
+    await user.click(second)
+    await waitFor(() => expect(ticks).toHaveLength(2))
+    expect(reads.count).toBe(1)
+    // The first answer holds only the first tick. Once it settles, Today is read again.
+    answerFirst()
+    await waitFor(() => expect(reads.count).toBe(2))
+    await waitFor(() => expect(screen.getByRole('progressbar', { name: '2 of 4 steps done' })).toBeInTheDocument())
+    expect(screen.getByRole('checkbox', { name: 'Placed Hindustan Unilever in Groww' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Placed ICICI Bank in Groww' })).toBeChecked()
+    expect(screen.getByRole('progressbar', { name: '2 of 4 steps done' })).toBeInTheDocument()
+  })
+
   it('works from the keyboard', async () => {
     const user = userEvent.setup()
-    const shown = planned(ALL)
-    const ticks = stubToday([shown], (tick) => withPlaced(shown, tick.path.split('/')[6] ?? '', '2026-11-25T10:00:00+05:30'))
+    const ticks = stubServer(planned(ALL))
     renderApp('/')
     const box = await screen.findByRole('checkbox', { name: 'Placed ICICI Bank in Groww' })
     box.focus()
@@ -250,8 +347,7 @@ describe('the Placed tick', () => {
 
   it('clears a tick', async () => {
     const user = userEvent.setup()
-    const shown = planned([sell('Cipla', { step: step({ placed_at: '2026-11-25T10:00:00+05:30' }) })], { plan: plan({ steps_done: 1, steps_total: 1 }) })
-    const ticks = stubToday([shown], () => withPlaced(shown, shown.actions[0]?.isin ?? '', null))
+    const ticks = stubServer(planned([sell('Cipla', { step: step({ placed_at: TICKED_AT }) })], { plan: plan({ steps_done: 1, steps_total: 1 }) }))
     renderApp('/')
     const box = await screen.findByRole('checkbox', { name: 'Placed Cipla in Groww' })
     expect(box).toBeChecked()
@@ -318,7 +414,7 @@ describe('Today with no plan yet', () => {
 
 describe('Nothing to do, the notices and the footer', () => {
   it.each([
-    ['Hold', 'Infosys', 'Close to its target share.', 'Its target is 3.7% of your stock money. You hold 3.72%, close enough to leave as it is.'],
+    ['Hold', 'Infosys', 'Close to its target share.', 'Its target is 3.7% of your stock money. You held 3.72% when the plan was built, close enough to leave as it is.'],
     ['Keep', 'TCS', 'Kept as the 29th most held. It is sold if it falls below the 35th.', 'It is the 29th most held stock.'],
   ])('lists a %s under Nothing to do and explains it', async (_, name, note, why) => {
     const user = userEvent.setup()
@@ -371,12 +467,11 @@ describe('Nothing to do, the notices and the footer', () => {
 describe('Today details dialog', () => {
   it('opens from a row click outside the tick, and not from the tick', async () => {
     const user = userEvent.setup()
-    const shown = planned(ALL)
-    stubToday([shown], (tick) => withPlaced(shown, tick.path.split('/')[6] ?? '', '2026-11-25T10:00:00+05:30'))
+    stubServer(planned(ALL))
     renderApp('/')
     await user.click(await screen.findByRole('checkbox', { name: 'Placed ICICI Bank in Groww' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    await user.click(screen.getByText('It is the 1st most held stock on the fund list. You hold none.'))
+    await user.click(screen.getByText('It is the 1st most held stock on the fund list. You held none when the plan was built.'))
     expect(dialog().getByRole('heading', { level: 3, name: 'ICICI Bank' })).toBeInTheDocument()
   })
 
@@ -391,13 +486,13 @@ describe('Today details dialog', () => {
     expect(panel.getByText('The plan priced it at ₹1,402, the close on 24 Nov 2026.')).toBeInTheDocument()
     expect(panel.getByText('₹1,520 at the last close, 8.4% above the plan’s price.')).toBeInTheDocument()
     expect(panel.getByText('If you skip this step, you do not buy it.')).toBeInTheDocument()
-    expect(panel.getByRole('region', { name: 'Your share and the target' })).toHaveTextContent('You hold 0%Target 10%')
+    expect(panel.getByRole('region', { name: 'Your share and the target' })).toHaveTextContent('You held 0%Target 10%')
     const why = within(panel.getByRole('region', { name: 'Why' }))
     expect(why.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'It joined the fund list in October. 31st most held in September, 1st in October.',
       '234 of the 472 schemes read hold it.',
       '46 schemes bought more in October and 31 sold some.',
-      'Its target is 10% of your stock money. You hold none.',
+      'Its target is 10% of your stock money. You held none when the plan was built.',
       'The fund files list it under Retailing.',
     ])
     expect(panel.getByRole('region', { name: 'Money' })).toHaveTextContent('Cash left after this: about ₹1,20,500, at the plan’s prices.')
@@ -419,14 +514,14 @@ describe('Today details dialog', () => {
     const panel = dialog()
     expect(panel.getByText('Sell all 18 shares at the market, about ₹2,410 each.')).toBeInTheDocument()
     expect(panel.getByRole('region', { name: 'Why' })).toHaveTextContent(
-      'No scheme we read holds it. None of the 472 schemes read for October 2026 has it.Its target is 0% of your stock money. You hold 6.2%.',
+      'No scheme we read holds it. None of the 472 schemes read for October 2026 has it.Its target is 0% of your stock money. You held 6.2% of your stock money when the plan was built.',
     )
     const money = panel.getByRole('region', { name: 'Gain and tax' })
     expect(money).toHaveTextContent('Short-term gain Up ▲+₹3,100.00')
     expect(money).toHaveTextContent('Long-term gain Up ▲+₹850.00')
     expect(money).toHaveTextContent('Charges about ₹24, an estimate.')
     expect(money).toHaveTextContent(
-      '6 shares turn long-term on 12 Jan 2027. Sold after that, their gain is taxed at 12.5% instead of 20%. Waiting until then would save about ₹620 of tax.',
+      '6 shares turn long-term on 12 Jan 2027. Sold after that, their gain is taxed at 12.5% instead of 20%. At the plan’s prices, waiting until then would save about ₹620 of tax.',
     )
     expect(panel.getByText('If you skip this step, you keep your 18 shares.')).toBeInTheDocument()
   })

@@ -185,6 +185,7 @@ export function step(overrides: Partial<PickStep> = {}): PickStep {
     groww_quantity: null,
     groww_done: false,
     groww_differs: false,
+    shares_left: null,
     split_since: null,
     drift_pct: '0.00',
     ...overrides,

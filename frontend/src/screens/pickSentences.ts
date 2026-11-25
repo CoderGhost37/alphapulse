@@ -70,6 +70,8 @@ export interface SizeLine {
 }
 
 export function sizeLine(action: PickAction, portfolio: PicksPortfolio): SizeLine {
+  const progress = stepProgress(action)
+  if (progress !== null) return progress
   switch (action.action) {
     case 'buy':
       return buySize(action.sizing, portfolio)
@@ -101,8 +103,53 @@ function buySize(sizing: Sizing, portfolio: PicksPortfolio): SizeLine {
   }
 }
 
-function moreShares(count: number): string {
-  return `${formatQuantity(String(count))} more ${count === 1 ? 'share' : 'shares'}`
+function moreShares(count: number | string): string {
+  const shares = new Big(count)
+  return `${formatQuantity(shares.toFixed())} more ${shares.eq(1) ? 'share' : 'shares'}`
+}
+
+/** A step he ticked or that Groww shows done. */
+export function isDone(step: PickStep | null): boolean {
+  return step !== null && (step.placed_at !== null || step.groww_done)
+}
+
+/** What the plan said to do, in lower case after "The plan was to". Null for a stock with nothing to place. */
+function planWas(action: PickAction): string | null {
+  switch (action.action) {
+    case 'sell':
+      return `sell all ${formatShares(action.shares)}`
+    case 'trim':
+      return `sell ${formatShares(action.shares)}`
+    case 'add':
+      return `buy ${moreShares(action.shares)}`
+    case 'buy':
+      return action.sizing.kind === 'shares' ? `buy ${formatShares(action.sizing.shares)}` : null
+    case 'hold':
+    case 'keep':
+      return null
+  }
+}
+
+/**
+ * A step already done leads with that, and one Groww shows part done leads with what is left,
+ * so the row never asks for shares he has already traded. Null for a step not yet started.
+ */
+export function stepProgress(action: PickAction): SizeLine | null {
+  const step = action.step
+  const was = planWas(action)
+  if (step === null || was === null) return null
+  if (isDone(step)) return { lead: 'Done', note: `The plan was to ${was}.` }
+  if (step.shares_left === null || step.groww_quantity === null || step.expected_quantity === null) return null
+  const sale = action.action === 'sell' || action.action === 'trim'
+  return sale
+    ? {
+        lead: `${moreShares(step.shares_left)} to sell`,
+        note: `Groww shows ${formatShares(step.groww_quantity)}. The plan aims for ${formatShares(step.expected_quantity)}.`,
+      }
+    : {
+        lead: `${moreShares(step.shares_left)} to buy`,
+        note: `Groww shows ${formatQuantity(new Big(step.groww_quantity).toFixed())} of the ${formatShares(step.expected_quantity)} the plan aims for.`,
+      }
 }
 
 function heldValue(value: string | null): string {
@@ -111,6 +158,8 @@ function heldValue(value: string | null): string {
 
 /** The step in words, at the plan's price when there is a plan, else at the last close. */
 export function stepSentence(action: PickAction): string {
+  const progress = stepProgress(action)
+  if (progress !== null) return `${progress.lead}. ${progress.note}`
   const each = action.step?.plan_price ?? action.price?.close ?? null
   const at = each === null ? 'at the market.' : `at the market, about ${formatRupees(each)} each.`
   switch (action.action) {
@@ -159,12 +208,24 @@ export function driftLine(action: PickAction): string | null {
 
 const STALE_AFTER_DAYS = 3
 
+function daysOld(asOf: string, day: string): number {
+  return (Date.parse(istDateOf(asOf)) - Date.parse(day)) / 86_400_000
+}
+
 /** A warning when Groww's holdings are days old, so the share counts may be too. */
 export function staleHoldingsNote(asOf: string, holdingsAsOf: string | null): string | null {
   if (holdingsAsOf === null) return null
-  const days = (Date.parse(istDateOf(asOf)) - Date.parse(holdingsAsOf)) / 86_400_000
-  return days > STALE_AFTER_DAYS
+  return daysOld(asOf, holdingsAsOf) > STALE_AFTER_DAYS
     ? `Groww last confirmed your holdings on ${formatIstDate(holdingsAsOf)}. The share counts below may be out of date.`
+    : null
+}
+
+/** With a plan, the plan's counts stay as built, and only what Groww shows of each step can be old. */
+export function stalePlanNote(asOf: string, syncedAt: string | null): string | null {
+  if (syncedAt === null) return null
+  const synced = istDateOf(syncedAt)
+  return daysOld(asOf, synced) > STALE_AFTER_DAYS
+    ? `Groww last synced on ${formatIstDate(synced)}. What it shows of each step may be out of date.`
     : null
 }
 
@@ -172,18 +233,27 @@ function joined(standing: Standing, month: PicksMonth, size: number): boolean {
   return month.previous_month !== null && (standing.previous_rank === null || standing.previous_rank > size)
 }
 
+// A stored plan states his holding as it was when the plan was built, so it stays true after he trades.
+const HELD_NONE = 'You held none when the plan was built.'
+
 /** The one-line reason on a row, in plain words. */
 export function rowReason(action: PickAction, month: PicksMonth, size: number): string {
   const now = formatMonthName(month.month, { year: false })
+  const planned = action.step !== null
+  const none = planned ? HELD_NONE : 'You hold none.'
   switch (action.action) {
     case 'buy':
       return joined(action.standing, month, size)
-        ? `It joined the fund list in ${now}, as the ${ordinal(action.standing.rank)} most held stock. You hold none.`
-        : `It is the ${ordinal(action.standing.rank)} most held stock on the fund list. You hold none.`
+        ? `It joined the fund list in ${now}, as the ${ordinal(action.standing.rank)} most held stock. ${none}`
+        : `It is the ${ordinal(action.standing.rank)} most held stock on the fund list. ${none}`
     case 'add':
-      return `It is the ${ordinal(action.standing.rank)} most held stock, and you hold less than its target share.`
+      return planned
+        ? `It is the ${ordinal(action.standing.rank)} most held stock, and you held less than its target share when the plan was built.`
+        : `It is the ${ordinal(action.standing.rank)} most held stock, and you hold less than its target share.`
     case 'trim':
-      return `It is the ${ordinal(action.standing.rank)} most held stock, but it takes more of your stock money than its target share.`
+      return planned
+        ? `It is the ${ordinal(action.standing.rank)} most held stock, but it took more of your stock money than its target share when the plan was built.`
+        : `It is the ${ordinal(action.standing.rank)} most held stock, but it takes more of your stock money than its target share.`
     case 'sell':
       return action.standing === null
         ? 'No scheme we read holds it now.'
@@ -198,17 +268,18 @@ export function rowReason(action: PickAction, month: PicksMonth, size: number): 
 /** The Why list in the dialog, one plain sentence each, built from the stored facts. */
 export function whyLines(action: PickAction, month: PicksMonth, size: number): string[] {
   const lines: string[] = []
+  const planned = action.step !== null
   if (action.standing !== null) lines.push(...standingLines(action, action.standing, month, size))
   switch (action.action) {
     case 'buy':
-      lines.push(`${target(action)} You hold none.`)
+      lines.push(`${target(action)} ${planned ? HELD_NONE : 'You hold none.'}`)
       break
     case 'add':
     case 'trim':
-      lines.push(`${target(action)} You hold ${formatShare(action.current_weight_pct)}.`)
+      lines.push(`${target(action)} ${heldShare(action.current_weight_pct, planned)}`)
       break
     case 'hold':
-      lines.push(holdReason(action))
+      lines.push(holdReason(action, planned))
       break
     case 'keep':
       lines.push(
@@ -221,7 +292,7 @@ export function whyLines(action: PickAction, month: PicksMonth, size: number): s
           ? `No scheme we read holds it. None of the ${month.schemes_read} schemes read for ${formatMonthName(month.month)} has it.`
           : `It is the ${ordinal(action.standing.rank)} most held stock. A stock is kept down to the ${ordinal(action.exit_rank)}.`,
       )
-      if (action.current_weight_pct !== null) lines.push(`Its target is 0% of your stock money. You hold ${formatShare(action.current_weight_pct)}.`)
+      if (action.current_weight_pct !== null) lines.push(`Its target is 0% of your stock money. ${heldShare(action.current_weight_pct, planned)}`)
       break
   }
   if (action.industry !== null) lines.push(`The fund files list it under ${action.industry}.`)
@@ -263,14 +334,18 @@ function target(action: ActionOf<'buy' | 'add' | 'trim'>): string {
     : `Its target is ${share} of your stock money.`
 }
 
-function holdReason(action: ActionOf<'hold'>): string {
+function heldShare(share: string, planned: boolean): string {
+  return planned ? `You held ${formatShare(share)} of your stock money when the plan was built.` : `You hold ${formatShare(share)}.`
+}
+
+function holdReason(action: ActionOf<'hold'>, planned: boolean): string {
   const goal = formatShare(action.target_weight_pct)
-  const held = formatShare(action.current_weight_pct)
+  const held = planned ? `You held ${formatShare(action.current_weight_pct)} when the plan was built` : `You hold ${formatShare(action.current_weight_pct)}`
   switch (action.why) {
     case 'within_band':
-      return `Its target is ${goal} of your stock money. You hold ${held}, close enough to leave as it is.`
+      return `Its target is ${goal} of your stock money. ${held}, close enough to leave as it is.`
     case 'under_one_share':
-      return `Its target is ${goal} of your stock money. You hold ${held}, and the gap is smaller than one share.`
+      return `Its target is ${goal} of your stock money. ${held}, and the gap is smaller than one share.`
     case 'no_price':
       return `Its target is ${goal} of your stock money. With no price on file, what you hold cannot be compared with it yet.`
   }
@@ -392,11 +467,21 @@ export function cashSentence(actions: readonly PickAction[]): string | null {
   return `Selling and trimming frees about ${formatAboutInr(frees.toFixed(4))}. Buying and adding costs about ${formatAboutInr(costs.toFixed(4))}, ${tail}`
 }
 
-/** `Prices are closing prices from 20 Nov 2026.`, from the newest close behind any action. Null with no price. */
-export function pricesLine(actions: readonly PickAction[]): string | null {
+function newest(days: readonly string[]): string {
+  return days.reduce((latest, day) => (day > latest ? day : latest))
+}
+
+/**
+ * `Prices are closing prices from 20 Nov 2026.`, from the newest close behind any action. With a
+ * plan, the plan's rupees are at its own closes, so the line names the day of those. Null with no price.
+ */
+export function pricesLine(actions: readonly PickAction[], planned: boolean): string | null {
+  if (planned) {
+    const days = actions.flatMap((action) => (action.step?.plan_price_day == null ? [] : [action.step.plan_price_day]))
+    return days.length === 0 ? null : `The plan’s prices are closing prices from ${formatIstDate(newest(days))}.`
+  }
   const days = actions.flatMap((action) => (action.price === null ? [] : [action.price.close_date]))
-  if (days.length === 0) return null
-  return `Prices are closing prices from ${formatIstDate(days.reduce((newest, day) => (day > newest ? day : newest)))}.`
+  return days.length === 0 ? null : `Prices are closing prices from ${formatIstDate(newest(days))}.`
 }
 
 /** `October 2026 list from 472 of 480 fund schemes.` */
@@ -416,7 +501,8 @@ function counted(count: number, one: string, many: string): string {
 }
 
 /** The "How close you are" card, under the match figure. */
-export function matchSentence(pct: string | null, actions: readonly PickAction[], planned: boolean): string {
+export function matchSentence(pct: string | null, actions: readonly PickAction[], planned: boolean, synced: boolean): string {
+  if (!synced) return 'Your Groww holdings have to sync first. Then this card shows how close you are to the fund list.'
   if (pct === null) return 'A stock you hold has no price on file yet, so how close you are cannot be worked out.'
   let sales = 0
   let purchases = 0
@@ -488,7 +574,6 @@ const WAITING: Record<PlanWaiting, string> = {
   missing_close: 'A plan is made once every stock here has a closing price on file.',
   no_stock_money: 'A plan is made once your Groww holdings have stock money to split.',
   not_built: 'Everything a plan needs is in place. It is made within the next few minutes.',
-  list_changed: 'The fund list was corrected after your plan was built, and it no longer has a stock the plan named. A new plan has to be built with the rebuild command.',
 }
 
 export function waitingNote(waiting: PlanWaiting | null): string | null {
@@ -514,20 +599,38 @@ export function cashLine(plan: PicksPlan): { label: string; value: string } {
   }
 }
 
-/** The tax lines under the cost card, apart from the cash: the tax is a bill he pays later. */
-export function taxLines(plan: PicksPlan, sales: number): string[] {
-  if (sales === 0) return ['This plan sells nothing, so it adds no tax.']
+const UPLOAD_TRADES = 'Upload your trades on Portfolio, Tax to work it out there.'
+
+function sales(count: number): string {
+  return `${count} ${count === 1 ? 'sale' : 'sales'}`
+}
+
+/**
+ * The tax lines under the cost card, apart from the cash: the tax is a bill he pays later. A
+ * sale with no estimate may be a loss that lowers the bill, so a figure that leaves sales out
+ * covers only the rest and says how many it leaves out.
+ */
+export function taxLines(plan: PicksPlan, saleCount: number): string[] {
+  if (saleCount === 0) return ['This plan sells nothing, so it adds no tax.']
+  const missing = plan.tax_unestimated
   if (plan.tax === null) {
-    return ['Tax not estimated: upload your trades on Portfolio, Tax.', ...(plan.tax_refused === null ? [] : [plan.tax_refused])]
+    if (missing >= saleCount) return ['Tax not estimated.', ...(plan.tax_refused === null ? [] : [plan.tax_refused]), UPLOAD_TRADES]
+    return [plan.tax_refused === null ? 'Tax not estimated.' : `Tax not estimated. ${plan.tax_refused}`]
   }
   const tax = new Big(plan.tax)
-  const missing = plan.tax_unestimated
-  const lead = tax.lt(0)
-    ? `These sales lower your tax for the year by about ${formatRupees(tax.abs().toFixed(4))}.`
-    : missing > 0
-      ? `Set aside for tax: at least ${formatRupees(plan.tax)}, ${missing} ${missing === 1 ? 'sale' : 'sales'} not estimated.`
-      : `Set aside for tax: about ${formatRupees(plan.tax)}.`
-  const lines = [lead, 'Groww pays you the full sale money. The tax is yours to pay later.']
+  const about = formatRupees(tax.abs().toFixed(4))
+  const counted = saleCount - missing
+  const lowers = tax.lt(0)
+  const lead =
+    missing === 0
+      ? lowers
+        ? `These sales lower your tax for the year by about ${about}.`
+        : `Set aside for tax: about ${about}.`
+      : lowers
+        ? `The ${counted === 1 ? 'sale that could be estimated lowers' : `${counted} sales that could be estimated lower`} your tax for the year by about ${about}.`
+        : `Tax on the ${counted === 1 ? 'sale' : `${counted} sales`} that could be estimated: about ${about}.`
+  const left = missing === 0 ? [] : [`${sales(missing)} ${missing === 1 ? 'is' : 'are'} not in this figure.`]
+  const lines = [lead, ...left, 'Groww pays you the full sale money. The tax is yours to pay later.']
   if (plan.exemption_used !== null && new Big(plan.exemption_used).gt(0)) {
     lines.push(`It uses ${formatRupees(plan.exemption_used)} of your ₹1.25 lakh yearly long-term exemption.`)
   }
@@ -545,12 +648,14 @@ export const CHARGES_NOTE = 'Charges are estimates. Check them against a Groww c
 /** A sale's gain or loss, each term apart, for `Change`; or a sentence when there is none to show. */
 export type GainLine = { kind: 'parts'; parts: { label: string; value: string }[] } | { kind: 'text'; text: string }
 
+export const NOT_IN_TAX = 'Not in the tax estimate'
+
 export function gainLine(step: PickStep): GainLine {
   const terms = [
     { term: 'Short-term', value: step.short_gain },
     { term: 'Long-term', value: step.long_gain },
   ]
-  if (terms.every((term) => term.value === null)) return { kind: 'text', text: 'Tax not estimated' }
+  if (terms.every((term) => term.value === null)) return { kind: 'text', text: step.tax_refused === null ? 'Tax not estimated' : NOT_IN_TAX }
   const parts = terms.flatMap(({ term, value }) => {
     if (value === null || new Big(value).round(0).eq(0)) return []
     return [{ label: `${term} ${new Big(value).lt(0) ? 'loss' : 'gain'}`, value }]
@@ -577,35 +682,44 @@ export function longTermLine(step: PickStep): string | null {
   const shares = formatShares(step.long_term_shares)
   const turn = new Big(step.long_term_shares).eq(1) ? 'turns' : 'turn'
   const its = new Big(step.long_term_shares).eq(1) ? 'its' : 'their'
-  const saves = step.wait_saves === null ? '' : ` Waiting until then would save about ${formatRupees(step.wait_saves)} of tax.`
+  const saves =
+    step.wait_saves === null || !new Big(step.wait_saves).round(0).gt(0)
+      ? ''
+      : ` At the plan’s prices, waiting until then would save about ${formatRupees(step.wait_saves)} of tax.`
   return `${shares} ${turn} long-term on ${formatIstDate(step.long_term_on)}. Sold after that, ${its} gain is taxed at 12.5% instead of 20%.${saves}`
 }
 
-/** What Groww shows of a step now, short, for the row. Null when there is nothing to say. */
+function shouldHold(step: PickStep): string | null {
+  if (step.groww_quantity === null || step.expected_quantity === null) return null
+  return `Groww shows ${formatShares(step.groww_quantity)}. After this step you should hold ${formatShares(step.expected_quantity)}.`
+}
+
+/** What Groww shows of a step now, short, for the row. Null when there is nothing to say, or the row's size already says it. */
 export function growwNote(step: PickStep | null): string | null {
   if (step === null) return null
-  if (step.split_since !== null) return `A split or bonus on ${formatIstDate(step.split_since)} changed the share count. Check it in Groww.`
-  if (step.groww_done) return 'Groww shows this step done.'
-  if (step.groww_differs && step.groww_quantity !== null && step.expected_quantity !== null) {
-    return `Groww shows ${formatShares(step.groww_quantity)}. This step ends at ${formatShares(step.expected_quantity)}.`
+  if (step.split_since !== null) {
+    return `A split or bonus on ${formatIstDate(step.split_since)} changed the share count. This step’s count is from before it.`
   }
+  if (step.groww_done) return 'Groww shows this step done.'
+  if (step.groww_differs && step.shares_left === null) return shouldHold(step)
   return null
 }
 
 /** What Groww shows of a step now, in full, for the dialog. */
 export function growwDetail(step: PickStep | null): string[] {
   if (step === null) return []
-  const lines: string[] = []
-  if (step.groww_done && step.groww_quantity !== null) lines.push(`Groww shows this step done. You hold ${formatShares(step.groww_quantity)} now.`)
-  if (step.groww_differs && step.groww_quantity !== null && step.expected_quantity !== null) {
-    lines.push(`Groww shows ${formatShares(step.groww_quantity)}. Once this step is done it should show ${formatShares(step.expected_quantity)}.`)
-  }
   if (step.split_since !== null) {
-    lines.push(
-      `A split or bonus went ex on ${formatIstDate(step.split_since)}, after this plan was built. Groww’s share count changed with it, and the plan’s counts are from before it.`,
-    )
+    return [
+      `A split or bonus went ex on ${formatIstDate(step.split_since)}, after the Groww holdings this plan was built from. Groww’s share count changed with it, and this step’s count is from before it.`,
+      ...(step.groww_quantity === null ? [] : [`Groww shows ${formatShares(step.groww_quantity)} now.`]),
+    ]
   }
-  return lines
+  if (step.groww_done && step.groww_quantity !== null) return [`Groww shows this step done. You hold ${formatShares(step.groww_quantity)} now.`]
+  if (step.groww_differs && step.shares_left === null) {
+    const line = shouldHold(step)
+    return line === null ? [] : [line]
+  }
+  return []
 }
 
 export const SUGGESTION_NOTE = 'This plan is a suggestion. You can do all of it, part of it or none. The fund list is weeks old when it arrives, and prices move.'

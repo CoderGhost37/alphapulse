@@ -14,6 +14,7 @@ import {
   ACTION_TAG,
   CHARGES_NOTE,
   KEPT_OUTSIDE,
+  NOT_IN_TAX,
   PREVIEW_NOTE,
   STEPS,
   SUGGESTION_NOTE,
@@ -40,6 +41,7 @@ import {
   rowReason,
   sizeLine,
   staleHoldingsNote,
+  stalePlanNote,
   taxLines,
   trackingSentence,
   tradesThroughLine,
@@ -56,7 +58,7 @@ export function TodayScreen() {
     <Page>
       <PageHeader
         title="Today"
-        description={ready ? [coverageLine(ready.month), pricesLine(ready.actions)].filter(Boolean).join(' ') : undefined}
+        description={ready ? [coverageLine(ready.month), pricesLine(ready.actions, ready.plan !== null)].filter(Boolean).join(' ') : undefined}
       />
       {today.isPending && <p role="status">Loading today’s plan.</p>}
       {today.isError && <LoadFailed message={today.error.message} onRetry={() => void today.refetch()} retrying={today.isFetching} />}
@@ -94,7 +96,7 @@ function Checklist({ today }: { today: Ready }) {
   const { plan, portfolio, month, actions } = today
   const action = actions.find((candidate) => candidate.isin === selected) ?? null
   const quiet = actions.filter(isQuiet)
-  const stale = staleHoldingsNote(today.as_of, portfolio.holdings_as_of)
+  const stale = plan ? stalePlanNote(today.as_of, plan.groww_synced_at) : staleHoldingsNote(today.as_of, portfolio.holdings_as_of)
   const size = listSize(today.counts)
 
   function tick(target: PickAction, placed: boolean) {
@@ -127,7 +129,7 @@ function Checklist({ today }: { today: Ready }) {
         <Card title="How close you are" className={styles.match}>
           <p className={styles.matchLine}>
             {today.match.pct !== null && <strong className={styles.matchFigure}>{formatPercent(today.match.pct, { decimals: 0 })}</strong>}{' '}
-            <span>{matchSentence(today.match.pct, actions, plan !== null)}</span>
+            <span>{matchSentence(today.match.pct, actions, plan !== null, portfolio.holdings_as_of !== null)}</span>
           </p>
           <p className={styles.small}>{KEPT_OUTSIDE}</p>
         </Card>
@@ -324,6 +326,7 @@ function StepMeta({ action }: { action: PickAction }) {
             {part.label} <Change kind="inr" value={part.value} />
           </span>
         ))}
+      {gain?.kind === 'parts' && step.tax_refused !== null && <span>{NOT_IN_TAX}</span>}
       {after && <span className={after.short ? styles.short : undefined}>{after.text}</span>}
       {charges && <span>{charges}</span>}
     </span>

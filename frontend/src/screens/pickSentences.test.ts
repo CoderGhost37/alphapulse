@@ -22,6 +22,7 @@ import {
   sizeLine,
   skipSentence,
   staleHoldingsNote,
+  stalePlanNote,
   stepSentence,
   taxLines,
   trackingSentence,
@@ -51,6 +52,24 @@ describe('the step sentence', () => {
   it('says when a buy has nothing to place', () => {
     expect(stepSentence(buy('MRF', { sizing: { kind: 'below_one_share' } }))).toBe('Nothing to buy. One share costs more than this stock’s share of your money.')
     expect(stepSentence(hold('Infosys'))).toBe('Nothing to do with this stock in this plan.')
+  })
+
+  it('leads a done step with its status and what the plan said', () => {
+    expect(stepSentence(buy('ICICI Bank', { step: buyStep({ placed_at: '2026-11-25T10:00:00+05:30' }) }))).toBe('Done. The plan was to buy 39 shares.')
+    expect(stepSentence(sell('Cipla', { step: step({ groww_done: true, groww_quantity: '0' }) }))).toBe('Done. The plan was to sell all 18 shares.')
+    expect(sizeLine(add('HDFC Bank', { step: buyStep({ groww_done: true }) }), PORTFOLIO)).toEqual({ lead: 'Done', note: 'The plan was to buy 43 more shares.' })
+  })
+
+  it('leads a step Groww shows part done with what is left', () => {
+    const partly = buy('ICICI Bank', {
+      sizing: { kind: 'shares', shares: 100, amount: '140200.0000' },
+      step: buyStep({ expected_quantity: '100.000000', groww_quantity: '60.000000', groww_differs: true, shares_left: '40.000000' }),
+    })
+    expect(sizeLine(partly, PORTFOLIO)).toEqual({ lead: '40 more shares to buy', note: 'Groww shows 60 of the 100 shares the plan aims for.' })
+    expect(stepSentence(partly)).toBe('40 more shares to buy. Groww shows 60 of the 100 shares the plan aims for.')
+    expect(growwNote(partly.step)).toBeNull()
+    const trimmed = trim('Reliance Industries', { step: step({ expected_quantity: '56.000000', groww_quantity: '100.000000', groww_differs: true, shares_left: '44.000000' }) })
+    expect(sizeLine(trimmed, PORTFOLIO)).toEqual({ lead: '44 more shares to sell', note: 'Groww shows 100 shares. The plan aims for 56 shares.' })
   })
 
   it('gives the plan’s price and its day, and the last close when it has moved', () => {
@@ -97,6 +116,22 @@ describe('the size on a row', () => {
 })
 
 describe('the reasons', () => {
+  it('states his holding as it was when a stored plan was built', () => {
+    expect(rowReason(buy('ICICI Bank', { step: buyStep() }), OCTOBER, 25)).toBe('It is the 1st most held stock on the fund list. You held none when the plan was built.')
+    expect(rowReason(add('HDFC Bank', { step: buyStep() }), OCTOBER, 25)).toBe(
+      'It is the 2nd most held stock, and you held less than its target share when the plan was built.',
+    )
+    expect(whyLines(trim('Reliance Industries', { step: step() }), OCTOBER, 25)).toContain(
+      'Its target is 6.2% of your stock money. You held 25.74% of your stock money when the plan was built.',
+    )
+    expect(whyLines(sell('Old Co', { standing: null, step: step() }), OCTOBER, 25)).toContain(
+      'Its target is 0% of your stock money. You held 6.2% of your stock money when the plan was built.',
+    )
+    expect(whyLines(hold('Infosys', { step: step({ can_tick: false }) }), OCTOBER, 25)).toContain(
+      'Its target is 3.7% of your stock money. You held 3.72% when the plan was built, close enough to leave as it is.',
+    )
+  })
+
   it('gives each row one plain reason, never a bare rank', () => {
     expect(rowReason(buy('Eternal', { standing: standing(7, 31) }), OCTOBER, 25)).toBe('It joined the fund list in October, as the 7th most held stock. You hold none.')
     expect(rowReason(buy('ICICI Bank'), OCTOBER, 25)).toBe('It is the 1st most held stock on the fund list. You hold none.')
@@ -150,22 +185,41 @@ describe('the plan’s money', () => {
     expect(cashLine(plan({ cash_needed: '13518.2000' }))).toEqual({ label: 'New money needed in Groww', value: 'about ₹13,518' })
   })
 
-  it('words the tax three ways, apart from the cash', () => {
+  it('words the tax of a plan whose every sale is estimated', () => {
     expect(taxLines(plan(), 2)).toEqual([
       'Set aside for tax: about ₹6,150.',
       'Groww pays you the full sale money. The tax is yours to pay later.',
       'It uses ₹25,000 of your ₹1.25 lakh yearly long-term exemption.',
     ])
-    expect(taxLines(plan({ tax_unestimated: 1, exemption_used: '0.0000' }), 2)).toEqual([
-      'Set aside for tax: at least ₹6,150, 1 sale not estimated.',
-      'Groww pays you the full sale money. The tax is yours to pay later.',
-    ])
-    expect(taxLines(plan({ tax: null, tax_refused: 'No tax profile is set for 2026-27.' }), 2)).toEqual([
-      'Tax not estimated: upload your trades on Portfolio, Tax.',
-      'No tax profile is set for 2026-27.',
-    ])
     expect(taxLines(plan({ tax: '-420.0000' }), 2)[0]).toBe('These sales lower your tax for the year by about ₹420.')
     expect(taxLines(plan(), 0)).toEqual(['This plan sells nothing, so it adds no tax.'])
+  })
+
+  it('says a figure that leaves sales out covers only the rest, whatever its sign', () => {
+    expect(taxLines(plan({ tax_unestimated: 1, exemption_used: '0.0000' }), 4)).toEqual([
+      'Tax on the 3 sales that could be estimated: about ₹6,150.',
+      '1 sale is not in this figure.',
+      'Groww pays you the full sale money. The tax is yours to pay later.',
+    ])
+    expect(taxLines(plan({ tax: '0.0000', tax_unestimated: 2, exemption_used: null }), 3).slice(0, 2)).toEqual([
+      'Tax on the sale that could be estimated: about ₹0.',
+      '2 sales are not in this figure.',
+    ])
+    expect(taxLines(plan({ tax: '-4160.0000', tax_unestimated: 1 }), 4).slice(0, 2)).toEqual([
+      'The 3 sales that could be estimated lower your tax for the year by about ₹4,160.',
+      '1 sale is not in this figure.',
+    ])
+  })
+
+  it('says why there is no tax figure, leading with the reason', () => {
+    expect(taxLines(plan({ tax: null, exemption_used: null, tax_unestimated: 2, tax_refused: 'The plan’s 2 sales have no tax estimate, so there is no total.' }), 2)).toEqual([
+      'Tax not estimated.',
+      'The plan’s 2 sales have no tax estimate, so there is no total.',
+      'Upload your trades on Portfolio, Tax to work it out there.',
+    ])
+    expect(taxLines(plan({ tax: null, exemption_used: null, tax_refused: 'No single verified rule gives the rate for the profile’s short-term gains.' }), 2)).toEqual([
+      'Tax not estimated. No single verified rule gives the rate for the profile’s short-term gains.',
+    ])
   })
 
   it('shows a sale’s gain by term, or why it has none', () => {
@@ -177,15 +231,21 @@ describe('the plan’s money', () => {
         { label: 'Long-term gain', value: '1200.0000' },
       ],
     })
-    expect(gainLine(step({ short_gain: null, tax_refused: 'No trades in Cipla are on file.' }))).toEqual({ kind: 'text', text: 'Tax not estimated' })
+    expect(gainLine(step({ short_gain: null, tax_refused: 'No trades in Cipla are on file.' }))).toEqual({ kind: 'text', text: 'Not in the tax estimate' })
     expect(gainLine(step({ short_gain: '0.0000', long_gain: '0.0000' }))).toEqual({ kind: 'text', text: 'No gain or loss' })
   })
 
-  it('says when waiting turns shares long-term', () => {
+  it('says when waiting turns shares long-term, and the saving at the plan’s prices', () => {
     expect(longTermLine(step({ long_term_on: '2027-01-12', long_term_shares: '40', wait_saves: '930.0000' }))).toBe(
-      '40 shares turn long-term on 12 Jan 2027. Sold after that, their gain is taxed at 12.5% instead of 20%. Waiting until then would save about ₹930 of tax.',
+      '40 shares turn long-term on 12 Jan 2027. Sold after that, their gain is taxed at 12.5% instead of 20%. At the plan’s prices, waiting until then would save about ₹930 of tax.',
     )
     expect(longTermLine(step())).toBeNull()
+  })
+
+  it.each(['0.0000', '0.4000', '-4160.0000'])('gives no saving sentence for a saving of %s', (saves) => {
+    expect(longTermLine(step({ long_term_on: '2027-01-12', long_term_shares: '40', wait_saves: saves }))).toBe(
+      '40 shares turn long-term on 12 Jan 2027. Sold after that, their gain is taxed at 12.5% instead of 20%.',
+    )
   })
 
   it('follows the cash through the buys', () => {
@@ -195,8 +255,10 @@ describe('the plan’s money', () => {
 
   it('notes what Groww shows of a step', () => {
     expect(growwNote(step({ groww_done: true, groww_quantity: '0' }))).toBe('Groww shows this step done.')
-    expect(growwNote(step({ groww_differs: true, groww_quantity: '10', expected_quantity: '0' }))).toBe('Groww shows 10 shares. This step ends at 0 shares.')
-    expect(growwNote(step({ split_since: '2026-12-02' }))).toBe('A split or bonus on 2 Dec 2026 changed the share count. Check it in Groww.')
+    expect(growwNote(step({ groww_differs: true, groww_quantity: '120', expected_quantity: '36' }))).toBe('Groww shows 120 shares. After this step you should hold 36 shares.')
+    expect(growwNote(step({ split_since: '2026-12-02', groww_differs: true, groww_quantity: '36' }))).toBe(
+      'A split or bonus on 2 Dec 2026 changed the share count. This step’s count is from before it.',
+    )
     expect(growwNote(step())).toBeNull()
   })
 })
@@ -209,9 +271,12 @@ describe('the cards and the header', () => {
 
   it('counts the sales and the purchases a buy below one share leaves out', () => {
     const actions = [sell('Cipla'), trim('Reliance Industries'), buy('ICICI Bank'), buy('MRF', { sizing: { kind: 'below_one_share' } }), hold('Infosys')]
-    expect(matchSentence('41.20', actions, true)).toBe('of your stock money is already where the fund list puts it. This plan calls for 2 sales and 1 purchase.')
-    expect(matchSentence('41.20', [hold('Infosys')], false)).toBe('of your stock money is already where the fund list puts it. Following the list today would take no sales and no purchases.')
-    expect(matchSentence(null, actions, true)).toMatch(/cannot be worked out/)
+    expect(matchSentence('41.20', actions, true, true)).toBe('of your stock money is already where the fund list puts it. This plan calls for 2 sales and 1 purchase.')
+    expect(matchSentence('41.20', [hold('Infosys')], false, true)).toBe(
+      'of your stock money is already where the fund list puts it. Following the list today would take no sales and no purchases.',
+    )
+    expect(matchSentence(null, actions, true, true)).toMatch(/cannot be worked out/)
+    expect(matchSentence(null, [buy('ICICI Bank')], false, false)).toBe('Your Groww holdings have to sync first. Then this card shows how close you are to the fund list.')
   })
 
   it('dates the fund holdings to the month’s last day', () => {
@@ -250,6 +315,13 @@ describe('the summary lines', () => {
     )
   })
 
+  it('with a plan, warns only when Groww’s latest sync is old, not the plan', () => {
+    expect(stalePlanNote('2026-11-30T09:00:00+05:30', '2026-11-30T08:10:00+05:30')).toBeNull()
+    expect(stalePlanNote('2026-11-30T09:00:00+05:30', '2026-11-25T16:30:00+05:30')).toBe(
+      'Groww last synced on 25 Nov 2026. What it shows of each step may be out of date.',
+    )
+  })
+
   it('says what a preview’s sells free and its buys cost', () => {
     expect(cashSentence([sell('Hindustan Unilever'), buy('ICICI Bank')])).toBe(
       'Selling and trimming frees about ₹43,400. Buying and adding costs about ₹54,700, so the full list needs about ₹11,300 of new money.',
@@ -258,7 +330,13 @@ describe('the summary lines', () => {
   })
 
   it('dates the prices by the newest close behind any action', () => {
-    expect(pricesLine([buy('ICICI Bank'), sell('Cipla')])).toBe('Prices are closing prices from 21 Nov 2026.')
-    expect(pricesLine([buy('No Price Co', { price: null })])).toBeNull()
+    expect(pricesLine([buy('ICICI Bank'), sell('Cipla')], false)).toBe('Prices are closing prices from 21 Nov 2026.')
+    expect(pricesLine([buy('No Price Co', { price: null })], false)).toBeNull()
+  })
+
+  it('dates a plan’s prices by the closes it was built on, not the latest', () => {
+    expect(pricesLine([buy('ICICI Bank', { step: buyStep({ plan_price_day: '2026-11-20' }) }), sell('Cipla', { step: step() })], true)).toBe(
+      'The plan’s prices are closing prices from 24 Nov 2026.',
+    )
   })
 })

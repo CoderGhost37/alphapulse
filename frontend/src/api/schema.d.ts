@@ -7623,7 +7623,7 @@ export interface components {
         PicksMatchOut: {
             /**
              * Pct
-             * @description The sum over the picks of the smaller of his share and the target share, as percents of the budget, so kept stocks are outside it. From the plan's weights when there is a plan. None when a held pick has no close.
+             * @description The sum over the picks of the smaller of his share and the target share, as percents of the budget, so kept stocks are outside it. From the plan's weights when there is a plan. None before Groww's first sync, or when a held pick has no close.
              */
             pct: string | null;
         };
@@ -7830,7 +7830,7 @@ export interface components {
             steps_total: number;
             /**
              * Tax
-             * @description The estimated tax the sales that could be estimated add to the year, together. At least this much when tax_unestimated is above 0. None when the year's tax is not known.
+             * @description The estimated tax the sales that could be estimated add to the year, together. It covers only those sales when tax_unestimated is above 0: a sale left out may be a loss. None when the year's tax is not known or no sale could be estimated.
              */
             tax: string | null;
             /**
@@ -8044,7 +8044,7 @@ export interface components {
             expected_quantity: string | null;
             /**
              * Groww Differs
-             * @description Groww's quantity moved, but not to done, or moved the wrong way.
+             * @description Groww's quantity moved, but not to done, or moved the wrong way, or a split or bonus changed it.
              */
             groww_differs: boolean;
             /**
@@ -8085,13 +8085,18 @@ export interface components {
             /** Plan Price Day */
             plan_price_day: string | null;
             /**
+             * Shares Left
+             * @description The shares still to sell or buy to reach expected_quantity, when Groww's quantity moved the right way but not all the way. None otherwise.
+             */
+            shares_left: string | null;
+            /**
              * Short Gain
              * @description A sale's short-term gain at the plan's price, before charges. None when not worked out.
              */
             short_gain: string | null;
             /**
              * Split Since
-             * @description The ex-date of a split or bonus after the plan was built, which changes the share count.
+             * @description The ex-date of a split or bonus after the plan's Groww holdings, up to today. It changes Groww's count with no trade, so Groww never shows the step done while it is set.
              */
             split_since: string | null;
             /**
@@ -8190,7 +8195,7 @@ export interface components {
          * @description Why there is no plan for the current list yet.
          * @enum {string}
          */
-        PlanWaiting: "no_groww_sync" | "stale_groww_sync" | "missing_close" | "no_stock_money" | "not_built" | "list_changed";
+        PlanWaiting: "no_groww_sync" | "stale_groww_sync" | "missing_close" | "no_stock_money" | "not_built";
         /** PointReturnOut */
         PointReturnOut: {
             /** Cagr Percent */

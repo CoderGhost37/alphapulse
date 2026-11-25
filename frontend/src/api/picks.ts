@@ -44,11 +44,11 @@ export interface PlacedTick {
   placed: boolean
 }
 
-/** `today` with one step's tick set or cleared, and the progress count moved to match. */
-export function withPlaced(today: PicksToday, isin: string, placedAt: string | null): PicksToday {
+/** `today` with one step's tick set or cleared, and the progress count moved to match. Unchanged when `today` shows another plan. */
+export function withPlaced(today: PicksToday, planId: number, isin: string, placedAt: string | null): PicksToday {
   const target = today.actions.find((action) => action.isin === isin)
   const step = target?.step
-  if (!today.plan || !step || (step.placed_at === null) === (placedAt === null)) return today
+  if (today.plan?.id !== planId || !step || (step.placed_at === null) === (placedAt === null)) return today
   // Groww already counts a step it shows done, so the tick moves nothing then.
   const moved = step.groww_done ? 0 : placedAt === null ? -1 : 1
   return {
@@ -62,7 +62,9 @@ const PLACED = ['picks', 'placed'] as const
 
 /**
  * Ticks a plan step as placed in Groww, or clears the tick. A note for him that is sent nowhere.
- * The tick shows at once and is taken back if the api refuses it.
+ * The tick shows at once and is taken back if the api refuses it. Once the last tick in flight
+ * settles, Today is read again: answers can arrive out of order, and an earlier one lacks the
+ * ticks saved after it.
  */
 export function useSetPlaced() {
   const queryClient = useQueryClient()
@@ -82,23 +84,20 @@ export function useSetPlaced() {
       }
       return data
     },
-    onMutate: async ({ isin, placed }) => {
+    onMutate: async ({ planId, isin, placed }) => {
       await queryClient.cancelQueries({ queryKey: TODAY })
       const before = queryClient.getQueryData<PicksToday>(TODAY)
       const previous = before?.actions.find((action) => action.isin === isin)?.step?.placed_at ?? null
-      queryClient.setQueryData<PicksToday>(TODAY, (current) => current && withPlaced(current, isin, placed ? (previous ?? new Date().toISOString()) : null))
+      queryClient.setQueryData<PicksToday>(TODAY, (current) => current && withPlaced(current, planId, isin, placed ? (previous ?? new Date().toISOString()) : null))
       return { previous }
     },
-    onError: (error, { isin }, context) => {
-      if (error instanceof PlanChangedError) {
-        void queryClient.invalidateQueries({ queryKey: TODAY })
-        return
-      }
-      queryClient.setQueryData<PicksToday>(TODAY, (current) => current && withPlaced(current, isin, context?.previous ?? null))
+    onError: (error, { planId, isin }, context) => {
+      if (error instanceof PlanChangedError) return
+      queryClient.setQueryData<PicksToday>(TODAY, (current) => current && withPlaced(current, planId, isin, context?.previous ?? null))
     },
-    onSuccess: (data) => {
-      // A later tick still in flight has already drawn itself, and its answer will carry both.
-      if (queryClient.isMutating({ mutationKey: PLACED }) <= 1) queryClient.setQueryData(TODAY, data)
+    onSettled: () => {
+      // This tick still counts as in flight here, so 1 means no other is.
+      if (queryClient.isMutating({ mutationKey: PLACED }) <= 1) void queryClient.invalidateQueries({ queryKey: TODAY })
     },
   })
 }
