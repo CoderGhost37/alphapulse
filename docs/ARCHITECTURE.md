@@ -44,7 +44,7 @@ The same file also defines the one-shot commands, such as `alphapulse job run` a
 
 **Fund picks.** The monthly build in `spikes/mf-consensus/` writes one month file per month into `out/` under the directory that `MF_CONSENSUS_DIR` names. The hourly `fund_holdings` job stores each file. `backend/src/alphapulse/picks/read.py` runs every query, and `backend/src/alphapulse/picks/method.py` applies the rule as pure functions. `GET /api/picks` serves the list and `GET /api/picks/today` serves the actions for his holdings.
 
-**Fund conviction.** The same build writes a second file per month, with what each scheme did with each stock against the month before. The hourly `fund_scheme_changes` job in `backend/src/alphapulse/picks/scheme_changes.py` stores it. `backend/src/alphapulse/picks/conviction.py` holds the rule for which stocks fund managers kept buying, as pure functions. It does not import `method.py`, so conviction never changes a pick or an action. `GET /api/picks/conviction` serves the list.
+**Fund conviction.** The same build writes a second file per month, with what each scheme did with each stock against the month before. The hourly `fund_scheme_changes` job in `backend/src/alphapulse/picks/scheme_changes.py` stores it. `backend/src/alphapulse/picks/conviction.py` holds the rule for which stocks fund managers kept buying, as pure functions. Neither module imports the other, so conviction never changes a pick or an action. `GET /api/picks/conviction` serves the list.
 
 **Suggestions.** The `rules` job and the feed's live stops store a rule event each time a rule fires. The `suggestions` job turns each new rule event and each data-health finding into one suggestion. It also builds one fund picks digest for each month file and wording, once Groww has synced within 3 days. `backend/src/alphapulse/suggestions/channels.py` delivers it to the in-app inbox and, when `wants_telegram` picks it, to Telegram. `backend/src/alphapulse/telegram.py` is the only module that talks to Telegram.
 
@@ -66,7 +66,7 @@ The codebase keeps one list per kind of thing, and other code reads the list. To
 
 ## The API
 
-The api is FastAPI. Each area has one module named `<area>_api.py` in `backend/src/alphapulse/`. A module exports one router, or two when the area has both open and portfolio routes. Every route is under `/api/`.
+The api is FastAPI. Each area has one module named `<area>_api.py` in `backend/src/alphapulse/`. A module exports one router, or two when the area has both open and portfolio routes. Every route in those modules is under `/api/`.
 
 Every router except the login router is in exactly one of two groups in `backend/src/alphapulse/api.py`:
 
