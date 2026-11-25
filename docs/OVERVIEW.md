@@ -37,9 +37,9 @@ Today shows the month's actions as a stored plan, so he can work through it over
 - The charges are estimates from the schedule in `backend/src/alphapulse/picks/charges.py`.
 - Until a plan exists, Today shows the live actions as a preview and says why no plan was built.
 - Today has a Rebuild this plan button, and a preview has a button to build the first plan. He copies Available to invest from Groww, and the app builds a new plan from today's holdings and that money, under the same conditions as the job. The old plan stays stored with its ticks, and the new one starts with none. A plan the job built says it counts his stocks only.
-- A rebuild is refused in two cases besides the data waits. One is a step he ticked after Groww's latest sync: Groww's shares are then older than his trade, so the cash he copies would count that money twice. The other is a plan on his screen that is no longer the current one.
+- A rebuild is refused in two cases besides the data waits. One is a step of any plan that he ticked after Groww's latest sync: Groww's shares are then older than his trade, so the cash he copies would count that money twice. The other is a plan on his screen that is no longer the current one.
 - A split or bonus recorded only after a plan was built, with an ex-date on or before the day it was built, puts a warning on the whole plan with the rebuild button, because the plan was sized on prices and share counts from either side of it.
-- `uv run alphapulse picks rebuild-plan --cash 54000` builds a new plan from the command line, whatever the state of the current one. Without `--cash` it counts his stocks only.
+- `uv run alphapulse picks rebuild-plan --cash 54000` builds a new plan from the command line, whatever the state of the current one, and refuses as the screen does after a tick newer than Groww's sync. Without `--cash` it counts his stocks only.
 
 The Bought more list is a second, separate rule in `backend/src/alphapulse/picks/conviction.py`. It lists the stocks that schemes already holding them raised, and it never changes a pick or an action.
 
