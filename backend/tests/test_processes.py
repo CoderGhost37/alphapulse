@@ -51,7 +51,7 @@ def test_api_can_store_uploaded_raw_files() -> None:
 
 
 def test_docs_list_the_command_for_each_process() -> None:
-    docs = (REPO / "CLAUDE.md").read_text()
+    docs = (REPO / "docs" / "DEVELOPMENT.md").read_text()
     assert [name for name in PROCESSES if f"uv run alphapulse {name}" not in docs] == []
 
 
