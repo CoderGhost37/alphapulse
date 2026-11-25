@@ -25,6 +25,10 @@
   animation: rise-in var(--ap-duration-slow) var(--ap-ease);
 }
 
+.modal[data-wide] {
+  width: min(960px, 100vw - 32px);
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

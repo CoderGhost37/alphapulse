@@ -42,70 +42,74 @@ export function PickDetail({ action, month, size, withCash = false }: { action: 
         {drift && <p className={styles.note}>{drift}</p>}
         {skip && <p className={styles.note}>{skip}</p>}
       </div>
-      {bar && <ShareBar title={shareBarTitle(action, withCash)} held={bar.held} target={bar.target} planned={action.step !== null} />}
-      <section className={styles.block} aria-label="Why">
-        <h4>Why</h4>
-        <ul className={styles.why}>
-          {whyLines(action, month, size, withCash).map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      </section>
-      <StepMoney action={action} />
-      {groww.length > 0 && (
-        <section className={styles.block} aria-label="What Groww shows">
-          <h4>What Groww shows</h4>
-          {groww.map((line) => (
-            <p key={line}>{line}</p>
-          ))}
+      <div className={styles.columns}>
+        <div className={styles.column}>
+        {bar && <ShareBar title={shareBarTitle(action, withCash)} held={bar.held} target={bar.target} planned={action.step !== null} />}
+        <section className={styles.block} aria-label="Why">
+          <h4>Why</h4>
+          <ul className={styles.why}>
+            {whyLines(action, month, size, withCash).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
         </section>
-      )}
-      <div className={styles.more}>
-        {action.sector && (
-          <section aria-label="Sector">
-            <h4>{action.sector.name} sector</h4>
-            <p>{sectorSentence(action.sector)}</p>
+        <StepMoney action={action} />
+        {groww.length > 0 && (
+          <section className={styles.block} aria-label="What Groww shows">
+            <h4>What Groww shows</h4>
+            {groww.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
           </section>
         )}
-        <section aria-label="Recent news">
-          <h4>Recent news</h4>
-          {action.news.length === 0 ? (
-            <p>No news for this stock in the last two weeks.</p>
-          ) : (
-            <ul className={styles.news}>
-              {action.news.map((item) => (
-                <li key={item.link}>
-                  <time dateTime={item.published_at}>{formatIstDayMonth(item.published_at)}</time>
-                  <a href={item.link} target="_blank" rel="noreferrer">
-                    {item.heading}
-                  </a>
-                </li>
-              ))}
-            </ul>
+        </div>
+        <div className={`${styles.column} ${styles.more}`}>
+          {action.sector && (
+            <section aria-label="Sector">
+              <h4>{action.sector.name} sector</h4>
+              <p>{sectorSentence(action.sector)}</p>
+            </section>
           )}
-        </section>
-        <section aria-label="Prices behind this suggestion">
-          <h4>Prices behind this suggestion</h4>
-          {price === null ? (
-            <p>No price on file yet.</p>
-          ) : (
-            <dl className={styles.prices}>
-              <div>
-                <dt>Last close</dt>
-                <dd>{formatInr(price.close)}</dd>
-              </div>
-              <div>
-                <dt>{name} low</dt>
-                <dd>{formatInr(price.month_low)}</dd>
-              </div>
-              <div>
-                <dt>{name} high</dt>
-                <dd>{formatInr(price.month_high)}</dd>
-              </div>
-            </dl>
-          )}
-          <p>{pricesNote(action, month)}</p>
-        </section>
+          <section aria-label="Recent news">
+            <h4>Recent news</h4>
+            {action.news.length === 0 ? (
+              <p>No news for this stock in the last two weeks.</p>
+            ) : (
+              <ul className={styles.news}>
+                {action.news.map((item) => (
+                  <li key={item.link}>
+                    <time dateTime={item.published_at}>{formatIstDayMonth(item.published_at)}</time>
+                    <a href={item.link} target="_blank" rel="noreferrer">
+                      {item.heading}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section aria-label="Prices behind this suggestion">
+            <h4>Prices behind this suggestion</h4>
+            {price === null ? (
+              <p>No price on file yet.</p>
+            ) : (
+              <dl className={styles.prices}>
+                <div>
+                  <dt>Last close</dt>
+                  <dd>{formatInr(price.close)}</dd>
+                </div>
+                <div>
+                  <dt>{name} low</dt>
+                  <dd>{formatInr(price.month_low)}</dd>
+                </div>
+                <div>
+                  <dt>{name} high</dt>
+                  <dd>{formatInr(price.month_high)}</dd>
+                </div>
+              </dl>
+            )}
+            <p>{pricesNote(action, month)}</p>
+          </section>
+        </div>
       </div>
     </div>
   )
