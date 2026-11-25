@@ -4,7 +4,8 @@ _Drafted 17 Nov 2026. Companion to `docs/plan-fable.md`. Decisions recorded 17 N
 
 > **Status on 25 Nov 2026: paused.** Kushagra paused the funnel on 24 Nov 2026, when fund picks replaced it as the way the app recommends.
 >
-> - What was built is kept. Its screens are under Settings, Advanced, and its jobs still run.
+> - What was built is kept in the backend, and its jobs still run.
+> - The Sectors, Screen, Candidates, Dossier and Journal screens are under Settings, Advanced. The Sources, Themes and Review screens and the research reports card were removed from the frontend. Their routes and tables remain.
 > - No funnel item is next unless Kushagra asks. `PROGRESS.md` says which of phases R0 to R8 are built.
 > - `docs/OVERVIEW.md` says what the app does now.
 

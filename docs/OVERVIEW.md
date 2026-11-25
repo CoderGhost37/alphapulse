@@ -55,7 +55,7 @@ The portfolio lock is a second password. With it set, someone who has the login 
 
 ## What is built but paused
 
-The app was first designed around a top-down research funnel. The funnel reads macro data, scores sectors with Z-scores, screens the Nifty 500, and compares companies inside a sector. That work is built and kept, and its screens are the advanced screens. Fund picks replaced the funnel as the way the app recommends, so no funnel item is next unless Kushagra asks.
+The app was first designed around a top-down research funnel. The funnel reads macro data, scores sectors with Z-scores, screens the Nifty 500, and compares companies inside a sector. That work is built and kept in the backend. Its Sectors, Screen, Candidates, Dossier and Journal screens are advanced screens. Its Sources, Themes and Review screens were removed from the frontend, and their routes and tables remain. Fund picks replaced the funnel as the way the app recommends, so no funnel item is next unless Kushagra asks.
 
 The two plans are the design record. Both predate fund picks, and each opens with a note that says so:
 
