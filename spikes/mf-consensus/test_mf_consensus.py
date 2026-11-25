@@ -493,9 +493,92 @@ def test_a_month_before_the_store_follows_the_oldest_month_stored() -> None:
 def test_a_month_fetched_backward_becomes_the_one_the_month_before_it_follows() -> None:
     manifest = stored(
         ("2026-08", "https://a.example.com/A-Fund-31-08-2026.xlsx"),
-        ("2026-09", "https://a.example.com/A-Fund-Renamed-30-09-2026.xlsx"),
+        ("2026-09", "https://a.example.com/old/A-Fund-30-09-2026.xlsx"),
     )
     assert candidates(manifest, "2026-07") == {"a fund": ["https://a.example.com/A-Fund-31-07-2026.xlsx"]}
+
+
+def test_a_file_one_month_lacks_is_followed_back_from_a_later_month_that_has_it() -> None:
+    manifest = stored(
+        ("2026-07", "https://a.example.com/A-Fund-31-07-2026.xlsx"),
+        ("2026-08", "https://a.example.com/A-Fund-31-08-2026.xlsx"),
+        ("2026-08", "https://a.example.com/B-Fund-31-08-2026.xlsx"),
+        ("2026-09", "https://a.example.com/C-Fund-30-09-2026.xlsx"),
+    )
+    assert candidates(manifest, "2026-06") == {
+        "a fund": ["https://a.example.com/A-Fund-30-06-2026.xlsx"],
+        "b fund": ["https://a.example.com/B-Fund-30-06-2026.xlsx"],
+        "c fund": ["https://a.example.com/C-Fund-30-06-2026.xlsx"],
+    }
+
+
+def test_a_month_between_two_stored_months_prefers_the_earlier_ones_files() -> None:
+    manifest = stored(
+        ("2026-05", "https://a.example.com/A-Fund-31-05-2026.xlsx"),
+        ("2026-07", "https://a.example.com/new/A-Fund-31-07-2026.xlsx"),
+        ("2026-07", "https://a.example.com/new/B-Fund-31-07-2026.xlsx"),
+    )
+    assert candidates(manifest, "2026-06") == {
+        "a fund": ["https://a.example.com/A-Fund-30-06-2026.xlsx"],
+        "b fund": ["https://a.example.com/new/B-Fund-30-06-2026.xlsx"],
+    }
+
+
+def test_a_new_month_wants_only_last_months_files_so_a_closed_scheme_drops_out() -> None:
+    manifest = stored(
+        ("2026-08", "https://a.example.com/Closed-Fund-31-08-2026.xlsx"),
+        ("2026-09", "https://a.example.com/A-Fund-30-09-2026.xlsx"),
+        ("2026-09", "https://a.example.com/Old-Name-30-09-2026.xlsx"),
+        ("2026-10", "https://a.example.com/A-Fund-31-10-2026.xlsx"),
+        ("2026-10", "https://a.example.com/New-Name-31-10-2026.xlsx"),
+    )
+    assert candidates(manifest, "2026-11") == {
+        "a fund": ["https://a.example.com/A-Fund-30-11-2026.xlsx"],
+        "new name": ["https://a.example.com/New-Name-30-11-2026.xlsx"],
+    }
+
+
+def spreadsheet() -> bytes:
+    import io
+    import zipfile
+
+    body = io.BytesIO()
+    with zipfile.ZipFile(body, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("xl/workbook.xml", "<workbook/>")
+    return body.getvalue()
+
+
+def test_the_report_names_the_months_each_file_was_followed_from(tmp_path: Path) -> None:
+    published = {"/A-Fund-31-07-2026.xlsx": spreadsheet()}
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = published.get(self.path)
+            self.send_response(200 if body else 404)
+            self.send_header("Content-Length", str(len(body or b"")))
+            self.end_headers()
+            self.wfile.write(body or b"")
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    site = f"http://127.0.0.1:{server.server_address[1]}"
+    (tmp_path / "raw/a").mkdir(parents=True)
+    manifest = stored(("2026-08", f"{site}/A-Fund-31-08-2026.xlsx"), ("2026-09", f"{site}/A-Fund-30-09-2026.xlsx"), ("2026-09", f"{site}/B-Fund-30-09-2026.xlsx"))
+    (tmp_path / "raw/a/manifest.json").write_text(json.dumps(manifest))
+    try:
+        done = subprocess.run(
+            ["python3", str(Path(__file__).parent / "fetch_month.py"), "--data", str(tmp_path), "--month", "2026-07"], capture_output=True, text=True, check=True
+        )
+    finally:
+        server.shutdown()
+    assert "visit  a (1 of 2 files have a match, following 2026-08 for 1 and 2026-09 for 1)" in done.stdout
+    assert (tmp_path / "raw/a/2026-07/A-Fund-31-07-2026.xlsx").read_bytes() == published["/A-Fund-31-07-2026.xlsx"]
+    recorded = json.loads((tmp_path / "raw/a/manifest.json").read_text())["files"]
+    assert [(f["month"], f["path"], f["url"]) for f in recorded if f["month"] == "2026-07"] == [("2026-07", "2026-07/A-Fund-31-07-2026.xlsx", f"{site}/A-Fund-31-07-2026.xlsx")]
 
 
 def test_a_file_saved_by_hand_gives_no_month_to_follow() -> None:
