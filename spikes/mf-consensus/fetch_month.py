@@ -70,7 +70,10 @@ def month_end(month: str) -> datetime.date:
 
 
 def renderings(month: str, role: str) -> dict[str, str]:
-    """Every way a file address writes this month, mapped to a placeholder that names the form."""
+    """Every way a file address writes this month, as a placeholder that names the form, to its text.
+
+    Keyed by placeholder, because two forms can write the same text: May is both %B and %b.
+    """
     end = month_end(month)
     year, short, number, day = f"{end.year}", f"{end.year % 100:02d}", f"{end.month:02d}", f"{end.day:02d}"
     out: dict[str, str] = {}
@@ -78,30 +81,30 @@ def renderings(month: str, role: str) -> dict[str, str]:
         for name_key, name in (("B", end.strftime("%B")), ("b", end.strftime("%b"))):
             for case_key, cased in (("", name), ("U", name.upper()), ("L", name.lower())):
                 tag = f"{sep_name}.{name_key}{case_key}"
-                out[f"{day}{sep}{cased}{sep}{year}"] = f"{{{role}.dmy.{tag}}}"
-                out[f"{day}{sep}{cased}{sep}{short}"] = f"{{{role}.dmy2.{tag}}}"
-                out[f"{cased}{sep}{year}"] = f"{{{role}.my.{tag}}}"
-                out[f"{cased}{sep}{short}"] = f"{{{role}.my2.{tag}}}"
-                out[f"{year}{sep}{cased}"] = f"{{{role}.ym.{tag}}}"
-        out[f"{day}{sep}{number}{sep}{year}"] = f"{{{role}.num_dmy.{sep_name}}}"
-        out[f"{day}{sep}{number}{sep}{short}"] = f"{{{role}.num_dmy2.{sep_name}}}"
-        out[f"{year}{sep}{number}{sep}{day}"] = f"{{{role}.num_ymd.{sep_name}}}"
-        out[f"{year}{sep}{number}"] = f"{{{role}.num_ym.{sep_name}}}"
-        out[f"{number}{sep}{year}"] = f"{{{role}.num_my.{sep_name}}}"
+                out[f"{{{role}.dmy.{tag}}}"] = f"{day}{sep}{cased}{sep}{year}"
+                out[f"{{{role}.dmy2.{tag}}}"] = f"{day}{sep}{cased}{sep}{short}"
+                out[f"{{{role}.my.{tag}}}"] = f"{cased}{sep}{year}"
+                out[f"{{{role}.my2.{tag}}}"] = f"{cased}{sep}{short}"
+                out[f"{{{role}.ym.{tag}}}"] = f"{year}{sep}{cased}"
+        out[f"{{{role}.num_dmy.{sep_name}}}"] = f"{day}{sep}{number}{sep}{year}"
+        out[f"{{{role}.num_dmy2.{sep_name}}}"] = f"{day}{sep}{number}{sep}{short}"
+        out[f"{{{role}.num_ymd.{sep_name}}}"] = f"{year}{sep}{number}{sep}{day}"
+        out[f"{{{role}.num_ym.{sep_name}}}"] = f"{year}{sep}{number}"
+        out[f"{{{role}.num_my.{sep_name}}}"] = f"{number}{sep}{year}"
     return out
 
 
 def date_forms(month: str) -> dict[str, str]:
-    """The as-of month and the month after it, when AMCs upload, as text to placeholder."""
+    """The as-of month and the month after it, when AMCs upload, as placeholder to text."""
     return renderings(shift(month, 1), "upload") | renderings(month, "asof")
 
 
 def predict(address: str, known_month: str, wanted_month: str) -> str:
     """The address a file would have for `wanted_month` if only the dates in it change."""
-    forms = date_forms(known_month)
+    forms = {text: placeholder for placeholder, text in date_forms(known_month).items()}
     for text in sorted(forms, key=len, reverse=True):
         address = address.replace(text, forms[text])
-    for text, placeholder in date_forms(wanted_month).items():
+    for placeholder, text in date_forms(wanted_month).items():
         address = address.replace(placeholder, text)
     return address
 

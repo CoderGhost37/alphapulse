@@ -351,6 +351,12 @@ def test_a_file_address_that_only_changes_its_dates_is_predicted_for_the_next_mo
     assert predict(september, "2026-09", "2026-10") == "https://files.example.com/s3fs-public/2026-11/Monthly A Flexi Cap Fund - 31 October 2026.xlsx"
 
 
+def test_may_is_predicted_although_its_full_and_short_names_are_the_same() -> None:
+    april = "https://a.example.com/downloads/A_Fund_Monthly_Portfolio_April_2026.xlsx"
+    assert predict(april, "2026-04", "2026-05") == "https://a.example.com/downloads/A_Fund_Monthly_Portfolio_May_2026.xlsx"
+    assert predict("https://a.example.com/a-fund-30-april-2026.xlsx", "2026-04", "2026-05") == "https://a.example.com/a-fund-31-may-2026.xlsx"
+
+
 def test_a_link_counts_for_a_month_only_when_it_states_that_month() -> None:
     for link in ("a-fund-as-on-31st-october-2026.xlsx", "PORTFOLIO_Oct2026_Final_fd3f.xlsx", "MP-A-Fund-31102026.xlsx", "Monthly-Portfolio-ISIN-30-Oct-2026.xls", "Report_October_31_2026.xls?09112026"):
         assert names_month(link, "2026-10"), link
