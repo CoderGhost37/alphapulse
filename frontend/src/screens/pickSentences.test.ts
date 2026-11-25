@@ -7,6 +7,7 @@ import {
   coverageLine,
   driftLine,
   gainLine,
+  growwDetail,
   growwNote,
   holdingsAgeLine,
   listSize,
@@ -18,6 +19,7 @@ import {
   pricesNote,
   quietNote,
   rowReason,
+  rowTaxNote,
   sectorSentence,
   sizeLine,
   skipSentence,
@@ -26,10 +28,16 @@ import {
   stepSentence,
   taxLines,
   trackingSentence,
+  waitingNote,
   whyLines,
 } from './pickSentences'
 
 const NOT_SYNCED = { ...PORTFOLIO, holdings_as_of: null }
+const TWO_SALES = [sell('Cipla', { step: step() }), trim('Reliance Industries', { step: step() })]
+const NO_TRADES = sell('HDFC Life', { step: step({ short_gain: null, tax_refused: 'No trades in HDFCLIFE are on file.', tax_refused_kind: 'trades' }) })
+const NO_STT = sell('Tata Steel', {
+  step: step({ short_gain: null, tax_refused: 'The lot bought on 2 Jan 2018 has no STT paid on its purchase.', tax_refused_kind: 'lot' }),
+})
 
 describe('ordinals and the list size', () => {
   it('names a place in plain words', () => {
@@ -72,6 +80,27 @@ describe('the step sentence', () => {
     expect(sizeLine(trimmed, PORTFOLIO)).toEqual({ lead: '44 more shares to sell', note: 'Groww shows 100 shares. The plan aims for 56 shares.' })
   })
 
+  it('leads a step with a split since its price with the warning, and its count only as what the plan said', () => {
+    const split = add('HDFC Bank', { shares: 50, step: buyStep({ split_since: '2026-12-02', groww_differs: true, groww_quantity: '200.000000' }) })
+    expect(sizeLine(split, PORTFOLIO)).toEqual({
+      lead: 'A split or bonus on 2 Dec 2026 changed the share count. Check this step before you place it.',
+      note: 'The plan said to buy 50 more shares, counted before the change.',
+    })
+    expect(stepSentence(split)).toBe(
+      'A split or bonus on 2 Dec 2026 changed the share count. Check this step before you place it. The plan said to buy 50 more shares, counted before the change.',
+    )
+    expect(growwNote(split.step)).toBeNull()
+  })
+
+  it('says what Groww shows of a ticked step that Groww does not show done', () => {
+    const ticked = buyStep({ placed_at: '2026-11-25T10:00:00+05:30', expected_quantity: '100.000000', groww_quantity: '60.000000', groww_differs: true, shares_left: '40.000000' })
+    expect(growwNote(ticked)).toBe('You ticked this step. Groww shows 60 shares, and the plan aims for 100.')
+    expect(growwDetail(ticked)).toEqual(['You ticked this step. Groww shows 60 shares, and the plan aims for 100.'])
+    expect(growwNote(buyStep({ placed_at: '2026-11-25T10:00:00+05:30', expected_quantity: '39.000000', groww_quantity: '39.000000', groww_done: true }))).toBe(
+      'Groww shows this step done.',
+    )
+  })
+
   it('gives the plan’s price and its day, and the last close when it has moved', () => {
     expect(planPriceLine(step())).toBe('The plan priced it at ₹2,410, the close on 24 Nov 2026.')
     expect(planPriceLine(null)).toBeNull()
@@ -85,6 +114,14 @@ describe('the step sentence', () => {
     expect(skipSentence(trim('Reliance Industries'))).toBe('If you skip this step, you keep your 140 shares.')
     expect(skipSentence(buy('ICICI Bank'))).toBe('If you skip this step, you do not buy it.')
     expect(skipSentence(keep('TCS'))).toBeNull()
+  })
+
+  it('fits the skip sentence to a done or part done step', () => {
+    expect(skipSentence(buy('ICICI Bank', { step: buyStep({ placed_at: '2026-11-25T10:00:00+05:30' }) }))).toBeNull()
+    expect(skipSentence(sell('Cipla', { step: step({ groww_done: true, groww_quantity: '0' }) }))).toBeNull()
+    expect(skipSentence(trim('Reliance Industries', { step: step({ expected_quantity: '56.000000', groww_quantity: '100.000000', groww_differs: true, shares_left: '44.000000' }) }))).toBe(
+      'If you stop here, you keep 100 shares.',
+    )
   })
 })
 
@@ -186,38 +223,51 @@ describe('the plan’s money', () => {
   })
 
   it('words the tax of a plan whose every sale is estimated', () => {
-    expect(taxLines(plan(), 2)).toEqual([
+    expect(taxLines(plan(), TWO_SALES)).toEqual([
       'Set aside for tax: about ₹6,150.',
       'Groww pays you the full sale money. The tax is yours to pay later.',
       'It uses ₹25,000 of your ₹1.25 lakh yearly long-term exemption.',
     ])
-    expect(taxLines(plan({ tax: '-420.0000' }), 2)[0]).toBe('These sales lower your tax for the year by about ₹420.')
-    expect(taxLines(plan(), 0)).toEqual(['This plan sells nothing, so it adds no tax.'])
+    expect(taxLines(plan({ tax: '-420.0000' }), TWO_SALES)[0]).toBe('These sales lower your tax for the year by about ₹420.')
+    expect(taxLines(plan(), [])).toEqual(['This plan sells nothing, so it adds no tax.'])
   })
 
   it('says a figure that leaves sales out covers only the rest, whatever its sign', () => {
-    expect(taxLines(plan({ tax_unestimated: 1, exemption_used: '0.0000' }), 4)).toEqual([
+    expect(taxLines(plan({ tax_unestimated: 1, exemption_used: '25000.0000' }), [...TWO_SALES, sell('ITC', { step: step() }), NO_TRADES])).toEqual([
       'Tax on the 3 sales that could be estimated: about ₹6,150.',
       '1 sale is not in this figure.',
+      'Upload your trades on Portfolio, Tax to work it out there.',
       'Groww pays you the full sale money. The tax is yours to pay later.',
+      'The sales that could be estimated use ₹25,000 of your ₹1.25 lakh yearly long-term exemption.',
     ])
-    expect(taxLines(plan({ tax: '0.0000', tax_unestimated: 2, exemption_used: null }), 3).slice(0, 2)).toEqual([
+    expect(taxLines(plan({ tax: '0.0000', tax_unestimated: 2, exemption_used: null }), [TWO_SALES[0]!, NO_TRADES, NO_STT]).slice(0, 2)).toEqual([
       'Tax on the sale that could be estimated: about ₹0.',
       '2 sales are not in this figure.',
     ])
-    expect(taxLines(plan({ tax: '-4160.0000', tax_unestimated: 1 }), 4).slice(0, 2)).toEqual([
+    expect(taxLines(plan({ tax: '-4160.0000', tax_unestimated: 1 }), [...TWO_SALES, sell('ITC', { step: step() }), NO_TRADES]).slice(0, 2)).toEqual([
       'The 3 sales that could be estimated lower your tax for the year by about ₹4,160.',
       '1 sale is not in this figure.',
     ])
   })
 
+  it('offers the trades upload only for a sale whose trades are missing, and gives a lot’s own reason', () => {
+    expect(taxLines(plan({ tax_unestimated: 1, exemption_used: null }), [...TWO_SALES, NO_STT]).slice(0, 3)).toEqual([
+      'Tax on the 2 sales that could be estimated: about ₹6,150.',
+      '1 sale is not in this figure.',
+      'Tata Steel: The lot bought on 2 Jan 2018 has no STT paid on its purchase.',
+    ])
+  })
+
   it('says why there is no tax figure, leading with the reason', () => {
-    expect(taxLines(plan({ tax: null, exemption_used: null, tax_unestimated: 2, tax_refused: 'The plan’s 2 sales have no tax estimate, so there is no total.' }), 2)).toEqual([
+    expect(
+      taxLines(plan({ tax: null, exemption_used: null, tax_unestimated: 2, tax_refused: 'The plan’s 2 sales have no tax estimate, so there is no total.' }), [NO_TRADES, NO_STT]),
+    ).toEqual([
       'Tax not estimated.',
       'The plan’s 2 sales have no tax estimate, so there is no total.',
       'Upload your trades on Portfolio, Tax to work it out there.',
+      'Tata Steel: The lot bought on 2 Jan 2018 has no STT paid on its purchase.',
     ])
-    expect(taxLines(plan({ tax: null, exemption_used: null, tax_refused: 'No single verified rule gives the rate for the profile’s short-term gains.' }), 2)).toEqual([
+    expect(taxLines(plan({ tax: null, exemption_used: null, tax_refused: 'No single verified rule gives the rate for the profile’s short-term gains.' }), TWO_SALES)).toEqual([
       'Tax not estimated. No single verified rule gives the rate for the profile’s short-term gains.',
     ])
   })
@@ -233,6 +283,10 @@ describe('the plan’s money', () => {
     })
     expect(gainLine(step({ short_gain: null, tax_refused: 'No trades in Cipla are on file.' }))).toEqual({ kind: 'text', text: 'Not in the tax estimate' })
     expect(gainLine(step({ short_gain: '0.0000', long_gain: '0.0000' }))).toEqual({ kind: 'text', text: 'No gain or loss' })
+    const even = step({ short_gain: '0.0000', long_gain: '0.0000', tax_refused: 'The lot bought on 2 Jan 2018 has no STT paid on its purchase.' })
+    expect(rowTaxNote(even, gainLine(even))).toBe('Not in the tax estimate')
+    const none = step({ short_gain: null, tax_refused: 'No trades in Cipla are on file.' })
+    expect(rowTaxNote(none, gainLine(none))).toBeNull()
   })
 
   it('says when waiting turns shares long-term, and the saving at the plan’s prices', () => {
@@ -256,7 +310,7 @@ describe('the plan’s money', () => {
   it('notes what Groww shows of a step', () => {
     expect(growwNote(step({ groww_done: true, groww_quantity: '0' }))).toBe('Groww shows this step done.')
     expect(growwNote(step({ groww_differs: true, groww_quantity: '120', expected_quantity: '36' }))).toBe('Groww shows 120 shares. After this step you should hold 36 shares.')
-    expect(growwNote(step({ split_since: '2026-12-02', groww_differs: true, groww_quantity: '36' }))).toBe(
+    expect(growwNote(step({ split_since: '2026-12-02', groww_differs: true, groww_quantity: '36', placed_at: '2026-11-25T10:00:00+05:30' }))).toBe(
       'A split or bonus on 2 Dec 2026 changed the share count. This step’s count is from before it.',
     )
     expect(growwNote(step())).toBeNull()
@@ -315,6 +369,13 @@ describe('the summary lines', () => {
     )
   })
 
+  it('says why there is no plan yet, naming the stocks a split is being applied to', () => {
+    expect(waitingNote('incomplete_groww_sync')).toBe('Groww holds a stock the app does not know yet, so no plan is built. See Settings, System.')
+    expect(waitingNote('split_pending', ['Tata Steel', 'Eternal'])).toBe(
+      'A split or bonus is being applied to Tata Steel and Eternal, so the plan waits for the next closing prices.',
+    )
+  })
+
   it('with a plan, warns only when Groww’s latest sync is old, not the plan', () => {
     expect(stalePlanNote('2026-11-30T09:00:00+05:30', '2026-11-30T08:10:00+05:30')).toBeNull()
     expect(stalePlanNote('2026-11-30T09:00:00+05:30', '2026-11-25T16:30:00+05:30')).toBe(
@@ -335,8 +396,9 @@ describe('the summary lines', () => {
   })
 
   it('dates a plan’s prices by the closes it was built on, not the latest', () => {
+    expect(pricesLine([buy('ICICI Bank', { step: buyStep() }), sell('Cipla', { step: step() })], true)).toBe('The plan’s prices are closing prices from 24 Nov 2026.')
     expect(pricesLine([buy('ICICI Bank', { step: buyStep({ plan_price_day: '2026-11-20' }) }), sell('Cipla', { step: step() })], true)).toBe(
-      'The plan’s prices are closing prices from 24 Nov 2026.',
+      'The plan’s prices are the latest closes on file when it was built, up to 24 Nov 2026.',
     )
   })
 })

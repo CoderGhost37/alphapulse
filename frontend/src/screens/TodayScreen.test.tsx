@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { withPlaced, type PicksToday } from '../api/picks'
+import { withPlaced, type PickAction, type PicksToday } from '../api/picks'
 import { add, buy, buyStep, hold, keep, plan, planned, PORTFOLIO, price, sell, standing, step, today, trim } from '../test/picks'
 import { renderApp } from '../test/renderApp'
 
@@ -151,6 +151,12 @@ describe('Today with a plan', () => {
     expect(row(sales, 'Reliance Industries')).toHaveTextContent('Short-term gain Up ▲+₹3,100.00Not in the tax estimate')
   })
 
+  it('says a sale with no gain or loss is not in the tax estimate', async () => {
+    stubToday([planned([sell('Cipla', { step: step({ short_gain: '0.0000', long_gain: '0.0000', tax_refused: 'The lot bought on 2 Jan 2018 has no STT paid on its purchase.' }) })])])
+    renderApp('/')
+    expect(row(await stepOf('Sell and trim'), 'Cipla')).toHaveTextContent('No gain or lossNot in the tax estimate')
+  })
+
   it('leads a done step with Done and what the plan said', async () => {
     stubToday([planned([buy('ICICI Bank', { step: buyStep({ groww_done: true, groww_quantity: '39.000000' }) }), sell('Cipla', { step: step({ placed_at: TICKED_AT }) })])])
     renderApp('/')
@@ -207,9 +213,41 @@ describe('Today with a plan', () => {
     const sales = await stepOf('Sell and trim')
     expect(row(sales, 'Cipla')).toHaveTextContent('Groww shows this step done.')
     expect(row(sales, 'Hindustan Unilever')).toHaveTextContent('Groww shows 20 shares. After this step you should hold 0 shares.')
-    expect(row(sales, 'Reliance Industries')).toHaveTextContent('A split or bonus on 2 Dec 2026 changed the share count. This step’s count is from before it.')
     await user.click(row(sales, 'Hindustan Unilever'))
     expect(dialog().getByRole('region', { name: 'What Groww shows' })).toHaveTextContent('Groww shows 20 shares. After this step you should hold 0 shares.')
+  })
+
+  it('leads a step with a split since its price with the warning, in the row and the dialog', async () => {
+    const user = userEvent.setup()
+    stubToday([planned([trim('Reliance Industries', { step: step({ split_since: '2026-12-02', groww_differs: true, groww_quantity: '280', expected_quantity: '56' }) })])])
+    renderApp('/')
+    const shown = row(await stepOf('Sell and trim'), 'Reliance Industries')
+    expect(shown).toHaveTextContent(
+      'A split or bonus on 2 Dec 2026 changed the share count. Check this step before you place it. The plan said to sell 84 shares, counted before the change.',
+    )
+    expect(shown).not.toHaveTextContent('Sell 84 shares about')
+    await user.click(shown)
+    expect(
+      dialog().getByText(
+        'A split or bonus on 2 Dec 2026 changed the share count. Check this step before you place it. The plan said to sell 84 shares, counted before the change.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('says what Groww shows of a ticked buy that Groww holds fewer of', async () => {
+    const user = userEvent.setup()
+    const ticked = buy('ICICI Bank', {
+      sizing: { kind: 'shares', shares: 100, amount: '140200.0000' },
+      step: buyStep({ placed_at: TICKED_AT, expected_quantity: '100.000000', groww_quantity: '60.000000', groww_differs: true, shares_left: '40.000000' }),
+    })
+    stubToday([planned([ticked])])
+    renderApp('/')
+    const shown = row(await stepOf('Buy and add'), 'ICICI Bank')
+    expect(shown).toHaveTextContent('Done The plan was to buy 100 shares.')
+    expect(shown).toHaveTextContent('You ticked this step. Groww shows 60 shares, and the plan aims for 100.')
+    await user.click(shown)
+    expect(dialog().getByRole('region', { name: 'What Groww shows' })).toHaveTextContent('You ticked this step. Groww shows 60 shares, and the plan aims for 100.')
+    expect(dialog().queryByText(/If you skip this step/)).not.toBeInTheDocument()
   })
 
   it('warns about an old Groww sync, not an old plan', async () => {
@@ -260,14 +298,18 @@ describe('the cost card', () => {
       'no sale estimable',
       plan({ tax: null, exemption_used: null, tax_unestimated: 2, tax_refused: 'The plan’s 2 sales have no tax estimate, so there is no total.' }),
       ['Tax not estimated.', 'The plan’s 2 sales have no tax estimate, so there is no total.', 'Upload your trades on Portfolio, Tax to work it out there.'],
+      [
+        sell('Hindustan Unilever', { step: step({ short_gain: null, tax_refused: 'No trades in HINDUNILVR are on file.', tax_refused_kind: 'trades' }) }),
+        trim('Reliance Industries', { step: step({ short_gain: null, tax_refused: 'No trades in RELIANCE are on file.', tax_refused_kind: 'trades' }) }),
+      ],
     ],
     [
       'the profile’s reason',
       plan({ tax: null, exemption_used: null, tax_refused: 'No single verified rule gives the rate for the profile’s short-term gains.' }),
       ['Tax not estimated. No single verified rule gives the rate for the profile’s short-term gains.'],
     ],
-  ])('words the tax with %s', async (_, shown, lines) => {
-    stubToday([planned(ALL, { plan: shown })])
+  ])('words the tax with %s', async (_, shown, lines, sales: PickAction[] = []) => {
+    stubToday([planned([...sales, ...ALL.filter((action) => !sales.some((sale) => sale.isin === action.isin))], { plan: shown })])
     renderApp('/')
     const tax = within(await costCard()).getByRole('region', { name: 'Tax' })
     expect([...tax.children].slice(0, lines.length).map((line) => line.textContent)).toEqual(lines)
@@ -309,10 +351,14 @@ describe('the Placed tick', () => {
     await user.click(first)
     await user.click(second)
     await waitFor(() => expect(ticks).toHaveLength(2))
-    expect(reads.count).toBe(1)
+    // The second tick has settled and read Today again; the first is still being saved.
+    await waitFor(() => expect(reads.count).toBe(2))
+    expect(first).toBeDisabled()
+    await waitFor(() => expect(second).toBeEnabled())
     // The first answer holds only the first tick. Once it settles, Today is read again.
     answerFirst()
-    await waitFor(() => expect(reads.count).toBe(2))
+    await waitFor(() => expect(reads.count).toBe(3))
+    await waitFor(() => expect(first).toBeEnabled())
     await waitFor(() => expect(screen.getByRole('progressbar', { name: '2 of 4 steps done' })).toBeInTheDocument())
     expect(screen.getByRole('checkbox', { name: 'Placed Hindustan Unilever in Groww' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Placed ICICI Bank in Groww' })).toBeChecked()
@@ -397,12 +443,35 @@ describe('Today with no plan yet', () => {
     expect(row(await stepOf('Buy and add'), 'MRF')).toHaveTextContent(text)
   })
 
+  it('says a split being applied holds the plan back, naming the stock', async () => {
+    stubToday([today(ALL, { plan_waiting: 'split_pending', waiting_for: ['Tata Steel'] })])
+    renderApp('/')
+    expect(await screen.findByText('A split or bonus is being applied to Tata Steel, so the plan waits for the next closing prices.')).toBeInTheDocument()
+  })
+
+  it('says when Groww holds a stock the app does not know', async () => {
+    stubToday([today(ALL, { plan_waiting: 'incomplete_groww_sync' })])
+    renderApp('/')
+    expect(await screen.findByText('Groww holds a stock the app does not know yet, so no plan is built. See Settings, System.')).toBeInTheDocument()
+  })
+
   it('says when Groww holdings are not synced yet', async () => {
     stubToday([today([buy('ICICI Bank', { sizing: { kind: 'no_budget' }, target_value: null })], { plan_waiting: 'no_groww_sync', portfolio: { ...PORTFOLIO, holdings_as_of: null, stock_value: '0.0000' } })])
     renderApp('/')
     expect(await screen.findByText('Your Groww holdings are not synced yet, so buys show no share counts.')).toBeInTheDocument()
     expect(screen.getByText('A plan is made once your Groww holdings have synced.')).toBeInTheDocument()
     expect(row(await stepOf('Buy and add'), 'ICICI Bank')).toHaveTextContent('No share count Groww holdings are not synced yet.')
+  })
+
+  it.each([
+    ['a holding with no price', PORTFOLIO, 'A stock you hold has no price on file yet, so how close you are cannot be worked out.'],
+    ['no Groww sync', { ...PORTFOLIO, holdings_as_of: null }, 'Your Groww holdings have to sync first. Then this card shows how close you are to the fund list.'],
+  ])('words the match card with no figure, for %s', async (_, portfolio, words) => {
+    stubToday([today(ALL, { portfolio, match: { pct: null } })])
+    renderApp('/')
+    const card = await screen.findByRole('region', { name: 'How close you are' })
+    expect(card).toHaveTextContent(words)
+    expect(card).not.toHaveTextContent('%')
   })
 
   it('warns when Groww’s holdings are days old', async () => {

@@ -8104,6 +8104,8 @@ export interface components {
              * @description Why a sale's tax is not estimated.
              */
             tax_refused: string | null;
+            /** @description trades: the sale's trades are missing or do not match Groww, so uploading them fixes it. lot: a lot or a rule cannot be estimated. None with an estimate. */
+            tax_refused_kind: components["schemas"]["PlanTaxRefusal"] | null;
             /**
              * Wait Saves
              * @description The tax for the year that selling on long_term_on instead would save, at the same price. None when it cannot be worked out soundly, such as in another financial year.
@@ -8141,6 +8143,11 @@ export interface components {
              */
             status: "ready" | "no_fund_data";
             tracking: components["schemas"]["PicksTrackingOut"];
+            /**
+             * Waiting For
+             * @description The stocks a split_pending wait is about. Empty otherwise.
+             */
+            waiting_for: string[];
         };
         /** PicksTrackingOut */
         PicksTrackingOut: {
@@ -8191,11 +8198,18 @@ export interface components {
             uncapped_weight_pct: string;
         };
         /**
+         * PlanTaxRefusal
+         * @description Why a planned sale has no tax estimate. `trades`: its trades are missing or do not match
+         *     Groww, so uploading them fixes it. `lot`: a lot or a rule cannot be estimated.
+         * @enum {string}
+         */
+        PlanTaxRefusal: "trades" | "lot";
+        /**
          * PlanWaiting
          * @description Why there is no plan for the current list yet.
          * @enum {string}
          */
-        PlanWaiting: "no_groww_sync" | "stale_groww_sync" | "missing_close" | "no_stock_money" | "not_built";
+        PlanWaiting: "no_groww_sync" | "stale_groww_sync" | "incomplete_groww_sync" | "missing_close" | "split_pending" | "no_stock_money" | "not_built";
         /** PointReturnOut */
         PointReturnOut: {
             /** Cagr Percent */

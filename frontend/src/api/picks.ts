@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
 import type { components } from './schema'
 
@@ -60,11 +60,20 @@ export function withPlaced(today: PicksToday, planId: number, isin: string, plac
 
 const PLACED = ['picks', 'placed'] as const
 
+/** The steps whose tick is still being saved, by ISIN. */
+export function usePendingTicks(): ReadonlySet<string> {
+  const isins = useMutationState({
+    filters: { mutationKey: PLACED, status: 'pending' },
+    select: (mutation) => (mutation.state.variables as PlacedTick | undefined)?.isin,
+  })
+  return new Set(isins.filter((isin): isin is string => isin !== undefined))
+}
+
 /**
  * Ticks a plan step as placed in Groww, or clears the tick. A note for him that is sent nowhere.
- * The tick shows at once and is taken back if the api refuses it. Once the last tick in flight
- * settles, Today is read again: answers can arrive out of order, and an earlier one lacks the
- * ticks saved after it.
+ * The tick shows at once and is taken back if the api refuses it. Each tick reads Today again
+ * once it settles, so the last read of the server wins: answers can arrive out of order, and an
+ * earlier one lacks the ticks saved after it.
  */
 export function useSetPlaced() {
   const queryClient = useQueryClient()
@@ -95,10 +104,7 @@ export function useSetPlaced() {
       if (error instanceof PlanChangedError) return
       queryClient.setQueryData<PicksToday>(TODAY, (current) => current && withPlaced(current, planId, isin, context?.previous ?? null))
     },
-    onSettled: () => {
-      // This tick still counts as in flight here, so 1 means no other is.
-      if (queryClient.isMutating({ mutationKey: PLACED }) <= 1) void queryClient.invalidateQueries({ queryKey: TODAY })
-    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: TODAY }),
   })
 }
 

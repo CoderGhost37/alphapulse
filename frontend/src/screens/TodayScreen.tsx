@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Layers } from 'lucide-react'
 import { useId, useState, type MouseEvent } from 'react'
-import { PlanChangedError, usePicksToday, useSetPlaced, type PickAction, type PicksMonth, type PicksPlan, type PicksPortfolio, type PicksToday } from '../api/picks'
+import { PlanChangedError, usePendingTicks, usePicksToday, useSetPlaced, type PickAction, type PicksMonth, type PicksPlan, type PicksPortfolio, type PicksToday } from '../api/picks'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
 import { EmptyState } from '../components/EmptyState'
@@ -14,7 +14,6 @@ import {
   ACTION_TAG,
   CHARGES_NOTE,
   KEPT_OUTSIDE,
-  NOT_IN_TAX,
   PREVIEW_NOTE,
   STEPS,
   SUGGESTION_NOTE,
@@ -39,6 +38,7 @@ import {
   progressLine,
   quietNote,
   rowReason,
+  rowTaxNote,
   sizeLine,
   staleHoldingsNote,
   stalePlanNote,
@@ -84,6 +84,8 @@ interface RowContext {
   size: number
   selected: string | null
   errors: Readonly<Record<string, string>>
+  // Rows whose own tick is still being saved.
+  pending: ReadonlySet<string>
   open: (isin: string) => void
   tick: (action: PickAction, placed: boolean) => void
 }
@@ -92,6 +94,7 @@ function Checklist({ today }: { today: Ready }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [planNotice, setPlanNotice] = useState<string | null>(null)
+  const pending = usePendingTicks()
   const setPlaced = useSetPlaced()
   const { plan, portfolio, month, actions } = today
   const action = actions.find((candidate) => candidate.isin === selected) ?? null
@@ -114,7 +117,7 @@ function Checklist({ today }: { today: Ready }) {
     )
   }
 
-  const context: RowContext = { month, portfolio, size, selected, errors, open: setSelected, tick }
+  const context: RowContext = { month, portfolio, size, selected, errors, pending, open: setSelected, tick }
 
   return (
     <>
@@ -135,7 +138,7 @@ function Checklist({ today }: { today: Ready }) {
         </Card>
       </div>
       <PlanHead today={today} notice={planNotice} />
-      {plan && <CostCard plan={plan} sales={actions.filter((pick) => pick.action === 'sell' || pick.action === 'trim').length} />}
+      {plan && <CostCard plan={plan} sales={actions.filter((pick) => pick.action === 'sell' || pick.action === 'trim')} />}
       {STEPS.map((step, index) => {
         const members = actions.filter((pick) => (step.kinds as readonly string[]).includes(pick.action))
         return members.length === 0 ? null : (
@@ -165,7 +168,7 @@ function PlanHead({ today, notice }: { today: Ready; notice: string | null }) {
   const { plan } = today
   const headingId = useId()
   const progressId = useId()
-  const waiting = plan === null ? waitingNote(today.plan_waiting) : null
+  const waiting = plan === null ? waitingNote(today.plan_waiting, today.waiting_for) : null
   const cash = plan === null ? cashSentence(today.actions) : null
   return (
     <section className={styles.planHead} aria-labelledby={headingId}>
@@ -205,7 +208,7 @@ function PlanHead({ today, notice }: { today: Ready; notice: string | null }) {
   )
 }
 
-function CostCard({ plan, sales }: { plan: PicksPlan; sales: number }) {
+function CostCard({ plan, sales }: { plan: PicksPlan; sales: readonly PickAction[] }) {
   const cash = cashLine(plan)
   const [taxLead, ...taxRest] = taxLines(plan, sales)
   return (
@@ -292,6 +295,7 @@ function StepRow({ action, context }: { action: PickAction; context: RowContext 
           <input
             type="checkbox"
             checked={step.placed_at !== null}
+            disabled={context.pending.has(action.isin)}
             onChange={(event) => context.tick(action, event.target.checked)}
             aria-describedby={error ? errorId : undefined}
           />
@@ -316,6 +320,7 @@ function StepMeta({ action }: { action: PickAction }) {
   const charges = chargesLine(step)
   const sale = action.action === 'sell' || action.action === 'trim'
   const gain = sale ? gainLine(step) : null
+  const taxNote = gain === null ? null : rowTaxNote(step, gain)
   const after = sale ? null : cashAfterLine(step)
   return (
     <span className={styles.meta}>
@@ -326,7 +331,7 @@ function StepMeta({ action }: { action: PickAction }) {
             {part.label} <Change kind="inr" value={part.value} />
           </span>
         ))}
-      {gain?.kind === 'parts' && step.tax_refused !== null && <span>{NOT_IN_TAX}</span>}
+      {taxNote && <span>{taxNote}</span>}
       {after && <span className={after.short ? styles.short : undefined}>{after.text}</span>}
       {charges && <span>{charges}</span>}
     </span>

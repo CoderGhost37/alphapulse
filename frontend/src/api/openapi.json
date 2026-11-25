@@ -12775,6 +12775,17 @@
             "description": "Why a sale's tax is not estimated.",
             "title": "Tax Refused"
           },
+          "tax_refused_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanTaxRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "trades: the sale's trades are missing or do not match Groww, so uploading them fixes it. lot: a lot or a rule cannot be estimated. None with an estimate."
+          },
           "wait_saves": {
             "anyOf": [
               {
@@ -12795,6 +12806,7 @@
           "short_gain",
           "long_gain",
           "tax_refused",
+          "tax_refused_kind",
           "long_term_on",
           "long_term_shares",
           "wait_saves",
@@ -12923,6 +12935,14 @@
           },
           "tracking": {
             "$ref": "#/components/schemas/PicksTrackingOut"
+          },
+          "waiting_for": {
+            "description": "The stocks a split_pending wait is about. Empty otherwise.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Waiting For",
+            "type": "array"
           }
         },
         "required": [
@@ -12934,6 +12954,7 @@
           "actions",
           "plan",
           "plan_waiting",
+          "waiting_for",
           "match",
           "tracking",
           "method"
@@ -13088,12 +13109,23 @@
         "title": "PicksTrimOut",
         "type": "object"
       },
+      "PlanTaxRefusal": {
+        "description": "Why a planned sale has no tax estimate. `trades`: its trades are missing or do not match\nGroww, so uploading them fixes it. `lot`: a lot or a rule cannot be estimated.",
+        "enum": [
+          "trades",
+          "lot"
+        ],
+        "title": "PlanTaxRefusal",
+        "type": "string"
+      },
       "PlanWaiting": {
         "description": "Why there is no plan for the current list yet.",
         "enum": [
           "no_groww_sync",
           "stale_groww_sync",
+          "incomplete_groww_sync",
           "missing_close",
+          "split_pending",
           "no_stock_money",
           "not_built"
         ],

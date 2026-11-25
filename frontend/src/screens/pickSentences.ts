@@ -131,14 +131,22 @@ function planWas(action: PickAction): string | null {
 }
 
 /**
- * A step already done leads with that, and one Groww shows part done leads with what is left,
- * so the row never asks for shares he has already traded. Null for a step not yet started.
+ * A step already done leads with that, one with a split or bonus since its price leads with the
+ * warning, and one Groww shows part done leads with what is left, so the row never asks for
+ * shares he has already traded or counts sized before the share count changed. Null for a step
+ * not yet started.
  */
 export function stepProgress(action: PickAction): SizeLine | null {
   const step = action.step
   const was = planWas(action)
   if (step === null || was === null) return null
   if (isDone(step)) return { lead: 'Done', note: `The plan was to ${was}.` }
+  if (step.split_since !== null) {
+    return {
+      lead: `A split or bonus on ${formatIstDate(step.split_since)} changed the share count. Check this step before you place it.`,
+      note: `The plan said to ${was}, counted before the change.`,
+    }
+  }
   if (step.shares_left === null || step.groww_quantity === null || step.expected_quantity === null) return null
   const sale = action.action === 'sell' || action.action === 'trim'
   return sale
@@ -159,7 +167,7 @@ function heldValue(value: string | null): string {
 /** The step in words, at the plan's price when there is a plan, else at the last close. */
 export function stepSentence(action: PickAction): string {
   const progress = stepProgress(action)
-  if (progress !== null) return `${progress.lead}. ${progress.note}`
+  if (progress !== null) return `${progress.lead.endsWith('.') ? progress.lead : `${progress.lead}.`} ${progress.note}`
   const each = action.step?.plan_price ?? action.price?.close ?? null
   const at = each === null ? 'at the market.' : `at the market, about ${formatRupees(each)} each.`
   switch (action.action) {
@@ -404,8 +412,13 @@ export function pricesNote(action: PickAction, month: PicksMonth): string {
   }
 }
 
-/** `If you skip this step, you keep your 500 shares.` Null for a stock with nothing to do. */
+/** `If you skip this step, you keep your 500 shares.` Null for a stock with nothing to do, and for a done step. */
 export function skipSentence(action: PickAction): string | null {
+  const step = action.step
+  if (isDone(step)) return null
+  if (step !== null && step.shares_left !== null && step.groww_quantity !== null) {
+    return `If you stop here, you keep ${formatShares(step.groww_quantity)}.`
+  }
   switch (action.action) {
     case 'sell':
     case 'trim':
@@ -478,7 +491,10 @@ function newest(days: readonly string[]): string {
 export function pricesLine(actions: readonly PickAction[], planned: boolean): string | null {
   if (planned) {
     const days = actions.flatMap((action) => (action.step?.plan_price_day == null ? [] : [action.step.plan_price_day]))
-    return days.length === 0 ? null : `The plan’s prices are closing prices from ${formatIstDate(newest(days))}.`
+    if (days.length === 0) return null
+    return new Set(days).size === 1
+      ? `The plan’s prices are closing prices from ${formatIstDate(newest(days))}.`
+      : `The plan’s prices are the latest closes on file when it was built, up to ${formatIstDate(newest(days))}.`
   }
   const days = actions.flatMap((action) => (action.price === null ? [] : [action.price.close_date]))
   return days.length === 0 ? null : `Prices are closing prices from ${formatIstDate(newest(days))}.`
@@ -568,16 +584,25 @@ export function planChangedNotes(plan: PicksPlan, month: PicksMonth): string[] {
 
 export const PREVIEW_NOTE = 'This is a preview, not a plan, so it has no ticks. Its numbers move with each price and each Groww sync.'
 
-const WAITING: Record<PlanWaiting, string> = {
-  no_groww_sync: 'A plan is made once your Groww holdings have synced.',
-  stale_groww_sync: 'A plan is made once Groww syncs again. Its last sync is older than the last trading day.',
-  missing_close: 'A plan is made once every stock here has a closing price on file.',
-  no_stock_money: 'A plan is made once your Groww holdings have stock money to split.',
-  not_built: 'Everything a plan needs is in place. It is made within the next few minutes.',
+/** `A`, `A and B`, `A, B and C`. */
+export function namesList(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-export function waitingNote(waiting: PlanWaiting | null): string | null {
-  return waiting === null ? null : WAITING[waiting]
+const WAITING: Record<PlanWaiting, (names: readonly string[]) => string> = {
+  no_groww_sync: () => 'A plan is made once your Groww holdings have synced.',
+  stale_groww_sync: () => 'A plan is made once Groww syncs again. Its last sync is older than the last trading day.',
+  incomplete_groww_sync: () => 'Groww holds a stock the app does not know yet, so no plan is built. See Settings, System.',
+  missing_close: () => 'A plan is made once every stock here has a closing price on file.',
+  split_pending: (names) =>
+    `A split or bonus is being applied to ${names.length === 0 ? 'a stock here' : namesList(names)}, so the plan waits for the next closing prices.`,
+  no_stock_money: () => 'A plan is made once your Groww holdings have stock money to split.',
+  not_built: () => 'Everything a plan needs is in place. It is made within the next few minutes.',
+}
+
+/** Why there is no plan yet. `names` are the stocks a split wait is about. */
+export function waitingNote(waiting: PlanWaiting | null, names: readonly string[] = []): string | null {
+  return waiting === null ? null : WAITING[waiting](names)
 }
 
 /** The rows of the cost card, at the plan's prices. */
@@ -601,6 +626,13 @@ export function cashLine(plan: PicksPlan): { label: string; value: string } {
 
 const UPLOAD_TRADES = 'Upload your trades on Portfolio, Tax to work it out there.'
 
+/** What would give the left-out sales an estimate: uploading trades, or each lot's own reason. */
+function remedies(saleActions: readonly PickAction[]): string[] {
+  const refused = saleActions.flatMap((action) => (action.step?.tax_refused_kind == null ? [] : [{ name: action.name, step: action.step }]))
+  const lots = refused.flatMap(({ name, step }) => (step.tax_refused_kind === 'lot' && step.tax_refused !== null ? [`${name}: ${step.tax_refused}`] : []))
+  return [...(refused.some(({ step }) => step.tax_refused_kind === 'trades') ? [UPLOAD_TRADES] : []), ...lots]
+}
+
 function sales(count: number): string {
   return `${count} ${count === 1 ? 'sale' : 'sales'}`
 }
@@ -610,11 +642,12 @@ function sales(count: number): string {
  * sale with no estimate may be a loss that lowers the bill, so a figure that leaves sales out
  * covers only the rest and says how many it leaves out.
  */
-export function taxLines(plan: PicksPlan, saleCount: number): string[] {
+export function taxLines(plan: PicksPlan, saleActions: readonly PickAction[]): string[] {
+  const saleCount = saleActions.length
   if (saleCount === 0) return ['This plan sells nothing, so it adds no tax.']
   const missing = plan.tax_unestimated
   if (plan.tax === null) {
-    if (missing >= saleCount) return ['Tax not estimated.', ...(plan.tax_refused === null ? [] : [plan.tax_refused]), UPLOAD_TRADES]
+    if (missing >= saleCount) return ['Tax not estimated.', ...(plan.tax_refused === null ? [] : [plan.tax_refused]), ...remedies(saleActions)]
     return [plan.tax_refused === null ? 'Tax not estimated.' : `Tax not estimated. ${plan.tax_refused}`]
   }
   const tax = new Big(plan.tax)
@@ -629,10 +662,15 @@ export function taxLines(plan: PicksPlan, saleCount: number): string[] {
       : lowers
         ? `The ${counted === 1 ? 'sale that could be estimated lowers' : `${counted} sales that could be estimated lower`} your tax for the year by about ${about}.`
         : `Tax on the ${counted === 1 ? 'sale' : `${counted} sales`} that could be estimated: about ${about}.`
-  const left = missing === 0 ? [] : [`${sales(missing)} ${missing === 1 ? 'is' : 'are'} not in this figure.`]
+  const left = missing === 0 ? [] : [`${sales(missing)} ${missing === 1 ? 'is' : 'are'} not in this figure.`, ...remedies(saleActions)]
   const lines = [lead, ...left, 'Groww pays you the full sale money. The tax is yours to pay later.']
   if (plan.exemption_used !== null && new Big(plan.exemption_used).gt(0)) {
-    lines.push(`It uses ${formatRupees(plan.exemption_used)} of your ₹1.25 lakh yearly long-term exemption.`)
+    const used = formatRupees(plan.exemption_used)
+    lines.push(
+      missing === 0
+        ? `It uses ${used} of your ₹1.25 lakh yearly long-term exemption.`
+        : `The sales that could be estimated use ${used} of your ₹1.25 lakh yearly long-term exemption.`,
+    )
   }
   return lines
 }
@@ -649,6 +687,12 @@ export const CHARGES_NOTE = 'Charges are estimates. Check them against a Groww c
 export type GainLine = { kind: 'parts'; parts: { label: string; value: string }[] } | { kind: 'text'; text: string }
 
 export const NOT_IN_TAX = 'Not in the tax estimate'
+
+/** `Not in the tax estimate` beside a sale's gain, unless the gain line already says it. */
+export function rowTaxNote(step: PickStep, gain: GainLine): string | null {
+  if (step.tax_refused === null) return null
+  return gain.kind === 'text' && gain.text === NOT_IN_TAX ? null : NOT_IN_TAX
+}
 
 export function gainLine(step: PickStep): GainLine {
   const terms = [
@@ -694,13 +738,22 @@ function shouldHold(step: PickStep): string | null {
   return `Groww shows ${formatShares(step.groww_quantity)}. After this step you should hold ${formatShares(step.expected_quantity)}.`
 }
 
+/** A ticked step whose Groww count is not the one the step aims for. */
+function tickedApart(step: PickStep): string | null {
+  if (step.placed_at === null || step.groww_done || step.groww_quantity === null || step.expected_quantity === null) return null
+  if (new Big(step.groww_quantity).eq(step.expected_quantity)) return null
+  return `You ticked this step. Groww shows ${formatShares(step.groww_quantity)}, and the plan aims for ${formatQuantity(new Big(step.expected_quantity).toFixed())}.`
+}
+
 /** What Groww shows of a step now, short, for the row. Null when there is nothing to say, or the row's size already says it. */
 export function growwNote(step: PickStep | null): string | null {
   if (step === null) return null
   if (step.split_since !== null) {
-    return `A split or bonus on ${formatIstDate(step.split_since)} changed the share count. This step’s count is from before it.`
+    return step.placed_at === null ? null : `A split or bonus on ${formatIstDate(step.split_since)} changed the share count. This step’s count is from before it.`
   }
   if (step.groww_done) return 'Groww shows this step done.'
+  const ticked = tickedApart(step)
+  if (ticked !== null) return ticked
   if (step.groww_differs && step.shares_left === null) return shouldHold(step)
   return null
 }
@@ -710,11 +763,13 @@ export function growwDetail(step: PickStep | null): string[] {
   if (step === null) return []
   if (step.split_since !== null) {
     return [
-      `A split or bonus went ex on ${formatIstDate(step.split_since)}, after the Groww holdings this plan was built from. Groww’s share count changed with it, and this step’s count is from before it.`,
+      `A split or bonus went ex on ${formatIstDate(step.split_since)}, after the close this step was priced on. Groww’s share count changed with it, and this step’s count is from before it.`,
       ...(step.groww_quantity === null ? [] : [`Groww shows ${formatShares(step.groww_quantity)} now.`]),
     ]
   }
   if (step.groww_done && step.groww_quantity !== null) return [`Groww shows this step done. You hold ${formatShares(step.groww_quantity)} now.`]
+  const ticked = tickedApart(step)
+  if (ticked !== null) return [ticked]
   if (step.groww_differs && step.shares_left === null) {
     const line = shouldHold(step)
     return line === null ? [] : [line]
