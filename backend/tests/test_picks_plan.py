@@ -19,6 +19,7 @@ from conftest import FakeClock
 from ledger_seed import listed_action
 from picks_seed import bar, ingest, isin, month, row, standard_rows
 from sqlalchemy import Engine, event, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from test_picks_api import NOW, World, by_isin, october, today
 
@@ -34,6 +35,7 @@ from alphapulse.models.enums import JobStatus, ListedAction, Source
 from alphapulse.picks import plan_store
 from alphapulse.picks.charges import Side, charges
 from alphapulse.picks.plan import PlanWaiting
+from alphapulse.processes import main
 from alphapulse.settings import Settings
 
 D = Decimal
@@ -718,3 +720,352 @@ def test_a_market_holiday_moves_the_previous_session_back(world: World) -> None:
 
     assert run(world) > 0
     assert today(world)["plan"]["holdings_as_of"] == "2026-11-19"
+
+
+# Rebuilding with the cash he states
+
+CASH = "6000"
+
+
+def rebuild(world: World, cash: Any, plan_id: int | None, at: datetime = NOW) -> Any:
+    clock = FakeClock(at, step=timedelta(0))
+    with api_client(create_app(Settings(raw_data_dir=world.store), clock=clock)) as client:
+        return client.post("/api/picks/plan/rebuild", json={"cash": cash, "plan_id": plan_id})
+
+
+def today_at(world: World, at: datetime) -> dict[str, Any]:
+    clock = FakeClock(at, step=timedelta(0))
+    with api_client(create_app(Settings(raw_data_dir=world.store), clock=clock)) as client:
+        response = client.get("/api/picks/today")
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def buys(body: dict[str, Any]) -> dict[str, int]:
+    return {
+        a["isin"]: a["sizing"]["shares"]
+        for a in body["actions"]
+        if a["action"] == "buy" and a["sizing"]["kind"] == "shares"
+    }
+
+
+def test_a_rebuild_with_cash_sizes_larger_buys_than_the_jobs_plan(world: World) -> None:
+    ready(world)
+    run(world)
+    (job_plan,) = plans(world)
+    before = today(world)
+    assert (before["plan"]["cash"], before["plan"]["cash_stated"]) == ("0.0000", False)
+
+    answer = rebuild(world, CASH, job_plan.id, at=NOW + timedelta(minutes=5))
+
+    assert answer.status_code == 200, answer.text
+    after = answer.json()
+    assert after["plan"]["id"] != job_plan.id
+    assert (after["plan"]["cash"], after["plan"]["cash_stated"]) == ("6000.0000", True)
+    # The budget doubles from 6,000 to 12,000, so every buy at least doubles, give or take a
+    # rounded-down share.
+    assert buys(after).keys() == buys(before).keys()
+    assert all(buys(after)[i] >= 2 * buys(before)[i] for i in buys(before))
+    assert D(after["plan"]["buys"]) > D(before["plan"]["buys"])
+    assert after["portfolio"]["budget"] == "12000.0000"
+    assert after["plan"]["earlier_sales_done"] is False
+    # The old plan stays stored.
+    assert [p.id for p in plans(world)] == [job_plan.id, after["plan"]["id"]]
+
+
+def test_the_plan_stores_its_cash_and_the_budget_check_holds(world: World) -> None:
+    ready(world)
+    assert rebuild(world, "6000.5", None).status_code == 200
+
+    (built,) = plans(world)
+    assert (built.cash, built.cash_stated) == (D("6000.5000"), True)
+    assert built.budget == built.stock_value - built.kept_value + built.cash == D("12000.5000")
+    broken = (
+        update(PicksPlan).values(budget=PicksPlan.budget + 1),
+        update(PicksPlan).values(cash=-1, budget=PicksPlan.budget - PicksPlan.cash - 1),
+    )
+    for statement in broken:
+        with Session(world.engine) as session, pytest.raises(IntegrityError):
+            session.execute(statement)
+
+
+def test_a_book_with_cash_and_no_stocks_gets_a_plan_through_a_rebuild(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    world.holds([])
+    assert run(world) == 0
+    assert today(world)["plan_waiting"] == "no_stock_money"
+
+    answer = rebuild(world, "100000", None)
+
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["plan"]["cash"] == "100000.0000"
+    assert body["counts"]["buy"] == 25
+    assert all(a["sizing"]["kind"] == "shares" for a in body["actions"])
+
+
+def test_cash_needed_and_the_cash_after_each_buy_count_the_cash(world: World) -> None:
+    ready(world)
+
+    body = rebuild(world, CASH, None).json()
+
+    plan = body["plan"]
+    sales = D(plan["sales"]) - D(plan["sale_charges"])
+    assert D(plan["cash_needed"]) == D(plan["buys"]) + D(plan["buy_charges"]) - sales - D(CASH)
+    first = next(a for a in body["actions"] if a["action"] == "buy")
+    spent = D(first["sizing"]["amount"]) + D(first["step"]["charges"])
+    assert D(first["step"]["cash_after"]) == D(CASH) + sales - spent
+
+
+def test_the_job_keeps_a_stated_plan_through_a_corrected_file_and_replaces_it_next_month(
+    world: World,
+) -> None:
+    ready(world)
+    stated = rebuild(world, "0", None).json()["plan"]
+    assert (stated["cash"], stated["cash_stated"]) == ("0.0000", True)
+
+    corrected(world, NOW + timedelta(minutes=5))
+    assert run(world, NOW + timedelta(minutes=10)) == 0
+
+    plan = today(world)["plan"]
+    assert (plan["id"], plan["list_changed_on"]) == (stated["id"], "2026-11-23")
+    world.month(month("2026-11", standard_rows(40), previous="2026-10"))
+    assert run(world, NOW + timedelta(minutes=20)) > 0
+    plan = today(world)["plan"]
+    assert (plan["month"], plan["cash"], plan["cash_stated"]) == ("2026-11", "0.0000", False)
+
+
+def test_a_rebuild_waits_on_the_jobs_data_conditions_and_names_the_split(world: World) -> None:
+    ready(world)
+    split(world, 2, date(2026, 11, 21))
+
+    answer = rebuild(world, CASH, None)
+
+    assert answer.status_code == 409
+    body = answer.json()
+    assert (body["reason"], body["waiting_for"]) == ("split_pending", ["Stock 2 Limited"])
+    assert (body["name"], body["placed_at"], body["synced_at"]) == (None, None, None)
+    assert plans(world) == []
+
+
+def test_a_rebuild_is_refused_after_a_tick_newer_than_groww_s_sync(world: World) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+    tick(world, built.id, 40, at=NOW + timedelta(hours=1))
+
+    answer = rebuild(world, CASH, built.id, at=NOW + timedelta(hours=2))
+
+    assert answer.status_code == 409
+    body = answer.json()
+    assert body["reason"] == "tick_after_sync"
+    assert (body["name"], body["placed_at"], body["synced_at"]) == (
+        "Stock 40 Limited",
+        "2026-11-23T11:00:00+05:30",
+        "2026-11-21T16:30:00+05:30",
+    )
+    assert [p.id for p in plans(world)] == [built.id]
+
+
+@pytest.mark.parametrize("shown", ["another plan", "no plan"])
+def test_a_rebuild_is_refused_when_the_plan_he_confirmed_is_not_current(
+    world: World, shown: str
+) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+
+    answer = rebuild(world, CASH, built.id + 1 if shown == "another plan" else None)
+
+    assert (answer.status_code, answer.json()["reason"]) == (409, "plan_changed")
+    assert [p.id for p in plans(world)] == [built.id]
+
+
+def test_a_rebuild_is_refused_with_no_fund_list(world: World) -> None:
+    world.stocks(40)
+    world.holds(HOLDINGS)
+
+    answer = rebuild(world, CASH, None)
+
+    assert (answer.status_code, answer.json()["reason"]) == (409, "no_fund_list")
+
+
+@pytest.mark.parametrize(
+    "cash",
+    ["-5", "54,000", "1.234", "1e3", "abc", "", " 5", "NaN", "1000000000000", "1" * 15, 54000],
+)
+def test_a_rebuild_refuses_cash_that_is_not_rupees_to_two_places(world: World, cash: Any) -> None:
+    ready(world)
+
+    assert rebuild(world, cash, None).status_code == 422
+    assert plans(world) == []
+
+
+def test_a_locked_portfolio_refuses_the_rebuild(world: World) -> None:
+    ready(world)
+    lock_portfolio(world.engine)
+
+    assert rebuild(world, CASH, None).status_code == 423
+    assert plans(world) == []
+
+
+def test_a_split_recorded_late_on_or_before_the_build_day_is_named_for_the_plan(
+    world: World,
+) -> None:
+    ready(world)
+    run(world)
+    # Recorded after the build, ex on Friday 20 Nov, after stock 2's basis day and before the
+    # plan was built on Monday 23 Nov. Stock 3's is ex on Tuesday 24 Nov, after the build day.
+    split(world, 2, date(2026, 11, 20))
+    split(world, 3, date(2026, 11, 24))
+
+    body = today_at(world, datetime(2026, 11, 25, 10, 0, tzinfo=IST))
+
+    assert body["plan"]["late_split"] == ["Stock 2 Limited"]
+    assert by_isin(body)[isin(3)]["step"]["split_since"] == "2026-11-24"
+
+
+def test_a_rebuild_after_a_sale_says_its_tax_leaves_the_earlier_sales_out(world: World) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+    tick(world, built.id, 40)
+    # Groww's 16:30 sync shows stock 40 sold.
+    world.holds([(1, "50"), (30, "10")], on=date(2026, 11, 23))
+
+    answer = rebuild(world, "1000", built.id, at=datetime(2026, 11, 23, 17, 0, tzinfo=IST))
+
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["plan"]["earlier_sales_done"] is True
+    assert isin(40) not in by_isin(body)
+    assert body["plan"]["steps_done"] == 0
+
+
+def test_the_rebuild_command_counts_the_cash_it_is_given(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ready(world)
+
+    assert rebuild_plan(Settings(), clock=FakeClock(NOW), cash=D(CASH)) == 0
+
+    (built,) = plans(world)
+    assert (built.cash, built.cash_stated) == (D("6000.0000"), True)
+    assert "counting 6000 rupees of money in Groww" in capsys.readouterr().out
+
+
+def test_the_rebuild_command_without_cash_counts_the_stocks_only(world: World) -> None:
+    ready(world)
+
+    assert rebuild_plan(Settings(), clock=FakeClock(NOW)) == 0
+
+    (built,) = plans(world)
+    assert (built.cash, built.cash_stated) == (D(0), False)
+
+
+def test_the_rebuild_command_refuses_cash_with_commas(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["picks", "rebuild-plan", "--cash", "54,000"])
+
+    assert exited.value.code == 2
+    assert "such as 54000" in capsys.readouterr().err
+
+
+def test_a_rebuild_takes_twelve_whole_digits_of_cash(world: World) -> None:
+    ready(world)
+
+    answer = rebuild(world, "999999999999.99", None)
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["plan"]["cash"] == "999999999999.9900"
+
+
+def tick_then_new_month(world: World) -> int:
+    """The October plan with stock 40's sale ticked at 11:00, after Groww's Saturday sync, then
+    November's list before Groww syncs again.
+    """
+    ready(world)
+    run(world)
+    (october_plan,) = plans(world)
+    tick(world, october_plan.id, 40, at=NOW + timedelta(hours=1))
+    world.month(month("2026-11", standard_rows(40), previous="2026-10"))
+    return october_plan.id
+
+
+def assert_refused_for_the_tick(answer: Any) -> None:
+    assert answer.status_code == 409, answer.text
+    body = answer.json()
+    assert (body["reason"], body["name"], body["placed_at"]) == (
+        "tick_after_sync",
+        "Stock 40 Limited",
+        "2026-11-23T11:00:00+05:30",
+    )
+
+
+def test_a_tick_on_last_month_s_plan_refuses_a_rebuild_from_the_new_month_s_preview(
+    world: World,
+) -> None:
+    tick_then_new_month(world)
+    assert today(world)["plan"] is None
+
+    assert_refused_for_the_tick(rebuild(world, CASH, None, at=NOW + timedelta(hours=2)))
+    assert len(plans(world)) == 1
+
+
+def test_a_tick_on_last_month_s_plan_refuses_a_rebuild_of_the_new_month_s_plan(
+    world: World,
+) -> None:
+    tick_then_new_month(world)
+    assert run(world, NOW + timedelta(hours=2)) > 0
+    november = today(world)["plan"]
+    assert (november["month"], november["steps_done"]) == ("2026-11", 0)
+
+    assert_refused_for_the_tick(rebuild(world, CASH, november["id"], at=NOW + timedelta(hours=3)))
+    assert len(plans(world)) == 2
+
+
+def test_the_rebuild_command_with_cash_obeys_a_tick_after_the_sync(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+    tick(world, built.id, 40, at=NOW + timedelta(hours=1))
+
+    at = FakeClock(NOW + timedelta(hours=2))
+    assert rebuild_plan(Settings(), clock=at, cash=D(CASH)) == 1
+
+    assert "Stock 40 Limited was ticked at 23 Nov 2026 11:00 IST" in capsys.readouterr().out
+    assert len(plans(world)) == 1
+    assert rebuild_plan(Settings(), clock=FakeClock(NOW + timedelta(hours=3))) == 0
+    assert len(plans(world)) == 2
+
+
+def test_a_second_rebuild_still_says_the_earlier_sales_are_left_out(world: World) -> None:
+    ready(world)
+    run(world)
+    (first,) = plans(world)
+    tick(world, first.id, 40)
+    world.holds([(1, "50"), (30, "10")], on=date(2026, 11, 23))
+    evening = datetime(2026, 11, 23, 17, 0, tzinfo=IST)
+    second = rebuild(world, "1000", first.id, at=evening).json()["plan"]
+    assert second["earlier_sales_done"] is True
+
+    answer = rebuild(world, "2000", second["id"], at=evening + timedelta(minutes=5))
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["plan"]["earlier_sales_done"] is True
+
+
+def test_the_portfolio_says_when_groww_last_synced(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    assert today(world)["portfolio"]["groww_synced_at"] is None
+
+    world.holds(HOLDINGS)
+
+    assert today(world)["portfolio"]["groww_synced_at"] == "2026-11-21T16:30:00+05:30"
+    run(world)
+    assert today(world)["portfolio"]["groww_synced_at"] == "2026-11-21T16:30:00+05:30"

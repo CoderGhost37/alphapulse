@@ -17,6 +17,7 @@ export type PicksCounts = Schemas['PicksCountsOut']
 export type PicksPlan = Schemas['PicksPlanOut']
 export type PickStep = Schemas['PicksStepOut']
 export type PlanWaiting = Schemas['PlanWaiting']
+export type PlanRebuildRefused = Schemas['PicksRebuildRefusedOut']
 export type PicksTracking = Schemas['PicksTrackingOut']
 export type FundPicks = Schemas['FundPicksOut']
 export type FundPick = Schemas['PicksPickOut']
@@ -105,6 +106,51 @@ export function useSetPlaced() {
       queryClient.setQueryData<PicksToday>(TODAY, (current) => current && withPlaced(current, planId, isin, context?.previous ?? null))
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: TODAY }),
+  })
+}
+
+/** The api built no plan: the body says why. */
+export class PlanRebuildRefusedError extends Error {
+  readonly refusal: PlanRebuildRefused
+
+  constructor(refusal: PlanRebuildRefused) {
+    super(refusal.detail)
+    this.refusal = refusal
+  }
+}
+
+/** The api would not take the amount. */
+export class CashRefusedError extends Error {}
+
+export interface PlanRebuild {
+  /** Rupees as a decimal string, with no commas. */
+  cash: string
+  /** The plan he confirmed the rebuild over, or null when Today showed none. */
+  planId: number | null
+}
+
+/**
+ * Builds a new plan from today's Groww holdings and the money he states is waiting in Groww.
+ * Today then shows the new plan. When the plan changed under him, Today is read again.
+ */
+export function useRebuildPlan() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ cash, planId }: PlanRebuild): Promise<PicksToday> => {
+      const { data, error, response } = await api.POST('/api/picks/plan/rebuild', { body: { cash, plan_id: planId } })
+      if (data) return data
+      if (response.status === 409 && error && 'reason' in error) throw new PlanRebuildRefusedError(error)
+      if (response.status === 422) throw new CashRefusedError()
+      throw new Error(`The plan could not be rebuilt (HTTP ${response.status}).`)
+    },
+    onSuccess: async (today) => {
+      // A read of Today sent before the rebuild could land after it and put the old plan back.
+      await queryClient.cancelQueries({ queryKey: TODAY })
+      queryClient.setQueryData(TODAY, today)
+    },
+    onError: (error) => {
+      if (error instanceof PlanRebuildRefusedError && error.refusal.reason === 'plan_changed') void queryClient.invalidateQueries({ queryKey: TODAY })
+    },
   })
 }
 

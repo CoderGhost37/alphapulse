@@ -12,6 +12,7 @@ Once a month, each AMC publishes what every scheme holds. The app adds those hol
 
 - The fund picks are the 25 Indian stocks (`LIST_SIZE`) with the largest summed weight across India's diversified equity schemes. Sectoral and thematic schemes are left out.
 - The target for each pick is its share of the total weight of the 25, capped at 10% (`MAX_WEIGHT_PCT`).
+- The money the targets share is his priced stocks, less the ones he keeps, plus the money he says is waiting in Groww when he rebuilds the plan. The app cannot read Groww's cash, so a plan the job builds counts his stocks only.
 - The app compares the targets with his latest Groww holdings. A pick he lacks is a Buy. A held pick that is 1 point or more off its target (`BAND_PCT`) is an Add or a Trim. A held pick inside that band is a Hold.
 - A holding ranked 26 to 35 (`EXIT_RANK`) is a Keep. A holding below rank 35, or held by no fund, is a Sell.
 
@@ -29,12 +30,16 @@ Today shows the month's actions as a stored plan, so he can work through it over
 - The plan's share counts never change after it is built. A sale does not shrink the buys.
 - Each step has a tick that he sets after he places it in Groww. The tick is a note for him. Today also says when Groww shows a step done, or shows a share count the plan did not expect. A done step leads with "Done" and what the plan said, and a step Groww shows part done leads with the shares left.
 - A split or bonus after the close a step was priced on, or within two sessions of the plan's Groww sync, changes Groww's count with no trade, so Groww does not mark that step done, except a full sale Groww shows at none. Today leads that step with the warning and gives the plan's count as from before the change, and his tick still marks it done.
-- A new month's list starts a new plan. When the same month's file is corrected, a plan he has not started is rebuilt. A plan he has started stays, and Today says the list was corrected. The plan keeps each stock's standing from the list it was built from, so it still shows every step, tick and reason, even for a stock the corrected list dropped.
+- A new month's list starts a new plan. When the same month's file is corrected, a plan he has not started is rebuilt. A plan he has started stays, and so does a plan he rebuilt with his cash, and Today says the list was corrected. The plan keeps each stock's standing from the list it was built from, so it still shows every step, tick and reason, even for a stock the corrected list dropped.
 - Each sale shows its short-term and long-term gain, from his imported trades. The plan shows one tax estimate for all its sales together, worked out on the day it is built. A sale whose trades are not imported has no estimate. The figure then covers only the sales that could be estimated and says how many it leaves out, because a sale left out may be a loss that lowers the bill. With no sale estimated, there is no figure.
 - The tax is shown apart from the cash in Groww. Groww pays him the whole sale money, and he pays the tax later.
+- After a rebuild, the new plan's tax leaves out the sales he made under the earlier plan until he uploads their trades, and Today says so.
 - The charges are estimates from the schedule in `backend/src/alphapulse/picks/charges.py`.
 - Until a plan exists, Today shows the live actions as a preview and says why no plan was built.
-- `uv run alphapulse picks rebuild-plan` builds a new plan from today's holdings. Use it when a plan is wrong.
+- Today has a Rebuild this plan button, and a preview has a button to build the first plan. He copies Available to invest from Groww, and the app builds a new plan from today's holdings and that money, under the same conditions as the job. The old plan stays stored with its ticks, and the new one starts with none. A plan the job built says it counts his stocks only.
+- A rebuild is refused in two cases besides the data waits. One is a step of any plan that he ticked after Groww's latest sync: Groww's shares are then older than his trade, so the cash he copies would count that money twice. The other is a plan on his screen that is no longer the current one.
+- A split or bonus recorded only after a plan was built, with an ex-date on or before the day it was built, puts a warning on the whole plan with the rebuild button, because the plan was sized on prices and share counts from either side of it.
+- `uv run alphapulse picks rebuild-plan --cash 54000` builds a new plan from the command line, whatever the state of the current one, and refuses as the screen does after a tick newer than Groww's sync. Without `--cash` it counts his stocks only.
 
 The Bought more list is a second, separate rule in `backend/src/alphapulse/picks/conviction.py`. It lists the stocks that schemes already holding them raised, and it never changes a pick or an action.
 
@@ -44,7 +49,7 @@ The sidebar has six entries.
 
 | Entry | What it shows |
 |---|---|
-| Today | The month's plan as a checklist: what it costs, the steps to sell and to buy with a tick for each, and the reason for each stock. |
+| Today | The month's plan as a checklist: what it costs, the steps to sell and to buy with a tick for each, the reason for each stock, and a button to rebuild the plan with the money in Groww. |
 | Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
 | Portfolio | Holdings, and the Tax tab with tax lots, the sell preview and realised gains. |
 | Market | The Nifty 50 strip, FII and DII flows, and the News tab. |

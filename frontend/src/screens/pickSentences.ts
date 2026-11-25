@@ -1,7 +1,7 @@
 import Big from 'big.js'
-import type { ActionKind, PickAction, PickSector, PickStep, PicksCounts, PicksMonth, PicksPlan, PicksPortfolio, PlanWaiting, Sizing } from '../api/picks'
+import type { ActionKind, PickAction, PickSector, PickStep, PicksCounts, PicksMonth, PicksPlan, PicksPortfolio, PlanRebuildRefused, PlanWaiting, Sizing } from '../api/picks'
 import type { SectorStage } from '../api/sectors'
-import { formatAboutInr, formatIstDate, formatMonthName, formatQuantity, formatRupees, formatShare, formatShares, istDateOf } from '../lib/format'
+import { formatAboutInr, formatAsOf, formatInr, formatIstDate, formatIstDateTime, formatMonthName, formatQuantity, formatRupees, formatShare, formatShares, istDateOf } from '../lib/format'
 
 // Every sentence Today shows about a suggestion or the plan, derived from the API's union of
 // actions. Each function switches over the whole union, so a new action or sizing kind fails
@@ -256,8 +256,21 @@ function joined(standing: Standing, month: PicksMonth, size: number): boolean {
 // A stored plan states his holding as it was when the plan was built, so it stays true after he trades.
 const HELD_NONE = 'You held none when the plan was built.'
 
-/** The one-line reason on a row, in plain words. */
-export function rowReason(action: PickAction, month: PicksMonth, size: number): string {
+/**
+ * What a target or a held pick's share is a part of. With cash he stated, the plan spreads his
+ * stocks and that money together.
+ */
+function ofMoney(withCash: boolean): string {
+  return withCash ? 'of your stocks and Groww money' : 'of your stock money'
+}
+
+/** The plan counts money he stated was waiting in Groww, so shares are of his stocks and that money. */
+export function countsCash(plan: PicksPlan | null): boolean {
+  return plan !== null && plan.cash_stated && new Big(plan.cash).gt(0)
+}
+
+/** The one-line reason on a row, in plain words. `withCash` is a plan that counts Groww money. */
+export function rowReason(action: PickAction, month: PicksMonth, size: number, withCash = false): string {
   const now = formatMonthName(month.month, { year: false })
   const planned = action.step !== null
   const none = planned ? HELD_NONE : 'You hold none.'
@@ -272,7 +285,7 @@ export function rowReason(action: PickAction, month: PicksMonth, size: number): 
         : `It is the ${ordinal(action.standing.rank)} most held stock, and you hold less than its target share.`
     case 'trim':
       return planned
-        ? `It is the ${ordinal(action.standing.rank)} most held stock, but it took more of your stock money than its target share when the plan was built.`
+        ? `It is the ${ordinal(action.standing.rank)} most held stock, but it took more ${ofMoney(withCash)} than its target share when the plan was built.`
         : `It is the ${ordinal(action.standing.rank)} most held stock, but it takes more of your stock money than its target share.`
     case 'sell':
       return action.standing === null
@@ -285,21 +298,22 @@ export function rowReason(action: PickAction, month: PicksMonth, size: number): 
   }
 }
 
-/** The Why list in the dialog, one plain sentence each, built from the stored facts. */
-export function whyLines(action: PickAction, month: PicksMonth, size: number): string[] {
+/** The Why list in the dialog, one plain sentence each, built from the stored facts. `withCash` is a plan that counts Groww money. */
+export function whyLines(action: PickAction, month: PicksMonth, size: number, withCash = false): string[] {
   const lines: string[] = []
   const planned = action.step !== null
+  const of = ofMoney(withCash)
   if (action.standing !== null) lines.push(...standingLines(action, action.standing, month, size))
   switch (action.action) {
     case 'buy':
-      lines.push(`${target(action)} ${planned ? HELD_NONE : 'You hold none.'}`)
+      lines.push(`${target(action, of)} ${planned ? HELD_NONE : 'You hold none.'}`)
       break
     case 'add':
     case 'trim':
-      lines.push(`${target(action)} ${heldShare(action.current_weight_pct, planned)}`)
+      lines.push(`${target(action, of)} ${heldShare(action.current_weight_pct, planned, of)}`)
       break
     case 'hold':
-      lines.push(holdReason(action, planned))
+      lines.push(holdReason(action, planned, of))
       break
     case 'keep':
       lines.push(
@@ -312,7 +326,8 @@ export function whyLines(action: PickAction, month: PicksMonth, size: number): s
           ? `No scheme we read holds it. None of the ${month.schemes_read} schemes read for ${formatMonthName(month.month)} has it.`
           : `It is the ${ordinal(action.standing.rank)} most held stock. A stock is kept down to the ${ordinal(action.exit_rank)}.`,
       )
-      if (action.current_weight_pct !== null) lines.push(`Its target is 0% of your stock money. ${heldShare(action.current_weight_pct, planned)}`)
+      // A sale's share is of his priced stocks alone, kept ones included, whatever the plan's cash.
+      if (action.current_weight_pct !== null) lines.push(`Its target is 0%. ${heldShare(action.current_weight_pct, planned, 'of your stocks')}`)
       break
   }
   if (action.industry !== null) lines.push(`The fund files list it under ${action.industry}.`)
@@ -346,28 +361,28 @@ function standingLines(action: PickAction, standing: Standing, month: PicksMonth
   return lines
 }
 
-function target(action: ActionOf<'buy' | 'add' | 'trim'>): string {
+function target(action: ActionOf<'buy' | 'add' | 'trim'>, of: string): string {
   const share = formatShare(action.target_weight_pct)
   // Rounding alone moves a target by 0.01, so only a real gap means the cap held it down.
   return new Big(action.uncapped_weight_pct).minus(action.target_weight_pct).gt('0.02')
-    ? `Its target is ${share} of your stock money, the most any one stock gets.`
-    : `Its target is ${share} of your stock money.`
+    ? `Its target is ${share} ${of}, the most any one stock gets.`
+    : `Its target is ${share} ${of}.`
 }
 
-function heldShare(share: string, planned: boolean): string {
-  return planned ? `You held ${formatShare(share)} of your stock money when the plan was built.` : `You hold ${formatShare(share)}.`
+function heldShare(share: string, planned: boolean, of: string): string {
+  return planned ? `You held ${formatShare(share)} ${of} when the plan was built.` : `You hold ${formatShare(share)}.`
 }
 
-function holdReason(action: ActionOf<'hold'>, planned: boolean): string {
+function holdReason(action: ActionOf<'hold'>, planned: boolean, of: string): string {
   const goal = formatShare(action.target_weight_pct)
   const held = planned ? `You held ${formatShare(action.current_weight_pct)} when the plan was built` : `You hold ${formatShare(action.current_weight_pct)}`
   switch (action.why) {
     case 'within_band':
-      return `Its target is ${goal} of your stock money. ${held}, close enough to leave as it is.`
+      return `Its target is ${goal} ${of}. ${held}, close enough to leave as it is.`
     case 'under_one_share':
-      return `Its target is ${goal} of your stock money. ${held}, and the gap is smaller than one share.`
+      return `Its target is ${goal} ${of}. ${held}, and the gap is smaller than one share.`
     case 'no_price':
-      return `Its target is ${goal} of your stock money. With no price on file, what you hold cannot be compared with it yet.`
+      return `Its target is ${goal} ${of}. With no price on file, what you hold cannot be compared with it yet.`
   }
 }
 
@@ -385,6 +400,12 @@ export function quietNote(action: QuietAction): string {
     case 'keep':
       return `Kept as the ${ordinal(action.standing.rank)} most held. It is sold if it falls below the ${ordinal(action.exit_rank)}.`
   }
+}
+
+/** The heading over the share bar in the dialog. A sale's share is of his stocks alone. */
+export function shareBarTitle(action: PickAction, withCash: boolean): string {
+  const of = action.action === 'sell' ? 'of your stocks' : ofMoney(withCash)
+  return action.step !== null ? `Your share ${of} when the plan was built` : `Your share ${of}`
 }
 
 /** The bar in the dialog: his share of his stock money against the target. Null for a keep, which has no target. */
@@ -528,8 +549,8 @@ function counted(count: number, one: string, many: string): string {
   return count === 0 ? `no ${many}` : `${count} ${count === 1 ? one : many}`
 }
 
-/** The "How close you are" card, under the match figure. */
-export function matchSentence(pct: string | null, actions: readonly PickAction[], planned: boolean, synced: boolean): string {
+/** The "How close you are" card, under the match figure. `withCash` is a plan that counts Groww money. */
+export function matchSentence(pct: string | null, actions: readonly PickAction[], planned: boolean, synced: boolean, withCash = false): string {
   if (!synced) return 'Your Groww holdings have to sync first. Then this card shows how close you are to the fund list.'
   if (pct === null) return 'A stock you hold has no price on file yet, so how close you are cannot be worked out.'
   let sales = 0
@@ -552,7 +573,7 @@ export function matchSentence(pct: string | null, actions: readonly PickAction[]
     }
   }
   const calls = `${counted(sales, 'sale', 'sales')} and ${counted(purchases, 'purchase', 'purchases')}`
-  return `of your stock money is already where the fund list puts it. ${planned ? `This plan calls for ${calls}.` : `Following the list today would take ${calls}.`}`
+  return `${ofMoney(withCash)} is already where the fund list puts it. ${planned ? `This plan calls for ${calls}.` : `Following the list today would take ${calls}.`}`
 }
 
 export const KEPT_OUTSIDE = 'Stocks you keep just outside the list are left out of this figure.'
@@ -619,15 +640,121 @@ export function waitingNote(waiting: PlanWaiting | null, names: readonly string[
   return waiting === null ? null : WAITING[waiting](names)
 }
 
-/** The rows of the cost card, at the plan's prices. */
+/** `Built with ₹54,000 of money in Groww`, for a plan he rebuilt with the cash he stated. Null for a plan the job built. */
+export function builtWithLine(plan: PicksPlan): string | null {
+  if (!plan.cash_stated) return null
+  return new Big(plan.cash).gt(0) ? `Built with ${formatRupees(plan.cash)} of money in Groww` : 'Built with no money in Groww'
+}
+
+export const STOCKS_ONLY_NOTE = 'This plan counts your stocks only. If money is waiting in Groww, enter it and rebuild, so the buys count it.'
+
+/** The warning on a plan sized across a split or bonus recorded only after it was built. Null with none. */
+export function lateSplitNote(plan: PicksPlan): string | null {
+  if (plan.late_split.length === 0) return null
+  const names = namesList(plan.late_split)
+  return `A split or bonus on ${names} was recorded after this plan was built. The plan is wrong for ${names} and its other amounts may be off. Rebuild it before you place any step.`
+}
+
+export const REBUILD_BUTTON = 'Rebuild this plan'
+export const BUILD_BUTTON = 'Build a plan with your Groww cash'
+export const CASH_LABEL = 'Money waiting in Groww'
+export const CASH_HINT = 'Copy the Available to invest figure from Groww now. Enter 0 if none of it is for stocks.'
+export const USE_AMOUNT_BUTTON = 'Yes, use this amount'
+export const CHANGE_AMOUNT_BUTTON = 'Change the amount'
+
+export function sendRebuildButton(planned: boolean): string {
+  return planned ? 'Rebuild the plan' : 'Build the plan'
+}
+
+export const EARLIER_SALES_REBUILD = 'Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Tax.'
+
+/** What the dialog says of the shares it will build from, as of Groww's latest sync time. */
+export function growwSharesLine(syncedAt: string | null): string {
+  return syncedAt === null
+    ? 'Groww has not synced your shares yet.'
+    : `Groww’s shares here are from ${formatAsOf(syncedAt)}. If you bought or sold since then, wait for the next sync, or the app counts that money twice.`
+}
+
+export function rebuildLine(planned: boolean): string {
+  return planned ? 'The app works the plan out again from those shares and this money. Your ticks start again.' : 'The app works the plan out from those shares and this money.'
+}
+
+const CASH_NEEDED = 'Enter the money waiting in Groww. Enter 0 if none of it is for stocks.'
+const CASH_SHAPE = 'Use digits, commas and one decimal point with at most two places, such as 54,000.'
+export const CASH_REFUSED = `The app could not take this amount. ${CASH_SHAPE}`
+
+// The rupees before the decimal point: plain digits, Indian grouping (54,000 or 5,40,000), or
+// groups of three (540,000). A comma anywhere else could hide a slip that changes the amount.
+const WHOLE_RUPEES = [/^[0-9]+$/, /^[0-9]{1,2}(,[0-9]{2})*,[0-9]{3}$/, /^[0-9]{1,3}(,[0-9]{3})+$/]
+
+/**
+ * The amount he typed, as the decimal string the api takes, or what is wrong with it. Commas are
+ * dropped, and the text never becomes a JS number.
+ */
+export function readCash(text: string): { cash: string } | { problem: string } {
+  const typed = text.trim()
+  if (typed === '') return { problem: CASH_NEEDED }
+  const parts = /^([0-9,]+)(?:\.([0-9]{1,2}))?$/.exec(typed)
+  const whole = parts?.[1]
+  if (whole === undefined || !WHOLE_RUPEES.some((shape) => shape.test(whole))) return { problem: CASH_SHAPE }
+  const places = parts?.[2]
+  const digits = whole.replaceAll(',', '').replace(/^0+(?=[0-9])/, '')
+  if (digits.length > 12) return { problem: 'That is more than the app can hold. Check the amount.' }
+  return { cash: places === undefined ? digits : `${digits}.${places}` }
+}
+
+/** The second confirm, when the amount is more than his stocks are worth. Null when it is not, or when he holds no stocks. */
+export function extraZeroCheck(cash: string, stockValue: string): string | null {
+  if (new Big(stockValue).eq(0) || !new Big(cash).gt(stockValue)) return null
+  const amount = cash.includes('.') ? formatInr(cash) : formatRupees(cash)
+  return `${amount} is more than your stocks are worth (about ${formatAboutInr(stockValue)}). Check for an extra zero.`
+}
+
+export const PLAN_CHANGED_NOTE = 'The plan changed since this page loaded. The page now shows the current plan. Close this and open it again to rebuild it.'
+export const PLAN_CHANGED_WHILE_OPEN = 'The plan changed while this was open, so nothing was sent. Close this and open it again to rebuild the plan now shown.'
+export const TICK_SAVING = 'A tick is being saved. You can rebuild once it is.'
+
+/** Why a rebuild built nothing, in plain words. */
+export function rebuildRefusedNote(refusal: PlanRebuildRefused): string {
+  switch (refusal.reason) {
+    case 'tick_after_sync': {
+      const name = refusal.name ?? 'a step'
+      return `You ticked ${name} on ${formatIstDateTime(refusal.placed_at)}. Groww’s shares are from ${formatIstDateTime(refusal.synced_at)}. Rebuild after Groww’s next sync.`
+    }
+    case 'plan_changed':
+      return PLAN_CHANGED_NOTE
+    case 'no_fund_list':
+      return 'No fund list is loaded yet, so there is nothing to build a plan from.'
+    default:
+      return WAITING[refusal.reason](refusal.waiting_for)
+  }
+}
+
+/** The rows of the cost card, at the plan's prices, and the money he stated was in Groww. */
 export function costLines(plan: PicksPlan): { label: string; value: string }[] {
   return [
     { label: 'Sales', value: `about ${formatRupees(plan.sales)}` },
     { label: 'Charges on the sales', value: `about ${formatRupees(plan.sale_charges)}` },
     { label: 'Buys', value: `about ${formatRupees(plan.buys)}` },
     { label: 'Charges on the buys', value: `about ${formatRupees(plan.buy_charges)}` },
+    ...(plan.cash_stated ? [{ label: 'Money already in Groww', value: formatRupees(plan.cash) }] : []),
   ]
 }
+
+/**
+ * Why money the plan counted can be left over, or why a top-up is needed though he stated cash.
+ * The top-up sentence is given only when the charges alone cover the top-up, since that is all it
+ * explains. Null otherwise.
+ */
+export function cashNote(plan: PicksPlan): string | null {
+  if (!countsCash(plan)) return null
+  const needed = new Big(plan.cash_needed)
+  if (needed.eq(0)) return null
+  if (needed.lt(0)) return 'Money can stay unspent when your stocks are already within 1 point of their targets.'
+  return needed.lte(new Big(plan.sale_charges).plus(plan.buy_charges)) ? 'Charges come on top of the buys, so a small top-up can be needed.' : null
+}
+
+export const EARLIER_SALES_TAX = 'Tax on sales you made under the earlier plan is not in this figure unless you uploaded those trades.'
 
 /** `New money needed in Groww` or `Left over in Groww`, and how much. */
 export function cashLine(plan: PicksPlan): { label: string; value: string } {

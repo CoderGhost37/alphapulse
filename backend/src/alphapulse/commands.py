@@ -1,11 +1,13 @@
 """One-shot commands. Each returns the process exit code."""
 
 import getpass
+import re
 import sys
 import time
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import httpx2
@@ -64,7 +66,6 @@ def run_job(settings: Settings, name: str) -> int:
 
 
 PLAN_WAITING = {
-    None: "No month of fund holdings that covers enough schemes is stored.",
     PlanWaiting.NO_GROWW_SYNC: "Groww's holdings have never synced.",
     PlanWaiting.STALE_GROWW_SYNC: "Groww's latest sync is older than the previous trading "
     "session. Run the groww_holdings job first.",
@@ -78,14 +79,26 @@ PLAN_WAITING = {
 }
 
 
-def rebuild_plan(settings: Settings, clock: Clock = utc_now) -> int:
+def plan_cash(text: str) -> Decimal:
+    """Money he states is waiting in Groww, as the rebuild route takes it."""
+    if re.fullmatch(plan_store.CASH_PATTERN, text) is None:
+        raise ValueError(
+            "give rupees as up to 12 digits with at most two decimal places and no commas, such as "
+            "54000"
+        )
+    return Decimal(text)
+
+
+def rebuild_plan(settings: Settings, clock: Clock = utc_now, cash: Decimal | None = None) -> int:
     """Build a new fund picks plan from today's holdings whatever the state of the current one,
     under the same data conditions, as a manual run of the `picks_plan` job and under its lock.
+    `cash` is money he states is waiting in Groww, counted with his stocks; without it the plan
+    counts his stocks only, as the job's does.
     """
     built: list[plan_store.Built] = []
 
     def rebuild(context: JobContext) -> int:
-        built.append(plan_store.build(context.session, context.started_at, rebuild=True))
+        built.append(plan_store.build(context.session, context.started_at, rebuild=True, cash=cash))
         return built[-1].rows
 
     engine = create_db_engine(settings)
@@ -98,10 +111,25 @@ def rebuild_plan(settings: Settings, clock: Clock = utc_now) -> int:
         return 1
     found = built[-1]
     if found.plan_id is None:
-        print(f"No plan was built. {PLAN_WAITING.get(found.waiting, found.waiting)}")
+        if found.waiting is not None:
+            why = PLAN_WAITING.get(found.waiting, found.waiting.value)
+        elif found.late_tick is not None:
+            late = found.late_tick
+            why = (
+                f"{late.name} was ticked at {late.placed_at.astimezone(IST):%d %b %Y %H:%M} IST, "
+                f"after Groww's latest sync at {late.synced_at.astimezone(IST):%d %b %Y %H:%M} "
+                "IST. Rebuild with --cash after Groww's next sync."
+            )
+        elif found.refused is plan_store.RebuildRefusal.NO_FUND_LIST:
+            why = "No month of fund holdings that covers enough schemes is stored."
+        else:
+            why = "The month's fund file changed while the plan was worked out. Run it again."
+        print(f"No plan was built. {why}")
         return 1
+    counted = "" if cash is None else f", counting {cash} rupees of money in Groww"
     print(
-        f"Built plan {found.plan_id} with {found.rows - 1} steps. Ticks on the old plan stay on it."
+        f"Built plan {found.plan_id} with {found.rows - 1} steps{counted}. Ticks on the old plan "
+        "stay on it."
     )
     return 0
 

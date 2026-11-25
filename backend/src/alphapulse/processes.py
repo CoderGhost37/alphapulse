@@ -3,6 +3,7 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 from alphapulse import api, commands, feed, worker
@@ -34,6 +35,13 @@ PROCESSES: dict[str, Process] = {
         ),
     )
 }
+
+
+def _plan_cash(text: str) -> Decimal:
+    try:
+        return commands.plan_cash(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -152,11 +160,18 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
 
     picks = subcommands.add_parser("picks", help="Work with the fund picks.")
-    picks.add_subparsers(dest="action", required=True).add_parser(
+    rebuild_plan = picks.add_subparsers(dest="action", required=True).add_parser(
         "rebuild-plan",
         help="Build a new monthly plan from today's Groww holdings, whatever the state of the "
         "current one, when Groww has synced since the previous trading session and every pick "
         "and holding has a close. Ticks stay on the old plan. Exits 1 unless a plan is built.",
+    )
+    rebuild_plan.add_argument(
+        "--cash",
+        type=_plan_cash,
+        help="Rupees waiting in Groww, copied from Available to invest, such as 54000. The plan "
+        "counts it with your stocks, and the job will not replace that plan within its month. "
+        "Without it the plan counts your stocks only.",
     )
 
     telegram = subcommands.add_parser("telegram", help="Work with the Telegram bot.")
@@ -264,7 +279,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     elif args.command == "telegram":
         sys.exit(commands.telegram_test(settings))
     elif args.command == "picks":
-        sys.exit(commands.rebuild_plan(settings))
+        sys.exit(commands.rebuild_plan(settings, cash=args.cash))
     elif args.command == "corporate-actions":
         try:
             sys.exit(commands.import_corporate_actions(settings, args.file))

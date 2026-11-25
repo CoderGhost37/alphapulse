@@ -36,6 +36,7 @@ METHOD: tuple[str, ...] = (
     f"{BAND_PCT}% of your stock money away from its share, and sell a stock only after it falls "
     f"below rank {EXIT_RANK}, so a stock at the edge of the list does not make you trade every "
     "month.",
+    "Money you say is waiting in Groww is counted with your stocks when the plan is built.",
     "Every order is at the market, about the last close, as soon as the month's list is out, "
     "and share counts use that close. The low and high of the month the funds disclosed are "
     "shown as context, never as a limit, because on ten years of daily prices waiting for a "
@@ -329,15 +330,18 @@ class Budget:
     # His priced stock holdings at the last close.
     stock_value: Decimal
     kept_value: Decimal
+    # Money he says is waiting in Groww. Groww's cash cannot be read, so it is 0 unless he
+    # states it.
+    cash: Decimal
     # Stock holdings left out of stock_value for want of a close.
     unpriced: tuple[Held, ...]
 
     @property
     def budget(self) -> Decimal:
         """What the list's weights are shares of. Kept holdings stay outside it, so the buys
-        are paid for by the sells and trims.
+        are paid for by the sells, the trims and the cash.
         """
-        return self.stock_value - self.kept_value
+        return self.stock_value - self.kept_value + self.cash
 
 
 @dataclass(frozen=True)
@@ -387,10 +391,18 @@ def _held_pick(pick: Pick, held: Held, budget: Decimal) -> Add | Trim | Hold:
     return Add(pick, held, shares, shown) if gap > 0 else Trim(pick, held, shares, shown)
 
 
-def advise(consensus: Consensus, held: Sequence[Held], closes: Mapping[int, Close]) -> Advice:
+def advise(
+    consensus: Consensus,
+    held: Sequence[Held],
+    closes: Mapping[int, Close],
+    cash: Decimal = Decimal(0),
+) -> Advice:
     """One action for every pick and every holding. `closes` is the latest daily close by
-    instrument id, for pricing picks he does not hold.
+    instrument id, for pricing picks he does not hold. `cash` is money he says is waiting in
+    Groww, counted in the budget with his stocks.
     """
+    if cash < 0:
+        raise ValueError(f"cash waiting in Groww cannot be negative: {cash}")
     by_isin = {h.isin: h for h in held}
     listed = {p.ranked.stock.isin for p in consensus.picks}
     stock_value = sum((h.value for h in held if h.value is not None), Decimal(0))
@@ -413,7 +425,7 @@ def advise(consensus: Consensus, held: Sequence[Held], closes: Mapping[int, Clos
         (a.held.value for a in off_list if isinstance(a, Keep) and a.held.value is not None),
         Decimal(0),
     )
-    budget = Budget(stock_value, kept_value, tuple(h for h in held if h.value is None))
+    budget = Budget(stock_value, kept_value, cash, tuple(h for h in held if h.value is None))
     actions: list[Action] = list(off_list)
     for pick in consensus.picks:
         holding = by_isin.get(pick.ranked.stock.isin)

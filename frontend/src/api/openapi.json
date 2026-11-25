@@ -11723,7 +11723,7 @@
                 "type": "null"
               }
             ],
-            "description": "The sum over the picks of the smaller of his share and the target share, as percents of the budget, so kept stocks are outside it. From the plan's weights when there is a plan. None before Groww's first sync, or when a held pick has no close.",
+            "description": "The sum over the picks of the smaller of his share and the target share, as percents of the budget, so kept stocks are outside it and the plan's stated cash is in it. From the plan's weights when there is a plan. None before Groww's first sync, or when a held pick has no close.",
             "title": "Pct"
           }
         },
@@ -12029,10 +12029,25 @@
             "title": "Buys",
             "type": "string"
           },
+          "cash": {
+            "description": "The money he said was waiting in Groww when the plan was built, counted in its budget with his stocks. 0 when cash_stated is false.",
+            "title": "Cash",
+            "type": "string"
+          },
           "cash_needed": {
-            "description": "Buys and their charges less the sales net of theirs. Negative is cash left over. Tax is never in it: Groww pays the whole sale money.",
+            "description": "Buys and their charges less the sales net of theirs, less the cash. Negative is cash left over. Tax is never in it: Groww pays the whole sale money.",
             "title": "Cash Needed",
             "type": "string"
+          },
+          "cash_stated": {
+            "description": "He stated the cash in a rebuild, zero included. False on a plan the job built, which counts his stocks only.",
+            "title": "Cash Stated",
+            "type": "boolean"
+          },
+          "earlier_sales_done": {
+            "description": "An earlier plan of the same month had a sale ticked, or one that the Groww holdings this plan was built from show done. This plan's tax leaves those sales out unless their trades were uploaded.",
+            "title": "Earlier Sales Done",
+            "type": "boolean"
           },
           "exemption_used": {
             "anyOf": [
@@ -12068,6 +12083,14 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "late_split": {
+            "description": "Stocks with a split or bonus ex after a step's basis day and on or before the day the plan was built, recorded only after it was built: the plan was sized on prices and share counts from either side of it. Empty when none.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Late Split",
+            "type": "array"
           },
           "list_changed_on": {
             "anyOf": [
@@ -12187,12 +12210,16 @@
           "sale_charges",
           "buys",
           "buy_charges",
+          "cash",
+          "cash_stated",
           "cash_needed",
           "tax",
           "tax_unestimated",
           "tax_refused",
           "exemption_used",
           "tax_note",
+          "earlier_sales_done",
+          "late_split",
           "steps_done",
           "steps_total"
         ],
@@ -12202,9 +12229,22 @@
       "PicksPortfolioOut": {
         "properties": {
           "budget": {
-            "description": "What the list's weights are shares of: less kept stocks.",
+            "description": "What the list's weights are shares of: his priced stocks less kept stocks, plus the cash he stated for the plan.",
             "title": "Budget",
             "type": "string"
+          },
+          "groww_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When Groww's latest sync ran. None before the first.",
+            "title": "Groww Synced At"
           },
           "holdings_as_of": {
             "anyOf": [
@@ -12247,6 +12287,7 @@
         },
         "required": [
           "holdings_as_of",
+          "groww_synced_at",
           "stock_value",
           "budget",
           "kept_value",
@@ -12300,6 +12341,113 @@
           "month_high"
         ],
         "title": "PicksPriceOut",
+        "type": "object"
+      },
+      "PicksRebuildIn": {
+        "properties": {
+          "cash": {
+            "description": "The money waiting in Groww that he copied from Available to invest, in rupees with at most twelve whole digits and two decimal places. 0 when none of it is for stocks.",
+            "examples": [
+              "54000"
+            ],
+            "pattern": "^[0-9]{1,12}(\\.[0-9]{1,2})?$",
+            "title": "Cash",
+            "type": "string"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan Today showed him when he confirmed, or null when it showed none.",
+            "title": "Plan Id"
+          }
+        },
+        "required": [
+          "cash",
+          "plan_id"
+        ],
+        "title": "PicksRebuildIn",
+        "type": "object"
+      },
+      "PicksRebuildRefusedOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For tick_after_sync, the stock of the newest tick.",
+            "title": "Name"
+          },
+          "placed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For tick_after_sync, the tick's time.",
+            "title": "Placed At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanWaiting"
+              },
+              {
+                "$ref": "#/components/schemas/RebuildRefusal"
+              }
+            ],
+            "description": "A data wait, as plan_waiting gives it; tick_after_sync; plan_changed, when the plan he confirmed is no longer current; or no_fund_list.",
+            "title": "Reason"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For tick_after_sync, Groww's latest sync, older than the tick.",
+            "title": "Synced At"
+          },
+          "waiting_for": {
+            "description": "The stocks a split_pending wait is about. Empty otherwise.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Waiting For",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail",
+          "reason",
+          "waiting_for",
+          "name",
+          "placed_at",
+          "synced_at"
+        ],
+        "title": "PicksRebuildRefusedOut",
         "type": "object"
       },
       "PicksSectorOut": {
@@ -15220,6 +15368,16 @@
           "unsupported_format"
         ],
         "title": "Reason",
+        "type": "string"
+      },
+      "RebuildRefusal": {
+        "description": "Why a rebuild he asked for built nothing, besides a data wait.",
+        "enum": [
+          "no_fund_list",
+          "tick_after_sync",
+          "plan_changed"
+        ],
+        "title": "RebuildRefusal",
         "type": "string"
       },
       "Reconciliation": {
@@ -29461,6 +29619,58 @@
           }
         },
         "summary": "Conviction Stock",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/picks/plan/rebuild": {
+      "post": {
+        "description": "Replace the current plan, or build the first one, from today's Groww holdings and the\nmoney he states is waiting in Groww, under the same data conditions as the `picks_plan`\njob. The old plan stays stored with its ticks, and the new one starts with none. Answers\nwith the same body as `GET /api/picks/today`, or 409 with why nothing was built.",
+        "operationId": "rebuild_plan_api_picks_plan_rebuild_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PicksRebuildIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksTodayOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksRebuildRefusedOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rebuild Plan",
         "tags": [
           "picks"
         ]

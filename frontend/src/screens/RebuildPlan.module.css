@@ -1,0 +1,54 @@
+.body {
+  display: grid;
+  gap: var(--ap-space-3);
+  padding: var(--ap-space-4) var(--ap-space-5) var(--ap-space-5);
+  font-size: 14px;
+  color: var(--ap-text-secondary);
+  overflow-y: auto;
+}
+
+.body p {
+  margin: 0;
+}
+
+.form {
+  display: grid;
+  gap: var(--ap-space-2);
+}
+
+.label {
+  font-weight: 600;
+  color: var(--ap-text);
+}
+
+.amount {
+  max-width: 240px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--ap-text-muted);
+}
+
+.problem,
+.refusal {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ap-loss);
+}
+
+.check {
+  padding: var(--ap-space-3) var(--ap-space-4);
+  border: 1px solid var(--ap-warning);
+  border-radius: var(--ap-radius-lg);
+  background: var(--ap-warning-subtle);
+  color: var(--ap-text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-2);
+  margin-top: var(--ap-space-2);
+}
