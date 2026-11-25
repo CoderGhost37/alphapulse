@@ -335,9 +335,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ap-space-2);
-  align-self: stretch;
+  grid-column: 1 / -1;
+  justify-self: start;
   min-height: 44px;
-  padding: 0 var(--ap-space-4) 0 var(--ap-space-2);
+  padding: 0 var(--ap-space-4) 0 var(--ap-space-4);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -498,7 +499,7 @@
   }
 
   .tick {
-    padding-right: var(--ap-space-3);
+    padding-inline: var(--ap-space-3);
   }
 
   .words > div {

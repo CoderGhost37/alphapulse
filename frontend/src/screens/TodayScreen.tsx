@@ -153,7 +153,7 @@ function Checklist({ today }: { today: Ready }) {
         <p className={styles.quietLine}>Gold and silver ETFs stay as they are: {listed(portfolio.left_alone)}.</p>
       )}
       <Footer method={today.method} />
-      <Modal open={action !== null} onClose={() => setSelected(null)} title="Recommendation details">
+      <Modal open={action !== null} onClose={() => setSelected(null)} title="Recommendation details" wide>
         {action && <PickDetail action={action} month={month} size={size} />}
       </Modal>
     </>

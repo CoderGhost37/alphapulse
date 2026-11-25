@@ -7,11 +7,13 @@ interface ModalProps {
   open: boolean
   onClose: () => void
   title: string
+  /** A wider dialog, for content that lays itself out in two columns. */
+  wide?: boolean
   children: ReactNode
 }
 
 /** A centered dialog. Its body adds no padding, so the content sets its own. */
-export function Modal({ open, onClose, title, children }: ModalProps) {
+export function Modal({ open, onClose, title, wide = false, children }: ModalProps) {
   const opener = useRef<HTMLElement | null>(null)
   return (
     <Dialog.Root open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose() }}>
@@ -19,6 +21,7 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
         <Dialog.Overlay data-slot="modal-overlay" className={styles.overlay} />
         <Dialog.Content
           className={styles.modal}
+          data-wide={wide || undefined}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             const focused = document.activeElement
