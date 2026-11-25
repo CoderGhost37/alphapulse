@@ -18,9 +18,9 @@ function overview(overrides: Partial<Overview> = {}): Overview {
       has_plan: true,
       waiting: null,
       steps: [
-        { isin: 'INE040A01034', name: 'HDFC Bank', symbol: 'HDFCBANK', action: 'trim', shares: '14', amount: '14000.00', part_done: false },
-        { isin: 'INE044A01036', name: 'Sun Pharma', symbol: 'SUNPHARMA', action: 'buy', shares: '12', amount: '21600.00', part_done: false },
-        { isin: 'INE090A01021', name: 'ICICI Bank', symbol: 'ICICIBANK', action: 'add', shares: '5', amount: '7000.00', part_done: true },
+        { isin: 'INE040A01034', name: 'HDFC Bank', symbol: 'HDFCBANK', action: 'trim', shares: '14', amount: '14000.00', part_done: false, check: false },
+        { isin: 'INE044A01036', name: 'Sun Pharma', symbol: 'SUNPHARMA', action: 'buy', shares: '12', amount: '21600.00', part_done: false, check: false },
+        { isin: 'INE090A01021', name: 'ICICI Bank', symbol: 'ICICIBANK', action: 'add', shares: '5', amount: '7000.00', part_done: true, check: false },
       ],
       left: 4,
       total: 6,
@@ -181,6 +181,17 @@ describe('Overview', () => {
     expect(steps.getByText('₹14,000')).toBeInTheDocument()
     expect(steps.getByText('Buy 12 shares')).toBeInTheDocument()
     expect(steps.getByText('Buy the 5 shares left')).toBeInTheDocument()
+  })
+
+  it('sends a step Today warns about to Today with no count', async () => {
+    const steps = overview().next_steps
+    stub(overview({ next_steps: { ...steps, steps: [{ ...steps.steps[0]!, shares: null, amount: null, check: true }, ...steps.steps.slice(1)] } }))
+    renderApp('/overview')
+    const card = within(await screen.findByRole('region', { name: 'Next steps' }))
+    const row = within(card.getByText('HDFC Bank').closest('li')!)
+    expect(row.getByRole('link', { name: 'Check this step on Today' })).toHaveAttribute('href', '/')
+    expect(row.queryByText(/shares/)).not.toBeInTheDocument()
+    expect(row.queryByText(/₹/)).not.toBeInTheDocument()
   })
 
   it('says when nothing is left of the plan', async () => {

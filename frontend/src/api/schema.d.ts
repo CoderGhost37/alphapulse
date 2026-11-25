@@ -7371,6 +7371,11 @@ export interface components {
              * @description About how many rupees, at the plan's price.
              */
             amount: string | null;
+            /**
+             * Check
+             * @description Today warns about the step's share count: no count is given, see Today.
+             */
+            check: boolean;
             /** Isin */
             isin: string;
             /** Name */

@@ -10985,6 +10985,11 @@
             "description": "About how many rupees, at the plan's price.",
             "title": "Amount"
           },
+          "check": {
+            "description": "Today warns about the step's share count: no count is given, see Today.",
+            "title": "Check",
+            "type": "boolean"
+          },
           "isin": {
             "title": "Isin",
             "type": "string"
@@ -11029,7 +11034,8 @@
           "action",
           "shares",
           "amount",
-          "part_done"
+          "part_done",
+          "check"
         ],
         "title": "OverviewNextStepOut",
         "type": "object"

@@ -27,6 +27,7 @@ import { RingChart } from '../components/RingChart'
 import { formatAboutInr, formatIstDate, formatIstMonth, formatPercent, formatRupees, formatShares } from '../lib/format'
 import {
   ALL_DONE,
+  CHECK_ON_TODAY,
   FRESH_SOURCES,
   FUND_RECORD,
   FUND_RULE,
@@ -138,10 +139,18 @@ function NextStepsCard({ steps }: { steps: OverviewNextSteps }) {
                 <strong>{step.name}</strong>
                 <span className={styles.small}>{ACTION_TAG[step.action]}</span>
               </span>
-              <span className={styles.stepSize}>
-                <strong className="tabular">{formatAboutInr(step.amount)}</strong>
-                <span className={styles.small}>{nextStepLine(step.action, step.shares, step.part_done)}</span>
-              </span>
+              {step.check ? (
+                <span className={styles.stepSize}>
+                  <Link to="/" className={styles.more}>
+                    {CHECK_ON_TODAY}
+                  </Link>
+                </span>
+              ) : (
+                <span className={styles.stepSize}>
+                  <strong className="tabular">{formatAboutInr(step.amount)}</strong>
+                  <span className={styles.small}>{nextStepLine(step.action, step.shares, step.part_done)}</span>
+                </span>
+              )}
             </li>
           ))}
         </ol>

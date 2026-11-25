@@ -28,7 +28,7 @@ from picks_seed import groww, isin
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_picks_api import World, october
-from test_picks_plan import HOLDINGS, run, tick
+from test_picks_plan import HOLDINGS, run, split, tick
 from trendcalm_seed import artifact, market
 
 from alphapulse.api import create_app
@@ -341,6 +341,7 @@ def test_next_steps_are_the_first_three_not_done_sales_first(world: World) -> No
         "shares": "10",
         "amount": "1000.00",
         "part_done": False,
+        "check": False,
     }
     assert first[1]["isin"] == isin(1)
     assert steps["left"] == steps["total"]
@@ -350,6 +351,31 @@ def test_next_steps_are_the_first_three_not_done_sales_first(world: World) -> No
     after = world_overview(world)["next_steps"]
     assert isin(40) not in [s["isin"] for s in after["steps"]]
     assert after["left"] == steps["left"] - 1
+
+
+def test_a_step_whose_count_groww_does_not_expect_shows_no_count(world: World) -> None:
+    run(world)
+    # Groww now shows 60 of stock 1, which the plan sized a trim of from 50.
+    world.holds([(1, "60"), (30, "10"), (40, "10")], on=date(2026, 11, 23))
+
+    steps = {s["isin"]: s for s in world_overview(world)["next_steps"]["steps"]}
+
+    assert (steps[isin(1)]["check"], steps[isin(1)]["shares"], steps[isin(1)]["amount"]) == (
+        True,
+        None,
+        None,
+    )
+    assert (steps[isin(40)]["check"], steps[isin(40)]["shares"]) == (False, "10")
+
+
+def test_a_split_on_the_plan_flags_every_step_as_today_does(world: World) -> None:
+    run(world)
+    # Ex on the build day and recorded after it: Today warns about the whole plan.
+    split(world, 40, date(2026, 11, 23))
+
+    steps = world_overview(world)["next_steps"]["steps"]
+
+    assert [(s["check"], s["shares"], s["amount"]) for s in steps] == [(True, None, None)] * 3
 
 
 def world_plan_id(world: World) -> int:

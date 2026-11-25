@@ -32,7 +32,7 @@ from alphapulse.overview.twin import Close, NoTwin, Twin, index_twin
 from alphapulse.picks import method
 from alphapulse.picks import read as picks_read
 from alphapulse.picks.plan import SALES, PlanWaiting
-from alphapulse.picks.plan_store import PlannedToday
+from alphapulse.picks.plan_store import PlannedToday, Step
 from alphapulse.scoring.sector_index import STALE_DAYS
 from alphapulse.suggestions.build import PICKS_SYNC_DAYS
 from alphapulse.suggestions.inputs import AMC_DUE_DAY
@@ -124,6 +124,8 @@ class NextStep:
     amount: Decimal | None
     # Groww shows part of the step done; `shares` are what is left.
     part_done: bool
+    # Today flags the step's share count, so the card shows no count and sends him to Today.
+    check: bool = False
 
 
 @dataclass(frozen=True)
@@ -137,6 +139,23 @@ class NextSteps:
     total: int
 
 
+def _flagged(step: Step) -> bool:
+    """Today's own conditions for a step whose share count it warns about: a split or bonus
+    since the step was priced, or a count Groww shows that the plan did not expect.
+    """
+    groww, line = step.groww, step.line
+    if step.split_since is not None:
+        return True
+    if groww.differs and groww.left is None:
+        return True
+    return (
+        line.action is PlanAction.SELL
+        and groww.left is None
+        and groww.quantity is not None
+        and groww.quantity != line.shares
+    )
+
+
 def next_steps(planned: PlannedToday | None) -> NextSteps:
     """The current plan's first steps not done, as Today orders them: sales, then buys."""
     if planned is None:
@@ -144,6 +163,7 @@ def next_steps(planned: PlannedToday | None) -> NextSteps:
     if planned.plan is None:
         return NextSteps(planned.month.month, planned.waiting, False, (), 0, 0)
     open_steps = []
+    late_split = bool(planned.plan.late_split)
     for step in planned.steps.values():
         line = step.line
         if not line.sized or line.placed_at is not None or step.groww.done:
@@ -153,6 +173,9 @@ def next_steps(planned: PlannedToday | None) -> NextSteps:
         amount = line.amount
         if left is not None and line.price is not None:
             amount = figures.money(left * line.price)
+        check = late_split or _flagged(step)
+        if check:
+            shares = amount = None
         open_steps.append(
             (
                 0 if line.action in SALES else 1,
@@ -164,7 +187,8 @@ def next_steps(planned: PlannedToday | None) -> NextSteps:
                     line.action,
                     shares,
                     amount,
-                    left is not None,
+                    left is not None and not check,
+                    check,
                 ),
             )
         )

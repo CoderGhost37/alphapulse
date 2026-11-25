@@ -33,6 +33,7 @@ export function stepsLeftLine(left: number, total: number): string {
 
 export const NO_FUND_LIST = 'No fund list is stored yet, so there is no plan.'
 export const ALL_DONE = 'Every step of this month’s plan is done.'
+export const CHECK_ON_TODAY = 'Check this step on Today'
 
 function abs(value: string): string {
   return new Big(value).abs().toString()

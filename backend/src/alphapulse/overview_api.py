@@ -58,6 +58,9 @@ class OverviewNextStepOut(BaseModel):
     shares: str | None = Field(description="Shares to place; what is left when part is done.")
     amount: str | None = Field(description="About how many rupees, at the plan's price.")
     part_done: bool = Field(description="Groww shows part of the step done.")
+    check: bool = Field(
+        description="Today warns about the step's share count: no count is given, see Today."
+    )
 
 
 class OverviewNextStepsOut(OverviewCardOut):
@@ -267,6 +270,7 @@ def _next_steps(planned: PlannedToday | None) -> OverviewNextStepsOut:
                 shares=None if s.shares is None else _text(s.shares),
                 amount=_maybe_money(s.amount),
                 part_done=s.part_done,
+                check=s.check,
             )
             for s in found.steps
         ],
