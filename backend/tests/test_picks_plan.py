@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from test_picks_api import NOW, World, by_isin, october, today
 
 from alphapulse.api import create_app
+from alphapulse.clock import IST
 from alphapulse.commands import rebuild_plan
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
@@ -32,6 +33,7 @@ from alphapulse.models import Instrument, PicksPlan, ProviderStatus
 from alphapulse.models.enums import JobStatus, ListedAction, Source
 from alphapulse.picks import plan_store
 from alphapulse.picks.charges import Side, charges
+from alphapulse.picks.plan import PlanWaiting
 from alphapulse.settings import Settings
 
 D = Decimal
@@ -137,11 +139,80 @@ def test_no_plan_is_built_while_a_split_falls_between_a_close_and_the_sync(world
     body = today(world)
     assert (body["plan_waiting"], body["waiting_for"]) == ("split_pending", ["Stock 2 Limited"])
 
+
+def test_no_plan_is_built_from_a_friday_sync_and_a_post_split_monday_close(
+    world: World,
+) -> None:
+    world.stocks(40)
+    october(world)
+    # Friday's sync has the old count. Monday 23 Nov is the ex-date, and Monday's close of 50 is
+    # after it, so 50 would price shares counted before the split.
+    world.holds(HOLDINGS, on=date(2026, 11, 20))
     with Session(world.engine) as session:
         bar(session, world.ids[2], date(2026, 11, 23), "50", "49", "51")
         session.commit()
+    split(world, 2, date(2026, 11, 23))
+
+    assert run(world) == 0
+    body = today(world)
+    assert (body["plan_waiting"], body["waiting_for"]) == ("split_pending", ["Stock 2 Limited"])
+
+
+def test_a_split_credited_late_holds_the_build_and_flags_a_stored_plan(world: World) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+    # Ex on Friday 20 Nov, the day of the close the plan was priced on, so the close is after
+    # it. Saturday's sync is one session later and may not show the new shares yet.
+    split(world, 2, date(2026, 11, 20))
+
+    assert by_isin(today(world))[isin(2)]["step"]["split_since"] == "2026-11-20"
+    corrected(world, NOW + timedelta(minutes=5))
+    with Session(world.engine) as session:
+        assert plan_store.build(session, NOW + timedelta(minutes=10)).waiting is (
+            PlanWaiting.SPLIT_PENDING
+        )
+    assert [p.id for p in plans(world)] == [built.id]
+
+
+def test_a_split_three_sessions_before_the_sync_does_not_hold_the_build(world: World) -> None:
+    ready(world)
+    # Ex on Monday 16 Nov. Friday 20 Nov's close and Saturday's sync both come after it.
+    split(world, 2, date(2026, 11, 16))
+
     assert run(world) > 0
-    assert today(world)["waiting_for"] == []
+    assert by_isin(today(world))[isin(2)]["step"]["split_since"] is None
+
+
+def test_no_plan_is_built_when_groww_status_and_holdings_are_from_different_syncs(
+    world: World,
+) -> None:
+    ready(world)
+    synced: list[bool] = []
+
+    def sync_again(*args: Any) -> None:
+        if not synced and "FROM holding_snapshot" in args[2]:
+            synced.append(True)
+            with Session(world.engine) as session:
+                session.execute(
+                    update(ProviderStatus).values(
+                        synced_at=datetime(2026, 11, 23, 9, 30, tzinfo=IST)
+                    )
+                )
+                session.commit()
+
+    event.listen(world.engine, "after_cursor_execute", sync_again)
+    try:
+        with Session(world.engine) as session:
+            built = plan_store.build(session, NOW)
+    finally:
+        event.remove(world.engine, "after_cursor_execute", sync_again)
+
+    assert (synced, built.plan_id, built.waiting) == (
+        [True],
+        None,
+        PlanWaiting.INCOMPLETE_GROWW_SYNC,
+    )
 
 
 def test_no_plan_is_written_when_the_month_file_changes_under_the_build(world: World) -> None:
@@ -390,13 +461,15 @@ def test_an_add_doubled_by_a_split_is_not_done_and_leaves_the_plan_untouched(
     )
     assert (step["groww_quantity"], step["shares_left"]) == ("2.000000", None)
     assert body["plan"]["steps_done"] == 0
-    # With the post-split close on file, a corrected file replaces the plan, which the split
-    # left untouched.
+    # Three days on, with the post-split close on file and Groww synced again, a corrected file
+    # replaces the plan, which the split left untouched.
+    later = datetime(2026, 11, 26, 10, 0, tzinfo=IST)
     with Session(world.engine) as session:
         bar(session, world.ids[2], date(2026, 11, 23), "50", "49", "51")
         session.commit()
-    corrected(world, NOW + timedelta(minutes=5))
-    assert run(world, NOW + timedelta(minutes=10)) > 0
+    world.holds([(1, "50"), (2, "2"), (30, "10"), (40, "10")], on=date(2026, 11, 25))
+    corrected(world, later - timedelta(minutes=5))
+    assert run(world, later) > 0
     assert len(plans(world)) == 2
 
 

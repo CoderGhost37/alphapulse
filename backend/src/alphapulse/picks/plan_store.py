@@ -26,9 +26,11 @@ from sqlalchemy.orm import Session
 from alphapulse.clock import IST
 from alphapulse.holdings.broker import BrokerBook, broker_book
 from alphapulse.jobs.job import JobContext
+from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import (
     CorporateAction,
+    FundMonth,
     ListedActionSnapshot,
     PicksPlan,
     PicksPlanLine,
@@ -98,19 +100,33 @@ def _live(session: Session, month: Month, now: datetime) -> _Live:
 
 def _unsaved(session: Session, broker: BrokerBook | None) -> bool:
     """The latest Groww sync listed more holdings than it saved, such as an ISIN the app does
-    not know, so the book it left is short of a stock.
+    not know, so the book it left is short of a stock. A status row from another sync than the
+    book cannot vouch for it, so it counts as short too.
     """
     if broker is None:
         return False
-    listed = session.scalar(
-        select(ProviderStatus.holdings).where(ProviderStatus.provider == Provider.GROWW)
-    )
-    return listed is not None and listed > len(broker.snapshots)
+    status = session.execute(
+        select(ProviderStatus.synced_at, ProviderStatus.holdings).where(
+            ProviderStatus.provider == Provider.GROWW
+        )
+    ).first()
+    if status is None or status.synced_at != broker.synced_at:
+        return True
+    return status.holdings is not None and status.holdings > len(broker.snapshots)
 
 
-def _splitting(session: Session, live: _Live) -> tuple[str, ...]:
-    """The picks and holdings with a split or bonus ex after their last close and on or before
-    Groww's holdings day: the close is from before it and the count from after it.
+def _basis_day(calendar: Calendar, priced_on: date, holdings_as_of: date) -> date:
+    """The last day a stock's price and Groww's count are surely on one basis. Groww credits
+    split and bonus shares a day or two after the ex-date, so a count is trusted only up to two
+    sessions before its sync, and a price only up to its close.
+    """
+    settled = calendar.previous_trading_day(calendar.previous_trading_day(holdings_as_of))
+    return min(priced_on, settled)
+
+
+def _splitting(session: Session, live: _Live, calendar: Calendar, today: date) -> tuple[str, ...]:
+    """The picks and holdings with a split or bonus ex after their basis day and on or before
+    today: their close and Groww's count may be from either side of it.
     """
     if live.book.as_of is None:
         return ()
@@ -119,12 +135,16 @@ def _splitting(session: Session, live: _Live) -> tuple[str, ...]:
         stock = pick.ranked.stock
         if stock.instrument_id is not None:
             names.setdefault(stock.instrument_id, stock.name)
-    closes = {i: close.day for i, close in live.context.closes.items() if i in names}
-    if not closes:
+    basis = {
+        i: _basis_day(calendar, close.day, live.book.as_of)
+        for i, close in live.context.closes.items()
+        if i in names
+    }
+    if not basis:
         return ()
-    found = _split_days(session, closes, min(closes.values()), live.book.as_of)
+    found = _split_days(session, basis, min(basis.values()), today)
     return tuple(
-        sorted(names[i] for i, days in found.items() if any(day > closes[i] for day in days))
+        sorted(names[i] for i, days in found.items() if any(day > basis[i] for day in days))
     )
 
 
@@ -133,8 +153,9 @@ def _waiting(
 ) -> tuple[PlanWaiting | None, tuple[str, ...]]:
     """Why no plan can be built from `live`, and the stocks a split wait is about."""
     today = now.astimezone(IST).date()
-    previous = load_calendar(session).previous_trading_day(today)
-    splitting = _splitting(session, live)
+    calendar = load_calendar(session)
+    previous = calendar.previous_trading_day(today)
+    splitting = _splitting(session, live, calendar, today)
     waiting = plan.waiting(
         live.advice,
         live.book.as_of,
@@ -195,9 +216,13 @@ def _split_days(
 def _plan_splits(
     session: Session, row: PicksPlan, stored: Sequence[Line], now: datetime
 ) -> dict[str, date]:
-    """By ISIN, the first split or bonus after the close each step was priced on, up to today."""
+    """By ISIN, the first split or bonus after each step's basis day, up to today."""
+    calendar = load_calendar(session)
     priced = {
-        line.instrument_id: (line.isin, line.price_day or row.holdings_as_of)
+        line.instrument_id: (
+            line.isin,
+            _basis_day(calendar, line.price_day or row.holdings_as_of, row.holdings_as_of),
+        )
         for line in stored
         if line.instrument_id is not None
     }
@@ -279,11 +304,8 @@ def _write(session: Session, live: _Live, now: datetime) -> Built:
                 wait_saves=found.wait_saves,
             )
         stored.append(line)
-    again = read.current_month(session)
-    if again is None or (again.month, again.file_sha256) != (
-        live.month.month,
-        live.month.file_sha256,
-    ):
+    again = session.scalar(select(FundMonth.file_sha256).where(FundMonth.month == live.month.month))
+    if again != live.month.file_sha256:
         # A fund file stored while this build read the month would leave its ranks beside the
         # other file's hash. The job runs again soon.
         return Built(None, 0, None)

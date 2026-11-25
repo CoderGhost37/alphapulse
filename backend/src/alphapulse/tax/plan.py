@@ -65,6 +65,10 @@ def no_lots_reason(name: str) -> str:
     )
 
 
+class _LotBookRefusedError(PreviewRefusedError):
+    """The holding's lots do not add up: the ledger needs fixing, not more trades."""
+
+
 @dataclass(frozen=True)
 class PlannedSale:
     instrument_id: int
@@ -120,7 +124,10 @@ def _holding(session: Session, account: Account, sale: PlannedSale, on: date) ->
     if first_held(session, holding) is None:
         raise PreviewRefusedError(no_lots_reason(_name(target)))
     book = book_of(session, holding)
-    check_book(book)
+    try:
+        check_book(book)
+    except PreviewRefusedError as refused:
+        raise _LotBookRefusedError(str(refused)) from None
     check_broker(session, account, target, book)
     check_quantity(target, sale.quantity, available(book, on))
     stt = {origin: row.stt_paid for origin, row in stored_lots(session, holding, book).items()}
@@ -188,8 +195,13 @@ def plan_tax(session: Session, account: Account, sales: Sequence[PlannedSale], o
         try:
             found = _holding(session, account, sale, on)
         except PreviewRefusedError as refused:
+            refused_kind = (
+                PlanTaxRefusal.LOT
+                if isinstance(refused, _LotBookRefusedError)
+                else PlanTaxRefusal.TRADES
+            )
             results[sale.instrument_id] = SaleTax(
-                None, None, str(refused), None, None, None, PlanTaxRefusal.TRADES
+                None, None, str(refused), None, None, None, refused_kind
             )
             continue
         parts = _parts(session, found, sale, on, rules)

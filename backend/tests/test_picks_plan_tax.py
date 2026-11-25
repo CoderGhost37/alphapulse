@@ -25,8 +25,8 @@ from ledger_seed import (
 from picks_seed import groww
 from sqlalchemy.orm import Session
 
-from alphapulse.models import Account, Instrument
-from alphapulse.models.enums import PlanTaxRefusal
+from alphapulse.models import Account, Instrument, Transaction
+from alphapulse.models.enums import PlanTaxRefusal, Source, TransactionType
 from alphapulse.tax.plan import (
     PlannedSale,
     PlanTax,
@@ -177,6 +177,34 @@ def test_lots_that_disagree_with_groww_give_the_previews_reason(
     # No sale is estimable, so there is no total, not a total of nothing.
     assert (found.tax, found.unestimated, found.exemption_used) == (None, 1, None)
     assert found.refused == none_estimated_reason(1)
+
+
+def test_lots_that_do_not_add_up_give_their_own_reason_not_the_upload_advice(
+    session: Session, account: Account
+) -> None:
+    tcs = holding(session, account, TCS, "TCS", [(date(2024, 1, 10), "100", "3000")])
+    # Past the ledger's own refusal, as a bad import could leave: a sale of more than was bought.
+    session.add(
+        Transaction(
+            account_id=account.id,
+            instrument_id=tcs.id,
+            type=TransactionType.SELL,
+            trade_date=date(2024, 6, 3),
+            quantity=D(150),
+            price=D(3500),
+            amount=D(525000),
+            source=Source.MANUAL,
+            source_ref="made-up-oversell",
+        )
+    )
+    session.flush()
+    synced(session, [(tcs, "100")])
+
+    found = sell(session, account, (tcs, "100", "4500"))
+
+    sale = found.sales[tcs.id]
+    assert sale.refused is not None and sale.refused.startswith("The holding's lots do not add up")
+    assert sale.refused_kind is PlanTaxRefusal.LOT
 
 
 def test_a_lot_with_no_stt_is_not_estimated_and_says_it_is_the_lot(
