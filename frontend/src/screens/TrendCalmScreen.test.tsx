@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { TrendCalm, TrendCalmAdvice, TrendCalmBuy, TrendCalmMember } from '../api/trendcalm'
@@ -32,9 +33,12 @@ const MEMBERS = [member('Multi Commodity', 'trend', { since: '2024-12-02', secto
 function page(overrides: Partial<TrendCalm> = {}): TrendCalm {
   const period = (key: string, start: string, end: string, rule: string) => ({ key, start, end, rule, gross: '15.87', nifty: '11.05', basket: '13.69' })
   return {
+    rule_version: 1,
+    first_published: null,
+    waiting: null,
     rule_text: ['Twice a year the rule looks.', 'It holds Trend and Calm.', 'A stock stays while it ranks.'],
     constants: [{ label: 'Reviews', value: 'Signal at the last session of May and November' }],
-    review: { trade_date: '2026-06-01', signal_date: '2026-05-29', published_at: '2026-11-26T11:30:00+05:30', open: false, universe_size: 100, eligible: 450 },
+    review: { rule_version: 1, trade_date: '2026-06-01', signal_date: '2026-05-29', published_at: '2026-11-26T11:30:00+05:30', open: false, universe_size: 100, eligible: 450 },
     next_review: { signal_date: '2026-11-30', trade_date: '2026-12-01' },
     members: MEMBERS,
     entrants: [{ isin: 'INEVEDL01', name: 'Vedanta', symbol: 'VEDL', sleeve: 'trend' }],
@@ -87,7 +91,7 @@ function buy(name: string, sleeve: 'trend' | 'calm', overrides: Partial<TrendCal
     name,
     symbol: m.symbol,
     sleeve,
-    reason: { trend_rank: m.trend_rank, calm_rank: m.calm_rank, r12_pct: '62.0', universe_size: 100 },
+    reason: { signal_date: '2026-11-30', trend_rank: m.trend_rank, calm_rank: m.calm_rank, r12_pct: '62.0', universe_size: 100 },
     price: { close: '700', close_date: '2026-11-23' },
     sizing: 'shares',
     shares: 10,
@@ -102,13 +106,16 @@ function advice(overrides: Partial<TrendCalmAdvice> = {}): TrendCalmAdvice {
     budget: '150000.00',
     slot: '7500.00',
     sizing: true,
+    sizes_until: '2099-12-31',
+    groww_waiting: null,
+    upcoming_trade: null,
     review_date: '2026-12-01',
     window_ends: '2026-12-30',
     next_review: '2027-06-01',
     holdings_as_of: '2026-12-01',
     groww_synced_at: '2026-12-01T16:30:00+05:30',
     buys: [buy('Multi Commodity', 'trend'), buy('Costly Mills', 'calm', { sizing: 'above_slot', shares: null, amount: null, charges: null })],
-    held: [{ isin: 'INETATACO01', name: 'Tata Consultancy', symbol: 'TCS', sleeve: 'calm', reason: { trend_rank: 50, calm_rank: 2, r12_pct: '1.0', universe_size: 100 }, price: null, quantity: '4' }],
+    held: [{ isin: 'INETATACO01', name: 'Tata Consultancy', symbol: 'TCS', sleeve: 'calm', reason: { signal_date: '2026-11-30', trend_rank: 50, calm_rank: 2, r12_pct: '1.0', universe_size: 100 }, price: null, quantity: '4' }],
     left: [
       {
         isin: 'INEMARUTI01',
@@ -155,6 +162,79 @@ function stub(reading: TrendCalm | Response, answer: TrendCalmAdvice = advice(),
 }
 
 describe('Trend & Calm', () => {
+  it('says when the list was first published, which review waits, and a changed rule version', async () => {
+    stub(
+      page({
+        first_published: { published_on: '2026-11-26', review_date: '2026-06-01' },
+        waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01' },
+        restated: true,
+        rule_version: 2,
+      }),
+    )
+    renderApp('/trend-calm')
+    expect(await screen.findByText('This list was first published here on 26 Nov 2026, from the review of 1 Jun 2026.')).toBeInTheDocument()
+    expect(screen.getByText(/The review that trades on 1 Dec 2026 is waiting for the closes of 30 Nov 2026/)).toBeInTheDocument()
+    expect(screen.getByText(/published under rule version 1, and the rule is now version 2/)).toBeInTheDocument()
+  })
+
+  it('sizes nothing while Groww has not synced, and says so', async () => {
+    stub(page(), advice({ sizing: false, sizes_until: null, groww_waiting: 'no_groww_sync', holdings_as_of: null, groww_synced_at: null, held: [], buys: [buy('Multi Commodity', 'trend', { sizing: 'not_sized', shares: null, amount: null, charges: null })], left: [{ ...advice().left[0]!, quantity: null }] }))
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect(await todo.findByText(/Groww has not synced yet, so nothing is sized/)).toBeInTheDocument()
+    expect(todo.queryByText(/^Buy /)).not.toBeInTheDocument()
+    expect(todo.queryByText('You hold none.')).not.toBeInTheDocument()
+  })
+
+  it('names an open review still to trade instead of the one after it', async () => {
+    stub(page(), advice({ sizing: false, sizes_until: null, upcoming_trade: '2026-12-01', next_review: '2027-06-01', buys: [], held: [], left: [] }))
+    renderApp('/trend-calm')
+    expect(await screen.findByText('The review that trades on 1 Dec 2026 is out. Start on that day.')).toBeInTheDocument()
+    expect(screen.queryByText(/1 Jun 2027/)).not.toBeInTheDocument()
+  })
+
+  it('hides sizes once their last day has passed', async () => {
+    stub(page(), advice({ sizes_until: '2020-01-01' }))
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect(await todo.findByText(/These sizes were for the days to 1 Jan 2020/)).toBeInTheDocument()
+    expect(todo.queryByText('Buy 10 shares')).not.toBeInTheDocument()
+  })
+
+  it('hides sizes after a failed refresh and asks again when the tab is back in focus', async () => {
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url)
+        if (url.pathname === '/api/trendcalm') return json(page())
+        if (url.pathname === '/api/trendcalm/advice') {
+          calls += 1
+          return calls === 1 ? json(advice()) : json({ detail: 'down' }, 500)
+        }
+        return json({})
+      }),
+    )
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect(await todo.findByText('Buy 10 shares')).toBeInTheDocument()
+
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+
+    await waitFor(() => expect(calls).toBe(2))
+    await waitFor(() => expect(todo.queryByText('Buy 10 shares')).not.toBeInTheDocument())
+    focusManager.setFocused(undefined)
+  })
+
+  it('counts his shares in words', async () => {
+    stub(page(), advice({ held: [{ ...advice().held[0]!, quantity: '1250' }] }))
+    renderApp('/trend-calm')
+    expect(await screen.findByText('You hold 1,250 shares.')).toBeInTheDocument()
+  })
+
   it('says so when no run is stored', async () => {
     stub(json({ detail: 'The Trend and Calm job has not stored a run yet.' }, 404))
     renderApp('/trend-calm')
@@ -167,7 +247,7 @@ describe('Trend & Calm', () => {
     expect(await screen.findByText(/Twice a year the rule looks\. It holds Trend and Calm\./)).toBeInTheDocument()
     expect(screen.getByText(/Next review:/)).toHaveTextContent('Latest review: 1 Dec 2026 · Next review: 1 Dec 2026')
     expect(screen.getByText(/The review of 1 Dec 2026 is open/)).toBeInTheDocument()
-    expect(screen.getByText(/Some old prices have changed/)).toBeInTheDocument()
+    expect(screen.getByText(/The fresh replay's list differs from the published one/)).toBeInTheDocument()
   })
 
   it('in the thirty days lists the leaver, then the buys, then what he holds', async () => {
@@ -179,7 +259,7 @@ describe('Trend & Calm', () => {
     expect(titles).toEqual(['Left the list', 'Buy', 'Already held'])
     expect(todo.getByText('Buy 10 shares')).toBeInTheDocument()
     expect(todo.getByText(/about ₹7,000 at ₹700, the close of 23 Nov 2026/)).toBeInTheDocument()
-    expect(todo.getByText(/3rd strongest trend of 100/)).toBeInTheDocument()
+    expect(todo.getByText(/3rd strongest trend of 100/)).toHaveTextContent('12 months to 30 Nov 2026: Up ▲+62.0% (3rd strongest trend of 100)')
     expect(todo.getByText('One share costs more than a slot')).toBeInTheDocument()
     expect(todo.getAllByText('Among the 10 calmest of 100 for a year')).toHaveLength(2)
     expect(todo.getByText('You hold 4 shares.')).toBeInTheDocument()
@@ -198,12 +278,6 @@ describe('Trend & Calm', () => {
     expect(await todo.findByText('The next review is on 1 Jun 2027. Start then.')).toBeInTheDocument()
     expect(todo.queryByText(/^Buy /)).not.toBeInTheDocument()
     expect(todo.getByRole('heading', { name: 'The 20 for now' })).toBeInTheDocument()
-  })
-
-  it('says when Groww has not synced', async () => {
-    stub(page(), advice({ holdings_as_of: null, groww_synced_at: null, held: [], left: [] }))
-    renderApp('/trend-calm')
-    expect(await screen.findByText(/Groww has not synced yet/)).toBeInTheDocument()
   })
 
   it('keeps the amount in this browser and asks again with a new one', async () => {
@@ -246,8 +320,12 @@ describe('Trend & Calm', () => {
 
     const record = within(screen.getByRole('region', { name: 'How the rule has done' }))
     expect(record.getAllByText(/^Worst fall .63\.0%$/)).toHaveLength(1)
-    expect(record.getByText('₹1,50,000 would have fallen to about ₹55,600 at the worst point.')).toBeInTheDocument()
-    expect(record.getByRole('table', { name: /Each calendar year\. Ahead in 13 of 2\./ })).toBeInTheDocument()
+    expect(record.getByText(/fall from its peak/)).toHaveTextContent('A 63% fall from its peak at the worst: ₹1,50,000 at the peak would have become about ₹55,600.')
+    expect(record.getByRole('heading', { name: 'Each calendar year: ahead of the Nifty 50 in 13 of 2' })).toBeInTheDocument()
+    expect(record.getByRole('heading', { name: 'The same rule reviewed in other months' })).toBeInTheDocument()
+    expect(record.getByText(/The line is the book's marked value/)).toBeInTheDocument()
+    const firstYear = record.getAllByRole('row').find((row) => row.textContent?.startsWith('Year: 2025'))
+    expect(firstYear).toBeDefined()
     expect(record.getByText('May and November (this rule)')).toBeInTheDocument()
     expect(record.getByText('The rule has no live record. Every figure here is a replay.')).toBeInTheDocument()
     expect(record.getByText(/momentum and low-volatility indices/)).toBeInTheDocument()

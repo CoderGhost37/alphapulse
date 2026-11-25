@@ -1,5 +1,5 @@
 import type { Sleeve, TrendCalmLeft, TrendCalmLeaver, TrendCalmReason } from '../api/trendcalm'
-import { formatAboutInr, formatIstDate, formatRupees } from '../lib/format'
+import { formatAboutInr, formatIstDate, formatPercent, formatRupees, formatShares } from '../lib/format'
 
 /** Every sentence of the Trend and Calm screen. Fund picks words its own in `pickSentences.ts`. */
 
@@ -14,9 +14,14 @@ export function ordinal(n: number): string {
   return `${n}${suffix}`
 }
 
-/** Why the rule holds a member, after its 12-month return for a trend member. */
-export function trendReason(reason: TrendCalmReason): string {
-  return ` in a year with steady moves: ${ordinal(reason.trend_rank ?? 0)} strongest trend of ${reason.universe_size}`
+/** The words before a trend member's 12-month return. */
+export function trendBefore(reason: TrendCalmReason): string {
+  return `12 months to ${formatIstDate(reason.signal_date)}: `
+}
+
+/** The words after a trend member's 12-month return. */
+export function trendAfter(reason: TrendCalmReason): string {
+  return ` (${ordinal(reason.trend_rank ?? 0)} strongest trend of ${reason.universe_size})`
 }
 
 export function calmReason(reason: TrendCalmReason): string {
@@ -45,7 +50,7 @@ export function fundStill(rank: number): string {
 }
 
 export function youHold(quantity: string): string {
-  return `You hold ${quantity} ${quantity === '1' ? 'share' : 'shares'}.`
+  return `You hold ${formatShares(quantity)}.`
 }
 
 export const TRACKING_NOTE =
@@ -69,15 +74,49 @@ export function openLine(trade: string, signal: string): string {
   return `The review of ${formatIstDate(trade)} is open: it was worked out from the closes of ${formatIstDate(signal)}, and its entry prices fill in once the closes of ${formatIstDate(trade)} arrive.`
 }
 
-export const RESTATED =
-  'Some old prices have changed since the latest review was published, and a fresh walk of the rule now picks differently. The published review stands.'
+export function restatedLine(published: number, now: number): string {
+  const version = published === now ? '' : ` It was published under rule version ${published}, and the rule is now version ${now}.`
+  return `The fresh replay's list differs from the published one, because prices, sectors or the rule changed since. The published review stands.${version}`
+}
+
+export function waitingLine(trade: string, signal: string): string {
+  return `The review that trades on ${formatIstDate(trade)} is waiting for the closes of ${formatIstDate(signal)}. It is published once they are stored.`
+}
+
+export function firstPublished(publishedOn: string, review: string): string {
+  return `This list was first published here on ${formatIstDate(publishedOn)}, from the review of ${formatIstDate(review)}.`
+}
+
+export function upcomingLine(trade: string): string {
+  return `The review that trades on ${formatIstDate(trade)} is out. Start on that day.`
+}
+
+export function expiredLine(until: string): string {
+  return `These sizes were for the days to ${formatIstDate(until)}. The next sizes come with the next review.`
+}
+
+export const REFRESH_FAILED = 'What to do could not be read again, so the sizes are hidden until it can.'
+
+const GROWW_WAITING: Record<string, string> = {
+  no_groww_sync: 'Groww has not synced yet, so nothing is sized: the app cannot tell which of the 20 you hold.',
+  stale_groww_sync: 'Groww last synced before the previous session, so nothing is sized until it syncs again.',
+  incomplete_groww_sync: "Groww's last sync could not save every holding, so nothing is sized until it syncs again.",
+}
+
+export function growwWaiting(kind: string): string {
+  return GROWW_WAITING[kind] ?? 'Groww has not synced his whole book since the previous session, so nothing is sized.'
+}
+
+export const CHART_NOTE =
+  "The line is the book's marked value at each month end, after charges and the tax paid so far. The sold-and-taxed figure above is what selling everything on the last day would leave."
 
 export function totalLine(amount: string, charges: string): string {
   return `About ${formatAboutInr(amount)} in all, with about ${formatRupees(charges)} of charges.`
 }
 
-export function fellTo(amount: string, fellTo: string): string {
-  return `${formatRupees(amount)} would have fallen to about ${formatAboutInr(fellTo)} at the worst point.`
+export function fellTo(fall: string, amount: string, fellTo: string): string {
+  const size = formatPercent(fall.replace(/^-/, ''), { decimals: 0 })
+  return `A ${size} fall from its peak at the worst: ${formatRupees(amount)} at the peak would have become about ${formatAboutInr(fellTo)}.`
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -86,4 +125,3 @@ export function monthPair(months: readonly number[]): string {
   return months.map((month) => MONTHS[month - 1] ?? String(month)).join(' and ')
 }
 
-export const NO_GROWW = 'Groww has not synced yet, so the app cannot tell which of the 20 you hold.'

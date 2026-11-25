@@ -275,6 +275,25 @@
   font-size: 13px;
 }
 
+.tableHeading {
+  font-size: 14px;
+  font-weight: 650;
+  margin-bottom: calc(-1 * var(--ap-space-2));
+}
+
+.cellLabel {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .cellLabel {
+    display: inline;
+    color: var(--ap-text-muted);
+    font-family: var(--ap-font-sans, inherit);
+    font-size: 12px;
+  }
+}
+
 @media (max-width: 720px) {
   .row {
     grid-template-columns: 1fr;
