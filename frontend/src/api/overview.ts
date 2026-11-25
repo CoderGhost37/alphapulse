@@ -1,0 +1,30 @@
+import { useQuery } from '@tanstack/react-query'
+import { api } from './client'
+import type { components } from './schema'
+
+type Schemas = components['schemas']
+
+export type Overview = Schemas['OverviewOut']
+export type OverviewNextSteps = Schemas['OverviewNextStepsOut']
+export type OverviewNextStep = Schemas['OverviewNextStepOut']
+export type OverviewIndex = Schemas['OverviewIndexOut']
+export type OverviewAllowance = Schemas['OverviewAllowanceOut']
+export type OverviewWhere = Schemas['OverviewWhereOut']
+export type OverviewSectors = Schemas['OverviewSectorsOut']
+export type OverviewLargest = Schemas['OverviewLargestOut']
+export type OverviewFundRule = Schemas['OverviewFundRuleOut']
+export type OverviewTrendCalmRule = Schemas['OverviewTrendCalmRuleOut']
+export type OverviewFreshness = Schemas['OverviewFreshnessOut']
+export type OverviewFresh = Schemas['OverviewFreshOut']
+export type MoneyKind = Schemas['MoneyKind']
+
+export function useOverview() {
+  return useQuery({
+    queryKey: ['overview'],
+    queryFn: async (): Promise<Overview> => {
+      const { data, response } = await api.GET('/api/overview')
+      if (!data) throw new Error(`The overview could not be loaded (HTTP ${response.status}).`)
+      return data
+    },
+  })
+}

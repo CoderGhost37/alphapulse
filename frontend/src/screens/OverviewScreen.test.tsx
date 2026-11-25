@@ -1,0 +1,298 @@
+import { screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { Overview } from '../api/overview'
+import { renderApp } from '../test/renderApp'
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+const FAILED = 'This card could not be worked out. The error is in the api’s log.'
+
+function overview(overrides: Partial<Overview> = {}): Overview {
+  return {
+    as_of: '2026-11-26',
+    next_steps: {
+      reason: null,
+      month: '2026-10-01',
+      has_plan: true,
+      waiting: null,
+      steps: [
+        { isin: 'INE040A01034', name: 'HDFC Bank', symbol: 'HDFCBANK', action: 'trim', shares: '14', amount: '14000.00', part_done: false },
+        { isin: 'INE044A01036', name: 'Sun Pharma', symbol: 'SUNPHARMA', action: 'buy', shares: '12', amount: '21600.00', part_done: false },
+        { isin: 'INE090A01021', name: 'ICICI Bank', symbol: 'ICICIBANK', action: 'add', shares: '5', amount: '7000.00', part_done: true },
+      ],
+      left: 4,
+      total: 6,
+    },
+    index: {
+      reason: null,
+      value: '624000.00',
+      put_in: '600000.00',
+      gain: '24000.00',
+      twin_value: '636000.00',
+      twin_gain: '36000.00',
+      ahead: '-12000.00',
+      twin_as_of: '2026-11-25',
+      points: [
+        { day: '2026-09-30', put_in: '300000.00', twin: '301000.00' },
+        { day: '2026-10-30', put_in: '600000.00', twin: '612000.00' },
+        { day: '2026-11-25', put_in: '600000.00', twin: '636000.00' },
+      ],
+      left_out: { count: 2, value: '45000.00', unpriced: 0 },
+    },
+    allowance: {
+      reason: null,
+      financial_year: 2026,
+      allowance: '125000.00',
+      used: '95000.00',
+      left: '30000.00',
+      above: '0.00',
+      soon: [{ name: 'HDFCBANK', long_term_on: '2026-12-08', quantity: '14', gain: '2100.00' }],
+    },
+    where: {
+      reason: null,
+      slices: [
+        { kind: 'fund_list', value: '300000.00', percent: '48.08' },
+        { kind: 'both', value: '24000.00', percent: '3.85' },
+        { kind: 'mutual_fund', value: '300000.00', percent: '48.08' },
+      ],
+      total: '624000.00',
+      unpriced: [],
+      cash: '24000.00',
+      cash_on: '2026-11-20',
+      fund_list_known: true,
+      trend_calm_known: false,
+    },
+    sectors: {
+      reason: null,
+      bars: [
+        { label: 'Banks', value: '200000.00', percent: '61.54' },
+        { label: 'No sector', value: '125000.00', percent: '38.46' },
+      ],
+      stock_value: '325000.00',
+      heavy: { label: 'Banks', value: '200000.00', percent: '61.54' },
+    },
+    largest: {
+      reason: null,
+      holdings: [
+        { label: 'Parag Parikh Flexi Cap', name: 'Parag Parikh Flexi Cap Fund', value: '300000.00', percent: '48.08', gain: '15000.00', gain_percent: '5.2600' },
+        { label: 'HDFCBANK', name: 'HDFC Bank Ltd', value: '200000.00', percent: '32.05', gain: null, gain_percent: null },
+      ],
+    },
+    fund_picks: { reason: null, month: '2026-10-01', next_due: '2026-12-12', held: 9, size: 25 },
+    trend_calm: {
+      reason: null,
+      latest_trade: '2026-06-01',
+      next_trade: '2026-12-01',
+      size: 20,
+      held: 1,
+      rule_a_year: '14.51',
+      nifty_a_year: '11.05',
+      rule_worst_fall: '-62.97',
+      nifty_worst_fall: '-59.86',
+      chart: [
+        { day: '2006-06-30', rule: '598817', nifty: '600000' },
+        { day: '2026-11-23', rule: '9459892', nifty: '4561299' },
+      ],
+    },
+    freshness: {
+      reason: null,
+      groww: { day: '2026-11-26', age_days: 0, fresh: true, behind: 0 },
+      prices: { day: '2026-11-25', age_days: 1, fresh: false, behind: 2 },
+      fund_list: { day: '2026-10-01', age_days: 56, fresh: true, behind: 0 },
+      trades: { day: '2026-11-20', age_days: 6, fresh: false, behind: 3 },
+    },
+    ...overrides,
+  }
+}
+
+function stub(reading: Overview | Response, auth: Record<string, unknown> = {}) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/overview') return reading instanceof Response ? reading : json(reading)
+      if (url.pathname === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null, ...auth })
+      return json({})
+    }),
+  )
+}
+
+function card(name: string) {
+  return within(screen.getByRole('region', { name }))
+}
+
+describe('Overview', () => {
+  it('says it is loading until the cards arrive', async () => {
+    stub(overview())
+    renderApp('/overview')
+    expect(await screen.findByText('Loading the overview.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Next steps' })).toBeInTheDocument()
+  })
+
+  it('shows the unlock card while the portfolio is locked', async () => {
+    stub(overview(), { portfolio_lock_set: true, portfolio_unlocked: false })
+    renderApp('/overview')
+    expect(await screen.findByLabelText('Portfolio password')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Next steps' })).not.toBeInTheDocument()
+  })
+
+  it('offers to try again when the overview cannot be read', async () => {
+    stub(json({ detail: 'boom' }, 500))
+    renderApp('/overview')
+    expect(await screen.findByText('The overview could not be loaded (HTTP 500).')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('lays the cards out in order, each with a link to its detail', async () => {
+    stub(overview())
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+    expect(titles).toEqual([
+      'Next steps',
+      'Your money against an index fund',
+      'Where your money is',
+      'This year’s tax-free allowance',
+      'Your stocks by sector',
+      'Largest holdings',
+      'Fund picks',
+      'Trend & Calm',
+      'Is the data fresh?',
+    ])
+    expect(card('Next steps').getByRole('link', { name: 'See the full plan' })).toHaveAttribute('href', '/')
+    expect(card('This year’s tax-free allowance').getByRole('link', { name: 'Portfolio, Tax' })).toHaveAttribute('href', '/portfolio/tax')
+    expect(card('Is the data fresh?').getByRole('link', { name: 'Settings, System' })).toHaveAttribute('href', '/settings/system')
+  })
+
+  it('lists the next steps with their shares and rough rupees', async () => {
+    stub(overview())
+    renderApp('/overview')
+    const steps = card(await screen.findByRole('heading', { name: 'Next steps' }).then((heading) => heading.textContent ?? ''))
+    expect(steps.getByText('4 of 6 steps left')).toBeInTheDocument()
+    expect(steps.getByText('Sell 14 shares')).toBeInTheDocument()
+    expect(steps.getByText('₹14,000')).toBeInTheDocument()
+    expect(steps.getByText('Buy 12 shares')).toBeInTheDocument()
+    expect(steps.getByText('Buy the 5 shares left')).toBeInTheDocument()
+  })
+
+  it('says when nothing is left of the plan', async () => {
+    stub(overview({ next_steps: { ...overview().next_steps, steps: [], left: 0 } }))
+    renderApp('/overview')
+    expect(await screen.findByText('Every step of this month’s plan is done.')).toBeInTheDocument()
+  })
+
+  it('compares the holdings with the same rupees in a Nifty 50 index fund', async () => {
+    stub(overview())
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    const index = card('Your money against an index fund')
+    expect(
+      index.getByText('Your holdings are worth ₹6,24,000. The same rupees in a Nifty 50 index fund would be worth ₹6,36,000. You are ₹12,000 behind.'),
+    ).toBeInTheDocument()
+    expect(index.getByText('Your gain').nextSibling).toHaveTextContent('Up ▲+₹24,000.00')
+    expect(index.getByRole('img', { name: /Your holdings are worth ₹6,24,000 today/ })).toBeInTheDocument()
+    expect(index.getByText('Your holdings today')).toBeInTheDocument()
+    expect(index.getByText(/Dividends are left out on both sides/)).toBeInTheDocument()
+    expect(index.getByText(/Groww also lists 2 holdings with no lots yet, worth ₹45,000/)).toBeInTheDocument()
+  })
+
+  it('shows the allowance used with a meter and the lots turning long-term soon', async () => {
+    stub(overview())
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    const allowance = card('This year’s tax-free allowance')
+    expect(allowance.getByText('₹95,000 of ₹1,25,000 used · ₹30,000 left')).toBeInTheDocument()
+    expect(allowance.getByRole('meter', { name: 'Allowance used' })).toHaveAttribute('aria-valuenow', '95000')
+    expect(allowance.getByText(/HDFCBANK, 14 shares/)).toBeInTheDocument()
+    expect(allowance.getByText('8 Dec 2026')).toBeInTheDocument()
+  })
+
+  it('names every kind in the ring with rupees and percent, and the cash he stated outside it', async () => {
+    stub(overview())
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    const where = card('Where your money is')
+    const legend = within(where.getByRole('list'))
+    expect(legend.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Stocks on the fund list₹3,00,00048.1%',
+      'Stocks on both lists₹24,0003.9%',
+      'Mutual funds₹3,00,00048.1%',
+    ])
+    expect(where.getByText(/Cash in Groww, as you stated it on 20 Nov 2026: ₹24,000/)).toBeInTheDocument()
+    expect(where.getByText(/The Trend & Calm list is not stored yet/)).toBeInTheDocument()
+  })
+
+  it('warns when one sector is above a quarter of the stocks, and gives each holding its gain', async () => {
+    stub(overview())
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    expect(card('Your stocks by sector').getByText('Banks is 61.5% of your stocks, more than a quarter.')).toBeInTheDocument()
+    const largest = card('Largest holdings')
+    expect(largest.getByText('+₹15,000.00')).toHaveTextContent('Up ▲+₹15,000.00')
+    expect(largest.getByText('No lots yet')).toBeInTheDocument()
+  })
+
+  it('gives the two rules the same four lines', async () => {
+    stub(overview())
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    const fund = card('Fund picks')
+    expect(fund.getByText('Next list: after the Nov 2026 files arrive, about 12 Dec 2026.')).toBeInTheDocument()
+    expect(fund.getByText('You hold 9 of its 25.')).toBeInTheDocument()
+    expect(fund.getByText('Tracks the Nifty 50 closely; it has no long record.')).toBeInTheDocument()
+    const rule = card('Trend & Calm')
+    expect(rule.getByText('Next review: 1 Dec 2026.')).toBeInTheDocument()
+    expect(rule.getByText('You hold 1 of its 20.')).toBeInTheDocument()
+    expect(rule.getByText(/Replayed: 14.51% a year after charges and tax, against 11.05% for the Nifty 50, worst fall 63.0% against 59.9%/)).toBeInTheDocument()
+  })
+
+  it('says Trend & Calm is not available yet when nothing is stored', async () => {
+    stub(overview({ trend_calm: { ...overview().trend_calm, reason: 'The Trend and Calm rule has no stored review and record yet.', next_trade: null, chart: [] } }))
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    expect(card('Trend & Calm').getByText(/Not available yet\. The Trend and Calm rule has no stored review/)).toBeInTheDocument()
+  })
+
+  it('says how fresh each source is in words', async () => {
+    stub(overview())
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    const fresh = card('Is the data fresh?')
+    const rows = fresh.getAllByRole('listitem').map((item) => item.textContent)
+    expect(rows).toEqual([
+      'Groww holdings26 Nov 2026Fresh',
+      'Stock prices25 Nov 20262 holdings have an old or no price',
+      'Fund listOct 2026Fresh',
+      'Imported trades20 Nov 20263 holdings do not match the trades',
+    ])
+  })
+
+  it('shows a card that cannot be worked out with its reason and leaves the others', async () => {
+    stub(
+      overview({
+        index: { ...overview().index, reason: 'A holding in the ledger has no price yet, so the value today is not known.', points: [] },
+        sectors: { reason: FAILED, bars: [], stock_value: null, heavy: null },
+      }),
+    )
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    expect(card('Your money against an index fund').getByText(/A holding in the ledger has no price yet/)).toBeInTheDocument()
+    expect(card('Your stocks by sector').getByText(FAILED)).toBeInTheDocument()
+    expect(card('Largest holdings').getByText('HDFCBANK')).toBeInTheDocument()
+  })
+
+  it('says when nothing is held yet', async () => {
+    stub(
+      overview({
+        where: { ...overview().where, slices: [], total: '0.00', cash: null, cash_on: null },
+        largest: { reason: null, holdings: [] },
+        sectors: { reason: null, bars: [], stock_value: '0.00', heavy: null },
+      }),
+    )
+    renderApp('/overview')
+    expect(await screen.findByText('No holdings yet')).toBeInTheDocument()
+    expect(card('Where your money is').getByText('Nothing is held yet.')).toBeInTheDocument()
+  })
+})

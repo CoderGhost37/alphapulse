@@ -19,6 +19,23 @@ export const ACTION_TAG: Record<ActionKind, string> = {
   keep: 'Keep',
 }
 
+/** One step of the plan as the Overview lists it: `Sell all 10 shares`, `Buy 3 more shares`, `Sell the 4 shares left`. */
+export function nextStepLine(action: ActionKind, shares: string | null, partDone: boolean): string {
+  if (shares === null) return ACTION_TAG[action]
+  const sale = action === 'sell' || action === 'trim'
+  if (partDone) return `${sale ? 'Sell' : 'Buy'} the ${formatShares(shares)} left`
+  switch (action) {
+    case 'sell':
+      return `Sell all ${formatShares(shares)}`
+    case 'add':
+      return `Buy ${moreShares(shares)}`
+    case 'trim':
+      return `Sell ${formatShares(shares)}`
+    default:
+      return `Buy ${formatShares(shares)}`
+  }
+}
+
 /** The two steps of a plan, in the order he does them. Hold and keep go in "Nothing to do". */
 export const STEPS = [
   {

@@ -1,4 +1,4 @@
-import { Bell, Briefcase, CalendarDays, ChartLine, Layers, Settings, Waves } from 'lucide-react'
+import { Bell, Briefcase, CalendarDays, ChartLine, LayoutDashboard, Layers, Settings, Waves } from 'lucide-react'
 import { AdvancedListScreen } from './AdvancedListScreen'
 import { CandidatesScreen } from './CandidatesScreen'
 import { DossierScreen } from './DossierScreen'
@@ -8,6 +8,7 @@ import { HoldingsScreen } from './HoldingsScreen'
 import { JournalScreen } from './JournalScreen'
 import { MarketScreen } from './MarketScreen'
 import { NewsScreen } from './NewsScreen'
+import { OverviewScreen } from './OverviewScreen'
 import { RulesScreen } from './RulesScreen'
 import { SectorsScreen } from './SectorsScreen'
 import { SettingsScreen } from './SettingsScreen'
@@ -32,6 +33,15 @@ export const ENTRIES: readonly Entry[] = [
     label: 'Today',
     icon: CalendarDays,
     component: TodayScreen,
+    locked: true,
+  },
+  {
+    kind: 'screen',
+    id: 'overview',
+    path: '/overview',
+    label: 'Overview',
+    icon: LayoutDashboard,
+    component: OverviewScreen,
     locked: true,
   },
   {
