@@ -457,3 +457,33 @@ def test_a_review_stored_open_after_downtime_holds_back_the_next_until_backfille
         (TRADE, False),
         (date(2025, 12, 1), False),
     ]
+
+
+def test_a_missing_last_session_of_the_month_holds_the_review_until_its_bar_arrives(
+    clean_ops: Engine,
+) -> None:
+    with Session(clean_ops) as session:
+        ids = market(session, last=date(2025, 5, 28))
+        session.commit()
+    take(clean_ops)
+    with Session(clean_ops) as session:
+        # 30 May, the last session of May by the calendar, has no bar yet.
+        sessions(session, [date(2025, 5, 29), TRADE, date(2025, 6, 3), date(2025, 6, 4)], ids)
+        session.commit()
+
+    take(clean_ops)
+
+    assert [r.trade_date for r in reviews(clean_ops)] == [date(2024, 12, 2)]
+    with Session(clean_ops) as session:
+        run = session.scalars(select(TrendCalmRun).order_by(TrendCalmRun.id.desc())).first()
+        assert run is not None
+        assert run.record["waiting"]["prices_of"] == "2025-05-30"
+        sessions(session, [SIGNAL], ids)
+        session.commit()
+
+    take(clean_ops)
+
+    assert [(r.signal_date, r.trade_date) for r in reviews(clean_ops)] == [
+        (date(2024, 11, 29), date(2024, 12, 2)),
+        (SIGNAL, TRADE),
+    ]

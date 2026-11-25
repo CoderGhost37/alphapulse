@@ -353,6 +353,23 @@ def _signals(days: Sequence[date], calendar: Calendar) -> list[tuple[int, date]]
     return out
 
 
+def _missing(days: Sequence[date], i: int, calendar: Calendar) -> date | None:
+    """The first trading session by the market calendar that has no bar around the month
+    boundary after session `i`: the month's last session, or the next month's first. A signal
+    taken from the bars alone would otherwise be an earlier session when the last one's bar is
+    missing. None when both are stored.
+    """
+    day = days[i]
+    following = date(day.year + (day.month == 12), day.month % 12 + 1, 1)
+    last = calendar.previous_trading_day(following)
+    if last != day:
+        return last
+    first = calendar.next_trading_day(day)
+    if i + 1 < len(days) and days[i + 1] != first:
+        return first
+    return None
+
+
 def _present(h: rule.History) -> Callable[[int], frozenset[int]]:
     """The stocks, by place, with a close on a session, worked out once per session asked."""
     cache: dict[int, frozenset[int]] = {}
@@ -394,7 +411,14 @@ def _publish(
     written = 0
     if not stored_reviews(session):
         start = next(
-            (done for done in reversed(walked) if whole(done.signal) and whole(done.trade)), None
+            (
+                done
+                for done in reversed(walked)
+                if whole(done.signal)
+                and whole(done.trade)
+                and _missing(h.days, h.position[done.signal], calendar) is None
+            ),
+            None,
         )
         if start is None:
             return Published(0, None)
@@ -422,6 +446,10 @@ def _publish(
     for i, trade in _signals(h.days, calendar):
         if trade <= latest.trade_date or i < rule.YEAR_SESSIONS:
             continue
+        gap = _missing(h.days, i, calendar)
+        if gap is not None:
+            signal = gap if gap.month == h.days[i].month else h.days[i]
+            return Published(written, (signal, calendar.next_trading_day(signal), gap))
         if not rule.whole_session(present, i):
             return Published(written, (h.days[i], trade, h.days[i]))
         standing = found.standings.get(i) or rule.boards(h, [i])[i]
