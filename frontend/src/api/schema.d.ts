@@ -7804,7 +7804,7 @@ export interface components {
             cash_stated: boolean;
             /**
              * Earlier Sales Done
-             * @description The plan this one replaced in the same month had a sale ticked, or one that the Groww holdings this plan was built from show done. This plan's tax leaves those sales out unless their trades were uploaded.
+             * @description An earlier plan of the same month had a sale ticked, or one that the Groww holdings this plan was built from show done. This plan's tax leaves those sales out unless their trades were uploaded.
              */
             earlier_sales_done: boolean;
             /**

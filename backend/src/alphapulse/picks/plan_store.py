@@ -85,7 +85,7 @@ class RebuildRefusal(StrEnum):
 
 @dataclass(frozen=True)
 class LateTick:
-    """The latest tick on the current plan that is newer than Groww's latest sync."""
+    """The newest tick on any plan's step that is later than Groww's latest sync."""
 
     name: str
     placed_at: datetime

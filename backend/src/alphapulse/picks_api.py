@@ -368,9 +368,9 @@ class PicksPlanOut(BaseModel):
         description="Why the tax profile's figures were left out, when it is for another year."
     )
     earlier_sales_done: bool = Field(
-        description="The plan this one replaced in the same month had a sale ticked, or one "
-        "that the Groww holdings this plan was built from show done. This plan's tax leaves "
-        "those sales out unless their trades were uploaded."
+        description="An earlier plan of the same month had a sale ticked, or one that the "
+        "Groww holdings this plan was built from show done. This plan's tax leaves those sales "
+        "out unless their trades were uploaded."
     )
     late_split: list[str] = Field(
         description="Stocks with a split or bonus ex after a step's basis day and on or before "
