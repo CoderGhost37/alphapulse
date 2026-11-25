@@ -2,6 +2,7 @@
 publishes a due review open and closes it when its trade session arrives."""
 
 from datetime import UTC, date, datetime
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import Engine, select, update
@@ -9,7 +10,8 @@ from sqlalchemy.orm import Session
 from trendcalm_seed import SIGNAL, isin, market, sessions, weekdays
 
 from alphapulse.jobs.registry import JOBS
-from alphapulse.models import PriceBar, TrendCalmReview, TrendCalmRun
+from alphapulse.models import CorporateAction, PriceBar, TrendCalmReview, TrendCalmRun
+from alphapulse.models.enums import CorporateActionType, Source
 from alphapulse.trendcalm import backtest, rule, store
 
 NOW = datetime(2025, 6, 2, 9, 0, tzinfo=UTC)
@@ -280,3 +282,40 @@ def test_only_the_newest_runs_are_kept(clean_ops: Engine, seeded: dict[int, int]
         date(2025, 6, 4),
         date(2025, 6, 5),
     ][-store.RUNS_KEPT :]
+
+
+def test_a_demerger_confirmed_after_a_review_changes_the_record_not_the_review(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    take(clean_ops)
+    before = reviews(clean_ops)
+    with Session(clean_ops) as session:
+        session.add(
+            CorporateAction(
+                instrument_id=seeded[1],
+                type=CorporateActionType.DEMERGER,
+                ex_date=date(2025, 1, 6),
+                ratio_from=1,
+                ratio_to=1,
+                confirmed_at=NOW,
+                source=Source.MANUAL,
+                child_instrument_id=seeded[2],
+                cost_share_percent=Decimal(30),
+            )
+        )
+        sessions(session, [TRADE], seeded)
+        session.commit()
+
+    take(clean_ops)
+
+    after = reviews(clean_ops)
+    assert [(r.trade_date, r.members["rows"], r.leavers, r.entrants) for r in after[:1]] == [
+        (r.trade_date, r.members["rows"], r.leavers, r.entrants) for r in before[:1]
+    ]
+    assert [m["isin"] for m in after[1].members["rows"]] == [
+        m["isin"] for m in before[1].members["rows"]
+    ]
+    with Session(clean_ops) as session:
+        newest = session.scalars(select(TrendCalmRun).order_by(TrendCalmRun.id.desc())).first()
+        assert newest is not None
+        assert newest.record["fixes"]["demergers"] == 1

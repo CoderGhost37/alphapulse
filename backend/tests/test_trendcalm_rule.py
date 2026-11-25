@@ -581,3 +581,28 @@ def test_the_exact_rule_says_the_sector_cap_is_tested_on_entry_only() -> None:
 
     assert "tested when a stock enters" in caps
     assert "never sold for its sector" in caps
+
+
+def test_a_confirmed_demerger_owns_its_fall_and_is_never_an_unexplained_jump() -> None:
+    d = days(4)
+    found = rule.clean(
+        "INE000001010", d, [100, 100, 35, 35], [Demerger("INE000001010", d[2], Decimal(65))]
+    )
+
+    assert [round(x, 6) for x in found.close] == [35, 35, 35, 35]
+    assert found.fixes.actions == 0
+    assert [(e.position, e.action) for e in found.events] == [(2, False)]
+
+
+def test_a_stock_with_a_confirmed_large_demerger_stays_eligible() -> None:
+    n = 300
+    d = days(n)
+    prices = [p * (1.0 if k >= 280 else 1 / 0.35) for k, p in enumerate(flat(n, 30.0))]
+    volume = array("d", [1000.0]) * n
+    stock = rule.history(
+        d,
+        {"INE000000A10": (array("d", prices), volume)},
+        [Demerger("INE000000A10", d[280], Decimal(65))],
+    )
+
+    assert len(rule.measures(stock, [290])[290]) == 1

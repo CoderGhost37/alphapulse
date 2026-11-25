@@ -306,25 +306,10 @@ def clean(
     """
     out = array("d", close)
     present = [k for k, value in enumerate(out) if not math.isnan(value)]
-    v = [out[k] for k in present]
-    ticks: list[tuple[int, int]] = []
     events: list[Event] = []
-    for i in range(1, len(v) - 1):
-        a, b = v[i] / v[i - 1] - 1, v[i + 1] / v[i] - 1
-        if (a > TICK_UP and b < TICK_UP_BACK) or (a < TICK_DOWN and b > TICK_DOWN_BACK):
-            v[i] = v[i - 1]
-            ticks.append((present[i], present[i + 1]))
-    for i in range(len(v) - 1, 0, -1):
-        a = v[i] / v[i - 1] - 1
-        if (a > ACTION_UP or a < ACTION_DOWN) and (isin, days[present[i]]) not in REAL_MOVES:
-            ratio = v[i] / v[i - 1]
-            for j in range(i):
-                v[j] *= ratio
-            events.append(Event(present[i], ratio, action=True))
-    actions = len(events)
-    for k, value in zip(present, v, strict=True):
-        out[k] = value
     applied = 0
+    # A confirmed demerger explains the move across its ex-date, so it is applied first: the
+    # part that left is never taken for an unexplained jump, nor adjusted twice.
     for demerger in demergers:
         if demerger.isin != isin:
             continue
@@ -334,6 +319,24 @@ def clean(
                 out[k] *= keep
         events.append(Event(bisect_left(days, demerger.ex_date), keep, action=False))
         applied += 1
+    v = [out[k] for k in present]
+    ticks: list[tuple[int, int]] = []
+    for i in range(1, len(v) - 1):
+        a, b = v[i] / v[i - 1] - 1, v[i + 1] / v[i] - 1
+        if (a > TICK_UP and b < TICK_UP_BACK) or (a < TICK_DOWN and b > TICK_DOWN_BACK):
+            v[i] = v[i - 1]
+            ticks.append((present[i], present[i + 1]))
+    actions = 0
+    for i in range(len(v) - 1, 0, -1):
+        a = v[i] / v[i - 1] - 1
+        if (a > ACTION_UP or a < ACTION_DOWN) and (isin, days[present[i]]) not in REAL_MOVES:
+            ratio = v[i] / v[i - 1]
+            for j in range(i):
+                v[j] *= ratio
+            events.append(Event(present[i], ratio, action=True))
+            actions += 1
+    for k, value in zip(present, v, strict=True):
+        out[k] = value
     return Cleaned(
         out,
         tuple(sorted(events, key=lambda e: e.position)),
