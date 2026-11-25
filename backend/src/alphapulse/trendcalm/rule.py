@@ -17,7 +17,7 @@ from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
@@ -598,6 +598,9 @@ class Member:
     calm_rank: int | None = None
     r12: float | None = None
     vol: float | None = None
+    # It stayed at this review only by the young-winner test, past `KEEP_RANK`. An entrant or a
+    # re-picked leaver never carries it.
+    kept_young: bool = False
 
 
 @dataclass(frozen=True)
@@ -673,7 +676,7 @@ def review(
         )
         keep = YOUNG_KEEP_RANK if young else KEEP_RANK
         if rank <= keep:
-            kept.append(m)
+            kept.append(replace(m, kept_young=rank > KEEP_RANK))
         else:
             leavers.append(
                 Leaver(m.isin, m.sleeve, m.entered, m.entry_price, LeftWhy.RANK, rank, keep)
@@ -720,6 +723,7 @@ def review(
                 standing.calm_rank,
                 standing.measure.r12,
                 standing.measure.vol,
+                m.kept_young,
             )
         )
     return Review(
@@ -751,11 +755,8 @@ def _covered(present: Callable[[int], AbstractSet[Hashable]], k: int) -> bool:
 
 
 def kept_to(member: Member) -> int | None:
-    """The rank a member ranked past `KEEP_RANK` in its own sleeve was kept to: only a young
-    winner stays there. None for a member within `KEEP_RANK`.
-    """
-    rank = member.trend_rank if member.sleeve is Sleeve.TREND else member.calm_rank
-    return YOUNG_KEEP_RANK if rank is not None and rank > KEEP_RANK else None
+    """The rank a member kept by the young-winner test was kept to. None for any other."""
+    return YOUNG_KEEP_RANK if member.kept_young else None
 
 
 def month_ends(days: Sequence[date]) -> list[int]:

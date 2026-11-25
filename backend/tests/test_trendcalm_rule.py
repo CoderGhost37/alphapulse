@@ -626,9 +626,16 @@ def test_coverage_counts_the_stocks_that_closed_on_both_sessions() -> None:
     assert not rule.whole_session(present.__getitem__, 2)
 
 
-def test_a_member_past_rank_twenty_is_kept_to_forty_as_a_young_winner() -> None:
-    def ranked_at(sleeve: Sleeve, rank: int) -> Member:
-        return Member(isin(1), sleeve, TRADE, Decimal(1), rank, rank)
+def test_only_a_member_kept_by_the_young_winner_test_says_it_was_kept() -> None:
+    order = list(range(100, 140))
+    order.insert(34, 1)
+    young = member(1, Sleeve.TREND, date(2025, 12, 1), "90")
+    # Eight of one sector at the top: the caps let a stock ranked past 20 enter.
+    sectors = {isin(k): "banks" for k in range(100, 125)}
+    found = run([young], ranked(order, list(range(200, 240)), price=100.0), sectors)
 
-    assert rule.kept_to(ranked_at(Sleeve.TREND, 33)) == 40
-    assert rule.kept_to(ranked_at(Sleeve.CALM, 20)) is None
+    kept = {m.isin: rule.kept_to(m) for m in found.members}
+    assert kept[isin(1)] == 40
+    entrants = [m for m in found.members if m.isin in found.entrants]
+    assert any((m.trend_rank or 0) > 20 for m in entrants if m.sleeve is Sleeve.TREND)
+    assert all(kept[m.isin] is None for m in entrants)

@@ -218,6 +218,7 @@ def _member_json(m: Member) -> dict[str, Any]:
         "calm_rank": m.calm_rank,
         "r12": _text(m.r12),
         "vol": _text(m.vol),
+        "kept_young": m.kept_young,
     }
 
 
@@ -231,6 +232,7 @@ def _member(row: Mapping[str, Any]) -> Member:
         row["calm_rank"],
         _float(row["r12"]),
         _float(row["vol"]),
+        row.get("kept_young", False),
     )
 
 
