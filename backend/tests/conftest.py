@@ -88,7 +88,8 @@ def clean_ops(engine: Engine) -> Iterator[Engine]:
                     "instrument, upstox_instrument, auth_session, auth_failure, auth_credential, "
                     "portfolio_lock, portfolio_unlock, portfolio_unlock_failure, "
                     "tax_rule, scheme_tax_class, provider_status, account, transaction, lot, "
-                    "lot_match, corporate_action, cash_flow, index_valuation, valuation_upload "
+                    "lot_match, corporate_action, cash_flow, index_valuation, valuation_upload, "
+                    "picks_plan_line, picks_plan "
                     "RESTART IDENTITY CASCADE"
                 )
             )

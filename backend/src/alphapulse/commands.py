@@ -4,6 +4,7 @@ import getpass
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from alphapulse.corporate_actions.importer import import_nse_file
 from alphapulse.db import create_db_engine
 from alphapulse.groww.trade_import import TradeImport, Verdict, import_trades
 from alphapulse.instruments import tracking
+from alphapulse.jobs.job import JobContext
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
 from alphapulse.market_calendar_store import import_holiday_list, parse_holiday_csv
@@ -30,6 +32,8 @@ from alphapulse.models.enums import (
     Source,
     UpstoxSegment,
 )
+from alphapulse.picks import plan_store
+from alphapulse.picks.plan import PlanWaiting
 from alphapulse.raw_store import RawStore
 from alphapulse.scoring.backtest import take_backtest
 from alphapulse.settings import Settings
@@ -57,6 +61,49 @@ def run_job(settings: Settings, name: str) -> int:
         return 0
     print(f"{outcome}: {result.error}")
     return 1
+
+
+PLAN_WAITING = {
+    None: "No month of fund holdings that covers enough schemes is stored.",
+    PlanWaiting.NO_GROWW_SYNC: "Groww's holdings have never synced.",
+    PlanWaiting.STALE_GROWW_SYNC: "Groww's latest sync is older than the previous trading "
+    "session. Run the groww_holdings job first.",
+    PlanWaiting.MISSING_CLOSE: "A pick or a holding has no daily close on file. Run the "
+    "daily_bars job first.",
+    PlanWaiting.NO_STOCK_MONEY: "Groww's holdings have no stock money to split.",
+    PlanWaiting.INCOMPLETE_GROWW_SYNC: "Groww's latest sync left a holding unsaved, such as an "
+    "ISIN the app does not know. See the groww_holdings run on Settings, System.",
+    PlanWaiting.SPLIT_PENDING: "A split or bonus went ex after a stock's last close. Wait for "
+    "the next daily_bars run.",
+}
+
+
+def rebuild_plan(settings: Settings, clock: Clock = utc_now) -> int:
+    """Build a new fund picks plan from today's holdings whatever the state of the current one,
+    under the same data conditions, as a manual run of the `picks_plan` job and under its lock.
+    """
+    built: list[plan_store.Built] = []
+
+    def rebuild(context: JobContext) -> int:
+        built.append(plan_store.build(context.session, context.started_at, rebuild=True))
+        return built[-1].rows
+
+    engine = create_db_engine(settings)
+    try:
+        result = Runner(engine, clock=clock).run_now(replace(JOBS["picks_plan"], run=rebuild))
+    finally:
+        engine.dispose()
+    if result.status is not JobStatus.SUCCEEDED:
+        print(f"picks_plan run {result.run_id} {result.status}: {result.error}")
+        return 1
+    found = built[-1]
+    if found.plan_id is None:
+        print(f"No plan was built. {PLAN_WAITING.get(found.waiting, found.waiting)}")
+        return 1
+    print(
+        f"Built plan {found.plan_id} with {found.rows - 1} steps. Ticks on the old plan stay on it."
+    )
+    return 0
 
 
 def import_calendar(settings: Settings, year: int, path: Path) -> int:

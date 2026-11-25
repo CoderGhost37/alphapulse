@@ -1,19 +1,22 @@
 """What the Today and Fund picks screens read: the list India's fund managers hold most, and what
-to do about each stock he holds or lacks. Money, prices and weights are strings. Nothing here
-places an order: Kushagra places every order himself.
+to do about each stock he holds or lacks, from the month's stored plan once one is built. Money,
+prices and weights are strings. Nothing here places an order: Kushagra places every order
+himself, and a tick that a step is placed is a note for him that goes nowhere.
 """
 
-from datetime import date
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from alphapulse.auth_api import BookVisible
 from alphapulse.http_body import problems
-from alphapulse.models.enums import NewsSource, SchemeChangeStatus, SectorStage
-from alphapulse.picks import conviction, method, read
+from alphapulse.models.enums import NewsSource, PlanTaxRefusal, SchemeChangeStatus, SectorStage
+from alphapulse.picks import conviction, method, plan, plan_store, read
 from alphapulse.picks.method import (
     Action,
     Add,
@@ -33,6 +36,15 @@ from alphapulse.picks.method import (
     Sizing,
     Trim,
 )
+from alphapulse.picks.plan import PlanWaiting
+from alphapulse.picks.plan_store import (
+    PlanLineNotFoundError,
+    PlanLineNotSizedError,
+    PlannedToday,
+    PlanNotCurrentError,
+    PlanView,
+    Step,
+)
 from alphapulse.system_api import Db, IstDatetime, Now
 
 router = APIRouter(prefix="/api/picks", tags=["picks"])
@@ -41,10 +53,19 @@ today_router = APIRouter(prefix="/api/picks", tags=["picks"])
 
 MONEY = Decimal("0.0001")
 MonthText = Annotated[str, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="YYYY-MM")]
+IsinPath = Annotated[str, Path(pattern=r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")]
 
 
 def _money(value: Decimal) -> str:
     return str(value.quantize(MONEY))
+
+
+def _maybe_money(value: Decimal | None) -> str | None:
+    return None if value is None else _money(value)
+
+
+def _maybe_text(value: Decimal | None) -> str | None:
+    return None if value is None else str(value)
 
 
 class PicksMonthOut(BaseModel):
@@ -124,13 +145,85 @@ PicksSizingOut = Annotated[
 ]
 
 
+class PicksStepOut(BaseModel):
+    """One action as the stored plan sized it, its tax, and what Groww shows of it now."""
+
+    can_tick: bool = Field(
+        description="A step he can place and tick: a sale, an add, or a buy of at least one "
+        "share. Holds, keeps and a buy below one share have nothing to place."
+    )
+    placed_at: IstDatetime | None = Field(
+        description="When he ticked it as placed in Groww. A note for him, sent nowhere."
+    )
+    charges: str | None = Field(
+        description="Estimated Groww charges on the step at the plan's price. None with nothing "
+        "to place."
+    )
+    short_gain: str | None = Field(
+        description="A sale's short-term gain at the plan's price, before charges. None when "
+        "not worked out."
+    )
+    long_gain: str | None = Field(description="A sale's long-term gain, likewise.")
+    tax_refused: str | None = Field(description="Why a sale's tax is not estimated.")
+    tax_refused_kind: PlanTaxRefusal | None = Field(
+        description="trades: the sale's trades are missing or do not match Groww, so uploading "
+        "them fixes it. lot: a lot or a rule cannot be estimated. None with an estimate."
+    )
+    long_term_on: date | None = Field(
+        description="The first day within 60 days that some of a sale's short-term shares turn "
+        "long-term."
+    )
+    long_term_shares: str | None = Field(description="The shares that turn long-term that day.")
+    wait_saves: str | None = Field(
+        description="The tax for the year that selling on long_term_on instead would save, at "
+        "the same price. None when it cannot be worked out soundly, such as in another "
+        "financial year."
+    )
+    expected_quantity: str | None = Field(
+        description="Groww's quantity once the step is done. None for a buy below one share."
+    )
+    plan_price: str | None = Field(description="The close the step was sized on.")
+    plan_price_day: date | None
+    cash_after: str | None = Field(
+        description="For a buy or add: the sales net of charges less this and every earlier buy "
+        "with charges, at the plan's prices. Negative is new money needed."
+    )
+    groww_quantity: str | None = Field(
+        description="Groww's quantity in its latest sync after the plan was built. None before "
+        "any such sync."
+    )
+    groww_done: bool = Field(
+        description="Groww shows the step done: a sale at or below the expected quantity, a buy "
+        "or add at or above it."
+    )
+    groww_differs: bool = Field(
+        description="Groww's quantity moved, but not to done, or moved the wrong way, or a "
+        "split or bonus changed it."
+    )
+    shares_left: str | None = Field(
+        description="The shares still to sell or buy to reach expected_quantity, when Groww's "
+        "quantity moved the right way but not all the way. None otherwise."
+    )
+    split_since: date | None = Field(
+        description="The first ex-date of a split or bonus after the step's basis day (the "
+        "earlier of its price day and two sessions before the plan's Groww holdings), up to "
+        "today. It changes Groww's count with no trade, so while it is set Groww shows the step "
+        "done only for a full sale at none."
+    )
+    drift_pct: str | None = Field(description="The latest close against the plan's price.")
+
+
 class _ActionOut(BaseModel):
     isin: str
     name: str
     symbol: str | None
+    industry: str | None = Field(
+        description="The fund file's industry. None when no fund holds it."
+    )
     price: PicksPriceOut | None
     news: list[PicksNewsOut] = Field(description="Up to 3 items from the last 14 days.")
     sector: PicksSectorOut | None
+    step: PicksStepOut | None = Field(description="The plan's step. None with no plan.")
 
 
 class PicksBuyOut(_ActionOut):
@@ -217,6 +310,61 @@ class PicksCountsOut(BaseModel):
     keep: int
 
 
+class PicksPlanOut(BaseModel):
+    id: int
+    month: str = Field(description="The fund month whose list it follows, YYYY-MM.")
+    built_at: IstDatetime
+    holdings_as_of: date = Field(description="The Groww sync it was built from.")
+    list_changed_on: date | None = Field(
+        description="The day a corrected file for the month was stored after the plan was "
+        "built. The plan keeps its steps."
+    )
+    rule_changed: bool = Field(
+        description="The rule's constants changed after the plan was built. The plan keeps its "
+        "steps."
+    )
+    next_list_due: date = Field(description="About when the next month's list is due.")
+    groww_synced_at: IstDatetime | None = Field(description="Groww's latest sync.")
+    trades_through: date | None = Field(
+        description="The newest trade on file when the plan was built, which its tax rests on."
+    )
+    sales: str = Field(description="Sells and trims at the plan's prices.")
+    sale_charges: str = Field(description="Estimated charges on the sales.")
+    buys: str = Field(description="Buys and adds at the plan's prices.")
+    buy_charges: str = Field(description="Estimated charges on the buys.")
+    cash_needed: str = Field(
+        description="Buys and their charges less the sales net of theirs. Negative is cash left "
+        "over. Tax is never in it: Groww pays the whole sale money."
+    )
+    tax: str | None = Field(
+        description="The estimated tax the sales that could be estimated add to the year, "
+        "together. It covers only those sales when tax_unestimated is above 0: a sale left out "
+        "may be a loss. None when the year's tax is not known or no sale could be estimated."
+    )
+    tax_unestimated: int = Field(description="Sales with no tax estimate.")
+    tax_refused: str | None = Field(description="Why tax is None.")
+    exemption_used: str | None = Field(
+        description="How much of the yearly long-term exemption the sales use."
+    )
+    tax_note: str | None = Field(
+        description="Why the tax profile's figures were left out, when it is for another year."
+    )
+    steps_done: int = Field(description="Steps ticked as placed or that Groww shows done.")
+    steps_total: int = Field(description="Steps he can place.")
+
+
+class PicksMatchOut(BaseModel):
+    pct: str | None = Field(
+        description="The sum over the picks of the smaller of his share and the target share, "
+        "as percents of the budget, so kept stocks are outside it. From the plan's weights when "
+        "there is a plan. None before Groww's first sync, or when a held pick has no close."
+    )
+
+
+class PicksTrackingOut(BaseModel):
+    started_on: date | None = Field(description="The day of his first plan.")
+
+
 class PicksTodayOut(BaseModel):
     status: Literal["ready", "no_fund_data"]
     as_of: IstDatetime
@@ -224,9 +372,25 @@ class PicksTodayOut(BaseModel):
     portfolio: PicksPortfolioOut | None
     counts: PicksCountsOut
     actions: list[PicksActionOut] = Field(
-        description="Sell, trim, buy, add, hold, keep; largest amount first within each."
+        description="Sell, trim, buy, add, hold, keep; largest amount first within each. From "
+        "the plan's stored lines when there is a plan, else the live advice."
     )
+    plan: PicksPlanOut | None = Field(description="The current plan. None before it is built.")
+    plan_waiting: PlanWaiting | None = Field(
+        description="Why there is no plan for the current list yet. None with a plan."
+    )
+    waiting_for: list[str] = Field(
+        description="The stocks a split_pending wait is about. Empty otherwise."
+    )
+    match: PicksMatchOut
+    tracking: PicksTrackingOut
     method: list[str] = Field(description="How the list and the actions are worked out.")
+
+
+class PicksPlacedIn(BaseModel):
+    placed: StrictBool = Field(
+        description="True ticks the step as placed in Groww; false clears it."
+    )
 
 
 class PicksPickOut(BaseModel):
@@ -334,15 +498,57 @@ def _sizing(
             return PicksNoBudgetOut(kind="no_budget")
 
 
+@dataclass(frozen=True)
+class _Seen:
+    """What an action is shown with beside the rule."""
+
+    context: read.Context
+    industries: Mapping[str, str]
+    steps: Mapping[str, Step]
+
+
+def _step(seen: _Seen, isin: str, instrument_id: int | None) -> PicksStepOut | None:
+    found = seen.steps.get(isin)
+    if found is None:
+        return None
+    line = found.line
+    close = None if instrument_id is None else seen.context.closes.get(instrument_id)
+    return PicksStepOut(
+        can_tick=line.sized,
+        placed_at=line.placed_at,
+        charges=_maybe_money(line.charges),
+        short_gain=_maybe_money(line.short_gain),
+        long_gain=_maybe_money(line.long_gain),
+        tax_refused=line.tax_refused,
+        tax_refused_kind=line.tax_refused_kind,
+        long_term_on=line.long_term_on,
+        long_term_shares=_maybe_text(line.long_term_shares),
+        wait_saves=_maybe_money(line.wait_saves),
+        expected_quantity=_maybe_text(line.expected_quantity),
+        plan_price=_maybe_text(line.price),
+        plan_price_day=line.price_day,
+        cash_after=_maybe_money(found.cash_after),
+        groww_quantity=_maybe_text(found.groww.quantity),
+        groww_done=found.groww.done,
+        groww_differs=found.groww.differs,
+        shares_left=_maybe_text(found.groww.left),
+        split_since=found.split_since,
+        drift_pct=_maybe_text(plan.drift_pct(line.price, None if close is None else close.price)),
+    )
+
+
 def _about(
-    context: read.Context, isin: str, name: str, symbol: str | None, instrument_id: int | None
+    seen: _Seen, isin: str, name: str, symbol: str | None, instrument_id: int | None
 ) -> dict[str, object]:
+    context = seen.context
     sector = None if instrument_id is None else context.sectors.get(instrument_id)
     news = () if instrument_id is None else context.news.get(instrument_id, ())
     return {
         "isin": isin,
         "name": name,
         "symbol": symbol,
+        "industry": seen.industries.get(isin),
+        "step": _step(seen, isin, instrument_id),
         "price": _price(context, instrument_id),
         "news": [
             PicksNewsOut(
@@ -362,29 +568,29 @@ def _about(
     }
 
 
-def _of_pick(context: read.Context, pick: Pick) -> dict[str, object]:
+def _of_pick(seen: _Seen, pick: Pick) -> dict[str, object]:
     stock = pick.ranked.stock
     return {
-        **_about(context, stock.isin, stock.name, stock.symbol, stock.instrument_id),
+        **_about(seen, stock.isin, stock.name, stock.symbol, stock.instrument_id),
         "standing": _standing(pick.ranked),
         "target_weight_pct": str(pick.target_weight_pct),
         "uncapped_weight_pct": str(pick.uncapped_weight_pct),
     }
 
 
-def _of_held(context: read.Context, held: Held) -> dict[str, object]:
+def _of_held(seen: _Seen, held: Held) -> dict[str, object]:
     return {
-        **_about(context, held.isin, held.name, held.symbol, held.instrument_id),
+        **_about(seen, held.isin, held.name, held.symbol, held.instrument_id),
         "held": _held(held),
     }
 
 
-def _action(context: read.Context, action: Action) -> PicksActionOut:
+def _action(seen: _Seen, action: Action) -> PicksActionOut:
     match action:
         case Buy(pick=pick, target_value=target, sizing=sizing):
             return PicksBuyOut.model_validate(
                 {
-                    **_of_pick(context, pick),
+                    **_of_pick(seen, pick),
                     "action": "buy",
                     "target_value": None if target is None else _money(target),
                     "sizing": _sizing(sizing),
@@ -394,7 +600,7 @@ def _action(context: read.Context, action: Action) -> PicksActionOut:
             out = PicksAddOut if isinstance(action, Add) else PicksTrimOut
             return out.model_validate(
                 {
-                    **_of_pick(context, action.pick),
+                    **_of_pick(seen, action.pick),
                     "held": _held(action.held),
                     "action": "add" if isinstance(action, Add) else "trim",
                     "current_weight_pct": str(action.current_weight_pct),
@@ -405,7 +611,7 @@ def _action(context: read.Context, action: Action) -> PicksActionOut:
         case Hold(pick=pick, held=held, why=why, current_weight_pct=current):
             return PicksHoldOut.model_validate(
                 {
-                    **_of_pick(context, pick),
+                    **_of_pick(seen, pick),
                     "held": _held(held),
                     "action": "hold",
                     "current_weight_pct": None if current is None else str(current),
@@ -415,7 +621,7 @@ def _action(context: read.Context, action: Action) -> PicksActionOut:
         case Keep(standing=standing, held=held):
             return PicksKeepOut.model_validate(
                 {
-                    **_of_held(context, held),
+                    **_of_held(seen, held),
                     "action": "keep",
                     "standing": _standing(standing),
                     "exit_rank": method.EXIT_RANK,
@@ -424,7 +630,7 @@ def _action(context: read.Context, action: Action) -> PicksActionOut:
         case Sell(standing=standing, held=held, current_weight_pct=current):
             return PicksSellOut.model_validate(
                 {
-                    **_of_held(context, held),
+                    **_of_held(seen, held),
                     "action": "sell",
                     "standing": None if standing is None else _standing(standing),
                     "shares": str(held.quantity),
@@ -455,12 +661,34 @@ def _counts(actions: list[PicksActionOut]) -> PicksCountsOut:
     return PicksCountsOut(**{kind: names.count(kind) for kind in PicksCountsOut.model_fields})
 
 
-@today_router.get("/today")
-def picks_today(db: Db, now: Now) -> PicksTodayOut:
-    """What to do today to match the current fund picks: one action for each pick and for each
-    stock in Groww's latest holdings, with the reasons.
-    """
-    found = read.today(db, now)
+def _plan_out(view: PlanView) -> PicksPlanOut:
+    row, spent = view.row, view.costs
+    return PicksPlanOut(
+        id=row.id,
+        month=f"{row.month:%Y-%m}",
+        built_at=row.built_at,
+        holdings_as_of=row.holdings_as_of,
+        list_changed_on=view.list_changed_on,
+        rule_changed=view.rule_changed,
+        next_list_due=plan.next_list_due(row.month),
+        groww_synced_at=view.groww_synced_at,
+        trades_through=row.trades_through,
+        sales=_money(spent.sales),
+        sale_charges=_money(spent.sale_charges),
+        buys=_money(spent.buys),
+        buy_charges=_money(spent.buy_charges),
+        cash_needed=_money(spent.cash_needed),
+        tax=_maybe_money(row.tax_total),
+        tax_unestimated=row.tax_unestimated,
+        tax_refused=row.tax_refused,
+        exemption_used=_maybe_money(row.exemption_used),
+        tax_note=row.tax_note,
+        steps_done=view.done,
+        steps_total=view.total,
+    )
+
+
+def _today_out(found: PlannedToday | None, now: datetime) -> PicksTodayOut:
     if found is None:
         return PicksTodayOut(
             status="no_fund_data",
@@ -469,14 +697,20 @@ def picks_today(db: Db, now: Now) -> PicksTodayOut:
             portfolio=None,
             counts=_counts([]),
             actions=[],
+            plan=None,
+            plan_waiting=None,
+            waiting_for=[],
+            match=PicksMatchOut(pct=None),
+            tracking=PicksTrackingOut(started_on=None),
             method=list(method.METHOD),
         )
-    actions = [_action(found.context, action) for action in found.advice.actions]
+    seen = _Seen(found.context, found.industries, found.steps)
+    actions = [_action(seen, action) for action in found.advice.actions]
     budget = found.advice.budget
     return PicksTodayOut(
         status="ready",
         as_of=now,
-        month=_month_out(found.consensus.month),
+        month=_month_out(found.month),
         portfolio=PicksPortfolioOut(
             holdings_as_of=found.holdings_as_of,
             stock_value=_money(budget.stock_value),
@@ -487,8 +721,45 @@ def picks_today(db: Db, now: Now) -> PicksTodayOut:
         ),
         counts=_counts(actions),
         actions=actions,
+        plan=None if found.plan is None else _plan_out(found.plan),
+        plan_waiting=found.waiting,
+        waiting_for=list(found.waiting_for),
+        match=PicksMatchOut(
+            pct=None
+            if found.holdings_as_of is None
+            else _maybe_text(plan.match_pct(found.advice.actions))
+        ),
+        tracking=PicksTrackingOut(started_on=found.started_on),
         method=list(method.METHOD),
     )
+
+
+@today_router.get("/today")
+def picks_today(db: Db, now: Now) -> PicksTodayOut:
+    """What to do to match the current fund picks: one action for each pick and for each stock
+    in Groww's holdings, with the reasons. From the month's stored plan once it is built, with
+    its costs, tax and what Groww shows of each step.
+    """
+    return _today_out(plan_store.today(db, now), now)
+
+
+@today_router.put("/plan/{plan_id}/lines/{isin}/placed", responses=problems(404, 409, 422))
+def set_step_placed(
+    plan_id: int, isin: IsinPath, body: PicksPlacedIn, db: Db, now: Now
+) -> PicksTodayOut:
+    """Tick a step of the current plan as placed in Groww, or clear the tick. A note for him:
+    nothing is sent anywhere. Answers with the same body as `GET /api/picks/today`.
+    """
+    try:
+        plan_store.set_placed(db, plan_id, isin, body.placed, now)
+    except PlanNotCurrentError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
+    except PlanLineNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None
+    except PlanLineNotSizedError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    db.commit()
+    return _today_out(plan_store.today(db, now), now)
 
 
 @router.get("", responses=problems(404))

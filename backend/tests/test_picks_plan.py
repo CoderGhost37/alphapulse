@@ -1,0 +1,720 @@
+"""The stored monthly plan: the `picks_plan` job that builds it, `GET /api/picks/today` reading
+it, and the tick that marks a step placed.
+
+The world is `test_picks_api`'s: 40 stocks closing at 100 on 20 Nov 2026, October's list, and
+the clock at 10:00 IST on Monday 23 Nov 2026, so the previous trading session is Friday 20 Nov.
+Holding 50 of stock 1, 10 of stock 30 and 10 of stock 40 gives a trim of 47 of stock 1, a keep of
+stock 30 (rank 30), a sale of stock 40 (rank 40) and a buy of each other pick.
+"""
+
+import threading
+import time
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from api_client import api_client, lock_portfolio
+from conftest import FakeClock
+from ledger_seed import listed_action
+from picks_seed import bar, ingest, isin, month, row, standard_rows
+from sqlalchemy import Engine, event, select, text, update
+from sqlalchemy.orm import Session
+from test_picks_api import NOW, World, by_isin, october, today
+
+from alphapulse.api import create_app
+from alphapulse.clock import IST
+from alphapulse.commands import rebuild_plan
+from alphapulse.jobs.registry import JOBS
+from alphapulse.jobs.runner import Runner
+from alphapulse.market_calendar import Holiday
+from alphapulse.market_calendar_store import import_holiday_list
+from alphapulse.models import Instrument, PicksPlan, ProviderStatus
+from alphapulse.models.enums import JobStatus, ListedAction, Source
+from alphapulse.picks import plan_store
+from alphapulse.picks.charges import Side, charges
+from alphapulse.picks.plan import PlanWaiting
+from alphapulse.settings import Settings
+
+D = Decimal
+HOLDINGS = [(1, "50"), (30, "10"), (40, "10")]
+
+
+@pytest.fixture
+def world(clean_ops: Engine, tmp_path: Any) -> World:
+    return World(clean_ops, tmp_path)
+
+
+def run(world: World, at: datetime = NOW) -> int:
+    result = Runner(world.engine, clock=FakeClock(at)).run_now(JOBS["picks_plan"])
+    assert result.status is JobStatus.SUCCEEDED, result.error
+    assert result.rows_changed is not None
+    return result.rows_changed
+
+
+def plans(world: World) -> list[PicksPlan]:
+    with Session(world.engine) as session:
+        return list(session.scalars(select(PicksPlan).order_by(PicksPlan.id)))
+
+
+def ready(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    world.holds(HOLDINGS)
+
+
+def tick(world: World, plan_id: int, i: int, placed: bool = True, at: datetime = NOW) -> Any:
+    clock = FakeClock(at, step=timedelta(0))
+    with api_client(create_app(Settings(raw_data_dir=world.store), clock=clock)) as client:
+        return client.put(
+            f"/api/picks/plan/{plan_id}/lines/{isin(i)}/placed", json={"placed": placed}
+        )
+
+
+def corrected(world: World, at: datetime, drop: int | None = None) -> None:
+    """A corrected October file. `drop` leaves that stock out of it."""
+    rows = standard_rows(40)
+    rows[35] = row(36, "640.5000")
+    rows = [r for r in rows if r["isin"] != (None if drop is None else isin(drop))]
+    document = month("2026-10", rows, previous="2026-09", read=331)
+    ingest(world.engine, world.store, document, at)
+
+
+def split(world: World, i: int, ex_date: date) -> None:
+    """A 2-for-1 split of stock `i`, ex on `ex_date`."""
+    with Session(world.engine) as session:
+        stock = session.get_one(Instrument, world.ids[i])
+        listed_action(session, world.store, stock, ListedAction.SPLIT, ex_date, (1, 2))
+        session.commit()
+
+
+# The job
+
+
+def test_the_job_builds_one_plan_and_writes_nothing_more_while_it_stands(world: World) -> None:
+    ready(world)
+
+    assert today(world)["plan_waiting"] == "not_built"
+    written = run(world)
+
+    body = today(world)
+    # The plan and one line for each of the 25 picks, the keep and the sale.
+    assert written == 1 + 27
+    assert body["plan_waiting"] is None
+    assert body["plan"]["id"] == plans(world)[0].id
+    assert run(world, NOW + timedelta(minutes=10)) == 0
+    assert len(plans(world)) == 1
+
+
+def test_no_plan_is_built_without_a_groww_sync(world: World) -> None:
+    world.stocks(40)
+    october(world)
+
+    assert run(world) == 0
+    body = today(world)
+    assert (body["plan"], body["plan_waiting"]) == (None, "no_groww_sync")
+    assert {a["step"] for a in body["actions"]} == {None}
+    assert body["match"]["pct"] is None
+
+
+def test_no_plan_is_built_while_the_groww_sync_left_a_holding_unsaved(world: World) -> None:
+    ready(world)
+    # Groww listed a fourth holding, one the sync could not save.
+    with Session(world.engine) as session:
+        session.execute(update(ProviderStatus).values(holdings=4))
+        session.commit()
+
+    assert run(world) == 0
+    body = today(world)
+    assert (body["plan"], body["plan_waiting"]) == (None, "incomplete_groww_sync")
+
+
+def test_no_plan_is_built_while_a_split_falls_between_a_close_and_the_sync(world: World) -> None:
+    ready(world)
+    # Stock 2's close is Friday 20 Nov's, and its split went ex on Saturday 21 Nov, the day of
+    # Groww's holdings: the close is from before the split and the count from after it.
+    split(world, 2, date(2026, 11, 21))
+
+    assert run(world) == 0
+    body = today(world)
+    assert (body["plan_waiting"], body["waiting_for"]) == ("split_pending", ["Stock 2 Limited"])
+
+
+def test_a_split_being_applied_is_the_reason_given_before_a_missing_close(world: World) -> None:
+    world.stocks(40, unpriced=(5,))
+    october(world)
+    world.holds(HOLDINGS)
+    split(world, 2, date(2026, 11, 21))
+
+    assert run(world) == 0
+    body = today(world)
+    assert (body["plan_waiting"], body["waiting_for"]) == ("split_pending", ["Stock 2 Limited"])
+
+
+def test_no_plan_is_written_when_a_newer_month_becomes_current_under_the_build(
+    world: World,
+) -> None:
+    ready(world)
+    stored: list[bool] = []
+
+    def store_november(*args: Any) -> None:
+        if not stored and "FROM fund_stock" in args[2]:
+            stored.append(True)
+            world.month(month("2026-11", standard_rows(40), previous="2026-10"))
+
+    event.listen(world.engine, "after_cursor_execute", store_november)
+    try:
+        assert run(world) == 0
+    finally:
+        event.remove(world.engine, "after_cursor_execute", store_november)
+
+    assert (stored, plans(world)) == ([True], [])
+    assert run(world, NOW + timedelta(minutes=10)) > 0
+    (built,) = plans(world)
+    assert built.month == date(2026, 11, 1)
+
+
+def test_no_plan_is_built_from_a_friday_sync_and_a_post_split_monday_close(
+    world: World,
+) -> None:
+    world.stocks(40)
+    october(world)
+    # Friday's sync has the old count. Monday 23 Nov is the ex-date, and Monday's close of 50 is
+    # after it, so 50 would price shares counted before the split.
+    world.holds(HOLDINGS, on=date(2026, 11, 20))
+    with Session(world.engine) as session:
+        bar(session, world.ids[2], date(2026, 11, 23), "50", "49", "51")
+        session.commit()
+    split(world, 2, date(2026, 11, 23))
+
+    assert run(world) == 0
+    body = today(world)
+    assert (body["plan_waiting"], body["waiting_for"]) == ("split_pending", ["Stock 2 Limited"])
+
+
+def test_a_split_credited_late_holds_the_build_and_flags_a_stored_plan(world: World) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+    # Ex on Friday 20 Nov, the day of the close the plan was priced on, so the close is after
+    # it. Saturday's sync is one session later and may not show the new shares yet.
+    split(world, 2, date(2026, 11, 20))
+
+    assert by_isin(today(world))[isin(2)]["step"]["split_since"] == "2026-11-20"
+    corrected(world, NOW + timedelta(minutes=5))
+    with Session(world.engine) as session:
+        assert plan_store.build(session, NOW + timedelta(minutes=10)).waiting is (
+            PlanWaiting.SPLIT_PENDING
+        )
+    assert [p.id for p in plans(world)] == [built.id]
+
+
+def test_a_split_three_sessions_before_the_sync_does_not_hold_the_build(world: World) -> None:
+    ready(world)
+    # Ex on Monday 16 Nov. Friday 20 Nov's close and Saturday's sync both come after it.
+    split(world, 2, date(2026, 11, 16))
+
+    assert run(world) > 0
+    assert by_isin(today(world))[isin(2)]["step"]["split_since"] is None
+
+
+def test_no_plan_is_built_when_groww_status_and_holdings_are_from_different_syncs(
+    world: World,
+) -> None:
+    ready(world)
+    synced: list[bool] = []
+
+    def sync_again(*args: Any) -> None:
+        if not synced and "FROM holding_snapshot" in args[2]:
+            synced.append(True)
+            with Session(world.engine) as session:
+                session.execute(
+                    update(ProviderStatus).values(
+                        synced_at=datetime(2026, 11, 23, 9, 30, tzinfo=IST)
+                    )
+                )
+                session.commit()
+
+    event.listen(world.engine, "after_cursor_execute", sync_again)
+    try:
+        with Session(world.engine) as session:
+            built = plan_store.build(session, NOW)
+    finally:
+        event.remove(world.engine, "after_cursor_execute", sync_again)
+
+    assert (synced, built.plan_id, built.waiting) == (
+        [True],
+        None,
+        PlanWaiting.INCOMPLETE_GROWW_SYNC,
+    )
+
+
+def test_no_plan_is_written_when_the_month_file_changes_under_the_build(world: World) -> None:
+    ready(world)
+    stored: list[bool] = []
+
+    def store_a_corrected_file(*args: Any) -> None:
+        if not stored and "FROM fund_stock" in args[2]:
+            stored.append(True)
+            corrected(world, NOW + timedelta(minutes=1))
+
+    event.listen(world.engine, "after_cursor_execute", store_a_corrected_file)
+    try:
+        assert run(world) == 0
+    finally:
+        event.remove(world.engine, "after_cursor_execute", store_a_corrected_file)
+
+    assert (stored, plans(world)) == ([True], [])
+    assert run(world, NOW + timedelta(minutes=10)) > 0
+    (built,) = plans(world)
+    assert built.schemes_read == 331
+
+
+def test_no_plan_is_built_from_a_sync_older_than_the_previous_session(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    # Wednesday 18 Nov, before Friday 20 Nov's session.
+    world.holds(HOLDINGS, on=date(2026, 11, 18))
+
+    assert run(world) == 0
+    assert today(world)["plan_waiting"] == "stale_groww_sync"
+
+
+def test_no_plan_is_built_while_a_pick_has_no_close(world: World) -> None:
+    world.stocks(40, unpriced=(5,))
+    october(world)
+    world.holds(HOLDINGS)
+
+    assert run(world) == 0
+    assert today(world)["plan_waiting"] == "missing_close"
+
+
+def test_a_corrected_file_replaces_an_untouched_plan(world: World) -> None:
+    ready(world)
+    run(world)
+
+    corrected(world, NOW + timedelta(minutes=5))
+    assert run(world, NOW + timedelta(minutes=10)) > 0
+
+    first, second = plans(world)
+    assert first.file_sha256 != second.file_sha256
+    body = today(world)
+    assert (body["plan"]["id"], body["plan"]["list_changed_on"]) == (second.id, None)
+
+
+def test_a_ticked_plan_stays_through_a_corrected_file_and_says_the_list_changed(
+    world: World,
+) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+    assert tick(world, built.id, 40).status_code == 200
+
+    corrected(world, NOW + timedelta(minutes=5))
+    assert run(world, NOW + timedelta(minutes=10)) == 0
+
+    body = today(world)
+    assert (body["plan"]["id"], body["plan"]["list_changed_on"]) == (built.id, "2026-11-23")
+    assert by_isin(body)[isin(40)]["step"]["placed_at"] is not None
+
+
+def test_a_new_month_replaces_a_ticked_plan_and_carries_no_tick(world: World) -> None:
+    ready(world)
+    run(world)
+    (old,) = plans(world)
+    tick(world, old.id, 40)
+
+    world.month(month("2026-11", standard_rows(40), previous="2026-10"))
+    run(world, NOW + timedelta(minutes=10))
+
+    body = today(world)
+    assert body["plan"]["month"] == "2026-11"
+    assert body["plan"]["id"] != old.id
+    assert {a["step"]["placed_at"] for a in body["actions"]} == {None}
+    assert tick(world, old.id, 40).status_code == 409
+
+
+def test_the_rebuild_command_replaces_a_ticked_plan(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ready(world)
+    run(world)
+    (old,) = plans(world)
+    tick(world, old.id, 40)
+
+    assert rebuild_plan(Settings(), clock=FakeClock(NOW + timedelta(minutes=1))) == 0
+
+    (_, new) = plans(world)
+    assert f"Built plan {new.id} with 27 steps" in capsys.readouterr().out
+    assert today(world)["plan"]["steps_done"] == 0
+
+
+def test_the_rebuild_command_builds_nothing_without_a_groww_sync(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.stocks(40)
+    october(world)
+
+    assert rebuild_plan(Settings(), clock=FakeClock(NOW)) == 1
+    assert "Groww's holdings have never synced" in capsys.readouterr().out
+    assert plans(world) == []
+
+
+def test_a_ticked_plan_stays_after_a_rule_change_and_says_so(world: World) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+    tick(world, built.id, 40)
+    with Session(world.engine) as session:
+        session.execute(update(PicksPlan).values(rule="20/30/10/1"))
+        session.commit()
+
+    assert run(world, NOW + timedelta(minutes=10)) == 0
+
+    plan = today(world)["plan"]
+    assert (plan["id"], plan["rule_changed"], plan["steps_done"]) == (built.id, True, 1)
+
+
+def test_the_stored_budget_is_the_stored_stock_value_less_the_kept_value(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    # Closes of 20.00006 and 10.00006 give 30.00012 of stock money, 10.00006 of it kept. Rounded
+    # to four places each, 30.0001 less 10.0001 is 20.0000, where the budget rounds to 20.0001.
+    with Session(world.engine) as session:
+        bar(session, world.ids[1], date(2026, 11, 21), "20.00006", "20", "21")
+        bar(session, world.ids[30], date(2026, 11, 21), "10.00006", "10", "11")
+        session.commit()
+    world.holds([(1, "1"), (30, "1")])
+
+    assert run(world) > 0
+
+    (built,) = plans(world)
+    assert (built.stock_value, built.kept_value, built.budget) == (
+        D("30.0001"),
+        D("10.0001"),
+        D("20.0000"),
+    )
+
+
+def test_a_tick_that_lands_after_a_replacement_is_refused(world: World) -> None:
+    ready(world)
+    run(world)
+    (old,) = plans(world)
+    corrected(world, NOW + timedelta(minutes=5))
+    answers: list[int] = []
+
+    with Session(world.engine) as building:
+        built = plan_store.build(building, NOW + timedelta(minutes=10))
+        assert built.plan_id is not None
+        # The tick comes while the new plan is written and not yet committed.
+        ticking = threading.Thread(
+            target=lambda: answers.append(tick(world, old.id, 40).status_code)
+        )
+        ticking.start()
+        until_a_lock_is_awaited(world.engine)
+        building.commit()
+    ticking.join(timeout=30)
+
+    assert answers == [409]
+    body = today(world)
+    assert body["plan"]["id"] == built.plan_id
+    assert by_isin(body)[isin(40)]["step"]["placed_at"] is None
+    with Session(world.engine) as session:
+        assert (
+            session.scalar(text("SELECT count(*) FROM picks_plan_line WHERE placed_at IS NOT NULL"))
+            == 0
+        )
+
+
+def until_a_lock_is_awaited(engine: Engine) -> None:
+    for _ in range(1000):
+        with engine.connect() as connection:
+            waiting = connection.scalar(
+                text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+            )
+        if waiting:
+            return
+        time.sleep(0.01)
+    raise AssertionError("the tick never waited for the plan's lock")
+
+
+def test_a_stock_dropped_by_a_corrected_file_still_shows_in_a_ticked_plan(world: World) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+    tick(world, built.id, 40)
+    before = by_isin(today(world))[isin(5)]
+
+    corrected(world, NOW + timedelta(minutes=5), drop=5)
+    assert run(world, NOW + timedelta(minutes=10)) == 0
+
+    body = today(world)
+    assert (body["plan"]["id"], body["plan"]["list_changed_on"], body["plan_waiting"]) == (
+        built.id,
+        "2026-11-23",
+        None,
+    )
+    dropped = by_isin(body)[isin(5)]
+    assert (dropped["action"], dropped["standing"], dropped["industry"]) == (
+        "buy",
+        before["standing"],
+        "Banks",
+    )
+    assert dropped["standing"]["rank"] == 5
+    assert by_isin(body)[isin(40)]["step"]["placed_at"] is not None
+    # The month as the plan was built from it, not as corrected.
+    assert body["month"]["schemes_read"] == 330
+
+
+# Splits and bonuses
+
+SPLIT_HOLDINGS = [(1, "50"), (2, "1"), (30, "10"), (40, "10")]
+
+
+def test_an_add_doubled_by_a_split_is_not_done_and_leaves_the_plan_untouched(
+    world: World,
+) -> None:
+    world.stocks(40)
+    october(world)
+    world.holds(SPLIT_HOLDINGS)
+    run(world)
+    add = by_isin(today(world))[isin(2)]
+    assert (add["action"], add["step"]["expected_quantity"]) == ("add", "2.000000")
+    # Ex on the build day, after the Groww holdings the plan was built from: 1 share becomes 2
+    # with no purchase.
+    split(world, 2, date(2026, 11, 23))
+    world.holds([(1, "50"), (2, "2"), (30, "10"), (40, "10")], on=date(2026, 11, 23))
+
+    body = today(world)
+
+    step = by_isin(body)[isin(2)]["step"]
+    assert (step["split_since"], step["groww_done"], step["groww_differs"]) == (
+        "2026-11-23",
+        False,
+        True,
+    )
+    assert (step["groww_quantity"], step["shares_left"]) == ("2.000000", None)
+    assert body["plan"]["steps_done"] == 0
+    # Three days on, with the post-split close on file and Groww synced again, a corrected file
+    # replaces the plan, which the split left untouched.
+    later = datetime(2026, 11, 26, 10, 0, tzinfo=IST)
+    with Session(world.engine) as session:
+        bar(session, world.ids[2], date(2026, 11, 23), "50", "49", "51")
+        session.commit()
+    world.holds([(1, "50"), (2, "2"), (30, "10"), (40, "10")], on=date(2026, 11, 25))
+    corrected(world, later - timedelta(minutes=5))
+    assert run(world, later) > 0
+    assert len(plans(world)) == 2
+
+
+def test_a_split_on_the_holdings_day_is_flagged_once_on_file(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    world.holds(SPLIT_HOLDINGS)
+    run(world)
+    # Ex on Saturday 21 Nov, the day of the holdings the plan was built from, and after Friday's
+    # close it was priced on. Groww credits the new share days later.
+    split(world, 2, date(2026, 11, 21))
+    world.holds([(1, "50"), (2, "2"), (30, "10"), (40, "10")], on=date(2026, 11, 23))
+
+    step = by_isin(today(world))[isin(2)]["step"]
+
+    assert (step["split_since"], step["groww_done"], step["groww_differs"]) == (
+        "2026-11-21",
+        False,
+        True,
+    )
+
+
+def test_a_full_sale_groww_shows_at_none_is_done_through_a_split(world: World) -> None:
+    ready(world)
+    run(world)
+    split(world, 40, date(2026, 11, 23))
+    world.holds([(1, "50"), (30, "10")], on=date(2026, 11, 23))
+
+    body = today(world)
+
+    step = by_isin(body)[isin(40)]["step"]
+    assert (step["split_since"], step["groww_done"], step["groww_differs"]) == (
+        "2026-11-23",
+        True,
+        False,
+    )
+    assert body["plan"]["steps_done"] == 1
+
+
+def test_a_split_announced_for_a_later_day_is_not_flagged(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    world.holds(SPLIT_HOLDINGS)
+    run(world)
+    split(world, 2, date(2026, 11, 24))
+    world.holds([(1, "50"), (2, "2"), (30, "10"), (40, "10")], on=date(2026, 11, 23))
+
+    step = by_isin(today(world))[isin(2)]["step"]
+
+    assert (step["split_since"], step["groww_done"]) == (None, True)
+
+
+# The read
+
+
+def test_a_plans_actions_do_not_change_when_the_holdings_do(world: World) -> None:
+    ready(world)
+    run(world)
+    before = today(world)
+
+    world.holds([(2, "30"), (3, "30")], on=date(2026, 11, 24))
+
+    after = today(world)
+    shape = [(a["isin"], a["action"]) for a in before["actions"]]
+    assert [(a["isin"], a["action"]) for a in after["actions"]] == shape
+    assert after["portfolio"]["stock_value"] == before["portfolio"]["stock_value"] == "7000.0000"
+    trim = by_isin(after)[isin(1)]
+    assert (trim["action"], trim["shares"], trim["held"]["quantity"]) == ("trim", 47, "50.000000")
+
+
+def test_the_plan_states_its_money_and_each_step_its_figures(world: World) -> None:
+    ready(world)
+    run(world)
+
+    body = today(world)
+
+    plan = body["plan"]
+    sell, trim, buy = (by_isin(body)[isin(i)] for i in (40, 1, 2))
+    sale_charges = charges(Side.SELL, D(1000)).total + charges(Side.SELL, D(4700)).total
+    assert (plan["sales"], plan["sale_charges"]) == ("5700.0000", f"{sale_charges:.4f}")
+    cash = D(plan["buys"]) + D(plan["buy_charges"]) - (D(plan["sales"]) - D(plan["sale_charges"]))
+    assert D(plan["cash_needed"]) == cash
+    assert (plan["month"], plan["holdings_as_of"], plan["next_list_due"]) == (
+        "2026-10",
+        "2026-11-21",
+        "2026-12-10",
+    )
+    # Neither sold stock has a trade on file, so no sale's tax is estimated and there is no total.
+    assert (plan["tax"], plan["tax_unestimated"], plan["tax_refused"]) == (
+        None,
+        2,
+        "The plan's 2 sales have no tax estimate, so there is no total.",
+    )
+    assert sell["step"]["tax_refused"].startswith("No trades in S40 are on file")
+    assert sell["step"]["tax_refused_kind"] == "trades"
+    assert (plan["steps_done"], plan["steps_total"]) == (0, 26)
+    assert sell["step"]["expected_quantity"] == "0.000000"
+    assert trim["step"]["expected_quantity"] == "3.000000"
+    assert (buy["step"]["plan_price"], buy["step"]["plan_price_day"]) == (
+        "100.00000000",
+        "2026-11-20",
+    )
+    assert buy["step"]["can_tick"] and not by_isin(body)[isin(30)]["step"]["can_tick"]
+    assert buy["industry"] == "Banks"
+    # Stock 1 is the only pick held, above its target, so the match is its target share.
+    assert body["match"]["pct"] == trim["target_weight_pct"]
+    assert body["tracking"]["started_on"] == "2026-11-23"
+
+
+def test_groww_shows_a_step_done_or_moved_short_of_done(world: World) -> None:
+    ready(world)
+    run(world)
+    # Groww's 16:30 sync after the plan: stock 40 sold, 10 of stock 1's 47 sold, 3 shares of
+    # stock 2 bought where the plan said 2, and none of stock 4 yet.
+    world.holds([(1, "40"), (30, "10"), (2, "3")], on=date(2026, 11, 23))
+
+    body = today(world)
+
+    steps = {i: by_isin(body)[isin(i)]["step"] for i in (40, 1, 2, 30, 4)}
+    assert (steps[40]["groww_quantity"], steps[40]["groww_done"]) == ("0", True)
+    assert (steps[1]["groww_done"], steps[1]["groww_differs"]) == (False, True)
+    # 37 more of the trim's 47 to sell, down from 40 to the 3 the plan aims for.
+    assert steps[1]["shares_left"] == "37.000000"
+    assert (steps[40]["shares_left"], steps[2]["shares_left"]) == (None, None)
+    assert (steps[2]["groww_done"], steps[2]["groww_differs"]) == (True, False)
+    assert (steps[30]["groww_done"], steps[30]["groww_differs"]) == (False, False)
+    assert (steps[4]["groww_quantity"], steps[4]["groww_done"]) == ("0", False)
+    assert body["plan"]["steps_done"] == 2
+
+
+def test_groww_shows_nothing_before_a_sync_after_the_plan(world: World) -> None:
+    ready(world)
+    run(world)
+
+    step = by_isin(today(world))[isin(40)]["step"]
+
+    assert (step["groww_quantity"], step["groww_done"], step["groww_differs"]) == (
+        None,
+        False,
+        False,
+    )
+
+
+# The tick
+
+
+def test_a_tick_marks_a_step_placed_and_clearing_it_undoes_that(world: World) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+
+    ticked = tick(world, built.id, 40, at=NOW + timedelta(hours=1))
+    assert ticked.status_code == 200
+    body = ticked.json()
+    assert by_isin(body)[isin(40)]["step"]["placed_at"] == "2026-11-23T11:00:00+05:30"
+    assert body["plan"]["steps_done"] == 1
+
+    cleared = tick(world, built.id, 40, placed=False).json()
+    assert by_isin(cleared)[isin(40)]["step"]["placed_at"] is None
+    assert cleared["plan"]["steps_done"] == 0
+
+
+def test_a_tick_refuses_a_stale_plan_an_unknown_line_and_a_step_with_nothing_to_place(
+    world: World,
+) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+
+    assert tick(world, built.id + 1, 40).status_code == 409
+    assert tick(world, built.id, 39).status_code == 404
+    # Stock 30 is kept.
+    assert tick(world, built.id, 30).status_code == 422
+
+
+def test_a_buy_below_one_share_cannot_be_ticked(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    # 10 shares of stock 40 at 100 are the whole budget: no pick's share reaches one share.
+    world.holds([(40, "10")])
+    run(world)
+    (built,) = plans(world)
+
+    buy = by_isin(today(world))[isin(2)]
+    assert (buy["sizing"]["kind"], buy["step"]["can_tick"]) == ("below_one_share", False)
+    assert buy["step"]["cash_after"] is None
+    assert tick(world, built.id, 2).status_code == 422
+
+
+def test_a_locked_portfolio_hides_the_plan_and_refuses_the_tick(world: World) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+
+    lock_portfolio(world.engine)
+
+    with world.client() as client:
+        assert client.get("/api/picks/today").status_code == 423
+    assert tick(world, built.id, 40).status_code == 423
+
+
+def test_a_market_holiday_moves_the_previous_session_back(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    # Thursday 19 Nov's sync, with Friday 20 Nov a holiday: Monday's previous session is the
+    # Thursday, so the sync is fresh.
+    world.holds(HOLDINGS, on=date(2026, 11, 19))
+    with Session(world.engine) as session:
+        holiday = Holiday(date(2026, 11, 20), "A test holiday")
+        import_holiday_list(session, 2026, [holiday], Source.MANUAL, NOW)
+        session.commit()
+
+    assert run(world) > 0
+    assert today(world)["plan"]["holdings_as_of"] == "2026-11-19"

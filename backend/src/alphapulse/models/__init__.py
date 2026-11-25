@@ -53,6 +53,8 @@ from alphapulse.models.picks import (
     FundMonth,
     FundSchemeChange,
     FundStock,
+    PicksPlan,
+    PicksPlanLine,
 )
 from alphapulse.models.prices import IndexBar, NavSnapshot, PriceBar
 from alphapulse.models.reference import (
@@ -175,6 +177,8 @@ __all__ = [
     "NewsItemInstrument",
     "Notification",
     "PerShareSnapshot",
+    "PicksPlan",
+    "PicksPlanLine",
     "PortfolioLock",
     "PortfolioUnlock",
     "PortfolioUnlockFailure",

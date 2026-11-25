@@ -137,8 +137,8 @@ function ListBody({ picks, list }: { picks: FundPicks; list: ListId }) {
         <>
           <Table caption={`${formatMonthName(picks.month.month)} top ${picks.picks.length} stocks`} columns={topColumns(before, picks.picks)} rows={picks.picks} />
           <p className={styles.note}>
-            {before ? `Arrows show places gained or lost since ${before}. ` : ''}Bought more and sold some show how many schemes changed their holdings
-            in {now}.
+            {before ? `Arrows show places gained or lost since ${before}. ` : ''}Schemes that bought and schemes that sold count the schemes that bought or sold
+            shares of each stock in {now}.
           </p>
         </>
       )
@@ -234,8 +234,8 @@ function topColumns(before: string | null, rows: readonly FundPick[]): Column<Fu
     { id: 'company', header: 'Company', cell: company },
     { id: 'target', header: 'Target share', numeric: true, cell: (row) => figure(formatPercent(row.target_weight_pct)) },
     { id: 'schemes', header: 'Schemes holding', numeric: true, cell: (row) => figure(row.standing.schemes) },
-    { id: 'bought', header: 'Bought more', numeric: true, cell: (row) => figure(row.standing.added + row.standing.increased) },
-    { id: 'sold', header: 'Sold some', numeric: true, cell: (row) => figure(row.standing.reduced + row.standing.removed) },
+    { id: 'bought', header: 'Schemes that bought', numeric: true, cell: (row) => figure(row.standing.added + row.standing.increased) },
+    { id: 'sold', header: 'Schemes that sold', numeric: true, cell: (row) => figure(row.standing.reduced + row.standing.removed) },
     { id: 'price', header: 'Last price', numeric: true, cell: (row) => figure(formatRupees(row.price?.close)) },
   ]
   if (holdings) columns.push({ id: 'held', header: 'You hold it', cell: (row) => (row.held ? 'Yes' : 'No') })
@@ -246,8 +246,8 @@ function moverColumns(before: string | null, net: string, netOf: (row: PicksMove
   return [
     { id: 'rank', header: 'Rank', cell: (row) => <RankCell row={row} before={before} /> },
     { id: 'company', header: 'Company', cell: company },
-    { id: 'bought', header: 'Bought more', numeric: true, cell: (row) => figure(row.added + row.increased) },
-    { id: 'sold', header: 'Sold some', numeric: true, cell: (row) => figure(row.reduced + row.removed) },
+    { id: 'bought', header: 'Schemes that bought', numeric: true, cell: (row) => figure(row.added + row.increased) },
+    { id: 'sold', header: 'Schemes that sold', numeric: true, cell: (row) => figure(row.reduced + row.removed) },
     { id: 'net', header: net, numeric: true, cell: (row) => figure(netOf(row)) },
   ]
 }

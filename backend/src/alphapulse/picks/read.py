@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
-from alphapulse.holdings.broker import broker_book
+from alphapulse.holdings.broker import BrokerBook, broker_book
 from alphapulse.models import (
     FundChangeMonth,
     FundChangeStock,
@@ -124,7 +124,18 @@ def current_month(session: Session) -> Month | None:
     return None if row is None else _month(row)
 
 
-def _consensus(session: Session, month: Month) -> Consensus:
+def current_month_hash(session: Session) -> tuple[date, str] | None:
+    """The current month and its file's hash, read from the database, not the session."""
+    row = session.execute(
+        _usable()
+        .with_only_columns(FundMonth.month, FundMonth.file_sha256)
+        .order_by(FundMonth.month.desc())
+        .limit(1)
+    ).first()
+    return None if row is None else (row.month, row.file_sha256)
+
+
+def consensus_of(session: Session, month: Month) -> Consensus:
     rows = session.execute(
         select(FundStock, Instrument.id, Instrument.symbol)
         .outerjoin(Instrument, Instrument.isin == FundStock.isin)
@@ -155,18 +166,17 @@ def _consensus(session: Session, month: Month) -> Consensus:
 
 
 @dataclass(frozen=True)
-class _Book:
+class StockBook:
     as_of: date | None
     # Stocks, without their close yet.
     stocks: tuple[Held, ...]
     left_alone: tuple[str, ...]
 
 
-def _book(session: Session) -> _Book:
-    """His holdings at Groww's latest sync. Mutual fund units are not in the rule."""
-    broker = broker_book(session)
+def stock_book(session: Session, broker: BrokerBook | None) -> StockBook:
+    """His holdings at Groww's latest sync, `broker`. Mutual fund units are not in the rule."""
     if broker is None:
-        return _Book(None, (), ())
+        return StockBook(None, (), ())
     held = [s for s in broker.snapshots.values() if s.quantity > 0]
     instruments = {
         i.id: i
@@ -194,7 +204,7 @@ def _book(session: Session) -> _Book:
             )
         )
     stocks.sort(key=lambda h: h.isin)
-    return _Book(broker.as_of, tuple(stocks), tuple(sorted(left_alone)))
+    return StockBook(broker.as_of, tuple(stocks), tuple(sorted(left_alone)))
 
 
 def _closes(session: Session, ids: Collection[int], now: datetime) -> dict[int, Close]:
@@ -286,7 +296,7 @@ def _sectors(session: Session, ids: Collection[int]) -> dict[int, SectorReading]
     }
 
 
-def _context(session: Session, ids: Collection[int], month: date, now: datetime) -> Context:
+def context_of(session: Session, ids: Collection[int], month: date, now: datetime) -> Context:
     return Context(
         _closes(session, ids, now),
         _month_ranges(session, ids, month),
@@ -295,13 +305,13 @@ def _context(session: Session, ids: Collection[int], month: date, now: datetime)
     )
 
 
-def _pick_ids(consensus: Consensus, depth: int = method.LIST_SIZE) -> set[int]:
+def listed_ids(consensus: Consensus, depth: int = method.LIST_SIZE) -> set[int]:
     return {
         r.stock.instrument_id for r in consensus.ranked[:depth] if r.stock.instrument_id is not None
     }
 
 
-def _priced(stocks: Sequence[Held], closes: Mapping[int, Close]) -> list[Held]:
+def priced(stocks: Sequence[Held], closes: Mapping[int, Close]) -> list[Held]:
     return [replace(h, close=closes.get(h.instrument_id)) for h in stocks]
 
 
@@ -310,11 +320,11 @@ def today(session: Session, now: datetime) -> Today | None:
     month = current_month(session)
     if month is None:
         return None
-    consensus = _consensus(session, month)
-    book = _book(session)
-    ids = _pick_ids(consensus) | {h.instrument_id for h in book.stocks}
-    context = _context(session, ids, month.month, now)
-    advice = method.advise(consensus, _priced(book.stocks, context.closes), context.closes)
+    consensus = consensus_of(session, month)
+    book = stock_book(session, broker_book(session))
+    ids = listed_ids(consensus) | {h.instrument_id for h in book.stocks}
+    context = context_of(session, ids, month.month, now)
+    advice = method.advise(consensus, priced(book.stocks, context.closes), context.closes)
     return Today(consensus, advice, book.as_of, book.left_alone, context)
 
 
@@ -329,14 +339,14 @@ def fund_picks(session: Session, now: datetime, month: date | None = None) -> Fu
         return None
     newest = stored[0]
     newer = newest if current is None or newest.month > current.month else None
-    consensus = _consensus(session, chosen)
-    book = _book(session)
+    consensus = consensus_of(session, chosen)
+    book = stock_book(session, broker_book(session))
     return FundPicks(
         consensus,
         newer,
         tuple(m.month for m in stored),
         frozenset(h.isin for h in book.stocks),
-        _context(session, _pick_ids(consensus), chosen.month, now),
+        context_of(session, listed_ids(consensus), chosen.month, now),
     )
 
 
@@ -347,12 +357,12 @@ def listed_isins(session: Session) -> set[str]:
     month = current_month(session)
     if month is None:
         return set()
-    return {r.stock.isin for r in _consensus(session, month).ranked[: method.EXIT_RANK]}
+    return {r.stock.isin for r in consensus_of(session, month).ranked[: method.EXIT_RANK]}
 
 
 def book_isins(session: Session) -> set[str]:
     """ISINs of every stock in Groww's latest holdings."""
-    return {h.isin for h in _book(session).stocks}
+    return {h.isin for h in stock_book(session, broker_book(session)).stocks}
 
 
 def pick_isins(session: Session) -> list[str]:

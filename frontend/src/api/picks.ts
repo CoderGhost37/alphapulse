@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
 import type { components } from './schema'
 
@@ -14,18 +14,97 @@ export type PickNews = Schemas['PicksNewsOut']
 export type PicksMonth = Schemas['PicksMonthOut']
 export type PicksPortfolio = Schemas['PicksPortfolioOut']
 export type PicksCounts = Schemas['PicksCountsOut']
+export type PicksPlan = Schemas['PicksPlanOut']
+export type PickStep = Schemas['PicksStepOut']
+export type PlanWaiting = Schemas['PlanWaiting']
+export type PicksTracking = Schemas['PicksTrackingOut']
 export type FundPicks = Schemas['FundPicksOut']
 export type FundPick = Schemas['PicksPickOut']
 export type PicksMover = Schemas['PicksMoverOut']
 
+const TODAY = ['picks', 'today'] as const
+
 export function usePicksToday() {
   return useQuery({
-    queryKey: ['picks', 'today'],
+    queryKey: TODAY,
     queryFn: async (): Promise<PicksToday> => {
       const { data, response } = await api.GET('/api/picks/today')
       if (!data || !response.ok) throw new Error(`Today’s suggestions could not be loaded (HTTP ${response.status}).`)
       return data
     },
+  })
+}
+
+/** The plan changed under the screen: the tick was for a plan that is no longer current. */
+export class PlanChangedError extends Error {}
+
+export interface PlacedTick {
+  planId: number
+  isin: string
+  placed: boolean
+}
+
+/** `today` with one step's tick set or cleared, and the progress count moved to match. Unchanged when `today` shows another plan. */
+export function withPlaced(today: PicksToday, planId: number, isin: string, placedAt: string | null): PicksToday {
+  const target = today.actions.find((action) => action.isin === isin)
+  const step = target?.step
+  if (today.plan?.id !== planId || !step || (step.placed_at === null) === (placedAt === null)) return today
+  // Groww already counts a step it shows done, so the tick moves nothing then.
+  const moved = step.groww_done ? 0 : placedAt === null ? -1 : 1
+  return {
+    ...today,
+    plan: { ...today.plan, steps_done: today.plan.steps_done + moved },
+    actions: today.actions.map((action) => (action.isin === isin && action.step ? { ...action, step: { ...action.step, placed_at: placedAt } } : action)),
+  }
+}
+
+const PLACED = ['picks', 'placed'] as const
+
+/** The steps whose tick is still being saved, by ISIN, with the value being saved. */
+export function usePendingTicks(): ReadonlyMap<string, boolean> {
+  const ticks = useMutationState({
+    filters: { mutationKey: PLACED, status: 'pending' },
+    select: (mutation) => mutation.state.variables as PlacedTick | undefined,
+  })
+  return new Map(ticks.flatMap((tick) => (tick === undefined ? [] : [[tick.isin, tick.placed] as const])))
+}
+
+/**
+ * Ticks a plan step as placed in Groww, or clears the tick. A note for him that is sent nowhere.
+ * The tick shows at once and is taken back if the api refuses it. Each tick reads Today again
+ * once it settles, so the last read of the server wins: answers can arrive out of order, and an
+ * earlier one lacks the ticks saved after it.
+ */
+export function useSetPlaced() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationKey: PLACED,
+    mutationFn: async ({ planId, isin, placed }: PlacedTick): Promise<PicksToday> => {
+      const { data, error, response } = await api.PUT('/api/picks/plan/{plan_id}/lines/{isin}/placed', {
+        params: { path: { plan_id: planId, isin } },
+        body: { placed },
+      })
+      if (response.status === 409) {
+        throw new PlanChangedError('The plan changed since this page loaded, so the tick was not saved. The page now shows the current plan.')
+      }
+      if (!data || !response.ok) {
+        const detail = typeof error?.detail === 'string' ? ` ${error.detail}` : ''
+        throw new Error(`The tick could not be saved (HTTP ${response.status}).${detail}`)
+      }
+      return data
+    },
+    onMutate: async ({ planId, isin, placed }) => {
+      await queryClient.cancelQueries({ queryKey: TODAY })
+      const before = queryClient.getQueryData<PicksToday>(TODAY)
+      const previous = before?.actions.find((action) => action.isin === isin)?.step?.placed_at ?? null
+      queryClient.setQueryData<PicksToday>(TODAY, (current) => current && withPlaced(current, planId, isin, placed ? (previous ?? new Date().toISOString()) : null))
+      return { previous }
+    },
+    onError: (error, { planId, isin }, context) => {
+      if (error instanceof PlanChangedError) return
+      queryClient.setQueryData<PicksToday>(TODAY, (current) => current && withPlaced(current, planId, isin, context?.previous ?? null))
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: TODAY }),
   })
 }
 

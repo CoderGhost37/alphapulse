@@ -359,7 +359,7 @@ def profile_items(profile: TaxProfile, rules: Sequence[Rule], day: date) -> list
     return items
 
 
-def _item(source: str, what: str, item: Classified, profile: TaxProfile) -> YearItem:
+def year_item(source: str, what: str, item: Classified, profile: TaxProfile) -> YearItem:
     charge = None if item.cannot_estimate is not None else charge_of(item.rule, profile)
     reason = item.cannot_estimate
     if charge is None and reason is None:
@@ -408,7 +408,7 @@ def year_inputs(
         items=(
             *(profile_items(profile, rules, day) if counted else []),
             *(
-                _item(
+                year_item(
                     "sells",
                     f"{_name(r.target)}, sold {day_text(r.item.match.sold_on)}: {r.item.origin}",
                     r.item,
@@ -576,6 +576,13 @@ def _find_target(session: Session, key: str) -> Instrument | Scheme:
     return found
 
 
+def available(book: LotBook, on: date) -> Decimal:
+    """The units the lots can sell on `on`."""
+    return sum(
+        (lot.remaining_quantity for lot in book.lots if lot.available_from <= on), Decimal(0)
+    )
+
+
 def _fits(value: Decimal, places: int) -> bool:
     return value.is_finite() and value == round(value, places)
 
@@ -617,7 +624,7 @@ def _price(
     return PricePick(stored.value, source, stored.day, stored.stale)
 
 
-def _check_quantity(target: Instrument | Scheme, quantity: Decimal, held: Decimal) -> None:
+def check_quantity(target: Instrument | Scheme, quantity: Decimal, held: Decimal) -> None:
     if not _fits(quantity, QUANTITY_PLACES) or quantity <= 0:
         raise PreviewRefusedError(
             f"The quantity must be above zero with at most {QUANTITY_PLACES} decimal places."
@@ -630,7 +637,16 @@ def _check_quantity(target: Instrument | Scheme, quantity: Decimal, held: Decima
         )
 
 
-def _check_broker(
+def check_book(book: LotBook) -> None:
+    issues = [describe(i, book) for i in book.issues if i.kind not in NOT_BLOCKING]
+    if issues:
+        raise PreviewRefusedError(
+            "The holding's lots do not add up, so its tax preview is off until the ledger is "
+            f"fixed. {' '.join(issues)}"
+        )
+
+
+def check_broker(
     session: Session, account: Account, target: Instrument | Scheme, book: LotBook
 ) -> None:
     broker = broker_book(session)
@@ -672,17 +688,10 @@ def preview(
     holding = _holding(session, account, target)
 
     book = book_of(session, holding)
-    issues = [describe(i, book) for i in book.issues if i.kind not in NOT_BLOCKING]
-    if issues:
-        raise PreviewRefusedError(
-            "The holding's lots do not add up, so its tax preview is off until the ledger is "
-            f"fixed. {' '.join(issues)}"
-        )
-    _check_broker(session, account, target, book)
-    held = sum(
-        (lot.remaining_quantity for lot in book.lots if lot.available_from <= on), Decimal(0)
-    )
-    _check_quantity(target, quantity, held)
+    check_book(book)
+    check_broker(session, account, target, book)
+    held = available(book, on)
+    check_quantity(target, quantity, held)
     picked = _price(session, target, price, today)
     proceeds = money(quantity * picked.value)
 
@@ -738,6 +747,25 @@ def _work(
     schedule: Schedule | None,
     name: str,
 ) -> Worked:
+    lots = preview_lots(book, day, names, stt, tax_class, rules, schedule)
+    sells = sells_in(financial_year(day))
+    used = exemption_used(profile, financial_year(day), sells)
+    sellable = [lot.item for lot in lots if not lot.locked]
+    figures = estimate([item.taxed() for item in sellable], profile, used.used, used.unknown)
+    sale = [year_item("sale", f"{name}: {item.origin}", item, profile) for item in sellable]
+    return Worked(day, lots, figures, used, year_view(profile, rules, day, sells, sale))
+
+
+def preview_lots(
+    book: LotBook,
+    day: date,
+    names: dict[Origin, str],
+    stt: dict[Origin, bool],
+    tax_class: TaxClass,
+    rules: Sequence[Rule],
+    schedule: Schedule | None,
+) -> tuple[PreviewLot, ...]:
+    """Each part of a lot that the previewed sale in `book` uses, classified on `day`."""
     locks = {lot.origin: lot.locked_until for lot in book.lots}
     lots = []
     for m in book.matches:
@@ -767,12 +795,7 @@ def _work(
                 load=load,
             )
         )
-    sells = sells_in(financial_year(day))
-    used = exemption_used(profile, financial_year(day), sells)
-    sellable = [lot.item for lot in lots if not lot.locked]
-    figures = estimate([item.taxed() for item in sellable], profile, used.used, used.unknown)
-    sale = [_item("sale", f"{name}: {item.origin}", item, profile) for item in sellable]
-    return Worked(day, tuple(lots), figures, used, year_view(profile, rules, day, sells, sale))
+    return tuple(lots)
 
 
 def _load(schedule: Schedule, m: Match) -> LotLoad:
