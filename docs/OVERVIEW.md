@@ -25,10 +25,10 @@ Change the rule only in `backend/src/alphapulse/picks/method.py`.
 
 Today shows the month's actions as a stored plan, so he can work through it over several days.
 
-- The `picks_plan` job stores the plan once the month's list is usable, Groww has synced since the last session, and every pick and every stock he holds has a price.
+- The `picks_plan` job stores the plan once the month's list is usable, Groww has synced since the last session and saved every holding it listed, and every pick and every stock he holds has a price. It waits while a split or bonus has gone ex after a stock's last close, until the next close is on file.
 - The plan's share counts never change after it is built. A sale does not shrink the buys.
 - Each step has a tick that he sets after he places it in Groww. The tick is a note for him. Today also says when Groww shows a step done, or shows a share count the plan did not expect. A done step leads with "Done" and what the plan said, and a step Groww shows part done leads with the shares left.
-- A split or bonus since the plan's Groww holdings changes Groww's count with no trade, so Groww never marks that step done. Today says the step's count is from before the split, and only his tick marks it done.
+- A split or bonus after the close a step was priced on changes Groww's count with no trade, so Groww does not mark that step done, except a full sale Groww shows at none. Today leads that step with the warning and gives the plan's count as from before the change, and his tick still marks it done.
 - A new month's list starts a new plan. When the same month's file is corrected, a plan he has not started is rebuilt. A plan he has started stays, and Today says the list was corrected. The plan keeps each stock's standing from the list it was built from, so it still shows every step, tick and reason, even for a stock the corrected list dropped.
 - Each sale shows its short-term and long-term gain, from his imported trades. The plan shows one tax estimate for all its sales together, worked out on the day it is built. A sale whose trades are not imported has no estimate. The figure then covers only the sales that could be estimated and says how many it leaves out, because a sale left out may be a loss that lowers the bill. With no sale estimated, there is no figure.
 - The tax is shown apart from the cash in Groww. Groww pays him the whole sale money, and he pays the tax later.
