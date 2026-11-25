@@ -14,7 +14,13 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from alphapulse.db import Base, Crore, Money, Price, Quantity
-from alphapulse.models.enums import PlanAction, PlanHoldWhy, PlanSizing, SchemeChangeStatus
+from alphapulse.models.enums import (
+    PlanAction,
+    PlanHoldWhy,
+    PlanSizing,
+    PlanTaxRefusal,
+    SchemeChangeStatus,
+)
 
 # Funds also hold foreign shares, so a fund's ISIN may be from any country.
 ISIN_PATTERN_ANY_COUNTRY = "'^[A-Z]{2}[A-Z0-9]{9}[0-9]$'"
@@ -239,6 +245,9 @@ class PicksPlanLine(Base):
             name="placed_only_for_a_sized_step",
         ),
         CheckConstraint("rank IS NOT NULL OR action = 'sell'", name="standing_unless_sell"),
+        CheckConstraint(
+            "(tax_refused IS NULL) = (tax_refused_kind IS NULL)", name="refusal_with_its_kind"
+        ),
     )
 
     plan_id: Mapped[int] = mapped_column(
@@ -280,8 +289,9 @@ class PicksPlanLine(Base):
     industry: Mapped[str | None]
     short_gain: Mapped[Money | None]
     long_gain: Mapped[Money | None]
-    # Why the sale's tax is not estimated.
+    # Why the sale's tax is not estimated, and which kind of reason it is.
     tax_refused: Mapped[str | None]
+    tax_refused_kind: Mapped[PlanTaxRefusal | None]
     long_term_on: Mapped[date | None]
     long_term_shares: Mapped[Quantity | None]
     wait_saves: Mapped[Money | None]

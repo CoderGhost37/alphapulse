@@ -665,6 +665,15 @@ class PlanSizing(StrEnum):
     BELOW_ONE_SHARE = "below_one_share"
 
 
+class PlanTaxRefusal(StrEnum):
+    """Why a planned sale has no tax estimate. `trades`: its trades are missing or do not match
+    Groww, so uploading them fixes it. `lot`: a lot or a rule cannot be estimated.
+    """
+
+    TRADES = "trades"
+    LOT = "lot"
+
+
 class PlanHoldWhy(StrEnum):
     """Why a held pick is left as it is, as `picks.method.HoldWhy` says. A plan has no unpriced
     holding, so `no_price` never appears.

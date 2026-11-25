@@ -26,6 +26,7 @@ from picks_seed import groww
 from sqlalchemy.orm import Session
 
 from alphapulse.models import Account, Instrument
+from alphapulse.models.enums import PlanTaxRefusal
 from alphapulse.tax.plan import (
     PlannedSale,
     PlanTax,
@@ -33,6 +34,7 @@ from alphapulse.tax.plan import (
     none_estimated_reason,
     plan_tax,
 )
+from alphapulse.tax.preview import stt_reason
 from alphapulse.tax.rules import sync_tax_rules
 
 INFY = "INE009A01021"
@@ -98,6 +100,7 @@ def test_a_sale_with_no_lots_is_not_estimated_and_the_rest_still_are(
     found = sell(session, account, (tcs, "100", "4500"), (hdfc, "10", "1700"))
 
     assert found.sales[hdfc.id].refused == no_lots_reason("HDFCBANK")
+    assert found.sales[hdfc.id].refused_kind is PlanTaxRefusal.TRADES
     assert (found.sales[hdfc.id].short_gain, found.sales[hdfc.id].long_gain) == (None, None)
     # TCS alone: 150,000 long-term, 25,000 above the exemption, 3,125 and cess 125.
     assert (found.tax, found.unestimated) == (D(3250), 1)
@@ -174,6 +177,19 @@ def test_lots_that_disagree_with_groww_give_the_previews_reason(
     # No sale is estimable, so there is no total, not a total of nothing.
     assert (found.tax, found.unestimated, found.exemption_used) == (None, 1, None)
     assert found.refused == none_estimated_reason(1)
+
+
+def test_a_lot_with_no_stt_is_not_estimated_and_says_it_is_the_lot(
+    session: Session, account: Account
+) -> None:
+    tcs = instrument(session, TCS, "TCS")
+    trade(session, account, TCS, entry(BUY, date(2024, 1, 10), "100", "3000", stt_paid=False))
+    synced(session, [(tcs, "100")])
+
+    found = sell(session, account, (tcs, "100", "4500"))
+
+    sale = found.sales[tcs.id]
+    assert (sale.refused, sale.refused_kind) == (stt_reason(date(2024, 1, 10)), PlanTaxRefusal.LOT)
 
 
 def test_a_loss_on_one_sale_is_set_off_against_a_gain_on_another(

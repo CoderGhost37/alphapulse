@@ -13,7 +13,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal
 from enum import StrEnum
 
-from alphapulse.models.enums import PlanAction, PlanHoldWhy, PlanSizing
+from alphapulse.models.enums import PlanAction, PlanHoldWhy, PlanSizing, PlanTaxRefusal
 from alphapulse.picks import method
 from alphapulse.picks.charges import Side, charges
 from alphapulse.picks.method import (
@@ -54,7 +54,12 @@ class PlanWaiting(StrEnum):
 
     NO_GROWW_SYNC = "no_groww_sync"
     STALE_GROWW_SYNC = "stale_groww_sync"
+    # Groww listed a holding the sync could not save, such as an ISIN the app does not know.
+    INCOMPLETE_GROWW_SYNC = "incomplete_groww_sync"
     MISSING_CLOSE = "missing_close"
+    # A split or bonus went ex after a stock's last close and by Groww's holdings day, so its
+    # price and its share count are on different bases until the next close.
+    SPLIT_PENDING = "split_pending"
     NO_STOCK_MONEY = "no_stock_money"
     # Every condition holds, and the `picks_plan` job builds it on its next run.
     NOT_BUILT = "not_built"
@@ -65,16 +70,25 @@ def money(value: Decimal) -> Decimal:
 
 
 def waiting(
-    advice: Advice, holdings_as_of: date | None, previous_session: date
+    advice: Advice,
+    holdings_as_of: date | None,
+    previous_session: date,
+    *,
+    unsaved: bool = False,
+    splitting: bool = False,
 ) -> PlanWaiting | None:
     """Why the advice cannot be frozen into a plan, or None when it can. A plan needs Groww's
-    holdings from the previous trading session or later, so it does not tell him to buy what he
-    already owns, and a close for every pick and holding, so it never freezes a missing price.
+    holdings, all of them, from the previous trading session or later, so it does not tell him
+    to buy what he already owns, and a close for every pick and holding on the same basis as
+    the share count, so it never freezes a missing or mismatched price. `unsaved` is a holding
+    the latest sync could not save, `splitting` a split or bonus between a close and the sync.
     """
     if holdings_as_of is None:
         return PlanWaiting.NO_GROWW_SYNC
     if holdings_as_of < previous_session:
         return PlanWaiting.STALE_GROWW_SYNC
+    if unsaved:
+        return PlanWaiting.INCOMPLETE_GROWW_SYNC
     unpriced = any(
         (isinstance(a, Buy) and isinstance(a.sizing, NoPrice))
         or (isinstance(a, Hold) and a.why is HoldWhy.NO_PRICE)
@@ -82,6 +96,8 @@ def waiting(
     )
     if unpriced or advice.budget.unpriced:
         return PlanWaiting.MISSING_CLOSE
+    if splitting:
+        return PlanWaiting.SPLIT_PENDING
     if any(isinstance(a, Buy) and isinstance(a.sizing, NoBudget) for a in advice.actions):
         return PlanWaiting.NO_STOCK_MONEY
     return None
@@ -127,6 +143,7 @@ class Line:
     short_gain: Decimal | None = None
     long_gain: Decimal | None = None
     tax_refused: str | None = None
+    tax_refused_kind: PlanTaxRefusal | None = None
     long_term_on: date | None = None
     long_term_shares: Decimal | None = None
     wait_saves: Decimal | None = None
@@ -433,14 +450,16 @@ class Groww:
 
 
 def groww(line: Line, quantity: Decimal | None, split: bool) -> Groww:
-    """`split` is a split or bonus since the plan's holdings, which changes Groww's count with
-    no trade, so the count no longer says whether the step was placed.
+    """`split` is a split or bonus since the close the step was priced on, which changes Groww's
+    count with no trade, so the count no longer says whether the step was placed. A full sale
+    Groww shows at none is done all the same.
     """
     held, expected = line.held_quantity, line.expected_quantity
     if quantity is None or held is None or expected is None:
         return Groww(quantity, False, False)
     if split:
-        return Groww(quantity, False, True)
+        sold = line.action is PlanAction.SELL and quantity == 0
+        return Groww(quantity, sold, not sold)
     if not line.sized:
         return Groww(quantity, False, quantity != held)
     if line.action in SALES:

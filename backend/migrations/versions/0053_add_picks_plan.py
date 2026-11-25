@@ -123,6 +123,17 @@ def upgrade() -> None:
         sa.Column("short_gain", sa.Numeric(precision=18, scale=4), nullable=True),
         sa.Column("long_gain", sa.Numeric(precision=18, scale=4), nullable=True),
         sa.Column("tax_refused", sa.String(), nullable=True),
+        sa.Column(
+            "tax_refused_kind",
+            sa.Enum(
+                "trades",
+                "lot",
+                name="plantaxrefusal",
+                native_enum=False,
+                create_constraint=True,
+            ),
+            nullable=True,
+        ),
         sa.Column("long_term_on", sa.Date(), nullable=True),
         sa.Column("long_term_shares", sa.Numeric(precision=20, scale=6), nullable=True),
         sa.Column("wait_saves", sa.Numeric(precision=18, scale=4), nullable=True),
@@ -144,6 +155,10 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "rank IS NOT NULL OR action = 'sell'",
             name=op.f("ck_picks_plan_line_standing_unless_sell"),
+        ),
+        sa.CheckConstraint(
+            "(tax_refused IS NULL) = (tax_refused_kind IS NULL)",
+            name=op.f("ck_picks_plan_line_refusal_with_its_kind"),
         ),
         sa.ForeignKeyConstraint(
             ["instrument_id"],

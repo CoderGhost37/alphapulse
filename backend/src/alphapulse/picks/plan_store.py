@@ -27,8 +27,14 @@ from alphapulse.clock import IST
 from alphapulse.holdings.broker import BrokerBook, broker_book
 from alphapulse.jobs.job import JobContext
 from alphapulse.market_calendar_store import load_calendar
-from alphapulse.models import CorporateAction, ListedActionSnapshot, PicksPlan, PicksPlanLine
-from alphapulse.models.enums import CorporateActionType, ListedAction, PlanAction
+from alphapulse.models import (
+    CorporateAction,
+    ListedActionSnapshot,
+    PicksPlan,
+    PicksPlanLine,
+    ProviderStatus,
+)
+from alphapulse.models.enums import CorporateActionType, ListedAction, PlanAction, Provider
 from alphapulse.picks import method, plan, read
 from alphapulse.picks.method import Advice, Budget, Consensus, Month
 from alphapulse.picks.plan import Costs, Groww, Line, PlanWaiting
@@ -64,6 +70,8 @@ class Built:
     plan_id: int | None
     rows: int
     waiting: PlanWaiting | None
+    # The stocks a wait is about, for a split being applied.
+    waiting_for: tuple[str, ...] = ()
     # Set when a current plan stands and nothing needed replacing.
     current: int | None = None
 
@@ -88,10 +96,53 @@ def _live(session: Session, month: Month, now: datetime) -> _Live:
     return _Live(month, consensus, broker, book, context, advice)
 
 
-def _waiting(session: Session, live: _Live, now: datetime) -> PlanWaiting | None:
+def _unsaved(session: Session, broker: BrokerBook | None) -> bool:
+    """The latest Groww sync listed more holdings than it saved, such as an ISIN the app does
+    not know, so the book it left is short of a stock.
+    """
+    if broker is None:
+        return False
+    listed = session.scalar(
+        select(ProviderStatus.holdings).where(ProviderStatus.provider == Provider.GROWW)
+    )
+    return listed is not None and listed > len(broker.snapshots)
+
+
+def _splitting(session: Session, live: _Live) -> tuple[str, ...]:
+    """The picks and holdings with a split or bonus ex after their last close and on or before
+    Groww's holdings day: the close is from before it and the count from after it.
+    """
+    if live.book.as_of is None:
+        return ()
+    names = {h.instrument_id: h.name for h in live.book.stocks}
+    for pick in live.consensus.picks:
+        stock = pick.ranked.stock
+        if stock.instrument_id is not None:
+            names.setdefault(stock.instrument_id, stock.name)
+    closes = {i: close.day for i, close in live.context.closes.items() if i in names}
+    if not closes:
+        return ()
+    found = _split_days(session, closes, min(closes.values()), live.book.as_of)
+    return tuple(
+        sorted(names[i] for i, days in found.items() if any(day > closes[i] for day in days))
+    )
+
+
+def _waiting(
+    session: Session, live: _Live, now: datetime
+) -> tuple[PlanWaiting | None, tuple[str, ...]]:
+    """Why no plan can be built from `live`, and the stocks a split wait is about."""
     today = now.astimezone(IST).date()
     previous = load_calendar(session).previous_trading_day(today)
-    return plan.waiting(live.advice, live.book.as_of, previous)
+    splitting = _splitting(session, live)
+    waiting = plan.waiting(
+        live.advice,
+        live.book.as_of,
+        previous,
+        unsaved=_unsaved(session, live.broker),
+        splitting=bool(splitting),
+    )
+    return waiting, splitting if waiting is PlanWaiting.SPLIT_PENDING else ()
 
 
 def _newest(session: Session) -> PicksPlan | None:
@@ -114,42 +165,54 @@ def _lines(session: Session, plan_id: int) -> tuple[Line, ...]:
     return tuple(Line(**{name: getattr(row, name) for name in LINE_FIELDS}) for row in rows)
 
 
-def _splits(session: Session, ids: Collection[int], after: date, through: date) -> dict[int, date]:
-    """The first ex-date of a split or bonus after `after` and on or before `through`, by
-    instrument. One announced for a later day has not changed any count yet.
+def _split_days(
+    session: Session, ids: Collection[int], after: date, through: date
+) -> dict[int, list[date]]:
+    """Every ex-date of a split or bonus after `after` and on or before `through`, by
+    instrument, earliest first. One announced for a later day has not changed any count yet.
     """
-    found: dict[int, date] = {}
+    found: dict[int, set[date]] = {}
     queries = (
-        select(CorporateAction.instrument_id, func.min(CorporateAction.ex_date))
-        .where(
+        select(CorporateAction.instrument_id, CorporateAction.ex_date).where(
             CorporateAction.instrument_id.in_(ids),
             CorporateAction.type.in_([CorporateActionType.SPLIT, CorporateActionType.BONUS]),
             CorporateAction.ex_date > after,
             CorporateAction.ex_date <= through,
-        )
-        .group_by(CorporateAction.instrument_id),
-        select(ListedActionSnapshot.instrument_id, func.min(ListedActionSnapshot.ex_date))
-        .where(
+        ),
+        select(ListedActionSnapshot.instrument_id, ListedActionSnapshot.ex_date).where(
             ListedActionSnapshot.instrument_id.in_(ids),
             ListedActionSnapshot.kind.in_([ListedAction.SPLIT, ListedAction.BONUS]),
             ListedActionSnapshot.ex_date > after,
             ListedActionSnapshot.ex_date <= through,
-        )
-        .group_by(ListedActionSnapshot.instrument_id),
+        ),
     )
     for query in queries:
         for instrument_id, ex_date in session.execute(query):
-            found[instrument_id] = min(ex_date, found.get(instrument_id, ex_date))
-    return found
+            found.setdefault(instrument_id, set()).add(ex_date)
+    return {instrument_id: sorted(days) for instrument_id, days in found.items()}
 
 
 def _plan_splits(
     session: Session, row: PicksPlan, stored: Sequence[Line], now: datetime
 ) -> dict[str, date]:
-    """By ISIN, the first split or bonus since the plan's Groww holdings, up to today."""
-    ids = {line.instrument_id: line.isin for line in stored if line.instrument_id is not None}
-    found = _splits(session, ids, row.holdings_as_of, now.astimezone(IST).date())
-    return {ids[instrument_id]: ex_date for instrument_id, ex_date in found.items()}
+    """By ISIN, the first split or bonus after the close each step was priced on, up to today."""
+    priced = {
+        line.instrument_id: (line.isin, line.price_day or row.holdings_as_of)
+        for line in stored
+        if line.instrument_id is not None
+    }
+    if not priced:
+        return {}
+    earliest = min(day for _, day in priced.values())
+    found = {}
+    for instrument_id, days in _split_days(
+        session, priced, earliest, now.astimezone(IST).date()
+    ).items():
+        isin, priced_on = priced[instrument_id]
+        later = [day for day in days if day > priced_on]
+        if later:
+            found[isin] = later[0]
+    return found
 
 
 def _groww(
@@ -210,11 +273,20 @@ def _write(session: Session, live: _Live, now: datetime) -> Built:
                 short_gain=found.short_gain,
                 long_gain=found.long_gain,
                 tax_refused=found.refused,
+                tax_refused_kind=found.refused_kind,
                 long_term_on=found.long_term_on,
                 long_term_shares=found.long_term_shares,
                 wait_saves=found.wait_saves,
             )
         stored.append(line)
+    again = read.current_month(session)
+    if again is None or (again.month, again.file_sha256) != (
+        live.month.month,
+        live.month.file_sha256,
+    ):
+        # A fund file stored while this build read the month would leave its ranks beside the
+        # other file's hash. The job runs again soon.
+        return Built(None, 0, None)
     budget = live.advice.budget
     # Rounded to the column first, so the stored budget is exactly the stored difference.
     stock_value = plan.money(budget.stock_value)
@@ -256,9 +328,9 @@ def build(session: Session, now: datetime, *, rebuild: bool = False) -> Built:
     if month is None:
         return Built(None, 0, None)
     live = _live(session, month, now)
-    waiting = _waiting(session, live, now)
+    waiting, waiting_for = _waiting(session, live, now)
     if waiting is not None:
-        return Built(None, 0, waiting)
+        return Built(None, 0, waiting, waiting_for)
     newest = _newest(session)
     if (
         not rebuild
@@ -307,8 +379,9 @@ class PlannedToday:
     plan: PlanView | None
     # By ISIN. Empty with no plan.
     steps: Mapping[str, Step]
-    # Why there is no plan, when there is none.
+    # Why there is no plan, when there is none, and the stocks a split wait is about.
     waiting: PlanWaiting | None
+    waiting_for: tuple[str, ...]
     # The day of his first plan.
     started_on: date | None
 
@@ -359,6 +432,7 @@ def _planned(session: Session, month: Month, row: PicksPlan, now: datetime) -> P
         plan=view,
         steps=steps,
         waiting=None,
+        waiting_for=(),
         started_on=_started_on(session),
     )
 
@@ -374,6 +448,7 @@ def today(session: Session, now: datetime) -> PlannedToday | None:
     if current is not None:
         return _planned(session, month, current, now)
     live = _live(session, month, now)
+    waiting, waiting_for = _waiting(session, live, now)
     return PlannedToday(
         month=month,
         industries={r.stock.isin: r.stock.industry for r in live.consensus.ranked},
@@ -383,7 +458,8 @@ def today(session: Session, now: datetime) -> PlannedToday | None:
         context=live.context,
         plan=None,
         steps={},
-        waiting=_waiting(session, live, now) or PlanWaiting.NOT_BUILT,
+        waiting=waiting or PlanWaiting.NOT_BUILT,
+        waiting_for=waiting_for,
         started_on=_started_on(session),
     )
 

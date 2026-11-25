@@ -30,7 +30,7 @@ from alphapulse.ledger.rebuild import book_of
 from alphapulse.lots.engine import Disposal, Origin
 from alphapulse.lots.store import InstrumentHolding, first_held, stored_lots
 from alphapulse.models import Account, Instrument, Transaction
-from alphapulse.models.enums import TaxTerm
+from alphapulse.models.enums import PlanTaxRefusal, TaxTerm
 from alphapulse.tax.preview import (
     PREVIEW_SALE,
     WAIT_WINDOW_DAYS,
@@ -84,6 +84,7 @@ class SaleTax:
     # What waiting until `long_term_on` takes off the year's tax. Only above zero, and only when
     # every sale of the plan is estimated.
     wait_saves: Decimal | None
+    refused_kind: PlanTaxRefusal | None = None
 
 
 @dataclass(frozen=True)
@@ -187,13 +188,16 @@ def plan_tax(session: Session, account: Account, sales: Sequence[PlannedSale], o
         try:
             found = _holding(session, account, sale, on)
         except PreviewRefusedError as refused:
-            results[sale.instrument_id] = SaleTax(None, None, str(refused), None, None, None)
+            results[sale.instrument_id] = SaleTax(
+                None, None, str(refused), None, None, None, PlanTaxRefusal.TRADES
+            )
             continue
         parts = _parts(session, found, sale, on, rules)
         short, long = _gains(parts)
         turns_on, turning = _turning(parts, on)
         reason = next((p.cannot_estimate for p in parts if p.cannot_estimate), None)
-        results[sale.instrument_id] = SaleTax(short, long, reason, turns_on, turning, None)
+        kind = None if reason is None else PlanTaxRefusal.LOT
+        results[sale.instrument_id] = SaleTax(short, long, reason, turns_on, turning, None, kind)
         if reason is None:
             estimable[sale.instrument_id] = (found, sale, parts)
 

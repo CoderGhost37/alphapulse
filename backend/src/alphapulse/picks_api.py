@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, StrictBool
 
 from alphapulse.auth_api import BookVisible
 from alphapulse.http_body import problems
-from alphapulse.models.enums import NewsSource, SchemeChangeStatus, SectorStage
+from alphapulse.models.enums import NewsSource, PlanTaxRefusal, SchemeChangeStatus, SectorStage
 from alphapulse.picks import conviction, method, plan, plan_store, read
 from alphapulse.picks.method import (
     Action,
@@ -165,6 +165,10 @@ class PicksStepOut(BaseModel):
     )
     long_gain: str | None = Field(description="A sale's long-term gain, likewise.")
     tax_refused: str | None = Field(description="Why a sale's tax is not estimated.")
+    tax_refused_kind: PlanTaxRefusal | None = Field(
+        description="trades: the sale's trades are missing or do not match Groww, so uploading "
+        "them fixes it. lot: a lot or a rule cannot be estimated. None with an estimate."
+    )
     long_term_on: date | None = Field(
         description="The first day within 60 days that some of a sale's short-term shares turn "
         "long-term."
@@ -374,6 +378,9 @@ class PicksTodayOut(BaseModel):
     plan_waiting: PlanWaiting | None = Field(
         description="Why there is no plan for the current list yet. None with a plan."
     )
+    waiting_for: list[str] = Field(
+        description="The stocks a split_pending wait is about. Empty otherwise."
+    )
     match: PicksMatchOut
     tracking: PicksTrackingOut
     method: list[str] = Field(description="How the list and the actions are worked out.")
@@ -512,6 +519,7 @@ def _step(seen: _Seen, isin: str, instrument_id: int | None) -> PicksStepOut | N
         short_gain=_maybe_money(line.short_gain),
         long_gain=_maybe_money(line.long_gain),
         tax_refused=line.tax_refused,
+        tax_refused_kind=line.tax_refused_kind,
         long_term_on=line.long_term_on,
         long_term_shares=_maybe_text(line.long_term_shares),
         wait_saves=_maybe_money(line.wait_saves),
@@ -690,6 +698,7 @@ def _today_out(found: PlannedToday | None, now: datetime) -> PicksTodayOut:
             actions=[],
             plan=None,
             plan_waiting=None,
+            waiting_for=[],
             match=PicksMatchOut(pct=None),
             tracking=PicksTrackingOut(started_on=None),
             method=list(method.METHOD),
@@ -713,6 +722,7 @@ def _today_out(found: PlannedToday | None, now: datetime) -> PicksTodayOut:
         actions=actions,
         plan=None if found.plan is None else _plan_out(found.plan),
         plan_waiting=found.waiting,
+        waiting_for=list(found.waiting_for),
         match=PicksMatchOut(
             pct=None
             if found.holdings_as_of is None

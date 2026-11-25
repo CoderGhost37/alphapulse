@@ -18,7 +18,7 @@ from api_client import api_client, lock_portfolio
 from conftest import FakeClock
 from ledger_seed import listed_action
 from picks_seed import bar, ingest, isin, month, row, standard_rows
-from sqlalchemy import Engine, select, text, update
+from sqlalchemy import Engine, event, select, text, update
 from sqlalchemy.orm import Session
 from test_picks_api import NOW, World, by_isin, october, today
 
@@ -28,7 +28,7 @@ from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
 from alphapulse.market_calendar import Holiday
 from alphapulse.market_calendar_store import import_holiday_list
-from alphapulse.models import Instrument, PicksPlan
+from alphapulse.models import Instrument, PicksPlan, ProviderStatus
 from alphapulse.models.enums import JobStatus, ListedAction, Source
 from alphapulse.picks import plan_store
 from alphapulse.picks.charges import Side, charges
@@ -112,6 +112,57 @@ def test_no_plan_is_built_without_a_groww_sync(world: World) -> None:
     body = today(world)
     assert (body["plan"], body["plan_waiting"]) == (None, "no_groww_sync")
     assert {a["step"] for a in body["actions"]} == {None}
+    assert body["match"]["pct"] is None
+
+
+def test_no_plan_is_built_while_the_groww_sync_left_a_holding_unsaved(world: World) -> None:
+    ready(world)
+    # Groww listed a fourth holding, one the sync could not save.
+    with Session(world.engine) as session:
+        session.execute(update(ProviderStatus).values(holdings=4))
+        session.commit()
+
+    assert run(world) == 0
+    body = today(world)
+    assert (body["plan"], body["plan_waiting"]) == (None, "incomplete_groww_sync")
+
+
+def test_no_plan_is_built_while_a_split_falls_between_a_close_and_the_sync(world: World) -> None:
+    ready(world)
+    # Stock 2's close is Friday 20 Nov's, and its split went ex on Saturday 21 Nov, the day of
+    # Groww's holdings: the close is from before the split and the count from after it.
+    split(world, 2, date(2026, 11, 21))
+
+    assert run(world) == 0
+    body = today(world)
+    assert (body["plan_waiting"], body["waiting_for"]) == ("split_pending", ["Stock 2 Limited"])
+
+    with Session(world.engine) as session:
+        bar(session, world.ids[2], date(2026, 11, 23), "50", "49", "51")
+        session.commit()
+    assert run(world) > 0
+    assert today(world)["waiting_for"] == []
+
+
+def test_no_plan_is_written_when_the_month_file_changes_under_the_build(world: World) -> None:
+    ready(world)
+    stored: list[bool] = []
+
+    def store_a_corrected_file(*args: Any) -> None:
+        if not stored and "FROM fund_stock" in args[2]:
+            stored.append(True)
+            corrected(world, NOW + timedelta(minutes=1))
+
+    event.listen(world.engine, "after_cursor_execute", store_a_corrected_file)
+    try:
+        assert run(world) == 0
+    finally:
+        event.remove(world.engine, "after_cursor_execute", store_a_corrected_file)
+
+    assert (stored, plans(world)) == ([True], [])
+    assert run(world, NOW + timedelta(minutes=10)) > 0
+    (built,) = plans(world)
+    assert built.schemes_read == 331
 
 
 def test_no_plan_is_built_from_a_sync_older_than_the_previous_session(world: World) -> None:
@@ -339,9 +390,50 @@ def test_an_add_doubled_by_a_split_is_not_done_and_leaves_the_plan_untouched(
     )
     assert (step["groww_quantity"], step["shares_left"]) == ("2.000000", None)
     assert body["plan"]["steps_done"] == 0
+    # With the post-split close on file, a corrected file replaces the plan, which the split
+    # left untouched.
+    with Session(world.engine) as session:
+        bar(session, world.ids[2], date(2026, 11, 23), "50", "49", "51")
+        session.commit()
     corrected(world, NOW + timedelta(minutes=5))
     assert run(world, NOW + timedelta(minutes=10)) > 0
     assert len(plans(world)) == 2
+
+
+def test_a_split_on_the_holdings_day_is_flagged_once_on_file(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    world.holds(SPLIT_HOLDINGS)
+    run(world)
+    # Ex on Saturday 21 Nov, the day of the holdings the plan was built from, and after Friday's
+    # close it was priced on. Groww credits the new share days later.
+    split(world, 2, date(2026, 11, 21))
+    world.holds([(1, "50"), (2, "2"), (30, "10"), (40, "10")], on=date(2026, 11, 23))
+
+    step = by_isin(today(world))[isin(2)]["step"]
+
+    assert (step["split_since"], step["groww_done"], step["groww_differs"]) == (
+        "2026-11-21",
+        False,
+        True,
+    )
+
+
+def test_a_full_sale_groww_shows_at_none_is_done_through_a_split(world: World) -> None:
+    ready(world)
+    run(world)
+    split(world, 40, date(2026, 11, 23))
+    world.holds([(1, "50"), (30, "10")], on=date(2026, 11, 23))
+
+    body = today(world)
+
+    step = by_isin(body)[isin(40)]["step"]
+    assert (step["split_since"], step["groww_done"], step["groww_differs"]) == (
+        "2026-11-23",
+        True,
+        False,
+    )
+    assert body["plan"]["steps_done"] == 1
 
 
 def test_a_split_announced_for_a_later_day_is_not_flagged(world: World) -> None:
@@ -399,6 +491,7 @@ def test_the_plan_states_its_money_and_each_step_its_figures(world: World) -> No
         "The plan's 2 sales have no tax estimate, so there is no total.",
     )
     assert sell["step"]["tax_refused"].startswith("No trades in S40 are on file")
+    assert sell["step"]["tax_refused_kind"] == "trades"
     assert (plan["steps_done"], plan["steps_total"]) == (0, 26)
     assert sell["step"]["expected_quantity"] == "0.000000"
     assert trim["step"]["expected_quantity"] == "3.000000"

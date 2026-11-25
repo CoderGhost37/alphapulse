@@ -71,6 +71,10 @@ PLAN_WAITING = {
     PlanWaiting.MISSING_CLOSE: "A pick or a holding has no daily close on file. Run the "
     "daily_bars job first.",
     PlanWaiting.NO_STOCK_MONEY: "Groww's holdings have no stock money to split.",
+    PlanWaiting.INCOMPLETE_GROWW_SYNC: "Groww's latest sync left a holding unsaved, such as an "
+    "ISIN the app does not know. See the groww_holdings run on Settings, System.",
+    PlanWaiting.SPLIT_PENDING: "A split or bonus went ex after a stock's last close. Wait for "
+    "the next daily_bars run.",
 }
 
 
