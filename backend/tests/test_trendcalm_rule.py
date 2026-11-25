@@ -624,3 +624,11 @@ def test_coverage_counts_the_stocks_that_closed_on_both_sessions() -> None:
     present = [before, before, today]
 
     assert not rule.whole_session(present.__getitem__, 2)
+
+
+def test_a_member_past_rank_twenty_is_kept_to_forty_as_a_young_winner() -> None:
+    def ranked_at(sleeve: Sleeve, rank: int) -> Member:
+        return Member(isin(1), sleeve, TRADE, Decimal(1), rank, rank)
+
+    assert rule.kept_to(ranked_at(Sleeve.TREND, 33)) == 40
+    assert rule.kept_to(ranked_at(Sleeve.CALM, 20)) is None

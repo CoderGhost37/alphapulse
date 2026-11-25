@@ -22439,6 +22439,11 @@
             "description": "Groww's latest sync. None before the first.",
             "title": "Holdings As Of"
           },
+          "in_window": {
+            "description": "Today is in the 30 days from the review's trade.",
+            "title": "In Window",
+            "type": "boolean"
+          },
           "left": {
             "items": {
               "$ref": "#/components/schemas/TrendCalmLeftOut"
@@ -22466,7 +22471,7 @@
                 "type": "null"
               }
             ],
-            "description": "The last day the sizes are good for. None when nothing is sized.",
+            "description": "The last day the sizes are good for: the window's end, or sooner the last day Groww's sync counts as fresh. None when nothing is sized.",
             "title": "Sizes Until"
           },
           "sizing": {
@@ -22504,6 +22509,7 @@
           "slot",
           "sizing",
           "sizes_until",
+          "in_window",
           "groww_waiting",
           "upcoming_trade",
           "review_date",
@@ -22911,6 +22917,11 @@
             "title": "Name",
             "type": "string"
           },
+          "pending": {
+            "description": "It leaves at a review still to trade, on left_on.",
+            "title": "Pending",
+            "type": "boolean"
+          },
           "price": {
             "anyOf": [
               {
@@ -22979,7 +22990,8 @@
           "keep_rank",
           "price",
           "quantity",
-          "fund_rank"
+          "fund_rank",
+          "pending"
         ],
         "title": "TrendCalmLeftOut",
         "type": "object"
@@ -23272,13 +23284,13 @@
           "waiting": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TrendCalmNextOut"
+                "$ref": "#/components/schemas/TrendCalmWaitingOut"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "A review that is due while its signal session's closes are still coming."
+            "description": "A review that cannot go on until a session's closes are all stored."
           }
         },
         "required": [
@@ -23422,6 +23434,18 @@
             ],
             "title": "Calm Rank"
           },
+          "kept_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ranked past 20 in its own group, it is kept as a young winner to this rank.",
+            "title": "Kept To"
+          },
           "r12_pct": {
             "anyOf": [
               {
@@ -23457,6 +23481,7 @@
         },
         "required": [
           "signal_date",
+          "kept_to",
           "trend_rank",
           "calm_rank",
           "r12_pct",
@@ -23828,6 +23853,33 @@
           "best_gap"
         ],
         "title": "TrendCalmStartsOut",
+        "type": "object"
+      },
+      "TrendCalmWaitingOut": {
+        "properties": {
+          "prices_of": {
+            "description": "The session whose closes it waits for.",
+            "format": "date",
+            "title": "Prices Of",
+            "type": "string"
+          },
+          "signal_date": {
+            "format": "date",
+            "title": "Signal Date",
+            "type": "string"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signal_date",
+          "trade_date",
+          "prices_of"
+        ],
+        "title": "TrendCalmWaitingOut",
         "type": "object"
       },
       "TrendCalmYearOut": {

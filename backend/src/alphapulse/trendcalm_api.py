@@ -355,6 +355,9 @@ class TrendCalmAdviceIn(BaseModel):
 
 class TrendCalmReasonOut(BaseModel):
     signal_date: date = Field(description="The signal session the ranks and return are at.")
+    kept_to: int | None = Field(
+        description="Ranked past 20 in its own group, it is kept as a young winner to this rank."
+    )
     trend_rank: int | None
     calm_rank: int | None
     r12_pct: str | None
@@ -430,6 +433,7 @@ def _reason(m: rule.Member, review: rule.Review) -> TrendCalmReasonOut:
         calm_rank=m.calm_rank,
         r12_pct=_pct(m.r12),
         universe_size=review.universe,
+        kept_to=rule.kept_to(m),
     )
 
 

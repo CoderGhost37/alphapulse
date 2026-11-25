@@ -12309,6 +12309,11 @@ export interface components {
              * @description Groww's latest sync. None before the first.
              */
             holdings_as_of: string | null;
+            /**
+             * In Window
+             * @description Today is in the 30 days from the review's trade.
+             */
+            in_window: boolean;
             /** Left */
             left: components["schemas"]["TrendCalmLeftOut"][];
             /**
@@ -12323,7 +12328,7 @@ export interface components {
             review_date: string;
             /**
              * Sizes Until
-             * @description The last day the sizes are good for. None when nothing is sized.
+             * @description The last day the sizes are good for: the window's end, or sooner the last day Groww's sync counts as fresh. None when nothing is sized.
              */
             sizes_until: string | null;
             /**
@@ -12498,6 +12503,11 @@ export interface components {
             left_on: string;
             /** Name */
             name: string;
+            /**
+             * Pending
+             * @description It leaves at a review still to trade, on left_on.
+             */
+            pending: boolean;
             price: components["schemas"]["TrendCalmCloseOut"] | null;
             /**
              * Quantity
@@ -12622,8 +12632,8 @@ export interface components {
              * Format: date-time
              */
             taken_at: string;
-            /** @description A review that is due while its signal session's closes are still coming. */
-            waiting: components["schemas"]["TrendCalmNextOut"] | null;
+            /** @description A review that cannot go on until a session's closes are all stored. */
+            waiting: components["schemas"]["TrendCalmWaitingOut"] | null;
         };
         /** TrendCalmPairOut */
         TrendCalmPairOut: {
@@ -12686,6 +12696,11 @@ export interface components {
         TrendCalmReasonOut: {
             /** Calm Rank */
             calm_rank: number | null;
+            /**
+             * Kept To
+             * @description Ranked past 20 in its own group, it is kept as a young winner to this rank.
+             */
+            kept_to: number | null;
             /** R12 Pct */
             r12_pct: string | null;
             /**
@@ -12847,6 +12862,25 @@ export interface components {
             worst_rule: string | null;
             /** Years */
             years: number;
+        };
+        /** TrendCalmWaitingOut */
+        TrendCalmWaitingOut: {
+            /**
+             * Prices Of
+             * Format: date
+             * @description The session whose closes it waits for.
+             */
+            prices_of: string;
+            /**
+             * Signal Date
+             * Format: date
+             */
+            signal_date: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
         };
         /** TrendCalmYearOut */
         TrendCalmYearOut: {

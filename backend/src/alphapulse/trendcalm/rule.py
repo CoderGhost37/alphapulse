@@ -750,6 +750,14 @@ def _covered(present: Callable[[int], AbstractSet[Hashable]], k: int) -> bool:
     )
 
 
+def kept_to(member: Member) -> int | None:
+    """The rank a member ranked past `KEEP_RANK` in its own sleeve was kept to: only a young
+    winner stays there. None for a member within `KEEP_RANK`.
+    """
+    rank = member.trend_rank if member.sleeve is Sleeve.TREND else member.calm_rank
+    return YOUNG_KEEP_RANK if rank is not None and rank > KEEP_RANK else None
+
+
 def month_ends(days: Sequence[date]) -> list[int]:
     """Positions of each month's last session, where the next session is stored."""
     return [i for i in range(len(days) - 1) if days[i].month != days[i + 1].month]
