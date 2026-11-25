@@ -81,6 +81,23 @@
   border-top: 2px dashed var(--ap-chart-2);
 }
 
+.mark {
+  fill: var(--ap-chart-3);
+  stroke: var(--ap-surface);
+  stroke-width: 2;
+}
+
+.markKey {
+  width: 10px;
+  height: 10px;
+  background: var(--ap-chart-3);
+  transform: rotate(45deg) scale(0.8);
+}
+
+.legend .markKey {
+  display: inline-block;
+}
+
 .compareValue {
   font-family: var(--ap-font-mono);
   font-size: 13px;
