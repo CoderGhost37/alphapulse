@@ -363,6 +363,7 @@ def _publish(
             trade,
             rule.entry_prices(h, t),
             found.sectors,
+            rule.prices_on(h),
         )
         latest = _store(session, done, now, is_open=t is None)
         written += 1

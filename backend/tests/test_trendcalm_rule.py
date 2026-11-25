@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from alphapulse.market_calendar import Calendar, Holiday
+from alphapulse.models import TrendCalmReview
 from alphapulse.trendcalm import rule
 from alphapulse.trendcalm.rule import (
     AboveSlot,
@@ -23,6 +24,7 @@ from alphapulse.trendcalm.rule import (
     Sleeve,
     StoredLeaver,
 )
+from alphapulse.trendcalm.store import as_review
 
 NAN = math.nan
 TRADE = date(2026, 6, 1)
@@ -506,3 +508,44 @@ def test_a_confirmed_demerger_leaves_the_stock_eligible() -> None:
     )
 
     assert len(rule.measures(stock, [290])[290]) == 1
+
+
+def test_the_young_winner_test_reads_the_entry_from_the_current_prices() -> None:
+    # A published review stored an entry price of 200; a 2-for-1 split later halved every
+    # stored price, so the stock now reads 100 on its entry date and 150 at the signal.
+    row = TrendCalmReview(
+        trade_date=date(2025, 12, 1),
+        signal_date=date(2025, 11, 28),
+        universe_size=100,
+        members={
+            "rows": [
+                {
+                    "isin": isin(1),
+                    "sleeve": "trend",
+                    "entered": "2025-12-01",
+                    "entry_price": "200",
+                    "trend_rank": 5,
+                    "calm_rank": 60,
+                    "r12": "0.3",
+                    "vol": "0.2",
+                }
+            ]
+        },
+        leavers={"rows": []},
+        entrants={"rows": [isin(1)]},
+        moved={"rows": []},
+    )
+    (published,) = as_review(row).members
+    order = list(range(100, 140))
+    order.insert(34, 1)
+    board = ranked(order, list(range(200, 240)), price=150.0)
+
+    without = rule.review([published], board, SIGNAL, TRADE, lambda _: None, {})
+    with_prices = rule.review(
+        [published], board, SIGNAL, TRADE, lambda _: None, {}, price_on=lambda _isin, _day: 100.0
+    )
+
+    assert [x.isin for x in without.leavers] == [isin(1)]
+    assert with_prices.leavers == ()
+    kept = next(m for m in with_prices.members if m.isin == isin(1))
+    assert kept.entry_price == Decimal(200)

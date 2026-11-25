@@ -628,9 +628,13 @@ def review(
     trade: date,
     entry_price: Callable[[str], Decimal | None],
     sectors: Mapping[str, str],
+    price_on: Callable[[str, date], float | None] | None = None,
 ) -> Review:
     """One review from the members of the review before. `entry_price` is a new member's price
-    at the trade session, None before its closes arrive.
+    at the trade session, None before its closes arrive. `price_on` is a stock's valuation
+    price on a day on today's closes: the young-winner test compares the signal's price with
+    it on the entry date, so a split since entry cannot turn a winner into a loser. Without
+    it, or with no price that day, the stored entry price is used.
     """
     kept: list[Member] = []
     leavers: list[Leaver] = []
@@ -644,7 +648,9 @@ def review(
             )
             continue
         rank = standing.trend_rank if m.sleeve is Sleeve.TREND else standing.calm_rank
-        entered_at = None if m.entry_price is None else float(m.entry_price)
+        entered_at = price_on(m.isin, m.entered) if price_on is not None else None
+        if entered_at is None or math.isnan(entered_at):
+            entered_at = None if m.entry_price is None else float(m.entry_price)
         young = (
             not long_term(m.entered, trade)
             and entered_at is not None
@@ -729,6 +735,16 @@ def entry_prices(found: History, at: int | None) -> Callable[[str], Decimal | No
     return price
 
 
+def prices_on(found: History) -> Callable[[str, date], float | None]:
+    """A stock's valuation price on a session, on today's cleaned closes."""
+
+    def price(isin: str, day: date) -> float | None:
+        at = found.position.get(day)
+        return None if at is None else found.value_at(isin, at)
+
+    return price
+
+
 def walk(
     found: History,
     standings: Mapping[int, Board],
@@ -753,6 +769,7 @@ def walk(
             found.days[t],
             entry_prices(found, t),
             sectors,
+            prices_on(found),
         )
         out.append(done)
         members = done.members
