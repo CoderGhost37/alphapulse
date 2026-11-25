@@ -14,6 +14,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from trendcalm_seed import isin, market
 
+from alphapulse import trendcalm_api
 from alphapulse.api import create_app
 from alphapulse.settings import Settings
 from alphapulse.trendcalm import rule, store
@@ -212,3 +213,42 @@ def test_the_starting_points_leavers_are_never_listed(
     assert page["first_published"] == {"published_on": "2025-06-02", "review_date": "2024-12-02"}
     assert page["waiting"] is None
     assert page["rule_version"] == page["review"]["rule_version"] == rule.RULE_VERSION
+
+
+def test_with_no_review_the_advice_is_404(clean_ops: Engine) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        response = advice(client)
+
+    assert response.status_code == 404
+
+
+def test_a_held_leaver_says_when_fund_picks_lists_it(
+    clean_ops: Engine, seeded: dict[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with Session(clean_ops) as session:
+        latest = store.latest_review(session)
+        assert latest is not None
+        gone = latest.members["rows"][0]
+        latest.leavers = {
+            "rows": [
+                {
+                    "isin": gone["isin"],
+                    "sleeve": gone["sleeve"],
+                    "entered": "2024-12-02",
+                    "entry_price": "100",
+                    "why": "rank",
+                    "rank": 31,
+                    "keep_rank": 20,
+                }
+            ]
+        }
+        latest.members = {**latest.members, "rows": latest.members["rows"][1:]}
+        groww(session, date(2025, 5, 30), [(seeded[int(gone["isin"][3:8])], "4", "100")])
+        session.commit()
+    monkeypatch.setattr(trendcalm_api, "_fund_ranks", lambda _db: {gone["isin"]: 12})
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    assert [(x["isin"], x["quantity"], x["fund_rank"]) for x in body["left"]] == [
+        (gone["isin"], "4", 12)
+    ]

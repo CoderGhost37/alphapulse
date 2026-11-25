@@ -4,12 +4,12 @@ publishes a due review open and closes it when its trade session arrives."""
 from datetime import UTC, date, datetime
 
 import pytest
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
-from trendcalm_seed import SIGNAL, market, sessions, weekdays
+from trendcalm_seed import SIGNAL, isin, market, sessions, weekdays
 
 from alphapulse.jobs.registry import JOBS
-from alphapulse.models import TrendCalmReview, TrendCalmRun
+from alphapulse.models import PriceBar, TrendCalmReview, TrendCalmRun
 from alphapulse.trendcalm import backtest, rule, store
 
 NOW = datetime(2025, 6, 2, 9, 0, tzinfo=UTC)
@@ -204,3 +204,79 @@ def test_the_first_review_stored_is_marked_as_the_starting_point(
     take(clean_ops)
 
     assert [r.starting_point for r in reviews(clean_ops)] == [True, False]
+
+
+def test_a_review_under_a_new_rule_starts_from_the_stored_members(
+    clean_ops: Engine, seeded: dict[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    take(clean_ops)
+    with Session(clean_ops) as session:
+        june = session.scalars(
+            select(TrendCalmReview).where(TrendCalmReview.trade_date == TRADE)
+        ).one()
+        held = {m["isin"] for m in june.members["rows"]}
+        outsider = next(isin(k) for k in seeded if isin(k) not in held)
+        rows = june.members["rows"]
+        swapped = {**rows[0], "isin": outsider}
+        june.members = {**june.members, "rows": [swapped, *rows[1:]]}
+        sessions(session, weekdays(TRADE, date(2025, 12, 1)), seeded)
+        session.commit()
+    monkeypatch.setattr(rule, "RULE_VERSION", rule.RULE_VERSION + 1)
+
+    take(clean_ops)
+
+    december = reviews(clean_ops)[-1]
+    assert december.trade_date == date(2025, 12, 1)
+    assert december.fingerprint == rule.fingerprint()
+    named = {m["isin"] for m in december.members["rows"]} | {
+        x["isin"] for x in december.leavers["rows"]
+    }
+    assert outsider in named
+    assert rows[0]["isin"] not in {x["isin"] for x in december.leavers["rows"]}
+
+
+def test_restated_prices_leave_a_stored_review_as_it_was_apart_from_the_open_fill(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    take(clean_ops)
+    before = reviews(clean_ops)[-1]
+    with Session(clean_ops) as session:
+        session.execute(
+            update(PriceBar)
+            .where(PriceBar.instrument_id.in_(list(seeded.values())[:20]))
+            .values(
+                close=PriceBar.close * 3,
+                high=PriceBar.high * 3,
+                low=PriceBar.low * 3,
+                open=PriceBar.open * 3,
+            )
+        )
+        sessions(session, [TRADE], seeded)
+        session.commit()
+
+    take(clean_ops)
+
+    after = reviews(clean_ops)[-1]
+    unfilled = [{**m, "entry_price": None} for m in after.members["rows"]]
+    assert unfilled == [{**m, "entry_price": None} for m in before.members["rows"]]
+    assert (after.leavers, after.entrants, after.moved) == (
+        before.leavers,
+        before.entrants,
+        before.moved,
+    )
+    assert not after.open
+
+
+def test_only_the_newest_runs_are_kept(clean_ops: Engine, seeded: dict[int, int]) -> None:
+    take(clean_ops)
+    for day in weekdays(TRADE, date(2025, 6, 5)):
+        with Session(clean_ops) as session:
+            sessions(session, [day], seeded)
+            session.commit()
+        take(clean_ops)
+
+    assert [day for day, _ in runs(clean_ops)] == [
+        date(2025, 6, 3),
+        date(2025, 6, 4),
+        date(2025, 6, 5),
+    ][-store.RUNS_KEPT :]

@@ -188,3 +188,63 @@ def test_the_month_end_points_are_rupees_worked_out_exactly() -> None:
     assert bigger.points == {
         3: Decimal(200000) - shares * Decimal("100.1") + shares * Decimal("100.7")
     }
+
+
+def test_the_tax_year_rolls_before_the_final_sale() -> None:
+    days = sessions(40, date(2024, 3, 1))
+    april = next(k for k, d in enumerate(days) if d.month == 4)
+    prices_a = [100.0] * 40
+    prices_a[5] = 200.0
+    prices_b = [100.0] * 40
+    for k in range(april, 40):
+        prices_b[k] = 50.0
+    found = History(
+        tuple(days),
+        ("A", "B"),
+        (array("d", prices_a), array("d", prices_b)),
+        (array("d", prices_a), array("d", prices_b)),
+        (array("d", prices_a), array("d", prices_b)),
+        Fixes(0, 0, 0),
+    )
+
+    walked = backtest.money(
+        found, [at(found, 1, ["A"]), at(found, 5, ["B"])], cash=Decimal(2000), costs=False
+    )
+
+    # March: 1 share of A sold 100 up, taxed short-term. April's loss on B is next year's, so
+    # it cannot refund March's tax.
+    assert walked.tax_before == Decimal("20.80")
+    assert walked.tax_total == Decimal("20.80")
+
+
+def test_the_matched_basket_holds_each_month_ends_universe_in_equal_parts() -> None:
+    days = sessions(45, date(2024, 1, 1))
+    ends = rule.month_ends(days)
+    a = [100.0] * 45
+    b = [100.0 + k for k in range(45)]
+    found = History(
+        tuple(days),
+        ("A", "B"),
+        (array("d", a), array("d", b)),
+        (array("d", a), array("d", b)),
+        (array("d", a), array("d", b)),
+        Fixes(0, 0, 0),
+    )
+
+    def board(*isins: str) -> rule.Board:
+        return rule.Board(
+            len(isins),
+            tuple(
+                rule.Standing(rule.Measure(k, 100.0, 0.1, 0.1, 0.2, 1e6), 0.0, n, n)
+                for n, k in enumerate(isins, 1)
+            ),
+        )
+
+    values = backtest.basket(found, {ends[0]: board("A", "B"), ends[1]: board("B")}, ends[0] + 1)
+
+    first = ends[0] + 1
+    assert values[0] == 1.0
+    k = ends[1] + 1
+    level = (1.0 + b[k] / b[first]) / 2
+    assert math.isclose(values[k - first], level)
+    assert math.isclose(values[-1], level * b[-1] / b[k])
