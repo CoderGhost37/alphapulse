@@ -893,6 +893,8 @@ class Advice:
     left: tuple[LeftLine, ...]
     buy_amount: Decimal = field(default=Decimal(0))
     buy_charges: Decimal = field(default=Decimal(0))
+    # Today is in the 30 days from the review's trade session, sized or not.
+    in_window: bool = False
 
 
 def window_ends(trade: date) -> date:
@@ -980,6 +982,7 @@ def advise(
         tuple(left),
         spent,
         fees,
+        in_window,
     )
 
 

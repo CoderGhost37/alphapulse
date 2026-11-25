@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from alphapulse.clock import IST
 from alphapulse.holdings.broker import broker_book
 from alphapulse.http_body import problems
+from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.picks import method as picks_method
 from alphapulse.picks import plan_store
@@ -400,8 +401,10 @@ class TrendCalmAdviceOut(BaseModel):
         "his whole book since the previous session."
     )
     sizes_until: date | None = Field(
-        description="The last day the sizes are good for. None when nothing is sized."
+        description="The last day the sizes are good for: the window's end, or sooner the last "
+        "day Groww's sync counts as fresh. None when nothing is sized."
     )
+    in_window: bool = Field(description="Today is in the 30 days from the review's trade.")
     groww_waiting: PlanWaiting | None = Field(
         description="Why Groww's holdings are not his whole book today, so nothing is sized."
     )
@@ -428,6 +431,15 @@ def _reason(m: rule.Member, review: rule.Review) -> TrendCalmReasonOut:
         r12_pct=_pct(m.r12),
         universe_size=review.universe,
     )
+
+
+def _sizes_until(advice: rule.Advice, synced_on: date | None, calendar: Calendar) -> date | None:
+    """The last day the sizes hold: the window's end, or sooner the last day Groww's sync still
+    counts as his book, the next session after it.
+    """
+    if not advice.sizing or synced_on is None:
+        return None
+    return min(advice.window_ends, calendar.next_trading_day(synced_on))
 
 
 def _fund_ranks(db: Db) -> dict[str, int]:
@@ -470,7 +482,8 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
         book_known=waiting is None,
     )
     found = store.named(db, isins)
-    _, trade = rule.next_review(latest.signal, load_calendar(db))
+    calendar = load_calendar(db)
+    _, trade = rule.next_review(latest.signal, calendar)
     buys = []
     for line in advice.buys:
         sizing: Literal["shares", "above_slot", "no_price", "not_sized"]
@@ -500,7 +513,8 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
         budget=_money(advice.budget),
         slot=_money(advice.slot),
         sizing=advice.sizing,
-        sizes_until=advice.window_ends if advice.sizing else None,
+        sizes_until=_sizes_until(advice, book.as_of, calendar),
+        in_window=advice.in_window,
         groww_waiting=waiting,
         upcoming_trade=latest.trade if today < latest.trade else None,
         review_date=advice.review_trade,

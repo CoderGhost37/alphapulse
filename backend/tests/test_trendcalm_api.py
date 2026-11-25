@@ -16,6 +16,8 @@ from trendcalm_seed import isin, market
 
 from alphapulse import trendcalm_api
 from alphapulse.api import create_app
+from alphapulse.models import ProviderStatus
+from alphapulse.models.enums import Provider
 from alphapulse.settings import Settings
 from alphapulse.trendcalm import rule, store
 
@@ -166,7 +168,9 @@ def test_a_stale_groww_sync_sizes_nothing_and_a_synced_empty_account_sizes_all(
 
     assert (stale["sizing"], stale["groww_waiting"]) == (False, "stale_groww_sync")
     assert (synced["sizing"], synced["groww_waiting"]) == (True, None)
-    assert synced["sizes_until"] == "2025-07-01"
+    # Groww's sync of Friday 30 May counts as fresh only to the next session, Monday 2 Jun.
+    assert synced["sizes_until"] == "2025-06-02"
+    assert synced["in_window"] is True
     assert len(synced["buys"]) == 2 * rule.SLEEVE_SIZE
 
 
@@ -302,3 +306,25 @@ def test_a_leaver_of_a_review_still_to_trade_has_not_left_yet(
     assert [(x["isin"], x["left_on"], x["pending"]) for x in body["left"]] == [
         (gone, "2025-06-02", True)
     ]
+
+
+def test_outside_the_window_the_advice_says_so_whatever_groww_says(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with client_at(clean_ops, TRADE + timedelta(days=45)) as client:
+        body = advice(client).json()
+
+    assert (body["in_window"], body["groww_waiting"]) == (False, "no_groww_sync")
+
+
+def test_an_incomplete_groww_sync_sizes_nothing(clean_ops: Engine, seeded: dict[int, int]) -> None:
+    with Session(clean_ops) as session:
+        groww(session, date(2025, 5, 30), [(seeded[1], "2", "100")])
+        status = session.get(ProviderStatus, Provider.GROWW)
+        assert status is not None
+        status.holdings = 2
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    assert (body["sizing"], body["groww_waiting"]) == (False, "incomplete_groww_sync")
