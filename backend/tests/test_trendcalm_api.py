@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from picks_seed import groww
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from trendcalm_seed import market
+from trendcalm_seed import isin, market
 
 from alphapulse.api import create_app
 from alphapulse.settings import Settings
@@ -133,3 +133,82 @@ def test_the_advice_needs_the_portfolio_unlock(clean_ops: Engine, seeded: dict[i
     with client_at(clean_ops, TRADE) as client:
         assert advice(client).status_code == 423
         assert client.get("/api/trendcalm").status_code == 200
+
+
+def test_with_no_groww_sync_nothing_is_sized_and_it_says_why(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    assert (body["sizing"], body["groww_waiting"], body["sizes_until"]) == (
+        False,
+        "no_groww_sync",
+        None,
+    )
+    assert {b["sizing"] for b in body["buys"]} == {"not_sized"}
+
+
+def test_a_stale_groww_sync_sizes_nothing_and_a_synced_empty_account_sizes_all(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        groww(session, date(2025, 5, 28), [])
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        stale = advice(client).json()
+        with Session(clean_ops) as session:
+            groww(session, date(2025, 5, 30), [])
+            session.commit()
+        synced = advice(client).json()
+
+    assert (stale["sizing"], stale["groww_waiting"]) == (False, "stale_groww_sync")
+    assert (synced["sizing"], synced["groww_waiting"]) == (True, None)
+    assert synced["sizes_until"] == "2025-07-01"
+    assert len(synced["buys"]) == 2 * rule.SLEEVE_SIZE
+
+
+def test_after_the_signal_the_advice_names_the_open_review_that_trades_next(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with client_at(clean_ops, datetime(2025, 5, 31, 6, 0, tzinfo=UTC)) as client:
+        body = advice(client).json()
+
+    assert body["upcoming_trade"] == "2025-06-02"
+    assert body["sizing"] is False
+
+
+def test_the_starting_points_leavers_are_never_listed(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        start = store.starting_point(session)
+        latest = store.latest_review(session)
+        assert start is not None and latest is not None
+        named = {m["isin"] for m in latest.members["rows"]} | {
+            x["isin"] for x in latest.leavers["rows"]
+        }
+        number = next(k for k in seeded if isin(k) not in named)
+        start.leavers = {
+            "rows": [
+                {
+                    "isin": isin(number),
+                    "sleeve": "trend",
+                    "entered": "2024-06-03",
+                    "entry_price": "100",
+                    "why": "rank",
+                    "rank": 30,
+                    "keep_rank": 20,
+                }
+            ]
+        }
+        groww(session, date(2025, 5, 30), [(seeded[number], "2", "100")])
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+        page = client.get("/api/trendcalm").json()
+
+    assert isin(number) not in {x["isin"] for x in body["left"]}
+    assert page["first_published"] == {"published_on": "2025-06-02", "review_date": "2024-12-02"}
+    assert page["waiting"] is None
+    assert page["rule_version"] == page["review"]["rule_version"] == rule.RULE_VERSION

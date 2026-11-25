@@ -799,14 +799,14 @@ def next_review(after: date, calendar: Calendar) -> tuple[date, date]:
     """The signal and trade sessions of the first review whose signal is after `after`."""
     year, month = after.year, after.month
     while True:
-        month += 1
-        if month > 12:
-            year, month = year + 1, 1
         if month in SIGNAL_MONTHS:
             following = date(year + (month == 12), month % 12 + 1, 1)
             signal = calendar.previous_trading_day(following)
             if signal > after:
                 return signal, calendar.next_trading_day(signal)
+        month += 1
+        if month > 12:
+            year, month = year + 1, 1
 
 
 # ---------------------------------------------------------------- advice
@@ -898,14 +898,19 @@ def advise(
     budget: Decimal,
     today: date,
     fund_ranks: Mapping[str, int],
+    *,
+    book_known: bool = True,
 ) -> Advice:
     """What to do for one book. A member he does not hold is a buy of a slot, a `SLOTS`th of
     `budget`. A member he holds is a fact, never a top-up, a trim or a claim on the budget. A
     stock that left is information, not a sale: the app does not know which of his shares he
     bought for this rule. In the days orders are sized in it lists every leaver of the latest
-    review; at any time, every leaver he still holds. No other holding is listed.
+    review; at any time, every leaver he still holds. No other holding is listed. Nothing is
+    sized unless `book_known`: Groww's latest sync is his whole book today, so a buy is never
+    sized for a stock he already holds.
     """
-    sizing = latest.trade <= today <= window_ends(latest.trade)
+    in_window = latest.trade <= today <= window_ends(latest.trade)
+    sizing = book_known and in_window
     slot = (budget / SLOTS).quantize(PAISA, rounding=ROUND_DOWN)
     buys, held = [], []
     spent = fees = Decimal(0)
@@ -942,7 +947,7 @@ def advise(
         quantity = holdings.get(isin)
         holds = quantity is not None and quantity > 0
         # Outside the days orders are sized in, a stock that left is listed only while he holds it.
-        if not holds and (stored.left_on != latest.trade or not sizing):
+        if not holds and (stored.left_on != latest.trade or not in_window):
             continue
         left.append(
             LeftLine(

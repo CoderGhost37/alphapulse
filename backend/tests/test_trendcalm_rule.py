@@ -549,3 +549,28 @@ def test_the_young_winner_test_reads_the_entry_from_the_current_prices() -> None
     assert with_prices.leavers == ()
     kept = next(m for m in with_prices.members if m.isin == isin(1))
     assert kept.entry_price == Decimal(200)
+
+
+def test_the_next_review_counts_the_month_it_starts_in() -> None:
+    calendar = Calendar.of([])
+
+    assert rule.next_review(date(2026, 5, 4), calendar) == (date(2026, 5, 29), date(2026, 6, 1))
+    assert rule.next_review(date(2026, 5, 29), calendar)[0] == date(2026, 11, 30)
+    assert rule.next_review(date(2026, 6, 1), calendar)[0] == date(2026, 11, 30)
+    assert rule.next_review(date(2026, 11, 2), calendar)[0] == date(2026, 11, 30)
+
+
+def test_nothing_is_sized_while_his_book_is_unknown() -> None:
+    advice = rule.advise(
+        latest([member(1, Sleeve.TREND)]),
+        [],
+        {},
+        {isin(1): close("700")},
+        Decimal(150000),
+        TRADE,
+        {},
+        book_known=False,
+    )
+
+    assert not advice.sizing
+    assert [line.sizing for line in advice.buys] == [None]

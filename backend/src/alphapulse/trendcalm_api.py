@@ -16,7 +16,9 @@ from alphapulse.holdings.broker import broker_book
 from alphapulse.http_body import problems
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.picks import method as picks_method
+from alphapulse.picks import plan_store
 from alphapulse.picks import read as picks_read
+from alphapulse.picks.plan import PlanWaiting
 from alphapulse.picks.plan_store import CASH_PATTERN
 from alphapulse.system_api import Db, IstDatetime, Now
 from alphapulse.trendcalm import rule, store
@@ -89,6 +91,7 @@ class TrendCalmMovedOut(TrendCalmStockOut):
 
 
 class TrendCalmReviewOut(BaseModel):
+    rule_version: int = Field(description="The rule's version when it was published.")
     trade_date: date
     signal_date: date
     published_at: IstDatetime
@@ -202,7 +205,13 @@ class TrendCalmRecordOut(BaseModel):
     small: TrendCalmSmallOut
 
 
+class TrendCalmFirstOut(BaseModel):
+    published_on: date = Field(description="The IST day the list was first published here.")
+    review_date: date = Field(description="The trade session of the first review stored.")
+
+
 class TrendCalmOut(BaseModel):
+    rule_version: int = Field(description="The rule's version today.")
     rule_text: list[str]
     constants: list[TrendCalmConstantOut]
     review: TrendCalmReviewOut
@@ -215,7 +224,12 @@ class TrendCalmOut(BaseModel):
     caveats: list[str]
     taken_at: IstDatetime
     restated: bool = Field(
-        description="A fresh walk's members differ from the stored review: old prices changed."
+        description="A fresh replay's list differs from the published review: prices, sectors "
+        "or the rule changed since it was published."
+    )
+    first_published: TrendCalmFirstOut | None
+    waiting: TrendCalmNextOut | None = Field(
+        description="A review that is due while its signal session's closes are still coming."
     )
 
 
@@ -235,7 +249,7 @@ def _price(close: rule.Close | None) -> TrendCalmCloseOut | None:
 
 
 def _record(record: dict[str, Any]) -> TrendCalmRecordOut:
-    found = {key: value for key, value in record.items() if key != "caveats"}
+    found = {key: value for key, value in record.items() if key not in ("caveats", "waiting")}
     found["periods"] = [{**p, "start": p["from"], "end": p["to"]} for p in record["periods"]]
     return TrendCalmRecordOut.model_validate(found)
 
@@ -257,10 +271,14 @@ def trendcalm(db: Db, now: Now) -> TrendCalmOut:
     prices = store.closes(db, [m.isin for m in latest.members], now)
     signal, trade = rule.next_review(latest.signal, load_calendar(db))
     sleeve_of = {m.isin: m.sleeve for m in latest.members}
+    start = store.starting_point(db)
+    waiting = run.record.get("waiting")
     return TrendCalmOut(
         rule_text=rule.rule_text(),
         constants=[TrendCalmConstantOut(label=a, value=b) for a, b in rule.constants_text()],
+        rule_version=rule.RULE_VERSION,
         review=TrendCalmReviewOut(
+            rule_version=row.members.get("rule_version", rule.RULE_VERSION),
             trade_date=row.trade_date,
             signal_date=row.signal_date,
             published_at=row.published_at,
@@ -310,6 +328,12 @@ def trendcalm(db: Db, now: Now) -> TrendCalmOut:
         caveats=list(run.record.get("caveats", [])),
         taken_at=run.taken_at,
         restated=run.restated,
+        first_published=None
+        if start is None
+        else TrendCalmFirstOut(
+            published_on=start.published_at.astimezone(IST).date(), review_date=start.trade_date
+        ),
+        waiting=None if waiting is None else TrendCalmNextOut.model_validate(waiting),
     )
 
 
@@ -363,7 +387,19 @@ class TrendCalmLeftOut(TrendCalmStockOut):
 class TrendCalmAdviceOut(BaseModel):
     budget: str
     slot: str = Field(description="The budget over 20.")
-    sizing: bool = Field(description="True in the 30 days from the latest review's trade.")
+    sizing: bool = Field(
+        description="True in the 30 days from the latest review's trade, once Groww has synced "
+        "his whole book since the previous session."
+    )
+    sizes_until: date | None = Field(
+        description="The last day the sizes are good for. None when nothing is sized."
+    )
+    groww_waiting: PlanWaiting | None = Field(
+        description="Why Groww's holdings are not his whole book today, so nothing is sized."
+    )
+    upcoming_trade: date | None = Field(
+        description="The trade session of a published review still to trade. None otherwise."
+    )
     review_date: date
     window_ends: date = Field(description="The last day orders are sized on.")
     next_review: date
@@ -409,8 +445,17 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
     leavers = store.stored_leavers(db)
     isins = sorted({m.isin for m in latest.members} | {x.leaver.isin for x in leavers})
     prices = store.closes(db, isins, now)
+    today = now.astimezone(IST).date()
+    waiting = plan_store.groww_waiting(db, broker, today)
     advice = rule.advise(
-        latest, leavers, holdings, prices, budget, now.astimezone(IST).date(), _fund_ranks(db)
+        latest,
+        leavers,
+        holdings,
+        prices,
+        budget,
+        today,
+        _fund_ranks(db),
+        book_known=waiting is None,
     )
     found = store.named(db, isins)
     _, trade = rule.next_review(latest.signal, load_calendar(db))
@@ -443,6 +488,9 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
         budget=_money(advice.budget),
         slot=_money(advice.slot),
         sizing=advice.sizing,
+        sizes_until=advice.window_ends if advice.sizing else None,
+        groww_waiting=waiting,
+        upcoming_trade=latest.trade if today < latest.trade else None,
         review_date=advice.review_trade,
         window_ends=advice.window_ends,
         next_review=trade,
