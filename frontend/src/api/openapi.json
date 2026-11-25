@@ -13110,7 +13110,7 @@
         "type": "object"
       },
       "PlanTaxRefusal": {
-        "description": "Why a planned sale has no tax estimate. `trades`: its trades are missing or do not match\nGroww, so uploading them fixes it. `lot`: a lot or a rule cannot be estimated.",
+        "description": "Why a planned sale has no tax estimate. `trades`: its trades are missing or do not match\nGroww, so uploading them fixes it. `lot`: a lot or a rule cannot be estimated, or the lots\ndo not add up, and the reason says what to fix.",
         "enum": [
           "trades",
           "lot"

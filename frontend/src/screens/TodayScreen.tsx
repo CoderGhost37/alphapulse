@@ -84,8 +84,8 @@ interface RowContext {
   size: number
   selected: string | null
   errors: Readonly<Record<string, string>>
-  // Rows whose own tick is still being saved.
-  pending: ReadonlySet<string>
+  // Rows whose own tick is still being saved, with the value being saved.
+  pending: ReadonlyMap<string, boolean>
   open: (isin: string) => void
   tick: (action: PickAction, placed: boolean) => void
 }
@@ -294,7 +294,7 @@ function StepRow({ action, context }: { action: PickAction; context: RowContext 
         <label className={styles.tick} data-tick>
           <input
             type="checkbox"
-            checked={step.placed_at !== null}
+            checked={context.pending.get(action.isin) ?? step.placed_at !== null}
             disabled={context.pending.has(action.isin)}
             onChange={(event) => context.tick(action, event.target.checked)}
             aria-describedby={error ? errorId : undefined}

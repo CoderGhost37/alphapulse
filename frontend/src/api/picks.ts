@@ -60,13 +60,13 @@ export function withPlaced(today: PicksToday, planId: number, isin: string, plac
 
 const PLACED = ['picks', 'placed'] as const
 
-/** The steps whose tick is still being saved, by ISIN. */
-export function usePendingTicks(): ReadonlySet<string> {
-  const isins = useMutationState({
+/** The steps whose tick is still being saved, by ISIN, with the value being saved. */
+export function usePendingTicks(): ReadonlyMap<string, boolean> {
+  const ticks = useMutationState({
     filters: { mutationKey: PLACED, status: 'pending' },
-    select: (mutation) => (mutation.state.variables as PlacedTick | undefined)?.isin,
+    select: (mutation) => mutation.state.variables as PlacedTick | undefined,
   })
-  return new Set(isins.filter((isin): isin is string => isin !== undefined))
+  return new Map(ticks.flatMap((tick) => (tick === undefined ? [] : [[tick.isin, tick.placed] as const])))
 }
 
 /**

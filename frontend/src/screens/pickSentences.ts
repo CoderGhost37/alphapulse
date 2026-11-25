@@ -147,6 +147,11 @@ export function stepProgress(action: PickAction): SizeLine | null {
       note: `The plan said to ${was}, counted before the change.`,
     }
   }
+  if (action.action === 'sell' && step.shares_left === null && step.groww_quantity !== null && !new Big(step.groww_quantity).eq(action.shares)) {
+    const counted = formatQuantity(new Big(action.shares).toFixed())
+    const worth = action.held.value === null ? '' : ` About ${formatAboutInr(action.held.value)} for the ${counted} the plan counted.`
+    return { lead: 'Sell all your shares', note: `Groww shows ${formatQuantity(new Big(step.groww_quantity).toFixed())}, and the plan counted ${counted}.${worth}` }
+  }
   if (step.shares_left === null || step.groww_quantity === null || step.expected_quantity === null) return null
   const sale = action.action === 'sell' || action.action === 'trim'
   return sale
@@ -415,8 +420,8 @@ export function pricesNote(action: PickAction, month: PicksMonth): string {
 /** `If you skip this step, you keep your 500 shares.` Null for a stock with nothing to do, and for a done step. */
 export function skipSentence(action: PickAction): string | null {
   const step = action.step
-  if (isDone(step)) return null
-  if (step !== null && step.shares_left !== null && step.groww_quantity !== null) {
+  if (isDone(step) || step?.split_since != null) return null
+  if (step !== null && (step.shares_left !== null || step.groww_differs) && step.groww_quantity !== null) {
     return `If you stop here, you keep ${formatShares(step.groww_quantity)}.`
   }
   switch (action.action) {
@@ -589,13 +594,15 @@ export function namesList(names: readonly string[]): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
+const DO_NOT_ACT = 'Do not act on the share counts below until this clears.'
+
 const WAITING: Record<PlanWaiting, (names: readonly string[]) => string> = {
   no_groww_sync: () => 'A plan is made once your Groww holdings have synced.',
   stale_groww_sync: () => 'A plan is made once Groww syncs again. Its last sync is older than the last trading day.',
-  incomplete_groww_sync: () => 'Groww holds a stock the app does not know yet, so no plan is built. See Settings, System.',
+  incomplete_groww_sync: () => `Groww holds a stock the app does not know yet, so no plan is built. See Settings, System. ${DO_NOT_ACT}`,
   missing_close: () => 'A plan is made once every stock here has a closing price on file.',
   split_pending: (names) =>
-    `A split or bonus is being applied to ${names.length === 0 ? 'a stock here' : namesList(names)}, so the plan waits for the next closing prices.`,
+    `A split or bonus is being applied to ${names.length === 0 ? 'a stock here' : namesList(names)}, so the plan waits until the prices and Groww’s share count both show it. ${DO_NOT_ACT}`,
   no_stock_money: () => 'A plan is made once your Groww holdings have stock money to split.',
   not_built: () => 'Everything a plan needs is in place. It is made within the next few minutes.',
 }
@@ -648,7 +655,7 @@ export function taxLines(plan: PicksPlan, saleActions: readonly PickAction[]): s
   const missing = plan.tax_unestimated
   if (plan.tax === null) {
     if (missing >= saleCount) return ['Tax not estimated.', ...(plan.tax_refused === null ? [] : [plan.tax_refused]), ...remedies(saleActions)]
-    return [plan.tax_refused === null ? 'Tax not estimated.' : `Tax not estimated. ${plan.tax_refused}`]
+    return [plan.tax_refused === null ? 'Tax not estimated.' : `Tax not estimated. ${plan.tax_refused}`, ...remedies(saleActions)]
   }
   const tax = new Big(plan.tax)
   const about = formatRupees(tax.abs().toFixed(4))
@@ -740,7 +747,7 @@ function shouldHold(step: PickStep): string | null {
 
 /** A ticked step whose Groww count is not the one the step aims for. */
 function tickedApart(step: PickStep): string | null {
-  if (step.placed_at === null || step.groww_done || step.groww_quantity === null || step.expected_quantity === null) return null
+  if (step.placed_at === null || step.groww_quantity === null || step.expected_quantity === null) return null
   if (new Big(step.groww_quantity).eq(step.expected_quantity)) return null
   return `You ticked this step. Groww shows ${formatShares(step.groww_quantity)}, and the plan aims for ${formatQuantity(new Big(step.expected_quantity).toFixed())}.`
 }
@@ -751,9 +758,9 @@ export function growwNote(step: PickStep | null): string | null {
   if (step.split_since !== null) {
     return step.placed_at === null ? null : `A split or bonus on ${formatIstDate(step.split_since)} changed the share count. This step’s count is from before it.`
   }
-  if (step.groww_done) return 'Groww shows this step done.'
   const ticked = tickedApart(step)
   if (ticked !== null) return ticked
+  if (step.groww_done) return 'Groww shows this step done.'
   if (step.groww_differs && step.shares_left === null) return shouldHold(step)
   return null
 }
@@ -763,13 +770,13 @@ export function growwDetail(step: PickStep | null): string[] {
   if (step === null) return []
   if (step.split_since !== null) {
     return [
-      `A split or bonus went ex on ${formatIstDate(step.split_since)}, after the close this step was priced on. Groww’s share count changed with it, and this step’s count is from before it.`,
+      `A split or bonus went ex on ${formatIstDate(step.split_since)}, around when this plan was built. Groww’s share count changes with it, and this step’s count is from before it.`,
       ...(step.groww_quantity === null ? [] : [`Groww shows ${formatShares(step.groww_quantity)} now.`]),
     ]
   }
-  if (step.groww_done && step.groww_quantity !== null) return [`Groww shows this step done. You hold ${formatShares(step.groww_quantity)} now.`]
   const ticked = tickedApart(step)
   if (ticked !== null) return [ticked]
+  if (step.groww_done && step.groww_quantity !== null) return [`Groww shows this step done. You hold ${formatShares(step.groww_quantity)} now.`]
   if (step.groww_differs && step.shares_left === null) {
     const line = shouldHold(step)
     return line === null ? [] : [line]

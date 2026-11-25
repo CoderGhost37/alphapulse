@@ -8200,7 +8200,8 @@ export interface components {
         /**
          * PlanTaxRefusal
          * @description Why a planned sale has no tax estimate. `trades`: its trades are missing or do not match
-         *     Groww, so uploading them fixes it. `lot`: a lot or a rule cannot be estimated.
+         *     Groww, so uploading them fixes it. `lot`: a lot or a rule cannot be estimated, or the lots
+         *     do not add up, and the reason says what to fix.
          * @enum {string}
          */
         PlanTaxRefusal: "trades" | "lot";

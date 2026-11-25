@@ -92,6 +92,22 @@ describe('the step sentence', () => {
     expect(growwNote(split.step)).toBeNull()
   })
 
+  it('says a ticked step’s Groww count that differs either way, even when Groww counts it done', () => {
+    const over = buyStep({ placed_at: '2026-11-25T10:00:00+05:30', expected_quantity: '100.000000', groww_quantity: '120.000000', groww_done: true })
+    expect(growwNote(over)).toBe('You ticked this step. Groww shows 120 shares, and the plan aims for 100.')
+    expect(growwDetail(over)).toEqual(['You ticked this step. Groww shows 120 shares, and the plan aims for 100.'])
+  })
+
+  it('names Groww’s count for a full sale whose count moved up, with the plan’s rupees for its own count', () => {
+    const more = sell('Hindustan Unilever', { step: step({ groww_quantity: '130.000000', groww_differs: true }) })
+    expect(sizeLine(more, PORTFOLIO)).toEqual({
+      lead: 'Sell all your shares',
+      note: 'Groww shows 130, and the plan counted 18. About ₹43,400 for the 18 the plan counted.',
+    })
+    expect(stepSentence(more)).toBe('Sell all your shares. Groww shows 130, and the plan counted 18. About ₹43,400 for the 18 the plan counted.')
+    expect(skipSentence(more)).toBe('If you stop here, you keep 130 shares.')
+  })
+
   it('says what Groww shows of a ticked step that Groww does not show done', () => {
     const ticked = buyStep({ placed_at: '2026-11-25T10:00:00+05:30', expected_quantity: '100.000000', groww_quantity: '60.000000', groww_differs: true, shares_left: '40.000000' })
     expect(growwNote(ticked)).toBe('You ticked this step. Groww shows 60 shares, and the plan aims for 100.')
@@ -114,6 +130,10 @@ describe('the step sentence', () => {
     expect(skipSentence(trim('Reliance Industries'))).toBe('If you skip this step, you keep your 140 shares.')
     expect(skipSentence(buy('ICICI Bank'))).toBe('If you skip this step, you do not buy it.')
     expect(skipSentence(keep('TCS'))).toBeNull()
+  })
+
+  it('gives no skip sentence while a split since the plan is not done', () => {
+    expect(skipSentence(trim('Reliance Industries', { step: step({ split_since: '2026-12-02', groww_differs: true, groww_quantity: '280.000000' }) }))).toBeNull()
   })
 
   it('fits the skip sentence to a done or part done step', () => {
@@ -258,6 +278,13 @@ describe('the plan’s money', () => {
     ])
   })
 
+  it('keeps each sale’s own reason after the reason that blocks the total', () => {
+    expect(taxLines(plan({ tax: null, exemption_used: null, tax_unestimated: 1, tax_refused: 'No tax profile is set for 2026-27.' }), [...TWO_SALES, NO_STT])).toEqual([
+      'Tax not estimated. No tax profile is set for 2026-27.',
+      'Tata Steel: The lot bought on 2 Jan 2018 has no STT paid on its purchase.',
+    ])
+  })
+
   it('says why there is no tax figure, leading with the reason', () => {
     expect(
       taxLines(plan({ tax: null, exemption_used: null, tax_unestimated: 2, tax_refused: 'The plan’s 2 sales have no tax estimate, so there is no total.' }), [NO_TRADES, NO_STT]),
@@ -370,9 +397,11 @@ describe('the summary lines', () => {
   })
 
   it('says why there is no plan yet, naming the stocks a split is being applied to', () => {
-    expect(waitingNote('incomplete_groww_sync')).toBe('Groww holds a stock the app does not know yet, so no plan is built. See Settings, System.')
+    expect(waitingNote('incomplete_groww_sync')).toBe(
+      'Groww holds a stock the app does not know yet, so no plan is built. See Settings, System. Do not act on the share counts below until this clears.',
+    )
     expect(waitingNote('split_pending', ['Tata Steel', 'Eternal'])).toBe(
-      'A split or bonus is being applied to Tata Steel and Eternal, so the plan waits for the next closing prices.',
+      'A split or bonus is being applied to Tata Steel and Eternal, so the plan waits until the prices and Groww’s share count both show it. Do not act on the share counts below until this clears.',
     )
   })
 

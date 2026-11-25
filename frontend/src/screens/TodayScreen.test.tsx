@@ -365,6 +365,36 @@ describe('the Placed tick', () => {
     expect(screen.getByRole('progressbar', { name: '2 of 4 steps done' })).toBeInTheDocument()
   })
 
+  it('shows the value being saved while a refetch from another tick says otherwise', async () => {
+    const user = userEvent.setup()
+    let saved = planned(ALL)
+    let saveFirst = () => {}
+    const firstArrived = new Promise<void>((resolve) => (saveFirst = resolve))
+    stubToday(
+      () => saved,
+      async (tick) => {
+        // The first tick is saved only once released; the second at once.
+        if (isinOf(tick) === ALL[0]?.isin) await firstArrived
+        saved = withPlaced(saved, saved.plan?.id ?? 0, isinOf(tick), TICKED_AT)
+        return saved
+      },
+    )
+    renderApp('/')
+    const first = await screen.findByRole('checkbox', { name: 'Placed Hindustan Unilever in Groww' })
+    const second = screen.getByRole('checkbox', { name: 'Placed ICICI Bank in Groww' })
+    await user.click(first)
+    await user.click(second)
+    // The second tick settles and reads Today, which does not have the first tick yet.
+    await waitFor(() => expect(second).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('progressbar', { name: '1 of 4 steps done' })).toBeInTheDocument())
+    expect(first).toBeChecked()
+    saveFirst()
+    await waitFor(() => expect(first).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('progressbar', { name: '2 of 4 steps done' })).toBeInTheDocument())
+    expect(first).toBeChecked()
+    expect(second).toBeChecked()
+  })
+
   it('works from the keyboard', async () => {
     const user = userEvent.setup()
     const ticks = stubServer(planned(ALL))
@@ -446,13 +476,22 @@ describe('Today with no plan yet', () => {
   it('says a split being applied holds the plan back, naming the stock', async () => {
     stubToday([today(ALL, { plan_waiting: 'split_pending', waiting_for: ['Tata Steel'] })])
     renderApp('/')
-    expect(await screen.findByText('A split or bonus is being applied to Tata Steel, so the plan waits for the next closing prices.')).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        'A split or bonus is being applied to Tata Steel, so the plan waits until the prices and Groww’s share count both show it. Do not act on the share counts below until this clears.',
+      ),
+    ).toBeInTheDocument()
+    expect(row(await stepOf('Sell and trim'), 'Hindustan Unilever')).toHaveTextContent('Sell all 18 shares')
   })
 
   it('says when Groww holds a stock the app does not know', async () => {
     stubToday([today(ALL, { plan_waiting: 'incomplete_groww_sync' })])
     renderApp('/')
-    expect(await screen.findByText('Groww holds a stock the app does not know yet, so no plan is built. See Settings, System.')).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        'Groww holds a stock the app does not know yet, so no plan is built. See Settings, System. Do not act on the share counts below until this clears.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('says when Groww holdings are not synced yet', async () => {
