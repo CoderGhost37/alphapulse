@@ -30,7 +30,10 @@ import {
   FRESH_SOURCES,
   FUND_RECORD,
   FUND_RULE,
-  INDEX_LEAVES_OUT,
+  GAIN_LABEL,
+  INDEX_ABOUT,
+  INDEX_DETAIL,
+  TWIN_GAIN_LABEL,
   KIND_COLOUR,
   KIND_LABEL,
   NOTHING_HELD,
@@ -47,12 +50,15 @@ import {
   freshDay,
   freshState,
   heavyLine,
+  fixLink,
   heldLine,
+  indexDatesLine,
   indexHeadline,
   indexSummary,
   leftOutLine,
   nextListLine,
   nextReviewLine,
+  shortLine,
   soonLine,
   stepsLeftLine,
   trendCalmRecordLine,
@@ -151,24 +157,28 @@ function NextStepsCard({ steps }: { steps: OverviewNextSteps }) {
 
 function IndexCard({ index }: { index: OverviewIndex }) {
   const left = index.left_out ? leftOutLine(index.left_out.count, index.left_out.value, index.left_out.unpriced) : null
+  const short = shortLine(index)
+  const dates = indexDatesLine(index)
+  const fix = index.fix === null ? null : fixLink(index.fix)
   return (
-    <Card
-      title="Your money against an index fund"
-      description="Had every rupee you put into these holdings gone into a Nifty 50 index fund on the same days, where would you be?"
-      className={styles.card}
-    >
+    <Card title="Your money against an index fund" description={INDEX_ABOUT} className={styles.card}>
       {index.reason !== null ? (
-        <Reason text={index.reason} />
+        <>
+          <Reason text={index.reason} />
+          {fix && <More to={fix.to}>{fix.text}</More>}
+        </>
       ) : (
         <>
           <p className={styles.headline}>{indexHeadline(index)}</p>
+          {dates && <p className={styles.small}>{dates}</p>}
+          {short && <p className={styles.small}>{short}</p>}
           <dl className={styles.figures}>
             <div>
-              <dt>Your gain</dt>
+              <dt>{GAIN_LABEL}</dt>
               <dd>{index.gain !== null && <Change kind="inr" value={index.gain} />}</dd>
             </div>
             <div>
-              <dt>Index fund’s gain</dt>
+              <dt>{TWIN_GAIN_LABEL}</dt>
               <dd>{index.twin_gain !== null && <Change kind="inr" value={index.twin_gain} />}</dd>
             </div>
             <div>
@@ -178,19 +188,23 @@ function IndexCard({ index }: { index: OverviewIndex }) {
           </dl>
           {index.points.length > 0 && index.value !== null && (
             <LineChart
-              summary={`${indexSummary(index)} ${ONE_POINT}`}
+              summary={indexSummary(index)}
               points={index.points.map((point, at) => ({
                 label: at === index.points.length - 1 ? formatIstDate(point.day) : formatIstMonth(point.day),
                 value: point.twin,
               }))}
               unit="₹"
-              name="Index fund"
+              name="Nifty 50, no dividends"
               compare={{ name: 'Put in, net', values: index.points.map((point) => point.put_in) }}
-              mark={{ name: 'Your holdings today', value: index.value }}
-              height={130}
+              mark={{ name: `Your holdings, ${formatIstDate(index.value_as_of)}`, value: index.value }}
+              height={120}
             />
           )}
-          <p className={styles.small}>{INDEX_LEAVES_OUT}</p>
+          <p className={styles.small}>{ONE_POINT}</p>
+          <details className={styles.detail}>
+            <summary>What this compares</summary>
+            <p className={styles.small}>{INDEX_DETAIL}</p>
+          </details>
         </>
       )}
       {left && <p className={styles.small}>{left}</p>}

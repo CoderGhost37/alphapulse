@@ -17,6 +17,7 @@ from alphapulse.holdings.valuation import Portfolio, portfolio
 from alphapulse.models.enums import PlanAction
 from alphapulse.overview import read
 from alphapulse.overview.figures import MoneyKind, Share
+from alphapulse.overview.read import Fix
 from alphapulse.picks import plan_store
 from alphapulse.picks.plan import PlanWaiting
 from alphapulse.picks.plan_store import PlannedToday
@@ -85,12 +86,29 @@ class OverviewLeftOutOut(BaseModel):
 
 class OverviewIndexOut(OverviewCardOut):
     reason: str | None = None
+    fix: Fix | None = Field(default=None, description="Where to put right what the reason says.")
     value: str | None = Field(default=None, description="The holdings in the ledger, today.")
+    value_as_of: date | None = Field(default=None, description="The latest price day valued.")
     put_in: str | None = Field(default=None, description="Rupees put in, net of rupees out.")
-    gain: str | None = None
+    taken_out: str | None = Field(default=None, description="Every rupee he took out.")
+    gain: str | None = Field(
+        default=None, description="Value and rupees out less rupees in, sold and held."
+    )
     twin_value: str | None = None
+    twin_paid_out: str | None = Field(
+        default=None, description="What the twin paid out of what he took out."
+    )
+    twin_short: str | None = Field(
+        default=None, description="What he took out beyond what the twin had; 0 when none."
+    )
+    twin_short_since: date | None = Field(
+        default=None, description="The first day he took out more than the twin had."
+    )
     twin_gain: str | None = None
-    ahead: str | None = Field(default=None, description="Value less the twin's; negative behind.")
+    ahead: str | None = Field(
+        default=None,
+        description="His value and rupees out less the twin's value and payouts; negative behind.",
+    )
     twin_as_of: date | None = Field(default=None, description="The close the twin is valued at.")
     points: list[OverviewTwinPointOut] = Field(default_factory=list)
     left_out: OverviewLeftOutOut | None = None
@@ -263,15 +281,20 @@ def _index(db: Session, book: Portfolio) -> OverviewIndexOut:
         count=gone.count, value=_money(gone.value), unpriced=gone.unpriced
     )
     found = read.index_card(db, book)
-    if isinstance(found, str):
-        return OverviewIndexOut(reason=found, left_out=left_out)
+    if isinstance(found, read.Refused):
+        return OverviewIndexOut(reason=found.reason, fix=found.fix, left_out=left_out)
     twin = found.twin
     return OverviewIndexOut(
         value=_money(found.value),
-        put_in=_money(found.put_in),
+        value_as_of=found.value_as_of,
+        put_in=_money(twin.put_in),
+        taken_out=_money(twin.taken_out),
         gain=_money(found.gain),
         twin_value=_money(twin.value),
-        twin_gain=_money(twin.value - twin.put_in),
+        twin_paid_out=_money(twin.paid_out),
+        twin_short=_money(twin.short),
+        twin_short_since=twin.short_since,
+        twin_gain=_money(twin.gain),
         ahead=_money(found.ahead),
         twin_as_of=twin.as_of,
         points=[

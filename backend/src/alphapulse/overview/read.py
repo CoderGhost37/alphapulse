@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from enum import StrEnum
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -19,8 +20,9 @@ from sqlalchemy.orm import Session
 from alphapulse.clock import IST
 from alphapulse.holdings.broker import Reconciliation, broker_book, groww_account
 from alphapulse.holdings.lots import tax_class_of, term_of
-from alphapulse.holdings.valuation import Portfolio, latest_closes
-from alphapulse.lots.engine import through_demerger
+from alphapulse.holdings.valuation import HoldingValue, Portfolio, latest_closes
+from alphapulse.ledger.rebuild import describe
+from alphapulse.lots.engine import NOT_BLOCKING, through_demerger
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import IndexBar, Instrument, InstrumentSector, Sector, Transaction
 from alphapulse.models.enums import AssetClass, PlanAction, TaxAssetClass, TaxTerm
@@ -183,16 +185,34 @@ def next_steps(planned: PlannedToday | None) -> NextSteps:
 @dataclass(frozen=True)
 class IndexCard:
     value: Decimal
-    put_in: Decimal
+    # The latest price day among the holdings valued.
+    value_as_of: date
     twin: Twin
 
     @property
     def gain(self) -> Decimal:
-        return self.value - self.put_in
+        """Since the first trade, sold and held: the value and what he took out, less what he
+        put in.
+        """
+        return self.value - self.twin.put_in
 
     @property
     def ahead(self) -> Decimal:
-        return self.value - self.twin.value
+        """His value and what he took out, against the twin's value and what it paid out."""
+        return self.value + self.twin.taken_out - self.twin.value - self.twin.paid_out
+
+
+class Fix(StrEnum):
+    """Where he puts right what keeps a card from its figures."""
+
+    PORTFOLIO = "portfolio"
+    ALERTS = "alerts"
+
+
+@dataclass(frozen=True)
+class Refused:
+    reason: str
+    fix: Fix | None = None
 
 
 @dataclass(frozen=True)
@@ -223,35 +243,68 @@ def _nifty_closes(session: Session, since: date, today: date) -> list[Close]:
     return [Close(day, close) for day, close in rows]
 
 
-def index_card(session: Session, book: Portfolio) -> IndexCard | str:
+def _units(quantity: Decimal) -> str:
+    return f"{quantity.normalize():f}"
+
+
+def _unvouched(row: HoldingValue) -> Refused | None:
+    """Why the ledger's figures for one holding cannot be trusted against its price."""
+    blocking = [issue for issue in row.book.issues if issue.kind not in NOT_BLOCKING]
+    if blocking:
+        return Refused(
+            f"The ledger of {row.label} does not add up yet: {describe(blocking[0], row.book)}",
+            Fix.PORTFOLIO,
+        )
+    check = row.reconciliation
+    if check is not None and check.status is Reconciliation.UNRECONCILED:
+        held = "none" if check.held is None else _units(check.held)
+        return Refused(
+            f"Groww holds {_units(check.reported)} of {row.label} and your imported trades hold "
+            f"{held}, so the comparison would pair the wrong count with the price. Upload the "
+            "Groww trade export on Portfolio.",
+            Fix.PORTFOLIO,
+        )
+    if row.quantity > 0 and row.pending_actions:
+        return Refused(
+            f"A split or bonus of {row.label} is waiting to be confirmed, so its share count "
+            "and its price are on different bases. Confirm it in Alerts.",
+            Fix.ALERTS,
+        )
+    return None
+
+
+def index_card(session: Session, book: Portfolio) -> IndexCard | Refused:
     rows = [row for group in book.accounts for row in group.holdings]
     if not rows:
-        return "No trade is in the ledger yet, so there is nothing to compare."
+        return Refused("No trade is in the ledger yet, so there is nothing to compare.")
     for row in rows:
-        if row.issues:
-            return f"The ledger of {row.label} does not add up yet: {row.issues[0]}"
+        refused = _unvouched(row)
+        if refused is not None:
+            return refused
         bought = any(flow.amount < 0 and not flow.dividend for flow in row.flows)
         demerged = bool(row.book.entitlements) or any(
             through_demerger(lot.origin) for lot in row.book.lots
         )
         if row.quantity > 0 and not bought and not demerged:
-            return (
+            return Refused(
                 f"{row.label} has lots but no dated buy in the ledger, so what went into it "
-                "is not known."
+                "is not known.",
+                Fix.PORTFOLIO,
             )
     if book.totals.unpriced or book.totals.value is None:
-        return (
+        return Refused(
             "A holding in the ledger has no price yet, so the value today is not known. It "
             "arrives with the next daily bars."
         )
     flows = [(flow.on, flow.amount) for row in rows for flow in row.flows if not flow.dividend]
     if not flows:
-        return "No trade is in the ledger yet, so there is nothing to compare."
+        return Refused("No trade is in the ledger yet, so there is nothing to compare.")
     first = min(day for day, _ in flows)
     twin = index_twin(flows, _nifty_closes(session, first, book.as_of))
     if isinstance(twin, NoTwin):
-        return twin.reason
-    return IndexCard(figures.money(book.totals.value), twin.put_in, twin)
+        return Refused(twin.reason)
+    priced = [row.price.day for row in rows if row.quantity > 0 and row.price is not None]
+    return IndexCard(figures.money(book.totals.value), max(priced, default=book.as_of), twin)
 
 
 # This year's tax-free allowance.

@@ -11,9 +11,21 @@ import pytest
 from api_client import api_client, lock_portfolio
 from conftest import FakeClock
 from fastapi.testclient import TestClient
-from ledger_seed import BUY, NOW, RELIANCE, SELL, TCS, close, demat, entry, instrument, trade
-from picks_seed import isin
-from sqlalchemy import Engine
+from ledger_seed import (
+    BUY,
+    NOW,
+    RELIANCE,
+    SELL,
+    TCS,
+    close,
+    demat,
+    entry,
+    instrument,
+    listed_action,
+    trade,
+)
+from picks_seed import groww, isin
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_picks_api import World, october
 from test_picks_plan import HOLDINGS, run, tick
@@ -21,7 +33,9 @@ from trendcalm_seed import artifact, market
 
 from alphapulse.api import create_app
 from alphapulse.holdings.valuation import portfolio
-from alphapulse.models import IndexBar
+from alphapulse.ledger import actions
+from alphapulse.models import Account, IndexBar, Instrument
+from alphapulse.models.enums import CorporateActionType, ListedAction
 from alphapulse.overview import read
 from alphapulse.overview_api import FAILED
 from alphapulse.settings import Settings
@@ -135,6 +149,90 @@ def test_the_index_card_puts_the_same_rupees_in_the_nifty_50_on_the_same_days(
         {"day": "2026-10-30", "put_in": "10000.00", "twin": "10500.00"},
         {"day": "2026-11-19", "put_in": "10000.00", "twin": "11000.00"},
     ]
+
+
+def test_when_he_took_out_more_than_the_index_had_both_sides_count_what_they_paid_out(
+    clean_ops: Engine,
+) -> None:
+    with Session(clean_ops) as session:
+        reliance = instrument(session, RELIANCE, "RELIANCE")
+        account = demat(session)
+        trade(session, account, RELIANCE, entry(BUY, date(2026, 10, 1), "10", "1000"))
+        trade(session, account, RELIANCE, entry(SELL, date(2026, 10, 30), "5", "3000"))
+        close(session, reliance, date(2026, 11, 19), "2500")
+        nifty(
+            session,
+            [
+                (date(2026, 10, 1), "20000"),
+                (date(2026, 10, 30), "21000"),
+                (date(2026, 11, 19), "22000"),
+            ],
+        )
+        session.commit()
+
+    index = overview(clean_ops)["index"]
+
+    # The twin's 0.5 units were worth 10,500 when he took out 15,000: it pays all and is out.
+    assert (index["twin_value"], index["twin_paid_out"], index["twin_short"]) == (
+        "0.00",
+        "10500.00",
+        "4500.00",
+    )
+    assert index["twin_short_since"] == "2026-10-30"
+    # 12,500 held and 15,000 taken out, against nothing held and 10,500 paid out.
+    assert (index["value"], index["taken_out"], index["ahead"]) == (
+        "12500.00",
+        "15000.00",
+        "17000.00",
+    )
+    assert (index["gain"], index["twin_gain"]) == ("17500.00", "500.00")
+    assert index["value_as_of"] == "2026-11-19"
+    assert all(D(point["twin"]) >= 0 for point in index["points"])
+
+
+def test_a_groww_count_the_trades_do_not_match_withholds_the_comparison(book: Engine) -> None:
+    with Session(book) as session:
+        reliance = session.scalars(select(Instrument).where(Instrument.isin == RELIANCE)).one()
+        groww(session, date(2026, 11, 19), [(reliance.id, "7", "1000")])
+        session.commit()
+
+    index = overview(book)["index"]
+
+    assert index["reason"].startswith("Groww holds 7 of RELIANCE and your imported trades hold 10")
+    assert (index["fix"], index["value"]) == ("portfolio", None)
+
+
+def test_a_split_waiting_to_be_confirmed_withholds_the_comparison(
+    book: Engine, tmp_path: Path
+) -> None:
+    with Session(book) as session:
+        reliance = session.scalars(select(Instrument).where(Instrument.isin == RELIANCE)).one()
+        listed_action(session, tmp_path, reliance, ListedAction.SPLIT, date(2026, 11, 10), (1, 2))
+        session.commit()
+
+    index = overview(book)["index"]
+
+    assert index["reason"].startswith("A split or bonus of RELIANCE is waiting to be confirmed")
+    assert index["fix"] == "alerts"
+
+
+def test_a_split_entered_after_a_holding_was_sold_does_not_block_the_comparison(
+    book: Engine,
+) -> None:
+    with Session(book) as session:
+        tcs = instrument(session, TCS, "TCS")
+        account = session.scalars(select(Account).where(Account.institution == "Groww")).one()
+        trade(session, account, TCS, entry(BUY, date(2026, 10, 1), "2", "3000"))
+        trade(session, account, TCS, entry(SELL, date(2026, 10, 15), "2", "3100"))
+        actions.add_action(
+            session, tcs, CorporateActionType.SPLIT, date(2026, 11, 2), 1, 2, now=NOW
+        )
+        session.commit()
+
+    index = overview(book)["index"]
+
+    assert index["reason"] is None
+    assert index["put_in"] == "9800.00"
 
 
 def test_the_book_cards_share_his_holdings(book: Engine) -> None:

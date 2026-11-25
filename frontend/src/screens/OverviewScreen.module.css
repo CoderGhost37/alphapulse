@@ -260,3 +260,20 @@
   line-height: 16px;
   color: var(--ap-warning);
 }
+
+.detail {
+  font-size: 12px;
+  color: var(--ap-text-muted);
+}
+
+.detail summary {
+  cursor: pointer;
+  color: var(--ap-text-secondary);
+  min-height: 24px;
+}
+
+.detail summary:focus-visible {
+  outline: 2px solid var(--ap-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--ap-radius-sm);
+}

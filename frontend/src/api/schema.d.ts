@@ -5021,6 +5021,12 @@ export interface components {
             symbol: string;
         };
         /**
+         * Fix
+         * @description Where he puts right what keeps a card from its figures.
+         * @enum {string}
+         */
+        Fix: "portfolio" | "alerts";
+        /**
          * FlagStatus
          * @enum {string}
          */
@@ -7275,10 +7281,15 @@ export interface components {
         OverviewIndexOut: {
             /**
              * Ahead
-             * @description Value less the twin's; negative behind.
+             * @description His value and rupees out less the twin's value and payouts; negative behind.
              */
             ahead: string | null;
-            /** Gain */
+            /** @description Where to put right what the reason says. */
+            fix: components["schemas"]["Fix"] | null;
+            /**
+             * Gain
+             * @description Value and rupees out less rupees in, sold and held.
+             */
             gain: string | null;
             left_out: components["schemas"]["OverviewLeftOutOut"] | null;
             /** Points */
@@ -7291,12 +7302,32 @@ export interface components {
             /** Reason */
             reason: string | null;
             /**
+             * Taken Out
+             * @description Every rupee he took out.
+             */
+            taken_out: string | null;
+            /**
              * Twin As Of
              * @description The close the twin is valued at.
              */
             twin_as_of: string | null;
             /** Twin Gain */
             twin_gain: string | null;
+            /**
+             * Twin Paid Out
+             * @description What the twin paid out of what he took out.
+             */
+            twin_paid_out: string | null;
+            /**
+             * Twin Short
+             * @description What he took out beyond what the twin had; 0 when none.
+             */
+            twin_short: string | null;
+            /**
+             * Twin Short Since
+             * @description The first day he took out more than the twin had.
+             */
+            twin_short_since: string | null;
             /** Twin Value */
             twin_value: string | null;
             /**
@@ -7304,6 +7335,11 @@ export interface components {
              * @description The holdings in the ledger, today.
              */
             value: string | null;
+            /**
+             * Value As Of
+             * @description The latest price day valued.
+             */
+            value_as_of: string | null;
         };
         /** OverviewLargestOut */
         OverviewLargestOut: {

@@ -5192,6 +5192,15 @@
         "title": "FileProblemOut",
         "type": "object"
       },
+      "Fix": {
+        "description": "Where he puts right what keeps a card from its figures.",
+        "enum": [
+          "portfolio",
+          "alerts"
+        ],
+        "title": "Fix",
+        "type": "string"
+      },
       "FlagStatus": {
         "enum": [
           "raised",
@@ -10709,8 +10718,19 @@
                 "type": "null"
               }
             ],
-            "description": "Value less the twin's; negative behind.",
+            "description": "His value and rupees out less the twin's value and payouts; negative behind.",
             "title": "Ahead"
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Fix"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where to put right what the reason says."
           },
           "gain": {
             "anyOf": [
@@ -10721,6 +10741,7 @@
                 "type": "null"
               }
             ],
+            "description": "Value and rupees out less rupees in, sold and held.",
             "title": "Gain"
           },
           "left_out": {
@@ -10763,6 +10784,18 @@
             ],
             "title": "Reason"
           },
+          "taken_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every rupee he took out.",
+            "title": "Taken Out"
+          },
           "twin_as_of": {
             "anyOf": [
               {
@@ -10787,6 +10820,43 @@
             ],
             "title": "Twin Gain"
           },
+          "twin_paid_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the twin paid out of what he took out.",
+            "title": "Twin Paid Out"
+          },
+          "twin_short": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What he took out beyond what the twin had; 0 when none.",
+            "title": "Twin Short"
+          },
+          "twin_short_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first day he took out more than the twin had.",
+            "title": "Twin Short Since"
+          },
           "twin_value": {
             "anyOf": [
               {
@@ -10809,14 +10879,33 @@
             ],
             "description": "The holdings in the ledger, today.",
             "title": "Value"
+          },
+          "value_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest price day valued.",
+            "title": "Value As Of"
           }
         },
         "required": [
           "reason",
+          "fix",
           "value",
+          "value_as_of",
           "put_in",
+          "taken_out",
           "gain",
           "twin_value",
+          "twin_paid_out",
+          "twin_short",
+          "twin_short_since",
           "twin_gain",
           "ahead",
           "twin_as_of",

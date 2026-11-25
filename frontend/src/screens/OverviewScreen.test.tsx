@@ -27,10 +27,16 @@ function overview(overrides: Partial<Overview> = {}): Overview {
     },
     index: {
       reason: null,
+      fix: null,
       value: '624000.00',
+      value_as_of: '2026-11-26',
       put_in: '600000.00',
+      taken_out: '0.00',
       gain: '24000.00',
       twin_value: '636000.00',
+      twin_paid_out: '0.00',
+      twin_short: '0.00',
+      twin_short_since: null,
       twin_gain: '36000.00',
       ahead: '-12000.00',
       twin_as_of: '2026-11-25',
@@ -183,19 +189,61 @@ describe('Overview', () => {
     expect(await screen.findByText('Every step of this month’s plan is done.')).toBeInTheDocument()
   })
 
-  it('compares the holdings with the same rupees in a Nifty 50 index fund', async () => {
+  it('compares the holdings with the same rupees in the Nifty 50 index, and says what it compares', async () => {
     stub(overview())
     renderApp('/overview')
     await screen.findByRole('heading', { name: 'Next steps' })
     const index = card('Your money against an index fund')
     expect(
-      index.getByText('Your holdings are worth ₹6,24,000. The same rupees in a Nifty 50 index fund would be worth ₹6,36,000. You are ₹12,000 behind.'),
+      index.getByText('Your holdings are worth ₹6,24,000. The same rupees in the Nifty 50 index, without its dividends, would be worth ₹6,36,000. You are ₹12,000 behind.'),
     ).toBeInTheDocument()
-    expect(index.getByText('Your gain').nextSibling).toHaveTextContent('Up ▲+₹24,000.00')
-    expect(index.getByRole('img', { name: /Your holdings are worth ₹6,24,000 today/ })).toBeInTheDocument()
-    expect(index.getByText('Your holdings today')).toBeInTheDocument()
-    expect(index.getByText(/Dividends are left out on both sides/)).toBeInTheDocument()
+    expect(index.getByText('Your prices up to 26 Nov 2026 · the index’s close of 25 Nov 2026')).toBeInTheDocument()
+    expect(index.getByText('Gain since your first trade, sold and held').nextSibling).toHaveTextContent('Up ▲+₹24,000.00')
+    expect(index.getByRole('img', { name: /Your holdings are worth ₹6,24,000/ })).toBeInTheDocument()
+    expect(index.getByText('Your holdings, 26 Nov 2026')).toBeInTheDocument()
+    expect(index.getByText(/Your own value is one point, for today/)).toBeVisible()
+    expect(index.getByText(/A real index fund would be a little ahead of this line/)).toBeInTheDocument()
+    expect(index.getByText(/Cash dividends you received are not counted, while a mutual fund’s NAV includes its own/)).toBeInTheDocument()
+    expect(index.queryByText(/Dividends are left out on both sides/)).not.toBeInTheDocument()
     expect(index.getByText(/Groww also lists 2 holdings with no lots yet, worth ₹45,000/)).toBeInTheDocument()
+  })
+
+  it('never shows the index as worth less than nothing when he took out more than it had', async () => {
+    stub(
+      overview({
+        index: {
+          ...overview().index,
+          value: '12500.00',
+          taken_out: '15000.00',
+          put_in: '-5000.00',
+          twin_value: '0.00',
+          twin_paid_out: '10500.00',
+          twin_short: '4500.00',
+          twin_short_since: '2026-10-30',
+          ahead: '17000.00',
+        },
+      }),
+    )
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    const index = card('Your money against an index fund')
+    expect(
+      index.getByText(
+        'Counting what you took out, you have ₹27,500 (₹12,500 held and ₹15,000 taken out); the same rupees in the Nifty 50 index, without its dividends, would have ₹10,500 (₹0 held and ₹10,500 paid out), so you are ₹17,000 ahead.',
+      ),
+    ).toBeInTheDocument()
+    expect(index.getByText('From 30 Oct 2026 you took out more than the index would have held, so it pays out only ₹10,500 of the ₹15,000 you took out.')).toBeInTheDocument()
+    expect(index.getByText(/^Counting what you took out/).textContent).not.toContain('−')
+  })
+
+  it('withholds the comparison with its reason and a link to put it right', async () => {
+    stub(overview({ index: { ...overview().index, reason: 'Groww holds 7 of RELIANCE and your imported trades hold 10.', fix: 'portfolio', points: [] } }))
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    const index = card('Your money against an index fund')
+    expect(index.getByText('Groww holds 7 of RELIANCE and your imported trades hold 10.')).toBeInTheDocument()
+    expect(index.getByRole('link', { name: 'Put it right on Portfolio' })).toHaveAttribute('href', '/portfolio')
+    expect(index.queryByText(/Your holdings are worth/)).not.toBeInTheDocument()
   })
 
   it('shows the allowance used with a meter and the lots turning long-term soon', async () => {

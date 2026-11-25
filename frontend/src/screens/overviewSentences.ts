@@ -38,23 +38,60 @@ function abs(value: string): string {
   return new Big(value).abs().toString()
 }
 
-/** `Your holdings are worth ₹12,500. The same rupees in a Nifty 50 index fund would be worth ₹11,000. You are ₹1,500 ahead.` */
+const INDEX = 'the Nifty 50 index, without its dividends,'
+
+/**
+ * `Your holdings are worth ₹12,500. The same rupees in the Nifty 50 index, without its dividends,
+ * would be worth ₹11,000. You are ₹1,500 ahead.` When he took out more than the index would have
+ * held, both sides count what they paid out, so neither is ever worth less than nothing.
+ */
 export function indexHeadline(index: OverviewIndex): string {
-  if (index.value === null || index.twin_value === null || index.ahead === null) return ''
-  const ahead = new Big(index.ahead)
-  const standing = ahead.eq(0) ? 'You are level with it.' : `You are ${formatRupees(abs(index.ahead))} ${ahead.gt(0) ? 'ahead' : 'behind'}.`
-  return `Your holdings are worth ${formatRupees(index.value)}. The same rupees in a Nifty 50 index fund would be worth ${formatRupees(index.twin_value)}. ${standing}`
+  const { value, twin_value: twin, ahead, taken_out: out, twin_paid_out: paid, twin_short: short } = index
+  if (value === null || twin === null || ahead === null || out === null || paid === null || short === null) return ''
+  const gap = new Big(ahead)
+  const standing = gap.eq(0) ? 'you are level with it' : `you are ${formatRupees(abs(ahead))} ${gap.gt(0) ? 'ahead' : 'behind'}`
+  if (new Big(short).eq(0)) {
+    return `Your holdings are worth ${formatRupees(value)}. The same rupees in ${INDEX} would be worth ${formatRupees(twin)}. ${capital(standing)}.`
+  }
+  const mine = new Big(value).plus(out).toString()
+  const theirs = new Big(twin).plus(paid).toString()
+  return `Counting what you took out, you have ${formatRupees(mine)} (${formatRupees(value)} held and ${formatRupees(out)} taken out); the same rupees in ${INDEX} would have ${formatRupees(theirs)} (${formatRupees(twin)} held and ${formatRupees(paid)} paid out), so ${standing}.`
+}
+
+/** Why the twin paid out less than he took out. Null when it never ran short. */
+export function shortLine(index: OverviewIndex): string | null {
+  if (index.twin_short === null || index.twin_short_since === null || index.taken_out === null || index.twin_paid_out === null) return null
+  if (new Big(index.twin_short).eq(0)) return null
+  return `From ${formatIstDate(index.twin_short_since)} you took out more than the index would have held, so it pays out only ${formatRupees(index.twin_paid_out)} of the ${formatRupees(index.taken_out)} you took out.`
+}
+
+/** `Your prices up to 19 Nov 2026 · the index's close of 19 Nov 2026` */
+export function indexDatesLine(index: OverviewIndex): string | null {
+  if (index.value_as_of === null || index.twin_as_of === null) return null
+  return `Your prices up to ${formatIstDate(index.value_as_of)} · the index’s close of ${formatIstDate(index.twin_as_of)}`
+}
+
+function capital(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 }
 
 export function indexSummary(index: OverviewIndex): string {
   const first = index.points[0]
   const last = index.points[index.points.length - 1]
   if (!first || !last) return ''
-  return `The rupees you put in, net, and the same rupees in a Nifty 50 index fund at each month end from ${formatIstMonth(first.day)} to ${formatIstDate(last.day)}, when the index fund was worth ${formatRupees(last.twin)}. Your holdings are worth ${formatRupees(index.value)} today.`
+  return `The rupees you put in, net, and the same rupees in ${INDEX} at each month end from ${formatIstMonth(first.day)} to ${formatIstDate(last.day)}, when the index was worth ${formatRupees(last.twin)}. Your holdings are worth ${formatRupees(index.value)}.`
 }
 
-export const INDEX_LEAVES_OUT = 'Dividends are left out on both sides, and an index fund’s small yearly cost is not taken off.'
-export const ONE_POINT = 'Your own value is a single point for today: the app cannot yet replay your past holdings day by day, because old prices change after a split while past share counts do not.'
+export const INDEX_ABOUT = 'Every rupee you put into the holdings in the ledger, on the same days, in the Nifty 50 index without its dividends.'
+export const INDEX_DETAIL =
+  'A real index fund would be a little ahead of this line, by its dividends less its small cost. Your side counts the stocks, mutual funds and gold and silver ETFs whose trades are in the ledger. Cash dividends you received are not counted, while a mutual fund’s NAV includes its own.'
+export const ONE_POINT = 'Your own value is one point, for today: the app cannot yet replay your past holdings day by day, because old prices change after a split while past share counts do not.'
+export const GAIN_LABEL = 'Gain since your first trade, sold and held'
+export const TWIN_GAIN_LABEL = 'The index’s gain'
+
+export function fixLink(fix: 'portfolio' | 'alerts'): { to: string; text: string } {
+  return fix === 'portfolio' ? { to: '/portfolio', text: 'Put it right on Portfolio' } : { to: '/alerts', text: 'Confirm it in Alerts' }
+}
 
 export function leftOutLine(count: number, value: string, unpriced: number): string | null {
   if (count === 0) return null

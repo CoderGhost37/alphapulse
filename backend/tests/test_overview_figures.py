@@ -70,11 +70,39 @@ def test_two_buys_on_one_day_both_take_that_close() -> None:
     assert [p.day for p in found.points] == [date(2026, 11, 3)]
 
 
-def test_selling_everything_at_a_gain_beyond_the_index_leaves_the_twin_below_zero() -> None:
+def test_the_twin_never_sells_more_than_it_holds() -> None:
     found = twin([(date(2026, 10, 29), "-1000"), (date(2026, 10, 30), "1300")])
 
-    # 10 units, less 1300 / 110: the twin owes 1.8181... units, worth -227.27 at 125.
-    assert (found.put_in, found.value) == (D("-300.00"), D("-227.27"))
+    # 10 units are worth 1,100 at 110: the twin pays out all of it and is 200 short.
+    assert (found.value, found.paid_out, found.taken_out, found.short) == (
+        D("0.00"),
+        D("1100.00"),
+        D("1300.00"),
+        D("200.00"),
+    )
+    assert found.short_since == date(2026, 10, 30)
+    assert found.gain == D("100.00")
+    assert all(point.value >= 0 for point in found.points)
+
+
+def test_a_twin_that_paid_out_everything_buys_again_with_new_money() -> None:
+    found = twin(
+        [(date(2026, 10, 29), "-1000"), (date(2026, 10, 30), "1300"), (date(2026, 11, 2), "-1200")]
+    )
+
+    # 1,200 buys 10 units at 120, worth 1,250 at 125.
+    assert (found.value, found.bought, found.paid_out) == (D("1250.00"), D("2200.00"), D("1100.00"))
+    assert found.short_since == date(2026, 10, 30)
+
+
+def test_a_flow_counts_in_the_month_it_happened_though_priced_the_month_before() -> None:
+    found = twin([(date(2026, 10, 29), "-1000"), (date(2026, 11, 1), "-1100")])
+
+    # Sunday 1 Nov is priced at Friday's 110 but belongs to November.
+    assert found.points == (
+        Point(date(2026, 10, 30), D("1000.00"), D("1100.00")),
+        Point(date(2026, 11, 3), D("2100.00"), D("2500.00")),
+    )
 
 
 def test_with_no_flows_or_no_closes_there_is_no_twin() -> None:
