@@ -58,6 +58,7 @@ When a check fails, fix the code. Do not weaken the check. Some checks keep a li
 - **Read configuration only through `Settings`.** Add a field to `backend/src/alphapulse/settings.py` for a new setting. Each field reads the env var of the same name.
 - **Add a thing to its list.** A process goes in `PROCESSES`, a job in `JOBS`, a router in `OPEN_ROUTERS` or `PORTFOLIO_ROUTERS`, and a screen in `frontend/src/screens/registry.ts`. [The architecture guide](ARCHITECTURE.md) has the full table.
 - **Change the recommendation rule only in `backend/src/alphapulse/picks/method.py`.**
+- **Change the Trend and Calm rule only in `backend/src/alphapulse/trendcalm/rule.py`.** Its constants feed the fingerprint, the page's words and its exact rule. A change publishes the next review under a new fingerprint from the stored members; it never recomputes a stored review.
 - **Change the fund conviction rule only in `backend/src/alphapulse/picks/conviction.py`.** It stays apart from `method.py`, so it never changes an action.
 - **In the frontend, word a fund picks action only in `frontend/src/screens/pickSentences.ts`.** The compiler names each sentence that must handle a new action or sizing kind.
 - **Word the Telegram digest only in `backend/src/alphapulse/picks/digest.py`.** When you change its words, raise `DIGEST_WORDING` in `backend/src/alphapulse/picks/message.py`, which sends the current month again.

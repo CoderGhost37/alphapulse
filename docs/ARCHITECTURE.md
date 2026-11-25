@@ -46,6 +46,8 @@ The same file also defines the one-shot commands, such as `alphapulse job run` a
 
 **Fund conviction.** The same build writes a second file per month, with what each scheme did with each stock against the month before. The hourly `fund_scheme_changes` job in `backend/src/alphapulse/picks/scheme_changes.py` stores it. `backend/src/alphapulse/picks/conviction.py` holds the rule for which stocks fund managers kept buying, as pure functions. Neither module imports the other, so conviction never changes a pick or an action. `GET /api/picks/conviction` serves the list.
 
+**Trend and Calm.** The hourly `trendcalm` job in `backend/src/alphapulse/trendcalm/store.py` waits until a session's closes are stored for 95% of today's Nifty 500 members. It reads their day bars as a stream into one array per stock, cleans the closes, and runs the rule in `backend/src/alphapulse/trendcalm/rule.py` as pure functions. It publishes a due review to `trendcalm_review` from the stored members of the review before, fills an open review's entry prices when its trade session is stored, and stores the record from `backend/src/alphapulse/trendcalm/backtest.py` as one `trendcalm_run` per rule fingerprint and session. `GET /api/trendcalm` serves the rule, the latest review and the record, and names no holding. `POST /api/trendcalm/advice`, behind the portfolio lock, reads his Groww holdings and the budget he states and returns what to do.
+
 **Suggestions.** The `rules` job and the feed's live stops store a rule event each time a rule fires. The `suggestions` job turns each new rule event and each data-health finding into one suggestion. It also builds one fund picks digest for each month file and wording, once Groww has synced within 3 days. `backend/src/alphapulse/suggestions/channels.py` delivers it to the in-app inbox and, when `wants_telegram` picks it, to Telegram. `backend/src/alphapulse/telegram.py` is the only module that talks to Telegram.
 
 ## One list for each kind of thing
@@ -103,6 +105,7 @@ Models subclass `Base` from `backend/src/alphapulse/db.py` and live in `backend/
 | `tax.py` | Tax rules, the tax profile, scheme tax classes and exit loads. |
 | `rules.py` | The watchlist, rules, rule events, suggestions and notifications. |
 | `picks.py` | Fund months and the stocks in each, what each scheme did with each stock month on month, and the monthly plan with its lines. |
+| `trendcalm.py` | The Trend and Calm rule's published reviews and its stored runs. |
 | `ops.py` | Job runs, raw artifacts, provider logins, the audit log, user settings, the AMFI fetch records, and the login and portfolio lock tables. |
 | `funds.py` | TER files and fund metrics. |
 | `macro.py` | Macro series, FII and DII flows and index valuation. |
@@ -124,6 +127,7 @@ Each package under `backend/src/alphapulse/` owns one area. A package's `*_api.p
 
 | Package | Area |
 |---|---|
+| `trendcalm/` | The Trend and Calm rule, its record, and the job that publishes its reviews. |
 | `picks/` | The recommendation method, the fund conviction rule, their queries, the ingest of both month files, the monthly plan and its estimated charges, and the Telegram digest. |
 | `suggestions/` | Building suggestions, the data-health findings, the reminders for manual inputs, and the channels. |
 | `rules/` | The rule engine as a pure state machine, its conditions, evidence and live stops. |
