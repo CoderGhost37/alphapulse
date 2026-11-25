@@ -51,7 +51,8 @@ Since 26 Nov 2026 the app has a second long-term stock rule on a page of its own
 - Trend holds the 10 with the steadiest rise: half the 12-month and half the 6-month return, each divided by the year's volatility, as z-scores. Calm holds the 10 whose daily prices moved least over the year.
 - A member stays while it ranks 20th or better in its own group, or 40th or better while it is under a year old and above its entry price. A stock that leaves one group and is picked by the other moves with its entry date and price. No more than 3 of one sector sit in a group and 5 in the 20.
 - Each stock gets a twentieth of the money he gives the rule. Orders are sized only in the 30 days from a review's trade session. A stock that left is information, because the app does not know which of his shares he bought for this rule.
-- A review is worked out once, from the stored members of the one before, and never recomputed. The record is a fresh walk over all stored history, labelled as recomputed history, with whole shares, Groww's charges and today's tax law.
+- Each signal sees its closes as they were cleaned on that day, and a stock with a jump the cleaning scaled away in the last year is not eligible.
+- A review is worked out once, from the stored members of the one before, and never recomputed. It is published only once its signal session's closes are stored, and orders are sized only while Groww has synced his whole book since the previous session. The record is a fresh walk over all stored history, labelled as recomputed history, with whole shares, Groww's charges and today's tax law.
 
 The constants are in `backend/src/alphapulse/trendcalm/rule.py`. Change the rule only there. The page states the record's caveats in plain words, and makes no forecast.
 
