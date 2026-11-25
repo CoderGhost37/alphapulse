@@ -437,6 +437,10 @@ def _publish(
         )
         latest = _store(session, done, now, is_open=t is None)
         written += 1
+        if t is None and trade in h.position:
+            # Its trade session is stored but partial: nothing later is worked out from
+            # members still missing their entry prices.
+            return Published(written, (h.days[i], trade, trade))
     return Published(written, None)
 
 

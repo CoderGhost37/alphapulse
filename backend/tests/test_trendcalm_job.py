@@ -424,3 +424,36 @@ def test_the_latest_session_sees_the_same_recent_peak_as_the_coverage_test(
         stocks = store.universe(session)
 
         assert store.latest_session(session, stocks) == SIGNAL
+
+
+def test_a_review_stored_open_after_downtime_holds_back_the_next_until_backfilled(
+    clean_ops: Engine,
+) -> None:
+    with Session(clean_ops) as session:
+        ids = market(session, last=date(2025, 5, 29))
+        session.commit()
+    take(clean_ops)
+    assert [r.trade_date for r in reviews(clean_ops)] == [date(2024, 12, 2)]
+    with Session(clean_ops) as session:
+        sessions(session, [SIGNAL], ids)
+        sessions(session, [TRADE], ids, only=range(1, 31))
+        sessions(session, weekdays(date(2025, 6, 3), date(2025, 12, 2)), ids)
+        session.commit()
+
+    take(clean_ops)
+
+    assert [(r.trade_date, r.open) for r in reviews(clean_ops)] == [
+        (date(2024, 12, 2), False),
+        (TRADE, True),
+    ]
+    with Session(clean_ops) as session:
+        sessions(session, [TRADE], ids, only=range(31, 41), index=False)
+        session.commit()
+
+    take(clean_ops)
+
+    assert [(r.trade_date, r.open) for r in reviews(clean_ops)] == [
+        (date(2024, 12, 2), False),
+        (TRADE, False),
+        (date(2025, 12, 1), False),
+    ]
