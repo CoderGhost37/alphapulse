@@ -19,51 +19,100 @@
 .title {
   margin-top: var(--ap-space-2);
   font-family: var(--ap-font-display);
-  font-size: 36px;
+  font-size: clamp(26px, 7vw, 36px);
   font-weight: 400;
   line-height: 1.06;
   letter-spacing: -0.04em;
   overflow-wrap: anywhere;
 }
 
-.size {
+.step {
   margin-top: var(--ap-space-2);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  margin-top: 2px;
+  font-size: 13px;
   color: var(--ap-text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
-.size strong {
+.block {
+  display: grid;
+  gap: var(--ap-space-1);
+  padding: var(--ap-space-4) var(--ap-space-5);
+  border-bottom: 1px solid var(--ap-border);
+  font-size: 13px;
+  color: var(--ap-text-secondary);
+}
+
+.block h4 {
+  margin: 0;
+  font-size: 14px;
   font-weight: 650;
   color: var(--ap-text);
 }
 
-.price {
-  margin-top: 3px;
-  font-weight: 650;
+.why,
+.gains {
+  display: grid;
+  gap: var(--ap-space-1);
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.gains {
+  padding-left: 0;
+  list-style: none;
   font-variant-numeric: tabular-nums;
 }
 
-.why {
-  padding: var(--ap-space-4) var(--ap-space-5);
+.bar {
+  position: relative;
+  height: 10px;
+  margin-top: var(--ap-space-2);
+  border-radius: var(--ap-radius-sm);
+  background: var(--ap-bg);
+  box-shadow: inset 0 0 0 1px var(--ap-border);
 }
 
-.why h4 {
-  margin: 0 0 var(--ap-space-1);
-  font-size: 14px;
-  font-weight: 650;
+.held {
+  display: block;
+  width: var(--held);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ap-chart-1);
 }
 
-.why p,
-.more p {
-  font-size: 13px;
-  color: var(--ap-text-secondary);
+.mark {
+  position: absolute;
+  inset-block: -4px;
+  left: var(--target);
+  width: 2px;
+  background: var(--ap-text);
+}
+
+.barLabels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--ap-space-1) var(--ap-space-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .more {
   display: grid;
   gap: var(--ap-space-3);
   padding: var(--ap-space-4) var(--ap-space-5);
-  border-top: 1px solid var(--ap-border);
+}
+
+.more p {
+  font-size: 13px;
+  color: var(--ap-text-secondary);
 }
 
 .more h4 {
@@ -96,6 +145,7 @@
 
 .news a {
   color: var(--ap-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .news a:hover {
@@ -123,4 +173,17 @@
   font-size: 14px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .lead,
+  .block,
+  .more {
+    padding-inline: var(--ap-space-4);
+  }
+
+  .prices dd {
+    font-size: 13px;
+  }
 }

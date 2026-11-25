@@ -56,6 +56,10 @@ describe('Fund picks', () => {
     expect(rowOf('Bharti Airtel').getByText('Same')).toBeInTheDocument()
     expect(rowOf('Reliance Industries').getByText('New')).toBeInTheDocument()
     expect(rowOf('Reliance Industries').getByText('–')).toBeInTheDocument()
+    const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
+    expect(headers).toEqual(expect.arrayContaining(['Schemes that bought', 'Schemes that sold']))
+    expect(headers).not.toContain('Bought more')
+    expect(screen.getByText(/Schemes that bought and schemes that sold count the schemes that bought or sold shares of each stock in October\./)).toBeInTheDocument()
   })
 
   it('switches lists from tabs that mark the current one', async () => {

@@ -1,4 +1,4 @@
-import type { ConvictionStock, FundConviction, FundPick, FundPicks, PicksMonth, PicksMover, PicksPortfolio, PicksToday, PickAction, PickPrice } from '../api/picks'
+import type { ConvictionStock, FundConviction, FundPick, FundPicks, PicksMonth, PicksMover, PicksPlan, PicksPortfolio, PicksToday, PickAction, PickPrice, PickStep } from '../api/picks'
 import type { ActionOf } from '../screens/pickSentences'
 
 type Standing = ActionOf<'buy'>['standing']
@@ -59,6 +59,8 @@ function about(name: string, close: PickPrice | null) {
     price: close,
     news: [],
     sector: null,
+    industry: null,
+    step: null,
   }
 }
 
@@ -156,8 +158,89 @@ export function today(actions: PickAction[], overrides: Partial<PicksToday> = {}
       'The list is the 25 Indian stocks that India’s diversified equity funds hold the most.',
       'Buy the picks you do not own, and sell a stock only after it falls below rank 35.',
     ],
+    plan: null,
+    plan_waiting: 'not_built',
+    match: { pct: '41.20' },
+    tracking: { started_on: null },
     ...overrides,
   }
+}
+
+/** A plan step: a sale's by default, with its tax worked out and nothing seen in Groww yet. */
+export function step(overrides: Partial<PickStep> = {}): PickStep {
+  return {
+    can_tick: true,
+    placed_at: null,
+    charges: '23.6000',
+    short_gain: '3100.0000',
+    long_gain: null,
+    tax_refused: null,
+    long_term_on: null,
+    long_term_shares: null,
+    wait_saves: null,
+    expected_quantity: '0',
+    plan_price: '2410.00',
+    plan_price_day: '2026-11-24',
+    cash_after: null,
+    groww_quantity: null,
+    groww_done: false,
+    groww_differs: false,
+    split_since: null,
+    drift_pct: '0.00',
+    ...overrides,
+  }
+}
+
+/** A buy or add step, sized at the plan's price, with the cash left after it. */
+export function buyStep(overrides: Partial<PickStep> = {}): PickStep {
+  return step({ charges: '15.4000', short_gain: null, expected_quantity: '39', plan_price: '1402.00', cash_after: '120500.0000', ...overrides })
+}
+
+export function plan(overrides: Partial<PicksPlan> = {}): PicksPlan {
+  return {
+    id: 7,
+    month: '2026-10',
+    built_at: '2026-11-25T09:40:00+05:30',
+    holdings_as_of: '2026-11-24',
+    list_changed_on: null,
+    rule_changed: false,
+    next_list_due: '2026-12-10',
+    groww_synced_at: '2026-11-25T09:10:00+05:30',
+    trades_through: '2026-11-20',
+    sales: '151488.0000',
+    sale_charges: '84.2000',
+    buys: '97119.0000',
+    buy_charges: '31.0000',
+    cash_needed: '-54422.2000',
+    tax: '6150.0000',
+    tax_unestimated: 0,
+    tax_refused: null,
+    exemption_used: '25000.0000',
+    tax_note: null,
+    steps_done: 0,
+    steps_total: 4,
+    ...overrides,
+  }
+}
+
+/** Today with a current plan: every action carries a step, ticks where it can be placed. */
+export function planned(actions: PickAction[], overrides: Partial<PicksToday> = {}): PicksToday {
+  const stepped = actions.map((action): PickAction => {
+    if (action.step !== null) return action
+    switch (action.action) {
+      case 'sell':
+      case 'trim':
+        return { ...action, step: step() }
+      case 'buy':
+        return { ...action, step: action.sizing.kind === 'shares' ? buyStep() : step({ can_tick: false, charges: null, short_gain: null, expected_quantity: null }) }
+      case 'add':
+        return { ...action, step: buyStep({ expected_quantity: '63' }) }
+      case 'hold':
+      case 'keep':
+        return { ...action, step: step({ can_tick: false, charges: null, short_gain: null, expected_quantity: null }) }
+    }
+  })
+  return today(stepped, { plan: plan(), plan_waiting: null, tracking: { started_on: '2026-11-25' }, ...overrides })
 }
 
 export function pick(rank: number, name: string, overrides: Partial<FundPick> = {}): FundPick {

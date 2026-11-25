@@ -1,134 +1,235 @@
 import { describe, expect, it } from 'vitest'
-import { add, buy, hold, keep, OCTOBER, PORTFOLIO, price, sell, standing, trim } from '../test/picks'
-import { cashSentence, countSummary, coverageLine, orderLine, priceSentence, pricesLine, pricesNote, quietNote, sectorSentence, staleHoldingsNote, whySentence } from './pickSentences'
+import { add, buy, buyStep, hold, keep, OCTOBER, plan, PORTFOLIO, price, sell, standing, step, trim } from '../test/picks'
+import {
+  cashAfterLine,
+  cashLine,
+  cashSentence,
+  coverageLine,
+  driftLine,
+  gainLine,
+  growwNote,
+  holdingsAgeLine,
+  listSize,
+  longTermLine,
+  matchSentence,
+  ordinal,
+  planPriceLine,
+  pricesLine,
+  pricesNote,
+  quietNote,
+  rowReason,
+  sectorSentence,
+  sizeLine,
+  skipSentence,
+  staleHoldingsNote,
+  stepSentence,
+  taxLines,
+  trackingSentence,
+  whyLines,
+} from './pickSentences'
 
 const NOT_SYNCED = { ...PORTFOLIO, holdings_as_of: null }
 
-describe('the price sentence', () => {
-  it('buys and adds at the market, about the last close', () => {
-    expect(priceSentence(buy('ICICI Bank'))).toBe('Buy at the market, about ₹1,402.')
-    expect(priceSentence(add('HDFC Bank'))).toBe('Add at the market, about ₹987.')
+describe('ordinals and the list size', () => {
+  it('names a place in plain words', () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 35, 112, 212].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '35th', '112th', '212th'])
   })
 
-  it('buys at the market however far the price is above the fund month’s high', () => {
-    expect(priceSentence(buy('Eternal', { price: price('331.00', '318.90') }))).toBe('Buy at the market, about ₹331.')
-    expect(priceSentence(buy('Coforge', { price: price('1695.00', null) }))).toBe('Buy at the market, about ₹1,695.')
-  })
-
-  it('says when no price is on file at all', () => {
-    expect(priceSentence(buy('Eternal', { price: null }))).toBe('Buy at the market. No price on file yet.')
-  })
-
-  it('sells and trims at the market', () => {
-    expect(priceSentence(sell('Hindustan Unilever'))).toBe('Sell at the market, about ₹2,410.')
-    expect(priceSentence(trim('Reliance Industries'))).toBe('Trim at the market, about ₹1,287.')
-    expect(priceSentence(sell('Hindustan Unilever', { price: null }))).toBe('Sell at the market. No price on file yet.')
-  })
-
-  it('asks nothing of a hold or a keep', () => {
-    expect(priceSentence(hold('Infosys'))).toBe('No change needed.')
-    expect(priceSentence(keep('TCS'))).toBe('No change needed.')
+  it('counts the list from the picks, which buy, add, trim or hold', () => {
+    expect(listSize({ sell: 4, trim: 1, buy: 19, add: 3, hold: 2, keep: 2 })).toBe(25)
   })
 })
 
-describe('the shares and value cell', () => {
-  it('sizes an order in shares and rough rupees', () => {
-    expect(orderLine(buy('ICICI Bank'), PORTFOLIO)).toEqual({ lead: '39 shares', note: 'about ₹54,700' })
-    expect(orderLine(add('HDFC Bank'), PORTFOLIO)).toEqual({ lead: '43 shares', note: 'about ₹42,400' })
-    expect(orderLine(trim('Reliance Industries'), PORTFOLIO)).toEqual({ lead: '84 shares', note: 'about ₹1,08,000' })
-    expect(orderLine(sell('Hindustan Unilever'), PORTFOLIO)).toEqual({ lead: 'All 18 shares', note: 'about ₹43,400' })
+describe('the step sentence', () => {
+  it('sizes each step at the plan’s price when there is a plan', () => {
+    expect(stepSentence(sell('Hindustan Unilever', { step: step({ plan_price: '2401.40' }) }))).toBe('Sell all 18 shares at the market, about ₹2,401 each.')
+    expect(stepSentence(trim('Reliance Industries'))).toBe('Sell 84 shares at the market, about ₹1,287 each.')
+    expect(stepSentence(buy('ICICI Bank', { step: buyStep() }))).toBe('Buy 39 shares at the market, about ₹1,402 each.')
+    expect(stepSentence(add('HDFC Bank'))).toBe('Buy 43 more shares at the market, about ₹987 each.')
+  })
+
+  it('says when a buy has nothing to place', () => {
+    expect(stepSentence(buy('MRF', { sizing: { kind: 'below_one_share' } }))).toBe('Nothing to buy. One share costs more than this stock’s share of your money.')
+    expect(stepSentence(hold('Infosys'))).toBe('Nothing to do with this stock in this plan.')
+  })
+
+  it('gives the plan’s price and its day, and the last close when it has moved', () => {
+    expect(planPriceLine(step())).toBe('The plan priced it at ₹2,410, the close on 24 Nov 2026.')
+    expect(planPriceLine(null)).toBeNull()
+    expect(driftLine(sell('Cipla', { price: price('2617.00', null), step: step({ drift_pct: '8.59' }) }))).toBe('₹2,617 at the last close, 8.6% above the plan’s price.')
+    expect(driftLine(sell('Cipla', { step: step({ drift_pct: '-2.04' }) }))).toBe('₹2,410 at the last close, 2% below the plan’s price.')
+    expect(driftLine(sell('Cipla', { step: step({ drift_pct: '0.03' }) }))).toBeNull()
+  })
+
+  it('says what skipping a step leaves', () => {
+    expect(skipSentence(sell('Hindustan Unilever'))).toBe('If you skip this step, you keep your 18 shares.')
+    expect(skipSentence(trim('Reliance Industries'))).toBe('If you skip this step, you keep your 140 shares.')
+    expect(skipSentence(buy('ICICI Bank'))).toBe('If you skip this step, you do not buy it.')
+    expect(skipSentence(keep('TCS'))).toBeNull()
+  })
+})
+
+describe('the size on a row', () => {
+  it('sizes a step in shares and rough rupees', () => {
+    expect(sizeLine(buy('ICICI Bank'), PORTFOLIO)).toEqual({ lead: 'Buy 39 shares', note: 'about ₹54,700' })
+    expect(sizeLine(add('HDFC Bank'), PORTFOLIO)).toEqual({ lead: 'Buy 43 more shares', note: 'about ₹42,400' })
+    expect(sizeLine(trim('Reliance Industries'), PORTFOLIO)).toEqual({ lead: 'Sell 84 shares', note: 'about ₹1,08,000' })
+    expect(sizeLine(sell('Hindustan Unilever'), PORTFOLIO)).toEqual({ lead: 'Sell all 18 shares', note: 'about ₹43,400' })
   })
 
   it('says why a buy has no share count', () => {
-    expect(orderLine(buy('MRF', { sizing: { kind: 'below_one_share' } }), PORTFOLIO)).toEqual({
-      lead: 'Less than one share',
-      note: 'your target is below one share’s price',
+    expect(sizeLine(buy('MRF', { sizing: { kind: 'below_one_share' } }), PORTFOLIO)).toEqual({
+      lead: 'Cannot buy',
+      note: 'One share costs more than this stock’s share of your money.',
     })
-    expect(orderLine(buy('Eternal', { sizing: { kind: 'no_price' } }), PORTFOLIO)).toEqual({ lead: 'No share count', note: 'no price on file yet' })
-    expect(orderLine(buy('Eternal', { sizing: { kind: 'no_budget' } }), NOT_SYNCED)).toEqual({
-      lead: 'No share count',
-      note: 'Groww holdings are not synced yet',
-    })
-    expect(orderLine(buy('Eternal', { sizing: { kind: 'no_budget' } }), PORTFOLIO)).toEqual({
-      lead: 'No share count',
-      note: 'none of your holdings has a price yet',
-    })
+    expect(sizeLine(buy('Eternal', { sizing: { kind: 'no_price' } }), PORTFOLIO)).toEqual({ lead: 'No share count', note: 'No price is on file yet.' })
+    expect(sizeLine(buy('Eternal', { sizing: { kind: 'no_budget' } }), NOT_SYNCED).note).toBe('Groww holdings are not synced yet.')
+    expect(sizeLine(buy('Eternal', { sizing: { kind: 'no_budget' } }), PORTFOLIO).note).toBe('None of your holdings has a price yet.')
   })
 
-  it('shows what is held for a stock that needs no change', () => {
-    expect(orderLine(hold('Infosys'), PORTFOLIO)).toEqual({ lead: 'You hold 16 shares', note: 'about ₹24,200' })
-    expect(orderLine(keep('TCS', { held: { quantity: '8', average_price: null, value: null } }), PORTFOLIO)).toEqual({
+  it('shows what is held for a stock with nothing to do', () => {
+    expect(sizeLine(hold('Infosys'), PORTFOLIO)).toEqual({ lead: 'You hold 16 shares', note: 'about ₹24,200' })
+    expect(sizeLine(keep('TCS', { held: { quantity: '8', average_price: null, value: null } }), PORTFOLIO)).toEqual({
       lead: 'You hold 8 shares',
       note: 'no price on file yet',
     })
   })
 })
 
-describe('the Why paragraph', () => {
-  it('gives the rank, the funds and the target for a buy', () => {
-    expect(whySentence(buy('ICICI Bank'), OCTOBER)).toBe(
-      'Rank 1 in October, 2 in September. 234 schemes hold it. 46 bought more and 31 sold some. Target 10% of your stocks. You hold 0%.',
+describe('the reasons', () => {
+  it('gives each row one plain reason, never a bare rank', () => {
+    expect(rowReason(buy('Eternal', { standing: standing(7, 31) }), OCTOBER, 25)).toBe('It joined the fund list in October, as the 7th most held stock. You hold none.')
+    expect(rowReason(buy('ICICI Bank'), OCTOBER, 25)).toBe('It is the 1st most held stock on the fund list. You hold none.')
+    expect(rowReason(add('HDFC Bank'), OCTOBER, 25)).toBe('It is the 2nd most held stock, and you hold less than its target share.')
+    expect(rowReason(trim('Reliance Industries'), OCTOBER, 25)).toBe('It is the 4th most held stock, but it takes more of your stock money than its target share.')
+    expect(rowReason(sell('Hindustan Unilever'), OCTOBER, 25)).toBe('It is now the 140th most held stock. A stock is kept down to the 35th.')
+    expect(rowReason(sell('Old Co', { standing: null }), OCTOBER, 25)).toBe('No scheme we read holds it now.')
+  })
+
+  it('says a buy joined the list, and why, in the dialog', () => {
+    expect(whyLines(buy('Eternal', { standing: standing(7, 31), industry: 'Retailing' }), OCTOBER, 25)).toEqual([
+      'It joined the fund list in October. 31st most held in September, 7th in October.',
+      '234 of the 472 schemes read hold it.',
+      '46 schemes bought more in October and 31 sold some.',
+      'Its target is 10% of your stock money. You hold none.',
+      'The fund files list it under Retailing.',
+    ])
+    expect(whyLines(buy('Eternal', { standing: standing(7, null) }), OCTOBER, 25)[0]).toBe(
+      'It joined the fund list in October. No scheme we read held it in September. It is the 7th most held in October.',
     )
   })
 
-  it('says when the target is held at the cap', () => {
-    expect(whySentence(buy('ICICI Bank', { uncapped_weight_pct: '11.40' }), OCTOBER)).toContain('Target 10% of your stocks, the most any one stock gets.')
-    expect(whySentence(buy('Coforge', { target_weight_pct: '3.84', uncapped_weight_pct: '3.85' }), OCTOBER)).toContain('Target 3.84% of your stocks.')
+  it('says a sell no scheme holds has a target of nothing', () => {
+    expect(whyLines(sell('Old Co', { standing: null }), OCTOBER, 25)).toEqual([
+      'No scheme we read holds it. None of the 472 schemes read for October 2026 has it.',
+      'Its target is 0% of your stock money. You hold 6.2%.',
+    ])
+    expect(whyLines(sell('Hindustan Unilever'), OCTOBER, 25)).toContain('It is the 140th most held stock. A stock is kept down to the 35th.')
   })
 
-  it('compares the target with what he holds for an add and a trim', () => {
-    expect(whySentence(add('HDFC Bank'), OCTOBER)).toBe(
-      'Rank 2 in October, 1 in September. 223 schemes hold it. 52 bought more and 33 sold some. Target 10% of your stocks. You hold 3.67%.',
-    )
-    expect(whySentence(trim('Reliance Industries'), OCTOBER)).toMatch(/Target 6\.2% of your stocks\. You hold 25\.74%\.$/)
+  it('leaves out changes with no month to compare', () => {
+    expect(whyLines(buy('ICICI Bank'), { ...OCTOBER, previous_month: null }, 25)).toEqual(['234 of the 472 schemes read hold it.', 'Its target is 10% of your stock money. You hold none.'])
   })
 
-  it('says why a held pick needs no change', () => {
-    expect(whySentence(hold('Infosys'), OCTOBER)).toMatch(/Target 3\.7% of your stocks\. You hold 3\.72%, close enough to leave as it is\.$/)
-    expect(whySentence(hold('Infosys', { why: 'under_one_share' }), OCTOBER)).toMatch(/the gap is smaller than one share\.$/)
-    expect(whySentence(hold('Infosys', { why: 'no_price', current_weight_pct: null }), OCTOBER)).toMatch(/With no price on file/)
+  it('compares the target with what he holds, and says when the cap held it down', () => {
+    expect(whyLines(trim('Reliance Industries'), OCTOBER, 25)).toContain('Its target is 6.2% of your stock money. You hold 25.74%.')
+    expect(whyLines(buy('ICICI Bank', { uncapped_weight_pct: '11.40' }), OCTOBER, 25)).toContain('Its target is 10% of your stock money, the most any one stock gets. You hold none.')
+    expect(whyLines(hold('Infosys'), OCTOBER, 25)).toContain('Its target is 3.7% of your stock money. You hold 3.72%, close enough to leave as it is.')
   })
 
   it('keeps a stock just off the list, up to the exit rank the API gives', () => {
-    expect(whySentence(keep('TCS'), OCTOBER)).toMatch(/^Rank 29 in October, 24 in September\. .* It ranks between 26 and 35, so you keep it and do not add to it\.$/)
-  })
-
-  it('sells a stock that fell too far, or that no fund holds', () => {
-    expect(whySentence(sell('Hindustan Unilever'), OCTOBER)).toBe(
-      'Rank 140 in October, 120 in September. 48 schemes hold it. 4 bought more and 16 sold some. A stock is kept down to rank 35, so your target is 0%. You hold 6.2%.',
-    )
-    expect(whySentence(sell('Old Co', { standing: null }), OCTOBER)).toBe(
-      'None of the 472 schemes read for October 2026 holds it, so your target is 0%. You hold 6.2%.',
-    )
-    expect(whySentence(sell('No Price Co', { current_weight_pct: null }), OCTOBER)).toMatch(/so your target is 0%\.$/)
-  })
-
-  it('says a stock is new to the ranking, and leaves out changes with no month to compare', () => {
-    expect(whySentence(buy('Eternal', { standing: standing(7, null) }), OCTOBER)).toMatch(/^Rank 7 in October, not ranked in September\./)
-    expect(whySentence(buy('Eternal'), { ...OCTOBER, previous_month: null })).toBe('Rank 1 in October. 234 schemes hold it. Target 10% of your stocks. You hold 0%.')
+    expect(quietNote(keep('TCS'))).toBe('Kept as the 29th most held. It is sold if it falls below the 35th.')
+    expect(whyLines(keep('TCS'), OCTOBER, 25)).toContain('It is the 29th most held stock. Stocks from the 26th to the 35th are kept, but not added to.')
+    expect(quietNote(hold('Infosys'))).toBe('Close to its target share.')
   })
 })
 
-describe('the quiet notes and price notes', () => {
-  it('labels each stock that needs no change', () => {
-    expect(quietNote(hold('Infosys'))).toBe('On target')
-    expect(quietNote(hold('Infosys', { why: 'under_one_share' }))).toBe('Off by less than one share')
-    expect(quietNote(keep('TCS'))).toBe('Rank 29')
+describe('the plan’s money', () => {
+  it('says whether the plan needs new money or leaves some over', () => {
+    expect(cashLine(plan())).toEqual({ label: 'Left over in Groww', value: 'about ₹54,422' })
+    expect(cashLine(plan({ cash_needed: '13518.2000' }))).toEqual({ label: 'New money needed in Groww', value: 'about ₹13,518' })
   })
 
+  it('words the tax three ways, apart from the cash', () => {
+    expect(taxLines(plan(), 2)).toEqual([
+      'Set aside for tax: about ₹6,150.',
+      'Groww pays you the full sale money. The tax is yours to pay later.',
+      'It uses ₹25,000 of your ₹1.25 lakh yearly long-term exemption.',
+    ])
+    expect(taxLines(plan({ tax_unestimated: 1, exemption_used: '0.0000' }), 2)).toEqual([
+      'Set aside for tax: at least ₹6,150, 1 sale not estimated.',
+      'Groww pays you the full sale money. The tax is yours to pay later.',
+    ])
+    expect(taxLines(plan({ tax: null, tax_refused: 'No tax profile is set for 2026-27.' }), 2)).toEqual([
+      'Tax not estimated: upload your trades on Portfolio, Tax.',
+      'No tax profile is set for 2026-27.',
+    ])
+    expect(taxLines(plan({ tax: '-420.0000' }), 2)[0]).toBe('These sales lower your tax for the year by about ₹420.')
+    expect(taxLines(plan(), 0)).toEqual(['This plan sells nothing, so it adds no tax.'])
+  })
+
+  it('shows a sale’s gain by term, or why it has none', () => {
+    expect(gainLine(step())).toEqual({ kind: 'parts', parts: [{ label: 'Short-term gain', value: '3100.0000' }] })
+    expect(gainLine(step({ short_gain: '-500.0000', long_gain: '1200.0000' }))).toEqual({
+      kind: 'parts',
+      parts: [
+        { label: 'Short-term loss', value: '-500.0000' },
+        { label: 'Long-term gain', value: '1200.0000' },
+      ],
+    })
+    expect(gainLine(step({ short_gain: null, tax_refused: 'No trades in Cipla are on file.' }))).toEqual({ kind: 'text', text: 'Tax not estimated' })
+    expect(gainLine(step({ short_gain: '0.0000', long_gain: '0.0000' }))).toEqual({ kind: 'text', text: 'No gain or loss' })
+  })
+
+  it('says when waiting turns shares long-term', () => {
+    expect(longTermLine(step({ long_term_on: '2027-01-12', long_term_shares: '40', wait_saves: '930.0000' }))).toBe(
+      '40 shares turn long-term on 12 Jan 2027. Sold after that, their gain is taxed at 12.5% instead of 20%. Waiting until then would save about ₹930 of tax.',
+    )
+    expect(longTermLine(step())).toBeNull()
+  })
+
+  it('follows the cash through the buys', () => {
+    expect(cashAfterLine(buyStep())).toEqual({ text: 'Cash left after this: about ₹1,20,500', short: false })
+    expect(cashAfterLine(buyStep({ cash_after: '-13518.0000' }))).toEqual({ text: 'New money needed by here: about ₹13,518', short: true })
+  })
+
+  it('notes what Groww shows of a step', () => {
+    expect(growwNote(step({ groww_done: true, groww_quantity: '0' }))).toBe('Groww shows this step done.')
+    expect(growwNote(step({ groww_differs: true, groww_quantity: '10', expected_quantity: '0' }))).toBe('Groww shows 10 shares. This step ends at 0 shares.')
+    expect(growwNote(step({ split_since: '2026-12-02' }))).toBe('A split or bonus on 2 Dec 2026 changed the share count. Check it in Groww.')
+    expect(growwNote(step())).toBeNull()
+  })
+})
+
+describe('the cards and the header', () => {
+  it('says when tracking began, and nothing of a return yet', () => {
+    expect(trackingSentence('2026-11-26')).toBe('Tracking began on 26 Nov 2026. Once 30 days have passed, this card compares your Groww stocks with the Nifty 50.')
+    expect(trackingSentence(null)).toBe('Tracking begins with your first plan.')
+  })
+
+  it('counts the sales and the purchases a buy below one share leaves out', () => {
+    const actions = [sell('Cipla'), trim('Reliance Industries'), buy('ICICI Bank'), buy('MRF', { sizing: { kind: 'below_one_share' } }), hold('Infosys')]
+    expect(matchSentence('41.20', actions, true)).toBe('of your stock money is already where the fund list puts it. This plan calls for 2 sales and 1 purchase.')
+    expect(matchSentence('41.20', [hold('Infosys')], false)).toBe('of your stock money is already where the fund list puts it. Following the list today would take no sales and no purchases.')
+    expect(matchSentence(null, actions, true)).toMatch(/cannot be worked out/)
+  })
+
+  it('dates the fund holdings to the month’s last day', () => {
+    expect(holdingsAgeLine('2026-10', '2026-11-25T09:00:00+05:30')).toBe('Fund holdings as of 31 Oct 2026, 25 days old')
+  })
+})
+
+describe('the price notes and the sector', () => {
   it('shows the fund month’s range as context, never as a limit', () => {
     expect(pricesNote(buy('ICICI Bank'), OCTOBER)).toBe(
-      'The October low and high are where it traded while the funds bought it, shown for context and not as a limit. The market price may change before you place your order.',
+      'The October low and high are where it traded while the funds bought it, shown for context and not as a limit. The market price may change before you place it in Groww.',
     )
-    expect(pricesNote(buy('Eternal', { price: price('331.00', null) }), OCTOBER)).toBe('The market price may change before you place your order.')
-    expect(pricesNote(sell('Cipla'), OCTOBER)).toBe('The market price may change before you place your order.')
+    expect(pricesNote(buy('Eternal', { price: price('331.00', null) }), OCTOBER)).toBe('The market price may change before you place it in Groww.')
   })
-})
 
-describe('the sector sentence', () => {
-  it('reads the stage and score plainly', () => {
+  it('reads the sector’s trend plainly, with no score', () => {
     expect(sectorSentence({ code: 'FIN', name: 'Financial Services', stage: 'underway', composite: '0.84', run_at: '2026-11-21T18:00:00+05:30' })).toBe(
-      'Financial Services has been beating the Nifty 500 for more than 8 weeks. Its score against other sectors is +0.84, where 0 is average.',
+      'Financial Services has been beating the Nifty 500 for more than 8 weeks.',
     )
     expect(sectorSentence({ code: 'IT', name: 'Information Technology', stage: null, composite: null, run_at: '2026-11-21T18:00:00+05:30' })).toBe(
       'Information Technology has no trend reading yet.',
@@ -137,18 +238,6 @@ describe('the sector sentence', () => {
 })
 
 describe('the summary lines', () => {
-  it('bolds the counts to act on and adds the rest', () => {
-    expect(countSummary({ sell: 15, trim: 1, buy: 19, add: 3, hold: 2, keep: 2 })).toEqual({
-      lead: '15 to sell, 1 to trim, 19 to buy, 3 to add',
-      rest: ', 2 need no change. Keep 2 more just outside the list.',
-    })
-    expect(countSummary({ sell: 0, trim: 0, buy: 2, add: 0, hold: 0, keep: 0 })).toEqual({ lead: '2 to buy', rest: '.' })
-    expect(countSummary({ sell: 0, trim: 0, buy: 0, add: 0, hold: 1, keep: 0 })).toEqual({
-      lead: null,
-      rest: 'Nothing to buy or sell this month. 1 needs no change.',
-    })
-  })
-
   it('states the month and its coverage', () => {
     expect(coverageLine(OCTOBER)).toBe('October 2026 list from 472 of 480 fund schemes.')
   })
@@ -161,9 +250,9 @@ describe('the summary lines', () => {
     )
   })
 
-  it('says what the sells free and the buys cost, and the gap between them', () => {
-    expect(cashSentence([sell('Hindustan Unilever'), buy('ICICI Bank')])).toMatch(
-      /^Selling and trimming frees about ₹43,400\. Buying and adding costs about ₹[\d,]+, (so the full list needs about ₹[\d,]+ of new money|which leaves about ₹[\d,]+ unspent)\.$/,
+  it('says what a preview’s sells free and its buys cost', () => {
+    expect(cashSentence([sell('Hindustan Unilever'), buy('ICICI Bank')])).toBe(
+      'Selling and trimming frees about ₹43,400. Buying and adding costs about ₹54,700, so the full list needs about ₹11,300 of new money.',
     )
     expect(cashSentence([keep('TCS')])).toBeNull()
   })

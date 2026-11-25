@@ -1,27 +1,64 @@
-import type { PickAction, PicksMonth, PicksPortfolio } from '../api/picks'
-import { formatInr, formatIstDayMonth, formatMonthName } from '../lib/format'
+import Big from 'big.js'
+import type { CSSProperties } from 'react'
+import type { PickAction, PicksMonth } from '../api/picks'
+import { Change } from '../components/Change'
+import { formatInr, formatIstDayMonth, formatMonthName, formatShare } from '../lib/format'
 import styles from './PickDetail.module.css'
-import { ACTION_TAG, orderLine, priceSentence, pricesNote, sectorSentence, whySentence } from './pickSentences'
+import {
+  ACTION_TAG,
+  NO_PLAN_MONEY,
+  cashAfterLine,
+  chargesLine,
+  driftLine,
+  gainLine,
+  growwDetail,
+  longTermLine,
+  planPriceLine,
+  pricesNote,
+  sectorSentence,
+  shareBar,
+  skipSentence,
+  stepSentence,
+  whyLines,
+} from './pickSentences'
 
-/** Everything behind one suggestion: what to do, why, its sector, recent news and the prices used. */
-export function PickDetail({ action, month, portfolio }: { action: PickAction; month: PicksMonth; portfolio: PicksPortfolio }) {
-  const order = orderLine(action, portfolio)
+/** Everything behind one step: what to do, why, its money and tax, what Groww shows, the sector, news and prices. */
+export function PickDetail({ action, month, size }: { action: PickAction; month: PicksMonth; size: number }) {
   const name = formatMonthName(month.month, { year: false })
   const price = action.price
+  const planPrice = planPriceLine(action.step)
+  const drift = driftLine(action)
+  const skip = skipSentence(action)
+  const groww = growwDetail(action.step)
+  const bar = shareBar(action)
   return (
     <div className={styles.detail}>
       <div className={styles.lead}>
         <span className={styles.tag}>{ACTION_TAG[action.action]}</span>
         <h3 className={styles.title}>{action.name}</h3>
-        <p className={styles.size}>
-          <strong>{order.lead}</strong> · {order.note}
-        </p>
-        <p className={styles.price}>{priceSentence(action)}</p>
+        <p className={styles.step}>{stepSentence(action)}</p>
+        {planPrice && <p className={styles.note}>{planPrice}</p>}
+        {drift && <p className={styles.note}>{drift}</p>}
+        {skip && <p className={styles.note}>{skip}</p>}
       </div>
-      <section className={styles.why} aria-label="Why">
+      {bar && <ShareBar held={bar.held} target={bar.target} />}
+      <section className={styles.block} aria-label="Why">
         <h4>Why</h4>
-        <p>{whySentence(action, month)}</p>
+        <ul className={styles.why}>
+          {whyLines(action, month, size).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
       </section>
+      <StepMoney action={action} />
+      {groww.length > 0 && (
+        <section className={styles.block} aria-label="What Groww shows">
+          <h4>What Groww shows</h4>
+          {groww.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </section>
+      )}
       <div className={styles.more}>
         {action.sector && (
           <section aria-label="Sector">
@@ -71,4 +108,80 @@ export function PickDetail({ action, month, portfolio }: { action: PickAction; m
       </div>
     </div>
   )
+}
+
+/** His share of his stock money against the target share, on one scale (mockup B). */
+function ShareBar({ held, target }: { held: string; target: string }) {
+  const have = new Big(held)
+  const want = new Big(target)
+  const top = (have.gt(want) ? have : want).times('1.1')
+  const at = (value: Big) => (top.eq(0) ? '0%' : `${value.div(top).times(100).toFixed(2)}%`)
+  const style = { '--held': at(have), '--target': at(want) } as CSSProperties
+  return (
+    <section className={styles.block} aria-label="Your share and the target">
+      <h4>Your share of your stock money</h4>
+      <div className={styles.bar} style={style} aria-hidden>
+        <i className={styles.held} />
+        <i className={styles.mark} />
+      </div>
+      <p className={styles.barLabels}>
+        <span>You hold {formatShare(held)}</span>
+        <span>Target {formatShare(target)}</span>
+      </p>
+    </section>
+  )
+}
+
+/** A sale's gain, charges and tax timing, or a buy's charges and the cash left, from the plan. */
+function StepMoney({ action }: { action: PickAction }) {
+  const step = action.step
+  if (step === null) {
+    return action.action === 'hold' || action.action === 'keep' ? null : (
+      <section className={styles.block} aria-label="Money">
+        <h4>Money</h4>
+        <p>{NO_PLAN_MONEY}</p>
+      </section>
+    )
+  }
+  const charges = chargesLine(step)
+  switch (action.action) {
+    case 'sell':
+    case 'trim': {
+      const gain = gainLine(step)
+      const later = longTermLine(step)
+      return (
+        <section className={styles.block} aria-label="Gain and tax">
+          <h4>Gain and tax</h4>
+          {gain.kind === 'parts' ? (
+            <ul className={styles.gains}>
+              {gain.parts.map((part) => (
+                <li key={part.label}>
+                  {part.label} <Change kind="inr" value={part.value} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{gain.text}.</p>
+          )}
+          {step.tax_refused && <p>{step.tax_refused}</p>}
+          {charges && <p>{charges}, an estimate.</p>}
+          {later && <p>{later}</p>}
+        </section>
+      )
+    }
+    case 'buy':
+    case 'add': {
+      const after = cashAfterLine(step)
+      return charges || after ? (
+        <section className={styles.block} aria-label="Money">
+          <h4>Money</h4>
+          {charges && <p>{charges}, an estimate.</p>}
+          {after && <p>{after.text}, at the plan’s prices.</p>}
+        </section>
+      ) : null
+    }
+    case 'hold':
+    case 'keep':
+      return null
+  }
 }
