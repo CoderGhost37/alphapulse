@@ -9,7 +9,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 /** Answers the picks, the conviction list and one stock's schemes, and records each path read. */
-function stub(conviction: unknown = fundConviction(), status = 200) {
+function stub(conviction: unknown = fundConviction(), status = 200, stock: unknown = convictionStock()) {
   const reads: string[] = []
   vi.stubGlobal(
     'fetch',
@@ -18,7 +18,7 @@ function stub(conviction: unknown = fundConviction(), status = 200) {
       reads.push(`${url.pathname}${url.search}`)
       if (url.pathname === '/api/picks') return json(fundPicks())
       if (url.pathname === '/api/picks/conviction') return json(conviction, status)
-      if (url.pathname.startsWith('/api/picks/conviction/')) return json(convictionStock())
+      if (url.pathname.startsWith('/api/picks/conviction/')) return json(stock)
       return json({})
     }),
   )
@@ -52,6 +52,7 @@ describe('Bought more', () => {
     const airtel = rowOf('Bharti Airtel Limited')
     expect(airtel.getByText('78 of 310 holders')).toBeInTheDocument()
     expect(airtel.getByText('32 fund houses, 9 sectoral or thematic')).toBeInTheDocument()
+    expect(airtel.getByText('12 also bought more in September, longest run at least 4 months')).toBeInTheDocument()
     expect(airtel.getByText('+93.12 pp')).toBeInTheDocument()
     expect(airtel.getByText('Quant Multi Cap Fund, 1.49% to 8.78%')).toBeInTheDocument()
     expect(airtel.getByText('41')).toBeInTheDocument()
@@ -77,10 +78,35 @@ describe('Bought more', () => {
     expect(quant.getByText('8.78%')).toBeInTheDocument()
     expect(quant.getByText('+7.29 pp')).toBeInTheDocument()
     expect(quant.getByText('+405.4%')).toBeInTheDocument()
+    expect(within(schemes).getByRole('columnheader', { name: 'Months running' })).toBeInTheDocument()
+    expect(quant.getByText('3')).toBeInTheDocument()
     expect(within(within(schemes).getByText('HDFC Flexi Cap Fund').closest('tr')!).getByText('Sold out')).toBeInTheDocument()
 
     await user.click(opener)
     expect(screen.queryByRole('table', { name: /compared schemes that hold/ })).not.toBeInTheDocument()
+  })
+
+  it('says nothing of the month before when no buying scheme bought more then', async () => {
+    const listed = fundConviction()
+    stub({ ...listed, stocks: listed.stocks.map((row) => ({ ...row, repeat_buying: 0, longest_streak: null })) })
+    renderApp('/picks?list=conviction')
+    await screen.findByText('Bharti Airtel Limited')
+    const airtel = rowOf('Bharti Airtel Limited')
+    expect(airtel.getByText('78 of 310 holders')).toBeInTheDocument()
+    expect(airtel.queryByText(/also bought more/)).not.toBeInTheDocument()
+  })
+
+  it('says at least when a scheme’s run may have started before the months on file', async () => {
+    const user = userEvent.setup()
+    const stock = convictionStock()
+    stub(fundConviction(), 200, {
+      ...stock,
+      schemes: stock.schemes.map((row) => (row.conviction ? { ...row, streak: { months: 2, may_be_longer: true } } : row)),
+    })
+    renderApp('/picks?list=conviction')
+    await user.click(await screen.findByRole('button', { name: 'Bharti Airtel Limited' }))
+    const schemes = await screen.findByRole('table', { name: /compared schemes that hold Bharti Airtel Limited/ })
+    expect(within(within(schemes).getByText('Quant Multi Cap Fund').closest('tr')!).getByText('At least 2')).toBeInTheDocument()
   })
 
   it('leaves out the holdings column while the portfolio is locked', async () => {

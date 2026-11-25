@@ -5,7 +5,7 @@ import { DataTable, type Column } from '../components/DataTable'
 import tableStyles from '../components/DataTable.module.css'
 import { LoadFailed } from '../components/LoadFailed'
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
-import { formatMonthName, formatPercent, formatPoints } from '../lib/format'
+import { formatMonthName, formatMonthsRunning, formatPercent, formatPoints } from '../lib/format'
 import styles from './FundPicksScreen.module.css'
 
 const STATUS: Record<ConvictionScheme['status'], string> = {
@@ -30,7 +30,7 @@ export function ConvictionList({ month }: { month: string }) {
       {conviction.stocks.length === 0 ? (
         <p className={styles.empty}>No stock was bought more by schemes of enough fund houses in {formatMonthName(month)}.</p>
       ) : (
-        <Stocks month={conviction.month.month} rows={conviction.stocks} />
+        <Stocks month={conviction.month} rows={conviction.stocks} />
       )}
       <div className={styles.note}>
         {conviction.rule.map((line) => (
@@ -54,7 +54,8 @@ function Compared({ month }: { month: ConvictionMonth }) {
   )
 }
 
-function Stocks({ month, rows }: { month: string; rows: readonly ConvictionRow[] }) {
+function Stocks({ month: compared, rows }: { month: ConvictionMonth; rows: readonly ConvictionRow[] }) {
+  const month = compared.month
   const [open, setOpen] = useState<string | null>(null)
   const holdings = rows.every((row) => row.held !== null)
   const headers = ['Rank', 'Company', 'Schemes buying more', 'Points added', 'Largest buy', 'Cut', ...(holdings ? ['You hold it'] : [])]
@@ -77,6 +78,7 @@ function Stocks({ month, rows }: { month: string; rows: readonly ConvictionRow[]
               key={row.isin}
               row={row}
               month={month}
+              previous={compared.previous_month}
               holdings={holdings}
               span={headers.length}
               open={open === row.isin}
@@ -92,6 +94,7 @@ function Stocks({ month, rows }: { month: string; rows: readonly ConvictionRow[]
 function StockRows({
   row,
   month,
+  previous,
   holdings,
   span,
   open,
@@ -99,6 +102,7 @@ function StockRows({
 }: {
   row: ConvictionRow
   month: string
+  previous: string
   holdings: boolean
   span: number
   open: boolean
@@ -123,6 +127,12 @@ function StockRows({
           <span className={styles.sub}>
             {row.buying_amcs} fund houses{row.sectoral_buying > 0 ? `, ${row.sectoral_buying} sectoral or thematic` : ''}
           </span>
+          {row.longest_streak && (
+            <span className={styles.sub}>
+              {row.repeat_buying} also bought more in {formatMonthName(previous, { year: false })}, longest run{' '}
+              {formatMonthsRunning(row.longest_streak).toLowerCase()} months
+            </span>
+          )}
         </TableCell>
         <TableCell className={`${tableStyles.numeric} tabular`}>{figure(formatPoints(row.rise_pct))}</TableCell>
         <TableCell>
@@ -164,6 +174,7 @@ const SCHEME_COLUMNS: Column<ConvictionScheme>[] = [
   { id: 'after', header: 'After', numeric: true, cell: (row) => figure(formatPercent(row.weight_pct)) },
   { id: 'rise', header: 'Points', numeric: true, cell: (row) => figure(formatPoints(row.weight_change_pct)) },
   { id: 'shares', header: 'Shares', numeric: true, cell: (row) => figure(formatPercent(row.shares_change_pct, { signed: true, decimals: 1 })) },
+  { id: 'running', header: 'Months running', numeric: true, cell: (row) => figure(formatMonthsRunning(row.streak)) },
 ]
 
 function Schemes({ isin, name, month }: { isin: string; name: string; month: string }) {

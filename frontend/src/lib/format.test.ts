@@ -26,6 +26,7 @@ import {
   formatAboutInr,
   formatIstDayMonth,
   formatMonthName,
+  formatMonthsRunning,
   formatRupees,
   formatShare,
   formatShares,
@@ -362,6 +363,14 @@ describe('formatShares', () => {
     expect(formatShares(39)).toBe('39 shares')
     expect(formatShares('1250.000000')).toBe('1,250 shares')
     expect(formatShares('2.5')).toBe('2.5 shares')
+  })
+})
+
+describe('formatMonthsRunning', () => {
+  it('says at least when the run may be longer, and a dash when there is none', () => {
+    expect(formatMonthsRunning({ months: 3, may_be_longer: false })).toBe('3')
+    expect(formatMonthsRunning({ months: 2, may_be_longer: true })).toBe('At least 2')
+    expect(formatMonthsRunning(null)).toBe('–')
   })
 })
 
