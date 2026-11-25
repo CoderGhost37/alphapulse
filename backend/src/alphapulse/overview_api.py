@@ -1,0 +1,438 @@
+"""What the Overview screen reads: one route with every card's figures, behind the portfolio
+lock. Money and percents are strings. A card that cannot be worked out carries its reason and
+leaves the others standing.
+"""
+
+import logging
+from collections.abc import Callable
+from datetime import date
+from decimal import Decimal
+
+from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
+
+from alphapulse.clock import IST
+from alphapulse.holdings.valuation import Portfolio, portfolio
+from alphapulse.models.enums import PlanAction
+from alphapulse.overview import read
+from alphapulse.overview.figures import MoneyKind, Share
+from alphapulse.picks import plan_store
+from alphapulse.picks.plan import PlanWaiting
+from alphapulse.picks.plan_store import PlannedToday
+from alphapulse.system_api import Db, Now
+
+router = APIRouter(prefix="/api/overview", tags=["overview"])
+logger = logging.getLogger(__name__)
+
+MONEY = Decimal("0.01")
+FAILED = "This card could not be worked out. The error is in the api's log."
+
+
+def _money(value: Decimal) -> str:
+    return str(value.quantize(MONEY))
+
+
+def _maybe_money(value: Decimal | None) -> str | None:
+    return None if value is None else _money(value)
+
+
+def _text(value: Decimal) -> str:
+    return f"{value.normalize():f}"
+
+
+class OverviewCardOut(BaseModel):
+    """A card's fields default to empty so a card can carry only its reason, and the schema
+    still lists every field as sent.
+    """
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+class OverviewNextStepOut(BaseModel):
+    isin: str
+    name: str
+    symbol: str | None
+    action: PlanAction
+    shares: str | None = Field(description="Shares to place; what is left when part is done.")
+    amount: str | None = Field(description="About how many rupees, at the plan's price.")
+    part_done: bool = Field(description="Groww shows part of the step done.")
+
+
+class OverviewNextStepsOut(OverviewCardOut):
+    reason: str | None = None
+    month: date | None = Field(default=None, description="The fund month. Null with no list.")
+    has_plan: bool = False
+    waiting: PlanWaiting | None = Field(default=None, description="Why there is no plan yet.")
+    steps: list[OverviewNextStepOut] = Field(
+        default_factory=list, description="The first three steps not done: sales, then buys."
+    )
+    left: int = Field(default=0, description="Steps not done.")
+    total: int = Field(default=0, description="Steps that can be placed.")
+
+
+class OverviewTwinPointOut(BaseModel):
+    day: date = Field(description="The last Nifty 50 session of a month, or the latest one.")
+    put_in: str = Field(description="Rupees put in up to the day, net of what came out.")
+    twin: str = Field(description="What the same rupees in the Nifty 50 were worth that day.")
+
+
+class OverviewLeftOutOut(BaseModel):
+    count: int = Field(description="Groww holdings with no lots, which the card leaves out.")
+    value: str = Field(description="Their value at Groww's quantity and the latest closes.")
+    unpriced: int
+
+
+class OverviewIndexOut(OverviewCardOut):
+    reason: str | None = None
+    value: str | None = Field(default=None, description="The holdings in the ledger, today.")
+    put_in: str | None = Field(default=None, description="Rupees put in, net of rupees out.")
+    gain: str | None = None
+    twin_value: str | None = None
+    twin_gain: str | None = None
+    ahead: str | None = Field(default=None, description="Value less the twin's; negative behind.")
+    twin_as_of: date | None = Field(default=None, description="The close the twin is valued at.")
+    points: list[OverviewTwinPointOut] = Field(default_factory=list)
+    left_out: OverviewLeftOutOut | None = None
+
+
+class OverviewSoonOut(BaseModel):
+    name: str
+    long_term_on: date
+    quantity: str
+    gain: str
+
+
+class OverviewAllowanceOut(OverviewCardOut):
+    reason: str | None = Field(default=None, description="Why the figures are missing.")
+    financial_year: int | None = Field(default=None, description="2026 is FY 2026-27.")
+    allowance: str | None = None
+    used: str | None = None
+    left: str | None = None
+    above: str | None = Field(
+        default=None, description="Long-term equity gains after set-off beyond the allowance."
+    )
+    soon: list[OverviewSoonOut] = Field(
+        default_factory=list,
+        description="Equity lots at a gain turning long-term in the next 60 days, at most five.",
+    )
+
+
+class OverviewSliceOut(BaseModel):
+    kind: MoneyKind
+    value: str
+    percent: str
+
+
+class OverviewWhereOut(OverviewCardOut):
+    reason: str | None = None
+    slices: list[OverviewSliceOut] = Field(default_factory=list)
+    total: str | None = None
+    unpriced: list[str] = Field(default_factory=list, description="Held with no price yet.")
+    cash: str | None = Field(default=None, description="Cash he stated in the current plan.")
+    cash_on: date | None = None
+    fund_list_known: bool = False
+    trend_calm_known: bool = False
+
+
+class OverviewShareOut(BaseModel):
+    label: str
+    value: str
+    percent: str
+
+
+class OverviewSectorsOut(OverviewCardOut):
+    reason: str | None = None
+    bars: list[OverviewShareOut] = Field(default_factory=list)
+    stock_value: str | None = None
+    heavy: OverviewShareOut | None = Field(default=None, description="A sector above 25%.")
+
+
+class OverviewHoldingOut(BaseModel):
+    label: str
+    name: str
+    value: str
+    percent: str = Field(description="Of everything priced.")
+    gain: str | None = Field(description="Null for a Groww holding with no lots.")
+    gain_percent: str | None
+
+
+class OverviewLargestOut(OverviewCardOut):
+    reason: str | None = None
+    holdings: list[OverviewHoldingOut] = Field(default_factory=list)
+
+
+class OverviewFundRuleOut(OverviewCardOut):
+    reason: str | None = None
+    month: date | None = None
+    next_due: date | None = None
+    held: int | None = None
+    size: int | None = None
+
+
+class OverviewRecordPointOut(BaseModel):
+    day: date
+    rule: str
+    nifty: str
+
+
+class OverviewTrendCalmRuleOut(OverviewCardOut):
+    reason: str | None = None
+    latest_trade: date | None = None
+    next_trade: date | None = None
+    size: int | None = None
+    held: int | None = None
+    rule_a_year: str | None = None
+    nifty_a_year: str | None = None
+    rule_worst_fall: str | None = None
+    nifty_worst_fall: str | None = None
+    chart: list[OverviewRecordPointOut] = Field(default_factory=list)
+
+
+class OverviewFreshOut(BaseModel):
+    day: date | None
+    age_days: int | None
+    fresh: bool
+    behind: int = Field(description="Holdings with an old or no price, or not matching lots.")
+
+
+class OverviewFreshnessOut(OverviewCardOut):
+    reason: str | None = None
+    groww: OverviewFreshOut | None = None
+    prices: OverviewFreshOut | None = None
+    fund_list: OverviewFreshOut | None = None
+    trades: OverviewFreshOut | None = None
+
+
+class OverviewOut(BaseModel):
+    as_of: date
+    next_steps: OverviewNextStepsOut
+    index: OverviewIndexOut
+    allowance: OverviewAllowanceOut
+    where: OverviewWhereOut
+    sectors: OverviewSectorsOut
+    largest: OverviewLargestOut
+    fund_picks: OverviewFundRuleOut
+    trend_calm: OverviewTrendCalmRuleOut
+    freshness: OverviewFreshnessOut
+
+
+def _guarded[T](db: Session, make: Callable[[], T], failed: Callable[[str], T]) -> T:
+    # One card's error must not take down the page, so it is logged and the card says so. The
+    # savepoint keeps a failed query from aborting the session the other cards read on.
+    try:
+        with db.begin_nested():
+            return make()
+    except Exception:
+        logger.exception("An Overview card could not be worked out")
+        return failed(FAILED)
+
+
+def _share(share: Share) -> OverviewShareOut:
+    return OverviewShareOut(
+        label=share.label, value=_money(share.value), percent=str(share.percent)
+    )
+
+
+def _next_steps(planned: PlannedToday | None) -> OverviewNextStepsOut:
+    found = read.next_steps(planned)
+    return OverviewNextStepsOut(
+        month=found.month,
+        has_plan=found.has_plan,
+        waiting=found.waiting,
+        steps=[
+            OverviewNextStepOut(
+                isin=s.isin,
+                name=s.name,
+                symbol=s.symbol,
+                action=s.action,
+                shares=None if s.shares is None else _text(s.shares),
+                amount=_maybe_money(s.amount),
+                part_done=s.part_done,
+            )
+            for s in found.steps
+        ],
+        left=found.left,
+        total=found.total,
+    )
+
+
+def _index(db: Session, book: Portfolio) -> OverviewIndexOut:
+    gone = read.left_out(book)
+    left_out = OverviewLeftOutOut(
+        count=gone.count, value=_money(gone.value), unpriced=gone.unpriced
+    )
+    found = read.index_card(db, book)
+    if isinstance(found, str):
+        return OverviewIndexOut(reason=found, left_out=left_out)
+    twin = found.twin
+    return OverviewIndexOut(
+        value=_money(found.value),
+        put_in=_money(found.put_in),
+        gain=_money(found.gain),
+        twin_value=_money(twin.value),
+        twin_gain=_money(twin.value - twin.put_in),
+        ahead=_money(found.ahead),
+        twin_as_of=twin.as_of,
+        points=[
+            OverviewTwinPointOut(day=p.day, put_in=_money(p.put_in), twin=_money(p.value))
+            for p in twin.points
+        ],
+        left_out=left_out,
+    )
+
+
+def _allowance(db: Session, book: Portfolio) -> OverviewAllowanceOut:
+    found = read.allowance_card(db, book)
+    figures = found.figures
+    return OverviewAllowanceOut(
+        reason=found.reason,
+        financial_year=found.financial_year,
+        allowance=None if figures is None else _money(figures.allowance),
+        used=None if figures is None else _money(figures.used),
+        left=None if figures is None else _money(figures.left),
+        above=None if figures is None else _money(figures.above),
+        soon=[
+            OverviewSoonOut(
+                name=lot.name,
+                long_term_on=lot.long_term_on,
+                quantity=_text(lot.quantity),
+                gain=_money(lot.gain),
+            )
+            for lot in found.soon
+        ],
+    )
+
+
+def _where(
+    held: list[read.Position], known: read.Lists, planned: PlannedToday | None
+) -> OverviewWhereOut:
+    found = read.where(held, known, planned)
+    return OverviewWhereOut(
+        slices=[
+            OverviewSliceOut(kind=MoneyKind(s.label), value=_money(s.value), percent=str(s.percent))
+            for s in found.shares
+        ],
+        total=_money(found.total),
+        unpriced=list(found.unpriced),
+        cash=_maybe_money(found.cash),
+        cash_on=found.cash_on,
+        fund_list_known=known.fund_list is not None,
+        trend_calm_known=known.trend_calm is not None,
+    )
+
+
+def _sectors(db: Session, held: list[read.Position]) -> OverviewSectorsOut:
+    found = read.sectors(db, held)
+    return OverviewSectorsOut(
+        bars=[_share(bar) for bar in found.bars],
+        stock_value=_money(found.stock_value),
+        heavy=None if found.heavy is None else _share(found.heavy),
+    )
+
+
+def _largest(held: list[read.Position]) -> OverviewLargestOut:
+    return OverviewLargestOut(
+        holdings=[
+            OverviewHoldingOut(
+                label=row.position.label,
+                name=row.position.name,
+                value=_money(row.value),
+                percent=str(row.percent),
+                gain=_maybe_money(row.position.gain),
+                gain_percent=None
+                if row.position.gain_percent is None
+                else str(row.position.gain_percent),
+            )
+            for row in read.largest(held)
+        ]
+    )
+
+
+def _fund_rule(known: read.Lists, held: list[read.Position]) -> OverviewFundRuleOut:
+    found = read.fund_rule(known, held)
+    if found.month is None:
+        return OverviewFundRuleOut(reason="No fund list is stored yet.", size=found.size)
+    return OverviewFundRuleOut(
+        month=found.month, next_due=found.next_due, held=found.held, size=found.size
+    )
+
+
+def _trend_calm(db: Session, held: list[read.Position]) -> OverviewTrendCalmRuleOut:
+    found = read.trend_calm_rule(db, held)
+    if isinstance(found, str):
+        return OverviewTrendCalmRuleOut(reason=found)
+    return OverviewTrendCalmRuleOut(
+        latest_trade=found.latest_trade,
+        next_trade=found.next_trade,
+        size=found.size,
+        held=found.held,
+        rule_a_year=found.rule_a_year,
+        nifty_a_year=found.nifty_a_year,
+        rule_worst_fall=found.rule_worst_fall,
+        nifty_worst_fall=found.nifty_worst_fall,
+        chart=[OverviewRecordPointOut(day=p.day, rule=p.rule, nifty=p.nifty) for p in found.chart],
+    )
+
+
+def _fresh(found: read.Fresh, today: date) -> OverviewFreshOut:
+    return OverviewFreshOut(
+        day=found.day,
+        age_days=None if found.day is None else (today - found.day).days,
+        fresh=found.fresh,
+        behind=found.behind,
+    )
+
+
+def _freshness(db: Session, book: Portfolio, held: list[read.Position]) -> OverviewFreshnessOut:
+    found = read.freshness(db, book, held)
+    today = book.as_of
+    return OverviewFreshnessOut(
+        groww=_fresh(found.groww, today),
+        prices=_fresh(found.prices, today),
+        fund_list=_fresh(found.fund_list, today),
+        trades=_fresh(found.trades, today),
+    )
+
+
+@router.get("")
+def overview(db: Db, now: Now) -> OverviewOut:
+    """Every Overview card: the next steps of the plan, the holdings against a Nifty 50 index
+    fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings,
+    the two rules and how fresh the data is.
+    """
+    book: Portfolio | None = _guarded(db, lambda: portfolio(db, now), lambda _: None)
+    planned: PlannedToday | str | None = _guarded(
+        db, lambda: plan_store.today(db, now), lambda reason: reason
+    )
+    known: read.Lists | None = _guarded(db, lambda: read.lists(db), lambda _: None)
+    held = [] if book is None else read.positions(book)
+
+    def with_book[T](make: Callable[[Portfolio], T], failed: Callable[[str], T]) -> T:
+        if book is None:
+            return failed(FAILED)
+        return _guarded(db, lambda: make(book), failed)
+
+    plan = None if isinstance(planned, str) else planned
+    return OverviewOut(
+        as_of=now.astimezone(IST).date() if book is None else book.as_of,
+        next_steps=OverviewNextStepsOut(reason=planned)
+        if isinstance(planned, str)
+        else _guarded(db, lambda: _next_steps(plan), lambda r: OverviewNextStepsOut(reason=r)),
+        index=with_book(lambda b: _index(db, b), lambda r: OverviewIndexOut(reason=r)),
+        allowance=with_book(lambda b: _allowance(db, b), lambda r: OverviewAllowanceOut(reason=r)),
+        where=OverviewWhereOut(reason=FAILED)
+        if book is None or known is None
+        else _guarded(db, lambda: _where(held, known, plan), lambda r: OverviewWhereOut(reason=r)),
+        sectors=with_book(lambda _: _sectors(db, held), lambda r: OverviewSectorsOut(reason=r)),
+        largest=with_book(lambda _: _largest(held), lambda r: OverviewLargestOut(reason=r)),
+        fund_picks=OverviewFundRuleOut(reason=FAILED)
+        if known is None
+        else _guarded(db, lambda: _fund_rule(known, held), lambda r: OverviewFundRuleOut(reason=r)),
+        trend_calm=_guarded(
+            db, lambda: _trend_calm(db, held), lambda r: OverviewTrendCalmRuleOut(reason=r)
+        ),
+        freshness=with_book(
+            lambda b: _freshness(db, b, held), lambda r: OverviewFreshnessOut(reason=r)
+        ),
+    )

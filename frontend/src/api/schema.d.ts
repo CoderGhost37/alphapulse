@@ -1380,6 +1380,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Overview
+         * @description Every Overview card: the next steps of the plan, the holdings against a Nifty 50 index
+         *     fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings,
+         *     the two rules and how fresh the data is.
+         */
+        get: operations["overview_api_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/payouts": {
         parameters: {
             query?: never;
@@ -6687,6 +6709,12 @@ export interface components {
             /** Small */
             small: number;
         };
+        /**
+         * MoneyKind
+         * @description What a holding is, for the ring of where his money is. The order is the legend's.
+         * @enum {string}
+         */
+        MoneyKind: "fund_list" | "trend_calm" | "both" | "other_stock" | "mutual_fund" | "gold_silver";
         /** MonthOut */
         MonthOut: {
             /**
@@ -7156,6 +7184,351 @@ export interface components {
             sector_name: string;
             /** Symbol */
             symbol: string | null;
+        };
+        /** OverviewAllowanceOut */
+        OverviewAllowanceOut: {
+            /**
+             * Above
+             * @description Long-term equity gains after set-off beyond the allowance.
+             */
+            above: string | null;
+            /** Allowance */
+            allowance: string | null;
+            /**
+             * Financial Year
+             * @description 2026 is FY 2026-27.
+             */
+            financial_year: number | null;
+            /** Left */
+            left: string | null;
+            /**
+             * Reason
+             * @description Why the figures are missing.
+             */
+            reason: string | null;
+            /**
+             * Soon
+             * @description Equity lots at a gain turning long-term in the next 60 days, at most five.
+             */
+            soon: components["schemas"]["OverviewSoonOut"][];
+            /** Used */
+            used: string | null;
+        };
+        /** OverviewFreshOut */
+        OverviewFreshOut: {
+            /** Age Days */
+            age_days: number | null;
+            /**
+             * Behind
+             * @description Holdings with an old or no price, or not matching lots.
+             */
+            behind: number;
+            /** Day */
+            day: string | null;
+            /** Fresh */
+            fresh: boolean;
+        };
+        /** OverviewFreshnessOut */
+        OverviewFreshnessOut: {
+            fund_list: components["schemas"]["OverviewFreshOut"] | null;
+            groww: components["schemas"]["OverviewFreshOut"] | null;
+            prices: components["schemas"]["OverviewFreshOut"] | null;
+            /** Reason */
+            reason: string | null;
+            trades: components["schemas"]["OverviewFreshOut"] | null;
+        };
+        /** OverviewFundRuleOut */
+        OverviewFundRuleOut: {
+            /** Held */
+            held: number | null;
+            /** Month */
+            month: string | null;
+            /** Next Due */
+            next_due: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Size */
+            size: number | null;
+        };
+        /** OverviewHoldingOut */
+        OverviewHoldingOut: {
+            /**
+             * Gain
+             * @description Null for a Groww holding with no lots.
+             */
+            gain: string | null;
+            /** Gain Percent */
+            gain_percent: string | null;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Percent
+             * @description Of everything priced.
+             */
+            percent: string;
+            /** Value */
+            value: string;
+        };
+        /** OverviewIndexOut */
+        OverviewIndexOut: {
+            /**
+             * Ahead
+             * @description Value less the twin's; negative behind.
+             */
+            ahead: string | null;
+            /** Gain */
+            gain: string | null;
+            left_out: components["schemas"]["OverviewLeftOutOut"] | null;
+            /** Points */
+            points: components["schemas"]["OverviewTwinPointOut"][];
+            /**
+             * Put In
+             * @description Rupees put in, net of rupees out.
+             */
+            put_in: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Twin As Of
+             * @description The close the twin is valued at.
+             */
+            twin_as_of: string | null;
+            /** Twin Gain */
+            twin_gain: string | null;
+            /** Twin Value */
+            twin_value: string | null;
+            /**
+             * Value
+             * @description The holdings in the ledger, today.
+             */
+            value: string | null;
+        };
+        /** OverviewLargestOut */
+        OverviewLargestOut: {
+            /** Holdings */
+            holdings: components["schemas"]["OverviewHoldingOut"][];
+            /** Reason */
+            reason: string | null;
+        };
+        /** OverviewLeftOutOut */
+        OverviewLeftOutOut: {
+            /**
+             * Count
+             * @description Groww holdings with no lots, which the card leaves out.
+             */
+            count: number;
+            /** Unpriced */
+            unpriced: number;
+            /**
+             * Value
+             * @description Their value at Groww's quantity and the latest closes.
+             */
+            value: string;
+        };
+        /** OverviewNextStepOut */
+        OverviewNextStepOut: {
+            action: components["schemas"]["PlanAction"];
+            /**
+             * Amount
+             * @description About how many rupees, at the plan's price.
+             */
+            amount: string | null;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * Part Done
+             * @description Groww shows part of the step done.
+             */
+            part_done: boolean;
+            /**
+             * Shares
+             * @description Shares to place; what is left when part is done.
+             */
+            shares: string | null;
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** OverviewNextStepsOut */
+        OverviewNextStepsOut: {
+            /**
+             * Has Plan
+             * @default false
+             */
+            has_plan: boolean;
+            /**
+             * Left
+             * @description Steps not done.
+             * @default 0
+             */
+            left: number;
+            /**
+             * Month
+             * @description The fund month. Null with no list.
+             */
+            month: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Steps
+             * @description The first three steps not done: sales, then buys.
+             */
+            steps: components["schemas"]["OverviewNextStepOut"][];
+            /**
+             * Total
+             * @description Steps that can be placed.
+             * @default 0
+             */
+            total: number;
+            /** @description Why there is no plan yet. */
+            waiting: components["schemas"]["PlanWaiting"] | null;
+        };
+        /** OverviewOut */
+        OverviewOut: {
+            allowance: components["schemas"]["OverviewAllowanceOut"];
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            freshness: components["schemas"]["OverviewFreshnessOut"];
+            fund_picks: components["schemas"]["OverviewFundRuleOut"];
+            index: components["schemas"]["OverviewIndexOut"];
+            largest: components["schemas"]["OverviewLargestOut"];
+            next_steps: components["schemas"]["OverviewNextStepsOut"];
+            sectors: components["schemas"]["OverviewSectorsOut"];
+            trend_calm: components["schemas"]["OverviewTrendCalmRuleOut"];
+            where: components["schemas"]["OverviewWhereOut"];
+        };
+        /** OverviewRecordPointOut */
+        OverviewRecordPointOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Nifty */
+            nifty: string;
+            /** Rule */
+            rule: string;
+        };
+        /** OverviewSectorsOut */
+        OverviewSectorsOut: {
+            /** Bars */
+            bars: components["schemas"]["OverviewShareOut"][];
+            /** @description A sector above 25%. */
+            heavy: components["schemas"]["OverviewShareOut"] | null;
+            /** Reason */
+            reason: string | null;
+            /** Stock Value */
+            stock_value: string | null;
+        };
+        /** OverviewShareOut */
+        OverviewShareOut: {
+            /** Label */
+            label: string;
+            /** Percent */
+            percent: string;
+            /** Value */
+            value: string;
+        };
+        /** OverviewSliceOut */
+        OverviewSliceOut: {
+            kind: components["schemas"]["MoneyKind"];
+            /** Percent */
+            percent: string;
+            /** Value */
+            value: string;
+        };
+        /** OverviewSoonOut */
+        OverviewSoonOut: {
+            /** Gain */
+            gain: string;
+            /**
+             * Long Term On
+             * Format: date
+             */
+            long_term_on: string;
+            /** Name */
+            name: string;
+            /** Quantity */
+            quantity: string;
+        };
+        /** OverviewTrendCalmRuleOut */
+        OverviewTrendCalmRuleOut: {
+            /** Chart */
+            chart: components["schemas"]["OverviewRecordPointOut"][];
+            /** Held */
+            held: number | null;
+            /** Latest Trade */
+            latest_trade: string | null;
+            /** Next Trade */
+            next_trade: string | null;
+            /** Nifty A Year */
+            nifty_a_year: string | null;
+            /** Nifty Worst Fall */
+            nifty_worst_fall: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Rule A Year */
+            rule_a_year: string | null;
+            /** Rule Worst Fall */
+            rule_worst_fall: string | null;
+            /** Size */
+            size: number | null;
+        };
+        /** OverviewTwinPointOut */
+        OverviewTwinPointOut: {
+            /**
+             * Day
+             * Format: date
+             * @description The last Nifty 50 session of a month, or the latest one.
+             */
+            day: string;
+            /**
+             * Put In
+             * @description Rupees put in up to the day, net of what came out.
+             */
+            put_in: string;
+            /**
+             * Twin
+             * @description What the same rupees in the Nifty 50 were worth that day.
+             */
+            twin: string;
+        };
+        /** OverviewWhereOut */
+        OverviewWhereOut: {
+            /**
+             * Cash
+             * @description Cash he stated in the current plan.
+             */
+            cash: string | null;
+            /** Cash On */
+            cash_on: string | null;
+            /**
+             * Fund List Known
+             * @default false
+             */
+            fund_list_known: boolean;
+            /** Reason */
+            reason: string | null;
+            /** Slices */
+            slices: components["schemas"]["OverviewSliceOut"][];
+            /** Total */
+            total: string | null;
+            /**
+             * Trend Calm Known
+             * @default false
+             */
+            trend_calm_known: boolean;
+            /**
+             * Unpriced
+             * @description Held with no price yet.
+             */
+            unpriced: string[];
         };
         /** ParseOut */
         ParseOut: {
@@ -8337,6 +8710,12 @@ export interface components {
             /** Uncapped Weight Pct */
             uncapped_weight_pct: string;
         };
+        /**
+         * PlanAction
+         * @description One line of a stored fund picks plan, as `picks.method` named it on build day.
+         * @enum {string}
+         */
+        PlanAction: "sell" | "trim" | "buy" | "add" | "hold" | "keep";
         /**
          * PlanTaxRefusal
          * @description Why a planned sale has no tax estimate. `trades`: its trades are missing or do not match
@@ -16823,6 +17202,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_api_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewOut"];
                 };
             };
         };

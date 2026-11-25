@@ -98,6 +98,8 @@ class Flow:
     on: date
     amount: Decimal
     what: str
+    # A dividend or IDCW payout. The Overview's index twin leaves these out on both sides.
+    dividend: bool = False
 
 
 @dataclass(frozen=True)
@@ -339,7 +341,7 @@ def _flows(session: Session, holding: Holding) -> list[Flow]:
         if payout.kind is CashFlowKind.DIVIDEND:
             tds = f", gross before ₹{payout.tds.normalize():f} TDS" if payout.tds else ""
             what = f"Dividend{tds} (payout {payout.id})"
-            flows.append(Flow(payout.paid_on, payout.amount, what))
+            flows.append(Flow(payout.paid_on, payout.amount, what, dividend=True))
         else:
             flows.append(Flow(payout.paid_on, -payout.amount, f"Charge (cash flow {payout.id})"))
     return sorted(flows, key=lambda flow: flow.on)

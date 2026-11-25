@@ -9322,6 +9322,19 @@
         "title": "MixTargetOut",
         "type": "object"
       },
+      "MoneyKind": {
+        "description": "What a holding is, for the ring of where his money is. The order is the legend's.",
+        "enum": [
+          "fund_list",
+          "trend_calm",
+          "both",
+          "other_stock",
+          "mutual_fund",
+          "gold_silver"
+        ],
+        "title": "MoneyKind",
+        "type": "string"
+      },
       "MonthOut": {
         "properties": {
           "factors": {
@@ -10359,6 +10372,1092 @@
           "detail"
         ],
         "title": "OutsideOut",
+        "type": "object"
+      },
+      "OverviewAllowanceOut": {
+        "properties": {
+          "above": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Long-term equity gains after set-off beyond the allowance.",
+            "title": "Above"
+          },
+          "allowance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowance"
+          },
+          "financial_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "2026 is FY 2026-27.",
+            "title": "Financial Year"
+          },
+          "left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the figures are missing.",
+            "title": "Reason"
+          },
+          "soon": {
+            "description": "Equity lots at a gain turning long-term in the next 60 days, at most five.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewSoonOut"
+            },
+            "title": "Soon",
+            "type": "array"
+          },
+          "used": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used"
+          }
+        },
+        "required": [
+          "reason",
+          "financial_year",
+          "allowance",
+          "used",
+          "left",
+          "above",
+          "soon"
+        ],
+        "title": "OverviewAllowanceOut",
+        "type": "object"
+      },
+      "OverviewFreshOut": {
+        "properties": {
+          "age_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Days"
+          },
+          "behind": {
+            "description": "Holdings with an old or no price, or not matching lots.",
+            "title": "Behind",
+            "type": "integer"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "fresh": {
+            "title": "Fresh",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "day",
+          "age_days",
+          "fresh",
+          "behind"
+        ],
+        "title": "OverviewFreshOut",
+        "type": "object"
+      },
+      "OverviewFreshnessOut": {
+        "properties": {
+          "fund_list": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewFreshOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groww": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewFreshOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prices": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewFreshOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "trades": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewFreshOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "groww",
+          "prices",
+          "fund_list",
+          "trades"
+        ],
+        "title": "OverviewFreshnessOut",
+        "type": "object"
+      },
+      "OverviewFundRuleOut": {
+        "properties": {
+          "held": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "next_due": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          }
+        },
+        "required": [
+          "reason",
+          "month",
+          "next_due",
+          "held",
+          "size"
+        ],
+        "title": "OverviewFundRuleOut",
+        "type": "object"
+      },
+      "OverviewHoldingOut": {
+        "properties": {
+          "gain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a Groww holding with no lots.",
+            "title": "Gain"
+          },
+          "gain_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Percent"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "percent": {
+            "description": "Of everything priced.",
+            "title": "Percent",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "name",
+          "value",
+          "percent",
+          "gain",
+          "gain_percent"
+        ],
+        "title": "OverviewHoldingOut",
+        "type": "object"
+      },
+      "OverviewIndexOut": {
+        "properties": {
+          "ahead": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Value less the twin's; negative behind.",
+            "title": "Ahead"
+          },
+          "gain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain"
+          },
+          "left_out": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewLeftOutOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewTwinPointOut"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "put_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rupees put in, net of rupees out.",
+            "title": "Put In"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "twin_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The close the twin is valued at.",
+            "title": "Twin As Of"
+          },
+          "twin_gain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twin Gain"
+          },
+          "twin_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twin Value"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The holdings in the ledger, today.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "reason",
+          "value",
+          "put_in",
+          "gain",
+          "twin_value",
+          "twin_gain",
+          "ahead",
+          "twin_as_of",
+          "points",
+          "left_out"
+        ],
+        "title": "OverviewIndexOut",
+        "type": "object"
+      },
+      "OverviewLargestOut": {
+        "properties": {
+          "holdings": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewHoldingOut"
+            },
+            "title": "Holdings",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "reason",
+          "holdings"
+        ],
+        "title": "OverviewLargestOut",
+        "type": "object"
+      },
+      "OverviewLeftOutOut": {
+        "properties": {
+          "count": {
+            "description": "Groww holdings with no lots, which the card leaves out.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "integer"
+          },
+          "value": {
+            "description": "Their value at Groww's quantity and the latest closes.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "value",
+          "unpriced"
+        ],
+        "title": "OverviewLeftOutOut",
+        "type": "object"
+      },
+      "OverviewNextStepOut": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/PlanAction"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About how many rupees, at the plan's price.",
+            "title": "Amount"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "part_done": {
+            "description": "Groww shows part of the step done.",
+            "title": "Part Done",
+            "type": "boolean"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shares to place; what is left when part is done.",
+            "title": "Shares"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "action",
+          "shares",
+          "amount",
+          "part_done"
+        ],
+        "title": "OverviewNextStepOut",
+        "type": "object"
+      },
+      "OverviewNextStepsOut": {
+        "properties": {
+          "has_plan": {
+            "default": false,
+            "title": "Has Plan",
+            "type": "boolean"
+          },
+          "left": {
+            "default": 0,
+            "description": "Steps not done.",
+            "title": "Left",
+            "type": "integer"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fund month. Null with no list.",
+            "title": "Month"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "steps": {
+            "description": "The first three steps not done: sales, then buys.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewNextStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "description": "Steps that can be placed.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanWaiting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no plan yet."
+          }
+        },
+        "required": [
+          "reason",
+          "month",
+          "has_plan",
+          "waiting",
+          "steps",
+          "left",
+          "total"
+        ],
+        "title": "OverviewNextStepsOut",
+        "type": "object"
+      },
+      "OverviewOut": {
+        "properties": {
+          "allowance": {
+            "$ref": "#/components/schemas/OverviewAllowanceOut"
+          },
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/OverviewFreshnessOut"
+          },
+          "fund_picks": {
+            "$ref": "#/components/schemas/OverviewFundRuleOut"
+          },
+          "index": {
+            "$ref": "#/components/schemas/OverviewIndexOut"
+          },
+          "largest": {
+            "$ref": "#/components/schemas/OverviewLargestOut"
+          },
+          "next_steps": {
+            "$ref": "#/components/schemas/OverviewNextStepsOut"
+          },
+          "sectors": {
+            "$ref": "#/components/schemas/OverviewSectorsOut"
+          },
+          "trend_calm": {
+            "$ref": "#/components/schemas/OverviewTrendCalmRuleOut"
+          },
+          "where": {
+            "$ref": "#/components/schemas/OverviewWhereOut"
+          }
+        },
+        "required": [
+          "as_of",
+          "next_steps",
+          "index",
+          "allowance",
+          "where",
+          "sectors",
+          "largest",
+          "fund_picks",
+          "trend_calm",
+          "freshness"
+        ],
+        "title": "OverviewOut",
+        "type": "object"
+      },
+      "OverviewRecordPointOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "nifty": {
+            "title": "Nifty",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "rule",
+          "nifty"
+        ],
+        "title": "OverviewRecordPointOut",
+        "type": "object"
+      },
+      "OverviewSectorsOut": {
+        "properties": {
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewShareOut"
+            },
+            "title": "Bars",
+            "type": "array"
+          },
+          "heavy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewShareOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sector above 25%."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "stock_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Value"
+          }
+        },
+        "required": [
+          "reason",
+          "bars",
+          "stock_value",
+          "heavy"
+        ],
+        "title": "OverviewSectorsOut",
+        "type": "object"
+      },
+      "OverviewShareOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "percent"
+        ],
+        "title": "OverviewShareOut",
+        "type": "object"
+      },
+      "OverviewSliceOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MoneyKind"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "percent"
+        ],
+        "title": "OverviewSliceOut",
+        "type": "object"
+      },
+      "OverviewSoonOut": {
+        "properties": {
+          "gain": {
+            "title": "Gain",
+            "type": "string"
+          },
+          "long_term_on": {
+            "format": "date",
+            "title": "Long Term On",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "long_term_on",
+          "quantity",
+          "gain"
+        ],
+        "title": "OverviewSoonOut",
+        "type": "object"
+      },
+      "OverviewTrendCalmRuleOut": {
+        "properties": {
+          "chart": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewRecordPointOut"
+            },
+            "title": "Chart",
+            "type": "array"
+          },
+          "held": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held"
+          },
+          "latest_trade": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Trade"
+          },
+          "next_trade": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Trade"
+          },
+          "nifty_a_year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nifty A Year"
+          },
+          "nifty_worst_fall": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nifty Worst Fall"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rule_a_year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule A Year"
+          },
+          "rule_worst_fall": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Worst Fall"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          }
+        },
+        "required": [
+          "reason",
+          "latest_trade",
+          "next_trade",
+          "size",
+          "held",
+          "rule_a_year",
+          "nifty_a_year",
+          "rule_worst_fall",
+          "nifty_worst_fall",
+          "chart"
+        ],
+        "title": "OverviewTrendCalmRuleOut",
+        "type": "object"
+      },
+      "OverviewTwinPointOut": {
+        "properties": {
+          "day": {
+            "description": "The last Nifty 50 session of a month, or the latest one.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "put_in": {
+            "description": "Rupees put in up to the day, net of what came out.",
+            "title": "Put In",
+            "type": "string"
+          },
+          "twin": {
+            "description": "What the same rupees in the Nifty 50 were worth that day.",
+            "title": "Twin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "put_in",
+          "twin"
+        ],
+        "title": "OverviewTwinPointOut",
+        "type": "object"
+      },
+      "OverviewWhereOut": {
+        "properties": {
+          "cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cash he stated in the current plan.",
+            "title": "Cash"
+          },
+          "cash_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash On"
+          },
+          "fund_list_known": {
+            "default": false,
+            "title": "Fund List Known",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "slices": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewSliceOut"
+            },
+            "title": "Slices",
+            "type": "array"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "trend_calm_known": {
+            "default": false,
+            "title": "Trend Calm Known",
+            "type": "boolean"
+          },
+          "unpriced": {
+            "description": "Held with no price yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unpriced",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reason",
+          "slices",
+          "total",
+          "unpriced",
+          "cash",
+          "cash_on",
+          "fund_list_known",
+          "trend_calm_known"
+        ],
+        "title": "OverviewWhereOut",
         "type": "object"
       },
       "ParseOut": {
@@ -13264,6 +14363,19 @@
         ],
         "title": "PicksTrimOut",
         "type": "object"
+      },
+      "PlanAction": {
+        "description": "One line of a stored fund picks plan, as `picks.method` named it on build day.",
+        "enum": [
+          "sell",
+          "trim",
+          "buy",
+          "add",
+          "hold",
+          "keep"
+        ],
+        "title": "PlanAction",
+        "type": "string"
       },
       "PlanTaxRefusal": {
         "description": "Why a planned sale has no tax estimate. `trades`: its trades are missing or do not match\nGroww, so uploading them fixes it. `lot`: a lot or a rule cannot be estimated, or the lots\ndo not add up, and the reason says what to fix.",
@@ -30593,6 +31705,28 @@
         "summary": "List News",
         "tags": [
           "news"
+        ]
+      }
+    },
+    "/api/overview": {
+      "get": {
+        "description": "Every Overview card: the next steps of the plan, the holdings against a Nifty 50 index\nfund, the year's tax-free allowance, where the money is, the sectors, the largest holdings,\nthe two rules and how fresh the data is.",
+        "operationId": "overview_api_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Overview",
+        "tags": [
+          "overview"
         ]
       }
     },

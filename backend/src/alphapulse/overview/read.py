@@ -1,0 +1,567 @@
+"""What each Overview card reads, through the readers the other screens already use.
+
+The book. The holdings are Portfolio's: every holding with a ledger, valued as Portfolio values
+it, and Groww's holdings with no lots yet at Groww's quantity. The index card counts only the
+first, as Portfolio's totals do, and says what it leaves out.
+
+Each card returns its figures or the reason it cannot, so one card that cannot be worked out
+never hides the others.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from alphapulse.clock import IST
+from alphapulse.holdings.broker import Reconciliation, broker_book, groww_account
+from alphapulse.holdings.lots import tax_class_of, term_of
+from alphapulse.holdings.valuation import Portfolio, latest_closes
+from alphapulse.lots.engine import through_demerger
+from alphapulse.market_calendar_store import load_calendar
+from alphapulse.models import IndexBar, Instrument, InstrumentSector, Sector, Transaction
+from alphapulse.models.enums import AssetClass, PlanAction, TaxAssetClass, TaxTerm
+from alphapulse.overview import figures
+from alphapulse.overview.figures import Allowance, Share, SoonLot
+from alphapulse.overview.twin import Close, NoTwin, Twin, index_twin
+from alphapulse.picks import method
+from alphapulse.picks import read as picks_read
+from alphapulse.picks.plan import SALES, PlanWaiting
+from alphapulse.picks.plan_store import PlannedToday
+from alphapulse.scoring.sector_index import STALE_DAYS
+from alphapulse.suggestions.build import PICKS_SYNC_DAYS
+from alphapulse.suggestions.inputs import AMC_DUE_DAY
+from alphapulse.tax.choice import NoRuleError, choose_rule
+from alphapulse.tax.preview import financial_year, realised_year
+from alphapulse.tax.rules import stored_rules
+from alphapulse.trendcalm import rule as trendcalm_rule
+from alphapulse.trendcalm import store as trendcalm_store
+from alphapulse.upstox.market_indices import NIFTY_50
+
+NO_SECTOR = "No sector"
+EQUITY_CLASSES = frozenset({TaxAssetClass.LISTED_EQUITY_SHARE, TaxAssetClass.EQUITY_ORIENTED_FUND})
+# Far enough back that a lot bought then is long-term today under any equity rule.
+LONG_AGO = timedelta(days=800)
+
+
+@dataclass(frozen=True)
+class Position:
+    """One thing he holds: a holding with a ledger, or a Groww holding with no lots yet."""
+
+    label: str
+    name: str
+    isin: str | None
+    instrument_id: int | None
+    scheme: bool
+    metal: bool
+    value: Decimal | None
+    # Value less what the open lots cost. None for a Groww holding with no lots.
+    gain: Decimal | None
+    gain_percent: Decimal | None
+
+    @property
+    def stock(self) -> bool:
+        return not self.scheme and not self.metal
+
+
+def positions(book: Portfolio) -> list[Position]:
+    found = []
+    for group in book.accounts:
+        for row in group.holdings:
+            if row.quantity <= 0:
+                continue
+            target = row.target
+            isin = target.isin if isinstance(target, Instrument) else None
+            found.append(
+                Position(
+                    label=row.label,
+                    name=target.name,
+                    isin=isin,
+                    instrument_id=target.id if isinstance(target, Instrument) else None,
+                    scheme=not isinstance(target, Instrument),
+                    metal=isinstance(target, Instrument)
+                    and target.asset_class is not AssetClass.EQUITY,
+                    value=row.value,
+                    gain=row.gain,
+                    gain_percent=row.gain_percent,
+                )
+            )
+        for unlotted in group.without_lots:
+            if unlotted.quantity <= 0:
+                continue
+            target = unlotted.target
+            found.append(
+                Position(
+                    label=unlotted.label,
+                    name=target.name,
+                    isin=target.isin,
+                    instrument_id=target.id,
+                    scheme=False,
+                    metal=target.asset_class is not AssetClass.EQUITY,
+                    value=unlotted.value,
+                    gain=None,
+                    gain_percent=None,
+                )
+            )
+    return found
+
+
+# Next steps.
+
+
+@dataclass(frozen=True)
+class NextStep:
+    isin: str
+    name: str
+    symbol: str | None
+    action: PlanAction
+    shares: Decimal | None
+    amount: Decimal | None
+    # Groww shows part of the step done; `shares` are what is left.
+    part_done: bool
+
+
+@dataclass(frozen=True)
+class NextSteps:
+    # None when no usable fund list is stored.
+    month: date | None
+    waiting: PlanWaiting | None
+    has_plan: bool
+    steps: tuple[NextStep, ...]
+    left: int
+    total: int
+
+
+def next_steps(planned: PlannedToday | None) -> NextSteps:
+    """The current plan's first steps not done, as Today orders them: sales, then buys."""
+    if planned is None:
+        return NextSteps(None, None, False, (), 0, 0)
+    if planned.plan is None:
+        return NextSteps(planned.month.month, planned.waiting, False, (), 0, 0)
+    open_steps = []
+    for step in planned.steps.values():
+        line = step.line
+        if not line.sized or line.placed_at is not None or step.groww.done:
+            continue
+        left = step.groww.left
+        shares = line.shares if left is None else left
+        amount = line.amount
+        if left is not None and line.price is not None:
+            amount = figures.money(left * line.price)
+        open_steps.append(
+            (
+                0 if line.action in SALES else 1,
+                line.position,
+                NextStep(
+                    line.isin,
+                    line.name,
+                    line.symbol,
+                    line.action,
+                    shares,
+                    amount,
+                    left is not None,
+                ),
+            )
+        )
+    open_steps.sort(key=lambda item: (item[0], item[1]))
+    return NextSteps(
+        planned.month.month,
+        None,
+        True,
+        tuple(item[2] for item in open_steps[:3]),
+        len(open_steps),
+        planned.plan.total,
+    )
+
+
+# Your money against an index fund.
+
+
+@dataclass(frozen=True)
+class IndexCard:
+    value: Decimal
+    put_in: Decimal
+    twin: Twin
+
+    @property
+    def gain(self) -> Decimal:
+        return self.value - self.put_in
+
+    @property
+    def ahead(self) -> Decimal:
+        return self.value - self.twin.value
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    """Groww's holdings with no lots, which Portfolio's totals leave out."""
+
+    count: int
+    value: Decimal
+    unpriced: int
+
+
+def left_out(book: Portfolio) -> LeftOut:
+    rows = book.without_lots
+    priced = [row.value for row in rows if row.value is not None]
+    return LeftOut(len(rows), figures.money(sum(priced, Decimal(0))), len(rows) - len(priced))
+
+
+def _nifty_closes(session: Session, since: date, today: date) -> list[Close]:
+    rows = session.execute(
+        select(IndexBar.day, IndexBar.close)
+        .where(
+            IndexBar.index_code == NIFTY_50.code,
+            IndexBar.day >= since - timedelta(days=10),
+            IndexBar.day <= today,
+        )
+        .order_by(IndexBar.day)
+    )
+    return [Close(day, close) for day, close in rows]
+
+
+def index_card(session: Session, book: Portfolio) -> IndexCard | str:
+    rows = [row for group in book.accounts for row in group.holdings]
+    if not rows:
+        return "No trade is in the ledger yet, so there is nothing to compare."
+    for row in rows:
+        if row.issues:
+            return f"The ledger of {row.label} does not add up yet: {row.issues[0]}"
+        bought = any(flow.amount < 0 and not flow.dividend for flow in row.flows)
+        demerged = bool(row.book.entitlements) or any(
+            through_demerger(lot.origin) for lot in row.book.lots
+        )
+        if row.quantity > 0 and not bought and not demerged:
+            return (
+                f"{row.label} has lots but no dated buy in the ledger, so what went into it "
+                "is not known."
+            )
+    if book.totals.unpriced or book.totals.value is None:
+        return (
+            "A holding in the ledger has no price yet, so the value today is not known. It "
+            "arrives with the next daily bars."
+        )
+    flows = [(flow.on, flow.amount) for row in rows for flow in row.flows if not flow.dividend]
+    if not flows:
+        return "No trade is in the ledger yet, so there is nothing to compare."
+    first = min(day for day, _ in flows)
+    twin = index_twin(flows, _nifty_closes(session, first, book.as_of))
+    if isinstance(twin, NoTwin):
+        return twin.reason
+    return IndexCard(figures.money(book.totals.value), twin.put_in, twin)
+
+
+# This year's tax-free allowance.
+
+
+@dataclass(frozen=True)
+class AllowanceCard:
+    financial_year: int
+    figures: Allowance | None
+    # Why there are no figures.
+    reason: str | None
+    soon: tuple[SoonLot, ...]
+
+
+def allowance_card(session: Session, book: Portfolio) -> AllowanceCard:
+    today = book.as_of
+    year = financial_year(today)
+    rules = stored_rules(session)
+    found: Allowance | None = None
+    reason: str | None = None
+    try:
+        chosen = choose_rule(rules, TaxAssetClass.LISTED_EQUITY_SHARE, today - LONG_AGO, today)
+    except NoRuleError as error:
+        chosen = None
+        reason = f"No stored tax rule gives this year's allowance: {error}."
+    if chosen is not None and chosen.rule.exemption is None:
+        reason = f"The stored rule {chosen.rule.code} states no allowance."
+    elif chosen is not None and chosen.rule.exemption is not None:
+        realised = realised_year(session, year, today)
+        if not realised.tax.complete:
+            reason = f"What this year's sales used is not known: {realised.tax.cannot_estimate[0]}"
+        else:
+            found = figures.allowance_used(
+                chosen.rule.exemption,
+                [line.remaining for line in realised.tax.charges if line.charge.exemption],
+            )
+    soon = []
+    for group in book.accounts:
+        for row in group.holdings:
+            if row.quantity <= 0 or row.price is None:
+                continue
+            tax_class = tax_class_of(session, row.target)
+            if tax_class.asset_class not in EQUITY_CLASSES:
+                continue
+            for lot in row.book.lots:
+                if lot.remaining_quantity <= 0 or lot.available_from > today:
+                    continue
+                term = term_of(rules, tax_class, lot.acquired_on, today)
+                if term.term is not TaxTerm.SHORT or term.long_term_from is None:
+                    continue
+                gain = (
+                    figures.money(lot.remaining_quantity * row.price.value)
+                    - lot.remaining_cost
+                    - lot.remaining_fees
+                )
+                soon.append(SoonLot(row.label, term.long_term_from, lot.remaining_quantity, gain))
+    return AllowanceCard(year, found, reason, tuple(figures.turning_soon(soon, today)))
+
+
+# Where your money is, by sector, and the largest holdings.
+
+
+@dataclass(frozen=True)
+class Lists:
+    """The two rules' current stocks. None when the rule has nothing stored yet."""
+
+    fund_month: date | None
+    fund_list: frozenset[str] | None
+    trend_calm: frozenset[str] | None
+
+
+def lists(session: Session) -> Lists:
+    month = picks_read.current_month(session)
+    fund = None
+    if month is not None:
+        ranked = picks_read.consensus_of(session, month).ranked[: method.LIST_SIZE]
+        fund = frozenset(r.stock.isin for r in ranked)
+    review = trendcalm_store.latest_review(session)
+    trend_calm = None
+    if review is not None:
+        trend_calm = frozenset(m.isin for m in trendcalm_store.as_review(review).members)
+    return Lists(None if month is None else month.month, fund, trend_calm)
+
+
+@dataclass(frozen=True)
+class Where:
+    shares: tuple[Share, ...]
+    total: Decimal
+    unpriced: tuple[str, ...]
+    # The money he said was waiting in Groww when he rebuilt the current plan.
+    cash: Decimal | None
+    cash_on: date | None
+
+
+def where(held: Sequence[Position], known: Lists, planned: PlannedToday | None) -> Where:
+    fund_list = set(known.fund_list or ())
+    trend_calm = set(known.trend_calm or ())
+    priced = [p for p in held if p.value is not None]
+    shares = figures.by_kind(
+        (
+            figures.kind_of(
+                scheme=p.scheme,
+                metal=p.metal,
+                isin=p.isin,
+                fund_list=fund_list,
+                trend_calm=trend_calm,
+            ),
+            p.value,
+        )
+        for p in priced
+        if p.value is not None
+    )
+    cash = cash_on = None
+    plan = None if planned is None else planned.plan
+    if plan is not None and plan.row.cash_stated:
+        cash = figures.money(plan.row.cash)
+        cash_on = plan.row.built_at.astimezone(IST).date()
+    return Where(
+        tuple(shares),
+        figures.money(sum((p.value for p in priced if p.value is not None), Decimal(0))),
+        tuple(sorted(p.label for p in held if p.value is None)),
+        cash,
+        cash_on,
+    )
+
+
+def _sector_names(session: Session, ids: Sequence[int]) -> dict[int, str]:
+    rows = session.execute(
+        select(InstrumentSector.instrument_id, Sector.name)
+        .join(Sector, Sector.code == InstrumentSector.sector_code)
+        .where(InstrumentSector.instrument_id.in_(ids))
+    )
+    return {instrument_id: name for instrument_id, name in rows}
+
+
+@dataclass(frozen=True)
+class Sectors:
+    bars: tuple[Share, ...]
+    stock_value: Decimal
+    # The largest sector, when it is above `figures.SECTOR_WARN_PCT`.
+    heavy: Share | None
+
+
+def sectors(session: Session, held: Sequence[Position]) -> Sectors:
+    stocks = [p for p in held if p.stock and p.value is not None]
+    names = _sector_names(session, [p.instrument_id for p in stocks if p.instrument_id])
+    bars = figures.largest_first(
+        (names.get(p.instrument_id or 0, NO_SECTOR), p.value) for p in stocks if p.value is not None
+    )
+    total = sum((p.value for p in stocks if p.value is not None), Decimal(0))
+    return Sectors(tuple(bars), figures.money(total), figures.concentrated(bars))
+
+
+@dataclass(frozen=True)
+class Largest:
+    position: Position
+    value: Decimal
+    percent: Decimal
+
+
+def largest(held: Sequence[Position]) -> tuple[Largest, ...]:
+    priced = [p for p in held if p.value is not None]
+    total = sum((p.value for p in priced if p.value is not None), Decimal(0))
+    ordered = sorted(priced, key=lambda p: (-(p.value or Decimal(0)), p.label.lower()))
+    return tuple(
+        Largest(p, figures.money(p.value), figures.percent(p.value, total))
+        for p in ordered[: figures.TOP_HOLDINGS]
+        if p.value is not None
+    )
+
+
+# The two rules.
+
+
+@dataclass(frozen=True)
+class FundRule:
+    month: date | None
+    # When the next month's list is due: the AMCs' files arrive by about the 10th.
+    next_due: date | None
+    held: int | None
+    size: int
+
+
+def fund_rule(known: Lists, held: Sequence[Position]) -> FundRule:
+    if known.fund_month is None or known.fund_list is None:
+        return FundRule(None, None, None, method.LIST_SIZE)
+    month = known.fund_month
+    following = (month.replace(day=1) + timedelta(days=62)).replace(day=AMC_DUE_DAY)
+    isins = {p.isin for p in held if p.isin}
+    return FundRule(month, following, len(isins & known.fund_list), method.LIST_SIZE)
+
+
+@dataclass(frozen=True)
+class RecordPoint:
+    day: date
+    rule: str
+    nifty: str
+
+
+@dataclass(frozen=True)
+class TrendCalmRule:
+    latest_trade: date
+    next_trade: date
+    size: int
+    held: int
+    # From the stored record: percent a year over the whole replay, after charges and tax for
+    # the rule, and the worst falls, as the record stores them.
+    rule_a_year: str | None
+    nifty_a_year: str | None
+    rule_worst_fall: str | None
+    nifty_worst_fall: str | None
+    chart: tuple[RecordPoint, ...]
+
+
+TREND_CALM_MISSING = "The Trend and Calm rule has no stored review and record yet."
+
+
+def trend_calm_rule(session: Session, held: Sequence[Position]) -> TrendCalmRule | str:
+    row = trendcalm_store.latest_review(session)
+    run = trendcalm_store.latest_run(session)
+    if row is None or run is None:
+        return TREND_CALM_MISSING
+    review = trendcalm_store.as_review(row)
+    _, trade = trendcalm_rule.next_review(review.signal, load_calendar(session))
+    record = run.record
+    whole = next((p for p in record.get("periods", []) if p.get("key") == "whole"), None)
+    falls = record.get("worst_fall", {})
+    isins = {m.isin for m in review.members}
+    owned = {p.isin for p in held if p.isin}
+    return TrendCalmRule(
+        latest_trade=row.trade_date,
+        next_trade=trade,
+        size=len(isins),
+        held=len(isins & owned),
+        rule_a_year=None if whole is None else whole.get("rule"),
+        nifty_a_year=None if whole is None else whole.get("nifty"),
+        rule_worst_fall=falls.get("rule"),
+        nifty_worst_fall=falls.get("nifty"),
+        chart=tuple(
+            RecordPoint(date.fromisoformat(p["day"]), str(p["rule"]), str(p["nifty"]))
+            for p in record.get("chart", [])
+        ),
+    )
+
+
+# Is the data fresh?
+
+
+@dataclass(frozen=True)
+class Fresh:
+    # The latest date the data is from. None when there is none.
+    day: date | None
+    fresh: bool
+    # How many items lag: holdings with an old or no price, or Groww holdings whose lots do not
+    # match. 0 for a source that has no items.
+    behind: int
+
+
+def _expected_month(today: date) -> date:
+    """The latest fund month whose files should be in by today."""
+    back = 1 if today.day >= AMC_DUE_DAY else 2
+    month = today.replace(day=1)
+    for _ in range(back):
+        month = (month - timedelta(days=1)).replace(day=1)
+    return month
+
+
+@dataclass(frozen=True)
+class Freshness:
+    groww: Fresh
+    prices: Fresh
+    fund_list: Fresh
+    trades: Fresh
+
+
+def freshness(session: Session, book: Portfolio, held: Sequence[Position]) -> Freshness:
+    today = book.as_of
+    broker = book.broker if book.broker is not None else broker_book(session)
+    synced = None if broker is None else broker.synced_at.astimezone(IST).date()
+    groww = Fresh(synced, synced is not None and (today - synced).days <= PICKS_SYNC_DAYS, 0)
+
+    ids = [p.instrument_id for p in held if p.instrument_id is not None]
+    closes = latest_closes(session, ids, today)
+    behind = sum(1 for i in ids if i not in closes or closes[i].stale is not None)
+    latest = max((price.day for price in closes.values()), default=None)
+    prices = Fresh(
+        latest,
+        latest is not None and behind == 0 and (today - latest).days <= STALE_DAYS,
+        behind,
+    )
+
+    month = picks_read.current_month(session)
+    fund_list = Fresh(
+        None if month is None else month.month,
+        month is not None and month.month >= _expected_month(today),
+        0,
+    )
+
+    account = groww_account(session)
+    traded = None
+    if account is not None:
+        traded = session.scalar(
+            select(func.max(Transaction.trade_date)).where(Transaction.account_id == account.id)
+        )
+    unmatched = len(book.without_lots) + sum(
+        1
+        for group in book.accounts
+        for row in group.holdings
+        if row.reconciliation is not None
+        and row.reconciliation.status is not Reconciliation.RECONCILED
+    )
+    trades = Fresh(traded, broker is not None and unmatched == 0 and traded is not None, unmatched)
+    return Freshness(groww, prices, fund_list, trades)

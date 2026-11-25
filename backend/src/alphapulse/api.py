@@ -35,6 +35,7 @@ from alphapulse.live_api import router as live_router
 from alphapulse.macro_api import router as macro_router
 from alphapulse.market_api import router as market_router
 from alphapulse.news_api import router as news_router
+from alphapulse.overview_api import router as overview_router
 from alphapulse.picks_api import router as picks_router
 from alphapulse.picks_api import today_router as picks_today_router
 from alphapulse.proposal_api import router as proposal_router
@@ -109,6 +110,7 @@ PORTFOLIO_ROUTERS = (
     connections_router,
     records_router,
     trendcalm_advice_router,
+    overview_router,
 )
 
 

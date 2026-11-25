@@ -1,0 +1,380 @@
+"""`GET /api/overview`: every card's figures behind the portfolio lock, and the reason a card
+gives when it cannot be worked out."""
+
+from collections.abc import Iterator
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from api_client import api_client, lock_portfolio
+from conftest import FakeClock
+from fastapi.testclient import TestClient
+from ledger_seed import BUY, NOW, RELIANCE, SELL, TCS, close, demat, entry, instrument, trade
+from picks_seed import isin
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+from test_picks_api import World, october
+from test_picks_plan import HOLDINGS, run, tick
+from trendcalm_seed import artifact, market
+
+from alphapulse.api import create_app
+from alphapulse.holdings.valuation import portfolio
+from alphapulse.models import IndexBar
+from alphapulse.overview import read
+from alphapulse.overview_api import FAILED
+from alphapulse.settings import Settings
+from alphapulse.tax.rules import sync_tax_rules
+from alphapulse.trendcalm import store
+
+D = Decimal
+
+
+def client_at(engine: Engine, at: datetime = NOW) -> TestClient:
+    return api_client(create_app(Settings(), clock=FakeClock(at, step=timedelta(0))))
+
+
+def overview(engine: Engine, at: datetime = NOW) -> dict[str, Any]:
+    with client_at(engine, at) as client:
+        response = client.get("/api/overview")
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def nifty(session: Session, closes: list[tuple[date, str]]) -> None:
+    raw = artifact(session)
+    for day, value in closes:
+        price = D(value)
+        session.add(
+            IndexBar(
+                index_code="NIFTY 50",
+                day=day,
+                open=price,
+                high=price,
+                low=price,
+                close=price,
+                volume=0,
+                raw_artifact_id=raw,
+            )
+        )
+    session.flush()
+
+
+@pytest.fixture
+def book(clean_ops: Engine) -> Iterator[Engine]:
+    """10 RELIANCE bought at 1,000 on 1 Oct 2026, closing at 1,250 on 19 Nov, and the Nifty 50
+    at 20,000 then, 21,000 at October's end and 22,000 on 19 Nov.
+    """
+    with Session(clean_ops) as session:
+        reliance = instrument(session, RELIANCE, "RELIANCE")
+        trade(session, demat(session), RELIANCE, entry(BUY, date(2026, 10, 1), "10", "1000"))
+        close(session, reliance, date(2026, 11, 19), "1250")
+        nifty(
+            session,
+            [
+                (date(2026, 10, 1), "20000"),
+                (date(2026, 10, 30), "21000"),
+                (date(2026, 11, 19), "22000"),
+            ],
+        )
+        session.commit()
+    yield clean_ops
+
+
+def test_with_nothing_stored_every_card_says_why(clean_ops: Engine) -> None:
+    body = overview(clean_ops)
+
+    assert body["as_of"] == "2026-11-20"
+    assert body["next_steps"]["month"] is None
+    assert body["next_steps"]["has_plan"] is False
+    assert body["index"]["reason"] == (
+        "No trade is in the ledger yet, so there is nothing to compare."
+    )
+    assert body["index"]["left_out"] == {"count": 0, "value": "0.00", "unpriced": 0}
+    assert body["allowance"]["reason"].startswith("No stored tax rule gives this year's allowance")
+    assert (body["where"]["slices"], body["where"]["total"]) == ([], "0.00")
+    assert body["largest"]["holdings"] == []
+    assert body["fund_picks"]["reason"] == "No fund list is stored yet."
+    assert body["trend_calm"]["reason"] == read.TREND_CALM_MISSING
+    assert body["freshness"]["groww"] == {
+        "day": None,
+        "age_days": None,
+        "fresh": False,
+        "behind": 0,
+    }
+
+
+def test_the_route_is_behind_the_portfolio_lock(clean_ops: Engine) -> None:
+    lock_portfolio(clean_ops)
+
+    with client_at(clean_ops) as client:
+        assert client.get("/api/overview").status_code == 423
+
+
+def test_the_index_card_puts_the_same_rupees_in_the_nifty_50_on_the_same_days(
+    book: Engine,
+) -> None:
+    index = overview(book)["index"]
+
+    # 10,000 bought 0.5 of the index at 20,000, worth 11,000 at 22,000.
+    assert {key: index[key] for key in ("reason", "value", "put_in", "gain")} == {
+        "reason": None,
+        "value": "12500.00",
+        "put_in": "10000.00",
+        "gain": "2500.00",
+    }
+    assert (index["twin_value"], index["twin_gain"], index["ahead"]) == (
+        "11000.00",
+        "1000.00",
+        "1500.00",
+    )
+    assert index["twin_as_of"] == "2026-11-19"
+    assert index["points"] == [
+        {"day": "2026-10-30", "put_in": "10000.00", "twin": "10500.00"},
+        {"day": "2026-11-19", "put_in": "10000.00", "twin": "11000.00"},
+    ]
+
+
+def test_the_book_cards_share_his_holdings(book: Engine) -> None:
+    body = overview(book)
+
+    assert body["where"]["slices"] == [
+        {"kind": "other_stock", "value": "12500.00", "percent": "100.00"}
+    ]
+    assert (body["where"]["fund_list_known"], body["where"]["trend_calm_known"]) == (False, False)
+    assert body["sectors"]["bars"] == [
+        {"label": "No sector", "value": "12500.00", "percent": "100.00"}
+    ]
+    assert body["sectors"]["heavy"]["label"] == "No sector"
+    assert body["largest"]["holdings"] == [
+        {
+            "label": "RELIANCE",
+            "name": "RELIANCE Ltd",
+            "value": "12500.00",
+            "percent": "100.00",
+            "gain": "2500.00",
+            "gain_percent": "25.0000",
+        }
+    ]
+    assert body["freshness"]["prices"] == {
+        "day": "2026-11-19",
+        "age_days": 1,
+        "fresh": True,
+        "behind": 0,
+    }
+
+
+def test_a_holding_with_no_price_leaves_the_index_card_with_its_reason(clean_ops: Engine) -> None:
+    with Session(clean_ops) as session:
+        instrument(session, TCS, "TCS")
+        trade(session, demat(session), TCS, entry(BUY, date(2026, 10, 1), "1", "3000"))
+        session.commit()
+
+    body = overview(clean_ops)
+
+    assert body["index"]["reason"].startswith("A holding in the ledger has no price yet")
+    assert body["where"]["unpriced"] == ["TCS"]
+    assert body["freshness"]["prices"]["behind"] == 1
+
+
+def test_a_card_that_fails_says_so_and_the_others_still_show(
+    book: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(read, "sectors", broken)
+
+    body = overview(book)
+
+    assert body["sectors"] == {"reason": FAILED, "bars": [], "stock_value": None, "heavy": None}
+    assert body["index"]["value"] == "12500.00"
+    assert body["largest"]["holdings"][0]["label"] == "RELIANCE"
+
+
+# The plan and the two rules, in test_picks_api's world: Groww holds 50 of stock 1, 10 of stock 30
+# and 10 of stock 40, every stock closing at 100.
+
+
+@pytest.fixture
+def world(clean_ops: Engine, tmp_path: Path) -> World:
+    found = World(clean_ops, tmp_path)
+    found.stocks(40)
+    october(found)
+    found.holds(HOLDINGS)
+    return found
+
+
+def world_overview(world: World) -> dict[str, Any]:
+    with world.client() as client:
+        response = client.get("/api/overview")
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def test_without_a_plan_next_steps_says_why(world: World) -> None:
+    steps = world_overview(world)["next_steps"]
+
+    assert (steps["month"], steps["has_plan"], steps["waiting"], steps["steps"]) == (
+        "2026-10-01",
+        False,
+        "not_built",
+        [],
+    )
+
+
+def test_next_steps_are_the_first_three_not_done_sales_first(world: World) -> None:
+    run(world)
+
+    steps = world_overview(world)["next_steps"]
+
+    assert steps["has_plan"] is True
+    first = steps["steps"]
+    # Today's order: the plan's sales, then its buys, each as the plan lists them.
+    assert [s["action"] for s in first] == ["sell", "trim", "buy"]
+    assert first[0] == {
+        "isin": isin(40),
+        "name": "Stock 40 Limited",
+        "symbol": "S40",
+        "action": "sell",
+        "shares": "10",
+        "amount": "1000.00",
+        "part_done": False,
+    }
+    assert first[1]["isin"] == isin(1)
+    assert steps["left"] == steps["total"]
+
+    plan_id = world_plan_id(world)
+    assert tick(world, plan_id, 40).status_code == 200
+    after = world_overview(world)["next_steps"]
+    assert isin(40) not in [s["isin"] for s in after["steps"]]
+    assert after["left"] == steps["left"] - 1
+
+
+def world_plan_id(world: World) -> int:
+    with world.client() as client:
+        body = client.get("/api/picks/today").json()
+    return int(body["plan"]["id"])
+
+
+def test_the_money_by_kind_counts_groww_holdings_against_the_fund_list(world: World) -> None:
+    body = world_overview(world)
+
+    # Stock 1 is on the list; stocks 30 and 40 are below its 25.
+    assert body["where"]["slices"] == [
+        {"kind": "fund_list", "value": "5000.00", "percent": "71.43"},
+        {"kind": "other_stock", "value": "2000.00", "percent": "28.57"},
+    ]
+    assert body["index"]["left_out"] == {"count": 3, "value": "7000.00", "unpriced": 0}
+    assert body["fund_picks"] == {
+        "reason": None,
+        "month": "2026-10-01",
+        "next_due": "2026-12-12",
+        "held": 1,
+        "size": 25,
+    }
+    fresh = body["freshness"]
+    assert (fresh["groww"]["day"], fresh["groww"]["fresh"]) == ("2026-11-21", True)
+    assert (fresh["fund_list"]["day"], fresh["fund_list"]["fresh"]) == ("2026-10-01", True)
+    assert (fresh["trades"]["fresh"], fresh["trades"]["behind"]) == (False, 3)
+
+
+TRADE = datetime(2025, 6, 2, 9, 0, tzinfo=UTC)
+
+
+def test_the_trend_and_calm_card_reads_the_stored_review_and_record(clean_ops: Engine) -> None:
+    with Session(clean_ops) as session:
+        market(session)
+        store.take(session, TRADE)
+        session.commit()
+
+    card = overview(clean_ops, TRADE)["trend_calm"]
+
+    assert card["reason"] is None
+    assert (card["latest_trade"], card["next_trade"]) == ("2025-06-02", "2025-12-01")
+    assert (card["size"], card["held"]) == (20, 0)
+    assert card["rule_a_year"] is not None
+    assert card["rule_worst_fall"] is not None
+    assert len(card["chart"]) >= 2
+
+
+# The tax-free allowance, worked from Portfolio's book on 20 Nov 2026, in FY 2026-27.
+
+
+def allowance(session: Session) -> read.AllowanceCard:
+    return read.allowance_card(session, portfolio(session, NOW))
+
+
+@pytest.fixture
+def ruled(session: Session) -> Session:
+    sync_tax_rules(session, now=NOW)
+    return session
+
+
+def test_with_nothing_realised_the_whole_allowance_is_left(ruled: Session) -> None:
+    found = allowance(ruled)
+
+    assert found.figures is not None
+    assert (found.financial_year, found.figures.used, found.figures.left) == (
+        2026,
+        D(0),
+        D("125000.00"),
+    )
+
+
+def test_a_long_term_gain_uses_part_and_a_short_term_loss_is_set_off(ruled: Session) -> None:
+    account = demat(ruled)
+    reliance = instrument(ruled, RELIANCE, "RELIANCE")
+    tcs = instrument(ruled, TCS, "TCS")
+    close(ruled, reliance, date(2026, 11, 19), "1500")
+    close(ruled, tcs, date(2026, 11, 19), "800")
+    trade(ruled, account, RELIANCE, entry(BUY, date(2025, 1, 10), "10", "1000"))
+    trade(ruled, account, RELIANCE, entry(SELL, date(2026, 6, 1), "10", "1500"))
+
+    part = allowance(ruled).figures
+    assert part is not None
+    assert (part.used, part.left) == (D("5000.00"), D("120000.00"))
+
+    trade(ruled, account, TCS, entry(BUY, date(2026, 5, 1), "10", "1000"))
+    trade(ruled, account, TCS, entry(SELL, date(2026, 7, 1), "10", "800"))
+
+    set_off = allowance(ruled).figures
+    assert set_off is not None
+    assert (set_off.used, set_off.left) == (D("3000.00"), D("122000.00"))
+
+
+def test_gains_beyond_the_allowance_use_all_of_it(ruled: Session) -> None:
+    account = demat(ruled)
+    reliance = instrument(ruled, RELIANCE, "RELIANCE")
+    close(ruled, reliance, date(2026, 11, 19), "3000")
+    trade(ruled, account, RELIANCE, entry(BUY, date(2025, 1, 10), "100", "1000"))
+    trade(ruled, account, RELIANCE, entry(SELL, date(2026, 6, 1), "100", "3000"))
+
+    found = allowance(ruled).figures
+
+    assert found is not None
+    assert (found.used, found.left, found.above) == (D("125000.00"), D(0), D("75000.00"))
+
+
+def test_lots_turning_long_term_inside_sixty_days_are_listed_and_later_ones_are_not(
+    ruled: Session,
+) -> None:
+    account = demat(ruled)
+    reliance = instrument(ruled, RELIANCE, "RELIANCE")
+    tcs = instrument(ruled, TCS, "TCS")
+    close(ruled, reliance, date(2026, 11, 19), "1250")
+    close(ruled, tcs, date(2026, 11, 19), "900")
+    trade(ruled, account, RELIANCE, entry(BUY, date(2025, 12, 1), "10", "1000"))
+    trade(ruled, account, RELIANCE, entry(BUY, date(2026, 3, 1), "10", "1000"))
+    trade(ruled, account, TCS, entry(BUY, date(2025, 12, 5), "10", "1000"))
+
+    found = allowance(ruled).soon
+
+    # RELIANCE's March lot is long-term only in 2027, and TCS is at a loss.
+    assert [(lot.name, lot.quantity, lot.gain) for lot in found] == [
+        ("RELIANCE", D(10), D("2500.00"))
+    ]
+    assert date(2026, 12, 1) < found[0].long_term_on <= date(2026, 12, 3)
