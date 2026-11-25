@@ -361,8 +361,9 @@ def _present(h: rule.History) -> Callable[[int], frozenset[int]]:
 @dataclass(frozen=True)
 class Published:
     written: int
-    # The review due whose signal session is not yet whole, as (signal, trade).
-    waiting: tuple[date, date] | None
+    # The review that cannot go on yet, as (signal, trade, the session whose closes it awaits):
+    # a due review whose signal session is not whole, or an open one whose trade session is not.
+    waiting: tuple[date, date, date] | None
 
 
 def _publish(
@@ -393,8 +394,12 @@ def _publish(
         _store(session, start, now, is_open=False, starting_point=True)
         written += 1
     for row in stored_reviews(session):
-        if not row.open or not whole(row.trade_date):
+        if not row.open:
             continue
+        if not whole(row.trade_date):
+            # Nothing later is worked out from members still missing their entry prices.
+            session.flush()
+            return Published(written, (row.signal_date, row.trade_date, row.trade_date))
         at = h.position[row.trade_date]
         rows = []
         for m in row.members["rows"]:
@@ -411,7 +416,7 @@ def _publish(
         if trade <= latest.trade_date or i < rule.YEAR_SESSIONS:
             continue
         if not rule.whole_session(present, i):
-            return Published(written, (h.days[i], trade))
+            return Published(written, (h.days[i], trade, h.days[i]))
         standing = found.standings.get(i) or rule.boards(h, [i])[i]
         t = h.position.get(trade) if whole(trade) else None
         done = rule.review(
@@ -463,7 +468,12 @@ def take(engine: Engine, now: datetime) -> int:
         if last is None:
             return 0
         done = _run(session, fingerprint, last)
-        if done is not None and done.record.get("waiting") is None:
+        unfilled = session.scalar(
+            select(TrendCalmReview.id)
+            .where(TrendCalmReview.open, TrendCalmReview.trade_date <= last)
+            .limit(1)
+        )
+        if done is not None and done.record.get("waiting") is None and unfilled is None:
             return 0
         found, _ = inputs(session, last)
         h = found.history
@@ -480,6 +490,7 @@ def take(engine: Engine, now: datetime) -> int:
         else {
             "signal_date": published.waiting[0].isoformat(),
             "trade_date": published.waiting[1].isoformat(),
+            "prices_of": published.waiting[2].isoformat(),
         }
     )
     with Session(engine) as session:

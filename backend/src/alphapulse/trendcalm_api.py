@@ -205,6 +205,12 @@ class TrendCalmRecordOut(BaseModel):
     small: TrendCalmSmallOut
 
 
+class TrendCalmWaitingOut(BaseModel):
+    signal_date: date
+    trade_date: date
+    prices_of: date = Field(description="The session whose closes it waits for.")
+
+
 class TrendCalmFirstOut(BaseModel):
     published_on: date = Field(description="The IST day the list was first published here.")
     review_date: date = Field(description="The trade session of the first review stored.")
@@ -228,8 +234,8 @@ class TrendCalmOut(BaseModel):
         "or the rule changed since it was published."
     )
     first_published: TrendCalmFirstOut | None
-    waiting: TrendCalmNextOut | None = Field(
-        description="A review that is due while its signal session's closes are still coming."
+    waiting: TrendCalmWaitingOut | None = Field(
+        description="A review that cannot go on until a session's closes are all stored."
     )
 
 
@@ -333,7 +339,7 @@ def trendcalm(db: Db, now: Now) -> TrendCalmOut:
         else TrendCalmFirstOut(
             published_on=start.published_at.astimezone(IST).date(), review_date=start.trade_date
         ),
-        waiting=None if waiting is None else TrendCalmNextOut.model_validate(waiting),
+        waiting=None if waiting is None else TrendCalmWaitingOut.model_validate(waiting),
     )
 
 

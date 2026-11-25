@@ -136,7 +136,11 @@ def test_a_review_is_not_published_from_a_partly_stored_signal_session(clean_ops
     assert [r.trade_date for r in reviews(clean_ops)] == [date(2024, 12, 2)]
     with Session(clean_ops) as session:
         run = session.scalars(select(TrendCalmRun)).one()
-        assert run.record["waiting"] == {"signal_date": "2025-05-30", "trade_date": "2025-06-02"}
+        assert run.record["waiting"] == {
+            "signal_date": "2025-05-30",
+            "trade_date": "2025-06-02",
+            "prices_of": "2025-05-30",
+        }
         sessions(session, [SIGNAL], ids, only=range(31, 41), index=False)
         session.commit()
 
@@ -353,3 +357,60 @@ def test_no_review_is_published_when_other_stocks_fill_in_for_missing_ones(
     take(clean_ops)
 
     assert [r.trade_date for r in reviews(clean_ops)] == [date(2024, 12, 2)]
+
+
+def test_an_open_review_with_a_partial_trade_session_holds_back_the_next_until_backfilled(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    take(clean_ops)
+    with Session(clean_ops) as session:
+        sessions(session, [TRADE], seeded, only=range(1, 31))
+        sessions(session, weekdays(date(2025, 6, 3), date(2025, 12, 2)), seeded)
+        session.commit()
+
+    take(clean_ops)
+
+    assert [(r.trade_date, r.open) for r in reviews(clean_ops)] == [
+        (date(2024, 12, 2), False),
+        (TRADE, True),
+    ]
+    with Session(clean_ops) as session:
+        run = session.scalars(select(TrendCalmRun).order_by(TrendCalmRun.id.desc())).first()
+        assert run is not None
+        assert run.record["waiting"] == {
+            "signal_date": "2025-05-30",
+            "trade_date": "2025-06-02",
+            "prices_of": "2025-06-02",
+        }
+        sessions(session, [TRADE], seeded, only=range(31, 41), index=False)
+        session.commit()
+
+    take(clean_ops)
+
+    assert [(r.trade_date, r.open) for r in reviews(clean_ops)] == [
+        (date(2024, 12, 2), False),
+        (TRADE, False),
+        (date(2025, 12, 1), False),
+    ]
+
+
+def test_a_stored_run_does_not_hide_a_backfilled_trade_session(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    take(clean_ops)
+    with Session(clean_ops) as session:
+        sessions(session, [TRADE], seeded, only=range(1, 31))
+        sessions(session, weekdays(date(2025, 6, 3), date(2025, 6, 5)), seeded)
+        session.commit()
+    take(clean_ops)
+    with Session(clean_ops) as session:
+        # A run for the latest session that does not say it waits: only the open review does.
+        run = session.scalars(select(TrendCalmRun).order_by(TrendCalmRun.id.desc())).first()
+        assert run is not None
+        run.record = {**run.record, "waiting": None}
+        sessions(session, [TRADE], seeded, only=range(31, 41), index=False)
+        session.commit()
+
+    take(clean_ops)
+
+    assert not reviews(clean_ops)[-1].open
