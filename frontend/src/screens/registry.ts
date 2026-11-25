@@ -1,4 +1,4 @@
-import { Bell, Briefcase, CalendarDays, ChartLine, Layers, Settings } from 'lucide-react'
+import { Bell, Briefcase, CalendarDays, ChartLine, Layers, Settings, Waves } from 'lucide-react'
 import { AdvancedListScreen } from './AdvancedListScreen'
 import { CandidatesScreen } from './CandidatesScreen'
 import { DossierScreen } from './DossierScreen'
@@ -15,6 +15,7 @@ import { SuggestionsScreen } from './SuggestionsScreen'
 import { SystemScreen } from './SystemScreen'
 import { TaxDeskScreen } from './TaxDeskScreen'
 import { TodayScreen } from './TodayScreen'
+import { TrendCalmScreen } from './TrendCalmScreen'
 import { UniverseScreen } from './UniverseScreen'
 import { WatchlistScreen } from './WatchlistScreen'
 import type { Destination, Entry, SidebarTabs, Tab } from './types'
@@ -40,6 +41,14 @@ export const ENTRIES: readonly Entry[] = [
     label: 'Fund picks',
     icon: Layers,
     component: FundPicksScreen,
+  },
+  {
+    kind: 'screen',
+    id: 'trendcalm',
+    path: '/trend-calm',
+    label: 'Trend & Calm',
+    icon: Waves,
+    component: TrendCalmScreen,
   },
   {
     kind: 'tabs',

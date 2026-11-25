@@ -1,0 +1,256 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { TrendCalm, TrendCalmAdvice, TrendCalmBuy, TrendCalmMember } from '../api/trendcalm'
+import { renderApp } from '../test/renderApp'
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function member(name: string, sleeve: 'trend' | 'calm', overrides: Partial<TrendCalmMember> = {}): TrendCalmMember {
+  return {
+    isin: `INE${name.slice(0, 6).toUpperCase().padEnd(6, 'X')}01`,
+    name,
+    symbol: name.toUpperCase().replace(/\s/g, ''),
+    sleeve,
+    since: '2026-06-01',
+    entry_price: '100.0000',
+    trend_rank: sleeve === 'trend' ? 3 : 40,
+    calm_rank: sleeve === 'calm' ? 4 : 60,
+    r12_pct: '62.0',
+    vol_pct: '18.4',
+    sector_code: 'banks',
+    sector_name: 'Banks',
+    price: { close: '1402.5', close_date: '2026-11-23' },
+    ...overrides,
+  }
+}
+
+const MEMBERS = [member('Multi Commodity', 'trend', { since: '2024-12-02', sector_name: 'Capital markets' }), member('Tata Consultancy', 'calm', { since: '2013-06-03', sector_name: 'IT' })]
+
+function page(overrides: Partial<TrendCalm> = {}): TrendCalm {
+  const period = (key: string, start: string, end: string, rule: string) => ({ key, start, end, rule, gross: '15.87', nifty: '11.05', basket: '13.69' })
+  return {
+    rule_text: ['Twice a year the rule looks.', 'It holds Trend and Calm.', 'A stock stays while it ranks.'],
+    constants: [{ label: 'Reviews', value: 'Signal at the last session of May and November' }],
+    review: { trade_date: '2026-06-01', signal_date: '2026-05-29', published_at: '2026-11-26T11:30:00+05:30', open: false, universe_size: 100, eligible: 450 },
+    next_review: { signal_date: '2026-11-30', trade_date: '2026-12-01' },
+    members: MEMBERS,
+    entrants: [{ isin: 'INEVEDL01', name: 'Vedanta', symbol: 'VEDL', sleeve: 'trend' }],
+    leavers: [{ isin: 'INEMARUTI01', name: 'Maruti Suzuki', symbol: 'MARUTI', sleeve: 'calm', since: '2024-06-03', why: 'rank', rank: 27, keep_rank: 20 }],
+    moved: [],
+    record: {
+      label: 'recomputed history',
+      first_trade: '2006-06-01',
+      last_session: '2026-11-23',
+      years: '20.48',
+      start_amount: '600000',
+      reviews: 41,
+      fixes: { ticks: 16, actions: 56, demergers: 4 },
+      chart: [
+        { day: '2006-06-01', rule: '598817', nifty: '600000' },
+        { day: '2026-11-23', rule: '9459892', nifty: '4561299' },
+      ],
+      periods: [period('2006-11', '2006-06-01', '2011-12-30', '11.98'), period('whole', '2006-06-01', '2026-11-23', '14.51')],
+      worst_fall: { rule: '-62.97', gross: '-63.05', nifty: '-59.86', basket: '-64.85' },
+      calendar_years: [
+        { year: 2025, rule: '6.99', nifty: '10.51' },
+        { year: 2026, rule: '-7.88', nifty: '-2.98' },
+      ],
+      years_ahead: 13,
+      sold: { rule: '9459892', rule_pct: '14.42', nifty: '4561299', nifty_pct: '10.41' },
+      charges_before_final: '129948',
+      tax_before_final: '1020667',
+      charges_total: '140356',
+      tax_total: '1148540',
+      orders: 590,
+      orders_a_year: '28.8',
+      starts: [{ years: 5, count: 31, in_profit: 31, ahead: 31, median_rule: '16.29', median_nifty: '10.56', worst_rule: '4.88', worst_nifty: '0.02', worst_gap: '1.12', best_gap: '8.88' }],
+      month_pairs: [
+        { months: [2, 8], marked: '13.35', sold: '13.20', worst_fall: '-61.05', own: false },
+        { months: [5, 11], marked: '14.51', sold: '14.42', worst_fall: '-62.97', own: true },
+      ],
+      small: { amount: '150000', marked_pct: '14.92', sold: '2556458', sold_pct: '14.85', charges_before_final: '47014', charges_total: '50458', tax_total: '199508', worst_fall: '-62.93', fell_to: '55605' },
+    },
+    caveats: ['The record is a replay on stocks that are in the Nifty 500 today.', 'The rule has no live record. Every figure here is a replay.'],
+    taken_at: '2026-11-26T11:30:00+05:30',
+    restated: false,
+    ...overrides,
+  }
+}
+
+function buy(name: string, sleeve: 'trend' | 'calm', overrides: Partial<TrendCalmBuy> = {}): TrendCalmBuy {
+  const m = member(name, sleeve)
+  return {
+    isin: m.isin,
+    name,
+    symbol: m.symbol,
+    sleeve,
+    reason: { trend_rank: m.trend_rank, calm_rank: m.calm_rank, r12_pct: '62.0', universe_size: 100 },
+    price: { close: '700', close_date: '2026-11-23' },
+    sizing: 'shares',
+    shares: 10,
+    amount: '7000.00',
+    charges: '9.12',
+    ...overrides,
+  }
+}
+
+function advice(overrides: Partial<TrendCalmAdvice> = {}): TrendCalmAdvice {
+  return {
+    budget: '150000.00',
+    slot: '7500.00',
+    sizing: true,
+    review_date: '2026-12-01',
+    window_ends: '2026-12-30',
+    next_review: '2027-06-01',
+    holdings_as_of: '2026-12-01',
+    groww_synced_at: '2026-12-01T16:30:00+05:30',
+    buys: [buy('Multi Commodity', 'trend'), buy('Costly Mills', 'calm', { sizing: 'above_slot', shares: null, amount: null, charges: null })],
+    held: [{ isin: 'INETATACO01', name: 'Tata Consultancy', symbol: 'TCS', sleeve: 'calm', reason: { trend_rank: 50, calm_rank: 2, r12_pct: '1.0', universe_size: 100 }, price: null, quantity: '4' }],
+    left: [
+      {
+        isin: 'INEMARUTI01',
+        name: 'Maruti Suzuki',
+        symbol: 'MARUTI',
+        sleeve: 'calm',
+        since: '2024-06-03',
+        left_on: '2026-12-01',
+        why: 'rank',
+        rank: 27,
+        keep_rank: 20,
+        price: null,
+        quantity: '3',
+        fund_rank: 12,
+      },
+    ],
+    buy_amount: '7000.00',
+    buy_charges: '9.12',
+    ...overrides,
+  }
+}
+
+interface Stub {
+  budgets: string[]
+}
+
+function stub(reading: TrendCalm | Response, answer: TrendCalmAdvice = advice(), auth: Record<string, unknown> = {}): Stub {
+  const seen: Stub = { budgets: [] }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/trendcalm') return reading instanceof Response ? reading : json(reading)
+      if (url.pathname === '/api/trendcalm/advice') {
+        const body = (await request.json()) as { budget: string }
+        seen.budgets.push(body.budget)
+        return json(answer)
+      }
+      if (url.pathname === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null, ...auth })
+      return json({})
+    }),
+  )
+  return seen
+}
+
+describe('Trend & Calm', () => {
+  it('says so when no run is stored', async () => {
+    stub(json({ detail: 'The Trend and Calm job has not stored a run yet.' }, 404))
+    renderApp('/trend-calm')
+    expect(await screen.findByText('No run of the rule yet')).toBeInTheDocument()
+  })
+
+  it('heads the page with the rule, the latest and the next review', async () => {
+    stub(page({ review: { ...page().review, open: true, trade_date: '2026-12-01', signal_date: '2026-11-30' }, restated: true }))
+    renderApp('/trend-calm')
+    expect(await screen.findByText(/Twice a year the rule looks\. It holds Trend and Calm\./)).toBeInTheDocument()
+    expect(screen.getByText(/Next review:/)).toHaveTextContent('Latest review: 1 Dec 2026 · Next review: 1 Dec 2026')
+    expect(screen.getByText(/The review of 1 Dec 2026 is open/)).toBeInTheDocument()
+    expect(screen.getByText(/Some old prices have changed/)).toBeInTheDocument()
+  })
+
+  it('in the thirty days lists the leaver, then the buys, then what he holds', async () => {
+    const seen = stub(page())
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    await todo.findByText('Left the list')
+    const titles = todo.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+    expect(titles).toEqual(['Left the list', 'Buy', 'Already held'])
+    expect(todo.getByText('Buy 10 shares')).toBeInTheDocument()
+    expect(todo.getByText(/about ₹7,000 at ₹700, the close of 23 Nov 2026/)).toBeInTheDocument()
+    expect(todo.getByText(/3rd strongest trend of 100/)).toBeInTheDocument()
+    expect(todo.getByText('One share costs more than a slot')).toBeInTheDocument()
+    expect(todo.getAllByText('Among the 10 calmest of 100 for a year')).toHaveLength(2)
+    expect(todo.getByText('You hold 4 shares.')).toBeInTheDocument()
+    expect(todo.getByText('If you bought it for this rule, sell all of it.')).toBeInTheDocument()
+    expect(todo.getByText(/taxed at 20%/)).toBeInTheDocument()
+    expect(todo.getByText('Fund picks still lists it, at rank 12.')).toBeInTheDocument()
+    expect(todo.getByText(/It fell to 27th in Calm, and stays only at 20th or better\./)).toBeInTheDocument()
+    expect(todo.getByText(/does not yet track which shares you buy for this rule/)).toBeInTheDocument()
+    expect(seen.budgets).toEqual(['150000'])
+  })
+
+  it('outside the thirty days sizes nothing and says when to start', async () => {
+    stub(page(), advice({ sizing: false, buys: [buy('Multi Commodity', 'trend', { sizing: 'not_sized', shares: null, amount: null, charges: null })], left: [] }))
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect(await todo.findByText('The next review is on 1 Jun 2027. Start then.')).toBeInTheDocument()
+    expect(todo.queryByText(/^Buy /)).not.toBeInTheDocument()
+    expect(todo.getByRole('heading', { name: 'The 20 for now' })).toBeInTheDocument()
+  })
+
+  it('says when Groww has not synced', async () => {
+    stub(page(), advice({ holdings_as_of: null, groww_synced_at: null, held: [], left: [] }))
+    renderApp('/trend-calm')
+    expect(await screen.findByText(/Groww has not synced yet/)).toBeInTheDocument()
+  })
+
+  it('keeps the amount in this browser and asks again with a new one', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('alphapulse.trendcalm.budget', '300000')
+    const seen = stub(page())
+    renderApp('/trend-calm')
+    const field = await screen.findByLabelText('Rupees for this rule')
+    expect(field).toHaveValue('300000')
+    await user.clear(field)
+    await user.type(field, '0')
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter rupees above 0')
+    expect(screen.getByRole('button', { name: 'Use this amount' })).toBeDisabled()
+    await user.clear(field)
+    await user.type(field, '90000')
+    await user.click(screen.getByRole('button', { name: 'Use this amount' }))
+    await waitFor(() => expect(seen.budgets).toEqual(['300000', '90000']))
+    expect(localStorage.getItem('alphapulse.trendcalm.budget')).toBe('90000')
+  })
+
+  it('while the portfolio is locked shows the unlock form and asks for no advice', async () => {
+    const seen = stub(page(), advice(), { portfolio_lock_set: true })
+    renderApp('/trend-calm')
+    expect(await screen.findByLabelText('Portfolio password')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Rupees for this rule')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'What to do' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'The 20' })).toBeInTheDocument()
+    expect(seen.budgets).toEqual([])
+  })
+
+  it('shows the 20, the record beside the Nifty 50 with its worst fall, and every caveat', async () => {
+    stub(page())
+    renderApp('/trend-calm')
+    const members = within(await screen.findByRole('region', { name: 'The 20' }))
+    expect(members.getByRole('table', { name: "The rule's 20 stocks" })).toBeInTheDocument()
+    expect(members.getByText('Multi Commodity')).toBeInTheDocument()
+    expect(members.getByText(/Joined at this review:/).parentElement).toHaveTextContent('Vedanta (Trend)')
+    expect(members.getByText(/Left at this review:/).parentElement).toHaveTextContent('Maruti Suzuki (Calm)')
+    expect(members.getByLabelText('The 20 by sector')).toHaveTextContent('Capital markets 1IT 1')
+
+    const record = within(screen.getByRole('region', { name: 'How the rule has done' }))
+    expect(record.getAllByText(/^Worst fall .63\.0%$/)).toHaveLength(1)
+    expect(record.getByText('₹1,50,000 would have fallen to about ₹55,600 at the worst point.')).toBeInTheDocument()
+    expect(record.getByRole('table', { name: /Each calendar year\. Ahead in 13 of 2\./ })).toBeInTheDocument()
+    expect(record.getByText('May and November (this rule)')).toBeInTheDocument()
+    expect(record.getByText('The rule has no live record. Every figure here is a replay.')).toBeInTheDocument()
+    expect(record.getByText(/momentum and low-volatility indices/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'The exact rule' })).toHaveTextContent('Signal at the last session of May and November')
+  })
+})

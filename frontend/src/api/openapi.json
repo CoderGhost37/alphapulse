@@ -8436,6 +8436,14 @@
         "title": "LedgerTransactionOut",
         "type": "object"
       },
+      "LeftWhy": {
+        "enum": [
+          "rank",
+          "universe"
+        ],
+        "title": "LeftWhy",
+        "type": "string"
+      },
       "LeverageLimitIn": {
         "additionalProperties": false,
         "properties": {
@@ -19776,6 +19784,14 @@
         "title": "ShortfallOut",
         "type": "object"
       },
+      "Sleeve": {
+        "enum": [
+          "trend",
+          "calm"
+        ],
+        "title": "Sleeve",
+        "type": "string"
+      },
       "SnapshotEvent": {
         "properties": {
           "feed": {
@@ -22338,6 +22354,1399 @@
           "detail"
         ],
         "title": "TrendBaseOut",
+        "type": "object"
+      },
+      "TrendCalmAdviceIn": {
+        "properties": {
+          "budget": {
+            "description": "The rupees he gives this rule, above 0, with at most twelve whole digits and two decimal places.",
+            "examples": [
+              "150000"
+            ],
+            "pattern": "^[0-9]{1,12}(\\.[0-9]{1,2})?$",
+            "title": "Budget",
+            "type": "string"
+          }
+        },
+        "required": [
+          "budget"
+        ],
+        "title": "TrendCalmAdviceIn",
+        "type": "object"
+      },
+      "TrendCalmAdviceOut": {
+        "properties": {
+          "budget": {
+            "title": "Budget",
+            "type": "string"
+          },
+          "buy_amount": {
+            "description": "The sized buys at their closes.",
+            "title": "Buy Amount",
+            "type": "string"
+          },
+          "buy_charges": {
+            "title": "Buy Charges",
+            "type": "string"
+          },
+          "buys": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmBuyOut"
+            },
+            "title": "Buys",
+            "type": "array"
+          },
+          "groww_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groww Synced At"
+          },
+          "held": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmHeldOut"
+            },
+            "title": "Held",
+            "type": "array"
+          },
+          "holdings_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Groww's latest sync. None before the first.",
+            "title": "Holdings As Of"
+          },
+          "left": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmLeftOut"
+            },
+            "title": "Left",
+            "type": "array"
+          },
+          "next_review": {
+            "format": "date",
+            "title": "Next Review",
+            "type": "string"
+          },
+          "review_date": {
+            "format": "date",
+            "title": "Review Date",
+            "type": "string"
+          },
+          "sizing": {
+            "description": "True in the 30 days from the latest review's trade.",
+            "title": "Sizing",
+            "type": "boolean"
+          },
+          "slot": {
+            "description": "The budget over 20.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "window_ends": {
+            "description": "The last day orders are sized on.",
+            "format": "date",
+            "title": "Window Ends",
+            "type": "string"
+          }
+        },
+        "required": [
+          "budget",
+          "slot",
+          "sizing",
+          "review_date",
+          "window_ends",
+          "next_review",
+          "holdings_as_of",
+          "groww_synced_at",
+          "buys",
+          "held",
+          "left",
+          "buy_amount",
+          "buy_charges"
+        ],
+        "title": "TrendCalmAdviceOut",
+        "type": "object"
+      },
+      "TrendCalmBuyOut": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "charges": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Estimated charges on the buy.",
+            "title": "Charges"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrendCalmCloseOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/TrendCalmReasonOut"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares"
+          },
+          "sizing": {
+            "description": "not_sized outside the days orders are sized in.",
+            "enum": [
+              "shares",
+              "above_slot",
+              "no_price",
+              "not_sized"
+            ],
+            "title": "Sizing",
+            "type": "string"
+          },
+          "sleeve": {
+            "$ref": "#/components/schemas/Sleeve"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "sleeve",
+          "reason",
+          "price",
+          "sizing",
+          "shares",
+          "amount",
+          "charges"
+        ],
+        "title": "TrendCalmBuyOut",
+        "type": "object"
+      },
+      "TrendCalmCloseOut": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "string"
+          },
+          "close_date": {
+            "format": "date",
+            "title": "Close Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "close",
+          "close_date"
+        ],
+        "title": "TrendCalmCloseOut",
+        "type": "object"
+      },
+      "TrendCalmConstantOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "TrendCalmConstantOut",
+        "type": "object"
+      },
+      "TrendCalmEntrantOut": {
+        "properties": {
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sleeve": {
+            "$ref": "#/components/schemas/Sleeve"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "sleeve"
+        ],
+        "title": "TrendCalmEntrantOut",
+        "type": "object"
+      },
+      "TrendCalmFallsOut": {
+        "properties": {
+          "basket": {
+            "title": "Basket",
+            "type": "string"
+          },
+          "gross": {
+            "title": "Gross",
+            "type": "string"
+          },
+          "nifty": {
+            "title": "Nifty",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "gross",
+          "nifty",
+          "basket"
+        ],
+        "title": "TrendCalmFallsOut",
+        "type": "object"
+      },
+      "TrendCalmFixesOut": {
+        "properties": {
+          "actions": {
+            "title": "Actions",
+            "type": "integer"
+          },
+          "demergers": {
+            "title": "Demergers",
+            "type": "integer"
+          },
+          "ticks": {
+            "title": "Ticks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ticks",
+          "actions",
+          "demergers"
+        ],
+        "title": "TrendCalmFixesOut",
+        "type": "object"
+      },
+      "TrendCalmHeldOut": {
+        "properties": {
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrendCalmCloseOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "description": "His shares at Groww's latest sync, as a fact.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/TrendCalmReasonOut"
+          },
+          "sleeve": {
+            "$ref": "#/components/schemas/Sleeve"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "sleeve",
+          "reason",
+          "price",
+          "quantity"
+        ],
+        "title": "TrendCalmHeldOut",
+        "type": "object"
+      },
+      "TrendCalmLeaverOut": {
+        "properties": {
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "keep_rank": {
+            "description": "The rank it needed to stay.",
+            "title": "Keep Rank",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its rank in its sleeve. None when outside the 100.",
+            "title": "Rank"
+          },
+          "since": {
+            "format": "date",
+            "title": "Since",
+            "type": "string"
+          },
+          "sleeve": {
+            "$ref": "#/components/schemas/Sleeve"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "why": {
+            "$ref": "#/components/schemas/LeftWhy"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "sleeve",
+          "since",
+          "why",
+          "rank",
+          "keep_rank"
+        ],
+        "title": "TrendCalmLeaverOut",
+        "type": "object"
+      },
+      "TrendCalmLeftOut": {
+        "properties": {
+          "fund_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its rank when Fund picks lists it in its top 35.",
+            "title": "Fund Rank"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "keep_rank": {
+            "title": "Keep Rank",
+            "type": "integer"
+          },
+          "left_on": {
+            "format": "date",
+            "title": "Left On",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrendCalmCloseOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "His shares at Groww's latest sync. None: none.",
+            "title": "Quantity"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "since": {
+            "format": "date",
+            "title": "Since",
+            "type": "string"
+          },
+          "sleeve": {
+            "$ref": "#/components/schemas/Sleeve"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "why": {
+            "$ref": "#/components/schemas/LeftWhy"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "sleeve",
+          "since",
+          "left_on",
+          "why",
+          "rank",
+          "keep_rank",
+          "price",
+          "quantity",
+          "fund_rank"
+        ],
+        "title": "TrendCalmLeftOut",
+        "type": "object"
+      },
+      "TrendCalmMemberOut": {
+        "properties": {
+          "calm_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its calm rank at the latest review's signal.",
+            "title": "Calm Rank"
+          },
+          "entry_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None until its trade session's close arrives.",
+            "title": "Entry Price"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrendCalmCloseOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its latest stored close."
+          },
+          "r12_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its 12-month return at the signal, percent.",
+            "title": "R12 Pct"
+          },
+          "sector_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Code"
+          },
+          "sector_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Name"
+          },
+          "since": {
+            "description": "The trade session it entered at.",
+            "format": "date",
+            "title": "Since",
+            "type": "string"
+          },
+          "sleeve": {
+            "$ref": "#/components/schemas/Sleeve"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "trend_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its trend rank at the latest review's signal.",
+            "title": "Trend Rank"
+          },
+          "vol_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its yearly volatility at the signal, percent.",
+            "title": "Vol Pct"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "sleeve",
+          "since",
+          "entry_price",
+          "trend_rank",
+          "calm_rank",
+          "r12_pct",
+          "vol_pct",
+          "sector_code",
+          "sector_name",
+          "price"
+        ],
+        "title": "TrendCalmMemberOut",
+        "type": "object"
+      },
+      "TrendCalmMovedOut": {
+        "properties": {
+          "from_sleeve": {
+            "$ref": "#/components/schemas/Sleeve"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "to_sleeve": {
+            "$ref": "#/components/schemas/Sleeve"
+          }
+        },
+        "required": [
+          "isin",
+          "name",
+          "symbol",
+          "from_sleeve",
+          "to_sleeve"
+        ],
+        "title": "TrendCalmMovedOut",
+        "type": "object"
+      },
+      "TrendCalmNextOut": {
+        "properties": {
+          "signal_date": {
+            "format": "date",
+            "title": "Signal Date",
+            "type": "string"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signal_date",
+          "trade_date"
+        ],
+        "title": "TrendCalmNextOut",
+        "type": "object"
+      },
+      "TrendCalmOut": {
+        "properties": {
+          "caveats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Caveats",
+            "type": "array"
+          },
+          "constants": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmConstantOut"
+            },
+            "title": "Constants",
+            "type": "array"
+          },
+          "entrants": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmEntrantOut"
+            },
+            "title": "Entrants",
+            "type": "array"
+          },
+          "leavers": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmLeaverOut"
+            },
+            "title": "Leavers",
+            "type": "array"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmMemberOut"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "moved": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmMovedOut"
+            },
+            "title": "Moved",
+            "type": "array"
+          },
+          "next_review": {
+            "$ref": "#/components/schemas/TrendCalmNextOut"
+          },
+          "record": {
+            "$ref": "#/components/schemas/TrendCalmRecordOut"
+          },
+          "restated": {
+            "description": "A fresh walk's members differ from the stored review: old prices changed.",
+            "title": "Restated",
+            "type": "boolean"
+          },
+          "review": {
+            "$ref": "#/components/schemas/TrendCalmReviewOut"
+          },
+          "rule_text": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rule Text",
+            "type": "array"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_text",
+          "constants",
+          "review",
+          "next_review",
+          "members",
+          "entrants",
+          "leavers",
+          "moved",
+          "record",
+          "caveats",
+          "taken_at",
+          "restated"
+        ],
+        "title": "TrendCalmOut",
+        "type": "object"
+      },
+      "TrendCalmPairOut": {
+        "properties": {
+          "marked": {
+            "title": "Marked",
+            "type": "string"
+          },
+          "months": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "own": {
+            "title": "Own",
+            "type": "boolean"
+          },
+          "sold": {
+            "title": "Sold",
+            "type": "string"
+          },
+          "worst_fall": {
+            "title": "Worst Fall",
+            "type": "string"
+          }
+        },
+        "required": [
+          "months",
+          "marked",
+          "sold",
+          "worst_fall",
+          "own"
+        ],
+        "title": "TrendCalmPairOut",
+        "type": "object"
+      },
+      "TrendCalmPeriodOut": {
+        "properties": {
+          "basket": {
+            "description": "The equal weight of the universe, no costs.",
+            "title": "Basket",
+            "type": "string"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "gross": {
+            "description": "Before charges and tax, percent a year.",
+            "title": "Gross",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "nifty": {
+            "title": "Nifty",
+            "type": "string"
+          },
+          "rule": {
+            "description": "After charges and tax, percent a year.",
+            "title": "Rule",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "start",
+          "end",
+          "rule",
+          "gross",
+          "nifty",
+          "basket"
+        ],
+        "title": "TrendCalmPeriodOut",
+        "type": "object"
+      },
+      "TrendCalmPointOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "nifty": {
+            "title": "Nifty",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "rule",
+          "nifty"
+        ],
+        "title": "TrendCalmPointOut",
+        "type": "object"
+      },
+      "TrendCalmReasonOut": {
+        "properties": {
+          "calm_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calm Rank"
+          },
+          "r12_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "R12 Pct"
+          },
+          "trend_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trend Rank"
+          },
+          "universe_size": {
+            "title": "Universe Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trend_rank",
+          "calm_rank",
+          "r12_pct",
+          "universe_size"
+        ],
+        "title": "TrendCalmReasonOut",
+        "type": "object"
+      },
+      "TrendCalmRecordOut": {
+        "properties": {
+          "calendar_years": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmYearOut"
+            },
+            "title": "Calendar Years",
+            "type": "array"
+          },
+          "charges_before_final": {
+            "title": "Charges Before Final",
+            "type": "string"
+          },
+          "charges_total": {
+            "description": "With the final sale.",
+            "title": "Charges Total",
+            "type": "string"
+          },
+          "chart": {
+            "description": "Month-end values, in rupees.",
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmPointOut"
+            },
+            "title": "Chart",
+            "type": "array"
+          },
+          "first_trade": {
+            "format": "date",
+            "title": "First Trade",
+            "type": "string"
+          },
+          "fixes": {
+            "$ref": "#/components/schemas/TrendCalmFixesOut"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_session": {
+            "format": "date",
+            "title": "Last Session",
+            "type": "string"
+          },
+          "month_pairs": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmPairOut"
+            },
+            "title": "Month Pairs",
+            "type": "array"
+          },
+          "orders": {
+            "title": "Orders",
+            "type": "integer"
+          },
+          "orders_a_year": {
+            "title": "Orders A Year",
+            "type": "string"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmPeriodOut"
+            },
+            "title": "Periods",
+            "type": "array"
+          },
+          "reviews": {
+            "title": "Reviews",
+            "type": "integer"
+          },
+          "small": {
+            "$ref": "#/components/schemas/TrendCalmSmallOut"
+          },
+          "sold": {
+            "$ref": "#/components/schemas/TrendCalmSoldOut",
+            "description": "Everything sold and taxed on the last session."
+          },
+          "start_amount": {
+            "title": "Start Amount",
+            "type": "string"
+          },
+          "starts": {
+            "items": {
+              "$ref": "#/components/schemas/TrendCalmStartsOut"
+            },
+            "title": "Starts",
+            "type": "array"
+          },
+          "tax_before_final": {
+            "title": "Tax Before Final",
+            "type": "string"
+          },
+          "tax_total": {
+            "description": "With the final sale.",
+            "title": "Tax Total",
+            "type": "string"
+          },
+          "worst_fall": {
+            "$ref": "#/components/schemas/TrendCalmFallsOut"
+          },
+          "years": {
+            "title": "Years",
+            "type": "string"
+          },
+          "years_ahead": {
+            "title": "Years Ahead",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "first_trade",
+          "last_session",
+          "years",
+          "start_amount",
+          "reviews",
+          "fixes",
+          "chart",
+          "periods",
+          "worst_fall",
+          "calendar_years",
+          "years_ahead",
+          "sold",
+          "charges_before_final",
+          "tax_before_final",
+          "charges_total",
+          "tax_total",
+          "orders",
+          "orders_a_year",
+          "starts",
+          "month_pairs",
+          "small"
+        ],
+        "title": "TrendCalmRecordOut",
+        "type": "object"
+      },
+      "TrendCalmReviewOut": {
+        "properties": {
+          "eligible": {
+            "title": "Eligible",
+            "type": "integer"
+          },
+          "open": {
+            "description": "True until the trade session's closes arrive.",
+            "title": "Open",
+            "type": "boolean"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "signal_date": {
+            "format": "date",
+            "title": "Signal Date",
+            "type": "string"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "universe_size": {
+            "title": "Universe Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trade_date",
+          "signal_date",
+          "published_at",
+          "open",
+          "universe_size",
+          "eligible"
+        ],
+        "title": "TrendCalmReviewOut",
+        "type": "object"
+      },
+      "TrendCalmSmallOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "charges_before_final": {
+            "title": "Charges Before Final",
+            "type": "string"
+          },
+          "charges_total": {
+            "title": "Charges Total",
+            "type": "string"
+          },
+          "fell_to": {
+            "description": "What the book fell to at its worst, from this amount.",
+            "title": "Fell To",
+            "type": "string"
+          },
+          "marked_pct": {
+            "title": "Marked Pct",
+            "type": "string"
+          },
+          "sold": {
+            "title": "Sold",
+            "type": "string"
+          },
+          "sold_pct": {
+            "title": "Sold Pct",
+            "type": "string"
+          },
+          "tax_total": {
+            "title": "Tax Total",
+            "type": "string"
+          },
+          "worst_fall": {
+            "title": "Worst Fall",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "marked_pct",
+          "sold",
+          "sold_pct",
+          "charges_before_final",
+          "charges_total",
+          "tax_total",
+          "worst_fall",
+          "fell_to"
+        ],
+        "title": "TrendCalmSmallOut",
+        "type": "object"
+      },
+      "TrendCalmSoldOut": {
+        "properties": {
+          "nifty": {
+            "title": "Nifty",
+            "type": "string"
+          },
+          "nifty_pct": {
+            "title": "Nifty Pct",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "rule_pct": {
+            "title": "Rule Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "rule_pct",
+          "nifty",
+          "nifty_pct"
+        ],
+        "title": "TrendCalmSoldOut",
+        "type": "object"
+      },
+      "TrendCalmStartsOut": {
+        "properties": {
+          "ahead": {
+            "title": "Ahead",
+            "type": "integer"
+          },
+          "best_gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Gap"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "in_profit": {
+            "title": "In Profit",
+            "type": "integer"
+          },
+          "median_nifty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Nifty"
+          },
+          "median_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Rule"
+          },
+          "worst_gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Gap"
+          },
+          "worst_nifty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Nifty"
+          },
+          "worst_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Rule"
+          },
+          "years": {
+            "title": "Years",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "years",
+          "count",
+          "in_profit",
+          "ahead",
+          "median_rule",
+          "median_nifty",
+          "worst_rule",
+          "worst_nifty",
+          "worst_gap",
+          "best_gap"
+        ],
+        "title": "TrendCalmStartsOut",
+        "type": "object"
+      },
+      "TrendCalmYearOut": {
+        "properties": {
+          "nifty": {
+            "title": "Nifty",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "rule",
+          "nifty"
+        ],
+        "title": "TrendCalmYearOut",
         "type": "object"
       },
       "TrendOut": {
@@ -32952,6 +34361,90 @@
         "summary": "Edit Transaction",
         "tags": [
           "ledger"
+        ]
+      }
+    },
+    "/api/trendcalm": {
+      "get": {
+        "description": "The rule, its latest published review with its 20 members, the stocks that came and\nwent, and the record. Names no holding.",
+        "operationId": "trendcalm_api_trendcalm_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrendCalmOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Trendcalm",
+        "tags": [
+          "trendcalm"
+        ]
+      }
+    },
+    "/api/trendcalm/advice": {
+      "post": {
+        "description": "What the latest review means for his Groww holdings and the budget he states: what to\nbuy in the 30 days from a review, what he already holds, and every stock that left which\nhe still holds. A read that takes a body, so the amount stays out of URLs and logs.",
+        "operationId": "trendcalm_advice_api_trendcalm_advice_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrendCalmAdviceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrendCalmAdviceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Trendcalm Advice",
+        "tags": [
+          "trendcalm"
         ]
       }
     },

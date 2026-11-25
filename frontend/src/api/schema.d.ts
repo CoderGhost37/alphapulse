@@ -2538,6 +2538,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/trendcalm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trendcalm
+         * @description The rule, its latest published review with its 20 members, the stocks that came and
+         *     went, and the record. Names no holding.
+         */
+        get: operations["trendcalm_api_trendcalm_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trendcalm/advice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trendcalm Advice
+         * @description What the latest review means for his Groww holdings and the budget he states: what to
+         *     buy in the 30 days from a review, what he already holds, and every stock that left which
+         *     he still holds. A read that takes a body, so the amount stays out of URLs and logs.
+         */
+        post: operations["trendcalm_advice_api_trendcalm_advice_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/universe": {
         parameters: {
             query?: never;
@@ -6246,6 +6289,11 @@ export interface components {
             trade_date: string;
             type: components["schemas"]["TransactionType"];
         };
+        /**
+         * LeftWhy
+         * @enum {string}
+         */
+        LeftWhy: "rank" | "universe";
         /** LeverageLimitIn */
         LeverageLimitIn: {
             /**
@@ -11092,6 +11140,11 @@ export interface components {
              */
             weight: string;
         };
+        /**
+         * Sleeve
+         * @enum {string}
+         */
+        Sleeve: "trend" | "calm";
         /** SnapshotEvent */
         SnapshotEvent: {
             feed: components["schemas"]["FeedOut"];
@@ -12222,6 +12275,541 @@ export interface components {
             months: number;
             /** @description The newest run taken by the end of the IST day this many months before the run, the day clamped to a shorter month's end, if any. */
             run: components["schemas"]["RunRefOut"] | null;
+        };
+        /** TrendCalmAdviceIn */
+        TrendCalmAdviceIn: {
+            /**
+             * Budget
+             * @description The rupees he gives this rule, above 0, with at most twelve whole digits and two decimal places.
+             * @example 150000
+             */
+            budget: string;
+        };
+        /** TrendCalmAdviceOut */
+        TrendCalmAdviceOut: {
+            /** Budget */
+            budget: string;
+            /**
+             * Buy Amount
+             * @description The sized buys at their closes.
+             */
+            buy_amount: string;
+            /** Buy Charges */
+            buy_charges: string;
+            /** Buys */
+            buys: components["schemas"]["TrendCalmBuyOut"][];
+            /** Groww Synced At */
+            groww_synced_at: string | null;
+            /** Held */
+            held: components["schemas"]["TrendCalmHeldOut"][];
+            /**
+             * Holdings As Of
+             * @description Groww's latest sync. None before the first.
+             */
+            holdings_as_of: string | null;
+            /** Left */
+            left: components["schemas"]["TrendCalmLeftOut"][];
+            /**
+             * Next Review
+             * Format: date
+             */
+            next_review: string;
+            /**
+             * Review Date
+             * Format: date
+             */
+            review_date: string;
+            /**
+             * Sizing
+             * @description True in the 30 days from the latest review's trade.
+             */
+            sizing: boolean;
+            /**
+             * Slot
+             * @description The budget over 20.
+             */
+            slot: string;
+            /**
+             * Window Ends
+             * Format: date
+             * @description The last day orders are sized on.
+             */
+            window_ends: string;
+        };
+        /** TrendCalmBuyOut */
+        TrendCalmBuyOut: {
+            /** Amount */
+            amount: string | null;
+            /**
+             * Charges
+             * @description Estimated charges on the buy.
+             */
+            charges: string | null;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            price: components["schemas"]["TrendCalmCloseOut"] | null;
+            reason: components["schemas"]["TrendCalmReasonOut"];
+            /** Shares */
+            shares: number | null;
+            /**
+             * Sizing
+             * @description not_sized outside the days orders are sized in.
+             * @enum {string}
+             */
+            sizing: "shares" | "above_slot" | "no_price" | "not_sized";
+            sleeve: components["schemas"]["Sleeve"];
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** TrendCalmCloseOut */
+        TrendCalmCloseOut: {
+            /** Close */
+            close: string;
+            /**
+             * Close Date
+             * Format: date
+             */
+            close_date: string;
+        };
+        /** TrendCalmConstantOut */
+        TrendCalmConstantOut: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /** TrendCalmEntrantOut */
+        TrendCalmEntrantOut: {
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            sleeve: components["schemas"]["Sleeve"];
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** TrendCalmFallsOut */
+        TrendCalmFallsOut: {
+            /** Basket */
+            basket: string;
+            /** Gross */
+            gross: string;
+            /** Nifty */
+            nifty: string;
+            /** Rule */
+            rule: string;
+        };
+        /** TrendCalmFixesOut */
+        TrendCalmFixesOut: {
+            /** Actions */
+            actions: number;
+            /** Demergers */
+            demergers: number;
+            /** Ticks */
+            ticks: number;
+        };
+        /** TrendCalmHeldOut */
+        TrendCalmHeldOut: {
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            price: components["schemas"]["TrendCalmCloseOut"] | null;
+            /**
+             * Quantity
+             * @description His shares at Groww's latest sync, as a fact.
+             */
+            quantity: string;
+            reason: components["schemas"]["TrendCalmReasonOut"];
+            sleeve: components["schemas"]["Sleeve"];
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** TrendCalmLeaverOut */
+        TrendCalmLeaverOut: {
+            /** Isin */
+            isin: string;
+            /**
+             * Keep Rank
+             * @description The rank it needed to stay.
+             */
+            keep_rank: number;
+            /** Name */
+            name: string;
+            /**
+             * Rank
+             * @description Its rank in its sleeve. None when outside the 100.
+             */
+            rank: number | null;
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            sleeve: components["schemas"]["Sleeve"];
+            /** Symbol */
+            symbol: string | null;
+            why: components["schemas"]["LeftWhy"];
+        };
+        /** TrendCalmLeftOut */
+        TrendCalmLeftOut: {
+            /**
+             * Fund Rank
+             * @description Its rank when Fund picks lists it in its top 35.
+             */
+            fund_rank: number | null;
+            /** Isin */
+            isin: string;
+            /** Keep Rank */
+            keep_rank: number;
+            /**
+             * Left On
+             * Format: date
+             */
+            left_on: string;
+            /** Name */
+            name: string;
+            price: components["schemas"]["TrendCalmCloseOut"] | null;
+            /**
+             * Quantity
+             * @description His shares at Groww's latest sync. None: none.
+             */
+            quantity: string | null;
+            /** Rank */
+            rank: number | null;
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            sleeve: components["schemas"]["Sleeve"];
+            /** Symbol */
+            symbol: string | null;
+            why: components["schemas"]["LeftWhy"];
+        };
+        /** TrendCalmMemberOut */
+        TrendCalmMemberOut: {
+            /**
+             * Calm Rank
+             * @description Its calm rank at the latest review's signal.
+             */
+            calm_rank: number | null;
+            /**
+             * Entry Price
+             * @description None until its trade session's close arrives.
+             */
+            entry_price: string | null;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** @description Its latest stored close. */
+            price: components["schemas"]["TrendCalmCloseOut"] | null;
+            /**
+             * R12 Pct
+             * @description Its 12-month return at the signal, percent.
+             */
+            r12_pct: string | null;
+            /** Sector Code */
+            sector_code: string | null;
+            /** Sector Name */
+            sector_name: string | null;
+            /**
+             * Since
+             * Format: date
+             * @description The trade session it entered at.
+             */
+            since: string;
+            sleeve: components["schemas"]["Sleeve"];
+            /** Symbol */
+            symbol: string | null;
+            /**
+             * Trend Rank
+             * @description Its trend rank at the latest review's signal.
+             */
+            trend_rank: number | null;
+            /**
+             * Vol Pct
+             * @description Its yearly volatility at the signal, percent.
+             */
+            vol_pct: string | null;
+        };
+        /** TrendCalmMovedOut */
+        TrendCalmMovedOut: {
+            from_sleeve: components["schemas"]["Sleeve"];
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Symbol */
+            symbol: string | null;
+            to_sleeve: components["schemas"]["Sleeve"];
+        };
+        /** TrendCalmNextOut */
+        TrendCalmNextOut: {
+            /**
+             * Signal Date
+             * Format: date
+             */
+            signal_date: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+        };
+        /** TrendCalmOut */
+        TrendCalmOut: {
+            /** Caveats */
+            caveats: string[];
+            /** Constants */
+            constants: components["schemas"]["TrendCalmConstantOut"][];
+            /** Entrants */
+            entrants: components["schemas"]["TrendCalmEntrantOut"][];
+            /** Leavers */
+            leavers: components["schemas"]["TrendCalmLeaverOut"][];
+            /** Members */
+            members: components["schemas"]["TrendCalmMemberOut"][];
+            /** Moved */
+            moved: components["schemas"]["TrendCalmMovedOut"][];
+            next_review: components["schemas"]["TrendCalmNextOut"];
+            record: components["schemas"]["TrendCalmRecordOut"];
+            /**
+             * Restated
+             * @description A fresh walk's members differ from the stored review: old prices changed.
+             */
+            restated: boolean;
+            review: components["schemas"]["TrendCalmReviewOut"];
+            /** Rule Text */
+            rule_text: string[];
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+        };
+        /** TrendCalmPairOut */
+        TrendCalmPairOut: {
+            /** Marked */
+            marked: string;
+            /** Months */
+            months: number[];
+            /** Own */
+            own: boolean;
+            /** Sold */
+            sold: string;
+            /** Worst Fall */
+            worst_fall: string;
+        };
+        /** TrendCalmPeriodOut */
+        TrendCalmPeriodOut: {
+            /**
+             * Basket
+             * @description The equal weight of the universe, no costs.
+             */
+            basket: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Gross
+             * @description Before charges and tax, percent a year.
+             */
+            gross: string;
+            /** Key */
+            key: string;
+            /** Nifty */
+            nifty: string;
+            /**
+             * Rule
+             * @description After charges and tax, percent a year.
+             */
+            rule: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
+        /** TrendCalmPointOut */
+        TrendCalmPointOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Nifty */
+            nifty: string;
+            /** Rule */
+            rule: string;
+        };
+        /** TrendCalmReasonOut */
+        TrendCalmReasonOut: {
+            /** Calm Rank */
+            calm_rank: number | null;
+            /** R12 Pct */
+            r12_pct: string | null;
+            /** Trend Rank */
+            trend_rank: number | null;
+            /** Universe Size */
+            universe_size: number;
+        };
+        /** TrendCalmRecordOut */
+        TrendCalmRecordOut: {
+            /** Calendar Years */
+            calendar_years: components["schemas"]["TrendCalmYearOut"][];
+            /** Charges Before Final */
+            charges_before_final: string;
+            /**
+             * Charges Total
+             * @description With the final sale.
+             */
+            charges_total: string;
+            /**
+             * Chart
+             * @description Month-end values, in rupees.
+             */
+            chart: components["schemas"]["TrendCalmPointOut"][];
+            /**
+             * First Trade
+             * Format: date
+             */
+            first_trade: string;
+            fixes: components["schemas"]["TrendCalmFixesOut"];
+            /** Label */
+            label: string;
+            /**
+             * Last Session
+             * Format: date
+             */
+            last_session: string;
+            /** Month Pairs */
+            month_pairs: components["schemas"]["TrendCalmPairOut"][];
+            /** Orders */
+            orders: number;
+            /** Orders A Year */
+            orders_a_year: string;
+            /** Periods */
+            periods: components["schemas"]["TrendCalmPeriodOut"][];
+            /** Reviews */
+            reviews: number;
+            small: components["schemas"]["TrendCalmSmallOut"];
+            /** @description Everything sold and taxed on the last session. */
+            sold: components["schemas"]["TrendCalmSoldOut"];
+            /** Start Amount */
+            start_amount: string;
+            /** Starts */
+            starts: components["schemas"]["TrendCalmStartsOut"][];
+            /** Tax Before Final */
+            tax_before_final: string;
+            /**
+             * Tax Total
+             * @description With the final sale.
+             */
+            tax_total: string;
+            worst_fall: components["schemas"]["TrendCalmFallsOut"];
+            /** Years */
+            years: string;
+            /** Years Ahead */
+            years_ahead: number;
+        };
+        /** TrendCalmReviewOut */
+        TrendCalmReviewOut: {
+            /** Eligible */
+            eligible: number;
+            /**
+             * Open
+             * @description True until the trade session's closes arrive.
+             */
+            open: boolean;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /**
+             * Signal Date
+             * Format: date
+             */
+            signal_date: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            /** Universe Size */
+            universe_size: number;
+        };
+        /** TrendCalmSmallOut */
+        TrendCalmSmallOut: {
+            /** Amount */
+            amount: string;
+            /** Charges Before Final */
+            charges_before_final: string;
+            /** Charges Total */
+            charges_total: string;
+            /**
+             * Fell To
+             * @description What the book fell to at its worst, from this amount.
+             */
+            fell_to: string;
+            /** Marked Pct */
+            marked_pct: string;
+            /** Sold */
+            sold: string;
+            /** Sold Pct */
+            sold_pct: string;
+            /** Tax Total */
+            tax_total: string;
+            /** Worst Fall */
+            worst_fall: string;
+        };
+        /** TrendCalmSoldOut */
+        TrendCalmSoldOut: {
+            /** Nifty */
+            nifty: string;
+            /** Nifty Pct */
+            nifty_pct: string;
+            /** Rule */
+            rule: string;
+            /** Rule Pct */
+            rule_pct: string;
+        };
+        /** TrendCalmStartsOut */
+        TrendCalmStartsOut: {
+            /** Ahead */
+            ahead: number;
+            /** Best Gap */
+            best_gap: string | null;
+            /** Count */
+            count: number;
+            /** In Profit */
+            in_profit: number;
+            /** Median Nifty */
+            median_nifty: string | null;
+            /** Median Rule */
+            median_rule: string | null;
+            /** Worst Gap */
+            worst_gap: string | null;
+            /** Worst Nifty */
+            worst_nifty: string | null;
+            /** Worst Rule */
+            worst_rule: string | null;
+            /** Years */
+            years: number;
+        };
+        /** TrendCalmYearOut */
+        TrendCalmYearOut: {
+            /** Nifty */
+            nifty: string;
+            /** Rule */
+            rule: string;
+            /** Year */
+            year: number;
         };
         /** TrendOut */
         TrendOut: {
@@ -18887,6 +19475,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trendcalm_api_trendcalm_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendCalmOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    trendcalm_advice_api_trendcalm_advice_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrendCalmAdviceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendCalmAdviceOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };
