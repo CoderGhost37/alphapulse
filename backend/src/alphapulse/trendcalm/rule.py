@@ -70,9 +70,13 @@ ACTION_UP, ACTION_DOWN = 1.0, -0.45
 # Yes Bank's fall on 6 Mar 2020, when RBI took it over, really happened.
 REAL_MOVES = frozenset({("INE528G01035", date(2020, 3, 6))})
 
-# A review is published once its signal session's closes are stored for this share of the
-# stocks that had a close on the session before.
+# A session is whole once its closes are stored for this share of the stocks that had a close
+# on the session before, and that session had closes for at least WHOLE_FLOOR_PCT of the most
+# stocks with a close on any of the sessions before it. A review is published only from a whole
+# signal session, and its entry prices are filled only from a whole trade session.
 PUBLISH_COVERAGE_PCT = 95
+WHOLE_FLOOR_PCT = 50
+WHOLE_LOOKBACK = 20
 # Orders are sized only in this many days from a review's trade session.
 ADVICE_DAYS = 30
 
@@ -107,6 +111,8 @@ def _constants() -> dict[str, object]:
         "ACTION": [ACTION_UP, ACTION_DOWN],
         "REAL_MOVES": sorted([isin, day.isoformat()] for isin, day in REAL_MOVES),
         "PUBLISH_COVERAGE_PCT": PUBLISH_COVERAGE_PCT,
+        "WHOLE_FLOOR_PCT": WHOLE_FLOOR_PCT,
+        "WHOLE_LOOKBACK": WHOLE_LOOKBACK,
         "ADVICE_DAYS": ADVICE_DAYS,
     }
 
@@ -716,6 +722,19 @@ def review(
         tuple(moved),
         len(found.standings),
         found.eligible,
+    )
+
+
+def whole_session(counts: Sequence[int], k: int) -> bool:
+    """Whether session `k` is whole, from the number of stocks with a close on each session."""
+    if k < 1:
+        return False
+    before = counts[k - 1]
+    most = max(counts[max(0, k - 1 - WHOLE_LOOKBACK) : k])
+    return (
+        counts[k] > 0
+        and before * 100 >= most * WHOLE_FLOOR_PCT
+        and counts[k] * 100 >= before * PUBLISH_COVERAGE_PCT
     )
 
 

@@ -164,5 +164,6 @@ def sessions(
                     "volume": 1000 * k,
                 }
             )
-    session.execute(insert(PriceBar), rows)
+    if rows:
+        session.execute(insert(PriceBar), rows)
     session.flush()

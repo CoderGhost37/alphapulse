@@ -30,8 +30,8 @@ def client_at(engine: Engine, at: datetime) -> TestClient:
 def seeded(clean_ops: Engine) -> Iterator[dict[int, int]]:
     with Session(clean_ops) as session:
         ids = market(session)
-        store.take(session, TRADE)
         session.commit()
+    store.take(clean_ops, TRADE)
     yield ids
 
 

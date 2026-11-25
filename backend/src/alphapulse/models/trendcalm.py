@@ -29,6 +29,9 @@ class TrendCalmReview(Base):
     fingerprint: Mapped[str] = mapped_column(String(64))
     # True until the trade session's closes arrive and the entrants' entry prices are filled.
     open: Mapped[bool]
+    # The first review stored: the replay's latest when the job first ran. Its leavers were never
+    # his to sell.
+    starting_point: Mapped[bool]
     members: Mapped[dict[str, Any]]
     leavers: Mapped[dict[str, Any]]
     entrants: Mapped[dict[str, Any]]
