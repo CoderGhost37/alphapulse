@@ -128,6 +128,8 @@ class SoonLot:
     long_term_on: date
     quantity: Decimal
     gain: Decimal
+    # A mutual fund's units, not shares.
+    units: bool = False
 
 
 def turning_soon(lots: Iterable[SoonLot], today: date) -> list[SoonLot]:

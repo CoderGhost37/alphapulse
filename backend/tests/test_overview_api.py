@@ -2,6 +2,7 @@
 gives when it cannot be worked out."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -13,6 +14,7 @@ from conftest import FakeClock
 from fastapi.testclient import TestClient
 from ledger_seed import (
     BUY,
+    ELSS_CODE,
     NOW,
     RELIANCE,
     SELL,
@@ -20,8 +22,12 @@ from ledger_seed import (
     close,
     demat,
     entry,
+    folio,
+    fund,
     instrument,
     listed_action,
+    nav,
+    scheme,
     trade,
 )
 from picks_seed import groww, isin
@@ -35,10 +41,11 @@ from alphapulse.api import create_app
 from alphapulse.holdings.valuation import portfolio
 from alphapulse.ledger import actions
 from alphapulse.models import Account, IndexBar, Instrument
-from alphapulse.models.enums import CorporateActionType, ListedAction
+from alphapulse.models.enums import CorporateActionType, ListedAction, SchemeTaxClass
 from alphapulse.overview import read
 from alphapulse.overview_api import FAILED
 from alphapulse.settings import Settings
+from alphapulse.tax.profile import set_tax_profile, tax_profile
 from alphapulse.tax.rules import sync_tax_rules
 from alphapulse.trendcalm import store
 
@@ -432,6 +439,10 @@ def allowance(session: Session) -> read.AllowanceCard:
     return read.allowance_card(session, portfolio(session, NOW))
 
 
+def soon(session: Session) -> "read.Soon":
+    return read.turning_soon(session, portfolio(session, NOW))
+
+
 @pytest.fixture
 def ruled(session: Session) -> Session:
     sync_tax_rules(session, now=NOW)
@@ -495,10 +506,80 @@ def test_lots_turning_long_term_inside_sixty_days_are_listed_and_later_ones_are_
     trade(ruled, account, RELIANCE, entry(BUY, date(2026, 3, 1), "10", "1000"))
     trade(ruled, account, TCS, entry(BUY, date(2025, 12, 5), "10", "1000"))
 
-    found = allowance(ruled).soon
+    found = soon(ruled).lots
 
     # RELIANCE's March lot is long-term only in 2027, and TCS is at a loss.
     assert [(lot.name, lot.quantity, lot.gain) for lot in found] == [
         ("RELIANCE", D(10), D("2500.00"))
     ]
     assert date(2026, 12, 1) < found[0].long_term_on <= date(2026, 12, 3)
+
+
+def test_a_sale_groww_shows_but_the_trades_lack_is_counted_as_missing(ruled: Session) -> None:
+    account = demat(ruled)
+    reliance = instrument(ruled, RELIANCE, "RELIANCE")
+    close(ruled, reliance, date(2026, 11, 19), "1250")
+    trade(ruled, account, RELIANCE, entry(BUY, date(2026, 1, 10), "10", "1000"))
+    groww(ruled, date(2026, 11, 19), [(reliance.id, "4", "1000")])
+
+    found = allowance(ruled)
+
+    assert found.missing_sales == 1
+
+
+def test_the_realised_reports_profile_note_is_kept(ruled: Session) -> None:
+    profile, _ = tax_profile(ruled)
+    set_tax_profile(ruled, replace(profile, financial_year=2025), now=NOW)
+
+    found = allowance(ruled)
+
+    assert found.profile_note is not None
+    assert "FY 2025-26, not FY 2026-27" in found.profile_note
+
+
+def test_a_holding_with_a_split_waiting_and_a_locked_elss_lot_are_not_listed(
+    ruled: Session, tmp_path: Path
+) -> None:
+    account, units = demat(ruled), folio(ruled)
+    reliance = instrument(ruled, RELIANCE, "RELIANCE")
+    close(ruled, reliance, date(2026, 11, 19), "1250")
+    trade(ruled, account, RELIANCE, entry(BUY, date(2025, 12, 1), "10", "1000"))
+    listed_action(ruled, tmp_path, reliance, ListedAction.SPLIT, date(2026, 11, 10), (1, 2))
+    elss = scheme(ruled, ELSS_CODE, "Tax Saver Fund", SchemeTaxClass.EQUITY_ORIENTED_FUND, 36)
+    flexi = scheme(
+        ruled, 120504, "Flexi Fund", SchemeTaxClass.EQUITY_ORIENTED_FUND, None, "Flexi Cap"
+    )
+    fund(ruled, units, ELSS_CODE, entry(BUY, date(2025, 12, 2), "100", "40"))
+    fund(ruled, units, 120504, entry(BUY, date(2025, 12, 3), "12.345", "40"))
+    nav(ruled, elss, date(2026, 11, 19), "50")
+    nav(ruled, flexi, date(2026, 11, 19), "50")
+
+    found = soon(ruled).lots
+
+    # Only the flexi fund's lot: RELIANCE waits on a split and the ELSS lot is locked to 2028.
+    assert [(lot.name, lot.quantity, lot.units) for lot in found] == [
+        ("Flexi Fund", D("12.345"), True)
+    ]
+
+
+def test_lots_that_cannot_be_read_say_so_and_the_allowance_still_shows(
+    clean_ops: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(read, "tax_class_of", broken)
+    with Session(clean_ops) as session:
+        sync_tax_rules(session, now=NOW)
+        reliance = instrument(session, RELIANCE, "RELIANCE")
+        close(session, reliance, date(2026, 11, 19), "1250")
+        trade(session, demat(session), RELIANCE, entry(BUY, date(2025, 12, 1), "10", "1000"))
+        session.commit()
+
+    card = overview(clean_ops)["allowance"]
+
+    assert card["soon"] is None
+    assert card["soon_reason"] == (
+        "The lots could not be read, so lots turning long-term are not shown."
+    )
+    assert card["used"] == "0.00"

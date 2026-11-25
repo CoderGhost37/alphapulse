@@ -7208,15 +7208,37 @@ export interface components {
             /** Left */
             left: string | null;
             /**
+             * Missing Sales
+             * @description Sales Groww shows that are not in the imported trades, which the used figure leaves out.
+             * @default 0
+             */
+            missing_sales: number;
+            /**
+             * Profile Note
+             * @description Why the realised report leaves the tax profile's figures out.
+             */
+            profile_note: string | null;
+            /**
              * Reason
              * @description Why the figures are missing.
              */
             reason: string | null;
             /**
              * Soon
-             * @description Equity lots at a gain turning long-term in the next 60 days, at most five.
+             * @description Equity lots at a gain turning long-term in the next 60 days, at most five. Null when the lots could not be read.
              */
-            soon: components["schemas"]["OverviewSoonOut"][];
+            soon: components["schemas"]["OverviewSoonOut"][] | null;
+            /**
+             * Soon Reason
+             * @description Why `soon` is null.
+             */
+            soon_reason: string | null;
+            /**
+             * Soon Unknown
+             * @description Equity lots with no tax term to place.
+             * @default 0
+             */
+            soon_unknown: number;
             /** Used */
             used: string | null;
         };
@@ -7497,6 +7519,11 @@ export interface components {
             name: string;
             /** Quantity */
             quantity: string;
+            /**
+             * Units
+             * @description A mutual fund's units, not shares.
+             */
+            units: boolean;
         };
         /** OverviewTrendCalmRuleOut */
         OverviewTrendCalmRuleOut: {

@@ -10431,6 +10431,24 @@
             ],
             "title": "Left"
           },
+          "missing_sales": {
+            "default": 0,
+            "description": "Sales Groww shows that are not in the imported trades, which the used figure leaves out.",
+            "title": "Missing Sales",
+            "type": "integer"
+          },
+          "profile_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the realised report leaves the tax profile's figures out.",
+            "title": "Profile Note"
+          },
           "reason": {
             "anyOf": [
               {
@@ -10444,12 +10462,37 @@
             "title": "Reason"
           },
           "soon": {
-            "description": "Equity lots at a gain turning long-term in the next 60 days, at most five.",
-            "items": {
-              "$ref": "#/components/schemas/OverviewSoonOut"
-            },
-            "title": "Soon",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OverviewSoonOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Equity lots at a gain turning long-term in the next 60 days, at most five. Null when the lots could not be read.",
+            "title": "Soon"
+          },
+          "soon_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why `soon` is null.",
+            "title": "Soon Reason"
+          },
+          "soon_unknown": {
+            "default": 0,
+            "description": "Equity lots with no tax term to place.",
+            "title": "Soon Unknown",
+            "type": "integer"
           },
           "used": {
             "anyOf": [
@@ -10470,7 +10513,11 @@
           "used",
           "left",
           "above",
-          "soon"
+          "profile_note",
+          "missing_sales",
+          "soon",
+          "soon_reason",
+          "soon_unknown"
         ],
         "title": "OverviewAllowanceOut",
         "type": "object"
@@ -11304,12 +11351,18 @@
           "quantity": {
             "title": "Quantity",
             "type": "string"
+          },
+          "units": {
+            "description": "A mutual fund's units, not shares.",
+            "title": "Units",
+            "type": "boolean"
           }
         },
         "required": [
           "name",
           "long_term_on",
           "quantity",
+          "units",
           "gain"
         ],
         "title": "OverviewSoonOut",

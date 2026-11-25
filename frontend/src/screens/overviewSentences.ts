@@ -1,6 +1,6 @@
 import Big from 'big.js'
 import type { MoneyKind, OverviewFresh, OverviewIndex } from '../api/overview'
-import { formatIstDate, formatIstMonth, formatPercent, formatRupees } from '../lib/format'
+import { formatIstDate, formatIstMonth, formatPercent, formatQuantity, formatRupees } from '../lib/format'
 
 /** Every sentence the Overview shows, one function per sentence. */
 
@@ -111,6 +111,21 @@ export function aboveLine(above: string): string | null {
 export function allowanceAbout(year: number | null): string {
   const named = year === null ? 'this tax year' : `FY ${year}-${String((year + 1) % 100).padStart(2, '0')}`
   return `It counts the long-term gains on shares and equity funds you have sold in ${named}, after losses are set off. Above it, those gains are taxed.`
+}
+
+export function missingSalesLine(count: number): string | null {
+  if (count === 0) return null
+  return `Groww shows ${count === 1 ? 'a sale' : `${count} sales`} that ${count === 1 ? 'is' : 'are'} not in your imported trades. The used figure leaves ${count === 1 ? 'it' : 'them'} out and may be too low.`
+}
+
+export function unknownLotsLine(count: number): string | null {
+  if (count === 0) return null
+  return `${count} equity ${count === 1 ? 'lot has' : 'lots have'} no tax term yet, so ${count === 1 ? 'it is' : 'they are'} not in this list.`
+}
+
+/** `12.345 units`, for a mutual fund lot. */
+export function formatUnits(quantity: string): string {
+  return `${formatQuantity(quantity)} ${new Big(quantity).eq(1) ? 'unit' : 'units'}`
 }
 
 export const NOTHING_SOON = 'No lot at a gain turns long-term in the next 60 days.'

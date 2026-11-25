@@ -340,7 +340,23 @@ class AllowanceCard:
     figures: Allowance | None
     # Why there are no figures.
     reason: str | None
-    soon: tuple[SoonLot, ...]
+    # Why the realised report leaves the tax profile's figures out, as it says.
+    profile_note: str | None
+    # Sales Groww shows that are not in the imported trades: the used figure leaves them out.
+    missing_sales: int
+
+
+def missing_sales(book: Portfolio) -> int:
+    """Holdings where Groww shows fewer shares than the lots hold: a sale not imported yet."""
+    return sum(
+        1
+        for group in book.accounts
+        for row in group.holdings
+        if row.reconciliation is not None
+        and row.reconciliation.status is Reconciliation.UNRECONCILED
+        and row.reconciliation.held is not None
+        and row.reconciliation.reported < row.reconciliation.held
+    )
 
 
 def allowance_card(session: Session, book: Portfolio) -> AllowanceCard:
@@ -349,6 +365,7 @@ def allowance_card(session: Session, book: Portfolio) -> AllowanceCard:
     rules = stored_rules(session)
     found: Allowance | None = None
     reason: str | None = None
+    note: str | None = None
     try:
         chosen = choose_rule(rules, TaxAssetClass.LISTED_EQUITY_SHARE, today - LONG_AGO, today)
     except NoRuleError as error:
@@ -358,6 +375,7 @@ def allowance_card(session: Session, book: Portfolio) -> AllowanceCard:
         reason = f"The stored rule {chosen.rule.code} states no allowance."
     elif chosen is not None and chosen.rule.exemption is not None:
         realised = realised_year(session, year, today)
+        note = realised.inputs.profile_note
         if not realised.tax.complete:
             reason = f"What this year's sales used is not known: {realised.tax.cannot_estimate[0]}"
         else:
@@ -365,10 +383,28 @@ def allowance_card(session: Session, book: Portfolio) -> AllowanceCard:
                 chosen.rule.exemption,
                 [line.remaining for line in realised.tax.charges if line.charge.exemption],
             )
-    soon = []
+    return AllowanceCard(year, found, reason, note, missing_sales(book))
+
+
+@dataclass(frozen=True)
+class Soon:
+    lots: tuple[SoonLot, ...]
+    # Equity lots with no tax term, which the list cannot place.
+    unknown: int
+
+
+def turning_soon(session: Session, book: Portfolio) -> Soon:
+    """Equity lots at a gain he could sell long-term within `figures.SOON_DAYS`. A holding with
+    a split or bonus waiting has its count and price on different bases, and a locked ELSS lot
+    cannot be sold on its long-term day, so both are left out.
+    """
+    today = book.as_of
+    rules = stored_rules(session)
+    found = []
+    unknown = 0
     for group in book.accounts:
         for row in group.holdings:
-            if row.quantity <= 0 or row.price is None:
+            if row.quantity <= 0 or row.price is None or row.pending_actions:
                 continue
             tax_class = tax_class_of(session, row.target)
             if tax_class.asset_class not in EQUITY_CLASSES:
@@ -377,15 +413,28 @@ def allowance_card(session: Session, book: Portfolio) -> AllowanceCard:
                 if lot.remaining_quantity <= 0 or lot.available_from > today:
                     continue
                 term = term_of(rules, tax_class, lot.acquired_on, today)
+                if term.term is None:
+                    unknown += 1
+                    continue
                 if term.term is not TaxTerm.SHORT or term.long_term_from is None:
+                    continue
+                if lot.locked_until is not None and lot.locked_until > term.long_term_from:
                     continue
                 gain = (
                     figures.money(lot.remaining_quantity * row.price.value)
                     - lot.remaining_cost
                     - lot.remaining_fees
                 )
-                soon.append(SoonLot(row.label, term.long_term_from, lot.remaining_quantity, gain))
-    return AllowanceCard(year, found, reason, tuple(figures.turning_soon(soon, today)))
+                found.append(
+                    SoonLot(
+                        row.label,
+                        term.long_term_from,
+                        lot.remaining_quantity,
+                        gain,
+                        units=not isinstance(row.target, Instrument),
+                    )
+                )
+    return Soon(tuple(figures.turning_soon(found, today)), unknown)
 
 
 # Where your money is, by sector, and the largest holdings.

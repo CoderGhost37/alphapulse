@@ -54,7 +54,11 @@ function overview(overrides: Partial<Overview> = {}): Overview {
       used: '95000.00',
       left: '30000.00',
       above: '0.00',
-      soon: [{ name: 'HDFCBANK', long_term_on: '2026-12-08', quantity: '14', gain: '2100.00' }],
+      profile_note: null,
+      missing_sales: 0,
+      soon: [{ name: 'HDFCBANK', long_term_on: '2026-12-08', quantity: '14', units: false, gain: '2100.00' }],
+      soon_reason: null,
+      soon_unknown: 0,
     },
     where: {
       reason: null,
@@ -266,6 +270,38 @@ describe('Overview', () => {
     expect(allowance.getByRole('meter', { name: 'Allowance used' })).toHaveAttribute('aria-valuenow', '95000')
     expect(allowance.getByText(/HDFCBANK, 14 shares/)).toBeInTheDocument()
     expect(allowance.getByText('8 Dec 2026')).toBeInTheDocument()
+  })
+
+  it('says what the allowance figure leaves out and when the lots cannot be read', async () => {
+    const allowance = overview().allowance
+    stub(
+      overview({
+        allowance: {
+          ...allowance,
+          missing_sales: 2,
+          profile_note: 'The profile’s realised gains are for FY 2025-26, not FY 2026-27, so they are left out.',
+          soon: null,
+          soon_reason: 'The lots could not be read, so lots turning long-term are not shown.',
+        },
+      }),
+    )
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    const card = within(screen.getByRole('region', { name: 'This year’s tax-free allowance' }))
+    expect(card.getByText('Groww shows 2 sales that are not in your imported trades. The used figure leaves them out and may be too low.')).toBeInTheDocument()
+    expect(card.getByText(/for FY 2025-26, not FY 2026-27/)).toBeInTheDocument()
+    expect(card.getByText('The lots could not be read, so lots turning long-term are not shown.')).toBeInTheDocument()
+    expect(card.queryByText(/No lot at a gain/)).not.toBeInTheDocument()
+  })
+
+  it('counts a fund lot in units and keeps two lots on one day apart', async () => {
+    const allowance = overview().allowance
+    const lot = { name: 'Flexi Fund', long_term_on: '2026-12-08', quantity: '12.345', units: true, gain: '100.00' }
+    stub(overview({ allowance: { ...allowance, soon: [lot, lot] } }))
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    const card = within(screen.getByRole('region', { name: 'This year’s tax-free allowance' }))
+    expect(card.getAllByText(/Flexi Fund, 12.345 units/)).toHaveLength(2)
   })
 
   it('names every kind in the ring with rupees and percent, and the cash he stated outside it', async () => {

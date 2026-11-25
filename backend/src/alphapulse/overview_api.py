@@ -121,6 +121,7 @@ class OverviewSoonOut(BaseModel):
     name: str
     long_term_on: date
     quantity: str
+    units: bool = Field(description="A mutual fund's units, not shares.")
     gain: str
 
 
@@ -133,10 +134,21 @@ class OverviewAllowanceOut(OverviewCardOut):
     above: str | None = Field(
         default=None, description="Long-term equity gains after set-off beyond the allowance."
     )
-    soon: list[OverviewSoonOut] = Field(
-        default_factory=list,
-        description="Equity lots at a gain turning long-term in the next 60 days, at most five.",
+    profile_note: str | None = Field(
+        default=None, description="Why the realised report leaves the tax profile's figures out."
     )
+    missing_sales: int = Field(
+        default=0,
+        description="Sales Groww shows that are not in the imported trades, which the used "
+        "figure leaves out.",
+    )
+    soon: list[OverviewSoonOut] | None = Field(
+        default=None,
+        description="Equity lots at a gain turning long-term in the next 60 days, at most five. "
+        "Null when the lots could not be read.",
+    )
+    soon_reason: str | None = Field(default=None, description="Why `soon` is null.")
+    soon_unknown: int = Field(default=0, description="Equity lots with no tax term to place.")
 
 
 class OverviewSliceOut(BaseModel):
@@ -309,9 +321,13 @@ def _index(db: Session, book: Portfolio) -> OverviewIndexOut:
     )
 
 
+SOON_FAILED = "The lots could not be read, so lots turning long-term are not shown."
+
+
 def _allowance(db: Session, book: Portfolio) -> OverviewAllowanceOut:
     found = read.allowance_card(db, book)
     figures = found.figures
+    soon = _guarded(db, lambda: read.turning_soon(db, book), lambda _: None)
     return OverviewAllowanceOut(
         reason=found.reason,
         financial_year=found.financial_year,
@@ -319,15 +335,22 @@ def _allowance(db: Session, book: Portfolio) -> OverviewAllowanceOut:
         used=None if figures is None else _money(figures.used),
         left=None if figures is None else _money(figures.left),
         above=None if figures is None else _money(figures.above),
-        soon=[
+        profile_note=found.profile_note,
+        missing_sales=found.missing_sales,
+        soon=None
+        if soon is None
+        else [
             OverviewSoonOut(
                 name=lot.name,
                 long_term_on=lot.long_term_on,
                 quantity=_text(lot.quantity),
+                units=lot.units,
                 gain=_money(lot.gain),
             )
-            for lot in found.soon
+            for lot in soon.lots
         ],
+        soon_reason=SOON_FAILED if soon is None else None,
+        soon_unknown=0 if soon is None else soon.unknown,
     )
 
 

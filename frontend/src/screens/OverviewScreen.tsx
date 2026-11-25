@@ -52,11 +52,14 @@ import {
   freshState,
   heavyLine,
   fixLink,
+  formatUnits,
   heldLine,
   indexDatesLine,
   indexHeadline,
   indexSummary,
   leftOutLine,
+  missingSalesLine,
+  unknownLotsLine,
   nextListLine,
   nextReviewLine,
   shortLine,
@@ -225,6 +228,8 @@ function IndexCard({ index }: { index: OverviewIndex }) {
 function AllowanceCard({ allowance }: { allowance: OverviewAllowance }) {
   const { allowance: whole, used, left } = allowance
   const above = allowance.above === null ? null : aboveLine(allowance.above)
+  const missing = missingSalesLine(allowance.missing_sales)
+  const unknown = unknownLotsLine(allowance.soon_unknown)
   return (
     <Card title="This year’s tax-free allowance" description="Long-term gains on shares and equity funds are tax-free up to this much each tax year." className={styles.card}>
       {allowance.reason !== null || whole === null || used === null || left === null ? (
@@ -236,22 +241,27 @@ function AllowanceCard({ allowance }: { allowance: OverviewAllowance }) {
           {above && <p className={styles.text}>{above}</p>}
         </>
       )}
+      {missing && <p className={styles.attention}>{missing}</p>}
+      {allowance.profile_note && <p className={styles.small}>{allowance.profile_note}</p>}
       <p className={styles.small}>{allowanceAbout(allowance.financial_year)}</p>
       <h3 className={styles.subhead}>Turns long-term soon</h3>
-      {allowance.soon.length === 0 ? (
+      {allowance.soon === null ? (
+        <p className={styles.text}>{allowance.soon_reason ?? 'The lots could not be read.'}</p>
+      ) : allowance.soon.length === 0 ? (
         <p className={styles.text}>{NOTHING_SOON}</p>
       ) : (
         <ul className={styles.rows}>
-          {allowance.soon.map((lot) => (
-            <li key={`${lot.name}-${lot.long_term_on}-${lot.quantity}`} className={styles.row}>
+          {allowance.soon.map((lot, at) => (
+            <li key={`${lot.name}-${lot.long_term_on}-${at}`} className={styles.row}>
               <span>
-                <strong className="tabular">{formatIstDate(lot.long_term_on)}</strong> · {soonLine(lot.name, formatShares(lot.quantity))}
+                <strong className="tabular">{formatIstDate(lot.long_term_on)}</strong> · {soonLine(lot.name, lot.units ? formatUnits(lot.quantity) : formatShares(lot.quantity))}
               </span>
               <Change kind="inr" value={lot.gain} />
             </li>
           ))}
         </ul>
       )}
+      {unknown && <p className={styles.small}>{unknown}</p>}
       <More to="/portfolio/tax">Portfolio, Tax</More>
     </Card>
   )
