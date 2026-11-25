@@ -10,10 +10,13 @@ from alphapulse.picks.conviction import (
     RULE,
     SchemeChange,
     Stock,
+    Streak,
     Tally,
     conviction_buy,
     conviction_list,
+    running,
     stock_schemes,
+    streak,
 )
 
 
@@ -148,7 +151,7 @@ def test_a_stock_lists_its_conviction_buys_first_by_rise_then_the_rest_by_status
         change(1, "3", "2", S.REDUCED, amc="Cut"),
     ]
 
-    found = stock_schemes(changes)
+    found = stock_schemes(changes, ())
 
     assert [(line.change.amc, line.buy is not None) for line in found] == [
         ("Big Mutual Fund", True),
@@ -166,7 +169,102 @@ def test_a_stock_lists_its_conviction_buys_first_by_rise_then_the_rest_by_status
     ]
 
 
+def test_a_stock_cut_to_a_zero_weight_sorts_last_of_its_status() -> None:
+    changes = [
+        change(1, "2.6100", "0.0000", S.REDUCED, amc="Zero"),
+        change(1, "3.0000", "1.0000", S.REDUCED, amc="Cut"),
+        change(1, "1.0000", "0.5000", S.REDUCED, amc="Trim"),
+    ]
+
+    found = stock_schemes(changes, ())
+
+    assert [line.change.amc for line in found] == [
+        "Cut Mutual Fund",
+        "Trim Mutual Fund",
+        "Zero Mutual Fund",
+    ]
+
+
+def test_a_run_of_conviction_buys_ended_by_another_change_is_exact() -> None:
+    earlier = [change(1, "1", "2"), change(1, "0.5", "1"), change(1, "3", "1", S.REDUCED)]
+
+    assert streak(earlier) == Streak(3, may_be_longer=False)
+
+
+def test_a_first_buy_or_more_shares_at_a_lower_share_the_month_before_ends_a_run_exactly() -> None:
+    assert streak([change(1, None, "1", S.ADDED)]) == Streak(1, may_be_longer=False)
+    assert streak([change(1, "2", "1.5")]) == Streak(1, may_be_longer=False)
+    assert streak([change(1, "1", "2"), change(1, "1", "1", S.HELD)]) == Streak(2, False)
+
+
+def test_a_month_the_scheme_was_not_compared_leaves_the_run_at_least_as_long() -> None:
+    assert streak([None]) == Streak(1, may_be_longer=True)
+    assert streak([change(1, "1", "2"), None, change(1, "1", "2")]) == Streak(2, True)
+
+
+def test_a_run_back_to_the_oldest_stored_month_may_be_longer() -> None:
+    assert streak([]) == Streak(1, may_be_longer=True)
+    assert streak([change(1, "1", "2"), change(1, "0.5", "1")]) == Streak(3, True)
+
+
+def by_key(*changes: SchemeChange) -> dict[tuple[str, str, str], SchemeChange]:
+    return {c.key: c for c in changes}
+
+
+def test_a_listed_stock_counts_its_schemes_that_also_bought_the_month_before() -> None:
+    (listed,) = conviction_list(STOCKS, bought_by(1, "1", "1", "1", "1"), TALLIES)
+    september = by_key(
+        change(1, "1", "1.5", amc="House 0"),
+        change(1, "1", "1.5", amc="House 1"),
+        change(1, "1", "0.5", S.REDUCED, amc="House 2"),
+    )
+    august = by_key(change(1, "1", "1.5", amc="House 1"))
+
+    found = running(listed, [september, august])
+
+    assert {b.buy.change.amc: b.streak for b in found.buys} == {
+        "House 0 Mutual Fund": Streak(2, may_be_longer=True),
+        "House 1 Mutual Fund": Streak(3, may_be_longer=True),
+        "House 2 Mutual Fund": Streak(1, may_be_longer=False),
+        "House 3 Mutual Fund": Streak(1, may_be_longer=True),
+    }
+    assert len(found.repeat_buyers) == 2
+    assert found.longest == Streak(3, may_be_longer=True)
+
+
+def test_the_longest_run_says_at_least_when_an_equal_run_may_be_longer() -> None:
+    (listed,) = conviction_list(STOCKS, bought_by(1, "1", "1", "1"), TALLIES)
+    september = by_key(*bought_by(1, "1", "1"))
+    august = by_key(change(1, "1", "1", S.HELD, amc="House 0"))
+
+    found = running(listed, [september, august])
+
+    assert found.longest == Streak(2, may_be_longer=True)
+
+
+def test_a_stock_no_scheme_bought_the_month_before_has_no_repeat_buyers() -> None:
+    (listed,) = conviction_list(STOCKS, bought_by(1, "1", "1", "1"), TALLIES)
+
+    found = running(listed, [])
+
+    assert found.repeat_buyers == ()
+    assert found.longest is None
+
+
+def test_a_stock_shows_a_streak_for_each_conviction_buy_and_none_for_the_rest() -> None:
+    changes = [change(1, "1", "2", amc="Again"), change(1, "3", "2", S.REDUCED, amc="Cut")]
+    september = by_key(change(1, "1", "1.5", amc="Again"), change(1, "2", "3", amc="Cut"))
+
+    found = stock_schemes(changes, [september])
+
+    assert [(line.change.amc, line.buy and line.buy.streak) for line in found] == [
+        ("Again Mutual Fund", Streak(2, may_be_longer=True)),
+        ("Cut Mutual Fund", None),
+    ]
+
+
 def test_the_rule_names_its_thresholds() -> None:
     text = " ".join(RULE)
     assert f"{MIN_AMCS} or more fund houses" in text
     assert f"first {LIST_SIZE}" in text
+    assert '"At least" means' in text

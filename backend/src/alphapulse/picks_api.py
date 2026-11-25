@@ -559,6 +559,15 @@ class ConvictionBuyOut(BaseModel):
     )
 
 
+class StreakOut(BaseModel):
+    months: int = Field(
+        description="Months in a row, ending at the month shown, of conviction buys."
+    )
+    may_be_longer: bool = Field(
+        description="The month before the run is not on file for the scheme: read it as at least."
+    )
+
+
 class ConvictionRowOut(BaseModel):
     rank: int
     isin: str
@@ -571,6 +580,12 @@ class ConvictionRowOut(BaseModel):
     holders: int = Field(description="Compared schemes that held it the month before.")
     cut: int = Field(description="Compared schemes that reduced or sold it.")
     first_bought: int = Field(description="Compared schemes that bought it for the first time.")
+    repeat_buying: int = Field(
+        description="Buying schemes that also made a conviction buy of it the month before."
+    )
+    longest_streak: StreakOut | None = Field(
+        description="The longest streak among the repeat buyers. Null when there is none."
+    )
     largest: ConvictionBuyOut
     held: bool | None = Field(
         description="In Groww's latest holdings. Null while the portfolio is locked."
@@ -596,6 +611,7 @@ class ConvictionSchemeOut(BaseModel):
         description="Points of the scheme gained, negative when lost. None unless held both months."
     )
     shares_change_pct: str | None
+    streak: StreakOut | None = Field(description="Null unless it is a conviction buy.")
 
 
 class ConvictionStockOut(BaseModel):
@@ -636,6 +652,31 @@ def _buy(buy: conviction.ConvictionBuy) -> ConvictionBuyOut:
     )
 
 
+def _streak(streak: conviction.Streak) -> StreakOut:
+    return StreakOut(months=streak.months, may_be_longer=streak.may_be_longer)
+
+
+def _conviction_row(listed: conviction.Running, held: bool | None) -> ConvictionRowOut:
+    row = listed.conviction
+    return ConvictionRowOut(
+        rank=row.rank,
+        isin=row.stock.isin,
+        name=row.stock.name,
+        industry=row.stock.industry,
+        rise_pct=str(row.rise_pct),
+        buying_schemes=len(row.buys),
+        buying_amcs=row.amcs,
+        sectoral_buying=row.sectoral_buys,
+        holders=row.tally.holders,
+        cut=row.tally.cut,
+        first_bought=row.tally.first_bought,
+        repeat_buying=len(listed.repeat_buyers),
+        longest_streak=None if listed.longest is None else _streak(listed.longest),
+        largest=_buy(row.largest),
+        held=held,
+    )
+
+
 def _no_change_month(month: str | None) -> HTTPException:
     detail = (
         "No month of fund scheme changes is stored."
@@ -660,22 +701,10 @@ def fund_conviction(
     return FundConvictionOut(
         month=_change_month_out(found.month),
         stocks=[
-            ConvictionRowOut(
-                rank=row.rank,
-                isin=row.stock.isin,
-                name=row.stock.name,
-                industry=row.stock.industry,
-                rise_pct=str(row.rise_pct),
-                buying_schemes=len(row.buys),
-                buying_amcs=row.amcs,
-                sectoral_buying=row.sectoral_buys,
-                holders=row.tally.holders,
-                cut=row.tally.cut,
-                first_bought=row.tally.first_bought,
-                largest=_buy(row.largest),
-                held=row.stock.isin in found.held if book_visible else None,
+            _conviction_row(
+                listed, listed.conviction.stock.isin in found.held if book_visible else None
             )
-            for row in found.stocks
+            for listed in found.stocks
         ],
         rule=list(conviction.RULE),
     )
@@ -714,6 +743,7 @@ def conviction_stock(
                 weight_pct=_text(line.change.weight_pct),
                 weight_change_pct=_text(line.change.weight_change_pct),
                 shares_change_pct=_text(line.change.shares_change_pct),
+                streak=None if line.buy is None else _streak(line.buy.streak),
             )
             for line in found.schemes
         ],

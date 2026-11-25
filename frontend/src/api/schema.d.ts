@@ -3994,10 +3994,17 @@ export interface components {
             /** Isin */
             isin: string;
             largest: components["schemas"]["ConvictionBuyOut"];
+            /** @description The longest streak among the repeat buyers. Null when there is none. */
+            longest_streak: components["schemas"]["StreakOut"] | null;
             /** Name */
             name: string;
             /** Rank */
             rank: number;
+            /**
+             * Repeat Buying
+             * @description Buying schemes that also made a conviction buy of it the month before.
+             */
+            repeat_buying: number;
             /**
              * Rise Pct
              * @description Points added across the buying schemes: the rank's key.
@@ -4032,6 +4039,8 @@ export interface components {
             /** Shares Change Pct */
             shares_change_pct: string | null;
             status: components["schemas"]["SchemeChangeStatus"];
+            /** @description Null unless it is a conviction buy. */
+            streak: components["schemas"]["StreakOut"] | null;
             /**
              * Weight Change Pct
              * @description Points of the scheme gained, negative when lost. None unless held both months.
@@ -10897,6 +10906,19 @@ export interface components {
             sha256: string;
             /** Size Bytes */
             size_bytes: number;
+        };
+        /** StreakOut */
+        StreakOut: {
+            /**
+             * May Be Longer
+             * @description The month before the run is not on file for the scheme: read it as at least.
+             */
+            may_be_longer: boolean;
+            /**
+             * Months
+             * @description Months in a row, ending at the month shown, of conviction buys.
+             */
+            months: number;
         };
         /** StripFlowOut */
         StripFlowOut: {

@@ -363,6 +363,12 @@ export function formatMonthName(value: string, options: { year?: boolean } = {})
   return options.year === false ? name : `${name} ${match[1]}`
 }
 
+/** Months in a row, `3`, or `At least 2` when the run may have started earlier. A dash when there is none. */
+export function formatMonthsRunning(streak: { months: number; may_be_longer: boolean } | null | undefined): string {
+  if (streak == null) return MISSING
+  return streak.may_be_longer ? `At least ${streak.months}` : String(streak.months)
+}
+
 /** The IST day and short month of an instant, `19 Nov`, for a dated list within the year. */
 export function formatIstDayMonth(value: Instant): string {
   const parts = istParts(value)
