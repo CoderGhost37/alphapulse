@@ -581,15 +581,21 @@ def caveats(figures: Mapping[str, Any]) -> list[str]:
     lines += [
         '"Calm" names how ten stocks are chosen. It is no limit on how far the book can fall.',
         "The rule has no live record. Every figure here is a replay.",
-        f"A ₹{_indian(Decimal(small['amount']))} book skips any share that costs more than a "
-        f"₹{_indian(slot)} slot, and fixed charges are a larger share of each order.",
+        f"Today a ₹{_indian(Decimal(small['amount']))} book skips any share that costs more "
+        f"than a ₹{_indian(slot)} slot, and fixed charges are a larger share of each order. The "
+        "replay judges that on adjusted prices, so its small book is only a rough guide.",
         "The one-year test for long-term tax uses the model's entry date. Check your own buy "
         "date in Groww before a sale.",
         "Running Fund picks and this rule in one Groww account needs a decision on which rule "
         "owns a stock both name.",
         "A one-day fall beyond 45% or rise beyond 100% that is not a known real move is taken "
-        "as a corporate action nobody adjusted and scaled away. A real crash that large reads "
-        "smaller in the record, and the stock is kept out of the rule for a year after it.",
+        "as a corporate action nobody adjusted and scaled out of every earlier close. A real "
+        "crash that large does not show in the record at all: a stock held through it shows no "
+        "loss that day. The stock is then kept out of the rule for a year.",
+        "Old prices are Upstox's, adjusted for every later split and bonus, so the replay cannot "
+        "size an order on the price of the day. A share that cost more than a slot at the time "
+        "can look affordable in the replay, so a small book's record may hold shares it could "
+        "not have bought.",
         f"The closes were cleaned before use: {fixes['ticks']} bad ticks undone, "
         f"{fixes['actions']} unadjusted corporate actions adjusted, and {fixes['demergers']} "
         "confirmed demergers adjusted by their cost share.",

@@ -173,6 +173,11 @@ def constants_text() -> list[tuple[str, str]]:
             "20, tested when a stock enters; a member is never sold for its sector",
         ),
         ("Money", f"Each stock gets a {SLOTS}th of the money; nothing is topped up or trimmed"),
+        (
+            "No price",
+            f"In the record, a held stock with no close for {VALUE_CARRY} sessions is valued at "
+            "₹0, and sold for nothing at the next review",
+        ),
         ("Orders", f"Sized only in the {ADVICE_DAYS} days from a review's trade session"),
     ]
 

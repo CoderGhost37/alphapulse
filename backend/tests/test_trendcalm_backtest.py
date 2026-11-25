@@ -159,7 +159,7 @@ def test_worst_fall_and_a_years_return() -> None:
     assert rule.SLOTS == 20
 
 
-def test_the_caveats_say_a_cleaned_crash_reads_smaller() -> None:
+def test_the_caveats_say_a_cleaned_crash_does_not_show() -> None:
     figures = {
         "month_pairs": [{"marked": "12.7"}, {"marked": "16.1"}],
         "starts": [{"years": 5, "count": 31, "ahead": 31}],
@@ -169,7 +169,22 @@ def test_the_caveats_say_a_cleaned_crash_reads_smaller() -> None:
 
     lines = backtest.caveats(figures)
 
-    assert any("A real crash that large reads smaller in the record" in line for line in lines)
+    assert any("does not show in the record at all" in line for line in lines)
+    assert not any("reads smaller" in line for line in lines)
+
+
+def test_the_caveats_say_old_prices_are_adjusted_for_later_splits() -> None:
+    figures = {
+        "month_pairs": [{"marked": "12.7"}, {"marked": "16.1"}],
+        "starts": [{"years": 5, "count": 31, "ahead": 31}],
+        "small": {"amount": "150000"},
+        "fixes": {"ticks": 1, "actions": 2, "demergers": 3},
+    }
+
+    lines = backtest.caveats(figures)
+
+    assert any("adjusted for every later split and bonus" in line for line in lines)
+    assert any("only a rough guide" in line for line in lines)
 
 
 def test_the_month_end_points_are_rupees_worked_out_exactly() -> None:
@@ -248,3 +263,25 @@ def test_the_matched_basket_holds_each_month_ends_universe_in_equal_parts() -> N
     level = (1.0 + b[k] / b[first]) / 2
     assert math.isclose(values[k - first], level)
     assert math.isclose(values[-1], level * b[-1] / b[k])
+
+
+def test_a_held_stock_with_no_price_for_sixty_sessions_is_valued_at_nothing() -> None:
+    prices = [100.0, 100.0] + [math.nan] * 70 + [100.0]
+    close = array("d", prices)
+    found = History(
+        tuple(sessions(len(prices))),
+        ("A",),
+        (close,),
+        (close,),
+        (rule.carried(prices, rule.VALUE_CARRY),),
+        Fixes(0, 0, 0),
+    )
+
+    walked = backtest.money(
+        found, [at(found, 1, ["A"]), at(found, 70, [])], cash=Decimal(2000), costs=False
+    )
+
+    assert walked.values[0] == 2000.0
+    assert walked.values[rule.VALUE_CARRY + 1] == 1900.0
+    assert walked.sold == Decimal(1900)
+    assert "valued at ₹0" in dict(rule.constants_text())["No price"]
