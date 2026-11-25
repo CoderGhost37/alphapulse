@@ -44,7 +44,8 @@ Know these facts about the backend suite before you run it:
 
 - The suite truncates tables in the worktree's dev database and flushes Redis database 0. For a manual run of the app next to the tests, point `DATABASE_URL` at a second database and add `?db=1` to `REDIS_URL`.
 - Two pytest runs on one dev database break each other. Run one at a time per worktree.
-- A full run takes about 28 minutes when other builders share the VPS. Run it in the background, and run the test files for your change first.
+- A full run takes about 20 minutes when other builders share the VPS. Run it in the background. While you write a change, run `scripts/ci-local --fast`, which runs lint, types and only the tests the change can affect.
+- `clean_ops` in `backend/tests/conftest.py` empties only the tables that hold rows, and `engine` migrates only when the schema is not at head. Both leave the database as the plain statements would. Do not put the plain `TRUNCATE` of every table or an upgrade on every test back: together they cost about 12 minutes of a run.
 - A worker that a test starts must set `JOB_CATCH_UP=false`, or it runs real catch-up jobs against the network.
 
 ## Use the command line
@@ -130,7 +131,10 @@ All build work runs on the VPS, not on the Mac. Connect with `ssh kushagra-vps`.
 
 Since late November 2026 every Actions job fails in a few seconds on a billing error. Until Kushagra fixes the billing, run the same steps on the VPS before a merge:
 
-1. Run `bash ~/code/alphapulse/.data/ci-local/ci-local.sh <worktree> <gitleaks binary>` on the exact tree that you will merge. The script runs the backend, frontend and gitleaks jobs, then boots the processes and runs the Compose job's API checks against them.
+1. Run `scripts/ci-local ~/code/alphapulse/.data/tools/gitleaks` in the worktree, on the exact tree that you will merge. The script runs the backend, frontend and gitleaks jobs, then boots the processes and runs the Compose job's API checks against them. It uses the worktree's own Postgres and Redis and leaves them running.
+   - A job that already passed on the same files is skipped. The backend job's files are everything outside `frontend/`, and the frontend job's are `frontend/` and `docs/brand/`. So a fix to the frontend alone does not run the backend suite again, apart from the five test files that read across the repo. `--force` runs every job.
+   - A pass is remembered only for a clean, committed tree, under `.data/ci-passed/` of the main checkout.
+   - `scripts/ci-local --fast` is for the time a change is being written and is not a merge check. `scripts/affected-tests` picks its backend tests from the imports and the file names, and says `ALL` when it cannot tell.
 2. Post the results on the PR.
 3. Say what stayed unchecked. The VPS runs no Docker, so the image build, the container boot and the render of `compose.vps.yaml` are not run.
 

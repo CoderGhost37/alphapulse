@@ -1,3 +1,4 @@
+import functools
 import os
 from collections.abc import Iterator
 from dataclasses import asdict
@@ -7,8 +8,9 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from redis import Redis
-from sqlalchemy import Engine, func, text, update
+from sqlalchemy import Connection, Engine, func, text, update
 from sqlalchemy.orm import Session
 
 from alphapulse.db import create_db_engine
@@ -31,10 +33,26 @@ def alembic_config() -> Config:
     return Config(BACKEND / "alembic.ini")
 
 
+@functools.cache
+def _head() -> str | None:
+    return ScriptDirectory.from_config(Config(BACKEND / "alembic.ini")).get_current_head()
+
+
+def _revision(engine: Engine) -> str | None:
+    with engine.connect() as connection:
+        if connection.scalar(text("SELECT to_regclass('alembic_version')")) is None:
+            return None
+        found: str | None = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        return found
+
+
 @pytest.fixture
 def engine(alembic_config: Config) -> Iterator[Engine]:
-    command.upgrade(alembic_config, "head")
     engine = create_db_engine(Settings())
+    # Asking for the revision costs one query. Running the upgrade on every test cost minutes
+    # of the suite, and a test that leaves the schema elsewhere is still put right here.
+    if _revision(engine) != _head():
+        command.upgrade(alembic_config, "head")
     yield engine
     engine.dispose()
 
@@ -60,39 +78,144 @@ def session(engine: Engine) -> Iterator[Session]:
         transaction.rollback()
 
 
+CLEAN_OPS_TABLES = (
+    "extraction_sector",
+    "extraction_quote",
+    "extraction_proposal",
+    "extraction_run",
+    "sector_activity_series",
+    "sector_score",
+    "sector_factor_value",
+    "research_run_factor",
+    "research_run",
+    "sector_backtest_month",
+    "sector_backtest",
+    "theme_sector_exposure",
+    "theme_evidence",
+    "theme",
+    "job_run",
+    "market_day",
+    "market_calendar_year",
+    "user_settings",
+    "amfi_nav_fetch",
+    "amfi_history_window",
+    "fund_metric_snapshot",
+    "amfi_ter",
+    "amfi_ter_link",
+    "amfi_ter_line",
+    "amfi_ter_file",
+    "nav_snapshot",
+    "scheme",
+    "document_page",
+    "document_parse",
+    "source_document",
+    "raw_artifact",
+    "audit_log",
+    "macro_series_edition",
+    "macro_publication",
+    "macro_observation",
+    "macro_series",
+    "cap_list_capture",
+    "cap_list_entry",
+    "cap_list",
+    "instrument_sector",
+    "index_membership",
+    "index_import",
+    "sector",
+    "price_bar",
+    "index_bar",
+    "fundamental_snapshot",
+    "per_share_snapshot",
+    "shareholding_snapshot",
+    "auditor_concern",
+    "watchlist_entry",
+    "thesis",
+    "candidate",
+    "report_figure",
+    "research_report",
+    "news_item_instrument",
+    "news_item",
+    "instrument",
+    "upstox_instrument",
+    "auth_session",
+    "auth_failure",
+    "auth_credential",
+    "portfolio_lock",
+    "portfolio_unlock",
+    "portfolio_unlock_failure",
+    "tax_rule",
+    "scheme_tax_class",
+    "provider_status",
+    "account",
+    "transaction",
+    "lot",
+    "lot_match",
+    "corporate_action",
+    "cash_flow",
+    "index_valuation",
+    "valuation_upload",
+    "picks_plan_line",
+    "picks_plan",
+)
+
+# A sequence a rolled-back insert advanced leaves its table empty, so it is found by itself.
+_ADVANCED_SEQUENCES = text(
+    "SELECT format('%I.%I', s.schemaname, s.sequencename) "
+    "FROM pg_sequences s "
+    "JOIN pg_class c ON c.relname = s.sequencename AND c.relkind = 'S' "
+    "JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = s.schemaname "
+    "JOIN pg_depend d ON d.objid = c.oid AND d.deptype IN ('a', 'i') "
+    "JOIN pg_class t ON t.oid = d.refobjid "
+    "WHERE s.schemaname = 'public' AND s.last_value IS NOT NULL AND t.relname = ANY(:tables)"
+)
+_CASCADE = text(
+    "WITH RECURSIVE reached AS ("
+    "  SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace "
+    "  AND relname = ANY(:tables) "
+    "  UNION "
+    "  SELECT k.conrelid FROM pg_constraint k JOIN reached r ON k.confrelid = r.oid "
+    "  WHERE k.contype = 'f'"
+    ") SELECT relname FROM pg_class JOIN reached USING (oid) ORDER BY relname"
+)
+_cleaned_tables: dict[str | None, tuple[str, ...]] = {}
+
+
+def _cleaned(connection: Connection) -> tuple[str, ...]:
+    """`CLEAN_OPS_TABLES` and every table a TRUNCATE ... CASCADE of them reaches, read once
+    for each schema revision.
+    """
+    revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
+    if revision not in _cleaned_tables:
+        found = connection.scalars(_CASCADE, {"tables": list(CLEAN_OPS_TABLES)}).all()
+        _cleaned_tables[revision] = tuple(found)
+    return _cleaned_tables[revision]
+
+
 @pytest.fixture
 def clean_ops(engine: Engine) -> Iterator[Engine]:
     """For tests whose code commits: empties the job, calendar, AMFI, macro, universe,
     Sources, theme and tax tables around the test, and puts back the seeded tax profile.
+
+    It leaves the tables as `TRUNCATE CLEAN_OPS_TABLES RESTART IDENTITY CASCADE` would, and
+    touches only the ones that hold rows: that statement takes a third of a second over
+    these tables even when all are empty, twice a test.
     """
 
     def truncate() -> None:
         with engine.begin() as connection:
-            connection.execute(
+            tables = _cleaned(connection)
+            held = connection.scalars(
                 text(
-                    "TRUNCATE extraction_sector, extraction_quote, extraction_proposal, "
-                    "extraction_run, sector_activity_series, sector_score, sector_factor_value, "
-                    "research_run_factor, research_run, sector_backtest_month, sector_backtest, "
-                    "theme_sector_exposure, theme_evidence, theme, job_run, market_day, "
-                    "market_calendar_year, "
-                    "user_settings, amfi_nav_fetch, amfi_history_window, fund_metric_snapshot, "
-                    "amfi_ter, amfi_ter_link, amfi_ter_line, amfi_ter_file, nav_snapshot, scheme, "
-                    "document_page, "
-                    "document_parse, source_document, raw_artifact, "
-                    "audit_log, macro_series_edition, macro_publication, macro_observation, "
-                    "macro_series, cap_list_capture, cap_list_entry, cap_list, instrument_sector, "
-                    "index_membership, index_import, sector, price_bar, index_bar, "
-                    "fundamental_snapshot, per_share_snapshot, shareholding_snapshot, "
-                    "auditor_concern, watchlist_entry, thesis, candidate, report_figure, "
-                    "research_report, news_item_instrument, news_item, "
-                    "instrument, upstox_instrument, auth_session, auth_failure, auth_credential, "
-                    "portfolio_lock, portfolio_unlock, portfolio_unlock_failure, "
-                    "tax_rule, scheme_tax_class, provider_status, account, transaction, lot, "
-                    "lot_match, corporate_action, cash_flow, index_valuation, valuation_upload, "
-                    "picks_plan_line, picks_plan "
-                    "RESTART IDENTITY CASCADE"
+                    " UNION ALL ".join(
+                        f"SELECT '{table}' WHERE EXISTS (SELECT 1 FROM {table})"  # noqa: S608
+                        for table in tables
+                    )
                 )
-            )
+            ).all()
+            if held:
+                connection.execute(text(f"TRUNCATE {', '.join(held)} RESTART IDENTITY CASCADE"))
+            for sequence in connection.scalars(_ADVANCED_SEQUENCES, {"tables": list(tables)}):
+                connection.execute(text(f"ALTER SEQUENCE {sequence} RESTART"))
             connection.execute(
                 update(TaxProfile).values(updated_at=func.now(), **asdict(SEEDED_PROFILE))
             )
