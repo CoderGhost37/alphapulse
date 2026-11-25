@@ -1,0 +1,135 @@
+# How to develop AlphaPulse
+
+The commands, the recipes and the workflow. Read [the rules](RULES.md) before you change code, and [the architecture guide](ARCHITECTURE.md) to find where a change goes.
+
+Run backend commands in `backend/` and frontend commands in `frontend/`.
+
+## Set up a checkout
+
+You need [uv](https://docs.astral.sh/uv/) and [bun](https://bun.sh/). The local database and Redis need no Docker.
+
+1. Install the backend with `uv sync` in `backend/`.
+2. Start the local Postgres with `eval "$(../scripts/dev-db)"`. The script starts Postgres in `.data/postgres` and exports `DATABASE_URL`.
+3. Start the local Redis with `eval "$(../scripts/dev-redis)"`. The script starts `redis-server` on a socket in `.data/redis` and exports `REDIS_URL`.
+4. Apply the migrations with `uv run alembic upgrade head`.
+5. Install the frontend with `bun install` in `frontend/`.
+6. Install the git hooks once with `uv run pre-commit install`. The hooks run gitleaks and ruff.
+
+To stop the local stores, run `../scripts/dev-db stop` and `../scripts/dev-redis stop`. Never run `scripts/dev-db stop` in the main checkout on the VPS.
+
+## Run the app
+
+- Run a process with `uv run alphapulse api`, `uv run alphapulse worker` or `uv run alphapulse feed`.
+- Run the frontend with `bun run dev`. The dev server proxies the api from `127.0.0.1:8000`.
+- Set the login password with `uv run alphapulse auth set-password`. Until a password is set, every protected route answers 503.
+- To run the full stack in Docker, run `docker compose up --build` from the repo root. Then `scripts/smoke-documents http://127.0.0.1:8080` uploads a synthetic PDF through the web container.
+
+A script that logs in to a local API over plain HTTP needs `AUTH_COOKIE_SECURE=false` in that API's environment. Otherwise the browser or the script drops the cookie.
+
+## Run the checks
+
+Run every check before a commit.
+
+| Where | Command | What it checks |
+|---|---|---|
+| `backend/` | `uv run ruff check . && uv run ruff format --check .` | Lint and format. |
+| `backend/` | `uv run mypy` | Types, in strict mode. |
+| `backend/` | `uv run pytest` | The tests. They need `DATABASE_URL` and `REDIS_URL`. |
+| `frontend/` | `bun run typecheck` | Types. |
+| `frontend/` | `bun run lint` | oxlint, with warnings as errors. |
+| `frontend/` | `bun run test` | The vitest suite. |
+| `frontend/` | `bun run build` | The production build. |
+
+Know these facts about the backend suite before you run it:
+
+- The suite truncates tables in the worktree's dev database and flushes Redis database 0. For a manual run of the app next to the tests, point `DATABASE_URL` at a second database and add `?db=1` to `REDIS_URL`.
+- Two pytest runs on one dev database break each other. Run one at a time per worktree.
+- A full run takes about 28 minutes when other builders share the VPS. Run it in the background, and run the test files for your change first.
+- A worker that a test starts must set `JOB_CATCH_UP=false`, or it runs real catch-up jobs against the network.
+
+## Use the command line
+
+`uv run alphapulse --help` lists every command. The common ones:
+
+| Command | What it does |
+|---|---|
+| `uv run alphapulse job run heartbeat` | Runs one job now, in this process. |
+| `uv run alphapulse auth status` | Says whether a password and a portfolio lock are set. |
+| `uv run alphapulse calendar import --year 2027 holidays.csv` | Loads a year's holiday list from a CSV. |
+| `uv run alphapulse trades import --check export.xlsx` | Says what an import of Groww's trade export would do. Without `--check`, the command imports. |
+| `uv run alphapulse upstox check` | Proves the Upstox login with one read. |
+| `uv run alphapulse telegram test` | Sends one test message to Kushagra's chat. |
+| `uv run alphapulse tax seed-rules` | Writes the tax rules in `alphapulse.tax.rules` to the database. |
+
+## Add a job
+
+1. Write `def my_job(context: JobContext) -> int`. Return the rows changed. Make the job safe to rerun.
+2. Add a `Job(...)` to `JOBS` in `backend/src/alphapulse/jobs/registry.py`. Its schedule is a crontab line in IST.
+3. Set `blocks_picks` if the fund picks are wrong or stale while the job fails.
+
+A job's session is bound to the one connection that holds the job's lock. A job that must commit part way opens its own sessions on `context.engine`.
+
+## Add a route
+
+1. Add the route to the area's `<area>_api.py` module, or write a new module with its own router.
+2. Put a new router in `OPEN_ROUTERS` or `PORTFOLIO_ROUTERS` in `backend/src/alphapulse/api.py`. A route that returns Kushagra's book goes in a portfolio router.
+3. Name a new portfolio route in `backend/tests/test_auth_api.py`.
+4. If an open route takes `BookVisible`, add the route to `REDACTING_ROUTES` in the same test file, with a test of what the route leaves out.
+5. Give each response model a name that no other router uses. Schema names are global in the OpenAPI file, and two models with one class name collide.
+6. Run `bun run gen:api` in `frontend/` and commit the generated files.
+
+## Add a screen
+
+1. Write the screen component in `frontend/src/screens/`.
+2. Add the screen to `ENTRIES` in `frontend/src/screens/registry.ts`. Use `kind: 'screen'` for a sidebar screen and `kind: 'advanced'` for a screen outside the sidebar. For a tab, add an item to the `tabs` of a `kind: 'tabs'` entry. Every tab after the first sets `segment`.
+3. Set `locked: true` when the screen shows the portfolio.
+4. Set `param` on an advanced screen whose address takes a value, as the Dossier's `isin` does.
+
+## Change the database
+
+1. Change the model in `backend/src/alphapulse/models/`.
+2. Create the next migration with `uv run alembic revision --autogenerate --rev-id 0052 -m "add instrument"`. Use the next four-digit id after the newest file in `backend/migrations/versions/`.
+3. Write by hand any step for a CHECK on an existing table. Autogenerate misses it.
+4. Run `uv run alembic upgrade head`, then `uv run pytest tests/test_db.py`.
+
+A new value of a `StrEnum` needs a migration that swaps the CHECK. If the value is longer than the old longest value, the migration must also widen the column.
+
+## Add a setting
+
+Add a typed field to `Settings` in `backend/src/alphapulse/settings.py`. The field reads the env var of the same name. For a secret, add a field that names a file, and mount the file only into the process that needs it.
+
+When the setting must be set on the VPS, add it to the matching template in `deploy/systemd/` and say so in the PR.
+
+## Find a known trap
+
+`PROGRESS.md` has a section named "Gotchas learned the hard way". It holds the quirks of each source and the traps of each tool, measured on real data. Search that section for the module or the source before you change it.
+
+## Work on the VPS
+
+All build work runs on the VPS, not on the Mac. Connect with `ssh kushagra-vps`. Tailscale must be up on the Mac.
+
+- The main checkout is `~/code/alphapulse`. The deployed app runs from it, so do not build there.
+- Work in a worktree branched from `origin/main`. T3 Code puts its worktrees under `~/.t3/worktrees/`, and other tools use `.claude/worktrees/` in the checkout.
+- Put scratch files in `.data/`, which is gitignored. Write no files to `/tmp`, start no tmux session, and install nothing outside the project without asking.
+- `uv` is at `~/.local/bin/uv`, so put that directory on `PATH` first. `bun`, `gh` and `git` are installed for every user.
+- `gh` is logged in as CoderGhost37, with the `workflow` scope.
+- The VPS has 2 CPUs and 8 GB. Keep to about three agents at once.
+
+## Commit and open a PR
+
+- Use one branch and one PR per build-order item. Make small, ordered commits that each pass the checks.
+- Write Conventional Commits: `type(scope): subject`, imperative, with no trailing period. The scopes are `backend`, `frontend`, `compose`, `ci` and `docs`.
+- Give the PR body these sections in this order: Why, What changed, Scope, Blast Radius, Verification. Use no em dashes.
+- CI must be green: ruff, mypy, pytest, the frontend checks, gitleaks and the Compose boot. `.github/workflows/ci.yml` defines the jobs.
+- Kushagra gave standing permission to merge a PR without asking, once the checks are green. Merge with a merge commit, then delete the branch and the worktree.
+- Stop the worktree's dev database and copy any evidence you need out of the worktree before you merge with `--delete-branch`. The merge removes the worktree.
+
+### While GitHub Actions cannot run
+
+Since late November 2026 every Actions job fails in a few seconds on a billing error. Until Kushagra fixes the billing, run the same steps on the VPS before a merge:
+
+1. Run `bash ~/code/alphapulse/.data/ci-local/ci-local.sh <worktree> <gitleaks binary>` on the exact tree that you will merge. The script runs the backend, frontend and gitleaks jobs, then boots the processes and runs the Compose job's API checks against them.
+2. Post the results on the PR.
+3. Say what stayed unchecked. The VPS runs no Docker, so the image build, the container boot and the render of `compose.vps.yaml` are not run.
+
+Use GitHub CI again once it runs.

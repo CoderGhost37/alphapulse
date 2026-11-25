@@ -1,0 +1,79 @@
+# About AlphaPulse
+
+AlphaPulse is a private dashboard for one person, Kushagra. It covers Indian stocks, mutual funds, and gold and silver ETFs. It reads market data, his holdings and fund disclosures, works out what to do, and tells him. He places every order himself in his broker's app.
+
+This guide explains what the app does and why. For where the code lives, read [the architecture guide](ARCHITECTURE.md).
+
+## What the app does today
+
+Since 24 Nov 2026 the app is a recommendation system that follows mutual fund managers. Kushagra's words were "instead of detailed research, why not track India's fund managers".
+
+Once a month, each AMC publishes what every scheme holds. The app adds those holdings up and applies one rule:
+
+- The fund picks are the 25 Indian stocks (`LIST_SIZE`) with the largest summed weight across India's diversified equity schemes. Sectoral and thematic schemes are left out.
+- The target for each pick is its share of the total weight of the 25, capped at 10% (`MAX_WEIGHT_PCT`).
+- The app compares the targets with his latest Groww holdings. A pick he lacks is a Buy. A held pick that is 1 point or more off its target (`BAND_PCT`) is an Add or a Trim. A held pick inside that band is a Hold.
+- A holding ranked 26 to 35 (`EXIT_RANK`) is a Keep. A holding below rank 35, or held by no fund, is a Sell.
+
+The constants are in `backend/src/alphapulse/picks/method.py`. If a number here differs from the code, the code is right.
+
+Every order is at the market, as soon as the month's list is out. The app has no target price and no fair value. The screens store nothing derived, so a change to a constant in the rule changes every screen at once. The monthly digest is the exception. It keeps what it said on the day it was built.
+
+Change the rule only in `backend/src/alphapulse/picks/method.py`.
+
+## What he sees
+
+The sidebar has six entries.
+
+| Entry | What it shows |
+|---|---|
+| Today | The action for each of his holdings and each pick he lacks. |
+| Fund picks | The top 25 stocks and the month's movers. |
+| Portfolio | Holdings, and the Tax tab with tax lots, the sell preview and realised gains. |
+| Market | The Nifty 50 strip, FII and DII flows, and the News tab. |
+| Alerts | The inbox of suggestions and reminders. |
+| Settings | Settings, the System tab with jobs and connections, and the Advanced tab. |
+
+The Advanced tab lists the screens that stay outside the sidebar: Dossier, Funds, Watchlist, Rules, Sectors, Screen, Candidates and Journal.
+
+The app also copies some suggestions to Telegram. Those are the monthly fund picks digest, rule events, an expiring Upstox token, the reminder for AMC files, and a failure of a job that the picks depend on.
+
+## What the app never does
+
+- It never places, changes or cancels an order. It has no code that could.
+- It never scrapes a website. [The data sources guide](DATA-SOURCES.md) lists what it may read.
+- It never sends a confidential document to an AI provider. Only documents that Kushagra marked as safe to send go to OpenAI, under a monthly cap that he sets, US$10 by default.
+- It never holds money as a float. Every amount is an exact decimal from the database to the screen.
+
+## Who can see what
+
+The app has one login password. Nothing listens on a public interface. Kushagra reaches the app over his tailnet.
+
+The portfolio lock is a second password. With it set, someone who has the login password sees the general screens and nothing of his book. Today, Portfolio, Alerts and Rules show an unlock card until that browser enters the portfolio password. The api enforces the lock, so the frontend cannot leak a locked route.
+
+## What is built but paused
+
+The app was first designed around a top-down research funnel. The funnel reads macro data, scores sectors with Z-scores, screens the Nifty 500, and compares companies inside a sector. That work is built and kept, and its screens are the advanced screens. Fund picks replaced the funnel as the way the app recommends, so no funnel item is next unless Kushagra asks.
+
+The two plans still describe the design:
+
+- [The build plan](plan-fable.md) is the design contract for the dashboard, with the numbered build-order items that `PROGRESS.md` refers to.
+- [The research funnel plan](plan-research-funnel.md) is the design of the funnel, with items R0 to R8.
+
+`PROGRESS.md` at the repo root says what is built, what was decided and when, and what is next.
+
+## Words this repo uses
+
+| Word | Meaning |
+|---|---|
+| The book | Kushagra's holdings, their quantities and values, his trades, gains and tax, and what to do about a holding. |
+| Fund month | One month of AMC portfolio disclosures, stored whole from one file. |
+| Pick | One of the 25 stocks on the fund picks list. |
+| Suggestion | One item in the Alerts inbox. A rule event, a reminder, a job failure or the monthly digest becomes one. |
+| Rule event | One time a rule fired on a session, stored with every input. |
+| Raw artifact | A file a job downloaded or Kushagra uploaded, kept on disk by its content hash. |
+| Ledger | His transactions as entered or imported. |
+| Lot | One purchase, tracked until it is sold. The lots give the tax figures. |
+| Session | A trading day on NSE, in IST. |
+| Tier A metric | A company metric that is worked out from stored statements. Tier B metrics come only from uploaded documents. |
+| Followed name | A stock, ETF or index that the feed subscribes to, because he holds it, watches it, or the market strip shows it. |
