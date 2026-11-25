@@ -10,13 +10,13 @@ from api_client import api_client, lock_portfolio
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from picks_seed import groww
-from sqlalchemy import Engine
+from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session
 from trendcalm_seed import isin, market
 
 from alphapulse import trendcalm_api
 from alphapulse.api import create_app
-from alphapulse.models import ProviderStatus
+from alphapulse.models import PriceBar, ProviderStatus
 from alphapulse.models.enums import Provider
 from alphapulse.settings import Settings
 from alphapulse.trendcalm import rule, store
@@ -328,3 +328,26 @@ def test_an_incomplete_groww_sync_sizes_nothing(clean_ops: Engine, seeded: dict[
         body = advice(client).json()
 
     assert (body["sizing"], body["groww_waiting"]) == (False, "incomplete_groww_sync")
+
+
+def test_a_member_with_no_recent_close_waits_for_its_price(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        latest = store.latest_review(session)
+        assert latest is not None
+        quiet = latest.members["rows"][0]["isin"]
+        session.execute(
+            delete(PriceBar).where(
+                PriceBar.instrument_id == seeded[int(quiet[3:8])],
+                PriceBar.starts_at >= datetime(2025, 5, 29, tzinfo=UTC) - timedelta(hours=6),
+            )
+        )
+        groww(session, date(2025, 5, 30), [])
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    rows = {b["isin"]: b for b in body["buys"]}
+    assert (rows[quiet]["sizing"], rows[quiet]["shares"]) == ("stale_price", None)
+    assert rows[quiet]["price"]["close_date"] == "2025-05-28"

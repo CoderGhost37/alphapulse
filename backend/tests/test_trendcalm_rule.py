@@ -639,3 +639,20 @@ def test_only_a_member_kept_by_the_young_winner_test_says_it_was_kept() -> None:
     entrants = [m for m in found.members if m.isin in found.entrants]
     assert any((m.trend_rank or 0) > 20 for m in entrants if m.sleeve is Sleeve.TREND)
     assert all(kept[m.isin] is None for m in entrants)
+
+
+def test_a_buy_is_sized_only_from_a_current_close() -> None:
+    advice = rule.advise(
+        latest([member(1, Sleeve.TREND), member(2, Sleeve.CALM)]),
+        [],
+        {},
+        {isin(1): Close(date(2026, 5, 27), Decimal(700)), isin(2): close("700")},
+        Decimal(150000),
+        TRADE,
+        {},
+        fresh_from=date(2026, 5, 29),
+    )
+
+    sizes = {line.member.isin: line.sizing for line in advice.buys}
+    assert sizes[isin(1)] == rule.StalePrice()
+    assert isinstance(sizes[isin(2)], Shares)

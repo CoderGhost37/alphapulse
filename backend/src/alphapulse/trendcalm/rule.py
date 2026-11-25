@@ -856,7 +856,12 @@ class NoPrice:
     pass
 
 
-Sizing = Shares | AboveSlot | NoPrice
+@dataclass(frozen=True)
+class StalePrice:
+    """Its latest close is older than the session before the latest stored one."""
+
+
+Sizing = Shares | AboveSlot | NoPrice | StalePrice
 
 
 @dataclass(frozen=True)
@@ -925,6 +930,7 @@ def advise(
     fund_ranks: Mapping[str, int],
     *,
     book_known: bool = True,
+    fresh_from: date | None = None,
 ) -> Advice:
     """What to do for one book. A member he does not hold is a buy of a slot, a `SLOTS`th of
     `budget`. A member he holds is a fact, never a top-up, a trim or a claim on the budget. A
@@ -932,7 +938,8 @@ def advise(
     bought for this rule. In the days orders are sized in it lists every leaver of the latest
     review; at any time, every leaver he still holds. No other holding is listed. Nothing is
     sized unless `book_known`: Groww's latest sync is his whole book today, so a buy is never
-    sized for a stock he already holds.
+    sized for a stock he already holds. A buy is sized only from a close on or after
+    `fresh_from`, the session before the latest stored one.
     """
     in_window = latest.trade <= today <= window_ends(latest.trade)
     sizing = book_known and in_window
@@ -949,6 +956,8 @@ def advise(
         if sizing:
             if close is None or close.price <= 0:
                 found = NoPrice()
+            elif fresh_from is not None and close.day < fresh_from:
+                found = StalePrice()
             else:
                 shares = int(slot // close.price)
                 if shares < 1:

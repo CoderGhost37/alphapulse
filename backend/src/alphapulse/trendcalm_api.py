@@ -10,12 +10,14 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from alphapulse.clock import IST
 from alphapulse.holdings.broker import broker_book
 from alphapulse.http_body import problems
 from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
+from alphapulse.models import IndexBar
 from alphapulse.picks import method as picks_method
 from alphapulse.picks import plan_store
 from alphapulse.picks import read as picks_read
@@ -23,7 +25,7 @@ from alphapulse.picks.plan import PlanWaiting
 from alphapulse.picks.plan_store import CASH_PATTERN
 from alphapulse.system_api import Db, IstDatetime, Now
 from alphapulse.trendcalm import rule, store
-from alphapulse.trendcalm.rule import AboveSlot, LeftWhy, NoPrice, Shares, Sleeve
+from alphapulse.trendcalm.rule import AboveSlot, LeftWhy, NoPrice, Shares, Sleeve, StalePrice
 
 router = APIRouter(prefix="/api/trendcalm", tags=["trendcalm"])
 # What the rule means for his own holdings, which api.py puts behind the portfolio lock.
@@ -368,8 +370,9 @@ class TrendCalmBuyOut(TrendCalmStockOut):
     sleeve: Sleeve
     reason: TrendCalmReasonOut
     price: TrendCalmCloseOut | None
-    sizing: Literal["shares", "above_slot", "no_price", "not_sized"] = Field(
-        description="not_sized outside the days orders are sized in."
+    sizing: Literal["shares", "above_slot", "no_price", "stale_price", "not_sized"] = Field(
+        description="not_sized outside the days orders are sized in; stale_price when its "
+        "latest close is older than the session before the latest stored one."
     )
     shares: int | None
     amount: str | None
@@ -446,6 +449,19 @@ def _sizes_until(advice: rule.Advice, synced_on: date | None, calendar: Calendar
     return min(advice.window_ends, calendar.next_trading_day(synced_on))
 
 
+def _fresh_from(db: Db) -> date | None:
+    """The session before the latest stored one: a close older than it is not sized from."""
+    days = list(
+        db.scalars(
+            select(IndexBar.day)
+            .where(IndexBar.index_code == rule.SESSION_INDEX)
+            .order_by(IndexBar.day.desc())
+            .limit(2)
+        )
+    )
+    return days[-1] if days else None
+
+
 def _fund_ranks(db: Db) -> dict[str, int]:
     month = picks_read.current_month(db)
     if month is None:
@@ -484,13 +500,14 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
         today,
         _fund_ranks(db),
         book_known=waiting is None,
+        fresh_from=_fresh_from(db),
     )
     found = store.named(db, isins)
     calendar = load_calendar(db)
     _, trade = rule.next_review(latest.signal, calendar)
     buys = []
     for line in advice.buys:
-        sizing: Literal["shares", "above_slot", "no_price", "not_sized"]
+        sizing: Literal["shares", "above_slot", "no_price", "stale_price", "not_sized"]
         match line.sizing:
             case Shares():
                 sizing = "shares"
@@ -498,6 +515,8 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
                 sizing = "above_slot"
             case NoPrice():
                 sizing = "no_price"
+            case StalePrice():
+                sizing = "stale_price"
             case _:
                 sizing = "not_sized"
         sized = line.sizing if isinstance(line.sizing, Shares) else None
