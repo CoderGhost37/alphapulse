@@ -1,0 +1,135 @@
+"""The Trend and Calm routes: 404 before a run, the open page that names no holding, and the
+advice behind the portfolio lock with its budget checks."""
+
+from collections.abc import Iterator
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+import pytest
+from api_client import api_client, lock_portfolio
+from conftest import FakeClock
+from fastapi.testclient import TestClient
+from picks_seed import groww
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+from trendcalm_seed import market
+
+from alphapulse.api import create_app
+from alphapulse.settings import Settings
+from alphapulse.trendcalm import rule, store
+
+# The trade session of the review the seed makes due.
+TRADE = datetime(2025, 6, 2, 9, 0, tzinfo=UTC)
+
+
+def client_at(engine: Engine, at: datetime) -> TestClient:
+    return api_client(create_app(Settings(), clock=FakeClock(at, step=timedelta(0))))
+
+
+@pytest.fixture
+def seeded(clean_ops: Engine) -> Iterator[dict[int, int]]:
+    with Session(clean_ops) as session:
+        ids = market(session)
+        store.take(session, TRADE)
+        session.commit()
+    yield ids
+
+
+def advice(client: TestClient, budget: Any = "150000") -> Any:
+    return client.post("/api/trendcalm/advice", json={"budget": budget})
+
+
+def test_before_a_run_the_page_is_404(clean_ops: Engine) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        response = client.get("/api/trendcalm")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "The Trend and Calm job has not stored a run yet."}
+
+
+def test_the_page_shows_the_rule_the_latest_review_its_members_and_the_record(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        body = client.get("/api/trendcalm").json()
+
+    assert body["review"]["trade_date"] == "2025-06-02"
+    assert body["review"]["open"] is True
+    assert body["next_review"] == {"signal_date": "2025-11-28", "trade_date": "2025-12-01"}
+    assert len(body["members"]) == 2 * rule.SLEEVE_SIZE
+    first = body["members"][0]
+    assert first["name"].startswith("Stock ")
+    assert first["price"]["close_date"] == "2025-05-30"
+    assert {m["sleeve"] for m in body["members"]} == {"trend", "calm"}
+    assert body["record"]["label"] == "recomputed history"
+    assert body["record"]["chart"][0]["nifty"] == body["record"]["start_amount"]
+    assert any("Nifty 500 today" in line for line in body["caveats"])
+    assert len(body["rule_text"]) == 3
+    assert body["restated"] is False
+
+
+def test_the_page_does_not_change_with_his_holdings(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        before = client.get("/api/trendcalm").json()
+        with Session(clean_ops) as session:
+            groww(session, date(2025, 5, 30), [(seeded[1], "7", "100")])
+            session.commit()
+        after = client.get("/api/trendcalm").json()
+
+    assert after == before
+
+
+def test_in_the_thirty_days_a_member_he_lacks_is_sized_and_one_he_holds_is_a_fact(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        page = client.get("/api/trendcalm").json()
+        held = page["members"][0]["isin"]
+        number = int(held[3:8])
+        with Session(clean_ops) as session:
+            groww(session, date(2025, 5, 30), [(seeded[number], "7", "100")])
+            session.commit()
+        response = advice(client)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["budget"], body["slot"], body["sizing"]) == ("150000.00", "7500.00", True)
+    assert body["review_date"] == "2025-06-02"
+    assert body["window_ends"] == "2025-07-01"
+    assert [(h["isin"], h["quantity"]) for h in body["held"]] == [(held, "7")]
+    assert held not in {b["isin"] for b in body["buys"]}
+    assert len(body["buys"]) == 2 * rule.SLEEVE_SIZE - 1
+    sized = [b for b in body["buys"] if b["sizing"] == "shares"]
+    assert sized
+    for buy in sized:
+        assert float(buy["amount"]) <= 7500
+        assert float(buy["charges"]) > 0
+    assert body["groww_synced_at"] is not None
+
+
+def test_outside_the_thirty_days_nothing_is_sized(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with client_at(clean_ops, TRADE + timedelta(days=30)) as client:
+        body = advice(client).json()
+
+    assert body["sizing"] is False
+    assert {b["sizing"] for b in body["buys"]} == {"not_sized"}
+    assert body["next_review"] == "2025-12-01"
+
+
+@pytest.mark.parametrize("budget", ["0", "0.00", "-5", "abc", "1234567890123", "1.234", 150000])
+def test_the_budget_is_above_zero_with_at_most_twelve_whole_digits(
+    clean_ops: Engine, seeded: dict[int, int], budget: Any
+) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        assert advice(client, budget).status_code == 422
+
+
+def test_the_advice_needs_the_portfolio_unlock(clean_ops: Engine, seeded: dict[int, int]) -> None:
+    lock_portfolio(clean_ops)
+    with client_at(clean_ops, TRADE) as client:
+        assert advice(client).status_code == 423
+        assert client.get("/api/trendcalm").status_code == 200

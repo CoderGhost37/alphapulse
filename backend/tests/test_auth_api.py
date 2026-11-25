@@ -89,6 +89,7 @@ PORTFOLIO_ROUTES = {
     ("GET", "/api/raw-artifacts/{artifact_id}"),
     ("GET", "/api/raw-artifacts/{artifact_id}/content"),
     ("GET", "/api/audit-log"),
+    ("POST", "/api/trendcalm/advice"),
 }
 # Routes anyone logged in may read that could name a holding, so they read the lock and leave
 # it out. Each has a test of what it leaves out.
