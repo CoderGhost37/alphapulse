@@ -7,6 +7,8 @@ Holding 50 of stock 1, 10 of stock 30 and 10 of stock 40 gives a trim of 47 of s
 stock 30 (rank 30), a sale of stock 40 (rank 40) and a buy of each other pick.
 """
 
+import threading
+import time
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -14,8 +16,9 @@ from typing import Any
 import pytest
 from api_client import api_client, lock_portfolio
 from conftest import FakeClock
-from picks_seed import ingest, isin, month, row, standard_rows
-from sqlalchemy import Engine, select
+from ledger_seed import listed_action
+from picks_seed import bar, ingest, isin, month, row, standard_rows
+from sqlalchemy import Engine, select, text, update
 from sqlalchemy.orm import Session
 from test_picks_api import NOW, World, by_isin, october, today
 
@@ -25,8 +28,9 @@ from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
 from alphapulse.market_calendar import Holiday
 from alphapulse.market_calendar_store import import_holiday_list
-from alphapulse.models import PicksPlan
-from alphapulse.models.enums import JobStatus, Source
+from alphapulse.models import Instrument, PicksPlan
+from alphapulse.models.enums import JobStatus, ListedAction, Source
+from alphapulse.picks import plan_store
 from alphapulse.picks.charges import Side, charges
 from alphapulse.settings import Settings
 
@@ -65,10 +69,21 @@ def tick(world: World, plan_id: int, i: int, placed: bool = True, at: datetime =
         )
 
 
-def corrected(world: World, at: datetime) -> None:
+def corrected(world: World, at: datetime, drop: int | None = None) -> None:
+    """A corrected October file. `drop` leaves that stock out of it."""
     rows = standard_rows(40)
     rows[35] = row(36, "640.5000")
-    ingest(world.engine, world.store, month("2026-10", rows, previous="2026-09"), at)
+    rows = [r for r in rows if r["isin"] != (None if drop is None else isin(drop))]
+    document = month("2026-10", rows, previous="2026-09", read=331)
+    ingest(world.engine, world.store, document, at)
+
+
+def split(world: World, i: int, ex_date: date) -> None:
+    """A 2-for-1 split of stock `i`, ex on `ex_date`."""
+    with Session(world.engine) as session:
+        stock = session.get_one(Instrument, world.ids[i])
+        listed_action(session, world.store, stock, ListedAction.SPLIT, ex_date, (1, 2))
+        session.commit()
 
 
 # The job
@@ -189,6 +204,159 @@ def test_the_rebuild_command_builds_nothing_without_a_groww_sync(
     assert plans(world) == []
 
 
+def test_a_ticked_plan_stays_after_a_rule_change_and_says_so(world: World) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+    tick(world, built.id, 40)
+    with Session(world.engine) as session:
+        session.execute(update(PicksPlan).values(rule="20/30/10/1"))
+        session.commit()
+
+    assert run(world, NOW + timedelta(minutes=10)) == 0
+
+    plan = today(world)["plan"]
+    assert (plan["id"], plan["rule_changed"], plan["steps_done"]) == (built.id, True, 1)
+
+
+def test_the_stored_budget_is_the_stored_stock_value_less_the_kept_value(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    # Closes of 20.00006 and 10.00006 give 30.00012 of stock money, 10.00006 of it kept. Rounded
+    # to four places each, 30.0001 less 10.0001 is 20.0000, where the budget rounds to 20.0001.
+    with Session(world.engine) as session:
+        bar(session, world.ids[1], date(2026, 11, 21), "20.00006", "20", "21")
+        bar(session, world.ids[30], date(2026, 11, 21), "10.00006", "10", "11")
+        session.commit()
+    world.holds([(1, "1"), (30, "1")])
+
+    assert run(world) > 0
+
+    (built,) = plans(world)
+    assert (built.stock_value, built.kept_value, built.budget) == (
+        D("30.0001"),
+        D("10.0001"),
+        D("20.0000"),
+    )
+
+
+def test_a_tick_that_lands_after_a_replacement_is_refused(world: World) -> None:
+    ready(world)
+    run(world)
+    (old,) = plans(world)
+    corrected(world, NOW + timedelta(minutes=5))
+    answers: list[int] = []
+
+    with Session(world.engine) as building:
+        built = plan_store.build(building, NOW + timedelta(minutes=10))
+        assert built.plan_id is not None
+        # The tick comes while the new plan is written and not yet committed.
+        ticking = threading.Thread(
+            target=lambda: answers.append(tick(world, old.id, 40).status_code)
+        )
+        ticking.start()
+        until_a_lock_is_awaited(world.engine)
+        building.commit()
+    ticking.join(timeout=30)
+
+    assert answers == [409]
+    body = today(world)
+    assert body["plan"]["id"] == built.plan_id
+    assert by_isin(body)[isin(40)]["step"]["placed_at"] is None
+    with Session(world.engine) as session:
+        assert (
+            session.scalar(text("SELECT count(*) FROM picks_plan_line WHERE placed_at IS NOT NULL"))
+            == 0
+        )
+
+
+def until_a_lock_is_awaited(engine: Engine) -> None:
+    for _ in range(1000):
+        with engine.connect() as connection:
+            waiting = connection.scalar(
+                text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+            )
+        if waiting:
+            return
+        time.sleep(0.01)
+    raise AssertionError("the tick never waited for the plan's lock")
+
+
+def test_a_stock_dropped_by_a_corrected_file_still_shows_in_a_ticked_plan(world: World) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+    tick(world, built.id, 40)
+    before = by_isin(today(world))[isin(5)]
+
+    corrected(world, NOW + timedelta(minutes=5), drop=5)
+    assert run(world, NOW + timedelta(minutes=10)) == 0
+
+    body = today(world)
+    assert (body["plan"]["id"], body["plan"]["list_changed_on"], body["plan_waiting"]) == (
+        built.id,
+        "2026-11-23",
+        None,
+    )
+    dropped = by_isin(body)[isin(5)]
+    assert (dropped["action"], dropped["standing"], dropped["industry"]) == (
+        "buy",
+        before["standing"],
+        "Banks",
+    )
+    assert dropped["standing"]["rank"] == 5
+    assert by_isin(body)[isin(40)]["step"]["placed_at"] is not None
+    # The month as the plan was built from it, not as corrected.
+    assert body["month"]["schemes_read"] == 330
+
+
+# Splits and bonuses
+
+SPLIT_HOLDINGS = [(1, "50"), (2, "1"), (30, "10"), (40, "10")]
+
+
+def test_an_add_doubled_by_a_split_is_not_done_and_leaves_the_plan_untouched(
+    world: World,
+) -> None:
+    world.stocks(40)
+    october(world)
+    world.holds(SPLIT_HOLDINGS)
+    run(world)
+    add = by_isin(today(world))[isin(2)]
+    assert (add["action"], add["step"]["expected_quantity"]) == ("add", "2.000000")
+    # Ex on the build day, after the Groww holdings the plan was built from: 1 share becomes 2
+    # with no purchase.
+    split(world, 2, date(2026, 11, 23))
+    world.holds([(1, "50"), (2, "2"), (30, "10"), (40, "10")], on=date(2026, 11, 23))
+
+    body = today(world)
+
+    step = by_isin(body)[isin(2)]["step"]
+    assert (step["split_since"], step["groww_done"], step["groww_differs"]) == (
+        "2026-11-23",
+        False,
+        True,
+    )
+    assert (step["groww_quantity"], step["shares_left"]) == ("2.000000", None)
+    assert body["plan"]["steps_done"] == 0
+    corrected(world, NOW + timedelta(minutes=5))
+    assert run(world, NOW + timedelta(minutes=10)) > 0
+    assert len(plans(world)) == 2
+
+
+def test_a_split_announced_for_a_later_day_is_not_flagged(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    world.holds(SPLIT_HOLDINGS)
+    run(world)
+    split(world, 2, date(2026, 11, 24))
+    world.holds([(1, "50"), (2, "2"), (30, "10"), (40, "10")], on=date(2026, 11, 23))
+
+    step = by_isin(today(world))[isin(2)]["step"]
+
+    assert (step["split_since"], step["groww_done"]) == (None, True)
+
+
 # The read
 
 
@@ -224,8 +392,12 @@ def test_the_plan_states_its_money_and_each_step_its_figures(world: World) -> No
         "2026-11-21",
         "2026-12-10",
     )
-    # Neither sold stock has a trade on file, so neither sale's tax is estimated.
-    assert (plan["tax"], plan["tax_unestimated"]) == ("0.0000", 2)
+    # Neither sold stock has a trade on file, so no sale's tax is estimated and there is no total.
+    assert (plan["tax"], plan["tax_unestimated"], plan["tax_refused"]) == (
+        None,
+        2,
+        "The plan's 2 sales have no tax estimate, so there is no total.",
+    )
     assert sell["step"]["tax_refused"].startswith("No trades in S40 are on file")
     assert (plan["steps_done"], plan["steps_total"]) == (0, 26)
     assert sell["step"]["expected_quantity"] == "0.000000"
@@ -253,6 +425,9 @@ def test_groww_shows_a_step_done_or_moved_short_of_done(world: World) -> None:
     steps = {i: by_isin(body)[isin(i)]["step"] for i in (40, 1, 2, 30, 4)}
     assert (steps[40]["groww_quantity"], steps[40]["groww_done"]) == ("0", True)
     assert (steps[1]["groww_done"], steps[1]["groww_differs"]) == (False, True)
+    # 37 more of the trim's 47 to sell, down from 40 to the 3 the plan aims for.
+    assert steps[1]["shares_left"] == "37.000000"
+    assert (steps[40]["shares_left"], steps[2]["shares_left"]) == (None, None)
     assert (steps[2]["groww_done"], steps[2]["groww_differs"]) == (True, False)
     assert (steps[30]["groww_done"], steps[30]["groww_differs"]) == (False, False)
     assert (steps[4]["groww_quantity"], steps[4]["groww_done"]) == ("0", False)

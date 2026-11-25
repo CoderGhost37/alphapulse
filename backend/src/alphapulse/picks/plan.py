@@ -2,8 +2,9 @@
 plan, the plan's lines from `method.advise`, the method's actions again from stored lines, what
 Groww shows of each step, and the plan's costs. No database, no clock.
 
-A plan is `method.advise()`'s output on the day it is built, stored whole. Nothing resizes a
-step afterwards, so a sale already placed does not shrink the buys.
+A plan is `method.advise()`'s output on the day it is built, stored whole with each stock's
+standing in that day's list. Nothing resizes a step afterwards, so a sale already placed does
+not shrink the buys, and a corrected list never changes what a plan says.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -21,8 +22,8 @@ from alphapulse.picks.method import (
     Advice,
     BelowOneShare,
     Buy,
+    Changes,
     Close,
-    Consensus,
     Held,
     Hold,
     HoldWhy,
@@ -30,8 +31,10 @@ from alphapulse.picks.method import (
     NoBudget,
     NoPrice,
     Pick,
+    Ranked,
     Sell,
     Shares,
+    Stock,
     Trim,
 )
 
@@ -55,11 +58,9 @@ class PlanWaiting(StrEnum):
     NO_STOCK_MONEY = "no_stock_money"
     # Every condition holds, and the `picks_plan` job builds it on its next run.
     NOT_BUILT = "not_built"
-    # The current plan names a stock the corrected list no longer has.
-    LIST_CHANGED = "list_changed"
 
 
-def _money(value: Decimal) -> Decimal:
+def money(value: Decimal) -> Decimal:
     return value.quantize(MONEY, ROUND_HALF_EVEN)
 
 
@@ -110,6 +111,19 @@ class Line:
     uncapped_weight_pct: Decimal | None
     hold_why: PlanHoldWhy | None
     charges: Decimal | None
+    # The stock's standing in the list the plan was built from. None for a sale of a stock no
+    # fund holds.
+    rank: int | None = None
+    previous_rank: int | None = None
+    total_weight_pct: Decimal | None = None
+    schemes: int | None = None
+    amcs: int | None = None
+    share_pct: Decimal | None = None
+    added: int | None = None
+    increased: int | None = None
+    reduced: int | None = None
+    removed: int | None = None
+    industry: str | None = None
     short_gain: Decimal | None = None
     long_gain: Decimal | None = None
     tax_refused: str | None = None
@@ -132,9 +146,28 @@ def _priced(close: Close | None) -> Close:
     return close
 
 
+def _standing(ranked: Ranked | None) -> dict[str, object]:
+    if ranked is None:
+        return {}
+    stock = ranked.stock
+    return {
+        "rank": ranked.rank,
+        "previous_rank": ranked.previous_rank,
+        "total_weight_pct": stock.total_weight_pct,
+        "schemes": stock.schemes,
+        "amcs": stock.amcs,
+        "share_pct": stock.share_pct,
+        "added": stock.changes.added,
+        "increased": stock.changes.increased,
+        "reduced": stock.changes.reduced,
+        "removed": stock.changes.removed,
+        "industry": stock.industry,
+    }
+
+
 def _of_pick(pick: Pick) -> dict[str, object]:
     stock = pick.ranked.stock
-    return {
+    return _standing(pick.ranked) | {
         "isin": stock.isin,
         "instrument_id": stock.instrument_id,
         "name": stock.name,
@@ -177,7 +210,7 @@ EMPTY: dict[str, object] = {
 
 
 def _step(side: Side, shares: Shares) -> dict[str, object]:
-    amount = _money(shares.amount)
+    amount = money(shares.amount)
     return {
         "shares": Decimal(shares.count),
         "amount": amount,
@@ -188,16 +221,20 @@ def _step(side: Side, shares: Shares) -> dict[str, object]:
 def _line(position: int, action: Action) -> Line:
     fields: dict[str, object] = {**EMPTY, "position": position}
     match action:
-        case Sell(held=held, current_weight_pct=current):
-            amount = _money(held.quantity * _priced(held.close).price)
-            fields |= _of_held(held) | {
-                "action": PlanAction.SELL,
-                "shares": held.quantity,
-                "amount": amount,
-                "expected_quantity": ZERO,
-                "current_weight_pct": current,
-                "charges": charges(Side.SELL, amount).total,
-            }
+        case Sell(standing=standing, held=held, current_weight_pct=current):
+            amount = money(held.quantity * _priced(held.close).price)
+            fields |= (
+                _of_held(held)
+                | _standing(standing)
+                | {
+                    "action": PlanAction.SELL,
+                    "shares": held.quantity,
+                    "amount": amount,
+                    "expected_quantity": ZERO,
+                    "current_weight_pct": current,
+                    "charges": charges(Side.SELL, amount).total,
+                }
+            )
         case Trim(pick=pick, held=held, shares=shares, current_weight_pct=current):
             fields |= (
                 _of_held(held)
@@ -229,7 +266,7 @@ def _line(position: int, action: Action) -> Line:
                     "sizing": PlanSizing.SHARES,
                     "price": shares.close.price,
                     "price_day": shares.close.day,
-                    "target_value": None if target is None else _money(target),
+                    "target_value": None if target is None else money(target),
                     "held_quantity": ZERO,
                     "expected_quantity": Decimal(shares.count),
                     "current_weight_pct": ZERO,
@@ -241,7 +278,7 @@ def _line(position: int, action: Action) -> Line:
                 "sizing": PlanSizing.BELOW_ONE_SHARE,
                 "price": close.price,
                 "price_day": close.day,
-                "target_value": None if target is None else _money(target),
+                "target_value": None if target is None else money(target),
                 "held_quantity": ZERO,
                 "current_weight_pct": ZERO,
             }
@@ -258,11 +295,15 @@ def _line(position: int, action: Action) -> Line:
                     "hold_why": PlanHoldWhy(why.value),
                 }
             )
-        case Keep(held=held):
-            fields |= _of_held(held) | {
-                "action": PlanAction.KEEP,
-                "expected_quantity": held.quantity,
-            }
+        case Keep(standing=standing, held=held):
+            fields |= (
+                _of_held(held)
+                | _standing(standing)
+                | {
+                    "action": PlanAction.KEEP,
+                    "expected_quantity": held.quantity,
+                }
+            )
     return Line(**fields)  # type: ignore[arg-type]
 
 
@@ -304,19 +345,56 @@ def _weight(value: Decimal | None) -> Decimal:
     return value.quantize(HUNDREDTH)
 
 
-def actions(stored: Sequence[Line], consensus: Consensus) -> tuple[Action, ...] | None:
-    """The method's actions again from a plan's lines, standing in the list as `consensus`
-    states it now. None when a pick or kept stock of the plan is no longer in the list.
+def _ranked(line: Line) -> Ranked | None:
+    """The stock's standing as the line stored it. The figures the screen never shows are left
+    empty.
+    """
+    if line.rank is None:
+        return None
+    if (
+        line.total_weight_pct is None
+        or line.schemes is None
+        or line.amcs is None
+        or line.share_pct is None
+        or line.added is None
+        or line.increased is None
+        or line.reduced is None
+        or line.removed is None
+        or line.industry is None
+    ):
+        raise ValueError(f"plan line {line.isin} has a rank but not its standing")
+    stock = Stock(
+        isin=line.isin,
+        name=line.name,
+        industry=line.industry,
+        foreign=False,
+        total_weight_pct=line.total_weight_pct,
+        schemes=line.schemes,
+        amcs=line.amcs,
+        value_crore=ZERO,
+        share_pct=line.share_pct,
+        changes=Changes(line.added, line.increased, line.reduced, line.removed),
+        previous_total_weight_pct=None,
+        previous_schemes=None,
+        instrument_id=line.instrument_id,
+        symbol=line.symbol,
+    )
+    return Ranked(stock, line.rank, line.previous_rank)
+
+
+def actions(stored: Sequence[Line]) -> tuple[Action, ...]:
+    """The method's actions again from a plan's lines alone, with each stock's standing in the
+    list the plan was built from.
     """
     found: list[Action] = []
     for line in stored:
-        standing = consensus.standing(line.isin)
+        standing = _ranked(line)
         if line.action is PlanAction.SELL:
             current = line.current_weight_pct
             found.append(Sell(standing, _held(line), None if current is None else _weight(current)))
             continue
         if standing is None:
-            return None
+            raise ValueError(f"plan line {line.isin} is a {line.action.value} with no standing")
         if line.action is PlanAction.KEEP:
             found.append(Keep(standing, _held(line)))
             continue
@@ -350,18 +428,28 @@ class Groww:
     done: bool
     # The quantity moved, but not to done, or moved the wrong way.
     differs: bool
+    # The shares still to sell or buy when the quantity moved the right way but not all of it.
+    left: Decimal | None = None
 
 
-def groww(line: Line, quantity: Decimal | None) -> Groww:
+def groww(line: Line, quantity: Decimal | None, split: bool) -> Groww:
+    """`split` is a split or bonus since the plan's holdings, which changes Groww's count with
+    no trade, so the count no longer says whether the step was placed.
+    """
     held, expected = line.held_quantity, line.expected_quantity
     if quantity is None or held is None or expected is None:
         return Groww(quantity, False, False)
-    done = False
-    if line.sized and line.action in SALES:
+    if split:
+        return Groww(quantity, False, True)
+    if not line.sized:
+        return Groww(quantity, False, quantity != held)
+    if line.action in SALES:
         done = quantity <= expected
-    elif line.sized:
+        left = quantity - expected if expected < quantity < held else None
+    else:
         done = quantity >= expected
-    return Groww(quantity, done, quantity != held and not done)
+        left = expected - quantity if held < quantity < expected else None
+    return Groww(quantity, done, quantity != held and not done, left)
 
 
 @dataclass(frozen=True)

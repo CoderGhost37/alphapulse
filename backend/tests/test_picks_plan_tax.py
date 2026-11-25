@@ -6,15 +6,33 @@ cess, with nothing realised. Listed shares are taxed 20% short-term and 12.5% lo
 """
 
 from datetime import date
-from decimal import Decimal
 
 import pytest
-from ledger_seed import BUY, NOW, RELIANCE, TCS, TODAY, D, close, demat, entry, instrument, trade
+from ledger_seed import (
+    BUY,
+    NOW,
+    RELIANCE,
+    SELL,
+    TCS,
+    TODAY,
+    D,
+    close,
+    demat,
+    entry,
+    instrument,
+    trade,
+)
 from picks_seed import groww
 from sqlalchemy.orm import Session
 
 from alphapulse.models import Account, Instrument
-from alphapulse.tax.plan import PlannedSale, PlanTax, no_lots_reason, plan_tax
+from alphapulse.tax.plan import (
+    PlannedSale,
+    PlanTax,
+    no_lots_reason,
+    none_estimated_reason,
+    plan_tax,
+)
 from alphapulse.tax.rules import sync_tax_rules
 
 INFY = "INE009A01021"
@@ -44,12 +62,14 @@ def synced(session: Session, held: list[tuple[Instrument, str]]) -> None:
     groww(session, TODAY, [(row.id, quantity, None) for row, quantity in held])
 
 
-def sell(session: Session, account: Account, *sales: tuple[Instrument, str, str]) -> PlanTax:
+def sell(
+    session: Session, account: Account, *sales: tuple[Instrument, str, str], on: date = TODAY
+) -> PlanTax:
     return plan_tax(
         session,
         account,
         [PlannedSale(row.id, D(quantity), D(price)) for row, quantity, price in sales],
-        TODAY,
+        on,
     )
 
 
@@ -151,4 +171,83 @@ def test_lots_that_disagree_with_groww_give_the_previews_reason(
 
     refused = found.sales[tcs.id].refused
     assert refused is not None and refused.startswith("Groww reported 120 units")
-    assert (found.tax, found.unestimated, found.exemption_used) == (Decimal(0), 1, Decimal(0))
+    # No sale is estimable, so there is no total, not a total of nothing.
+    assert (found.tax, found.unestimated, found.exemption_used) == (None, 1, None)
+    assert found.refused == none_estimated_reason(1)
+
+
+def test_a_loss_on_one_sale_is_set_off_against_a_gain_on_another(
+    session: Session, account: Account
+) -> None:
+    tcs = holding(session, account, TCS, "TCS", [(date(2026, 6, 1), "100", "3000")])
+    infy = holding(session, account, INFY, "INFY", [(date(2026, 6, 1), "100", "2000")])
+    synced(session, [(tcs, "100"), (infy, "100")])
+
+    found = sell(session, account, (tcs, "100", "2800"), (infy, "100", "2500"))
+
+    assert (found.sales[tcs.id].short_gain, found.sales[infy.id].short_gain) == (
+        D(-20000),
+        D(50000),
+    )
+    # 30,000 short-term together: 20% is 6,000, cess 240.
+    assert found.tax == D(6240)
+
+
+def test_a_loss_against_a_gain_already_realised_this_year_lowers_the_tax(
+    session: Session, account: Account
+) -> None:
+    holding(session, account, INFY, "INFY", [(date(2026, 5, 4), "100", "2000")])
+    trade(session, account, INFY, entry(SELL, date(2026, 8, 3), "100", "2500"))
+    tcs = holding(session, account, TCS, "TCS", [(date(2026, 6, 1), "100", "3000")])
+    synced(session, [(tcs, "100")])
+
+    found = sell(session, account, (tcs, "100", "2800"))
+
+    # 50,000 realised short-term gain taxed 10,400. With the 20,000 loss: 30,000, taxed 6,240.
+    assert (found.tax, found.unestimated) == (D(-4160), 0)
+
+
+def test_a_lot_at_a_loss_turning_long_term_gives_no_waiting_advice(
+    session: Session, account: Account
+) -> None:
+    infy = holding(session, account, INFY, "INFY", [(date(2025, 12, 1), "50", "2400")])
+    tcs = holding(session, account, TCS, "TCS", [(date(2026, 6, 1), "100", "3000")])
+    synced(session, [(infy, "50"), (tcs, "100")])
+
+    found = sell(session, account, (infy, "50", "2000"), (tcs, "100", "3500"))
+
+    # The 20,000 short-term loss sets off the 50,000 gain now. Long-term from 2 Dec 2026 it could
+    # not, so waiting would raise the tax.
+    loss = found.sales[infy.id]
+    assert loss.short_gain == D(-20000)
+    assert (loss.long_term_on, loss.long_term_shares, loss.wait_saves) == (None, None, None)
+    assert found.tax == D(6240)
+
+
+def test_a_long_term_day_in_the_next_financial_year_saves_nothing_this_year(
+    session: Session, account: Account
+) -> None:
+    infy = holding(session, account, INFY, "INFY", [(date(2026, 4, 6), "50", "2000")])
+    synced(session, [(infy, "50")])
+
+    found = sell(session, account, (infy, "50", "2400"), on=date(2027, 3, 15))
+
+    sale = found.sales[infy.id]
+    assert (sale.long_term_on, sale.long_term_shares, sale.wait_saves) == (
+        date(2027, 4, 7),
+        D(50),
+        None,
+    )
+
+
+def test_waiting_saves_nothing_while_a_sale_is_not_estimated(
+    session: Session, account: Account
+) -> None:
+    infy = holding(session, account, INFY, "INFY", [(date(2025, 12, 1), "50", "2000")])
+    hdfc = instrument(session, HDFCBANK, "HDFCBANK")
+    synced(session, [(infy, "50"), (hdfc, "10")])
+
+    found = sell(session, account, (infy, "50", "2400"), (hdfc, "10", "1700"))
+
+    sale = found.sales[infy.id]
+    assert (sale.long_term_on, sale.wait_saves, found.unestimated) == (date(2026, 12, 2), None, 1)

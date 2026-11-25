@@ -197,9 +197,13 @@ class PicksPlan(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    # The fund month whose list it follows.
+    # The fund month whose list it follows, and that list's figures as the plan was built.
     month: Mapped[date]
     file_sha256: Mapped[str] = mapped_column(String(64))
+    previous_month: Mapped[date | None]
+    schemes_read: Mapped[int]
+    schemes_expected: Mapped[int]
+    schemes_compared: Mapped[int]
     # `picks.plan.RULE` when it was built.
     rule: Mapped[str] = mapped_column(String(64))
     built_at: Mapped[datetime]
@@ -234,6 +238,7 @@ class PicksPlanLine(Base):
             "placed_at IS NULL OR (action IN ('sell', 'trim', 'add') OR sizing = 'shares')",
             name="placed_only_for_a_sized_step",
         ),
+        CheckConstraint("rank IS NOT NULL OR action = 'sell'", name="standing_unless_sell"),
     )
 
     plan_id: Mapped[int] = mapped_column(
@@ -260,6 +265,19 @@ class PicksPlanLine(Base):
     target_weight_pct: Mapped[WeightPct | None]
     uncapped_weight_pct: Mapped[WeightPct | None]
     hold_why: Mapped[PlanHoldWhy | None]
+    # The stock's standing in the list the plan was built from. None for a sale of a stock no
+    # fund holds.
+    rank: Mapped[int | None]
+    previous_rank: Mapped[int | None]
+    total_weight_pct: Mapped[WeightPct | None]
+    schemes: Mapped[int | None]
+    amcs: Mapped[int | None]
+    share_pct: Mapped[WeightPct | None]
+    added: Mapped[int | None]
+    increased: Mapped[int | None]
+    reduced: Mapped[int | None]
+    removed: Mapped[int | None]
+    industry: Mapped[str | None]
     short_gain: Mapped[Money | None]
     long_gain: Mapped[Money | None]
     # Why the sale's tax is not estimated.

@@ -5,12 +5,15 @@ Each sale is replayed in its own holding's lot book as `preview.preview` does, F
 plan's stored price, with proceeds before sale charges. Then one year view runs over every
 sale together, so the yearly exemption and the loss set-off are used once across them. A sale
 the preview would refuse, or one with a part whose tax cannot be estimated, is left out of the
-total and counted, and the total covers the rest.
+total and counted, and the total covers only the rest: a sale left out may be a loss that
+lowers the bill. With sales and none estimable, there is no total.
 
-Waiting. For a sale with short-term lots that turn long-term within `WAIT_WINDOW_DAYS`, the
-earliest such day is shown with the shares turning then. When that day is in the same
-financial year, the plan's year is worked again with that sale moved to the day and the other
-sales kept, at the same price, and the difference is what waiting saves. Prices move.
+Waiting. For a sale with short-term lots at a gain that turn long-term within
+`WAIT_WINDOW_DAYS`, the earliest such day is shown with the shares turning then. A lot at a
+loss is left out: a short-term loss sets off more gains than a long-term one, so waiting never
+helps it. When that day is in the same financial year and every sale is estimated, the plan's
+year is worked again with that sale moved to the day and the other sales kept, at the same
+price, and the difference is what waiting saves, kept only when it is a saving. Prices move.
 """
 
 from collections.abc import Sequence
@@ -50,6 +53,11 @@ from alphapulse.tax.rules import Rule, stored_rules
 from alphapulse.tax.setoff import YearItem
 
 
+def none_estimated_reason(count: int) -> str:
+    sales = "sale has" if count == 1 else f"{count} sales have"
+    return f"The plan's {sales} no tax estimate, so there is no total."
+
+
 def no_lots_reason(name: str) -> str:
     return (
         f"No trades in {name} are on file, so it has no lots and its tax is not worked out. "
@@ -73,7 +81,8 @@ class SaleTax:
     refused: str | None
     long_term_on: date | None
     long_term_shares: Decimal | None
-    # Positive when waiting until `long_term_on` lowers the year's tax.
+    # What waiting until `long_term_on` takes off the year's tax. Only above zero, and only when
+    # every sale of the plan is estimated.
     wait_saves: Decimal | None
 
 
@@ -81,7 +90,7 @@ class SaleTax:
 class PlanTax:
     sales: dict[int, SaleTax]
     # What the estimable sales add to the year's tax together. None when the year's tax is not
-    # known, with or without them; `refused` says why.
+    # known, with or without them, or no sale is estimable; `refused` says why.
     tax: Decimal | None
     unestimated: int
     exemption_used: Decimal | None
@@ -136,11 +145,15 @@ def _gains(parts: Sequence[Classified]) -> tuple[Decimal | None, Decimal | None]
 
 
 def _turning(parts: Sequence[Classified], on: date) -> tuple[date | None, Decimal | None]:
-    """The first day within the window that short-term parts turn long-term, and their shares."""
+    """The first day within the window that short-term parts at a gain turn long-term, and their
+    shares.
+    """
     by_day: dict[date, Decimal] = {}
     for part in parts:
         turns = part.term.long_term_from
         if part.term.term is not TaxTerm.SHORT or turns is None or part.cannot_estimate:
+            continue
+        if part.gain <= 0:
             continue
         if 0 < (turns - on).days <= WAIT_WINDOW_DAYS:
             by_day[turns] = by_day.get(turns, Decimal(0)) + part.match.quantity
@@ -192,16 +205,31 @@ def plan_tax(session: Session, account: Account, sales: Sequence[PlannedSale], o
             items += _items(_name(found.target), parts, profile)
         return year_view(profile, rules, on, sells, items)
 
+    trades_through = session.scalar(
+        select(func.max(Transaction.trade_date)).where(Transaction.account_id == account.id)
+    )
+    unestimated = sum(1 for result in results.values() if result.refused is not None)
     now = worked()
+    if sales and not estimable:
+        return PlanTax(
+            sales=results,
+            tax=None,
+            unestimated=unestimated,
+            exemption_used=None,
+            refused=none_estimated_reason(unestimated),
+            note=now.profile_note,
+            trades_through=trades_through,
+        )
+
     tax = now.sale_tax
-    if tax is not None:
+    if tax is not None and unestimated == 0:
         for instrument_id in estimable:
             result = results[instrument_id]
             turns_on = result.long_term_on
             if turns_on is None or financial_year(turns_on) != year:
                 continue
             then = worked(instrument_id, turns_on).sale_tax
-            if then is not None:
+            if then is not None and tax - then > 0:
                 results[instrument_id] = SaleTax(
                     result.short_gain,
                     result.long_gain,
@@ -211,13 +239,10 @@ def plan_tax(session: Session, account: Account, sales: Sequence[PlannedSale], o
                     tax - then,
                 )
 
-    trades_through = session.scalar(
-        select(func.max(Transaction.trade_date)).where(Transaction.account_id == account.id)
-    )
     return PlanTax(
         sales=results,
         tax=tax,
-        unestimated=sum(1 for result in results.values() if result.refused is not None),
+        unestimated=unestimated,
         exemption_used=None if tax is None else _exemption(now),
         refused=None if tax is not None else now.cannot_estimate[0],
         note=now.profile_note,

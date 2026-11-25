@@ -193,11 +193,17 @@ class PicksStepOut(BaseModel):
         "or add at or above it."
     )
     groww_differs: bool = Field(
-        description="Groww's quantity moved, but not to done, or moved the wrong way."
+        description="Groww's quantity moved, but not to done, or moved the wrong way, or a "
+        "split or bonus changed it."
+    )
+    shares_left: str | None = Field(
+        description="The shares still to sell or buy to reach expected_quantity, when Groww's "
+        "quantity moved the right way but not all the way. None otherwise."
     )
     split_since: date | None = Field(
-        description="The ex-date of a split or bonus after the plan was built, which changes "
-        "the share count."
+        description="The ex-date of a split or bonus after the plan's Groww holdings, up to "
+        "today. It changes Groww's count with no trade, so Groww never shows the step done "
+        "while it is set."
     )
     drift_pct: str | None = Field(description="The latest close against the plan's price.")
 
@@ -327,8 +333,8 @@ class PicksPlanOut(BaseModel):
     )
     tax: str | None = Field(
         description="The estimated tax the sales that could be estimated add to the year, "
-        "together. At least this much when tax_unestimated is above 0. None when the year's tax "
-        "is not known."
+        "together. It covers only those sales when tax_unestimated is above 0: a sale left out "
+        "may be a loss. None when the year's tax is not known or no sale could be estimated."
     )
     tax_unestimated: int = Field(description="Sales with no tax estimate.")
     tax_refused: str | None = Field(description="Why tax is None.")
@@ -346,7 +352,7 @@ class PicksMatchOut(BaseModel):
     pct: str | None = Field(
         description="The sum over the picks of the smaller of his share and the target share, "
         "as percents of the budget, so kept stocks are outside it. From the plan's weights when "
-        "there is a plan. None when a held pick has no close."
+        "there is a plan. None before Groww's first sync, or when a held pick has no close."
     )
 
 
@@ -489,7 +495,7 @@ class _Seen:
     """What an action is shown with beside the rule."""
 
     context: read.Context
-    consensus: method.Consensus
+    industries: Mapping[str, str]
     steps: Mapping[str, Step]
 
 
@@ -516,6 +522,7 @@ def _step(seen: _Seen, isin: str, instrument_id: int | None) -> PicksStepOut | N
         groww_quantity=_maybe_text(found.groww.quantity),
         groww_done=found.groww.done,
         groww_differs=found.groww.differs,
+        shares_left=_maybe_text(found.groww.left),
         split_since=found.split_since,
         drift_pct=_maybe_text(plan.drift_pct(line.price, None if close is None else close.price)),
     )
@@ -527,12 +534,11 @@ def _about(
     context = seen.context
     sector = None if instrument_id is None else context.sectors.get(instrument_id)
     news = () if instrument_id is None else context.news.get(instrument_id, ())
-    standing = seen.consensus.standing(isin)
     return {
         "isin": isin,
         "name": name,
         "symbol": symbol,
-        "industry": None if standing is None else standing.stock.industry,
+        "industry": seen.industries.get(isin),
         "step": _step(seen, isin, instrument_id),
         "price": _price(context, instrument_id),
         "news": [
@@ -688,13 +694,13 @@ def _today_out(found: PlannedToday | None, now: datetime) -> PicksTodayOut:
             tracking=PicksTrackingOut(started_on=None),
             method=list(method.METHOD),
         )
-    seen = _Seen(found.context, found.consensus, found.steps)
+    seen = _Seen(found.context, found.industries, found.steps)
     actions = [_action(seen, action) for action in found.advice.actions]
     budget = found.advice.budget
     return PicksTodayOut(
         status="ready",
         as_of=now,
-        month=_month_out(found.consensus.month),
+        month=_month_out(found.month),
         portfolio=PicksPortfolioOut(
             holdings_as_of=found.holdings_as_of,
             stock_value=_money(budget.stock_value),
@@ -707,7 +713,11 @@ def _today_out(found: PlannedToday | None, now: datetime) -> PicksTodayOut:
         actions=actions,
         plan=None if found.plan is None else _plan_out(found.plan),
         plan_waiting=found.waiting,
-        match=PicksMatchOut(pct=_maybe_text(plan.match_pct(found.advice.actions))),
+        match=PicksMatchOut(
+            pct=None
+            if found.holdings_as_of is None
+            else _maybe_text(plan.match_pct(found.advice.actions))
+        ),
         tracking=PicksTrackingOut(started_on=found.started_on),
         method=list(method.METHOD),
     )
