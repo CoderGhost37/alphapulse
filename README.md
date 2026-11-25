@@ -4,7 +4,7 @@ A private, single-user dashboard for Indian stocks, mutual funds, and gold and s
 It reads market data from Upstox, holdings from Groww and fund data from AMFI, and sends suggestions.
 It never places orders.
 
-The design is in [the build plan](docs/plan-fable.md).
+[The overview](docs/OVERVIEW.md) says what the app does now. [The build plan](docs/plan-fable.md) is the design record.
 [AGENTS.md](AGENTS.md) says which guide in `docs/` covers what: the overview, the architecture, the rules, development, deployment and the data sources.
 
 ## Run it locally without Docker

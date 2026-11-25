@@ -2,6 +2,12 @@
 
 _Last updated 16 Nov 2026, after Kushagra's answers to the first round of questions._
 
+> **Status on 25 Nov 2026.** This plan is the design record behind the numbered build-order items. It does not describe the app as it is now.
+>
+> - Since 24 Nov 2026 the app recommends through fund picks, which this plan does not cover. `docs/OVERVIEW.md` says what the app does now.
+> - `PROGRESS.md` says which build-order items are built, and refers to each as "main plan item N".
+> - Where this plan and the code differ, the code and the guides in `docs/` are right.
+
 ## Context
 
 Kushagra wants a single-user dashboard for his Indian stocks, mutual funds, and gold and silver ETFs. It should cover both a long-term book and a short-term book. Scout's spec (13 Nov 2026, `docs/spec-scout.tsx`) is the source. This plan turns it into a buildable design. The repo holds only docs so far, so everything is new.
