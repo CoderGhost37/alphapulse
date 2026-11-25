@@ -574,3 +574,10 @@ def test_nothing_is_sized_while_his_book_is_unknown() -> None:
 
     assert not advice.sizing
     assert [line.sizing for line in advice.buys] == [None]
+
+
+def test_the_exact_rule_says_the_sector_cap_is_tested_on_entry_only() -> None:
+    caps = dict(rule.constants_text())["Sector cap"]
+
+    assert "tested when a stock enters" in caps
+    assert "never sold for its sector" in caps

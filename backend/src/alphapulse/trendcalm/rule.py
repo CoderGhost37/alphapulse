@@ -169,7 +169,8 @@ def constants_text() -> list[tuple[str, str]]:
         ),
         (
             "Sector cap",
-            f"At most {SECTOR_CAP_SLEEVE} of one sector in a group and {SECTOR_CAP_BOOK} in the 20",
+            f"At most {SECTOR_CAP_SLEEVE} of one sector in a group and {SECTOR_CAP_BOOK} in the "
+            "20, tested when a stock enters; a member is never sold for its sector",
         ),
         ("Money", f"Each stock gets a {SLOTS}th of the money; nothing is topped up or trimmed"),
         ("Orders", f"Sized only in the {ADVICE_DAYS} days from a review's trade session"),
