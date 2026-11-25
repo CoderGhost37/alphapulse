@@ -47,7 +47,13 @@ from alphapulse.models.ops import (
     RawArtifact,
     UserSettings,
 )
-from alphapulse.models.picks import FundMonth, FundStock
+from alphapulse.models.picks import (
+    FundChangeMonth,
+    FundChangeStock,
+    FundMonth,
+    FundSchemeChange,
+    FundStock,
+)
 from alphapulse.models.prices import IndexBar, NavSnapshot, PriceBar
 from alphapulse.models.reference import (
     Account,
@@ -139,8 +145,11 @@ __all__ = [
     "ExtractionRun",
     "ExtractionSector",
     "FiledAction",
+    "FundChangeMonth",
+    "FundChangeStock",
     "FundMetricSnapshot",
     "FundMonth",
+    "FundSchemeChange",
     "FundStock",
     "FundamentalSnapshot",
     "HoldingSnapshot",

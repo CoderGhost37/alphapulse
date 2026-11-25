@@ -1,13 +1,17 @@
 """Run with: uv run --with pytest pytest test_mf_consensus.py"""
 
 import http.server
+import json
 import os
+import pathlib
 import subprocess
 import threading
+from collections import Counter, defaultdict
 from pathlib import Path
 
-from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, Stock, classify, corporate_action_ratios, fund_consensus, renamed_isins, scheme_changes, stock_table
-from fetch_month import content_suffix, file_name, get, names_month, page_for, predict, shape
+from app_files import write_app_files
+from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, Stock, classify, corporate_action_ratios, fund_consensus, renamed_isins, scheme_change_document, scheme_changes, stock_table
+from fetch_month import candidates, content_suffix, file_name, get, names_month, page_for, predict, shape
 from matching import match_scheme
 from portfolio import parse_blocks
 from scheme_master import RANKED_TABS, Scheme
@@ -208,6 +212,90 @@ def test_the_app_file_of_a_first_month_has_no_comparison() -> None:
     assert (row["previous_total_weight_pct"], row["previous_schemes"]) == (None, None)
 
 
+HDFC, RELIANCE, INFY, TCS = "INE040A01034", "INE002A01018", "INE009A01021", "INE467B01029"
+NAMES = {HDFC: "HDFC Bank Limited", RELIANCE: "Reliance Industries Limited", INFY: "Infosys Limited", TCS: "Tata Consultancy Services Limited"}
+STOCKS = {isin: Stock(isin, name, "Banks", False) for isin, name in NAMES.items()}
+
+
+def two_months() -> tuple[dict, dict]:
+    previous = {
+        ("Flexi Cap", "F1"): {HDFC: holding("Flexi Cap", "F1", HDFC, 5.0, 100), RELIANCE: holding("Flexi Cap", "F1", RELIANCE, 3.2, 40), INFY: holding("Flexi Cap", "F1", INFY, 2.0, 10)},
+        ("Large Cap", "L1"): {HDFC: holding("Large Cap", "L1", HDFC, 4.0, 200, "B Mutual Fund"), TCS: holding("Large Cap", "L1", TCS, 1.0, 50, "B Mutual Fund")},
+        ("Sectoral & Thematic", "T1"): {HDFC: holding("Sectoral & Thematic", "T1", HDFC, 9.0, 10)},
+        ("Flexi Cap", "Gone"): {HDFC: holding("Flexi Cap", "Gone", HDFC, 1.0, 1, "C Mutual Fund")},
+    }
+    current = {
+        ("Flexi Cap", "F1"): {HDFC: holding("Flexi Cap", "F1", HDFC, 7.0, 130), INFY: holding("Flexi Cap", "F1", INFY, 2.5, 10), TCS: holding("Flexi Cap", "F1", TCS, 2.1, 30)},
+        ("Large Cap", "L1"): {HDFC: holding("Large Cap", "L1", HDFC, 3.0, 150, "B Mutual Fund"), TCS: holding("Large Cap", "L1", TCS, 1.0, 100, "B Mutual Fund")},
+        ("Sectoral & Thematic", "T1"): {HDFC: holding("Sectoral & Thematic", "T1", HDFC, 9.5, 12)},
+        ("Large Cap", "New"): {RELIANCE: holding("Large Cap", "New", RELIANCE, 2.0, 5, "D Mutual Fund")},
+    }
+    return previous, current
+
+
+def change_document(previous: dict, current: dict, multiples: dict[str, float]) -> dict:
+    changes = scheme_changes(previous, current, multiples)
+    amcs = {"A Mutual Fund", "B Mutual Fund", "C Mutual Fund", "D Mutual Fund"}
+    return scheme_change_document("2026-10", "2026-09", current, previous, changes, multiples, STOCKS, RANKED_TABS, {"Flexi Cap": 3, "Large Cap": 2, "Sectoral & Thematic": 4}, amcs)
+
+
+def test_a_fund_that_bought_more_of_a_stock_shows_both_its_weights() -> None:
+    previous, current = two_months()
+
+    document = change_document(previous, current, {})
+
+    assert {k: v for k, v in document.items() if k not in ("stocks", "schemes")} == {
+        "format": 1, "month": "2026-10", "previous_month": "2026-09", "schemes_expected": 9, "amcs_not_compared": ["C Mutual Fund", "D Mutual Fund"],
+    }
+    schemes = {(s["category"], s["scheme"]): s for s in document["schemes"]}
+    assert set(schemes) == {("Flexi Cap", "F1"), ("Large Cap", "L1"), ("Sectoral & Thematic", "T1")}
+    flexi = schemes[("Flexi Cap", "F1")]
+    assert (flexi["amc"], flexi["diversified"]) == ("A Mutual Fund", True)
+    assert {c["isin"]: c for c in flexi["changes"]} == {
+        HDFC: {"isin": HDFC, "status": "increased", "previous_weight_pct": "5.0000", "weight_pct": "7.0000", "shares_change_pct": "30.0000"},
+        RELIANCE: {"isin": RELIANCE, "status": "removed", "previous_weight_pct": "3.2000", "weight_pct": None, "shares_change_pct": None},
+        INFY: {"isin": INFY, "status": "held", "previous_weight_pct": "2.0000", "weight_pct": "2.5000", "shares_change_pct": "0.0000"},
+        TCS: {"isin": TCS, "status": "added", "previous_weight_pct": None, "weight_pct": "2.1000", "shares_change_pct": None},
+    }
+    assert schemes[("Sectoral & Thematic", "T1")]["diversified"] is False
+    assert [s["isin"] for s in document["stocks"]] == sorted(NAMES)
+
+
+def test_a_share_count_change_is_adjusted_for_a_split_as_its_status_is() -> None:
+    previous, current = two_months()
+
+    document = change_document(previous, current, {TCS: 2.0})
+
+    large = next(s for s in document["schemes"] if s["scheme"] == "L1")
+    assert {c["isin"]: (c["status"], c["shares_change_pct"]) for c in large["changes"]} == {HDFC: ("reduced", "-25.0000"), TCS: ("held", "0.0000")}
+
+
+def test_the_scheme_rows_count_the_same_changes_as_the_consensus_file() -> None:
+    previous, current = two_months()
+    changes = scheme_changes(previous, current, {})
+    consensus = fund_consensus("2026-10", "2026-09", current, previous, changes, STOCKS, RANKED_TABS, {"Flexi Cap": 3, "Large Cap": 2})
+
+    document = change_document(previous, current, {})
+
+    counted: dict[str, Counter[str]] = defaultdict(Counter)
+    for scheme in document["schemes"]:
+        if scheme["diversified"]:
+            for change in scheme["changes"]:
+                counted[change["isin"]][change["status"]] += 1
+    statuses = ("added", "increased", "reduced", "removed")
+    assert {row["isin"]: tuple(row[s] for s in statuses) for row in consensus["stocks"]} == {isin: tuple(counted[isin][s] for s in statuses) for isin in NAMES}
+
+
+def test_a_month_with_no_previous_month_writes_no_change_file_and_removes_a_stale_one(tmp_path: pathlib.Path) -> None:
+    previous, current = two_months()
+    write_app_files(tmp_path, "2026-10", {"format": 1}, change_document(previous, current, {}))
+    assert json.loads((tmp_path / "fund-scheme-changes-2026-10.json").read_text())["month"] == "2026-10"
+
+    write_app_files(tmp_path, "2026-10", {"format": 1}, None)
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["fund-consensus-2026-10.json"]
+
+
 def candidate(i: int, group: str, z: float | None, schemes_pct: float = 50.0, missing: tuple[str, ...] = ()) -> Candidate:
     return Candidate(f"ISIN{i:03d}", schemes_pct + i / 100, 2.0, 0.0, z, 9, missing, group, False)
 
@@ -387,3 +475,29 @@ def test_two_builds_of_the_store_take_turns(tmp_path: Path) -> None:
     callers = [line.split()[0] for line in steps(tmp_path)]
     assert len(callers) == 14
     assert callers[:7] == [callers[0]] * 7 and callers[7:] == [callers[7]] * 7
+
+
+def stored(*files: tuple[str, str]) -> dict:
+    return {"slug": "a", "listing_url": None, "files": [{"month": month, "path": f"{month}/x", "url": url} for month, url in files]}
+
+
+def test_a_month_before_the_store_follows_the_oldest_month_stored() -> None:
+    manifest = stored(
+        ("2026-09", "https://a.example.com/2026-10/A Fund - 30 September 2026.xlsx"),
+        ("2026-10", "https://a.example.com/2026-11/A Fund - 31 October 2026.xlsx"),
+    )
+    assert candidates(manifest, "2026-08") == {"a fund": ["https://a.example.com/2026-09/A Fund - 31 August 2026.xlsx"]}
+    assert candidates(manifest, "2026-11") == {"a fund": ["https://a.example.com/2026-12/A Fund - 30 November 2026.xlsx"]}
+
+
+def test_a_month_fetched_backward_becomes_the_one_the_month_before_it_follows() -> None:
+    manifest = stored(
+        ("2026-08", "https://a.example.com/A-Fund-31-08-2026.xlsx"),
+        ("2026-09", "https://a.example.com/A-Fund-Renamed-30-09-2026.xlsx"),
+    )
+    assert candidates(manifest, "2026-07") == {"a fund": ["https://a.example.com/A-Fund-31-07-2026.xlsx"]}
+
+
+def test_a_file_saved_by_hand_gives_no_month_to_follow() -> None:
+    manifest = stored(("2026-09", "saved by hand or unzipped, recorded 2026-11-23"))
+    assert candidates(manifest, "2026-08") == {}

@@ -63,7 +63,7 @@ describe('Fund picks', () => {
     stubPicks(fundPicks({ entered: [] }))
     renderApp('/picks')
     const tabs = within(await screen.findByRole('navigation', { name: 'Fund lists' }))
-    expect(tabs.getAllByRole('link').map((tab) => tab.textContent)).toEqual(['Top 4', 'Most bought', 'Most sold', 'New and dropped'])
+    expect(tabs.getAllByRole('link').map((tab) => tab.textContent)).toEqual(['Top 4', 'Most bought', 'Most sold', 'New and dropped', 'Bought more'])
     expect(tabs.getByRole('link', { name: 'Top 4' })).toHaveAttribute('aria-current', 'page')
 
     await user.click(tabs.getByRole('link', { name: 'Most bought' }))

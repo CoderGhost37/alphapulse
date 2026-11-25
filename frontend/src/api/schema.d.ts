@@ -1453,6 +1453,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/picks/conviction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fund Conviction
+         * @description The stocks India's fund managers kept buying: schemes that held a stock and raised its
+         *     share, ranked by the points they added. The newest stored month unless `month` names
+         *     another. Which of them he holds is left out while the portfolio is locked.
+         */
+        get: operations["fund_conviction_api_picks_conviction_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/picks/conviction/{isin}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conviction Stock
+         * @description What every compared scheme did with one stock in the month: before, after, the points
+         *     gained and the share change.
+         */
+        get: operations["conviction_stock_api_picks_conviction__isin__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/picks/today": {
         parameters: {
             query?: never;
@@ -3858,6 +3901,163 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ConvictionBuyOut */
+        ConvictionBuyOut: {
+            /** Amc */
+            amc: string;
+            /** Category */
+            category: string;
+            /**
+             * Previous Weight Pct
+             * @description Its percent of the scheme the month before.
+             */
+            previous_weight_pct: string;
+            /**
+             * Rise Pct
+             * @description Points of the scheme gained.
+             */
+            rise_pct: string;
+            /** Scheme */
+            scheme: string;
+            /**
+             * Shares Change Pct
+             * @description The change in share count, adjusted for a split or bonus.
+             */
+            shares_change_pct: string | null;
+            /** Weight Pct */
+            weight_pct: string;
+        };
+        /** ConvictionMonthOut */
+        ConvictionMonthOut: {
+            /**
+             * Amcs Not Compared
+             * @description Fund houses with an equity scheme in AMFI's list and none compared.
+             */
+            amcs_not_compared: string[];
+            /**
+             * Imported At
+             * Format: date-time
+             */
+            imported_at: string;
+            /**
+             * Month
+             * @description The disclosed month, YYYY-MM.
+             */
+            month: string;
+            /**
+             * Previous Month
+             * @description The month each scheme is compared with.
+             */
+            previous_month: string;
+            /**
+             * Schemes Compared
+             * @description Equity schemes read in both months.
+             */
+            schemes_compared: number;
+            /**
+             * Schemes Expected
+             * @description Equity schemes AMFI lists, every category.
+             */
+            schemes_expected: number;
+        };
+        /** ConvictionRowOut */
+        ConvictionRowOut: {
+            /** Buying Amcs */
+            buying_amcs: number;
+            /**
+             * Buying Schemes
+             * @description Schemes that made a conviction buy.
+             */
+            buying_schemes: number;
+            /**
+             * Cut
+             * @description Compared schemes that reduced or sold it.
+             */
+            cut: number;
+            /**
+             * First Bought
+             * @description Compared schemes that bought it for the first time.
+             */
+            first_bought: number;
+            /**
+             * Held
+             * @description In Groww's latest holdings. Null while the portfolio is locked.
+             */
+            held: boolean | null;
+            /**
+             * Holders
+             * @description Compared schemes that held it the month before.
+             */
+            holders: number;
+            /** Industry */
+            industry: string;
+            /** Isin */
+            isin: string;
+            largest: components["schemas"]["ConvictionBuyOut"];
+            /** Name */
+            name: string;
+            /** Rank */
+            rank: number;
+            /**
+             * Rise Pct
+             * @description Points added across the buying schemes: the rank's key.
+             */
+            rise_pct: string;
+            /**
+             * Sectoral Buying
+             * @description Buying schemes that are sectoral or thematic.
+             */
+            sectoral_buying: number;
+        };
+        /** ConvictionSchemeOut */
+        ConvictionSchemeOut: {
+            /** Amc */
+            amc: string;
+            /** Category */
+            category: string;
+            /**
+             * Conviction
+             * @description A conviction buy by the rule.
+             */
+            conviction: boolean;
+            /** Diversified */
+            diversified: boolean;
+            /**
+             * Previous Weight Pct
+             * @description None when it was added.
+             */
+            previous_weight_pct: string | null;
+            /** Scheme */
+            scheme: string;
+            /** Shares Change Pct */
+            shares_change_pct: string | null;
+            status: components["schemas"]["SchemeChangeStatus"];
+            /**
+             * Weight Change Pct
+             * @description Points of the scheme gained, negative when lost. None unless held both months.
+             */
+            weight_change_pct: string | null;
+            /**
+             * Weight Pct
+             * @description None when it was removed.
+             */
+            weight_pct: string | null;
+        };
+        /** ConvictionStockOut */
+        ConvictionStockOut: {
+            /** Industry */
+            industry: string;
+            /** Isin */
+            isin: string;
+            month: components["schemas"]["ConvictionMonthOut"];
+            /** Name */
+            name: string;
+            /**
+             * Schemes
+             * @description Conviction buys first by rise, then the rest by status.
+             */
+            schemes: components["schemas"]["ConvictionSchemeOut"][];
+        };
         /**
          * CorporateActionType
          * @enum {string}
@@ -4769,6 +4969,14 @@ export interface components {
             source: components["schemas"]["Source"];
             /** Unit */
             unit: string;
+        };
+        /** FundConvictionOut */
+        FundConvictionOut: {
+            month: components["schemas"]["ConvictionMonthOut"];
+            /** Rule */
+            rule: string[];
+            /** Stocks */
+            stocks: components["schemas"]["ConvictionRowOut"][];
         };
         /** FundDetailOut */
         FundDetailOut: {
@@ -9616,6 +9824,13 @@ export interface components {
             /** Updated At */
             updated_at: string | null;
         };
+        /**
+         * SchemeChangeStatus
+         * @description What one fund scheme did with a stock against the previous month, as the mutual fund
+         *     consensus build judged it on split-adjusted share counts. The app never judges it again.
+         * @enum {string}
+         */
+        SchemeChangeStatus: "added" | "increased" | "reduced" | "removed" | "held";
         /** SchemeClassOut */
         SchemeClassOut: {
             /** Amc */
@@ -15784,6 +15999,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FundPicksOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fund_conviction_api_picks_conviction_get: {
+        parameters: {
+            query?: {
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundConvictionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    conviction_stock_api_picks_conviction__isin__get: {
+        parameters: {
+            query?: {
+                month?: string | null;
+            };
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConvictionStockOut"];
                 };
             };
             /** @description Not Found */

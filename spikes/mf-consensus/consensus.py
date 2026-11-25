@@ -117,13 +117,20 @@ def corporate_action_ratios(
     return out
 
 
+def share_change(before: Position, now: Position, share_multiple: float = 1.0) -> float | None:
+    """The change in share count as a fraction, adjusted for a split or bonus. None without both counts."""
+    if before.quantity and now.quantity:
+        return now.quantity / (before.quantity * share_multiple) - 1
+    return None
+
+
 def classify(before: Position | None, now: Position | None, share_multiple: float = 1.0) -> str:
     if before is None:
         return ADDED
     if now is None:
         return REMOVED
-    if before.quantity and now.quantity:
-        change = now.quantity / (before.quantity * share_multiple) - 1
+    change = share_change(before, now, share_multiple)
+    if change is not None:
         if change > QUANTITY_TOLERANCE:
             return INCREASED
         if change < -QUANTITY_TOLERANCE:
@@ -196,6 +203,55 @@ def fund_consensus(
         "schemes_expected": sum(expected.get(tab, 0) for tab in ranked_tabs),
         "schemes_compared": len(compared),
         "stocks": rows,
+    }
+
+
+def _weight(position: Position | None) -> str | None:
+    return None if position is None else f"{position.weight_pct:.4f}"
+
+
+def scheme_change_document(
+    month: str,
+    previous_month: str,
+    current: dict[SchemeKey, dict[str, Position]],
+    previous: dict[SchemeKey, dict[str, Position]],
+    changes: dict[SchemeKey, dict[str, str]],
+    share_multiples: dict[str, float],
+    stocks: dict[str, Stock],
+    ranked_tabs: list[str],
+    expected: dict[str, int],
+    equity_amcs: set[str],
+) -> dict[str, object]:
+    """The month scheme by scheme as AlphaPulse ingests it (`fund-scheme-changes-<month>.json`,
+    format 1): every scheme of every equity category read in both months, with each stock it held
+    in either month, its status and both weights.
+    """
+    schemes = []
+    for key in sorted(changes):
+        rows = []
+        for isin in sorted(changes[key]):
+            before, now = previous[key].get(isin), current[key].get(isin)
+            change = share_change(before, now, share_multiples.get(isin, 1.0)) if before and now else None
+            rows.append(
+                {
+                    "isin": isin,
+                    "status": changes[key][isin].lower(),
+                    "previous_weight_pct": _weight(before),
+                    "weight_pct": _weight(now),
+                    "shares_change_pct": None if change is None else f"{100 * change:.4f}",
+                }
+            )
+        amc = next(iter(current[key].values())).amc
+        schemes.append({"category": key[0], "amc": amc, "scheme": key[1], "diversified": key[0] in ranked_tabs, "changes": rows})
+    isins = sorted({isin for held in changes.values() for isin in held})
+    return {
+        "format": 1,
+        "month": month,
+        "previous_month": previous_month,
+        "schemes_expected": sum(expected.values()),
+        "amcs_not_compared": sorted(equity_amcs - {scheme["amc"] for scheme in schemes}),
+        "stocks": [{"isin": isin, "name": stocks[isin].name, "industry": stocks[isin].industry, "foreign": stocks[isin].foreign} for isin in isins],
+        "schemes": schemes,
     }
 
 

@@ -88,7 +88,7 @@ The runner commits the work on `context.session` together with the run's success
 ## Change the database
 
 1. Change the model in `backend/src/alphapulse/models/`.
-2. Create the next migration with `uv run alembic revision --autogenerate --rev-id 0052 -m "add instrument"`. Use the next four-digit id after the newest file in `backend/migrations/versions/`.
+2. Create the next migration with `uv run alembic revision --autogenerate --rev-id 0053 -m "add instrument"`. Use the next four-digit id after the newest file in `backend/migrations/versions/`.
 3. Write by hand any step for a CHECK on an existing table. Autogenerate misses it.
 4. Set `HEAD` in `backend/tests/test_db.py` to the new id.
 5. Run `uv run alembic upgrade head`, then `uv run pytest tests/test_db.py`.

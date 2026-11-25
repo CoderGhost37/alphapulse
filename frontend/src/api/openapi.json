@@ -2791,6 +2791,317 @@
         "title": "ContributionOut",
         "type": "object"
       },
+      "ConvictionBuyOut": {
+        "properties": {
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "previous_weight_pct": {
+            "description": "Its percent of the scheme the month before.",
+            "title": "Previous Weight Pct",
+            "type": "string"
+          },
+          "rise_pct": {
+            "description": "Points of the scheme gained.",
+            "title": "Rise Pct",
+            "type": "string"
+          },
+          "scheme": {
+            "title": "Scheme",
+            "type": "string"
+          },
+          "shares_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The change in share count, adjusted for a split or bonus.",
+            "title": "Shares Change Pct"
+          },
+          "weight_pct": {
+            "title": "Weight Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheme",
+          "amc",
+          "category",
+          "previous_weight_pct",
+          "weight_pct",
+          "rise_pct",
+          "shares_change_pct"
+        ],
+        "title": "ConvictionBuyOut",
+        "type": "object"
+      },
+      "ConvictionMonthOut": {
+        "properties": {
+          "amcs_not_compared": {
+            "description": "Fund houses with an equity scheme in AMFI's list and none compared.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Amcs Not Compared",
+            "type": "array"
+          },
+          "imported_at": {
+            "format": "date-time",
+            "title": "Imported At",
+            "type": "string"
+          },
+          "month": {
+            "description": "The disclosed month, YYYY-MM.",
+            "title": "Month",
+            "type": "string"
+          },
+          "previous_month": {
+            "description": "The month each scheme is compared with.",
+            "title": "Previous Month",
+            "type": "string"
+          },
+          "schemes_compared": {
+            "description": "Equity schemes read in both months.",
+            "title": "Schemes Compared",
+            "type": "integer"
+          },
+          "schemes_expected": {
+            "description": "Equity schemes AMFI lists, every category.",
+            "title": "Schemes Expected",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "previous_month",
+          "schemes_compared",
+          "schemes_expected",
+          "amcs_not_compared",
+          "imported_at"
+        ],
+        "title": "ConvictionMonthOut",
+        "type": "object"
+      },
+      "ConvictionRowOut": {
+        "properties": {
+          "buying_amcs": {
+            "title": "Buying Amcs",
+            "type": "integer"
+          },
+          "buying_schemes": {
+            "description": "Schemes that made a conviction buy.",
+            "title": "Buying Schemes",
+            "type": "integer"
+          },
+          "cut": {
+            "description": "Compared schemes that reduced or sold it.",
+            "title": "Cut",
+            "type": "integer"
+          },
+          "first_bought": {
+            "description": "Compared schemes that bought it for the first time.",
+            "title": "First Bought",
+            "type": "integer"
+          },
+          "held": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In Groww's latest holdings. Null while the portfolio is locked.",
+            "title": "Held"
+          },
+          "holders": {
+            "description": "Compared schemes that held it the month before.",
+            "title": "Holders",
+            "type": "integer"
+          },
+          "industry": {
+            "title": "Industry",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "largest": {
+            "$ref": "#/components/schemas/ConvictionBuyOut"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "rise_pct": {
+            "description": "Points added across the buying schemes: the rank's key.",
+            "title": "Rise Pct",
+            "type": "string"
+          },
+          "sectoral_buying": {
+            "description": "Buying schemes that are sectoral or thematic.",
+            "title": "Sectoral Buying",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rank",
+          "isin",
+          "name",
+          "industry",
+          "rise_pct",
+          "buying_schemes",
+          "buying_amcs",
+          "sectoral_buying",
+          "holders",
+          "cut",
+          "first_bought",
+          "largest",
+          "held"
+        ],
+        "title": "ConvictionRowOut",
+        "type": "object"
+      },
+      "ConvictionSchemeOut": {
+        "properties": {
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "conviction": {
+            "description": "A conviction buy by the rule.",
+            "title": "Conviction",
+            "type": "boolean"
+          },
+          "diversified": {
+            "title": "Diversified",
+            "type": "boolean"
+          },
+          "previous_weight_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when it was added.",
+            "title": "Previous Weight Pct"
+          },
+          "scheme": {
+            "title": "Scheme",
+            "type": "string"
+          },
+          "shares_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares Change Pct"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SchemeChangeStatus"
+          },
+          "weight_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Points of the scheme gained, negative when lost. None unless held both months.",
+            "title": "Weight Change Pct"
+          },
+          "weight_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when it was removed.",
+            "title": "Weight Pct"
+          }
+        },
+        "required": [
+          "scheme",
+          "amc",
+          "category",
+          "diversified",
+          "status",
+          "conviction",
+          "previous_weight_pct",
+          "weight_pct",
+          "weight_change_pct",
+          "shares_change_pct"
+        ],
+        "title": "ConvictionSchemeOut",
+        "type": "object"
+      },
+      "ConvictionStockOut": {
+        "properties": {
+          "industry": {
+            "title": "Industry",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "month": {
+            "$ref": "#/components/schemas/ConvictionMonthOut"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "schemes": {
+            "description": "Conviction buys first by rise, then the rest by status.",
+            "items": {
+              "$ref": "#/components/schemas/ConvictionSchemeOut"
+            },
+            "title": "Schemes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "isin",
+          "name",
+          "industry",
+          "schemes"
+        ],
+        "title": "ConvictionStockOut",
+        "type": "object"
+      },
       "CorporateActionType": {
         "enum": [
           "split",
@@ -5004,6 +5315,34 @@
           "days"
         ],
         "title": "FlowsOut",
+        "type": "object"
+      },
+      "FundConvictionOut": {
+        "properties": {
+          "month": {
+            "$ref": "#/components/schemas/ConvictionMonthOut"
+          },
+          "rule": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rule",
+            "type": "array"
+          },
+          "stocks": {
+            "items": {
+              "$ref": "#/components/schemas/ConvictionRowOut"
+            },
+            "title": "Stocks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "stocks",
+          "rule"
+        ],
+        "title": "FundConvictionOut",
         "type": "object"
       },
       "FundDetailOut": {
@@ -16484,6 +16823,18 @@
         ],
         "title": "ScheduleOut",
         "type": "object"
+      },
+      "SchemeChangeStatus": {
+        "description": "What one fund scheme did with a stock against the previous month, as the mutual fund\nconsensus build judged it on split-adjusted share counts. The app never judges it again.",
+        "enum": [
+          "added",
+          "increased",
+          "reduced",
+          "removed",
+          "held"
+        ],
+        "title": "SchemeChangeStatus",
+        "type": "string"
       },
       "SchemeClassOut": {
         "properties": {
@@ -28218,6 +28569,140 @@
           }
         },
         "summary": "Fund Picks",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/picks/conviction": {
+      "get": {
+        "description": "The stocks India's fund managers kept buying: schemes that held a stock and raised its\nshare, ranked by the points they added. The newest stored month unless `month` names\nanother. Which of them he holds is left out while the portfolio is locked.",
+        "operationId": "fund_conviction_api_picks_conviction_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "description": "YYYY-MM",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundConvictionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fund Conviction",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/picks/conviction/{isin}": {
+      "get": {
+        "description": "What every compared scheme did with one stock in the month: before, after, the points\ngained and the share change.",
+        "operationId": "conviction_stock_api_picks_conviction__isin__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+              "title": "Isin",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "description": "YYYY-MM",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvictionStockOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Conviction Stock",
         "tags": [
           "picks"
         ]

@@ -92,6 +92,7 @@ PORTFOLIO_ROUTES = {
 # it out. Each has a test of what it leaves out.
 REDACTING_ROUTES = {
     ("GET", "/api/picks"),
+    ("GET", "/api/picks/conviction"),
     ("GET", "/api/news"),
     ("GET", "/api/live"),
     ("GET", "/api/watchlist/instruments"),

@@ -7,13 +7,13 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Path, Query, status
 from pydantic import BaseModel, Field
 
 from alphapulse.auth_api import BookVisible
 from alphapulse.http_body import problems
-from alphapulse.models.enums import NewsSource, SectorStage
-from alphapulse.picks import method, read
+from alphapulse.models.enums import NewsSource, SchemeChangeStatus, SectorStage
+from alphapulse.picks import conviction, method, read
 from alphapulse.picks.method import (
     Action,
     Add,
@@ -533,4 +533,188 @@ def fund_picks(
         most_bought=[_mover(r) for r in consensus.most_bought()],
         most_sold=[_mover(r) for r in consensus.most_sold()],
         method=list(method.METHOD),
+    )
+
+
+class ConvictionMonthOut(BaseModel):
+    month: str = Field(description="The disclosed month, YYYY-MM.")
+    previous_month: str = Field(description="The month each scheme is compared with.")
+    schemes_compared: int = Field(description="Equity schemes read in both months.")
+    schemes_expected: int = Field(description="Equity schemes AMFI lists, every category.")
+    amcs_not_compared: list[str] = Field(
+        description="Fund houses with an equity scheme in AMFI's list and none compared."
+    )
+    imported_at: IstDatetime
+
+
+class ConvictionBuyOut(BaseModel):
+    scheme: str
+    amc: str
+    category: str
+    previous_weight_pct: str = Field(description="Its percent of the scheme the month before.")
+    weight_pct: str
+    rise_pct: str = Field(description="Points of the scheme gained.")
+    shares_change_pct: str | None = Field(
+        description="The change in share count, adjusted for a split or bonus."
+    )
+
+
+class ConvictionRowOut(BaseModel):
+    rank: int
+    isin: str
+    name: str
+    industry: str
+    rise_pct: str = Field(description="Points added across the buying schemes: the rank's key.")
+    buying_schemes: int = Field(description="Schemes that made a conviction buy.")
+    buying_amcs: int
+    sectoral_buying: int = Field(description="Buying schemes that are sectoral or thematic.")
+    holders: int = Field(description="Compared schemes that held it the month before.")
+    cut: int = Field(description="Compared schemes that reduced or sold it.")
+    first_bought: int = Field(description="Compared schemes that bought it for the first time.")
+    largest: ConvictionBuyOut
+    held: bool | None = Field(
+        description="In Groww's latest holdings. Null while the portfolio is locked."
+    )
+
+
+class FundConvictionOut(BaseModel):
+    month: ConvictionMonthOut
+    stocks: list[ConvictionRowOut]
+    rule: list[str]
+
+
+class ConvictionSchemeOut(BaseModel):
+    scheme: str
+    amc: str
+    category: str
+    diversified: bool
+    status: SchemeChangeStatus
+    conviction: bool = Field(description="A conviction buy by the rule.")
+    previous_weight_pct: str | None = Field(description="None when it was added.")
+    weight_pct: str | None = Field(description="None when it was removed.")
+    weight_change_pct: str | None = Field(
+        description="Points of the scheme gained, negative when lost. None unless held both months."
+    )
+    shares_change_pct: str | None
+
+
+class ConvictionStockOut(BaseModel):
+    month: ConvictionMonthOut
+    isin: str
+    name: str
+    industry: str
+    schemes: list[ConvictionSchemeOut] = Field(
+        description="Conviction buys first by rise, then the rest by status."
+    )
+
+
+def _text(value: Decimal | None) -> str | None:
+    return None if value is None else str(value)
+
+
+def _change_month_out(month: read.ChangeMonth) -> ConvictionMonthOut:
+    return ConvictionMonthOut(
+        month=f"{month.month:%Y-%m}",
+        previous_month=f"{month.previous_month:%Y-%m}",
+        schemes_compared=month.schemes_compared,
+        schemes_expected=month.schemes_expected,
+        amcs_not_compared=list(month.amcs_not_compared),
+        imported_at=month.imported_at,
+    )
+
+
+def _buy(buy: conviction.ConvictionBuy) -> ConvictionBuyOut:
+    change = buy.change
+    return ConvictionBuyOut(
+        scheme=change.scheme,
+        amc=change.amc,
+        category=change.category,
+        previous_weight_pct=str(change.previous_weight_pct),
+        weight_pct=str(change.weight_pct),
+        rise_pct=str(buy.rise_pct),
+        shares_change_pct=_text(change.shares_change_pct),
+    )
+
+
+def _no_change_month(month: str | None) -> HTTPException:
+    detail = (
+        "No month of fund scheme changes is stored."
+        if month is None
+        else f"No fund scheme changes are stored for {month}."
+    )
+    return HTTPException(status.HTTP_404_NOT_FOUND, detail)
+
+
+@router.get("/conviction", responses=problems(404))
+def fund_conviction(
+    db: Db, book_visible: BookVisible, month: MonthText | None = None
+) -> FundConvictionOut:
+    """The stocks India's fund managers kept buying: schemes that held a stock and raised its
+    share, ranked by the points they added. The newest stored month unless `month` names
+    another. Which of them he holds is left out while the portfolio is locked.
+    """
+    asked = None if month is None else date.fromisoformat(f"{month}-01")
+    found = read.fund_conviction(db, asked)
+    if found is None:
+        raise _no_change_month(month)
+    return FundConvictionOut(
+        month=_change_month_out(found.month),
+        stocks=[
+            ConvictionRowOut(
+                rank=row.rank,
+                isin=row.stock.isin,
+                name=row.stock.name,
+                industry=row.stock.industry,
+                rise_pct=str(row.rise_pct),
+                buying_schemes=len(row.buys),
+                buying_amcs=row.amcs,
+                sectoral_buying=row.sectoral_buys,
+                holders=row.tally.holders,
+                cut=row.tally.cut,
+                first_bought=row.tally.first_bought,
+                largest=_buy(row.largest),
+                held=row.stock.isin in found.held if book_visible else None,
+            )
+            for row in found.stocks
+        ],
+        rule=list(conviction.RULE),
+    )
+
+
+@router.get("/conviction/{isin}", responses=problems(404))
+def conviction_stock(
+    db: Db,
+    isin: Annotated[str, Path(pattern=r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")],
+    month: MonthText | None = None,
+) -> ConvictionStockOut:
+    """What every compared scheme did with one stock in the month: before, after, the points
+    gained and the share change.
+    """
+    stored = read.change_month(db, None if month is None else date.fromisoformat(f"{month}-01"))
+    if stored is None:
+        raise _no_change_month(month)
+    found = read.conviction_stock(db, stored, isin)
+    if found is None:
+        detail = f"No compared fund scheme held {isin} in {stored.month:%Y-%m} or the month before."
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail)
+    return ConvictionStockOut(
+        month=_change_month_out(found.month),
+        isin=found.stock.isin,
+        name=found.stock.name,
+        industry=found.stock.industry,
+        schemes=[
+            ConvictionSchemeOut(
+                scheme=line.change.scheme,
+                amc=line.change.amc,
+                category=line.change.category,
+                diversified=line.change.diversified,
+                status=line.change.status,
+                conviction=line.buy is not None,
+                previous_weight_pct=_text(line.change.previous_weight_pct),
+                weight_pct=_text(line.change.weight_pct),
+                weight_change_pct=_text(line.change.weight_change_pct),
+                shares_change_pct=_text(line.change.shares_change_pct),
+            )
+            for line in found.schemes
+        ],
     )

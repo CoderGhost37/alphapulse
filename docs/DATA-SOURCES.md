@@ -31,7 +31,7 @@ The job names are the keys of `JOBS` in `backend/src/alphapulse/jobs/registry.py
 
 | Source | What | How it arrives |
 |---|---|---|
-| AMC websites | The monthly portfolio file of each scheme. Allowed since 21 Nov 2026 for these files only, fetched once a month into a store. | The monthly run in `spikes/mf-consensus/`. `spikes/mf-consensus/README.md` has the steps. The `fund_holdings` job then stores each month file. |
+| AMC websites | The monthly portfolio file of each scheme. Allowed since 21 Nov 2026 for these files only, fetched once a month into a store. | The monthly run in `spikes/mf-consensus/`. `spikes/mf-consensus/README.md` has the steps. The `fund_holdings` and `fund_scheme_changes` jobs then store each month's two files. |
 | Seven AMCs that refuse the VPS | The same monthly files, for Kotak, LIC, WhiteOak, Edelweiss, Bajaj Finserv, Groww and Navi. | `spikes/mf-consensus/home_fetch/amc_fetch.py` downloads them from Kushagra's Mac. The block is not worked around. |
 | Groww, trade export | His stocks trades, as an XLSX that he downloads. | Uploaded on Portfolio, or `alphapulse trades import`. The import sends Groww nothing. |
 | niftyindices.com | The Nifty 500 constituent list and the Nifty 50 P/E history. | Uploaded by hand. The site's terms forbid automated collection, so nothing in the app fetches from it. |

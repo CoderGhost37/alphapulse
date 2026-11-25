@@ -21,6 +21,8 @@ Every order is at the market, as soon as the month's list is out. The app has no
 
 Change the rule only in `backend/src/alphapulse/picks/method.py`.
 
+The Bought more list is a second, separate rule in `backend/src/alphapulse/picks/conviction.py`. It lists the stocks that schemes already holding them raised, and it never changes a pick or an action.
+
 ## What he sees
 
 The sidebar has six entries.
@@ -28,7 +30,7 @@ The sidebar has six entries.
 | Entry | What it shows |
 |---|---|
 | Today | The action for each of his holdings and each pick he lacks. |
-| Fund picks | The top 25 stocks and the month's movers. |
+| Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
 | Portfolio | Holdings, and the Tax tab with tax lots, the sell preview and realised gains. |
 | Market | The Nifty 50 strip, FII and DII flows, and the News tab. |
 | Alerts | The inbox of suggestions and reminders. |
