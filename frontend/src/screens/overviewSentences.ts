@@ -174,8 +174,8 @@ export function nextReviewLine(day: string): string {
   return `Next review: ${formatIstDate(day)}.`
 }
 
-export function heldLine(held: number, size: number): string {
-  return `You hold ${held} of its ${size}.`
+export function heldLine(held: number | null, size: number): string {
+  return held === null ? 'Not available: your holdings could not be read.' : `You hold ${held} of its ${size}.`
 }
 
 export function trendCalmRecordLine(rule: string | null, nifty: string | null, ruleFall: string | null, niftyFall: string | null): string {

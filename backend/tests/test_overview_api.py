@@ -31,12 +31,13 @@ from ledger_seed import (
     trade,
 )
 from picks_seed import groww, isin
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 from test_picks_api import World, october
 from test_picks_plan import HOLDINGS, run, split, tick
 from trendcalm_seed import artifact, market
 
+from alphapulse import overview_api
 from alphapulse.api import create_app
 from alphapulse.holdings.valuation import portfolio
 from alphapulse.ledger import actions
@@ -297,6 +298,37 @@ def test_a_card_that_fails_says_so_and_the_others_still_show(
     assert body["sectors"] == {"reason": FAILED, "bars": [], "stock_value": None, "heavy": None}
     assert body["index"]["value"] == "12500.00"
     assert body["largest"]["holdings"][0]["label"] == "RELIANCE"
+
+
+def test_a_card_failing_on_a_sql_error_leaves_later_cards_reading(
+    book: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(session: Session, *_: object) -> None:
+        session.execute(text("SELECT * FROM no_such_table"))
+
+    monkeypatch.setattr(read, "sectors", broken)
+
+    body = overview(book)
+
+    assert body["sectors"]["reason"] == FAILED
+    assert body["largest"]["holdings"][0]["label"] == "RELIANCE"
+    assert body["freshness"]["prices"]["day"] == "2026-11-19"
+    assert body["trend_calm"]["reason"] == read.TREND_CALM_MISSING
+
+
+def test_when_the_holdings_cannot_be_read_no_card_counts_him_as_holding_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(overview_api, "portfolio", broken)
+
+    body = world_overview(world)
+
+    assert (body["fund_picks"]["month"], body["fund_picks"]["held"]) == ("2026-10-01", None)
+    for card in ("index", "allowance", "where", "sectors", "largest", "freshness"):
+        assert body[card]["reason"] == FAILED, card
 
 
 # The plan and the two rules, in test_picks_api's world: Groww holds 50 of stock 1, 10 of stock 30

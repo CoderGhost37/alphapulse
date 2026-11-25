@@ -343,6 +343,16 @@ describe('Overview', () => {
     expect(rule.getByText(/Replayed: 14.51% a year after charges and tax, against 11.05% for the Nifty 50, worst fall 63.0% against 59.9%/)).toBeInTheDocument()
   })
 
+  it('says the held counts are not available when his holdings could not be read', async () => {
+    stub(overview({ fund_picks: { ...overview().fund_picks, held: null }, trend_calm: { ...overview().trend_calm, held: null } }))
+    renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Next steps' })
+    for (const name of ['Fund picks', 'Trend & Calm']) {
+      expect(card(name).getByText('Not available: your holdings could not be read.')).toBeInTheDocument()
+      expect(card(name).queryByText(/You hold 0/)).not.toBeInTheDocument()
+    }
+  })
+
   it('says Trend & Calm is not available yet when nothing is stored', async () => {
     stub(overview({ trend_calm: { ...overview().trend_calm, reason: 'The Trend and Calm rule has no stored review and record yet.', next_trade: null, chart: [] } }))
     renderApp('/overview')

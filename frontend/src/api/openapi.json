@@ -10641,6 +10641,7 @@
                 "type": "null"
               }
             ],
+            "description": "Null when his holdings could not be read.",
             "title": "Held"
           },
           "month": {

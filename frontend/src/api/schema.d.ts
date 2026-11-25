@@ -7267,7 +7267,10 @@ export interface components {
         };
         /** OverviewFundRuleOut */
         OverviewFundRuleOut: {
-            /** Held */
+            /**
+             * Held
+             * @description Null when his holdings could not be read.
+             */
             held: number | null;
             /** Month */
             month: string | null;

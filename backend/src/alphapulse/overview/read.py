@@ -561,13 +561,19 @@ class FundRule:
     size: int
 
 
-def fund_rule(known: Lists, held: Sequence[Position]) -> FundRule:
+def _held_of(isins: frozenset[str], held: Sequence[Position] | None) -> int | None:
+    """How many of `isins` he holds, or None when his holdings could not be read."""
+    if held is None:
+        return None
+    return len(isins & {p.isin for p in held if p.isin})
+
+
+def fund_rule(known: Lists, held: Sequence[Position] | None) -> FundRule:
     if known.fund_month is None or known.fund_list is None:
         return FundRule(None, None, None, method.LIST_SIZE)
     month = known.fund_month
     following = (month.replace(day=1) + timedelta(days=62)).replace(day=AMC_DUE_DAY)
-    isins = {p.isin for p in held if p.isin}
-    return FundRule(month, following, len(isins & known.fund_list), method.LIST_SIZE)
+    return FundRule(month, following, _held_of(known.fund_list, held), method.LIST_SIZE)
 
 
 @dataclass(frozen=True)
@@ -582,7 +588,7 @@ class TrendCalmRule:
     latest_trade: date
     next_trade: date
     size: int
-    held: int
+    held: int | None
     # From the stored record: percent a year over the whole replay, after charges and tax for
     # the rule, and the worst falls, as the record stores them.
     rule_a_year: str | None
@@ -595,7 +601,7 @@ class TrendCalmRule:
 TREND_CALM_MISSING = "The Trend and Calm rule has no stored review and record yet."
 
 
-def trend_calm_rule(session: Session, held: Sequence[Position]) -> TrendCalmRule | str:
+def trend_calm_rule(session: Session, held: Sequence[Position] | None) -> TrendCalmRule | str:
     row = trendcalm_store.latest_review(session)
     run = trendcalm_store.latest_run(session)
     if row is None or run is None:
@@ -605,13 +611,12 @@ def trend_calm_rule(session: Session, held: Sequence[Position]) -> TrendCalmRule
     record = run.record
     whole = next((p for p in record.get("periods", []) if p.get("key") == "whole"), None)
     falls = record.get("worst_fall", {})
-    isins = {m.isin for m in review.members}
-    owned = {p.isin for p in held if p.isin}
+    isins = frozenset(m.isin for m in review.members)
     return TrendCalmRule(
         latest_trade=row.trade_date,
         next_trade=trade,
         size=len(isins),
-        held=len(isins & owned),
+        held=_held_of(isins, held),
         rule_a_year=None if whole is None else whole.get("rule"),
         nifty_a_year=None if whole is None else whole.get("nifty"),
         rule_worst_fall=falls.get("rule"),

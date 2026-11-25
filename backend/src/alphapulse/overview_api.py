@@ -199,7 +199,7 @@ class OverviewFundRuleOut(OverviewCardOut):
     reason: str | None = None
     month: date | None = None
     next_due: date | None = None
-    held: int | None = None
+    held: int | None = Field(default=None, description="Null when his holdings could not be read.")
     size: int | None = None
 
 
@@ -399,7 +399,7 @@ def _largest(held: list[read.Position]) -> OverviewLargestOut:
     )
 
 
-def _fund_rule(known: read.Lists, held: list[read.Position]) -> OverviewFundRuleOut:
+def _fund_rule(known: read.Lists, held: list[read.Position] | None) -> OverviewFundRuleOut:
     found = read.fund_rule(known, held)
     if found.month is None:
         return OverviewFundRuleOut(reason="No fund list is stored yet.", size=found.size)
@@ -408,7 +408,7 @@ def _fund_rule(known: read.Lists, held: list[read.Position]) -> OverviewFundRule
     )
 
 
-def _trend_calm(db: Session, held: list[read.Position]) -> OverviewTrendCalmRuleOut:
+def _trend_calm(db: Session, held: list[read.Position] | None) -> OverviewTrendCalmRuleOut:
     found = read.trend_calm_rule(db, held)
     if isinstance(found, str):
         return OverviewTrendCalmRuleOut(reason=found)
@@ -456,12 +456,18 @@ def overview(db: Db, now: Now) -> OverviewOut:
         db, lambda: plan_store.today(db, now), lambda reason: reason
     )
     known: read.Lists | None = _guarded(db, lambda: read.lists(db), lambda _: None)
-    held = [] if book is None else read.positions(book)
+    # What he holds, or None when the holdings could not be read: then every card that needs
+    # them says so, and none counts him as holding nothing.
+    held: list[read.Position] | None = (
+        None if book is None else _guarded(db, lambda: read.positions(book), lambda _: None)
+    )
 
-    def with_book[T](make: Callable[[Portfolio], T], failed: Callable[[str], T]) -> T:
-        if book is None:
+    def with_book[T](
+        make: Callable[[Portfolio, list[read.Position]], T], failed: Callable[[str], T]
+    ) -> T:
+        if book is None or held is None:
             return failed(FAILED)
-        return _guarded(db, lambda: make(book), failed)
+        return _guarded(db, lambda: make(book, held), failed)
 
     plan = None if isinstance(planned, str) else planned
     return OverviewOut(
@@ -469,13 +475,15 @@ def overview(db: Db, now: Now) -> OverviewOut:
         next_steps=OverviewNextStepsOut(reason=planned)
         if isinstance(planned, str)
         else _guarded(db, lambda: _next_steps(plan), lambda r: OverviewNextStepsOut(reason=r)),
-        index=with_book(lambda b: _index(db, b), lambda r: OverviewIndexOut(reason=r)),
-        allowance=with_book(lambda b: _allowance(db, b), lambda r: OverviewAllowanceOut(reason=r)),
+        index=with_book(lambda b, _: _index(db, b), lambda r: OverviewIndexOut(reason=r)),
+        allowance=with_book(
+            lambda b, _: _allowance(db, b), lambda r: OverviewAllowanceOut(reason=r)
+        ),
         where=OverviewWhereOut(reason=FAILED)
-        if book is None or known is None
-        else _guarded(db, lambda: _where(held, known, plan), lambda r: OverviewWhereOut(reason=r)),
-        sectors=with_book(lambda _: _sectors(db, held), lambda r: OverviewSectorsOut(reason=r)),
-        largest=with_book(lambda _: _largest(held), lambda r: OverviewLargestOut(reason=r)),
+        if known is None
+        else with_book(lambda _, h: _where(h, known, plan), lambda r: OverviewWhereOut(reason=r)),
+        sectors=with_book(lambda _, h: _sectors(db, h), lambda r: OverviewSectorsOut(reason=r)),
+        largest=with_book(lambda _, h: _largest(h), lambda r: OverviewLargestOut(reason=r)),
         fund_picks=OverviewFundRuleOut(reason=FAILED)
         if known is None
         else _guarded(db, lambda: _fund_rule(known, held), lambda r: OverviewFundRuleOut(reason=r)),
@@ -483,6 +491,6 @@ def overview(db: Db, now: Now) -> OverviewOut:
             db, lambda: _trend_calm(db, held), lambda r: OverviewTrendCalmRuleOut(reason=r)
         ),
         freshness=with_book(
-            lambda b: _freshness(db, b, held), lambda r: OverviewFreshnessOut(reason=r)
+            lambda b, h: _freshness(db, b, h), lambda r: OverviewFreshnessOut(reason=r)
         ),
     )

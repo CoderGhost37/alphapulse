@@ -368,7 +368,7 @@ function FundRuleCard({ rule }: { rule: OverviewFundRule }) {
       {rule.reason !== null || rule.month === null || rule.next_due === null ? (
         <RuleLines what={FUND_RULE} next={rule.reason ?? NOT_AVAILABLE} held={NOT_AVAILABLE} record={FUND_RECORD} />
       ) : (
-        <RuleLines what={FUND_RULE} next={nextListLine(rule.month, rule.next_due)} held={heldLine(rule.held ?? 0, rule.size ?? 25)} record={FUND_RECORD} />
+        <RuleLines what={FUND_RULE} next={nextListLine(rule.month, rule.next_due)} held={heldLine(rule.held, rule.size ?? 25)} record={FUND_RECORD} />
       )}
       <More to="/picks">See Fund picks</More>
     </Card>
@@ -389,7 +389,7 @@ function TrendCalmCard({ rule }: { rule: OverviewTrendCalmRule }) {
         <RuleLines
           what={TREND_CALM_RULE}
           next={nextReviewLine(rule.next_trade)}
-          held={heldLine(rule.held ?? 0, rule.size ?? 20)}
+          held={heldLine(rule.held, rule.size ?? 20)}
           record={
             <>
               {trendCalmRecordLine(rule.rule_a_year, rule.nifty_a_year, rule.rule_worst_fall, rule.nifty_worst_fall)}
