@@ -166,6 +166,22 @@ def test_a_stock_lists_its_conviction_buys_first_by_rise_then_the_rest_by_status
     ]
 
 
+def test_a_stock_cut_to_a_zero_weight_sorts_last_of_its_status() -> None:
+    changes = [
+        change(1, "2.6100", "0.0000", S.REDUCED, amc="Zero"),
+        change(1, "3.0000", "1.0000", S.REDUCED, amc="Cut"),
+        change(1, "1.0000", "0.5000", S.REDUCED, amc="Trim"),
+    ]
+
+    found = stock_schemes(changes)
+
+    assert [line.change.amc for line in found] == [
+        "Cut Mutual Fund",
+        "Trim Mutual Fund",
+        "Zero Mutual Fund",
+    ]
+
+
 def test_the_rule_names_its_thresholds() -> None:
     text = " ".join(RULE)
     assert f"{MIN_AMCS} or more fund houses" in text

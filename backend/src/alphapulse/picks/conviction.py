@@ -158,6 +158,13 @@ class SchemeLine:
     buy: ConvictionBuy | None
 
 
+def _allocation(change: SchemeChange) -> Decimal:
+    """The weight this month, or the month before's for a stock the scheme no longer holds."""
+    if change.weight_pct is not None:
+        return change.weight_pct
+    return change.previous_weight_pct or Decimal(0)
+
+
 def stock_schemes(changes: Iterable[SchemeChange]) -> tuple[SchemeLine, ...]:
     """One stock's compared schemes: conviction buys first by rise, then the rest by status,
     larger allocation first.
@@ -168,7 +175,7 @@ def stock_schemes(changes: Iterable[SchemeChange]) -> tuple[SchemeLine, ...]:
         (line for line in lines if line.buy is None),
         key=lambda line: (
             _OTHERS_ORDER.index(line.change.status),
-            -(line.change.weight_pct or line.change.previous_weight_pct or Decimal(0)),
+            -_allocation(line.change),
             line.change.scheme,
         ),
     )
