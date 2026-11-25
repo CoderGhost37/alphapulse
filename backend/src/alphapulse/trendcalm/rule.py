@@ -783,8 +783,8 @@ def advise(
     """What to do for one book. A member he does not hold is a buy of a slot, a `SLOTS`th of
     `budget`. A member he holds is a fact, never a top-up, a trim or a claim on the budget. A
     stock that left is information, not a sale: the app does not know which of his shares he
-    bought for this rule. It lists every leaver of the latest review, and any earlier leaver he
-    still holds. No other holding is listed.
+    bought for this rule. In the days orders are sized in it lists every leaver of the latest
+    review; at any time, every leaver he still holds. No other holding is listed.
     """
     sizing = latest.trade <= today <= window_ends(latest.trade)
     slot = (budget / SLOTS).quantize(PAISA, rounding=ROUND_DOWN)
@@ -822,7 +822,8 @@ def advise(
             continue
         quantity = holdings.get(isin)
         holds = quantity is not None and quantity > 0
-        if stored.left_on != latest.trade and not holds:
+        # Outside the days orders are sized in, a stock that left is listed only while he holds it.
+        if not holds and (stored.left_on != latest.trade or not sizing):
             continue
         left.append(
             LeftLine(

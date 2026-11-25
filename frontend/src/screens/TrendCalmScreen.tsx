@@ -317,11 +317,13 @@ function LeftRow({ line }: { line: TrendCalmLeft }) {
         </>
       }
       extra={
-        <ul className={styles.facts}>
-          <li>{SELL_ALL}</li>
-          <li>{SHORT_TERM}</li>
-          {line.fund_rank !== null && <li>{fundStill(line.fund_rank)}</li>}
-        </ul>
+        (line.quantity !== null || line.fund_rank !== null) && (
+          <ul className={styles.facts}>
+            {line.quantity !== null && <li>{SELL_ALL}</li>}
+            {line.quantity !== null && <li>{SHORT_TERM}</li>}
+            {line.fund_rank !== null && <li>{fundStill(line.fund_rank)}</li>}
+          </ul>
+        )
       }
     />
   )
@@ -481,9 +483,9 @@ function Record({ page }: { page: TrendCalm }) {
           Worst falls: rule {formatPercent(record.worst_fall.rule, { decimals: 1 })}, before charges and tax {formatPercent(record.worst_fall.gross, { decimals: 1 })}, all 100 in equal parts{' '}
           {formatPercent(record.worst_fall.basket, { decimals: 1 })}, Nifty 50 {formatPercent(record.worst_fall.nifty, { decimals: 1 })}.
         </p>
-        <DataTable caption={`Each calendar year. Ahead in ${record.years_ahead} of ${record.calendar_years.length}.`} columns={yearColumns} rows={record.calendar_years} rowKey={(row) => String(row.year)} />
+        <DataTable caption={`Each calendar year. Ahead in ${record.years_ahead} of ${record.calendar_years.length}.`} columns={yearColumns} rows={record.calendar_years} rowKey={(row) => String(row.year)} stacked />
         <DataTable caption="Starting at each review and selling, taxed, after a few years" columns={startColumns} rows={record.starts} rowKey={(row) => String(row.years)} stacked />
-        <DataTable caption="The same rule reviewed in other months" columns={pairColumns} rows={record.month_pairs} rowKey={(row) => row.months.join('-')} />
+        <DataTable caption="The same rule reviewed in other months" columns={pairColumns} rows={record.month_pairs} rowKey={(row) => row.months.join('-')} stacked />
         <p className={styles.note}>
           With {formatRupees(record.small.amount)} the rule made <Pct value={record.small.marked_pct} /> a year, and paid {formatRupees(record.small.charges_total)} in charges.
         </p>

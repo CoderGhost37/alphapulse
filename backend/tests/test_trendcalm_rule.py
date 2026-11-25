@@ -430,3 +430,17 @@ def test_a_leaver_is_listed_when_it_left_now_or_when_he_still_holds_it() -> None
         (isin(2), TRADE, None, None),
         (isin(3), date(2025, 12, 1), Decimal(5), 12),
     ]
+
+
+def test_outside_the_thirty_days_only_a_leaver_he_holds_is_listed() -> None:
+    advice = rule.advise(
+        latest([member(1, Sleeve.TREND)], (leaver(2), leaver(3))),
+        [StoredLeaver(leaver(2), TRADE), StoredLeaver(leaver(3), TRADE)],
+        {isin(3): Decimal(5)},
+        {},
+        Decimal(150000),
+        TRADE + timedelta(days=45),
+        {},
+    )
+
+    assert [x.leaver.isin for x in advice.left] == [isin(3)]
