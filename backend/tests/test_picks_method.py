@@ -349,3 +349,72 @@ def test_buys_and_adds_balance_what_sells_and_trims_free_within_whole_shares() -
     # Each order rounds down to whole shares, so it is off by less than one share's price.
     assert orders == 25
     assert abs(freed - spent) < 23 * D(173) + 2 * D(137)
+
+
+# Money he says is waiting in Groww
+
+
+def test_cash_he_states_is_counted_in_the_budget_and_raises_the_buys() -> None:
+    # 100,000 of stock no fund holds and 50,000 of cash: each pick's 4% is 6,000, four shares at
+    # 1,500 where the stock alone gives two.
+    holdings = [held(90, 100, "1000")]
+
+    without = advise(consensus(MONTH, universe()), holdings, closes("1500"))
+    advice = advise(consensus(MONTH, universe()), holdings, closes("1500"), cash=D(50000))
+
+    assert (advice.budget.stock_value, advice.budget.cash, advice.budget.budget) == (
+        D(100000),
+        D(50000),
+        D(150000),
+    )
+    before, after = by_isin(without.actions)[isin(1)], by_isin(advice.actions)[isin(1)]
+    assert isinstance(before, Buy) and isinstance(after, Buy)
+    assert (before.sizing, after.sizing) == (
+        Shares(2, Close(CLOSE_DAY, D(1500))),
+        Shares(4, Close(CLOSE_DAY, D(1500))),
+    )
+    assert after.target_value == D(6000)
+
+
+def test_cash_lowers_an_overweight_picks_share_from_a_trim_to_a_hold() -> None:
+    # Pick 1 is 5,500 of 100,000: 1.5 points over its 4%. With 30,000 of cash it is 5,500 of
+    # 130,000, 4.23%, inside the band.
+    holdings = [held(1, 55, "100"), held(90, 945, "100")]
+
+    trimmed = by_isin(advise(consensus(MONTH, universe()), holdings, closes("100")).actions)
+    held_now = by_isin(
+        advise(consensus(MONTH, universe()), holdings, closes("100"), cash=D(30000)).actions
+    )
+
+    assert isinstance(trimmed[isin(1)], Trim)
+    hold = held_now[isin(1)]
+    assert isinstance(hold, Hold)
+    assert (hold.why, hold.current_weight_pct) == (HoldWhy.WITHIN_BAND, D("4.23"))
+
+
+def test_an_aligned_book_with_a_little_cash_is_all_held() -> None:
+    # Every pick at exactly 4% of 100,000. With 2,000 of cash each is 3.92% of 102,000, inside
+    # the band, so the cash stays unspent.
+    holdings = [held(i, 40, "100") for i in range(1, 26)]
+
+    actions = advise(consensus(MONTH, universe()), holdings, closes("100"), cash=D(2000)).actions
+
+    assert len(actions) == 25
+    assert all(isinstance(a, Hold) and a.why is HoldWhy.WITHIN_BAND for a in actions)
+    assert {a.current_weight_pct for a in actions if isinstance(a, Hold)} == {D("3.92")}
+
+
+def test_cash_and_no_stocks_sizes_every_buy() -> None:
+    advice = advise(consensus(MONTH, universe()), [], closes("100"), cash=D(100000))
+
+    assert (advice.budget.stock_value, advice.budget.budget) == (D(0), D(100000))
+    assert len(advice.actions) == 25
+    assert all(
+        isinstance(a, Buy) and a.sizing == Shares(40, Close(CLOSE_DAY, D(100)))
+        for a in advice.actions
+    )
+
+
+def test_negative_cash_is_refused() -> None:
+    with pytest.raises(ValueError, match="cannot be negative"):
+        advise(consensus(MONTH, universe()), [held(90, 100, "1000")], closes("100"), cash=D(-1))

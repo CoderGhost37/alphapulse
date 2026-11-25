@@ -198,7 +198,10 @@ class PicksPlan(Base):
     __table_args__ = (
         CheckConstraint("extract(day from month) = 1", name="month_is_first_day"),
         CheckConstraint("file_sha256 ~ '^[0-9a-f]{64}$'", name="sha256_is_lowercase_hex"),
-        CheckConstraint("budget = stock_value - kept_value", name="budget_is_stock_less_kept"),
+        CheckConstraint(
+            "budget = stock_value - kept_value + cash", name="budget_is_stock_less_kept_plus_cash"
+        ),
+        CheckConstraint("cash >= 0", name="cash_not_negative"),
         CheckConstraint("tax_unestimated >= 0", name="unestimated_not_negative"),
     )
 
@@ -217,6 +220,11 @@ class PicksPlan(Base):
     holdings_as_of: Mapped[date]
     stock_value: Mapped[Money]
     kept_value: Mapped[Money]
+    # Money he said was waiting in Groww, counted in the budget. Groww's cash cannot be read.
+    cash: Mapped[Money] = mapped_column(server_default="0")
+    # He stated the cash in a rebuild, zero included. False on a plan the job built, which
+    # counts his stocks only.
+    cash_stated: Mapped[bool] = mapped_column(server_default="false")
     budget: Mapped[Money]
     # The estimated tax of the sales that could be estimated. None when the year's tax is not
     # known; `tax_refused` says why.

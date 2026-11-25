@@ -480,18 +480,22 @@ class Costs:
     sale_charges: Decimal
     buys: Decimal
     buy_charges: Decimal
+    # The money he said was waiting in Groww when the plan was built.
+    cash: Decimal
 
     @property
     def cash_needed(self) -> Decimal:
-        """New money the buys need beyond the sales' proceeds. Negative is cash left over."""
-        return self.buys + self.buy_charges - (self.sales - self.sale_charges)
+        """New money the buys need beyond the sales' proceeds and the cash. Negative is cash
+        left over.
+        """
+        return self.buys + self.buy_charges - (self.sales - self.sale_charges) - self.cash
 
 
 def _sum(values: Iterable[Decimal | None]) -> Decimal:
     return sum((value or ZERO for value in values), ZERO)
 
 
-def costs(stored: Sequence[Line]) -> Costs:
+def costs(stored: Sequence[Line], cash: Decimal) -> Costs:
     sales = [line for line in stored if line.sized and line.action in SALES]
     buys = [line for line in stored if line.sized and line.action not in SALES]
     return Costs(
@@ -499,15 +503,16 @@ def costs(stored: Sequence[Line]) -> Costs:
         sale_charges=_sum(line.charges for line in sales),
         buys=_sum(line.amount for line in buys),
         buy_charges=_sum(line.charges for line in buys),
+        cash=cash,
     )
 
 
-def cash_after(stored: Sequence[Line]) -> dict[str, Decimal]:
-    """For each buy and add, the cash left after it and the buys before it, from the sales net
-    of their charges, at the plan's prices.
+def cash_after(stored: Sequence[Line], cash: Decimal) -> dict[str, Decimal]:
+    """For each buy and add, the cash left after it and the buys before it, from the cash and
+    the sales net of their charges, at the plan's prices.
     """
-    spent = costs(stored)
-    left = spent.sales - spent.sale_charges
+    spent = costs(stored, cash)
+    left = cash + spent.sales - spent.sale_charges
     found = {}
     for line in stored:
         if line.sized and line.action not in SALES:
@@ -517,9 +522,9 @@ def cash_after(stored: Sequence[Line]) -> dict[str, Decimal]:
 
 
 def match_pct(advice: Iterable[Action]) -> Decimal | None:
-    """How much of his stock money is already where the list puts it: the sum over the picks
-    of the smaller of his share and the target, as percents of the budget. None when a held
-    pick has no close.
+    """How much of the money the plan spreads is already where the list puts it: the sum over
+    the picks of the smaller of his share and the target, both percents of the one budget, his
+    stated cash included. None when a held pick has no close.
     """
     total = ZERO
     for action in advice:

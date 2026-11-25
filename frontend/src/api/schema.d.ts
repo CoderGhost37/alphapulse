@@ -1496,6 +1496,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/picks/plan/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild Plan
+         * @description Replace the current plan, or build the first one, from today's Groww holdings and the
+         *     money he states is waiting in Groww, under the same data conditions as the `picks_plan`
+         *     job. The old plan stays stored with its ticks, and the new one starts with none. Answers
+         *     with the same body as `GET /api/picks/today`, or 409 with why nothing was built.
+         */
+        post: operations["rebuild_plan_api_picks_plan_rebuild_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/picks/plan/{plan_id}/lines/{isin}/placed": {
         parameters: {
             query?: never;
@@ -7623,7 +7646,7 @@ export interface components {
         PicksMatchOut: {
             /**
              * Pct
-             * @description The sum over the picks of the smaller of his share and the target share, as percents of the budget, so kept stocks are outside it. From the plan's weights when there is a plan. None before Groww's first sync, or when a held pick has no close.
+             * @description The sum over the picks of the smaller of his share and the target share, as percents of the budget, so kept stocks are outside it and the plan's stated cash is in it. From the plan's weights when there is a plan. None before Groww's first sync, or when a held pick has no close.
              */
             pct: string | null;
         };
@@ -7765,10 +7788,25 @@ export interface components {
              */
             buys: string;
             /**
+             * Cash
+             * @description The money he said was waiting in Groww when the plan was built, counted in its budget with his stocks. 0 when cash_stated is false.
+             */
+            cash: string;
+            /**
              * Cash Needed
-             * @description Buys and their charges less the sales net of theirs. Negative is cash left over. Tax is never in it: Groww pays the whole sale money.
+             * @description Buys and their charges less the sales net of theirs, less the cash. Negative is cash left over. Tax is never in it: Groww pays the whole sale money.
              */
             cash_needed: string;
+            /**
+             * Cash Stated
+             * @description He stated the cash in a rebuild, zero included. False on a plan the job built, which counts his stocks only.
+             */
+            cash_stated: boolean;
+            /**
+             * Earlier Sales Done
+             * @description The plan this one replaced in the same month had a sale ticked, or one that the Groww holdings this plan was built from show done. This plan's tax leaves those sales out unless their trades were uploaded.
+             */
+            earlier_sales_done: boolean;
             /**
              * Exemption Used
              * @description How much of the yearly long-term exemption the sales use.
@@ -7787,6 +7825,11 @@ export interface components {
             holdings_as_of: string;
             /** Id */
             id: number;
+            /**
+             * Late Split
+             * @description Stocks with a split or bonus ex after a step's basis day and on or before the day the plan was built, recorded only after it was built: the plan was sized on prices and share counts from either side of it. Empty when none.
+             */
+            late_split: string[];
             /**
              * List Changed On
              * @description The day a corrected file for the month was stored after the plan was built. The plan keeps its steps.
@@ -7906,6 +7949,50 @@ export interface components {
              * @description The lowest it traded at in the fund month.
              */
             month_low: string | null;
+        };
+        /** PicksRebuildIn */
+        PicksRebuildIn: {
+            /**
+             * Cash
+             * @description The money waiting in Groww that he copied from Available to invest, in rupees with at most two decimal places. 0 when none of it is for stocks.
+             * @example 54000
+             */
+            cash: string;
+            /**
+             * Plan Id
+             * @description The plan Today showed him when he confirmed, or null when it showed none.
+             */
+            plan_id: number | null;
+        };
+        /** PicksRebuildRefusedOut */
+        PicksRebuildRefusedOut: {
+            /** Detail */
+            detail: string;
+            /**
+             * Name
+             * @description For tick_after_sync, the stock of the newest tick.
+             */
+            name: string | null;
+            /**
+             * Placed At
+             * @description For tick_after_sync, the tick's time.
+             */
+            placed_at: string | null;
+            /**
+             * Reason
+             * @description A data wait, as plan_waiting gives it; tick_after_sync; plan_changed, when the plan he confirmed is no longer current; or no_fund_list.
+             */
+            reason: components["schemas"]["PlanWaiting"] | components["schemas"]["RebuildRefusal"];
+            /**
+             * Synced At
+             * @description For tick_after_sync, Groww's latest sync, older than the tick.
+             */
+            synced_at: string | null;
+            /**
+             * Waiting For
+             * @description The stocks a split_pending wait is about. Empty otherwise.
+             */
+            waiting_for: string[];
         };
         /** PicksSectorOut */
         PicksSectorOut: {
@@ -9185,6 +9272,12 @@ export interface components {
          * @enum {string}
          */
         Reason: "empty" | "too_long" | "not_found" | "partial" | "too_many_partials" | "unsupported_format";
+        /**
+         * RebuildRefusal
+         * @description Why a rebuild he asked for built nothing, besides a data wait.
+         * @enum {string}
+         */
+        RebuildRefusal: "no_fund_list" | "tick_after_sync" | "plan_changed";
         /**
          * Reconciliation
          * @enum {string}
@@ -16432,6 +16525,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rebuild_plan_api_picks_plan_rebuild_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PicksRebuildIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicksTodayOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicksRebuildRefusedOut"];
                 };
             };
             /** @description Validation Error */

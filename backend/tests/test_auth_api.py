@@ -73,6 +73,7 @@ PORTFOLIO_ROUTES = {
     ("DELETE", "/api/exit-loads/{amfi_code}"),
     ("GET", "/api/picks/today"),
     ("PUT", "/api/picks/plan/{plan_id}/lines/{isin}/placed"),
+    ("POST", "/api/picks/plan/rebuild"),
     ("GET", "/api/rules"),
     ("POST", "/api/rules"),
     ("GET", "/api/rules/events"),

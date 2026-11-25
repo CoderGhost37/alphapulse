@@ -11,7 +11,8 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Query, status
-from pydantic import BaseModel, Field, StrictBool
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, StrictBool, StrictInt
 
 from alphapulse.auth_api import BookVisible
 from alphapulse.http_body import problems
@@ -38,11 +39,14 @@ from alphapulse.picks.method import (
 )
 from alphapulse.picks.plan import PlanWaiting
 from alphapulse.picks.plan_store import (
+    CASH_PATTERN,
+    Built,
     PlanLineNotFoundError,
     PlanLineNotSizedError,
     PlannedToday,
     PlanNotCurrentError,
     PlanView,
+    RebuildRefusal,
     Step,
 )
 from alphapulse.system_api import Db, IstDatetime, Now
@@ -332,9 +336,17 @@ class PicksPlanOut(BaseModel):
     sale_charges: str = Field(description="Estimated charges on the sales.")
     buys: str = Field(description="Buys and adds at the plan's prices.")
     buy_charges: str = Field(description="Estimated charges on the buys.")
+    cash: str = Field(
+        description="The money he said was waiting in Groww when the plan was built, counted "
+        "in its budget with his stocks. 0 when cash_stated is false."
+    )
+    cash_stated: bool = Field(
+        description="He stated the cash in a rebuild, zero included. False on a plan the job "
+        "built, which counts his stocks only."
+    )
     cash_needed: str = Field(
-        description="Buys and their charges less the sales net of theirs. Negative is cash left "
-        "over. Tax is never in it: Groww pays the whole sale money."
+        description="Buys and their charges less the sales net of theirs, less the cash. "
+        "Negative is cash left over. Tax is never in it: Groww pays the whole sale money."
     )
     tax: str | None = Field(
         description="The estimated tax the sales that could be estimated add to the year, "
@@ -349,6 +361,16 @@ class PicksPlanOut(BaseModel):
     tax_note: str | None = Field(
         description="Why the tax profile's figures were left out, when it is for another year."
     )
+    earlier_sales_done: bool = Field(
+        description="The plan this one replaced in the same month had a sale ticked, or one "
+        "that the Groww holdings this plan was built from show done. This plan's tax leaves "
+        "those sales out unless their trades were uploaded."
+    )
+    late_split: list[str] = Field(
+        description="Stocks with a split or bonus ex after a step's basis day and on or before "
+        "the day the plan was built, recorded only after it was built: the plan was sized on "
+        "prices and share counts from either side of it. Empty when none."
+    )
     steps_done: int = Field(description="Steps ticked as placed or that Groww shows done.")
     steps_total: int = Field(description="Steps he can place.")
 
@@ -356,8 +378,9 @@ class PicksPlanOut(BaseModel):
 class PicksMatchOut(BaseModel):
     pct: str | None = Field(
         description="The sum over the picks of the smaller of his share and the target share, "
-        "as percents of the budget, so kept stocks are outside it. From the plan's weights when "
-        "there is a plan. None before Groww's first sync, or when a held pick has no close."
+        "as percents of the budget, so kept stocks are outside it and the plan's stated cash "
+        "is in it. From the plan's weights when there is a plan. None before Groww's first "
+        "sync, or when a held pick has no close."
     )
 
 
@@ -390,6 +413,34 @@ class PicksTodayOut(BaseModel):
 class PicksPlacedIn(BaseModel):
     placed: StrictBool = Field(
         description="True ticks the step as placed in Groww; false clears it."
+    )
+
+
+class PicksRebuildIn(BaseModel):
+    cash: str = Field(
+        pattern=CASH_PATTERN,
+        description="The money waiting in Groww that he copied from Available to invest, in "
+        "rupees with at most two decimal places. 0 when none of it is for stocks.",
+        examples=["54000"],
+    )
+    plan_id: StrictInt | None = Field(
+        description="The plan Today showed him when he confirmed, or null when it showed none."
+    )
+
+
+class PicksRebuildRefusedOut(BaseModel):
+    detail: str
+    reason: PlanWaiting | RebuildRefusal = Field(
+        description="A data wait, as plan_waiting gives it; tick_after_sync; plan_changed, "
+        "when the plan he confirmed is no longer current; or no_fund_list."
+    )
+    waiting_for: list[str] = Field(
+        description="The stocks a split_pending wait is about. Empty otherwise."
+    )
+    name: str | None = Field(description="For tick_after_sync, the stock of the newest tick.")
+    placed_at: IstDatetime | None = Field(description="For tick_after_sync, the tick's time.")
+    synced_at: IstDatetime | None = Field(
+        description="For tick_after_sync, Groww's latest sync, older than the tick."
     )
 
 
@@ -683,6 +734,10 @@ def _plan_out(view: PlanView) -> PicksPlanOut:
         tax_refused=row.tax_refused,
         exemption_used=_maybe_money(row.exemption_used),
         tax_note=row.tax_note,
+        cash=_money(row.cash),
+        cash_stated=row.cash_stated,
+        earlier_sales_done=view.earlier_sales_done,
+        late_split=list(view.late_split),
         steps_done=view.done,
         steps_total=view.total,
     )
@@ -758,6 +813,51 @@ def set_step_placed(
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None
     except PlanLineNotSizedError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    db.commit()
+    return _today_out(plan_store.today(db, now), now)
+
+
+REFUSED = {
+    RebuildRefusal.NO_FUND_LIST: "No month of fund holdings that covers enough schemes is stored.",
+    RebuildRefusal.TICK_AFTER_SYNC: "A step was ticked after Groww's latest sync, so Groww's "
+    "shares are older than that trade. Rebuild after Groww's next sync.",
+    RebuildRefusal.PLAN_CHANGED: "The plan changed since it was shown. Read Today again.",
+}
+
+
+def _refused(built: Built) -> PicksRebuildRefusedOut:
+    late = built.late_tick
+    reason: PlanWaiting | RebuildRefusal | None = built.refused or built.waiting
+    if reason is None:
+        raise ValueError("a refused rebuild has a reason")
+    return PicksRebuildRefusedOut(
+        detail=REFUSED[reason]
+        if isinstance(reason, RebuildRefusal)
+        else f"No plan can be built yet: {reason.value}.",
+        reason=reason,
+        waiting_for=list(built.waiting_for),
+        name=None if late is None else late.name,
+        placed_at=None if late is None else late.placed_at,
+        synced_at=None if late is None else late.synced_at,
+    )
+
+
+@today_router.post(
+    "/plan/rebuild",
+    response_model=PicksTodayOut,
+    responses={409: {"model": PicksRebuildRefusedOut}},
+)
+def rebuild_plan(body: PicksRebuildIn, db: Db, now: Now) -> PicksTodayOut | JSONResponse:
+    """Replace the current plan, or build the first one, from today's Groww holdings and the
+    money he states is waiting in Groww, under the same data conditions as the `picks_plan`
+    job. The old plan stays stored with its ticks, and the new one starts with none. Answers
+    with the same body as `GET /api/picks/today`, or 409 with why nothing was built.
+    """
+    built = plan_store.rebuild(db, now, Decimal(body.cash), body.plan_id)
+    if built.plan_id is None:
+        db.rollback()
+        refused = _refused(built)
+        return JSONResponse(refused.model_dump(mode="json"), status.HTTP_409_CONFLICT)
     db.commit()
     return _today_out(plan_store.today(db, now), now)
 
