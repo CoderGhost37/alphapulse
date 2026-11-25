@@ -606,3 +606,21 @@ def test_a_stock_with_a_confirmed_large_demerger_stays_eligible() -> None:
     )
 
     assert len(rule.measures(stock, [290])[290]) == 1
+
+
+def sets(*sizes: int) -> list[frozenset[int]]:
+    return [frozenset(range(n)) for n in sizes]
+
+
+def test_a_session_is_whole_only_when_it_and_the_one_before_hold_95_percent() -> None:
+    assert rule.whole_session(sets(500, 500, 480).__getitem__, 2)
+    assert not rule.whole_session(sets(500, 250, 240).__getitem__, 2)
+    assert not rule.whole_session(sets(500, 500, 0).__getitem__, 2)
+
+
+def test_coverage_counts_the_stocks_that_closed_on_both_sessions() -> None:
+    before = frozenset(range(480))
+    today = frozenset(range(436)) | frozenset(range(1000, 1020))
+    present = [before, before, today]
+
+    assert not rule.whole_session(present.__getitem__, 2)

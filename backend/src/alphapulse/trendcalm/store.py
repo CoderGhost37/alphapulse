@@ -5,7 +5,7 @@ stores the record. Only this module writes `trendcalm_review` and `trendcalm_run
 import hashlib
 import math
 from array import array
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -106,20 +106,18 @@ def latest_session(session: Session, stocks: Sequence[Stock]) -> date | None:
     if len(days) < 2:
         return None
     day = _bar_day()
-    found: dict[date, int] = dict(
-        session.execute(
-            select(day, func.count())
-            .where(
-                PriceBar.timeframe == Timeframe.DAY,
-                PriceBar.instrument_id.in_(ids),
-                PriceBar.starts_at >= datetime.combine(days[0], time(), IST),
-            )
-            .group_by(day)
-        ).all()
-    )
-    counts = [found.get(d, 0) for d in days]
+    found: dict[date, set[int]] = {}
+    for on, instrument_id in session.execute(
+        select(day, PriceBar.instrument_id).where(
+            PriceBar.timeframe == Timeframe.DAY,
+            PriceBar.instrument_id.in_(ids),
+            PriceBar.starts_at >= datetime.combine(days[0], time(), IST),
+        )
+    ):
+        found.setdefault(on, set()).add(instrument_id)
+    present = [frozenset(found.get(d, ())) for d in days]
     for k in range(len(days) - 1, 0, -1):
-        if rule.whole_session(counts, k):
+        if rule.whole_session(present.__getitem__, k):
             return days[k]
     return None
 
@@ -348,14 +346,16 @@ def _signals(days: Sequence[date], calendar: Calendar) -> list[tuple[int, date]]
     return out
 
 
-def _counts(h: rule.History) -> list[int]:
-    """How many stocks have a close on each session."""
-    counts = [0] * len(h.days)
-    for close in h.close:
-        for k, value in enumerate(close):
-            if value == value:
-                counts[k] += 1
-    return counts
+def _present(h: rule.History) -> Callable[[int], frozenset[int]]:
+    """The stocks, by place, with a close on a session, worked out once per session asked."""
+    cache: dict[int, frozenset[int]] = {}
+
+    def present(k: int) -> frozenset[int]:
+        if k not in cache:
+            cache[k] = frozenset(n for n, close in enumerate(h.close) if close[k] == close[k])
+        return cache[k]
+
+    return present
 
 
 @dataclass(frozen=True)
@@ -377,11 +377,11 @@ def _publish(
     due from a whole signal session, each from the stored members of the one before. Closing
     first means a review is never worked out from members still missing their entry prices.
     """
-    counts = _counts(h)
+    present = _present(h)
 
     def whole(day: date) -> bool:
         at = h.position.get(day)
-        return at is not None and rule.whole_session(counts, at)
+        return at is not None and rule.whole_session(present, at)
 
     written = 0
     if not stored_reviews(session):
@@ -410,7 +410,7 @@ def _publish(
     for i, trade in _signals(h.days, calendar):
         if trade <= latest.trade_date or i < rule.YEAR_SESSIONS:
             continue
-        if not rule.whole_session(counts, i):
+        if not rule.whole_session(present, i):
             return Published(written, (h.days[i], trade))
         standing = found.standings.get(i) or rule.boards(h, [i])[i]
         t = h.position.get(trade) if whole(trade) else None

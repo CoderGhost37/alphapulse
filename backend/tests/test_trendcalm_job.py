@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session
 from trendcalm_seed import SIGNAL, isin, market, sessions, weekdays
 
@@ -127,7 +127,8 @@ def test_a_review_is_not_published_from_a_partly_stored_signal_session(clean_ops
     with Session(clean_ops) as session:
         ids = market(session, last=date(2025, 5, 29))
         sessions(session, [SIGNAL], ids, only=range(1, 31))
-        sessions(session, [TRADE], ids)
+        # Two whole sessions after it, so the latest whole session is past the signal.
+        sessions(session, [TRADE, date(2025, 6, 3)], ids)
         session.commit()
 
     take(clean_ops)
@@ -319,3 +320,36 @@ def test_a_demerger_confirmed_after_a_review_changes_the_record_not_the_review(
         newest = session.scalars(select(TrendCalmRun).order_by(TrendCalmRun.id.desc())).first()
         assert newest is not None
         assert newest.record["fixes"]["demergers"] == 1
+
+
+def test_no_review_is_published_from_a_half_stored_day_after_a_half_stored_day(
+    clean_ops: Engine,
+) -> None:
+    with Session(clean_ops) as session:
+        ids = market(session, last=date(2025, 5, 28))
+        sessions(session, [date(2025, 5, 29)], ids, only=range(1, 21))
+        sessions(session, [SIGNAL], ids, only=range(1, 20))
+        sessions(session, [TRADE, date(2025, 6, 3)], ids)
+        session.commit()
+
+    take(clean_ops)
+
+    assert [r.trade_date for r in reviews(clean_ops)] == [date(2024, 12, 2)]
+
+
+def test_no_review_is_published_when_other_stocks_fill_in_for_missing_ones(
+    clean_ops: Engine,
+) -> None:
+    with Session(clean_ops) as session:
+        ids = market(session, last=date(2025, 5, 29), stocks=44)
+        # Four members with no bars until the signal session stand in for four that miss it.
+        session.execute(
+            delete(PriceBar).where(PriceBar.instrument_id.in_([ids[k] for k in (41, 42, 43, 44)]))
+        )
+        sessions(session, [SIGNAL], ids, only=[*range(1, 38), 41, 42, 43, 44])
+        sessions(session, [TRADE, date(2025, 6, 3)], ids)
+        session.commit()
+
+    take(clean_ops)
+
+    assert [r.trade_date for r in reviews(clean_ops)] == [date(2024, 12, 2)]
