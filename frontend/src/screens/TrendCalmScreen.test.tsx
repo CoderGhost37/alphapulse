@@ -3,7 +3,9 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { TrendCalm, TrendCalmAdvice, TrendCalmBuy, TrendCalmMember } from '../api/trendcalm'
+import { istDateOf } from '../lib/format'
 import { renderApp } from '../test/renderApp'
+import { growwWaiting } from './trendCalmSentences'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -91,7 +93,7 @@ function buy(name: string, sleeve: 'trend' | 'calm', overrides: Partial<TrendCal
     name,
     symbol: m.symbol,
     sleeve,
-    reason: { signal_date: '2026-11-30', trend_rank: m.trend_rank, calm_rank: m.calm_rank, r12_pct: '62.0', universe_size: 100 },
+    reason: { signal_date: '2026-11-30', kept_to: null, trend_rank: m.trend_rank, calm_rank: m.calm_rank, r12_pct: '62.0', universe_size: 100 },
     price: { close: '700', close_date: '2026-11-23' },
     sizing: 'shares',
     shares: 10,
@@ -107,6 +109,7 @@ function advice(overrides: Partial<TrendCalmAdvice> = {}): TrendCalmAdvice {
     slot: '7500.00',
     sizing: true,
     sizes_until: '2099-12-31',
+    in_window: true,
     groww_waiting: null,
     upcoming_trade: null,
     review_date: '2026-12-01',
@@ -115,7 +118,7 @@ function advice(overrides: Partial<TrendCalmAdvice> = {}): TrendCalmAdvice {
     holdings_as_of: '2026-12-01',
     groww_synced_at: '2026-12-01T16:30:00+05:30',
     buys: [buy('Multi Commodity', 'trend'), buy('Costly Mills', 'calm', { sizing: 'above_slot', shares: null, amount: null, charges: null })],
-    held: [{ isin: 'INETATACO01', name: 'Tata Consultancy', symbol: 'TCS', sleeve: 'calm', reason: { signal_date: '2026-11-30', trend_rank: 50, calm_rank: 2, r12_pct: '1.0', universe_size: 100 }, price: null, quantity: '4' }],
+    held: [{ isin: 'INETATACO01', name: 'Tata Consultancy', symbol: 'TCS', sleeve: 'calm', reason: { signal_date: '2026-11-30', kept_to: null, trend_rank: 50, calm_rank: 2, r12_pct: '1.0', universe_size: 100 }, price: null, quantity: '4' }],
     left: [
       {
         isin: 'INEMARUTI01',
@@ -130,6 +133,7 @@ function advice(overrides: Partial<TrendCalmAdvice> = {}): TrendCalmAdvice {
         price: null,
         quantity: '3',
         fund_rank: 12,
+        pending: false,
       },
     ],
     buy_amount: '7000.00',
@@ -161,12 +165,83 @@ function stub(reading: TrendCalm | Response, answer: TrendCalmAdvice = advice(),
   return seen
 }
 
+describe('Trend & Calm, round 2', () => {
+  it('words a leaver of a review still to trade as leaving on that date, with no sell line', async () => {
+    stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, upcoming_trade: '2026-12-01', left: [{ ...advice().left[0]!, pending: true }] }))
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect(await todo.findByText(/Leaves the list on 1 Dec 2026/)).toBeInTheDocument()
+    expect(todo.queryByText('If you bought it for this rule, sell all of it.')).not.toBeInTheDocument()
+  })
+
+  it('does not say he holds none from a stale sync', async () => {
+    stub(page(), advice({ sizing: false, sizes_until: null, groww_waiting: 'stale_groww_sync', left: [{ ...advice().left[0]!, quantity: null }] }))
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect(await todo.findByText(/Groww last synced before the previous session/)).toBeInTheDocument()
+    expect(todo.queryByText('You hold none.')).not.toBeInTheDocument()
+  })
+
+  it('names the coming review outside the window before any Groww state', async () => {
+    stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, groww_waiting: 'stale_groww_sync', next_review: '2026-12-01', left: [] }))
+    renderApp('/trend-calm')
+    expect(await screen.findByText('The next review is on 1 Dec 2026. Start then.')).toBeInTheDocument()
+    expect(screen.queryByText(/Groww last synced/)).not.toBeInTheDocument()
+  })
+
+  it('says why a member past rank 20 is kept', async () => {
+    stub(page(), advice({ buys: [buy('Multi Commodity', 'trend', { reason: { signal_date: '2026-11-30', kept_to: 40, trend_rank: 33, calm_rank: 60, r12_pct: '12.0', universe_size: 100 } })] }))
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect(await todo.findByText(/kept: under a year old and above its entry price, so it stays to 40th/, {}, { timeout: 5000 })).toBeInTheDocument()
+  })
+
+  it('puts three short warnings beside the return and the worst fall, and labels each record table by its heading', async () => {
+    stub(page())
+    renderApp('/trend-calm')
+    const record = within(await screen.findByRole('region', { name: 'How the rule has done' }))
+    const warnings = within(record.getByRole('list', { name: 'Read with these' }))
+    expect(warnings.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      "Only today's Nifty 500 stocks: companies that collapsed are missing.",
+      'Prices cleaned by rule before use.',
+      'No live record: this is a replay.',
+    ])
+    const table = record.getByRole('table', { name: 'The same rule reviewed in other months' })
+    expect(table.querySelector('caption')).toBeNull()
+  })
+
+  it('falls back to plain words for an unknown Groww state', () => {
+    expect(growwWaiting('something_new')).toBe('Groww has not synced your whole book since the previous session, so nothing is sized.')
+  })
+
+  it('hides the sizes and reads again when their last day passes with the tab left open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const today = istDateOf(Date.now())
+      const seen = stub(page(), advice({ sizes_until: today }))
+      renderApp('/trend-calm')
+      const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+      expect(await todo.findByText('Buy 10 shares')).toBeInTheDocument()
+
+      vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(61_000)
+      })
+
+      await waitFor(() => expect(todo.queryByText('Buy 10 shares')).not.toBeInTheDocument())
+      await waitFor(() => expect(seen.budgets.length).toBe(2))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('Trend & Calm', () => {
   it('says when the list was first published, which review waits, and a changed rule version', async () => {
     stub(
       page({
         first_published: { published_on: '2026-11-26', review_date: '2026-06-01' },
-        waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01' },
+        waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-11-30' },
         restated: true,
         rule_version: 2,
       }),

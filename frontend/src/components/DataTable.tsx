@@ -33,9 +33,14 @@ interface DataTableProps<Row> {
    */
   stacked?: boolean
   sort?: TableSort
+  /**
+   * The id of a visible heading that names the table. The table and its scroll region are then
+   * named by it, and no hidden caption repeats it. Without it, `caption` names them.
+   */
+  labelledBy?: string
 }
 
-export function DataTable<Row>({ caption, columns, rows, rowKey, empty, stacked = false, sort }: DataTableProps<Row>) {
+export function DataTable<Row>({ caption, columns, rows, rowKey, empty, stacked = false, sort, labelledBy }: DataTableProps<Row>) {
   if (rows.length === 0 && empty) return <>{empty}</>
   // Changing a table's display drops its table semantics in some browsers, so stacked tables
   // restate them as roles.
@@ -43,14 +48,16 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, empty, stacked 
   return (
     <Table
       role={role('table')}
+      aria-labelledby={labelledBy}
       containerProps={{
         className: stacked ? styles.stacked : undefined,
         role: 'region',
-        'aria-label': caption,
+        'aria-label': labelledBy ? undefined : caption,
+        'aria-labelledby': labelledBy,
         tabIndex: 0,
       }}
     >
-      <TableCaption className="sr-only">{caption}</TableCaption>
+      {!labelledBy && <TableCaption className="sr-only">{caption}</TableCaption>}
       <TableHeader role={role('rowgroup')}>
         <TableRow role={role('row')}>
           {columns.map((column) => (

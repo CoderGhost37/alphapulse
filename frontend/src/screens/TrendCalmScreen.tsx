@@ -36,6 +36,9 @@ import {
   calmReason,
   expiredLine,
   fellTo,
+  keptLine,
+  leavingOn,
+  WARNINGS,
   firstPublished,
   fundStill,
   growwWaiting,
@@ -88,7 +91,7 @@ function Dates({ page }: { page: TrendCalm }) {
         Latest review: <strong>{formatIstDate(page.review.trade_date)}</strong> · Next review: <strong>{formatIstDate(page.next_review.trade_date)}</strong>
       </p>
       {page.review.open && <p className={styles.status}>{openLine(page.review.trade_date, page.review.signal_date)}</p>}
-      {page.waiting && <p className={styles.status}>{waitingLine(page.waiting.trade_date, page.waiting.signal_date)}</p>}
+      {page.waiting && <p className={styles.status}>{waitingLine(page.waiting.trade_date, page.waiting.prices_of)}</p>}
       {page.restated && <p className={styles.status}>{restatedLine(page.review.rule_version, page.rule_version)}</p>}
       {page.first_published && <p>{firstPublished(page.first_published.published_on, page.first_published.review_date)}</p>}
     </div>
@@ -146,6 +149,13 @@ function MoneyAndAdvice() {
   const fieldId = useId()
   const problemId = useId()
   const advice = useTrendCalmAdvice(budget)
+  const today = useToday()
+  const until = advice.data?.sizes_until ?? null
+  const { refetch } = advice
+  // The sizes end at a day boundary, Groww's freshness or the window's: read them again then.
+  useEffect(() => {
+    if (until !== null && today > until) void refetch()
+  }, [today, until, refetch])
   const invalid = !validBudget(draft.trim())
 
   function submit(event: FormEvent) {
@@ -193,7 +203,7 @@ function MoneyAndAdvice() {
       <Card title="What to do">
         {advice.isPending && <p role="status">Working out what to do.</p>}
         {advice.isError && <LoadFailed message={advice.error.message} onRetry={() => void advice.refetch()} retrying={advice.isFetching} />}
-        {advice.data && <Advice advice={advice.data} refreshFailed={advice.isError} />}
+        {advice.data && <Advice advice={advice.data} refreshFailed={advice.isError} today={today} />}
         <p className={styles.note}>{TRACKING_NOTE}</p>
       </Card>
     </>
@@ -210,15 +220,15 @@ function useToday(): string {
   return today
 }
 
-function Advice({ advice, refreshFailed }: { advice: TrendCalmAdvice; refreshFailed: boolean }) {
+function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; refreshFailed: boolean; today: string }) {
   // Sizes are good only to their last day, and only while the advice could be read again.
-  const today = useToday()
   const expired = advice.sizes_until !== null && today > advice.sizes_until
   const sizing = advice.sizing && !expired && !refreshFailed
   const sized = advice.buys.filter((buy) => buy.sizing === 'shares')
   let lead: string
-  if (advice.groww_waiting !== null) lead = growwWaiting(advice.groww_waiting)
-  else if (advice.upcoming_trade !== null) lead = upcomingLine(advice.upcoming_trade)
+  if (advice.upcoming_trade !== null) lead = upcomingLine(advice.upcoming_trade)
+  else if (!advice.in_window) lead = startThen(advice.next_review)
+  else if (advice.groww_waiting !== null) lead = growwWaiting(advice.groww_waiting)
   else if (sizing) lead = windowLine(advice.review_date, advice.window_ends)
   else if (refreshFailed && advice.sizing) lead = REFRESH_FAILED
   else if (expired && advice.sizes_until !== null) lead = expiredLine(advice.sizes_until)
@@ -229,7 +239,7 @@ function Advice({ advice, refreshFailed }: { advice: TrendCalmAdvice; refreshFai
       {advice.left.length > 0 && (
         <Group title="Left the list">
           {advice.left.map((line) => (
-            <LeftRow key={line.isin} line={line} known={advice.holdings_as_of !== null} />
+            <LeftRow key={line.isin} line={line} known={advice.groww_waiting === null} />
           ))}
         </Group>
       )}
@@ -295,12 +305,20 @@ function Row({ name, symbol, sleeve, size, reason, extra }: { name: string; symb
 }
 
 function Reason({ sleeve, reason }: { sleeve: TrendCalmMember['sleeve']; reason: TrendCalmReason }) {
-  if (sleeve === 'calm') return <>{calmReason(reason)}</>
+  const kept = reason.kept_to === null ? null : keptLine(reason.kept_to)
+  if (sleeve === 'calm')
+    return (
+      <>
+        {calmReason(reason)}
+        {kept}
+      </>
+    )
   return (
     <>
       {trendBefore(reason)}
       {reason.r12_pct !== null ? <Change kind="percent" value={reason.r12_pct} decimals={1} /> : '–'}
       {trendAfter(reason)}
+      {kept}
     </>
   )
 }
@@ -343,14 +361,14 @@ function LeftRow({ line, known }: { line: TrendCalmLeft; known: boolean }) {
       size={line.quantity !== null ? <strong>{youHold(line.quantity)}</strong> : known ? <span>You hold none.</span> : undefined}
       reason={
         <>
-          {leftWhen(line)} {leftWhy(line)}
+          {line.pending ? leavingOn(line) : leftWhen(line)} {leftWhy(line)}
         </>
       }
       extra={
-        (line.quantity !== null || line.fund_rank !== null) && (
+        ((line.quantity !== null && !line.pending) || line.fund_rank !== null) && (
           <ul className={styles.facts}>
-            {line.quantity !== null && <li>{SELL_ALL}</li>}
-            {line.quantity !== null && <li>{SHORT_TERM}</li>}
+            {line.quantity !== null && !line.pending && <li>{SELL_ALL}</li>}
+            {line.quantity !== null && !line.pending && <li>{SHORT_TERM}</li>}
             {line.fund_rank !== null && <li>{fundStill(line.fund_rank)}</li>}
           </ul>
         )
@@ -453,6 +471,7 @@ function Pct({ value }: { value: string | null }) {
 }
 
 function Record({ page }: { page: TrendCalm }) {
+  const ids = useId()
   const record = page.record
   const whole = record.periods.find((period) => period.key === 'whole')
   const points = record.chart.map((point) => ({ label: formatIstMonth(point.day), value: point.rule }))
@@ -491,6 +510,11 @@ function Record({ page }: { page: TrendCalm }) {
         <div className={styles.tiles}>
           <Tile title="Rule, after charges and tax" value={whole?.rule ?? null} fall={record.worst_fall.rule} />
           <Tile title="Nifty 50 index" value={whole?.nifty ?? null} fall={record.worst_fall.nifty} />
+          <ul className={styles.warnings} aria-label="Read with these">
+            {WARNINGS.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
         </div>
         <p>{fellTo(record.small.worst_fall, record.small.amount, record.small.fell_to)}</p>
         <p>
@@ -509,18 +533,18 @@ function Record({ page }: { page: TrendCalm }) {
           compare={{ name: 'Nifty 50', values: nifty }}
         />
         <p className={styles.note}>{CHART_NOTE}</p>
-        <TableHeading text="A year, by period, against what picking among the same stocks adds" />
-        <DataTable caption="A year, by period, against what picking among the same stocks adds" columns={labelled(periodColumns)} rows={record.periods} rowKey={(row) => row.key} stacked />
+        <TableHeading id={`${ids}-periods`} text="A year, by period, against what picking among the same stocks adds" />
+        <DataTable caption="A year, by period, against what picking among the same stocks adds" labelledBy={`${ids}-periods`} columns={labelled(periodColumns)} rows={record.periods} rowKey={(row) => row.key} stacked />
         <p className={styles.note}>
           Worst falls: rule {formatPercent(record.worst_fall.rule, { decimals: 1 })}, before charges and tax {formatPercent(record.worst_fall.gross, { decimals: 1 })}, all 100 in equal parts{' '}
           {formatPercent(record.worst_fall.basket, { decimals: 1 })}, Nifty 50 {formatPercent(record.worst_fall.nifty, { decimals: 1 })}.
         </p>
-        <TableHeading text={`Each calendar year: ahead of the Nifty 50 in ${record.years_ahead} of ${record.calendar_years.length}`} />
-        <DataTable caption={`Each calendar year. Ahead in ${record.years_ahead} of ${record.calendar_years.length}.`} columns={labelled(yearColumns)} rows={record.calendar_years} rowKey={(row) => String(row.year)} stacked />
-        <TableHeading text="Starting at each review and selling, taxed, after a few years" />
-        <DataTable caption="Starting at each review and selling, taxed, after a few years" columns={labelled(startColumns)} rows={record.starts} rowKey={(row) => String(row.years)} stacked />
-        <TableHeading text="The same rule reviewed in other months" />
-        <DataTable caption="The same rule reviewed in other months" columns={labelled(pairColumns)} rows={record.month_pairs} rowKey={(row) => row.months.join('-')} stacked />
+        <TableHeading id={`${ids}-years`} text={`Each calendar year: ahead of the Nifty 50 in ${record.years_ahead} of ${record.calendar_years.length}`} />
+        <DataTable caption={`Each calendar year. Ahead in ${record.years_ahead} of ${record.calendar_years.length}.`} labelledBy={`${ids}-years`} columns={labelled(yearColumns)} rows={record.calendar_years} rowKey={(row) => String(row.year)} stacked />
+        <TableHeading id={`${ids}-starts`} text="Starting at each review and selling, taxed, after a few years" />
+        <DataTable caption="Starting at each review and selling, taxed, after a few years" labelledBy={`${ids}-starts`} columns={labelled(startColumns)} rows={record.starts} rowKey={(row) => String(row.years)} stacked />
+        <TableHeading id={`${ids}-pairs`} text="The same rule reviewed in other months" />
+        <DataTable caption="The same rule reviewed in other months" labelledBy={`${ids}-pairs`} columns={labelled(pairColumns)} rows={record.month_pairs} rowKey={(row) => row.months.join('-')} stacked />
         <p className={styles.note}>
           With {formatRupees(record.small.amount)} the rule made <Pct value={record.small.marked_pct} /> a year, and paid {formatRupees(record.small.charges_total)} in charges.
         </p>
@@ -540,8 +564,12 @@ function Record({ page }: { page: TrendCalm }) {
   )
 }
 
-function TableHeading({ text }: { text: string }) {
-  return <h3 className={styles.tableHeading}>{text}</h3>
+function TableHeading({ id, text }: { id: string; text: string }) {
+  return (
+    <h3 id={id} className={styles.tableHeading}>
+      {text}
+    </h3>
+  )
 }
 
 /** Each cell names its column too, shown only where a stacked table hides its header row. */

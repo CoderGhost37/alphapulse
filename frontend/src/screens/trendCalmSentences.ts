@@ -37,6 +37,20 @@ export function leftWhy(leaver: Pick<TrendCalmLeaver, 'why' | 'rank' | 'keep_ran
   return `It fell to ${ordinal(leaver.rank)} in ${sleeveName(leaver.sleeve)}, and stays only at ${ordinal(leaver.keep_rank)} or better.`
 }
 
+export function leavingOn(line: TrendCalmLeft): string {
+  return `Leaves the list on ${formatIstDate(line.left_on)}, after joining ${sleeveName(line.sleeve)} on ${formatIstDate(line.since)}.`
+}
+
+export function keptLine(keptTo: number): string {
+  return `; kept: under a year old and above its entry price, so it stays to ${ordinal(keptTo)}`
+}
+
+export const WARNINGS = [
+  "Only today's Nifty 500 stocks: companies that collapsed are missing.",
+  'Prices cleaned by rule before use.',
+  'No live record: this is a replay.',
+] as const
+
 export function leftWhen(line: TrendCalmLeft): string {
   return `Left the list on ${formatIstDate(line.left_on)}, after joining ${sleeveName(line.sleeve)} on ${formatIstDate(line.since)}.`
 }
@@ -104,7 +118,7 @@ const GROWW_WAITING: Record<string, string> = {
 }
 
 export function growwWaiting(kind: string): string {
-  return GROWW_WAITING[kind] ?? 'Groww has not synced his whole book since the previous session, so nothing is sized.'
+  return GROWW_WAITING[kind] ?? 'Groww has not synced your whole book since the previous session, so nothing is sized.'
 }
 
 export const CHART_NOTE =

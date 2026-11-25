@@ -218,6 +218,16 @@
   gap: var(--ap-space-3);
 }
 
+.warnings {
+  display: grid;
+  gap: var(--ap-space-1);
+  align-content: center;
+  margin: 0;
+  padding-left: var(--ap-space-4);
+  color: var(--ap-text-secondary);
+  font-size: 13px;
+}
+
 .tile {
   padding: var(--ap-space-3) var(--ap-space-4);
   border: 1px solid var(--ap-border);
