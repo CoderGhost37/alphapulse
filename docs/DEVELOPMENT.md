@@ -67,7 +67,7 @@ Know these facts about the backend suite before you run it:
 2. Add a `Job(...)` to `JOBS` in `backend/src/alphapulse/jobs/registry.py`. Its schedule is a crontab line in IST.
 3. Set `blocks_picks` if the fund picks are wrong or stale while the job fails.
 
-A job's session is bound to the one connection that holds the job's lock. A job that must commit part way opens its own sessions on `context.engine`.
+The runner commits the work on `context.session` together with the run's success, and rolls it back if the job raises. A job that must commit part way opens its own sessions on `context.engine`.
 
 ## Add a route
 
@@ -90,7 +90,8 @@ A job's session is bound to the one connection that holds the job's lock. A job 
 1. Change the model in `backend/src/alphapulse/models/`.
 2. Create the next migration with `uv run alembic revision --autogenerate --rev-id 0052 -m "add instrument"`. Use the next four-digit id after the newest file in `backend/migrations/versions/`.
 3. Write by hand any step for a CHECK on an existing table. Autogenerate misses it.
-4. Run `uv run alembic upgrade head`, then `uv run pytest tests/test_db.py`.
+4. Set `HEAD` in `backend/tests/test_db.py` to the new id.
+5. Run `uv run alembic upgrade head`, then `uv run pytest tests/test_db.py`.
 
 A new value of a `StrEnum` needs a migration that swaps the CHECK. If the value is longer than the old longest value, the migration must also widen the column.
 

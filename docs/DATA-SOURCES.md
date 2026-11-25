@@ -39,7 +39,7 @@ The job names are the keys of `JOBS` in `backend/src/alphapulse/jobs/registry.py
 | nseindia.com | The corporate actions CSV, for bonuses and splits older than Upstox lists. | Uploaded by hand, or `alphapulse corporate-actions import`. |
 | Documents for the Sources library | PDFs that Kushagra uploads. | Uploaded through the API. |
 
-`backend/src/alphapulse/suggestions/inputs.py` works out which recurring file is due, and the `suggestions` job reminds Kushagra in the inbox and on Telegram. When you add a manual input, first try to automate it within these rules. If that fails, add a reminder there.
+`backend/src/alphapulse/suggestions/inputs.py` works out which recurring file is due, and the `suggestions` job reminds Kushagra in the inbox. Only the reminder for AMC portfolio files also goes to Telegram. When you add a manual input, first try to automate it within these rules. If that fails, add a reminder there.
 
 ## Services that the app sends to
 

@@ -104,7 +104,7 @@ The token can send as the bot and read what is sent to the bot, and nothing else
 
 1. Send `/revoke` or `/token` to @BotFather.
 2. Write the new token over the file. Keep mode 600 and one line.
-3. Run `uv run alphapulse telegram test`.
+3. In `backend/`, with `worker.env` loaded, run `uv run alphapulse telegram test`.
 
 ### Set the login password and the portfolio lock
 

@@ -42,7 +42,7 @@ The same file also defines the one-shot commands, such as `alphapulse job run` a
 
 **Live quotes.** The feed subscribes to the followed names on one Upstox socket. `backend/src/alphapulse/upstox/market_feed.py` opens the socket and `backend/src/alphapulse/upstox/feed_wire.py` decodes its frames. The feed writes each name's latest quote to Redis. The api relays the quotes to the browser as server-sent events on `GET /api/live`. The feed also stores closed minute candles for watchlist names and checks live stop rules.
 
-**Fund picks.** The monthly build in `spikes/mf-consensus/` writes one month file per month into the directory that `MF_CONSENSUS_DIR` names. The hourly `fund_holdings` job stores each file. `backend/src/alphapulse/picks/read.py` runs every query, and `backend/src/alphapulse/picks/method.py` applies the rule as pure functions. `GET /api/picks` serves the list and `GET /api/picks/today` serves the actions for his holdings.
+**Fund picks.** The monthly build in `spikes/mf-consensus/` writes one month file per month into `out/` under the directory that `MF_CONSENSUS_DIR` names. The hourly `fund_holdings` job stores each file. `backend/src/alphapulse/picks/read.py` runs every query, and `backend/src/alphapulse/picks/method.py` applies the rule as pure functions. `GET /api/picks` serves the list and `GET /api/picks/today` serves the actions for his holdings.
 
 **Suggestions.** The `rules` job and the feed's live stops store a rule event each time a rule fires. The `suggestions` job turns each new rule event and each data-health finding into one suggestion. It also builds one fund picks digest for each month file and wording, once Groww has synced within 3 days. `backend/src/alphapulse/suggestions/channels.py` delivers it to the in-app inbox and, when `wants_telegram` picks it, to Telegram. `backend/src/alphapulse/telegram.py` is the only module that talks to Telegram.
 
@@ -58,13 +58,13 @@ The codebase keeps one list per kind of thing, and other code reads the list. To
 | `Settings` | `backend/src/alphapulse/settings.py` | Every module that needs configuration. |
 | Every enum | `backend/src/alphapulse/models/enums.py` | The models, and the CHECK constraints that `Base` builds from them. |
 | `ENTRIES` | `frontend/src/screens/registry.ts` | The router, the sidebar, the tab bars and the Advanced tab. |
-| `METRICS` | `backend/src/alphapulse/companies/metrics.py` | The company comparison, and the sector metric sets in `backend/src/alphapulse/companies/sets/`. |
+| `METRICS` | `backend/src/alphapulse/companies/metrics.py` | The company comparison, and the metric sets in `backend/src/alphapulse/companies/sets/`, one YAML file per sector plus `default.yaml`. `backend/tests/test_company_sets.py` checks them. |
 | `REDACTION_RULES` | `backend/src/alphapulse/logs.py` | The log filter that redacts secret shapes. |
 | The Redis keys | `backend/src/alphapulse/live.py` | The feed and the api. |
 
 ## The API
 
-The api is FastAPI. Each area has one module named `<area>_api.py` in `backend/src/alphapulse/`, and each module exports a router with the prefix `/api/<area>`.
+The api is FastAPI. Each area has one module named `<area>_api.py` in `backend/src/alphapulse/`. A module exports one router, or two when the area has both open and portfolio routes. Every route is under `/api/`.
 
 Every router except the login router is in exactly one of two groups in `backend/src/alphapulse/api.py`:
 
@@ -128,7 +128,7 @@ Each package under `backend/src/alphapulse/` owns one area. A package's `*_api.p
 | `holdings/` | Groww's view of the demat, the day change and the valuation. |
 | `ledger/`, `lots/` | Transactions and corporate actions as entered, and the FIFO tax lots folded from them. |
 | `tax/` | The tax rules with their sources, the sell preview, loss set-off and exit loads. |
-| `groww/` | The holdings sync and the import of the trade export that Kushagra uploads. |
+| `groww/` | `client.py` and `sync.py` are the holdings sync. `trade_file.py` and `trade_import.py` import the trade export that Kushagra uploads. |
 | `upstox/` | Every Upstox read: instruments, bars, holidays, statements, corporate actions, flows, news and the market feed. |
 | `amfi/` | NAVs, the NAV history backfill and TER files. |
 | `funds/` | The fund explorer: categories, rolling returns and metrics. |
