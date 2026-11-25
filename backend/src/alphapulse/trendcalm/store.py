@@ -45,8 +45,9 @@ from alphapulse.trendcalm.rule import (
 
 # The newest runs kept; older ones are deleted.
 RUNS_KEPT = 3
-# How far back the job looks for the latest whole session.
-_RECENT = timedelta(days=21)
+# How far back the job looks for the latest whole session: far enough to hold the
+# `rule.WHOLE_LOOKBACK` sessions the coverage test compares a session with.
+_RECENT = timedelta(days=40)
 _LOCK = int.from_bytes(
     hashlib.blake2b(b"alphapulse.trendcalm", digest_size=8).digest(), "big", signed=True
 )

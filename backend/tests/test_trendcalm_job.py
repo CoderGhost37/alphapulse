@@ -414,3 +414,13 @@ def test_a_stored_run_does_not_hide_a_backfilled_trade_session(
     take(clean_ops)
 
     assert not reviews(clean_ops)[-1].open
+
+
+def test_the_latest_session_sees_the_same_recent_peak_as_the_coverage_test(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        sessions(session, weekdays(TRADE, date(2025, 6, 25)), seeded, only=range(1, 31))
+        stocks = store.universe(session)
+
+        assert store.latest_session(session, stocks) == SIGNAL
