@@ -157,3 +157,16 @@ def test_worst_fall_and_a_years_return() -> None:
         backtest.a_year(100, 121, date(2020, 1, 1), date(2022, 1, 1)), 10.0, abs_tol=0.01
     )
     assert rule.SLOTS == 20
+
+
+def test_the_caveats_say_a_cleaned_crash_reads_smaller() -> None:
+    figures = {
+        "month_pairs": [{"marked": "12.7"}, {"marked": "16.1"}],
+        "starts": [{"years": 5, "count": 31, "ahead": 31}],
+        "small": {"amount": "150000"},
+        "fixes": {"ticks": 1, "actions": 2, "demergers": 3},
+    }
+
+    lines = backtest.caveats(figures)
+
+    assert any("A real crash that large reads smaller in the record" in line for line in lines)

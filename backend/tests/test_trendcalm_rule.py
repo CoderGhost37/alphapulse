@@ -48,33 +48,36 @@ def isin(k: int) -> str:
 
 def test_a_spike_that_reverses_next_bar_takes_the_previous_close() -> None:
     d = days(5)
-    up, _ = rule.clean("INE000001010", d, [100, 250, 101, 102, 103], [])
-    down, fixes = rule.clean("INE000001010", d, [100, 40, 99, 100, 101], [])
+    up = rule.clean("INE000001010", d, [100, 250, 101, 102, 103], [])
+    down = rule.clean("INE000001010", d, [100, 40, 99, 100, 101], [])
 
-    assert list(up) == [100, 100, 101, 102, 103]
-    assert list(down) == [100, 100, 99, 100, 101]
-    assert fixes.ticks == 1
+    assert list(up.close) == [100, 100, 101, 102, 103]
+    assert list(down.close) == [100, 100, 99, 100, 101]
+    assert down.fixes.ticks == 1
+    assert down.ticks == ((1, 2),)
 
 
 def test_an_unexplained_jump_scales_every_earlier_close_and_a_named_real_move_stays() -> None:
     d = days(4, date(2020, 3, 4))
-    split, fixes = rule.clean("INE000001010", d, [1000, 1010, 505, 510], [])
-    yes_bank, kept = rule.clean("INE528G01035", d, [37.0, 36.8, 16.6, 16.0], [])
+    split = rule.clean("INE000001010", d, [1000, 1010, 505, 510], [])
+    yes_bank = rule.clean("INE528G01035", d, [37.0, 36.8, 16.6, 16.0], [])
 
-    assert [round(x, 6) for x in split] == [500, 505, 505, 510]
-    assert fixes.actions == 1
-    assert list(yes_bank) == [37.0, 36.8, 16.6, 16.0]
-    assert kept.actions == 0
+    assert [round(x, 6) for x in split.close] == [500, 505, 505, 510]
+    assert split.fixes.actions == 1
+    assert [(e.position, e.action) for e in split.events] == [(2, True)]
+    assert list(yes_bank.close) == [37.0, 36.8, 16.6, 16.0]
+    assert yes_bank.fixes.actions == 0
 
 
 def test_a_confirmed_demerger_scales_the_closes_before_its_ex_date_by_the_part_kept() -> None:
     d = days(4)
-    found, fixes = rule.clean(
+    found = rule.clean(
         "INE000001010", d, [100, 100, NAN, 70], [Demerger("INE000001010", d[2], Decimal(30))]
     )
 
-    assert [round(x, 6) if not math.isnan(x) else None for x in found] == [70, 70, None, 70]
-    assert fixes.demergers == 1
+    assert [round(x, 6) if not math.isnan(x) else None for x in found.close] == [70, 70, None, 70]
+    assert found.fixes.demergers == 1
+    assert [(e.position, e.action) for e in found.events] == [(2, False)]
 
 
 def test_a_close_is_carried_forward_only_so_far() -> None:
@@ -444,3 +447,62 @@ def test_outside_the_thirty_days_only_a_leaver_he_holds_is_listed() -> None:
     )
 
     assert [x.leaver.isin for x in advice.left] == [isin(3)]
+
+
+# ---------------------------------------------------------------- what was known at a signal
+
+
+def flat(n: int, price: float = 10.0) -> list[float]:
+    """A quiet walk around `price` with a small daily wobble, so its volatility is above 0."""
+    return [price * (1.002 if k % 2 else 0.998) for k in range(n)]
+
+
+def test_a_later_unexplained_jump_does_not_reach_back_to_an_earlier_signal() -> None:
+    n = 400
+    prices = flat(n)
+    # An unadjusted corporate action 100 sessions after the signal: the price falls to 40%.
+    prices = [p * (0.4 if k >= 360 else 1.0) for k, p in enumerate(prices)]
+    found = rule.measures(history_of({"INE000000A10": prices}, n), [259])[259]
+
+    assert [m.isin for m in found] == ["INE000000A10"]
+    assert math.isclose(found[0].price, prices[259])
+    assert math.isclose(
+        found[0].traded, sorted(p * 1000 for p in prices[134:260])[63], rel_tol=0.01
+    )
+
+
+def test_a_spike_is_not_fixed_before_the_bar_that_reverses_it() -> None:
+    n = 300
+    prices = flat(n)
+    prices[280] = prices[279] * 2.5
+    stock = history_of({"INE000000A10": prices}, n)
+
+    found = rule.measures(stock, [280, 285])
+
+    assert found[280] == []
+    assert [m.isin for m in found[285]] == ["INE000000A10"]
+
+
+def test_a_stock_whose_jump_was_cleaned_away_is_not_eligible_for_a_year() -> None:
+    n = 600
+    prices = flat(n, 30.0)
+    prices = [p * (0.5 if k >= 300 else 1.0) for k, p in enumerate(prices)]
+    stock = history_of({"INE000000A10": prices}, n)
+
+    found = rule.measures(stock, [299, 300, 551, 552])
+
+    assert [len(found[i]) for i in (299, 300, 551, 552)] == [1, 0, 0, 1]
+
+
+def test_a_confirmed_demerger_leaves_the_stock_eligible() -> None:
+    n = 300
+    d = days(n)
+    prices = [p * (1.0 if k >= 280 else 1.3) for k, p in enumerate(flat(n))]
+    volume = array("d", [1000.0]) * n
+    stock = rule.history(
+        d,
+        {"INE000000A10": (array("d", prices), volume)},
+        [Demerger("INE000000A10", d[280], Decimal("23.0769"))],
+    )
+
+    assert len(rule.measures(stock, [290])[290]) == 1

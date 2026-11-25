@@ -568,6 +568,9 @@ def caveats(figures: Mapping[str, Any]) -> list[str]:
         "date in Groww before a sale.",
         "Running Fund picks and this rule in one Groww account needs a decision on which rule "
         "owns a stock both name.",
+        "A one-day fall beyond 45% or rise beyond 100% that is not a known real move is taken "
+        "as a corporate action nobody adjusted and scaled away. A real crash that large reads "
+        "smaller in the record, and the stock is kept out of the rule for a year after it.",
         f"The closes were cleaned before use: {fixes['ticks']} bad ticks undone, "
         f"{fixes['actions']} unadjusted corporate actions adjusted, and {fixes['demergers']} "
         "confirmed demergers adjusted by their cost share.",
