@@ -13,11 +13,15 @@ The store is raw/<amc_slug>/<month>/ under --data, with raw/<amc_slug>/manifest.
 recording each file's address, size and SHA-256. Every other script reads the store and
 never the network, and a file already stored is never fetched again or overwritten.
 
-A month's file is fetched only as the successor of a file stored for the month
-before: same name once dates, counters and ids are taken out, and an address that states
-the new month. With no earlier month stored, the oldest later month is followed instead,
-so 2026-08 follows from 2026-09 and history is fetched backward. Its address is found
-either because it follows from the month, or because the AMC's portfolio page links to it.
+A month's file is fetched only as the successor of a stored file: same name once dates,
+counters and ids are taken out, and an address that states the new month. The files a
+month needs are those of the newest month stored before it, and those of every month
+stored after it, so history is fetched backward and a file one month could not get is
+still followed from a later month that has it. Each follows the nearest earlier month that
+has it, else the nearest later one. A new month has no later month, so it needs exactly
+the previous month's files, and a scheme the AMC closed is not wanted again. Its address
+is found either because it follows from the month, or because the AMC's portfolio page
+links to it.
 An AMC with a file that has no successor is listed with its page, for one visit by hand.
 A scheme launched this month has no file to succeed, so it shows as Missing on the
 workbook's Coverage tab until it is saved by hand.
@@ -42,7 +46,7 @@ import sys
 import time
 import urllib.parse
 import zipfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 AGENT = "AlphaPulse/0.1 (private portfolio reader)"
 SUFFIXES = (".xlsx", ".xlsb", ".xls", ".zip")
@@ -66,7 +70,10 @@ def month_end(month: str) -> datetime.date:
 
 
 def renderings(month: str, role: str) -> dict[str, str]:
-    """Every way a file address writes this month, mapped to a placeholder that names the form."""
+    """Every way a file address writes this month, as a placeholder that names the form, to its text.
+
+    Keyed by placeholder, because two forms can write the same text: May is both %B and %b.
+    """
     end = month_end(month)
     year, short, number, day = f"{end.year}", f"{end.year % 100:02d}", f"{end.month:02d}", f"{end.day:02d}"
     out: dict[str, str] = {}
@@ -74,30 +81,30 @@ def renderings(month: str, role: str) -> dict[str, str]:
         for name_key, name in (("B", end.strftime("%B")), ("b", end.strftime("%b"))):
             for case_key, cased in (("", name), ("U", name.upper()), ("L", name.lower())):
                 tag = f"{sep_name}.{name_key}{case_key}"
-                out[f"{day}{sep}{cased}{sep}{year}"] = f"{{{role}.dmy.{tag}}}"
-                out[f"{day}{sep}{cased}{sep}{short}"] = f"{{{role}.dmy2.{tag}}}"
-                out[f"{cased}{sep}{year}"] = f"{{{role}.my.{tag}}}"
-                out[f"{cased}{sep}{short}"] = f"{{{role}.my2.{tag}}}"
-                out[f"{year}{sep}{cased}"] = f"{{{role}.ym.{tag}}}"
-        out[f"{day}{sep}{number}{sep}{year}"] = f"{{{role}.num_dmy.{sep_name}}}"
-        out[f"{day}{sep}{number}{sep}{short}"] = f"{{{role}.num_dmy2.{sep_name}}}"
-        out[f"{year}{sep}{number}{sep}{day}"] = f"{{{role}.num_ymd.{sep_name}}}"
-        out[f"{year}{sep}{number}"] = f"{{{role}.num_ym.{sep_name}}}"
-        out[f"{number}{sep}{year}"] = f"{{{role}.num_my.{sep_name}}}"
+                out[f"{{{role}.dmy.{tag}}}"] = f"{day}{sep}{cased}{sep}{year}"
+                out[f"{{{role}.dmy2.{tag}}}"] = f"{day}{sep}{cased}{sep}{short}"
+                out[f"{{{role}.my.{tag}}}"] = f"{cased}{sep}{year}"
+                out[f"{{{role}.my2.{tag}}}"] = f"{cased}{sep}{short}"
+                out[f"{{{role}.ym.{tag}}}"] = f"{year}{sep}{cased}"
+        out[f"{{{role}.num_dmy.{sep_name}}}"] = f"{day}{sep}{number}{sep}{year}"
+        out[f"{{{role}.num_dmy2.{sep_name}}}"] = f"{day}{sep}{number}{sep}{short}"
+        out[f"{{{role}.num_ymd.{sep_name}}}"] = f"{year}{sep}{number}{sep}{day}"
+        out[f"{{{role}.num_ym.{sep_name}}}"] = f"{year}{sep}{number}"
+        out[f"{{{role}.num_my.{sep_name}}}"] = f"{number}{sep}{year}"
     return out
 
 
 def date_forms(month: str) -> dict[str, str]:
-    """The as-of month and the month after it, when AMCs upload, as text to placeholder."""
+    """The as-of month and the month after it, when AMCs upload, as placeholder to text."""
     return renderings(shift(month, 1), "upload") | renderings(month, "asof")
 
 
 def predict(address: str, known_month: str, wanted_month: str) -> str:
     """The address a file would have for `wanted_month` if only the dates in it change."""
-    forms = date_forms(known_month)
+    forms = {text: placeholder for placeholder, text in date_forms(known_month).items()}
     for text in sorted(forms, key=len, reverse=True):
         address = address.replace(text, forms[text])
-    for text, placeholder in date_forms(wanted_month).items():
+    for placeholder, text in date_forms(wanted_month).items():
         address = address.replace(placeholder, text)
     return address
 
@@ -195,25 +202,38 @@ def http_files(manifest: dict, month: str) -> list[str]:
     return [f["url"] for f in manifest["files"] if f["month"] == month and str(f.get("url", "")).startswith("http")]
 
 
-def known_month(manifest: dict, month: str) -> str | None:
-    """The stored month whose files this month's follow: the newest before it, else the oldest after it, to go back in time."""
-    months = sorted({f["month"] for f in manifest["files"] if str(f.get("url", "")).startswith("http")})
-    earlier = [known for known in months if known < month]
-    later = [known for known in months if known > month]
-    return earlier[-1] if earlier else later[0] if later else None
+def needed(manifest: dict, month: str) -> dict[str, tuple[str, str]]:
+    """The files this month must have, as shape to the month and address of the file it follows.
+
+    Every shape of the newest stored month before it, and every shape of any stored month after
+    it, each following the nearest earlier month that has it, else the nearest later one. So a
+    file one month could not get is still followed back past that month, and a scheme the AMC
+    closed is not followed forward past the month after its last file.
+    """
+    months: dict[str, dict[str, str]] = defaultdict(dict)
+    for f in manifest["files"]:
+        if f["month"] != month and str(f.get("url", "")).startswith("http"):
+            months[f["month"]][shape(f["url"])] = f["url"]
+    earlier = sorted(known for known in months if known < month)
+    later = sorted(known for known in months if known > month)
+    shapes = set(months[earlier[-1]]) if earlier else set()
+    shapes |= {name for known in later for name in months[known]}
+    out: dict[str, tuple[str, str]] = {}
+    for known in [*later[::-1], *earlier]:
+        out |= {name: (known, address) for name, address in months[known].items() if name in shapes}
+    return out
 
 
-def needed(manifest: dict, month: str) -> dict[str, str]:
-    """The files this month must have, as shape to the address of the file it follows."""
-    known = known_month(manifest, month)
-    return {shape(address): address for address in http_files(manifest, known)} if known else {}
+def followed(wanted: dict[str, tuple[str, str]]) -> str:
+    """Which stored months the files were followed from, as "2026-09 for 12 and 2026-10 for 1"."""
+    counts = Counter(known for known, _ in wanted.values())
+    return " and ".join(f"{known} for {count}" for known, count in sorted(counts.items()))
 
 
 def candidates(manifest: dict, month: str) -> dict[str, list[str]]:
-    """Addresses that state the month and follow one of the known month's files, by shape."""
+    """Addresses that state the month and follow one of the files it needs, by shape."""
     wanted = needed(manifest, month)
-    known = known_month(manifest, month)
-    found = {predict(address, known, month) for address in wanted.values()} if known else set()
+    found = {predict(address, known, month) for known, address in wanted.values()}
     newest = max((f["month"] for f in manifest["files"]), default=month)
     for page in re.findall(r"https?://[^\s,;()]+", manifest.get("listing_url") or "")[:2]:
         text = html.unescape(get(page_for(page, newest, month)).decode("utf-8", "replace")).replace("\\/", "/")
@@ -366,7 +386,7 @@ def main() -> int:
             if fetched:
                 path.write_text(json.dumps(manifest, indent=2) + "\n")
             missing = wanted.keys() - present(args.data, manifest, args.month)
-        line = f"{slug} ({len(wanted) - len(missing)} of {len(wanted)} of {known_month(manifest, args.month)}'s files have a match)"
+        line = f"{slug} ({len(wanted) - len(missing)} of {len(wanted)} files have a match, following {followed(wanted)})"
         if missing:
             visit.append(f"{line}: {page}")
         else:
