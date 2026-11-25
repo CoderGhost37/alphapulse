@@ -60,6 +60,7 @@ Know these facts about the backend suite before you run it:
 | `uv run alphapulse upstox check` | Proves the Upstox login with one read. |
 | `uv run alphapulse telegram test` | Sends one test message to Kushagra's chat. |
 | `uv run alphapulse tax seed-rules` | Writes the tax rules in `alphapulse.tax.rules` to the database. |
+| `uv run alphapulse picks rebuild-plan` | Builds a new monthly plan from today's holdings, whatever the state of the current one. |
 
 ## Add a job
 

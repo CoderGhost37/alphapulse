@@ -17,9 +17,23 @@ Once a month, each AMC publishes what every scheme holds. The app adds those hol
 
 The constants are in `backend/src/alphapulse/picks/method.py`. If a number here differs from the code, the code is right.
 
-Every order is at the market, as soon as the month's list is out. The app has no target price and no fair value. The screens store nothing derived, so a change to a constant in the rule changes every screen at once. The monthly digest is the exception. It keeps what it said on the day it was built.
+Every order is at the market, as soon as the month's list is out. The app has no target price and no fair value. The Fund picks screen stores nothing derived, so a change to a constant in the rule changes it at once. Two things keep what they said on the day they were built: the monthly digest and the monthly plan.
 
 Change the rule only in `backend/src/alphapulse/picks/method.py`.
+
+## The monthly plan
+
+Today shows the month's actions as a stored plan, so he can work through it over several days.
+
+- The `picks_plan` job stores the plan once the month's list is usable, Groww has synced since the last session, and every pick and every stock he holds has a price.
+- The plan's share counts never change after it is built. A sale does not shrink the buys.
+- Each step has a tick that he sets after he places it in Groww. The tick is a note for him. Today also says when Groww shows a step done, or shows a share count the plan did not expect.
+- A new month's list starts a new plan. When the same month's file is corrected, a plan he has not started is rebuilt. A plan he has started stays, and Today says the list was corrected.
+- Each sale shows its short-term and long-term gain, from his imported trades. The plan shows one tax estimate for all its sales together, worked out on the day it is built. A sale whose trades are not imported has no estimate, and the total then says "at least".
+- The tax is shown apart from the cash in Groww. Groww pays him the whole sale money, and he pays the tax later.
+- The charges are estimates from the schedule in `backend/src/alphapulse/picks/charges.py`.
+- Until a plan exists, Today shows the live actions as a preview and says why no plan was built.
+- `uv run alphapulse picks rebuild-plan` builds a new plan from today's holdings. Use it when a plan is wrong.
 
 The Bought more list is a second, separate rule in `backend/src/alphapulse/picks/conviction.py`. It lists the stocks that schemes already holding them raised, and it never changes a pick or an action.
 
@@ -29,7 +43,7 @@ The sidebar has six entries.
 
 | Entry | What it shows |
 |---|---|
-| Today | The action for each of his holdings and each pick he lacks. |
+| Today | The month's plan as a checklist: what it costs, the steps to sell and to buy with a tick for each, and the reason for each stock. |
 | Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
 | Portfolio | Holdings, and the Tax tab with tax lots, the sell preview and realised gains. |
 | Market | The Nifty 50 strip, FII and DII flows, and the News tab. |

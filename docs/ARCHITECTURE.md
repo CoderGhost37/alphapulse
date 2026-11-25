@@ -42,7 +42,7 @@ The same file also defines the one-shot commands, such as `alphapulse job run` a
 
 **Live quotes.** The feed subscribes to the followed names on one Upstox socket. `backend/src/alphapulse/upstox/market_feed.py` opens the socket and `backend/src/alphapulse/upstox/feed_wire.py` decodes its frames. The feed writes each name's latest quote to Redis. The api relays the quotes to the browser as server-sent events on `GET /api/live`. The feed also stores closed minute candles for watchlist names and checks live stop rules.
 
-**Fund picks.** The monthly build in `spikes/mf-consensus/` writes one month file per month into `out/` under the directory that `MF_CONSENSUS_DIR` names. The hourly `fund_holdings` job stores each file. `backend/src/alphapulse/picks/read.py` runs every query, and `backend/src/alphapulse/picks/method.py` applies the rule as pure functions. `GET /api/picks` serves the list and `GET /api/picks/today` serves the actions for his holdings.
+**Fund picks.** The monthly build in `spikes/mf-consensus/` writes one month file per month into `out/` under the directory that `MF_CONSENSUS_DIR` names. The hourly `fund_holdings` job stores each file. `backend/src/alphapulse/picks/read.py` runs every query, and `backend/src/alphapulse/picks/method.py` applies the rule as pure functions. `GET /api/picks` serves the list and `GET /api/picks/today` serves the actions for his holdings. The `picks_plan` job stores the month's actions as a plan once Groww has synced since the last session and every stock has a price. `backend/src/alphapulse/picks/plan.py` assembles the plan as pure functions, `backend/src/alphapulse/picks/plan_store.py` builds it, reads it and ticks its steps, `backend/src/alphapulse/tax/plan.py` estimates the tax of its sales together, and `backend/src/alphapulse/picks/charges.py` estimates the charges. `GET /api/picks/today` then serves the stored plan, and the live actions only until a plan exists. `PUT /api/picks/plan/{plan_id}/lines/{isin}/placed` ticks a step as placed.
 
 **Fund conviction.** The same build writes a second file per month, with what each scheme did with each stock against the month before. The hourly `fund_scheme_changes` job in `backend/src/alphapulse/picks/scheme_changes.py` stores it. `backend/src/alphapulse/picks/conviction.py` holds the rule for which stocks fund managers kept buying, as pure functions. Neither module imports the other, so conviction never changes a pick or an action. `GET /api/picks/conviction` serves the list.
 
@@ -102,7 +102,7 @@ Models subclass `Base` from `backend/src/alphapulse/db.py` and live in `backend/
 | `ledger.py` | Transactions, lots, cash flows, holding snapshots and corporate actions. |
 | `tax.py` | Tax rules, the tax profile, scheme tax classes and exit loads. |
 | `rules.py` | The watchlist, rules, rule events, suggestions and notifications. |
-| `picks.py` | Fund months and the stocks in each, and what each scheme did with each stock month on month. |
+| `picks.py` | Fund months and the stocks in each, what each scheme did with each stock month on month, and the monthly plan with its lines. |
 | `ops.py` | Job runs, raw artifacts, provider logins, the audit log, user settings, the AMFI fetch records, and the login and portfolio lock tables. |
 | `funds.py` | TER files and fund metrics. |
 | `macro.py` | Macro series, FII and DII flows and index valuation. |
@@ -124,12 +124,12 @@ Each package under `backend/src/alphapulse/` owns one area. A package's `*_api.p
 
 | Package | Area |
 |---|---|
-| `picks/` | The recommendation method, the fund conviction rule, their queries, the ingest of both month files and the Telegram digest. |
+| `picks/` | The recommendation method, the fund conviction rule, their queries, the ingest of both month files, the monthly plan and its estimated charges, and the Telegram digest. |
 | `suggestions/` | Building suggestions, the data-health findings, the reminders for manual inputs, and the channels. |
 | `rules/` | The rule engine as a pure state machine, its conditions, evidence and live stops. |
 | `holdings/` | Groww's view of the demat, the day change and the valuation. |
 | `ledger/`, `lots/` | Transactions and corporate actions as entered, and the FIFO tax lots folded from them. |
-| `tax/` | The tax rules with their sources, the sell preview, loss set-off and exit loads. |
+| `tax/` | The tax rules with their sources, the sell preview, the tax of a plan's sales together, loss set-off and exit loads. |
 | `groww/` | `client.py` and `sync.py` are the holdings sync. `trade_file.py` and `trade_import.py` import the trade export that Kushagra uploads. |
 | `upstox/` | Every Upstox read: instruments, bars, holidays, statements, corporate actions, flows, news and the market feed. |
 | `amfi/` | NAVs, the NAV history backfill and TER files. |
