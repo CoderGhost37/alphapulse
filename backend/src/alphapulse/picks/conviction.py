@@ -8,7 +8,7 @@ or an action.
 """
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import InitVar, dataclass
 from decimal import Decimal
 
@@ -28,6 +28,10 @@ RULE: tuple[str, ...] = (
     f"by how many schemes bought, and the list is the first {LIST_SIZE}.",
     "Every equity scheme counts, sectoral and thematic ones too. The list is information: it "
     "never changes a pick or an action.",
+    "Months running is how many months in a row, ending at the month shown, a scheme has made "
+    'a conviction buy of the stock. It is shown and never scored. "At least" means the month '
+    "before the run is not on file for that scheme: it was not compared that month, or no "
+    "earlier month is stored.",
 )
 
 _OTHERS_ORDER = (
@@ -38,6 +42,10 @@ _OTHERS_ORDER = (
     SchemeChangeStatus.REMOVED,
 )
 _BUILT_HERE = object()
+
+# A stock in one scheme: its ISIN, the scheme's category and the scheme's name, the same in
+# every month.
+SchemeKey = tuple[str, str, str]
 
 
 @dataclass(frozen=True)
@@ -61,6 +69,10 @@ class SchemeChange:
     previous_weight_pct: Decimal | None
     weight_pct: Decimal | None
     shares_change_pct: Decimal | None
+
+    @property
+    def key(self) -> SchemeKey:
+        return (self.isin, self.category, self.scheme)
 
     @property
     def weight_change_pct(self) -> Decimal | None:
@@ -88,6 +100,50 @@ def conviction_buy(change: SchemeChange) -> ConvictionBuy | None:
     if change.status is not SchemeChangeStatus.INCREASED or rise is None or rise <= 0:
         return None
     return ConvictionBuy(change, rise, _BUILT_HERE)
+
+
+# The stored change months before the shown one, newest first along the `previous_month`
+# chain, each by scheme key. A scheme compared in a month that held the stock then or the month
+# before has a row in it, so a scheme that bought more and has no row in the month before was
+# not compared that month.
+Earlier = Sequence[Mapping[SchemeKey, SchemeChange]]
+
+
+@dataclass(frozen=True)
+class Streak:
+    """How many months in a row, ending at the shown month, a scheme made a conviction buy of a
+    stock. At least 1. `may_be_longer` when the month before the first is not on file for the
+    scheme, so the run could have started earlier.
+    """
+
+    months: int
+    may_be_longer: bool
+
+
+def streak(earlier: Iterable[SchemeChange | None]) -> Streak:
+    """The streak of a conviction buy in the shown month. `earlier` is the scheme's row for the
+    stock in each earlier change month, newest first, None where it has none. It ends where the
+    stored months end.
+    """
+    months = 1
+    for change in earlier:
+        if change is None:
+            return Streak(months, may_be_longer=True)
+        if conviction_buy(change) is None:
+            return Streak(months, may_be_longer=False)
+        months += 1
+    return Streak(months, may_be_longer=True)
+
+
+@dataclass(frozen=True)
+class BuyStreak:
+    buy: ConvictionBuy
+    streak: Streak
+
+
+def _with_streak(buy: ConvictionBuy, earlier: Earlier) -> BuyStreak:
+    key = buy.change.key
+    return BuyStreak(buy, streak(month.get(key) for month in earlier))
 
 
 @dataclass(frozen=True)
@@ -128,6 +184,29 @@ def _by_rise(buys: Iterable[ConvictionBuy]) -> tuple[ConvictionBuy, ...]:
     return tuple(sorted(buys, key=lambda b: (-b.rise_pct, b.change.scheme, b.change.category)))
 
 
+@dataclass(frozen=True)
+class Running:
+    """A listed stock with the streak of every one of its buys, in the order of its buys."""
+
+    conviction: Conviction
+    buys: tuple[BuyStreak, ...]
+
+    @property
+    def repeat_buyers(self) -> tuple[BuyStreak, ...]:
+        """Buys whose scheme also made a conviction buy of the stock the month before."""
+        return tuple(b for b in self.buys if b.streak.months >= 2)
+
+    @property
+    def longest(self) -> Streak | None:
+        """The longest streak among the repeat buyers. None when there is none."""
+        streaks = [b.streak for b in self.repeat_buyers]
+        return max(streaks, key=lambda s: (s.months, s.may_be_longer), default=None)
+
+
+def running(listed: Conviction, earlier: Earlier) -> Running:
+    return Running(listed, tuple(_with_streak(buy, earlier) for buy in listed.buys))
+
+
 def conviction_list(
     stocks: Mapping[str, Stock], changes: Iterable[SchemeChange], tallies: Mapping[str, Tally]
 ) -> tuple[Conviction, ...]:
@@ -155,7 +234,7 @@ def conviction_list(
 @dataclass(frozen=True)
 class SchemeLine:
     change: SchemeChange
-    buy: ConvictionBuy | None
+    buy: BuyStreak | None
 
 
 def _allocation(change: SchemeChange) -> Decimal:
@@ -165,18 +244,21 @@ def _allocation(change: SchemeChange) -> Decimal:
     return change.previous_weight_pct or Decimal(0)
 
 
-def stock_schemes(changes: Iterable[SchemeChange]) -> tuple[SchemeLine, ...]:
-    """One stock's compared schemes: conviction buys first by rise, then the rest by status,
-    larger allocation first.
+def stock_schemes(changes: Iterable[SchemeChange], earlier: Earlier) -> tuple[SchemeLine, ...]:
+    """One stock's compared schemes: conviction buys first by rise, each with its streak, then
+    the rest by status, larger allocation first.
     """
-    lines = [SchemeLine(change, conviction_buy(change)) for change in changes]
-    bought = [line.buy for line in lines if line.buy is not None]
+    found = [(change, conviction_buy(change)) for change in changes]
+    bought = [buy for _, buy in found if buy is not None]
     rest = sorted(
-        (line for line in lines if line.buy is None),
+        (SchemeLine(change, None) for change, buy in found if buy is None),
         key=lambda line: (
             _OTHERS_ORDER.index(line.change.status),
             -_allocation(line.change),
             line.change.scheme,
         ),
     )
-    return (*(SchemeLine(buy.change, buy) for buy in _by_rise(bought)), *rest)
+    return (
+        *(SchemeLine(buy.change, _with_streak(buy, earlier)) for buy in _by_rise(bought)),
+        *rest,
+    )

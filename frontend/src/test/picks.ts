@@ -235,6 +235,8 @@ export function fundConviction(overrides: Partial<FundConviction> = {}): FundCon
         holders: 310,
         cut: 41,
         first_bought: 6,
+        repeat_buying: 12,
+        longest_streak: { months: 4, may_be_longer: true },
         largest: {
           scheme: 'Quant Multi Cap Fund',
           amc: 'quant Mutual Fund',
@@ -270,6 +272,7 @@ export function convictionStock(): ConvictionStock {
         weight_pct: '8.7800',
         weight_change_pct: '7.2900',
         shares_change_pct: '405.4000',
+        streak: { months: 3, may_be_longer: false },
       },
       {
         scheme: 'HDFC Flexi Cap Fund',
@@ -282,6 +285,7 @@ export function convictionStock(): ConvictionStock {
         weight_pct: null,
         weight_change_pct: null,
         shares_change_pct: null,
+        streak: null,
       },
     ],
   }

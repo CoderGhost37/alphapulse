@@ -2940,12 +2940,28 @@
           "largest": {
             "$ref": "#/components/schemas/ConvictionBuyOut"
           },
+          "longest_streak": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StreakOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The longest streak among the repeat buyers. Null when there is none."
+          },
           "name": {
             "title": "Name",
             "type": "string"
           },
           "rank": {
             "title": "Rank",
+            "type": "integer"
+          },
+          "repeat_buying": {
+            "description": "Buying schemes that also made a conviction buy of it the month before.",
+            "title": "Repeat Buying",
             "type": "integer"
           },
           "rise_pct": {
@@ -2971,6 +2987,8 @@
           "holders",
           "cut",
           "first_bought",
+          "repeat_buying",
+          "longest_streak",
           "largest",
           "held"
         ],
@@ -3026,6 +3044,17 @@
           "status": {
             "$ref": "#/components/schemas/SchemeChangeStatus"
           },
+          "streak": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StreakOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null unless it is a conviction buy."
+          },
           "weight_change_pct": {
             "anyOf": [
               {
@@ -3061,7 +3090,8 @@
           "previous_weight_pct",
           "weight_pct",
           "weight_change_pct",
-          "shares_change_pct"
+          "shares_change_pct",
+          "streak"
         ],
         "title": "ConvictionSchemeOut",
         "type": "object"
@@ -19388,6 +19418,26 @@
           "sha256"
         ],
         "title": "StoredFileOut",
+        "type": "object"
+      },
+      "StreakOut": {
+        "properties": {
+          "may_be_longer": {
+            "description": "The month before the run is not on file for the scheme: read it as at least.",
+            "title": "May Be Longer",
+            "type": "boolean"
+          },
+          "months": {
+            "description": "Months in a row, ending at the month shown, of conviction buys.",
+            "title": "Months",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "months",
+          "may_be_longer"
+        ],
+        "title": "StreakOut",
         "type": "object"
       },
       "StripFlowOut": {

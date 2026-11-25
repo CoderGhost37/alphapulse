@@ -3,7 +3,7 @@ month's price range, news and sector readings, put together for `picks.method`. 
 of queries whatever the portfolio's size.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -373,7 +373,7 @@ class ChangeMonth:
 @dataclass(frozen=True)
 class Conviction:
     month: ChangeMonth
-    stocks: tuple[conviction.Conviction, ...]
+    stocks: tuple[conviction.Running, ...]
     held: frozenset[str]
 
 
@@ -436,6 +436,57 @@ def _tallies(session: Session, month: date) -> dict[str, conviction.Tally]:
     return {isin: conviction.Tally(holders, cut, first) for isin, holders, cut, first in rows}
 
 
+# Two years of stored months is as far back as a streak is followed; a longer one reads "at least".
+STREAK_MONTHS = 24
+
+
+def _earlier_months(session: Session, month: ChangeMonth) -> list[date]:
+    """The stored change months before `month` along the `previous_month` chain, newest first,
+    at most `STREAK_MONTHS`.
+    """
+    previous: dict[date, date] = {
+        later: earlier
+        for later, earlier in session.execute(
+            select(FundChangeMonth.month, FundChangeMonth.previous_month).where(
+                FundChangeMonth.month < month.month
+            )
+        )
+    }
+    chain: list[date] = []
+    at = month.previous_month
+    while at in previous and len(chain) < STREAK_MONTHS:
+        chain.append(at)
+        at = previous[at]
+    return chain
+
+
+def _earlier(
+    session: Session, month: ChangeMonth, buys: Iterable[conviction.ConvictionBuy]
+) -> conviction.Earlier:
+    """The earlier months' rows for the bought stocks, one query per month, until no buy's run
+    is still going.
+    """
+    going = {buy.change.key for buy in buys}
+    found: list[dict[conviction.SchemeKey, conviction.SchemeChange]] = []
+    for earlier in _earlier_months(session, month):
+        if not going:
+            break
+        rows = session.scalars(
+            select(FundSchemeChange).where(
+                FundSchemeChange.month == earlier,
+                FundSchemeChange.isin.in_({isin for isin, _, _ in going}),
+            )
+        )
+        changes = {change.key: change for change in map(_scheme_change, rows)}
+        found.append(changes)
+        going = {
+            key
+            for key in going
+            if key in changes and conviction.conviction_buy(changes[key]) is not None
+        }
+    return found
+
+
 def fund_conviction(session: Session, month: date | None = None) -> Conviction | None:
     """The stocks fund managers kept buying in the newest stored change month, or in `month`.
     None when that month is not stored.
@@ -458,7 +509,12 @@ def fund_conviction(session: Session, month: date | None = None) -> Conviction |
     listed = conviction.conviction_list(
         stocks, (_scheme_change(row) for row in increased), _tallies(session, found.month)
     )
-    return Conviction(found, listed, frozenset(book_isins(session)))
+    earlier = _earlier(session, found, (buy for stock in listed for buy in stock.buys))
+    return Conviction(
+        found,
+        tuple(conviction.running(stock, earlier) for stock in listed),
+        frozenset(book_isins(session)),
+    )
 
 
 def conviction_stock(session: Session, month: ChangeMonth, isin: str) -> ConvictionStock | None:
@@ -466,13 +522,17 @@ def conviction_stock(session: Session, month: ChangeMonth, isin: str) -> Convict
     stock = session.get(FundChangeStock, (month.month, isin))
     if stock is None:
         return None
-    changes = session.scalars(
-        select(FundSchemeChange).where(
-            FundSchemeChange.month == month.month, FundSchemeChange.isin == isin
+    changes = [
+        _scheme_change(row)
+        for row in session.scalars(
+            select(FundSchemeChange).where(
+                FundSchemeChange.month == month.month, FundSchemeChange.isin == isin
+            )
         )
-    )
+    ]
+    buys = (buy for buy in map(conviction.conviction_buy, changes) if buy is not None)
     return ConvictionStock(
         month,
         _change_stock(stock),
-        conviction.stock_schemes(_scheme_change(row) for row in changes),
+        conviction.stock_schemes(changes, _earlier(session, month, buys)),
     )

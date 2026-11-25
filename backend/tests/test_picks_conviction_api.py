@@ -114,6 +114,8 @@ def test_the_list_ranks_stocks_by_points_added_and_shows_the_largest_buy(world: 
         "holders": 5,
         "cut": 2,
         "first_bought": 0,
+        "repeat_buying": 0,
+        "longest_streak": None,
         "largest": {
             "scheme": "Quant Multi Cap Fund",
             "amc": "quant Mutual Fund",
@@ -202,3 +204,79 @@ def test_a_stock_no_compared_scheme_held_is_not_found(world: World) -> None:
     assert body["detail"] == (
         "No compared fund scheme held INE9999A0101 in 2026-10 or the month before."
     )
+
+
+def september(*, previous: str = "2026-08") -> dict[str, Any]:
+    """Quant bought more of stock 1, B Flexi cut it, and C Banking was not compared."""
+    return change_file(
+        "2026-09",
+        [
+            scheme(
+                "Quant Multi Cap Fund",
+                [change(1, "1.0000", "1.4900")],
+                amc="quant Mutual Fund",
+                category="Multi Cap",
+            ),
+            scheme("B Flexi", [change(1, "3.0000", "2.0000", "reduced")]),
+        ],
+        previous=previous,
+    )
+
+
+def test_a_listed_stock_counts_its_buyers_that_also_bought_the_month_before(world: World) -> None:
+    world.month(
+        change_file(
+            "2026-08",
+            [
+                scheme(
+                    "Quant Multi Cap Fund",
+                    [change(1, "1.0000", "1.0000", "held")],
+                    amc="quant Mutual Fund",
+                    category="Multi Cap",
+                )
+            ],
+            previous="2026-07",
+        )
+    )
+    world.month(september())
+    world.month(october())
+
+    first, second = world.get("/api/picks/conviction")["stocks"]
+
+    assert (first["isin"], first["repeat_buying"], first["longest_streak"]) == (
+        isin(1),
+        1,
+        {"months": 2, "may_be_longer": False},
+    )
+    assert (second["isin"], second["repeat_buying"], second["longest_streak"]) == (isin(2), 0, None)
+
+
+def test_a_stock_shows_how_many_months_running_each_scheme_bought_it(world: World) -> None:
+    world.month(september())
+    world.month(october())
+
+    body = world.get(f"/api/picks/conviction/{isin(1)}")
+
+    assert [(s["scheme"], s["streak"]) for s in body["schemes"]] == [
+        ("Quant Multi Cap Fund", {"months": 2, "may_be_longer": True}),
+        ("B Flexi", {"months": 1, "may_be_longer": False}),
+        ("C Banking", {"months": 1, "may_be_longer": True}),
+        ("D Flexi", None),
+        ("E Flexi", None),
+    ]
+
+
+def test_a_month_off_the_chain_does_not_extend_a_run(world: World) -> None:
+    world.month(september(previous="2026-07"))
+    world.month(october())
+    world.month(
+        change_file(
+            "2026-08",
+            [scheme("Quant Multi Cap Fund", [change(1, "0.5000", "1.0000")], category="Multi Cap")],
+            previous="2026-07",
+        )
+    )
+
+    body = world.get(f"/api/picks/conviction/{isin(1)}")
+
+    assert body["schemes"][0]["streak"] == {"months": 2, "may_be_longer": True}
