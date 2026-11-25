@@ -11,7 +11,7 @@ from pathlib import Path
 
 from app_files import write_app_files
 from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, Stock, classify, corporate_action_ratios, fund_consensus, renamed_isins, scheme_change_document, scheme_changes, stock_table
-from fetch_month import content_suffix, file_name, get, names_month, page_for, predict, shape
+from fetch_month import candidates, content_suffix, file_name, get, names_month, page_for, predict, shape
 from matching import match_scheme
 from portfolio import parse_blocks
 from scheme_master import RANKED_TABS, Scheme
@@ -475,3 +475,29 @@ def test_two_builds_of_the_store_take_turns(tmp_path: Path) -> None:
     callers = [line.split()[0] for line in steps(tmp_path)]
     assert len(callers) == 14
     assert callers[:7] == [callers[0]] * 7 and callers[7:] == [callers[7]] * 7
+
+
+def stored(*files: tuple[str, str]) -> dict:
+    return {"slug": "a", "listing_url": None, "files": [{"month": month, "path": f"{month}/x", "url": url} for month, url in files]}
+
+
+def test_a_month_before_the_store_follows_the_oldest_month_stored() -> None:
+    manifest = stored(
+        ("2026-09", "https://a.example.com/2026-10/A Fund - 30 September 2026.xlsx"),
+        ("2026-10", "https://a.example.com/2026-11/A Fund - 31 October 2026.xlsx"),
+    )
+    assert candidates(manifest, "2026-08") == {"a fund": ["https://a.example.com/2026-09/A Fund - 31 August 2026.xlsx"]}
+    assert candidates(manifest, "2026-11") == {"a fund": ["https://a.example.com/2026-12/A Fund - 30 November 2026.xlsx"]}
+
+
+def test_a_month_fetched_backward_becomes_the_one_the_month_before_it_follows() -> None:
+    manifest = stored(
+        ("2026-08", "https://a.example.com/A-Fund-31-08-2026.xlsx"),
+        ("2026-09", "https://a.example.com/A-Fund-Renamed-30-09-2026.xlsx"),
+    )
+    assert candidates(manifest, "2026-07") == {"a fund": ["https://a.example.com/A-Fund-31-07-2026.xlsx"]}
+
+
+def test_a_file_saved_by_hand_gives_no_month_to_follow() -> None:
+    manifest = stored(("2026-09", "saved by hand or unzipped, recorded 2026-11-23"))
+    assert candidates(manifest, "2026-08") == {}

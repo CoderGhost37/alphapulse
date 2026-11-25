@@ -13,12 +13,14 @@ The store is raw/<amc_slug>/<month>/ under --data, with raw/<amc_slug>/manifest.
 recording each file's address, size and SHA-256. Every other script reads the store and
 never the network, and a file already stored is never fetched again or overwritten.
 
-A new month's file is fetched only as the successor of a file stored for the month
+A month's file is fetched only as the successor of a file stored for the month
 before: same name once dates, counters and ids are taken out, and an address that states
-the new month. Its address is found either because it follows from the month, or because
-the AMC's portfolio page links to it. An AMC with a file that has no successor is listed
-with its page, for one visit by hand. A scheme launched this month has no file to
-succeed, so it shows as Missing on the workbook's Coverage tab until it is saved by hand.
+the new month. With no earlier month stored, the oldest later month is followed instead,
+so 2026-08 follows from 2026-09 and history is fetched backward. Its address is found
+either because it follows from the month, or because the AMC's portfolio page links to it.
+An AMC with a file that has no successor is listed with its page, for one visit by hand.
+A scheme launched this month has no file to succeed, so it shows as Missing on the
+workbook's Coverage tab until it is saved by hand.
 
 --check fetches no file. For a month already stored it says which AMCs would have been
 reached, by comparing the addresses found with the stored ones.
@@ -193,29 +195,32 @@ def http_files(manifest: dict, month: str) -> list[str]:
     return [f["url"] for f in manifest["files"] if f["month"] == month and str(f.get("url", "")).startswith("http")]
 
 
-def known_month(manifest: dict, before: str) -> str | None:
-    months = sorted({f["month"] for f in manifest["files"] if f["month"] < before and str(f.get("url", "")).startswith("http")})
-    return months[-1] if months else None
+def known_month(manifest: dict, month: str) -> str | None:
+    """The stored month whose files this month's follow: the newest before it, else the oldest after it, to go back in time."""
+    months = sorted({f["month"] for f in manifest["files"] if str(f.get("url", "")).startswith("http")})
+    earlier = [known for known in months if known < month]
+    later = [known for known in months if known > month]
+    return earlier[-1] if earlier else later[0] if later else None
 
 
 def needed(manifest: dict, month: str) -> dict[str, str]:
-    """The files this month must have, as shape to the address of the file it succeeds."""
-    earlier = known_month(manifest, month)
-    return {shape(address): address for address in http_files(manifest, earlier)} if earlier else {}
+    """The files this month must have, as shape to the address of the file it follows."""
+    known = known_month(manifest, month)
+    return {shape(address): address for address in http_files(manifest, known)} if known else {}
 
 
 def candidates(manifest: dict, month: str) -> dict[str, list[str]]:
-    """Addresses that state the month and succeed one of last month's files, by shape."""
+    """Addresses that state the month and follow one of the known month's files, by shape."""
     wanted = needed(manifest, month)
-    earlier = known_month(manifest, month)
-    found = {predict(address, earlier, month) for address in wanted.values()} if earlier else set()
+    known = known_month(manifest, month)
+    found = {predict(address, known, month) for address in wanted.values()} if known else set()
     newest = max((f["month"] for f in manifest["files"]), default=month)
     for page in re.findall(r"https?://[^\s,;()]+", manifest.get("listing_url") or "")[:2]:
         text = html.unescape(get(page_for(page, newest, month)).decode("utf-8", "replace")).replace("\\/", "/")
         found |= {urllib.parse.urljoin(page, link.strip()) for link in FILE_LINK.findall(text)}
     out: dict[str, list[str]] = defaultdict(list)
     for address in sorted(found):
-        # An address that does not state the month could be last month's file under a new query string.
+        # An address that also states the month before could be that month's file under an upload date or query string.
         if shape(address) and shape(address) in wanted and names_month(address, month) and not names_month(address, shift(month, -1)):
             out[shape(address)].append(address)
     return out
@@ -352,7 +357,7 @@ def main() -> int:
         wanted = needed(manifest, args.month)
         if not wanted:
             if not present(args.data, manifest, args.month):
-                visit.append(f"{slug} (no earlier month to follow): {page}")
+                visit.append(f"{slug} (no stored month to follow): {page}")
             continue
         missing = wanted.keys() - present(args.data, manifest, args.month)
         if missing:
@@ -361,7 +366,7 @@ def main() -> int:
             if fetched:
                 path.write_text(json.dumps(manifest, indent=2) + "\n")
             missing = wanted.keys() - present(args.data, manifest, args.month)
-        line = f"{slug} ({len(wanted) - len(missing)} of {len(wanted)} of last month's files have a successor)"
+        line = f"{slug} ({len(wanted) - len(missing)} of {len(wanted)} of {known_month(manifest, args.month)}'s files have a match)"
         if missing:
             visit.append(f"{line}: {page}")
         else:
