@@ -1,7 +1,7 @@
 import Big from 'big.js'
 import type { ActionKind, PickAction, PickSector, PickStep, PicksCounts, PicksMonth, PicksPlan, PicksPortfolio, PlanRebuildRefused, PlanWaiting, Sizing } from '../api/picks'
 import type { SectorStage } from '../api/sectors'
-import { formatAboutInr, formatAsOf, formatIstDate, formatIstDateTime, formatMonthName, formatQuantity, formatRupees, formatShare, formatShares, istDateOf } from '../lib/format'
+import { formatAboutInr, formatAsOf, formatInr, formatIstDate, formatIstDateTime, formatMonthName, formatQuantity, formatRupees, formatShare, formatShares, istDateOf } from '../lib/format'
 
 // Every sentence Today shows about a suggestion or the plan, derived from the API's union of
 // actions. Each function switches over the whole union, so a new action or sizing kind fails
@@ -683,6 +683,10 @@ const CASH_NEEDED = 'Enter the money waiting in Groww. Enter 0 if none of it is 
 const CASH_SHAPE = 'Use digits, commas and one decimal point with at most two places, such as 54,000.'
 export const CASH_REFUSED = `The app could not take this amount. ${CASH_SHAPE}`
 
+// The rupees before the decimal point: plain digits, Indian grouping (54,000 or 5,40,000), or
+// groups of three (540,000). A comma anywhere else could hide a slip that changes the amount.
+const WHOLE_RUPEES = [/^[0-9]+$/, /^[0-9]{1,2}(,[0-9]{2})*,[0-9]{3}$/, /^[0-9]{1,3}(,[0-9]{3})+$/]
+
 /**
  * The amount he typed, as the decimal string the api takes, or what is wrong with it. Commas are
  * dropped, and the text never becomes a JS number.
@@ -690,21 +694,25 @@ export const CASH_REFUSED = `The app could not take this amount. ${CASH_SHAPE}`
 export function readCash(text: string): { cash: string } | { problem: string } {
   const typed = text.trim()
   if (typed === '') return { problem: CASH_NEEDED }
-  if (!/^[0-9,]*(\.[0-9]*)?$/.test(typed)) return { problem: CASH_SHAPE }
-  const [whole = '', places] = typed.replaceAll(',', '').split('.')
-  if (whole === '' || places === '' || (places !== undefined && places.length > 2)) return { problem: CASH_SHAPE }
-  const digits = whole.replace(/^0+(?=[0-9])/, '')
-  if (digits.length > 14) return { problem: 'That is more than the app can hold. Check the amount.' }
+  const parts = /^([0-9,]+)(?:\.([0-9]{1,2}))?$/.exec(typed)
+  const whole = parts?.[1]
+  if (whole === undefined || !WHOLE_RUPEES.some((shape) => shape.test(whole))) return { problem: CASH_SHAPE }
+  const places = parts?.[2]
+  const digits = whole.replaceAll(',', '').replace(/^0+(?=[0-9])/, '')
+  if (digits.length > 12) return { problem: 'That is more than the app can hold. Check the amount.' }
   return { cash: places === undefined ? digits : `${digits}.${places}` }
 }
 
-/** The second confirm, when the amount is more than his stocks are worth. Null when it is not. */
+/** The second confirm, when the amount is more than his stocks are worth. Null when it is not, or when he holds no stocks. */
 export function extraZeroCheck(cash: string, stockValue: string): string | null {
-  if (!new Big(cash).gt(stockValue)) return null
-  return `${formatRupees(cash)} is more than your stocks are worth (about ${formatAboutInr(stockValue)}). Check for an extra zero.`
+  if (new Big(stockValue).eq(0) || !new Big(cash).gt(stockValue)) return null
+  const amount = cash.includes('.') ? formatInr(cash) : formatRupees(cash)
+  return `${amount} is more than your stocks are worth (about ${formatAboutInr(stockValue)}). Check for an extra zero.`
 }
 
-export const PLAN_CHANGED_NOTE = 'The plan changed since this page loaded. The page now shows the current plan. Check it before you rebuild.'
+export const PLAN_CHANGED_NOTE = 'The plan changed since this page loaded. The page now shows the current plan. Close this and open it again to rebuild it.'
+export const PLAN_CHANGED_WHILE_OPEN = 'The plan changed while this was open, so nothing was sent. Close this and open it again to rebuild the plan now shown.'
+export const TICK_SAVING = 'A tick is being saved. You can rebuild once it is.'
 
 /** Why a rebuild built nothing, in plain words. */
 export function rebuildRefusedNote(refusal: PlanRebuildRefused): string {
@@ -741,7 +749,8 @@ export function costLines(plan: PicksPlan): { label: string; value: string }[] {
 export function cashNote(plan: PicksPlan): string | null {
   if (!countsCash(plan)) return null
   const needed = new Big(plan.cash_needed)
-  if (needed.lte(0)) return 'Money can stay unspent when your stocks are already within 1 point of their targets.'
+  if (needed.eq(0)) return null
+  if (needed.lt(0)) return 'Money can stay unspent when your stocks are already within 1 point of their targets.'
   return needed.lte(new Big(plan.sale_charges).plus(plan.buy_charges)) ? 'Charges come on top of the buys, so a small top-up can be needed.' : null
 }
 

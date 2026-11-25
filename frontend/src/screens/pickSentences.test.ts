@@ -463,13 +463,23 @@ describe('the cash he states', () => {
     expect(readCash('1,23,456.50')).toEqual({ cash: '123456.50' })
     expect(readCash(' 0 ')).toEqual({ cash: '0' })
     expect(readCash('007')).toEqual({ cash: '7' })
-    expect(readCash('99999999999999.99')).toEqual({ cash: '99999999999999.99' })
+    expect(readCash('5,40,000')).toEqual({ cash: '540000' })
+    expect(readCash('1,00,00,000')).toEqual({ cash: '10000000' })
+    expect(readCash('540,000')).toEqual({ cash: '540000' })
+    expect(readCash('1,234,567.5')).toEqual({ cash: '1234567.5' })
+    expect(readCash('999999999999.99')).toEqual({ cash: '999999999999.99' })
+  })
+
+  it('refuses a comma that is not in a grouping, so a slip cannot change the amount', () => {
+    const shape = { problem: 'Use digits, commas and one decimal point with at most two places, such as 54,000.' }
+    for (const typed of ['54,0000', '54,50', '54,00', ',54,,000,', '5,4,000', '540,00,0', '54,000,']) expect(readCash(typed)).toEqual(shape)
   })
 
   it('refuses an empty field, letters, signs and more than two decimal places', () => {
     expect(readCash('')).toEqual({ problem: 'Enter the money waiting in Groww. Enter 0 if none of it is for stocks.' })
     const shape = { problem: 'Use digits, commas and one decimal point with at most two places, such as 54,000.' }
     for (const typed of ['54k', '₹54000', '-5', '1e3', '54000.', '.5', '1.234', '1.2.3', '5 000']) expect(readCash(typed)).toEqual(shape)
+    expect(readCash('1000000000000')).toEqual({ problem: 'That is more than the app can hold. Check the amount.' })
     expect(readCash('123456789012345')).toEqual({ problem: 'That is more than the app can hold. Check the amount.' })
   })
 
@@ -477,6 +487,11 @@ describe('the cash he states', () => {
     expect(extraZeroCheck('5400000', '600000.0000')).toBe('₹54,00,000 is more than your stocks are worth (about ₹6,00,000). Check for an extra zero.')
     expect(extraZeroCheck('54000', '600000.0000')).toBeNull()
     expect(extraZeroCheck('600000', '600000.0000')).toBeNull()
+  })
+
+  it('shows the paise he typed in the second confirm, and asks nothing when he holds no stocks', () => {
+    expect(extraZeroCheck('54000.49', '54000.0000')).toBe('₹54,000.49 is more than your stocks are worth (about ₹54,000). Check for an extra zero.')
+    expect(extraZeroCheck('100000', '0.0000')).toBeNull()
   })
 
   it('words each refusal of a rebuild', () => {
@@ -493,7 +508,7 @@ describe('the cash he states', () => {
       'You ticked Cipla on 25 Nov 2026, 11:02 IST. Groww’s shares are from 25 Nov 2026, 08:50 IST. Rebuild after Groww’s next sync.',
     )
     expect(rebuildRefusedNote(refused({ reason: 'plan_changed' }))).toBe(
-      'The plan changed since this page loaded. The page now shows the current plan. Check it before you rebuild.',
+      'The plan changed since this page loaded. The page now shows the current plan. Close this and open it again to rebuild it.',
     )
     expect(rebuildRefusedNote(refused({ reason: 'no_fund_list' }))).toBe('No fund list is loaded yet, so there is nothing to build a plan from.')
     expect(rebuildRefusedNote(refused({ reason: 'split_pending', waiting_for: ['Tata Steel'] }))).toBe(
@@ -526,6 +541,7 @@ describe('the cash he states', () => {
     // More than the charges: they do not explain it.
     expect(cashNote(plan({ ...stated, cash_needed: '5000.0000' }))).toBeNull()
     expect(cashNote(plan({ cash_needed: '-1200.0000' }))).toBeNull()
+    expect(cashNote(plan({ ...stated, cash_needed: '0.0000' }))).toBeNull()
   })
 
   it('warns of a split recorded after the plan was built', () => {

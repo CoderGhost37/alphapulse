@@ -804,7 +804,9 @@ describe('what Today shows of the cash', () => {
     renderApp('/')
     await user.click(await screen.findByRole('button', { name: 'Build a plan with your Groww cash' }))
     const panel = within(screen.getByRole('dialog', { name: 'Build a plan with your Groww cash' }))
-    expect(panel.getByText('Groww’s shares here are from 21 Nov 2026. If you bought or sold since then, wait for the next sync, or the app counts that money twice.')).toBeInTheDocument()
+    expect(
+      panel.getByText('Groww’s shares here are from 21 Nov 2026, 16:30 IST. If you bought or sold since then, wait for the next sync, or the app counts that money twice.'),
+    ).toBeInTheDocument()
     expect(panel.getByText('The app works the plan out from those shares and this money.')).toBeInTheDocument()
     expect(panel.getByRole('button', { name: 'Build the plan' })).toBeInTheDocument()
   })
@@ -937,7 +939,7 @@ describe('the rebuild dialog', () => {
     const { user, panel } = await openDialog()
     await user.type(panel.getByLabelText('Money waiting in Groww'), '1000')
     await user.click(panel.getByRole('button', { name: 'Rebuild the plan' }))
-    expect(await panel.findByRole('alert')).toHaveTextContent('The plan changed since this page loaded. The page now shows the current plan. Check it before you rebuild.')
+    expect(await panel.findByRole('alert')).toHaveTextContent('The plan changed since this page loaded. The page now shows the current plan. Close this and open it again to rebuild it.')
     await waitFor(() => expect(count.reads).toBe(2))
     await user.click(panel.getByRole('button', { name: 'Close' }))
     expect(await screen.findByRole('checkbox', { name: 'Placed Cipla in Groww' })).toBeInTheDocument()
@@ -973,5 +975,51 @@ describe('the rebuild dialog', () => {
     renderApp('/')
     const { panel } = await openDialog()
     expect(panel.getByText('Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Tax.')).toBeInTheDocument()
+  })
+})
+
+describe('the rebuild guards', () => {
+  it('sends nothing for a plan Today read after the dialog opened', async () => {
+    const user = userEvent.setup()
+    let shown = planned(ALL)
+    const { sent } = stubRebuild(
+      () => shown,
+      () => {
+        shown = planned([sell('Cipla')], { plan: plan({ id: 9, steps_total: 1 }) })
+        return json({ detail: 'The plan changed.', reason: 'plan_changed', waiting_for: [], name: null, placed_at: null, synced_at: null }, 409)
+      },
+    )
+    renderApp('/')
+    await user.click(await screen.findByRole('button', { name: 'Rebuild this plan' }))
+    const panel = rebuildDialog()
+    await user.type(panel.getByLabelText('Money waiting in Groww'), '1000')
+    await user.click(panel.getByRole('button', { name: 'Rebuild the plan' }))
+    await panel.findByText(/The plan changed since this page loaded/)
+    // Today now shows plan 9, which he has not looked at.
+    await waitFor(() => expect(panel.getByRole('button', { name: 'Rebuild the plan' })).toBeEnabled())
+    await user.click(panel.getByRole('button', { name: 'Rebuild the plan' }))
+    expect(await panel.findByText('The plan changed while this was open, so nothing was sent. Close this and open it again to rebuild the plan now shown.')).toBeInTheDocument()
+    expect(sent).toEqual([{ cash: '1000', plan_id: 7 }])
+  })
+
+  it('holds the rebuild while a tick is being saved', async () => {
+    const user = userEvent.setup()
+    let release: (answer: Answer) => void = () => {}
+    stubToday([planned(ALL)], () => new Promise<Answer>((resolve) => (release = resolve)))
+    renderApp('/')
+    await user.click(await screen.findByRole('checkbox', { name: 'Placed Hindustan Unilever in Groww' }))
+    expect(screen.getByRole('button', { name: 'Rebuild this plan' })).toBeDisabled()
+    expect(screen.getByText('A tick is being saved. You can rebuild once it is.')).toBeInTheDocument()
+    release(withPlaced(planned(ALL), 7, ALL[0]?.isin ?? '', TICKED_AT))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rebuild this plan' })).toBeEnabled())
+    expect(screen.queryByText('A tick is being saved. You can rebuild once it is.')).not.toBeInTheDocument()
+  })
+
+  it('warns of tax on earlier sales when the plan says they are left out', async () => {
+    const user = userEvent.setup()
+    stubToday([planned(ALL, { plan: plan({ ...STATED, earlier_sales_done: true }) })])
+    renderApp('/')
+    await user.click(await screen.findByRole('button', { name: 'Rebuild this plan' }))
+    expect(rebuildDialog().getByText('Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Tax.')).toBeInTheDocument()
   })
 })

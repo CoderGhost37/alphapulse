@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react'
-import { CashRefusedError, PlanRebuildRefusedError, useRebuildPlan, type PickAction, type PicksPlan, type PicksPortfolio } from '../api/picks'
+import { CashRefusedError, PlanRebuildRefusedError, usePendingTicks, useRebuildPlan, type PickAction, type PicksPlan, type PicksPortfolio } from '../api/picks'
 import { Button } from '../components/Button'
 import { Modal } from '../components/Modal'
 import { Input } from '../components/ui/input'
@@ -11,7 +11,9 @@ import {
   CASH_REFUSED,
   CHANGE_AMOUNT_BUTTON,
   EARLIER_SALES_REBUILD,
+  PLAN_CHANGED_WHILE_OPEN,
   REBUILD_BUTTON,
+  TICK_SAVING,
   USE_AMOUNT_BUTTON,
   extraZeroCheck,
   growwSharesLine,
@@ -41,6 +43,9 @@ export function RebuildPlanDialog({ plan, portfolio, actions, open, onClose }: R
 
 function RebuildForm({ plan, portfolio, actions, onDone }: Omit<RebuildPlanProps, 'open' | 'onClose'> & { onDone: () => void }) {
   const rebuild = useRebuildPlan()
+  const saving = usePendingTicks().size > 0
+  // The plan he saw when he opened this. Today can read a newer one while he copies the figure.
+  const [shownId] = useState(plan?.id ?? null)
   const [text, setText] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [checking, setChecking] = useState<{ cash: string; note: string } | null>(null)
@@ -48,9 +53,19 @@ function RebuildForm({ plan, portfolio, actions, onDone }: Omit<RebuildPlanProps
   const fieldId = useId()
   const hintId = useId()
   const problemId = useId()
-  const soldAlready = plan !== null && actions.some((action) => (action.action === 'sell' || action.action === 'trim') && isDone(action.step))
+  const soldAlready =
+    plan !== null && (plan.earlier_sales_done || actions.some((action) => (action.action === 'sell' || action.action === 'trim') && isDone(action.step)))
+  const busy = rebuild.isPending || saving
+
+  function planChanged(): boolean {
+    if ((plan?.id ?? null) === shownId) return false
+    setChecking(null)
+    setRefusal(PLAN_CHANGED_WHILE_OPEN)
+    return true
+  }
 
   function send(cash: string) {
+    if (planChanged()) return
     setRefusal(null)
     rebuild.mutate(
       { cash, planId: plan?.id ?? null },
@@ -74,6 +89,7 @@ function RebuildForm({ plan, portfolio, actions, onDone }: Omit<RebuildPlanProps
       return
     }
     setProblem(null)
+    if (planChanged()) return
     const note = extraZeroCheck(read.cash, portfolio.stock_value)
     if (note !== null) setChecking({ cash: read.cash, note })
     else send(read.cash)
@@ -105,11 +121,11 @@ function RebuildForm({ plan, portfolio, actions, onDone }: Omit<RebuildPlanProps
           <p id={hintId} className={styles.hint}>
             {CASH_HINT}
           </p>
-          <p>{growwSharesLine(plan ? plan.groww_synced_at : portfolio.holdings_as_of)}</p>
+          <p>{growwSharesLine(plan ? plan.groww_synced_at : portfolio.groww_synced_at)}</p>
           <p>{rebuildLine(plan !== null)}</p>
           {soldAlready && <p>{EARLIER_SALES_REBUILD}</p>}
           <div className={styles.actions}>
-            <Button type="submit" variant="primary" disabled={rebuild.isPending}>
+            <Button type="submit" variant="primary" disabled={busy}>
               {sendRebuildButton(plan !== null)}
             </Button>
           </div>
@@ -120,7 +136,7 @@ function RebuildForm({ plan, portfolio, actions, onDone }: Omit<RebuildPlanProps
             {checking.note}
           </p>
           <div className={styles.actions}>
-            <Button variant="primary" disabled={rebuild.isPending} onClick={() => send(checking.cash)}>
+            <Button variant="primary" disabled={busy} onClick={() => send(checking.cash)}>
               {USE_AMOUNT_BUTTON}
             </Button>
             <Button disabled={rebuild.isPending} onClick={() => setChecking(null)}>
@@ -129,6 +145,7 @@ function RebuildForm({ plan, portfolio, actions, onDone }: Omit<RebuildPlanProps
           </div>
         </div>
       )}
+      {saving && <p className={styles.hint}>{TICK_SAVING}</p>}
       {refusal && (
         <p role="alert" className={styles.refusal}>
           {refusal}

@@ -23,6 +23,7 @@ import {
   STEPS,
   STOCKS_ONLY_NOTE,
   SUGGESTION_NOTE,
+  TICK_SAVING,
   WORDS,
   builtWithLine,
   cashAfterLine,
@@ -151,7 +152,7 @@ function Checklist({ today }: { today: Ready }) {
           <p className={styles.small}>{KEPT_OUTSIDE}</p>
         </Card>
       </div>
-      <PlanHead today={today} notice={planNotice} onRebuild={() => setRebuilding(true)} />
+      <PlanHead today={today} notice={planNotice} saving={pending.size > 0} onRebuild={() => setRebuilding(true)} />
       {plan && <CostCard plan={plan} sales={actions.filter((pick) => pick.action === 'sell' || pick.action === 'trim')} />}
       {STEPS.map((step, index) => {
         const members = actions.filter((pick) => (step.kinds as readonly string[]).includes(pick.action))
@@ -188,7 +189,7 @@ function listed(names: readonly string[]): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-function PlanHead({ today, notice, onRebuild }: { today: Ready; notice: string | null; onRebuild: () => void }) {
+function PlanHead({ today, notice, saving, onRebuild }: { today: Ready; notice: string | null; saving: boolean; onRebuild: () => void }) {
   const { plan } = today
   const headingId = useId()
   const progressId = useId()
@@ -200,10 +201,15 @@ function PlanHead({ today, notice, onRebuild }: { today: Ready; notice: string |
     plan === null
       ? []
       : [lateSplitNote(plan), ...planChangedNotes(plan, today.month), plan.cash_stated ? null : STOCKS_ONLY_NOTE].filter((note) => note !== null)
+  // A rebuild sent while a tick is saving could reach the api first and size from shares that
+  // already count that trade.
   const button = (
-    <Button className={styles.rebuild} onClick={onRebuild}>
-      {plan === null ? BUILD_BUTTON : REBUILD_BUTTON}
-    </Button>
+    <>
+      <Button className={styles.rebuild} onClick={onRebuild} disabled={saving}>
+        {plan === null ? BUILD_BUTTON : REBUILD_BUTTON}
+      </Button>
+      {saving && <p className={styles.small}>{TICK_SAVING}</p>}
+    </>
   )
   return (
     <section className={styles.planHead} aria-labelledby={headingId}>
