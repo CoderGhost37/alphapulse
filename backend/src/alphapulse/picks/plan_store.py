@@ -47,8 +47,9 @@ from alphapulse.picks.plan import Costs, Groww, Line, PlanWaiting
 from alphapulse.tax.plan import PlannedSale, plan_tax
 
 LINE_FIELDS = tuple(Line.__dataclass_fields__)
-# Money he states, in rupees with at most two decimal places, within `Money`'s 14 whole digits.
-CASH_PATTERN = r"^[0-9]{1,14}(\.[0-9]{1,2})?$"
+# Money he states, in rupees with at most two decimal places. Twelve whole digits leave room in
+# `Money`'s fourteen for the stocks it is added to.
+CASH_PATTERN = r"^[0-9]{1,12}(\.[0-9]{1,2})?$"
 _LOCK_KEY = int.from_bytes(
     hashlib.blake2b(b"alphapulse.picks_plan", digest_size=8).digest(), "big", signed=True
 )
@@ -375,9 +376,28 @@ def _write(session: Session, live: _Live, now: datetime, *, cash_stated: bool) -
     return Built(row.id, 1 + len(stored), None)
 
 
+def _late_tick(session: Session, broker: BrokerBook | None) -> LateTick | None:
+    """The newest tick on any plan's step later than Groww's latest sync."""
+    if broker is None:
+        return None
+    ticked = session.execute(
+        select(PicksPlanLine.name, PicksPlanLine.placed_at)
+        .where(PicksPlanLine.placed_at > broker.synced_at)
+        .order_by(PicksPlanLine.placed_at.desc(), PicksPlanLine.plan_id.desc())
+        .limit(1)
+    ).first()
+    return None if ticked is None else LateTick(ticked.name, ticked.placed_at, broker.synced_at)
+
+
 def _build(
     session: Session, month: Month, now: datetime, *, replace_current: bool, cash: Decimal | None
 ) -> Built:
+    if cash is not None:
+        # Groww's shares from before a trade he placed, with the cash he copies after it, would
+        # count that money twice.
+        late = _late_tick(session, broker_book(session))
+        if late is not None:
+            return Built(None, 0, None, refused=RebuildRefusal.TICK_AFTER_SYNC, late_tick=late)
     live = _live(session, month, now, Decimal(0) if cash is None else cash)
     waiting, waiting_for = _waiting(session, live, now)
     if waiting is not None:
@@ -399,6 +419,7 @@ def build(
     replaced, in the caller's transaction. `rebuild` replaces the current plan whatever its
     state, under the same data conditions. `cash` is money he states is waiting in Groww, zero
     included, which the plan counts with his stocks; without it the plan counts his stocks only.
+    With `cash`, refused when any plan's step was ticked after Groww's latest sync.
     """
     _lock(session)
     month = read.current_month(session)
@@ -407,23 +428,11 @@ def build(
     return _build(session, month, now, replace_current=rebuild, cash=cash)
 
 
-def _late_tick(session: Session, current: PicksPlan, broker: BrokerBook | None) -> LateTick | None:
-    if broker is None:
-        return None
-    ticked = session.execute(
-        select(PicksPlanLine.name, PicksPlanLine.placed_at)
-        .where(PicksPlanLine.plan_id == current.id, PicksPlanLine.placed_at > broker.synced_at)
-        .order_by(PicksPlanLine.placed_at.desc(), PicksPlanLine.position)
-        .limit(1)
-    ).first()
-    return None if ticked is None else LateTick(ticked.name, ticked.placed_at, broker.synced_at)
-
-
 def rebuild(session: Session, now: datetime, cash: Decimal, shown_plan_id: int | None) -> Built:
     """Replace the current plan with one built from today's holdings and the cash he states, in
     the caller's transaction, under the job's data conditions. `shown_plan_id` is the plan he
     confirmed the rebuild over, None when he saw none. Refused when that is not the current plan,
-    and when he ticked a step after Groww's latest sync.
+    and when he ticked a step of any plan after Groww's latest sync.
     """
     _lock(session)
     month = read.current_month(session)
@@ -432,11 +441,8 @@ def rebuild(session: Session, now: datetime, cash: Decimal, shown_plan_id: int |
     current = _current(session, month)
     if (None if current is None else current.id) != shown_plan_id:
         return Built(None, 0, None, refused=RebuildRefusal.PLAN_CHANGED)
-    late = None if current is None else _late_tick(session, current, broker_book(session))
-    if late is not None:
-        return Built(None, 0, None, refused=RebuildRefusal.TICK_AFTER_SYNC, late_tick=late)
     built = _build(session, month, now, replace_current=True, cash=cash)
-    if built.plan_id is None and built.waiting is None:
+    if built.plan_id is None and built.waiting is None and built.refused is None:
         # The month's file changed while the plan was worked out.
         return replace(built, refused=RebuildRefusal.PLAN_CHANGED)
     return built
@@ -465,8 +471,8 @@ class PlanView:
     costs: Costs
     done: int
     total: int
-    # The plan this one replaced in the same month had a sale ticked or that Groww showed done
-    # when this one was built, so this plan's tax leaves that sale out.
+    # An earlier plan of the same month had a sale ticked or that Groww showed done when this
+    # one was built, so this plan's tax leaves that sale out.
     earlier_sales_done: bool
     # The stocks with a split or bonus ex after a line's basis day and on or before the build
     # day: the plan was sized on prices and share counts from either side of it.
@@ -481,6 +487,8 @@ class PlannedToday:
     industries: Mapping[str, str]
     advice: Advice
     holdings_as_of: date | None
+    # Groww's latest sync. None before the first.
+    groww_synced_at: datetime | None
     left_alone: tuple[str, ...]
     context: read.Context
     plan: PlanView | None
@@ -498,35 +506,25 @@ def _started_on(session: Session) -> date | None:
     return None if first is None else first.astimezone(IST).date()
 
 
-def _replaced(session: Session, row: PicksPlan) -> PicksPlan | None:
-    """The plan built just before `row`, when it was for the same month."""
+def _earlier_sales_done(session: Session, row: PicksPlan, stored: Sequence[Line]) -> bool:
+    """A sale of any earlier plan of the same month ticked, or that the Groww holdings this plan
+    was built from show done. A stock this plan has no line for was not in those holdings.
+    """
     earlier = session.scalars(
-        select(PicksPlan)
-        .where(
-            PicksPlan.id != row.id,
+        select(PicksPlan.id).where(
+            PicksPlan.month == row.month,
             tuple_(PicksPlan.built_at, PicksPlan.id) < tuple_(row.built_at, row.id),
         )
-        .order_by(PicksPlan.built_at.desc(), PicksPlan.id.desc())
-        .limit(1)
-    ).first()
-    return earlier if earlier is not None and earlier.month == row.month else None
-
-
-def _earlier_sales_done(session: Session, row: PicksPlan, stored: Sequence[Line]) -> bool:
-    """A sale of the replaced plan ticked, or that the Groww holdings this plan was built from
-    show done. A stock this plan has no line for was not in those holdings.
-    """
-    earlier = _replaced(session, row)
-    if earlier is None:
-        return False
+    ).all()
     held = {line.isin: line.held_quantity for line in stored}
-    for line in _lines(session, earlier.id):
-        if not line.sized or line.action not in plan.SALES:
-            continue
-        quantity = held.get(line.isin) or Decimal(0)
-        expected = line.expected_quantity
-        if line.placed_at is not None or (expected is not None and quantity <= expected):
-            return True
+    for plan_id in earlier:
+        for line in _lines(session, plan_id):
+            if not line.sized or line.action not in plan.SALES:
+                continue
+            quantity = held.get(line.isin) or Decimal(0)
+            expected = line.expected_quantity
+            if line.placed_at is not None or (expected is not None and quantity <= expected):
+                return True
     return False
 
 
@@ -570,6 +568,7 @@ def _planned(session: Session, month: Month, row: PicksPlan, now: datetime) -> P
         industries={line.isin: line.industry for line in stored if line.industry is not None},
         advice=Advice(Budget(row.stock_value, row.kept_value, row.cash, ()), plan.actions(stored)),
         holdings_as_of=row.holdings_as_of,
+        groww_synced_at=None if broker is None else broker.synced_at,
         left_alone=read.stock_book(session, broker).left_alone,
         context=context,
         plan=view,
@@ -597,6 +596,7 @@ def today(session: Session, now: datetime) -> PlannedToday | None:
         industries={r.stock.isin: r.stock.industry for r in live.consensus.ranked},
         advice=live.advice,
         holdings_as_of=live.book.as_of,
+        groww_synced_at=None if live.broker is None else live.broker.synced_at,
         left_alone=live.book.left_alone,
         context=live.context,
         plan=None,

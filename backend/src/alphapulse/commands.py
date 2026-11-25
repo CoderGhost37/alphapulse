@@ -83,7 +83,8 @@ def plan_cash(text: str) -> Decimal:
     """Money he states is waiting in Groww, as the rebuild route takes it."""
     if re.fullmatch(plan_store.CASH_PATTERN, text) is None:
         raise ValueError(
-            "give rupees as digits with at most two decimal places and no commas, such as 54000"
+            "give rupees as up to 12 digits with at most two decimal places and no commas, such as "
+            "54000"
         )
     return Decimal(text)
 
@@ -112,6 +113,13 @@ def rebuild_plan(settings: Settings, clock: Clock = utc_now, cash: Decimal | Non
     if found.plan_id is None:
         if found.waiting is not None:
             why = PLAN_WAITING.get(found.waiting, found.waiting.value)
+        elif found.late_tick is not None:
+            late = found.late_tick
+            why = (
+                f"{late.name} was ticked at {late.placed_at.astimezone(IST):%d %b %Y %H:%M} IST, "
+                f"after Groww's latest sync at {late.synced_at.astimezone(IST):%d %b %Y %H:%M} "
+                "IST. Rebuild with --cash after Groww's next sync."
+            )
         elif found.refused is plan_store.RebuildRefusal.NO_FUND_LIST:
             why = "No month of fund holdings that covers enough schemes is stored."
         else:

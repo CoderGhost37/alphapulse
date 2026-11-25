@@ -298,8 +298,14 @@ PicksActionOut = Annotated[
 
 class PicksPortfolioOut(BaseModel):
     holdings_as_of: date | None = Field(description="Groww's latest sync. None before the first.")
+    groww_synced_at: IstDatetime | None = Field(
+        description="When Groww's latest sync ran. None before the first."
+    )
     stock_value: str = Field(description="His priced stocks at the last close.")
-    budget: str = Field(description="What the list's weights are shares of: less kept stocks.")
+    budget: str = Field(
+        description="What the list's weights are shares of: his priced stocks less kept stocks, "
+        "plus the cash he stated for the plan."
+    )
     kept_value: str
     unpriced: list[str] = Field(description="Stocks with no close, left out of stock_value.")
     left_alone: list[str] = Field(description="Gold and silver ETFs, which the rule leaves alone.")
@@ -420,7 +426,8 @@ class PicksRebuildIn(BaseModel):
     cash: str = Field(
         pattern=CASH_PATTERN,
         description="The money waiting in Groww that he copied from Available to invest, in "
-        "rupees with at most two decimal places. 0 when none of it is for stocks.",
+        "rupees with at most twelve whole digits and two decimal places. 0 when none of it is for "
+        "stocks.",
         examples=["54000"],
     )
     plan_id: StrictInt | None = Field(
@@ -768,6 +775,7 @@ def _today_out(found: PlannedToday | None, now: datetime) -> PicksTodayOut:
         month=_month_out(found.month),
         portfolio=PicksPortfolioOut(
             holdings_as_of=found.holdings_as_of,
+            groww_synced_at=found.groww_synced_at,
             stock_value=_money(budget.stock_value),
             budget=_money(budget.budget),
             kept_value=_money(budget.kept_value),

@@ -12229,9 +12229,22 @@
       "PicksPortfolioOut": {
         "properties": {
           "budget": {
-            "description": "What the list's weights are shares of: less kept stocks.",
+            "description": "What the list's weights are shares of: his priced stocks less kept stocks, plus the cash he stated for the plan.",
             "title": "Budget",
             "type": "string"
+          },
+          "groww_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When Groww's latest sync ran. None before the first.",
+            "title": "Groww Synced At"
           },
           "holdings_as_of": {
             "anyOf": [
@@ -12274,6 +12287,7 @@
         },
         "required": [
           "holdings_as_of",
+          "groww_synced_at",
           "stock_value",
           "budget",
           "kept_value",
@@ -12332,11 +12346,11 @@
       "PicksRebuildIn": {
         "properties": {
           "cash": {
-            "description": "The money waiting in Groww that he copied from Available to invest, in rupees with at most two decimal places. 0 when none of it is for stocks.",
+            "description": "The money waiting in Groww that he copied from Available to invest, in rupees with at most twelve whole digits and two decimal places. 0 when none of it is for stocks.",
             "examples": [
               "54000"
             ],
-            "pattern": "^[0-9]{1,14}(\\.[0-9]{1,2})?$",
+            "pattern": "^[0-9]{1,12}(\\.[0-9]{1,2})?$",
             "title": "Cash",
             "type": "string"
           },

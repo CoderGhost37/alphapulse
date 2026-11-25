@@ -7901,9 +7901,14 @@ export interface components {
         PicksPortfolioOut: {
             /**
              * Budget
-             * @description What the list's weights are shares of: less kept stocks.
+             * @description What the list's weights are shares of: his priced stocks less kept stocks, plus the cash he stated for the plan.
              */
             budget: string;
+            /**
+             * Groww Synced At
+             * @description When Groww's latest sync ran. None before the first.
+             */
+            groww_synced_at: string | null;
             /**
              * Holdings As Of
              * @description Groww's latest sync. None before the first.
@@ -7954,7 +7959,7 @@ export interface components {
         PicksRebuildIn: {
             /**
              * Cash
-             * @description The money waiting in Groww that he copied from Available to invest, in rupees with at most two decimal places. 0 when none of it is for stocks.
+             * @description The money waiting in Groww that he copied from Available to invest, in rupees with at most twelve whole digits and two decimal places. 0 when none of it is for stocks.
              * @example 54000
              */
             cash: string;

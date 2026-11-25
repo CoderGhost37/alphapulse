@@ -893,7 +893,8 @@ def test_a_rebuild_is_refused_with_no_fund_list(world: World) -> None:
 
 
 @pytest.mark.parametrize(
-    "cash", ["-5", "54,000", "1.234", "1e3", "abc", "", " 5", "NaN", "123456789012345", 54000]
+    "cash",
+    ["-5", "54,000", "1.234", "1e3", "abc", "", " 5", "NaN", "1000000000000", "1" * 15, 54000],
 )
 def test_a_rebuild_refuses_cash_that_is_not_rupees_to_two_places(world: World, cash: Any) -> None:
     ready(world)
@@ -970,3 +971,101 @@ def test_the_rebuild_command_refuses_cash_with_commas(capsys: pytest.CaptureFixt
 
     assert exited.value.code == 2
     assert "such as 54000" in capsys.readouterr().err
+
+
+def test_a_rebuild_takes_twelve_whole_digits_of_cash(world: World) -> None:
+    ready(world)
+
+    answer = rebuild(world, "999999999999.99", None)
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["plan"]["cash"] == "999999999999.9900"
+
+
+def tick_then_new_month(world: World) -> int:
+    """The October plan with stock 40's sale ticked at 11:00, after Groww's Saturday sync, then
+    November's list before Groww syncs again.
+    """
+    ready(world)
+    run(world)
+    (october_plan,) = plans(world)
+    tick(world, october_plan.id, 40, at=NOW + timedelta(hours=1))
+    world.month(month("2026-11", standard_rows(40), previous="2026-10"))
+    return october_plan.id
+
+
+def assert_refused_for_the_tick(answer: Any) -> None:
+    assert answer.status_code == 409, answer.text
+    body = answer.json()
+    assert (body["reason"], body["name"], body["placed_at"]) == (
+        "tick_after_sync",
+        "Stock 40 Limited",
+        "2026-11-23T11:00:00+05:30",
+    )
+
+
+def test_a_tick_on_last_month_s_plan_refuses_a_rebuild_from_the_new_month_s_preview(
+    world: World,
+) -> None:
+    tick_then_new_month(world)
+    assert today(world)["plan"] is None
+
+    assert_refused_for_the_tick(rebuild(world, CASH, None, at=NOW + timedelta(hours=2)))
+    assert len(plans(world)) == 1
+
+
+def test_a_tick_on_last_month_s_plan_refuses_a_rebuild_of_the_new_month_s_plan(
+    world: World,
+) -> None:
+    tick_then_new_month(world)
+    assert run(world, NOW + timedelta(hours=2)) > 0
+    november = today(world)["plan"]
+    assert (november["month"], november["steps_done"]) == ("2026-11", 0)
+
+    assert_refused_for_the_tick(rebuild(world, CASH, november["id"], at=NOW + timedelta(hours=3)))
+    assert len(plans(world)) == 2
+
+
+def test_the_rebuild_command_with_cash_obeys_a_tick_after_the_sync(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ready(world)
+    run(world)
+    (built,) = plans(world)
+    tick(world, built.id, 40, at=NOW + timedelta(hours=1))
+
+    at = FakeClock(NOW + timedelta(hours=2))
+    assert rebuild_plan(Settings(), clock=at, cash=D(CASH)) == 1
+
+    assert "Stock 40 Limited was ticked at 23 Nov 2026 11:00 IST" in capsys.readouterr().out
+    assert len(plans(world)) == 1
+    assert rebuild_plan(Settings(), clock=FakeClock(NOW + timedelta(hours=3))) == 0
+    assert len(plans(world)) == 2
+
+
+def test_a_second_rebuild_still_says_the_earlier_sales_are_left_out(world: World) -> None:
+    ready(world)
+    run(world)
+    (first,) = plans(world)
+    tick(world, first.id, 40)
+    world.holds([(1, "50"), (30, "10")], on=date(2026, 11, 23))
+    evening = datetime(2026, 11, 23, 17, 0, tzinfo=IST)
+    second = rebuild(world, "1000", first.id, at=evening).json()["plan"]
+    assert second["earlier_sales_done"] is True
+
+    answer = rebuild(world, "2000", second["id"], at=evening + timedelta(minutes=5))
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["plan"]["earlier_sales_done"] is True
+
+
+def test_the_portfolio_says_when_groww_last_synced(world: World) -> None:
+    world.stocks(40)
+    october(world)
+    assert today(world)["portfolio"]["groww_synced_at"] is None
+
+    world.holds(HOLDINGS)
+
+    assert today(world)["portfolio"]["groww_synced_at"] == "2026-11-21T16:30:00+05:30"
+    run(world)
+    assert today(world)["portfolio"]["groww_synced_at"] == "2026-11-21T16:30:00+05:30"

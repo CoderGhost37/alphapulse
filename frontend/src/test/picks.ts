@@ -15,6 +15,7 @@ export const OCTOBER: PicksMonth = {
 
 export const PORTFOLIO: PicksPortfolio = {
   holdings_as_of: '2026-11-21',
+  groww_synced_at: '2026-11-21T16:30:00+05:30',
   stock_value: '700000.0000',
   budget: '650000.0000',
   kept_value: '50000.0000',

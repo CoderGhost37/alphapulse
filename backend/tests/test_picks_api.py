@@ -143,6 +143,7 @@ def test_today_gives_each_holding_and_each_pick_exactly_one_action(world: World)
     # Stocks 1, 40 and 90 at 100 each make the budget; stock 30 is kept outside it.
     assert body["portfolio"] == {
         "holdings_as_of": "2026-11-21",
+        "groww_synced_at": "2026-11-21T16:30:00+05:30",
         "stock_value": "8000.0000",
         "budget": "7000.0000",
         "kept_value": "1000.0000",
