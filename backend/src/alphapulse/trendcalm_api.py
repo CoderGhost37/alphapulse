@@ -389,6 +389,7 @@ class TrendCalmLeftOut(TrendCalmStockOut):
     price: TrendCalmCloseOut | None
     quantity: str | None = Field(description="His shares at Groww's latest sync. None: none.")
     fund_rank: int | None = Field(description="Its rank when Fund picks lists it in its top 35.")
+    pending: bool = Field(description="It leaves at a review still to trade, on left_on.")
 
 
 class TrendCalmAdviceOut(BaseModel):
@@ -530,6 +531,7 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
                 price=_price(line.close),
                 quantity=None if line.quantity is None else _quantity(line.quantity),
                 fund_rank=line.fund_rank,
+                pending=line.pending,
             )
             for line in advice.left
         ],

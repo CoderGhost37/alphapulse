@@ -876,6 +876,8 @@ class LeftLine:
     quantity: Decimal | None
     # Its rank on the fund list, when Fund picks lists it.
     fund_rank: int | None
+    # It leaves at a review still to trade: it is a member until `left_on`.
+    pending: bool = False
 
 
 @dataclass(frozen=True)
@@ -963,6 +965,7 @@ def advise(
                 closes.get(isin),
                 quantity if holds else None,
                 fund_ranks.get(isin),
+                today < stored.left_on,
             )
         )
     left.sort(key=lambda line: (-line.left_on.toordinal(), line.leaver.isin))

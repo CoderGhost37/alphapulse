@@ -227,29 +227,78 @@ def test_a_held_leaver_says_when_fund_picks_lists_it(
     clean_ops: Engine, seeded: dict[int, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with Session(clean_ops) as session:
-        latest = store.latest_review(session)
-        assert latest is not None
-        gone = latest.members["rows"][0]
-        latest.leavers = {
-            "rows": [
-                {
-                    "isin": gone["isin"],
-                    "sleeve": gone["sleeve"],
-                    "entered": "2024-12-02",
-                    "entry_price": "100",
-                    "why": "rank",
-                    "rank": 31,
-                    "keep_rank": 20,
-                }
-            ]
-        }
-        latest.members = {**latest.members, "rows": latest.members["rows"][1:]}
-        groww(session, date(2025, 5, 30), [(seeded[int(gone["isin"][3:8])], "4", "100")])
+        gone = leave(session, seeded)
+        start = store.starting_point(session)
+        assert start is not None
+        start.published_at = datetime(2024, 12, 2, 10, 0, tzinfo=UTC)
         session.commit()
-    monkeypatch.setattr(trendcalm_api, "_fund_ranks", lambda _db: {gone["isin"]: 12})
+    monkeypatch.setattr(trendcalm_api, "_fund_ranks", lambda _db: {gone: 12})
     with client_at(clean_ops, TRADE) as client:
         body = advice(client).json()
 
-    assert [(x["isin"], x["quantity"], x["fund_rank"]) for x in body["left"]] == [
-        (gone["isin"], "4", 12)
+    assert [(x["isin"], x["quantity"], x["fund_rank"]) for x in body["left"]] == [(gone, "3", 12)]
+
+
+def leave(session: Session, ids: dict[int, int]) -> str:
+    """Make the first stock of the starting review a leaver of the latest one, and hold it."""
+    start = store.starting_point(session)
+    latest = store.latest_review(session)
+    assert start is not None and latest is not None
+    gone = start.members["rows"][0]
+    latest.members = {
+        **latest.members,
+        "rows": [m for m in latest.members["rows"] if m["isin"] != gone["isin"]],
+    }
+    latest.leavers = {
+        "rows": [
+            {
+                "isin": gone["isin"],
+                "sleeve": gone["sleeve"],
+                "entered": gone["entered"],
+                "entry_price": gone["entry_price"],
+                "why": "rank",
+                "rank": 33,
+                "keep_rank": 20,
+            }
+        ]
+    }
+    groww(session, date(2025, 5, 30), [(ids[int(gone["isin"][3:8])], "3", "100")])
+    return str(gone["isin"])
+
+
+def test_a_leaver_is_his_to_sell_only_if_he_could_have_bought_it(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = leave(session, seeded)
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        late = advice(client).json()
+        with Session(clean_ops) as session:
+            start = store.starting_point(session)
+            assert start is not None
+            start.published_at = datetime(2024, 12, 2, 10, 0, tzinfo=UTC)
+            session.commit()
+        on_time = advice(client).json()
+        page = client.get("/api/trendcalm").json()
+
+    assert gone not in {x["isin"] for x in late["left"]}
+    assert [(x["isin"], x["pending"]) for x in on_time["left"]] == [(gone, False)]
+    assert gone in {x["isin"] for x in page["leavers"]}
+
+
+def test_a_leaver_of_a_review_still_to_trade_has_not_left_yet(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = leave(session, seeded)
+        start = store.starting_point(session)
+        assert start is not None
+        start.published_at = datetime(2024, 12, 2, 10, 0, tzinfo=UTC)
+        session.commit()
+    with client_at(clean_ops, datetime(2025, 5, 31, 6, 0, tzinfo=UTC)) as client:
+        body = advice(client).json()
+
+    assert [(x["isin"], x["left_on"], x["pending"]) for x in body["left"]] == [
+        (gone, "2025-06-02", True)
     ]

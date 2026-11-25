@@ -311,15 +311,21 @@ def latest_review(session: Session) -> TrendCalmReview | None:
 
 
 def stored_leavers(session: Session) -> list[StoredLeaver]:
-    """Every stock that left at a published review. The starting point's leavers left before
-    the list was first published, so they were never his to sell and are left out.
+    """Every stock that left a published review while he could hold it for this rule: since it
+    joined, some review that listed it was published inside its sizing window, so he could have
+    bought it. A review published after its window, such as the starting point, sized nothing.
     """
-    return [
-        StoredLeaver(_leaver(x), row.trade_date)
-        for row in stored_reviews(session)
-        if not row.starting_point
-        for x in row.leavers["rows"]
-    ]
+    found: list[StoredLeaver] = []
+    buyable: dict[str, bool] = {}
+    for row in stored_reviews(session):
+        found += [
+            StoredLeaver(_leaver(x), row.trade_date)
+            for x in row.leavers["rows"]
+            if buyable.get(x["isin"], False)
+        ]
+        sized = row.published_at.astimezone(IST).date() <= rule.window_ends(row.trade_date)
+        buyable = {m["isin"]: buyable.get(m["isin"], False) or sized for m in row.members["rows"]}
+    return found
 
 
 def starting_point(session: Session) -> TrendCalmReview | None:
