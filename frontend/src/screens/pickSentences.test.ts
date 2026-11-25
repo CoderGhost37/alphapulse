@@ -132,6 +132,22 @@ describe('the step sentence', () => {
     expect(skipSentence(keep('TCS'))).toBeNull()
   })
 
+  it('leads a step whose Groww count moved the wrong way with a check, and what the plan said', () => {
+    const wrong = trim('Reliance Industries', {
+      shares: 20,
+      held: { quantity: '100', average_price: null, value: null },
+      step: step({ expected_quantity: '80.000000', groww_quantity: '130.000000', groww_differs: true }),
+    })
+    expect(sizeLine(wrong, PORTFOLIO)).toEqual({ lead: 'Check this step. Groww shows 130 shares, and the plan counted 100.', note: 'The plan said to sell 20 shares.' })
+    expect(stepSentence(wrong)).toBe('Check this step. Groww shows 130 shares, and the plan counted 100. The plan said to sell 20 shares.')
+  })
+
+  it('gives a step with nothing to place its old skip sentence when Groww’s count changed', () => {
+    const changed = step({ can_tick: false, charges: null, short_gain: null, groww_differs: true, groww_quantity: '20.000000' })
+    expect(skipSentence(hold('Infosys', { step: changed }))).toBeNull()
+    expect(skipSentence(buy('MRF', { sizing: { kind: 'below_one_share' }, step: changed }))).toBeNull()
+  })
+
   it('gives no skip sentence while a split since the plan is not done', () => {
     expect(skipSentence(trim('Reliance Industries', { step: step({ split_since: '2026-12-02', groww_differs: true, groww_quantity: '280.000000' }) }))).toBeNull()
   })

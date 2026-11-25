@@ -8096,7 +8096,7 @@ export interface components {
             short_gain: string | null;
             /**
              * Split Since
-             * @description The ex-date of a split or bonus after the plan's Groww holdings, up to today. It changes Groww's count with no trade, so Groww never shows the step done while it is set.
+             * @description The first ex-date of a split or bonus after the step's basis day (the earlier of its price day and two sessions before the plan's Groww holdings), up to today. It changes Groww's count with no trade, so while it is set Groww shows the step done only for a full sale at none.
              */
             split_since: string | null;
             /**

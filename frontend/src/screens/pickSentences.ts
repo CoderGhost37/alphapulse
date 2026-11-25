@@ -152,6 +152,13 @@ export function stepProgress(action: PickAction): SizeLine | null {
     const worth = action.held.value === null ? '' : ` About ${formatAboutInr(action.held.value)} for the ${counted} the plan counted.`
     return { lead: 'Sell all your shares', note: `Groww shows ${formatQuantity(new Big(step.groww_quantity).toFixed())}, and the plan counted ${counted}.${worth}` }
   }
+  if (step.groww_differs && step.shares_left === null && step.groww_quantity !== null && action.action !== 'sell') {
+    const counted = action.action === 'buy' ? '0' : action.held.quantity
+    return {
+      lead: `Check this step. Groww shows ${formatShares(step.groww_quantity)}, and the plan counted ${formatQuantity(new Big(counted).toFixed())}.`,
+      note: `The plan said to ${was}.`,
+    }
+  }
   if (step.shares_left === null || step.groww_quantity === null || step.expected_quantity === null) return null
   const sale = action.action === 'sell' || action.action === 'trim'
   return sale
@@ -421,7 +428,7 @@ export function pricesNote(action: PickAction, month: PicksMonth): string {
 export function skipSentence(action: PickAction): string | null {
   const step = action.step
   if (isDone(step) || step?.split_since != null) return null
-  if (step !== null && (step.shares_left !== null || step.groww_differs) && step.groww_quantity !== null) {
+  if (step !== null && step.can_tick && (step.shares_left !== null || step.groww_differs) && step.groww_quantity !== null) {
     return `If you stop here, you keep ${formatShares(step.groww_quantity)}.`
   }
   switch (action.action) {
