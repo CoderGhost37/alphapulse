@@ -1,0 +1,159 @@
+"""The Trend and Calm record: whole shares and cash, charges, each tax set-off, a refund within
+a year, a member that cannot be bought, and the statistics."""
+
+import math
+from array import array
+from datetime import date, timedelta
+from decimal import Decimal
+
+from alphapulse.picks.charges import Side, charges
+from alphapulse.trendcalm import backtest, rule
+from alphapulse.trendcalm.backtest import Tax
+from alphapulse.trendcalm.rule import Fixes, History, Member, Review, Sleeve
+
+# ---------------------------------------------------------------- tax
+
+
+def test_a_short_term_loss_this_year_sets_off_long_term_gains() -> None:
+    tax = Tax(2025)
+    tax.long = Decimal(300000)
+    tax.short = Decimal(-100000)
+
+    # 12.5% of (300000 - 100000 - 125000), with 4% cess.
+    assert tax.due() == Decimal("9750.00")
+
+
+def test_a_short_term_loss_brought_forward_sets_off_short_then_long_term_gains() -> None:
+    tax = Tax(2024)
+    tax.short = Decimal(-150000)
+    tax.roll(2025)
+    tax.short = Decimal(100000)
+    tax.long = Decimal(200000)
+
+    # 50000 of the loss is left for long-term gains: 12.5% of (150000 - 125000).
+    assert tax.due() == Decimal("3250.00")
+
+
+def test_a_long_term_loss_brought_forward_sets_off_only_long_term_gains() -> None:
+    tax = Tax(2024)
+    tax.long = Decimal(-100000)
+    tax.roll(2025)
+    tax.short = Decimal(50000)
+    tax.long = Decimal(225000)
+
+    assert tax.due() == Decimal("10400.00")
+
+
+def test_a_loss_is_carried_eight_years_and_the_oldest_is_used_first() -> None:
+    tax = Tax(2010)
+    tax.short = Decimal(-1000)
+    tax.roll(2011)
+    tax.short = Decimal(-2000)
+    tax.roll(2012)
+    tax.short = Decimal(1500)
+    tax.roll(2013)
+
+    assert [(x.year, x.amount) for x in tax.carried] == [(2011, Decimal(1500))]
+    for year in range(2014, 2020):
+        tax.roll(year)
+    assert [x.year for x in tax.carried] == [2011]
+    tax.roll(2020)
+    assert tax.carried == []
+
+
+def test_a_later_loss_in_the_year_refunds_tax_settled_earlier() -> None:
+    tax = Tax(2025)
+    tax.short = Decimal(10000)
+    assert tax.settle() == Decimal("2080.00")
+    tax.short -= Decimal(4000)
+
+    assert tax.settle() == Decimal("-832.00")
+    assert tax.total == Decimal("1248.00")
+
+
+# ---------------------------------------------------------------- the money walk
+
+
+def sessions(n: int, start: date = date(2024, 1, 1)) -> list[date]:
+    out: list[date] = []
+    day = start
+    while len(out) < n:
+        if day.weekday() < 5:
+            out.append(day)
+        day += timedelta(days=1)
+    return out
+
+
+def book(prices: dict[str, list[float]]) -> History:
+    days = sessions(len(next(iter(prices.values()))))
+    isins = tuple(sorted(prices))
+    values = tuple(array("d", prices[k]) for k in isins)
+    return History(tuple(days), isins, values, values, values, Fixes(0, 0, 0))
+
+
+def at(found: History, position: int, members: list[str], entered: int | None = None) -> Review:
+    day = found.days[position]
+    return Review(
+        found.days[position - 1],
+        day,
+        tuple(Member(k, Sleeve.TREND, found.days[entered or position], None) for k in members),
+        (),
+        (),
+        (),
+        100,
+        100,
+    )
+
+
+def test_buys_are_whole_shares_of_a_twentieth_after_charges() -> None:
+    found = book({"A": [100.0] * 10, "B": [333.0] * 10})
+
+    walked = backtest.money(found, [at(found, 1, ["A", "B"])], cash=Decimal(20000))
+
+    a = charges(Side.BUY, Decimal(1000)).total
+    b = charges(Side.BUY, Decimal(999)).total
+    assert walked.orders == 2
+    assert walked.charges_before == a + b
+    assert math.isclose(walked.values[0], float(Decimal(20000) - a - b))
+
+
+def test_a_sale_and_its_short_term_tax_are_paid_from_cash() -> None:
+    found = book({"A": [100.0, 100.0, 200.0, 200.0], "B": [50.0] * 4})
+
+    walked = backtest.money(
+        found, [at(found, 1, ["A"]), at(found, 2, ["B"])], cash=Decimal(2000), costs=False
+    )
+
+    # 1 share of A bought at 100 and sold at 200 inside a year: 20% of 100 with cess.
+    assert walked.tax_before == Decimal("20.80")
+    assert walked.sold == Decimal(2000) + 100 - Decimal("20.80")
+
+
+def test_a_member_that_costs_more_than_the_cash_stays_unbought_until_a_later_review() -> None:
+    found = book({"A": [50000.0, 50000.0, 900.0, 900.0, 900.0]})
+
+    walked = backtest.money(
+        found, [at(found, 1, ["A"]), at(found, 3, ["A"])], cash=Decimal(20000), costs=False
+    )
+
+    assert walked.orders == 1
+    assert list(walked.values) == [20000.0] * 4
+    assert walked.sold == Decimal(20000)
+
+
+def test_the_final_sale_counts_its_charges_and_tax_apart() -> None:
+    found = book({"A": [100.0, 100.0, 150.0]})
+
+    walked = backtest.money(found, [at(found, 1, ["A"])], cash=Decimal(2000))
+
+    assert walked.charges_total > walked.charges_before
+    assert walked.tax_before == 0
+    assert walked.tax_total > 0
+
+
+def test_worst_fall_and_a_years_return() -> None:
+    assert math.isclose(backtest.worst_fall([100, 120, 60, 130, 65]), -50.0)
+    assert math.isclose(
+        backtest.a_year(100, 121, date(2020, 1, 1), date(2022, 1, 1)), 10.0, abs_tol=0.01
+    )
+    assert rule.SLOTS == 20
