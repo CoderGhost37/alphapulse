@@ -15,7 +15,7 @@ Then read the guide that covers your task:
 - `docs/DEVELOPMENT.md` has the commands, the recipes for a new job, route, screen or migration, and the commit and PR format.
 - `docs/DEPLOYMENT.md` says how the app runs on the VPS, where each secret is, and how to update the app after a merge.
 - `docs/DATA-SOURCES.md` lists each source the app may read, and the sources it must not.
-- `docs/plan-fable.md` is the design contract. Read it before you start a build-order item.
+- `docs/plan-fable.md` is the design record behind the numbered build-order items. Read it before you start one. It predates fund picks, so it does not describe the app as it is now.
 
 ## Rules with no exception
 
