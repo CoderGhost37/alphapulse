@@ -42,7 +42,7 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-# DTZ rejects naive datetimes, which is how the IST rule in CLAUDE.md is enforced.
+# DTZ rejects naive datetimes, which is how the IST rule in docs/RULES.md is enforced.
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "DTZ", "S", "TID251"]
 
 [tool.ruff.lint.per-file-ignores]

@@ -5,7 +5,7 @@ It reads market data from Upstox, holdings from Groww and fund data from AMFI, a
 It never places orders.
 
 The design is in [the build plan](docs/plan-fable.md).
-Conventions for contributors and coding agents are in [CLAUDE.md](CLAUDE.md).
+[AGENTS.md](AGENTS.md) says which guide in `docs/` covers what: the overview, the architecture, the rules, development, deployment and the data sources.
 
 ## Run it locally without Docker
 
@@ -32,6 +32,4 @@ You need [uv](https://docs.astral.sh/uv/) and [bun](https://bun.sh/).
 
 ## Deploy to the VPS
 
-1. Put the secret files in `/etc/alphapulse`, or set `ALPHAPULSE_SECRETS_DIR` in `.env`: `db_password` and `broker.sops.yaml`.
-2. Run `docker compose -f compose.yaml -f compose.vps.yaml up -d --build`.
-3. Expose the API to the tailnet with `tailscale serve`. No port listens on a public interface.
+The app runs on the VPS as systemd user services. [The deployment guide](docs/DEPLOYMENT.md) has the units, the steps after a merge and the secrets. No port listens on a public interface.

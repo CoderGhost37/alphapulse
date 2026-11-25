@@ -1,0 +1,123 @@
+# How to deploy and operate AlphaPulse
+
+The app runs on Kushagra's VPS as systemd user services, without Docker. This guide says what runs there, how to update the app after a merge, and where each secret is.
+
+Connect with `ssh kushagra-vps`. The main checkout is `~/code/alphapulse`, and the services run from it.
+
+## What runs on the VPS
+
+The unit files and env templates are in `deploy/systemd/`. The live copies of the units are in `~/.config/systemd/user/`. The live env files are in `~/.config/alphapulse/`, with mode 600. An env file holds paths and settings and never a secret.
+
+| Unit | What it runs | Env files |
+|---|---|---|
+| `alphapulse-postgres` | Postgres from the pgserver package, on the data in `.data/postgres`. | None. |
+| `alphapulse-redis` | `redis-server` on the socket `.data/redis/redis.sock`, with nothing saved. | None. |
+| `alphapulse-api` | `uv run --frozen alphapulse api` on `127.0.0.1:8000`. | `app.env` |
+| `alphapulse-worker` | `uv run --frozen alphapulse worker`. | `app.env`, `worker.env` |
+| `alphapulse-feed` | `uv run --frozen alphapulse feed`. | `app.env`, `feed.env` |
+| `alphapulse-web` | `vite preview` on `127.0.0.1:8080`. It serves the built frontend and proxies `/api` to the api. | None. |
+
+The app's database is `alphapulse_app`. Tests and builders never touch it.
+
+The Postgres unit serves the same socket that `scripts/dev-db` prints for the main checkout. Never run `scripts/dev-db stop` in the main checkout, because that stops the deployed database.
+
+## Reach the app
+
+Nothing listens on a public interface. `tailscale serve` on the host gives the tailnet HTTPS on the machine's `ts.net` name and forwards to port 8080.
+
+- To turn it on once, run `sudo tailscale serve --bg 8080`. After `sudo tailscale set --operator=$USER`, the command needs no sudo.
+- Keep `AUTH_COOKIE_SECURE=true` and open the `https://` address. The login cookie needs HTTPS.
+- Set `AUTH_COOKIE_SECURE=false` only if the app is reached over plain HTTP. Otherwise the browser drops the cookie, and the login screen says so.
+- `vite preview` refuses a host name that it does not know. On the VPS, a drop-in for `alphapulse-web` in `~/.config/systemd/user/alphapulse-web.service.d/` sets `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` to the machine's `ts.net` name.
+
+## Deploy after a merge to main
+
+Run these steps in the main checkout.
+
+1. Pull with `git pull`.
+2. Load the app's environment. In `backend/`, run `set -a; . ~/.config/alphapulse/app.env; set +a`.
+3. In `backend/`, run `uv run alembic upgrade head && uv run alphapulse tax seed-rules`.
+4. If `backend/src/alphapulse/tax/schemes.py` changed, run `uv run alphapulse tax classify-schemes`, or wait for the next `amfi_nav` run.
+5. In `frontend/`, run `bun install` if the lockfile changed, then `bun run build`.
+6. If a file in `deploy/systemd/` changed, follow the next section first.
+7. Restart with `systemctl --user restart alphapulse-api alphapulse-worker alphapulse-feed alphapulse-web`.
+8. Check the result. `curl -fsS http://127.0.0.1:8000/healthz` returns `{"status":"ok","database":"ok"}`, and `systemctl --user list-units 'alphapulse-*'` shows six running units.
+
+Read the PR that you deploy for extra steps. `PROGRESS.md` records each one under the feature it belongs to.
+
+## Change a unit or an env file
+
+- For a changed unit file, copy it from `deploy/systemd/` to `~/.config/systemd/user/`, then run `systemctl --user daemon-reload` before the restart.
+- For a new setting, add the line from the matching template to the live env file. `deploy/systemd/app.env.example` is for all three processes, `deploy/systemd/worker.env.example` is for the worker, and `deploy/systemd/feed.env.example` is for the feed.
+- For a new unit, copy it, write its env file from the template with mode 600, then run `systemctl --user daemon-reload && systemctl --user enable --now <unit>`.
+
+## Read the logs and the state
+
+- `journalctl --user -u alphapulse-worker` shows the worker's log. Use the same command with another unit's name.
+- The System tab in the app shows every job with its latest runs, and the Connections card shows each login.
+- `uv run alphapulse auth status` says whether a password and a portfolio lock are set, and how many sessions and unlocks are live.
+- `uv run alphapulse job run <name>` runs one job now. Load `app.env` and `worker.env` first, as the worker does.
+
+## Secrets
+
+Each secret is one line in a file under `~/code/alphapulse/.data/secrets/`, with mode 600. An env file names the path. Only the process in the table reads the file.
+
+| Secret | File | Read by | Setting |
+|---|---|---|---|
+| Upstox Analytics Token | `upstox_analytics_token` | worker, feed | `UPSTOX_ANALYTICS_TOKEN_FILE` |
+| Groww TOTP token and secret | `groww_totp_token`, `groww_totp_secret` | worker | `GROWW_TOTP_TOKEN_FILE`, `GROWW_TOTP_SECRET_FILE` |
+| Telegram bot token | `telegram_bot_token` | worker | `TELEGRAM_BOT_TOKEN_FILE` |
+| OpenAI API key | `openai_api_key` | worker | `OPENAI_API_KEY_FILE` |
+| FRED API key | `fred_api_key` | worker | `FRED_API_KEY_FILE` |
+
+`TELEGRAM_CHAT_ID` in `worker.env` is the id of Kushagra's own chat with the bot, `@AlphaPulse37Bot`. It is not a secret. Telegram is off only when both the token setting and the chat id are unset. With one set and not the other, each message fails and the inbox shows why.
+
+For a local run that needs a secret, set the same setting to the file's path in that process's environment.
+
+The api holds no secret. The login password and the portfolio password exist only as scrypt hashes in Postgres.
+
+Ask Kushagra for a secret with the `request_secret` tool, never in chat.
+
+### Replace the Upstox token
+
+The Analytics Token is read-only and cannot place orders. The `upstox_token_check` job reads its expiry daily, and the Connections card shows it. A reminder arrives 14, 3 and 1 days before the expiry and on the day. The token in use on 25 Nov 2026 expires on 3 Sep 2027 at 03:30 IST.
+
+1. Generate a new Analytics Token on the Upstox developer page, on the Analytics tab. The new token cancels the old one.
+2. Write the token over the token file. Keep mode 600 and one line.
+3. Press Run check now on the Connections card, or run `uv run alphapulse job run upstox_token_check`.
+
+The feed reads the token file each time it connects, and a halted feed tries again every 5 minutes. To use the new token at once, run `systemctl --user restart alphapulse-feed`.
+
+### Replace the Groww TOTP token and secret
+
+These two can mint a token that places orders, so only the worker reads them. The worker makes each six-digit code in memory and never stores the access token.
+
+1. On the Groww Cloud API keys page, open the dropdown beside Generate API key and choose Generate TOTP token.
+2. Write the token and the secret over the two files. Keep mode 600 and one line each.
+3. Press Run sync now on the Connections card, or run `uv run alphapulse job run groww_holdings`.
+
+An older Groww approval key is still in `groww_api_key` and `groww_api_secret`. No env file names it. `GROWW_API_KEY_FILE` and `GROWW_API_SECRET_FILE` are read only when neither TOTP setting is set. That key logs in only on a day that Kushagra approved it on Groww Cloud. He can revoke it on the keys page and delete the two files.
+
+### Replace the Telegram bot token
+
+The token can send as the bot and read what is sent to the bot, and nothing else.
+
+1. Send `/revoke` or `/token` to @BotFather.
+2. Write the new token over the file. Keep mode 600 and one line.
+3. In `backend/`, with `worker.env` loaded, run `uv run alphapulse telegram test`.
+
+### Set the login password and the portfolio lock
+
+Run these in `backend/` on the VPS, with `app.env` loaded. Each asks for the password twice at a hidden prompt.
+
+- `uv run alphapulse auth set-password` sets the login password. Until it is set, every protected route answers 503 with that command. Setting it again ends every session and lifts a lock-out.
+- `uv run alphapulse auth set-portfolio-lock` sets the portfolio password. It needs 6 characters and must differ from the login password. Setting it again ends every unlock.
+- `uv run alphapulse auth clear-portfolio-lock` removes the lock.
+
+## The Compose stack
+
+`compose.yaml` is the dev stack for the Mac. It runs Postgres, Redis, the migrations, `api`, `worker`, `feed` and the web app behind nginx on `127.0.0.1:8080`.
+
+`compose.vps.yaml` is an overlay for a VPS that runs Docker. The live VPS does not use it. The overlay removes the published database ports, turns on a database password, mounts each secret from `ALPHAPULSE_SECRETS_DIR`, which defaults to `/etc/alphapulse`, and takes `TELEGRAM_CHAT_ID` from the host's environment. To use it, run `docker compose -f compose.yaml -f compose.vps.yaml up -d --build`. Under Compose, set the login password with `docker compose exec api alphapulse auth set-password`.
+
+`backend/tests/test_processes.py` checks that `compose.vps.yaml` mounts each secret only into the process that may read it. Nothing checks the systemd env templates.

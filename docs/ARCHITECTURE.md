@@ -1,0 +1,190 @@
+# Architecture
+
+This guide describes the parts of AlphaPulse and how they connect. For what the app does, read [the overview](OVERVIEW.md). For how the app runs on the VPS, read [the deployment guide](DEPLOYMENT.md).
+
+## The repo
+
+| Path | What it holds |
+|---|---|
+| `backend/` | The Python 3.12 package `alphapulse`, managed with uv. |
+| `backend/migrations/` | The Alembic migrations, numbered `0001` onward. |
+| `backend/tests/` | The pytest suite, which runs against a real Postgres and a real Redis. |
+| `frontend/` | The web app in Vite, React and TypeScript, managed with bun. |
+| `docs/` | These guides, the two plans, the brand tokens and the findings of each spike. |
+| `deploy/systemd/` | The user units that run the app on the VPS, and their env templates. |
+| `scripts/` | `scripts/dev-db` and `scripts/dev-redis` for local work, and `scripts/smoke-documents` for the Compose check. |
+| `spikes/` | Trial code outside the package. `spikes/mf-consensus/` builds the month files that the fund picks read. |
+| `compose.yaml`, `compose.vps.yaml` | The dev stack for the Mac, and the overlay for a VPS that runs Docker. |
+
+## Three processes
+
+`backend/src/alphapulse/processes.py` registers the long-running processes in `PROCESSES`. The command line and Compose follow that list. The systemd units in `deploy/systemd/` are written by hand to match it.
+
+| Process | Code | What it does | Secrets it reads |
+|---|---|---|---|
+| `api` | `backend/src/alphapulse/api.py` | Serves the HTTP API to the frontend. | No broker secret and no API key. |
+| `worker` | `backend/src/alphapulse/worker.py` | Runs every scheduled job, and each run that the API requested. | Every broker secret and API key. |
+| `feed` | `backend/src/alphapulse/feed.py` | Holds one Upstox market data socket and writes live quotes. | Only the read-only Upstox token. |
+
+Under Compose, each of the three also reads the database password. The split is a security boundary. The process that faces the browser holds no secret, so a bug in a route cannot leak a broker login.
+
+The same file also defines the one-shot commands, such as `alphapulse job run` and `alphapulse auth set-password`. Their bodies are in `backend/src/alphapulse/commands.py`.
+
+## Three stores
+
+- **Postgres is the system of record.** Every fact the app keeps is a row there.
+- **Redis holds only the live quotes and the feed's status.** Nothing in Redis is saved, and a restart loses nothing that matters. `backend/src/alphapulse/live.py` names every Redis key. Only `feed` writes them, and the api reads them through `LiveReader`.
+- **The raw store keeps every downloaded and uploaded file on disk by content hash.** `backend/src/alphapulse/raw_store.py` writes a file under `RAW_DATA_DIR` and records it in the `raw_artifact` table. The worker writes downloads there, and the api and the one-shot commands write uploads.
+
+## How data moves
+
+**Scheduled data.** A job in the worker fetches from a source, keeps the file in the raw store, and writes rows to Postgres. The api reads Postgres and the frontend shows the result. Most screens compute what they show when a request reads it, and store nothing derived.
+
+**Live quotes.** The feed subscribes to the followed names on one Upstox socket. `backend/src/alphapulse/upstox/market_feed.py` opens the socket and `backend/src/alphapulse/upstox/feed_wire.py` decodes its frames. The feed writes each name's latest quote to Redis. The api relays the quotes to the browser as server-sent events on `GET /api/live`. The feed also stores closed minute candles for watchlist names and checks live stop rules.
+
+**Fund picks.** The monthly build in `spikes/mf-consensus/` writes one month file per month into `out/` under the directory that `MF_CONSENSUS_DIR` names. The hourly `fund_holdings` job stores each file. `backend/src/alphapulse/picks/read.py` runs every query, and `backend/src/alphapulse/picks/method.py` applies the rule as pure functions. `GET /api/picks` serves the list and `GET /api/picks/today` serves the actions for his holdings.
+
+**Fund conviction.** The same build writes a second file per month, with what each scheme did with each stock against the month before. The hourly `fund_scheme_changes` job in `backend/src/alphapulse/picks/scheme_changes.py` stores it. `backend/src/alphapulse/picks/conviction.py` holds the rule for which stocks fund managers kept buying, as pure functions. Neither module imports the other, so conviction never changes a pick or an action. `GET /api/picks/conviction` serves the list.
+
+**Suggestions.** The `rules` job and the feed's live stops store a rule event each time a rule fires. The `suggestions` job turns each new rule event and each data-health finding into one suggestion. It also builds one fund picks digest for each month file and wording, once Groww has synced within 3 days. `backend/src/alphapulse/suggestions/channels.py` delivers it to the in-app inbox and, when `wants_telegram` picks it, to Telegram. `backend/src/alphapulse/telegram.py` is the only module that talks to Telegram.
+
+## One list for each kind of thing
+
+The codebase keeps one list per kind of thing, and other code reads the list. To add a thing, add it to its list.
+
+| List | Where | Who reads it |
+|---|---|---|
+| `PROCESSES` | `backend/src/alphapulse/processes.py` | The command line, Compose and the docs. `backend/tests/test_processes.py` checks Compose and the docs. Nothing checks the systemd units. |
+| `JOBS` | `backend/src/alphapulse/jobs/registry.py` | The worker's scheduler, the API and the System tab. |
+| `OPEN_ROUTERS`, `PORTFOLIO_ROUTERS` | `backend/src/alphapulse/api.py` | `create_app`, which gives each group its dependencies. |
+| `Settings` | `backend/src/alphapulse/settings.py` | Every module that needs configuration. |
+| Every enum | `backend/src/alphapulse/models/enums.py` | The models, and the CHECK constraints that `Base` builds from them. |
+| `ENTRIES` | `frontend/src/screens/registry.ts` | The router, the sidebar, the tab bars and the Advanced tab. |
+| `METRICS` | `backend/src/alphapulse/companies/metrics.py` | The company comparison, and the metric sets in `backend/src/alphapulse/companies/sets/`, one YAML file per sector plus `default.yaml`. `backend/tests/test_company_sets.py` checks them. |
+| `REDACTION_RULES` | `backend/src/alphapulse/logs.py` | The log filter that redacts secret shapes. |
+| The Redis keys | `backend/src/alphapulse/live.py` | The feed and the api. |
+
+## The API
+
+The api is FastAPI. Each area has one module named `<area>_api.py` in `backend/src/alphapulse/`. A module exports one router, or two when the area has both open and portfolio routes. Every route in those modules is under `/api/`.
+
+Every router except the login router is in exactly one of two groups in `backend/src/alphapulse/api.py`:
+
+- A router in `OPEN_ROUTERS` needs a login.
+- A router in `PORTFOLIO_ROUTERS` also needs the portfolio unlock. Without the unlock, the api answers 423.
+
+The login router in `backend/src/alphapulse/auth_api.py` is in neither group. Its state, login and logout routes work without a login, and so does `GET /healthz`, which says whether the database answers.
+
+An open route that could name a holding takes `BookVisible` from `backend/src/alphapulse/auth_api.py` and leaves the holding out while the portfolio is locked.
+
+`backend/src/alphapulse/auth.py` holds the login. One password, kept as a scrypt hash in Postgres, opens a session that lasts 30 days from its last use. An unlock lasts 12 hours on one browser. Every request other than a GET, HEAD or OPTIONS, the login included, must carry the header `X-AlphaPulse-CSRF: 1`, or the api answers 403. The login and the unlock each count failures per source address and refuse an address after five wrong tries in 15 minutes.
+
+## Jobs
+
+A job is a function `def my_job(context: JobContext) -> int`. It returns the rows it changed and is safe to rerun. `backend/src/alphapulse/jobs/job.py` defines `Job` and `JobContext`.
+
+- A schedule is a crontab line read in IST. Several lines joined by `"; "` run at every slot of any line.
+- `backend/src/alphapulse/jobs/runner.py` runs each job under a Postgres advisory lock and records the run in `job_run`. A run is `succeeded` exactly when the work on its own session committed. A job that commits part way on `context.engine` can leave committed work behind a failed run.
+- The Run now button on the System tab calls `POST /api/jobs/{name}/runs`, which writes a pending `job_run`. The worker looks for pending runs every `JOB_POLL_SECONDS`. With no worker running, the request waits.
+- A job with `trading_days_only` skips a day that is not a session. A job with `catch_up` runs the latest slot that the worker missed while it was down, if the slot is inside that window and `JOB_CATCH_UP` is on.
+- A job with `blocks_picks` leaves the fund picks wrong or stale while it fails, so its failure reaches Telegram.
+
+`uv run alphapulse job run <name>` runs one job now in its own process, under the same lock.
+
+## The database
+
+Models subclass `Base` from `backend/src/alphapulse/db.py` and live in `backend/src/alphapulse/models/`, one module per group.
+
+| Module | Group |
+|---|---|
+| `reference.py` | Instruments, schemes, accounts and the market calendar. |
+| `prices.py` | Price bars, index bars and NAVs. |
+| `ledger.py` | Transactions, lots, cash flows, holding snapshots and corporate actions. |
+| `tax.py` | Tax rules, the tax profile, scheme tax classes and exit loads. |
+| `rules.py` | The watchlist, rules, rule events, suggestions and notifications. |
+| `picks.py` | Fund months and the stocks in each, and what each scheme did with each stock month on month. |
+| `ops.py` | Job runs, raw artifacts, provider logins, the audit log, user settings, the AMFI fetch records, and the login and portfolio lock tables. |
+| `funds.py` | TER files and fund metrics. |
+| `macro.py` | Macro series, FII and DII flows and index valuation. |
+| `research.py` | Statements, shareholding, filed corporate actions, auditor concerns, candidates and theses, research reports, and news items. |
+| `universe.py`, `scoring.py`, `themes.py`, `documents.py`, `extraction.py` | The rest of the research funnel: sectors and index membership, research runs, themes, the Sources library and extraction runs. |
+
+`Base` sets the conventions once:
+
+- A `datetime` column is `timestamptz`.
+- A `StrEnum` column is text with a CHECK that lists its values.
+- A `dict[str, Any]` column is `JSONB`.
+- Every constraint gets a stable name, so Alembic autogenerate gives the same diff each time.
+
+`backend/src/alphapulse/db.py` also defines the column types `Money`, `Price`, `Quantity`, `Crore` and `Usd`. Each is an exact `Numeric` with a fixed precision and scale.
+
+## The backend packages
+
+Each package under `backend/src/alphapulse/` owns one area. A package's `*_api.py` module at the top level holds its routes.
+
+| Package | Area |
+|---|---|
+| `picks/` | The recommendation method, the fund conviction rule, their queries, the ingest of both month files and the Telegram digest. |
+| `suggestions/` | Building suggestions, the data-health findings, the reminders for manual inputs, and the channels. |
+| `rules/` | The rule engine as a pure state machine, its conditions, evidence and live stops. |
+| `holdings/` | Groww's view of the demat, the day change and the valuation. |
+| `ledger/`, `lots/` | Transactions and corporate actions as entered, and the FIFO tax lots folded from them. |
+| `tax/` | The tax rules with their sources, the sell preview, loss set-off and exit loads. |
+| `groww/` | `client.py` and `sync.py` are the holdings sync. `trade_file.py` and `trade_import.py` import the trade export that Kushagra uploads. |
+| `upstox/` | Every Upstox read: instruments, bars, holidays, statements, corporate actions, flows, news and the market feed. |
+| `amfi/` | NAVs, the NAV history backfill and TER files. |
+| `funds/` | The fund explorer: categories, rolling returns and metrics. |
+| `macro/` | The World Bank, IMF, MOSPI, Pink Sheet and FRED series. |
+| `news/` | Upstox news and the official RSS feeds. |
+| `instruments/`, `corporate_actions/`, `watchlist/` | Listings, tracked ETFs, splits and bonuses, and the watchlist. |
+| `maths/` | Indicators and XIRR as pure functions. |
+| `jobs/` | The job type, the registry, the runner and the run ledger. |
+| `documents/`, `extraction/`, `themes/`, `reports/` | The Sources library, the OpenAI extraction, themes and research reports. |
+| `universe/`, `scoring/`, `screen/`, `companies/`, `candidates/`, `dossier/`, `valuation/` | The research funnel: the Nifty 500, sector scoring, the screen, company comparison, the candidate board, the Dossier and index valuation. |
+
+Three packages have a hard edge:
+
+- `backend/src/alphapulse/groww/client.py` is the only way to Groww. Its transport sends the login and the holdings read and refuses every other URL.
+- `backend/src/alphapulse/extraction/` is the only code that calls OpenAI.
+- `backend/src/alphapulse/documents/_pdfium_child.py` is the only module that imports pypdfium2. PDFium parses untrusted files in native code, so it runs in a child process with limits. Read a PDF with `pdf_text.read_pdf`.
+
+## Time
+
+Code that reads the time takes a `Clock` from `backend/src/alphapulse/clock.py`, and tests pass a fixed one. The database stores UTC. Market dates, sessions and schedules are IST, through `alphapulse.clock.IST`. `backend/src/alphapulse/market_calendar.py` answers calendar questions as pure functions of the days loaded from the database.
+
+The feed is one state machine that only `Feed.step()` advances. Its time comes only from the clock, so a test steps the feed and never sleeps.
+
+## The frontend
+
+| Path | What it holds |
+|---|---|
+| `frontend/src/screens/registry.ts` | Every screen, once. A sidebar screen, a sidebar entry with tabs, or an advanced screen. |
+| `frontend/src/router.tsx` | The routes, built from the registry. An entry with `locked: true` goes behind `PortfolioGate`. |
+| `frontend/src/shell/` | The app shell: the sidebar, the tab bars, `PortfolioGate` and `PortfolioOnly`. |
+| `frontend/src/screens/` | One component per screen and its cards. `frontend/src/screens/pickSentences.ts` words every fund picks action. |
+| `frontend/src/api/` | One module per API area. `frontend/src/api/client.ts` is the typed client. |
+| `frontend/src/api/schema.d.ts`, `frontend/src/api/openapi.json` | Generated from the API by `bun run gen:api`. |
+| `frontend/src/api/live.ts` | The server-sent events stream of live quotes. |
+| `frontend/src/components/` | Shared components. `frontend/src/components/ui/` holds the shadcn/ui primitives. |
+| `frontend/src/lib/format.ts` | The only way to show money, quantities, percentages and IST times. |
+
+The browser talks only to its own origin. The Vite dev server and the production proxy both forward `/api` to the api, so there is no CORS setup. The client sends the CSRF header on every request, sends the browser to the login screen on a 401, and reads the lock state again on a 423.
+
+The frontend imports `docs/brand/tokens.css` directly and styles with CSS modules. `docs/brand/design-system.md` is the approved design system.
+
+Money stays a string from the API to the screen. `Change` in `frontend/src/components/Change.tsx` is the only component that shows a gain or a loss.
+
+## Tests
+
+The backend suite needs `DATABASE_URL` and `REDIS_URL` and runs against a real Postgres and a real Redis. Several tests guard the structure, so read the failure before you change the test:
+
+| Test | What it keeps true |
+|---|---|
+| `backend/tests/test_no_order_code.py` | No order method, SDK class or REST path exists anywhere in the repo. |
+| `backend/tests/test_auth_api.py` | Every route needs a login except the four it names, every portfolio route is named, and so is every open route that reads the lock. |
+| `backend/tests/test_portfolio_lock.py` | The lock hides every portfolio route. |
+| `backend/tests/test_db.py` | Models and migrations build the same columns, constraints and indexes. |
+| `backend/tests/test_schema.py` | Every `Numeric` column is exact and every timestamp has a zone. |
+| `backend/tests/test_processes.py` | `compose.yaml` runs each process, `compose.vps.yaml` mounts each secret only into the process that may read it, and the development guide names each command. |
+| `backend/tests/test_docs.py` | Every repo path that a guide names exists, and `AGENTS.md` links every guide. |
+| `backend/tests/test_logs.py` | The log filter redacts each known secret shape. |
