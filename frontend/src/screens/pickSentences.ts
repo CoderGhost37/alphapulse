@@ -668,7 +668,7 @@ export function sendRebuildButton(planned: boolean): string {
 
 export const EARLIER_SALES_REBUILD = 'Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Tax.'
 
-/** What the dialog says of the shares it will build from. `syncedAt` is a sync time, or a holdings day for a preview. */
+/** What the dialog says of the shares it will build from, as of Groww's latest sync time. */
 export function growwSharesLine(syncedAt: string | null): string {
   return syncedAt === null
     ? 'Groww has not synced your shares yet.'

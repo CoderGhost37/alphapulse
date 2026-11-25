@@ -83,6 +83,7 @@ function RebuildForm({ plan, portfolio, actions, onDone }: Omit<RebuildPlanProps
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy) return
     const read = readCash(text)
     if ('problem' in read) {
       setProblem(read.problem)

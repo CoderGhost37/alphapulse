@@ -143,7 +143,11 @@ export function useRebuildPlan() {
       if (response.status === 422) throw new CashRefusedError()
       throw new Error(`The plan could not be rebuilt (HTTP ${response.status}).`)
     },
-    onSuccess: (today) => queryClient.setQueryData(TODAY, today),
+    onSuccess: async (today) => {
+      // A read of Today sent before the rebuild could land after it and put the old plan back.
+      await queryClient.cancelQueries({ queryKey: TODAY })
+      queryClient.setQueryData(TODAY, today)
+    },
     onError: (error) => {
       if (error instanceof PlanRebuildRefusedError && error.refusal.reason === 'plan_changed') void queryClient.invalidateQueries({ queryKey: TODAY })
     },

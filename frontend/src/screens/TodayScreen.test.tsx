@@ -1,8 +1,12 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { withPlaced, type PickAction, type PicksToday } from '../api/picks'
 import { add, buy, buyStep, hold, keep, plan, planned, PORTFOLIO, price, sell, standing, step, today, trim } from '../test/picks'
+import { RouterProvider } from 'react-router'
+import { createQueryClient } from '../api/queryClient'
+import { createTestRouter } from '../router'
 import { renderApp } from '../test/renderApp'
 
 function json(body: unknown, status = 200): Response {
@@ -1021,5 +1025,80 @@ describe('the rebuild guards', () => {
     renderApp('/')
     await user.click(await screen.findByRole('button', { name: 'Rebuild this plan' }))
     expect(rebuildDialog().getByText('Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Tax.')).toBeInTheDocument()
+  })
+})
+
+describe('the rebuild against reads of Today in flight', () => {
+  /** The app with a query cache the test holds, so it can read Today again as a window focus would. */
+  function renderHeld() {
+    const client = createQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={createTestRouter(['/'])} />
+      </QueryClientProvider>,
+    )
+    return () => void client.refetchQueries({ queryKey: ['picks', 'today'] })
+  }
+
+  it('keeps the new plan when an older read of Today answers after the rebuild', async () => {
+    const user = userEvent.setup()
+    const old = planned(ALL)
+    let releaseRead: (answer: PicksToday) => void = () => {}
+    const reads = [() => old, () => new Promise<PicksToday>((resolve) => (releaseRead = resolve))]
+    const rebuilt = planned([buy('ICICI Bank')], { plan: plan({ ...STATED, id: 8, steps_total: 1 }) })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname
+        if (path === '/api/picks/today') return json(await (reads.shift() ?? (() => rebuilt))())
+        if (path === '/api/picks/plan/rebuild') return json(rebuilt)
+        return json({})
+      }),
+    )
+    const readAgain = renderHeld()
+    await user.click(await screen.findByRole('button', { name: 'Rebuild this plan' }))
+    const panel = rebuildDialog()
+    await user.type(panel.getByLabelText('Money waiting in Groww'), '54,000')
+    readAgain()
+    await user.click(panel.getByRole('button', { name: 'Rebuild the plan' }))
+    expect(await screen.findByText('Built with ₹54,000 of money in Groww')).toBeInTheDocument()
+    releaseRead(old)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByText('Built with ₹54,000 of money in Groww')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: '0 of 1 step done' })).toBeInTheDocument()
+  })
+
+  it('sends nothing when the plan changes while he is at the second confirm', async () => {
+    const user = userEvent.setup()
+    let shown = planned(ALL)
+    const { sent } = stubRebuild(
+      () => shown,
+      () => planned(ALL, { plan: plan({ id: 10 }) }),
+    )
+    const readAgain = renderHeld()
+    await user.click(await screen.findByRole('button', { name: 'Rebuild this plan' }))
+    const panel = rebuildDialog()
+    await user.type(panel.getByLabelText('Money waiting in Groww'), '54,00,000')
+    await user.click(panel.getByRole('button', { name: 'Rebuild the plan' }))
+    expect(panel.getByRole('alert')).toHaveTextContent('Check for an extra zero.')
+    shown = planned([sell('Cipla')], { plan: plan({ id: 9, steps_total: 1 }) })
+    readAgain()
+    await screen.findByRole('dialog', { name: 'Rebuild this plan' })
+    await waitFor(() => expect(screen.getByRole('progressbar', { name: '0 of 1 step done', hidden: true })).toBeInTheDocument())
+    await user.click(panel.getByRole('button', { name: 'Yes, use this amount' }))
+    expect(await panel.findByText('The plan changed while this was open, so nothing was sent. Close this and open it again to rebuild the plan now shown.')).toBeInTheDocument()
+    expect(sent).toEqual([])
+  })
+
+  it('sends one rebuild for a double click', async () => {
+    const { sent } = stubRebuild(() => planned(ALL), () => planned(ALL, { plan: plan({ id: 8, cash_stated: true }) }))
+    renderApp('/')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Rebuild this plan' }))
+    const panel = rebuildDialog()
+    await user.type(panel.getByLabelText('Money waiting in Groww'), '1000')
+    await user.dblClick(panel.getByRole('button', { name: 'Rebuild the plan' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(sent).toHaveLength(1)
   })
 })
