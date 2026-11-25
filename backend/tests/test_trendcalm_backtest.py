@@ -170,3 +170,21 @@ def test_the_caveats_say_a_cleaned_crash_reads_smaller() -> None:
     lines = backtest.caveats(figures)
 
     assert any("A real crash that large reads smaller in the record" in line for line in lines)
+
+
+def test_the_month_end_points_are_rupees_worked_out_exactly() -> None:
+    found = book({"A": [100.1, 100.1, 100.3, 100.7]})
+
+    walked = backtest.money(
+        found, [at(found, 1, ["A"])], cash=Decimal(2000), costs=False, points={2, 3}
+    )
+
+    # One twentieth of 2000 buys 0 shares at 100.1, so the book is cash plus 0 shares.
+    assert walked.points == {2: Decimal(2000), 3: Decimal(2000)}
+    bigger = backtest.money(
+        found, [at(found, 1, ["A"])], cash=Decimal(200000), costs=False, points={3}
+    )
+    shares = int(Decimal(10000) // Decimal("100.1"))
+    assert bigger.points == {
+        3: Decimal(200000) - shares * Decimal("100.1") + shares * Decimal("100.7")
+    }
