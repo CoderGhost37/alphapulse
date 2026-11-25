@@ -22408,6 +22408,17 @@
             ],
             "title": "Groww Synced At"
           },
+          "groww_waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanWaiting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why Groww's holdings are not his whole book today, so nothing is sized."
+          },
           "held": {
             "items": {
               "$ref": "#/components/schemas/TrendCalmHeldOut"
@@ -22445,8 +22456,21 @@
             "title": "Review Date",
             "type": "string"
           },
+          "sizes_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day the sizes are good for. None when nothing is sized.",
+            "title": "Sizes Until"
+          },
           "sizing": {
-            "description": "True in the 30 days from the latest review's trade.",
+            "description": "True in the 30 days from the latest review's trade, once Groww has synced his whole book since the previous session.",
             "title": "Sizing",
             "type": "boolean"
           },
@@ -22454,6 +22478,19 @@
             "description": "The budget over 20.",
             "title": "Slot",
             "type": "string"
+          },
+          "upcoming_trade": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The trade session of a published review still to trade. None otherwise.",
+            "title": "Upcoming Trade"
           },
           "window_ends": {
             "description": "The last day orders are sized on.",
@@ -22466,6 +22503,9 @@
           "budget",
           "slot",
           "sizing",
+          "sizes_until",
+          "groww_waiting",
+          "upcoming_trade",
           "review_date",
           "window_ends",
           "next_review",
@@ -22675,6 +22715,28 @@
           "basket"
         ],
         "title": "TrendCalmFallsOut",
+        "type": "object"
+      },
+      "TrendCalmFirstOut": {
+        "properties": {
+          "published_on": {
+            "description": "The IST day the list was first published here.",
+            "format": "date",
+            "title": "Published On",
+            "type": "string"
+          },
+          "review_date": {
+            "description": "The trade session of the first review stored.",
+            "format": "date",
+            "title": "Review Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "published_on",
+          "review_date"
+        ],
+        "title": "TrendCalmFirstOut",
         "type": "object"
       },
       "TrendCalmFixesOut": {
@@ -23145,6 +23207,16 @@
             "title": "Entrants",
             "type": "array"
           },
+          "first_published": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrendCalmFirstOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "leavers": {
             "items": {
               "$ref": "#/components/schemas/TrendCalmLeaverOut"
@@ -23173,7 +23245,7 @@
             "$ref": "#/components/schemas/TrendCalmRecordOut"
           },
           "restated": {
-            "description": "A fresh walk's members differ from the stored review: old prices changed.",
+            "description": "A fresh replay's list differs from the published review: prices, sectors or the rule changed since it was published.",
             "title": "Restated",
             "type": "boolean"
           },
@@ -23187,13 +23259,30 @@
             "title": "Rule Text",
             "type": "array"
           },
+          "rule_version": {
+            "description": "The rule's version today.",
+            "title": "Rule Version",
+            "type": "integer"
+          },
           "taken_at": {
             "format": "date-time",
             "title": "Taken At",
             "type": "string"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrendCalmNextOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A review that is due while its signal session's closes are still coming."
           }
         },
         "required": [
+          "rule_version",
           "rule_text",
           "constants",
           "review",
@@ -23205,7 +23294,9 @@
           "record",
           "caveats",
           "taken_at",
-          "restated"
+          "restated",
+          "first_published",
+          "waiting"
         ],
         "title": "TrendCalmOut",
         "type": "object"
@@ -23342,6 +23433,12 @@
             ],
             "title": "R12 Pct"
           },
+          "signal_date": {
+            "description": "The signal session the ranks and return are at.",
+            "format": "date",
+            "title": "Signal Date",
+            "type": "string"
+          },
           "trend_rank": {
             "anyOf": [
               {
@@ -23359,6 +23456,7 @@
           }
         },
         "required": [
+          "signal_date",
           "trend_rank",
           "calm_rank",
           "r12_pct",
@@ -23518,6 +23616,11 @@
             "title": "Published At",
             "type": "string"
           },
+          "rule_version": {
+            "description": "The rule's version when it was published.",
+            "title": "Rule Version",
+            "type": "integer"
+          },
           "signal_date": {
             "format": "date",
             "title": "Signal Date",
@@ -23534,6 +23637,7 @@
           }
         },
         "required": [
+          "rule_version",
           "trade_date",
           "signal_date",
           "published_at",

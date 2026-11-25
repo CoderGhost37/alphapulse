@@ -12300,6 +12300,8 @@ export interface components {
             buys: components["schemas"]["TrendCalmBuyOut"][];
             /** Groww Synced At */
             groww_synced_at: string | null;
+            /** @description Why Groww's holdings are not his whole book today, so nothing is sized. */
+            groww_waiting: components["schemas"]["PlanWaiting"] | null;
             /** Held */
             held: components["schemas"]["TrendCalmHeldOut"][];
             /**
@@ -12320,8 +12322,13 @@ export interface components {
              */
             review_date: string;
             /**
+             * Sizes Until
+             * @description The last day the sizes are good for. None when nothing is sized.
+             */
+            sizes_until: string | null;
+            /**
              * Sizing
-             * @description True in the 30 days from the latest review's trade.
+             * @description True in the 30 days from the latest review's trade, once Groww has synced his whole book since the previous session.
              */
             sizing: boolean;
             /**
@@ -12329,6 +12336,11 @@ export interface components {
              * @description The budget over 20.
              */
             slot: string;
+            /**
+             * Upcoming Trade
+             * @description The trade session of a published review still to trade. None otherwise.
+             */
+            upcoming_trade: string | null;
             /**
              * Window Ends
              * Format: date
@@ -12400,6 +12412,21 @@ export interface components {
             nifty: string;
             /** Rule */
             rule: string;
+        };
+        /** TrendCalmFirstOut */
+        TrendCalmFirstOut: {
+            /**
+             * Published On
+             * Format: date
+             * @description The IST day the list was first published here.
+             */
+            published_on: string;
+            /**
+             * Review Date
+             * Format: date
+             * @description The trade session of the first review stored.
+             */
+            review_date: string;
         };
         /** TrendCalmFixesOut */
         TrendCalmFixesOut: {
@@ -12568,6 +12595,7 @@ export interface components {
             constants: components["schemas"]["TrendCalmConstantOut"][];
             /** Entrants */
             entrants: components["schemas"]["TrendCalmEntrantOut"][];
+            first_published: components["schemas"]["TrendCalmFirstOut"] | null;
             /** Leavers */
             leavers: components["schemas"]["TrendCalmLeaverOut"][];
             /** Members */
@@ -12578,17 +12606,24 @@ export interface components {
             record: components["schemas"]["TrendCalmRecordOut"];
             /**
              * Restated
-             * @description A fresh walk's members differ from the stored review: old prices changed.
+             * @description A fresh replay's list differs from the published review: prices, sectors or the rule changed since it was published.
              */
             restated: boolean;
             review: components["schemas"]["TrendCalmReviewOut"];
             /** Rule Text */
             rule_text: string[];
             /**
+             * Rule Version
+             * @description The rule's version today.
+             */
+            rule_version: number;
+            /**
              * Taken At
              * Format: date-time
              */
             taken_at: string;
+            /** @description A review that is due while its signal session's closes are still coming. */
+            waiting: components["schemas"]["TrendCalmNextOut"] | null;
         };
         /** TrendCalmPairOut */
         TrendCalmPairOut: {
@@ -12653,6 +12688,12 @@ export interface components {
             calm_rank: number | null;
             /** R12 Pct */
             r12_pct: string | null;
+            /**
+             * Signal Date
+             * Format: date
+             * @description The signal session the ranks and return are at.
+             */
+            signal_date: string;
             /** Trend Rank */
             trend_rank: number | null;
             /** Universe Size */
@@ -12731,6 +12772,11 @@ export interface components {
              * Format: date-time
              */
             published_at: string;
+            /**
+             * Rule Version
+             * @description The rule's version when it was published.
+             */
+            rule_version: number;
             /**
              * Signal Date
              * Format: date

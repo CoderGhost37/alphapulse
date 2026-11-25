@@ -347,6 +347,7 @@ class TrendCalmAdviceIn(BaseModel):
 
 
 class TrendCalmReasonOut(BaseModel):
+    signal_date: date = Field(description="The signal session the ranks and return are at.")
     trend_rank: int | None
     calm_rank: int | None
     r12_pct: str | None
@@ -412,9 +413,13 @@ class TrendCalmAdviceOut(BaseModel):
     buy_charges: str
 
 
-def _reason(m: rule.Member, universe: int) -> TrendCalmReasonOut:
+def _reason(m: rule.Member, review: rule.Review) -> TrendCalmReasonOut:
     return TrendCalmReasonOut(
-        trend_rank=m.trend_rank, calm_rank=m.calm_rank, r12_pct=_pct(m.r12), universe_size=universe
+        signal_date=review.signal,
+        trend_rank=m.trend_rank,
+        calm_rank=m.calm_rank,
+        r12_pct=_pct(m.r12),
+        universe_size=review.universe,
     )
 
 
@@ -476,7 +481,7 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
             TrendCalmBuyOut(
                 **_stock(found, line.member.isin),
                 sleeve=line.member.sleeve,
-                reason=_reason(line.member, latest.universe),
+                reason=_reason(line.member, latest),
                 price=_price(line.close),
                 sizing=sizing,
                 shares=None if sized is None else sized.shares,
@@ -501,7 +506,7 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
             TrendCalmHeldOut(
                 **_stock(found, line.member.isin),
                 sleeve=line.member.sleeve,
-                reason=_reason(line.member, latest.universe),
+                reason=_reason(line.member, latest),
                 price=_price(line.close),
                 quantity=_quantity(line.quantity),
             )

@@ -98,6 +98,7 @@ def test_in_the_thirty_days_a_member_he_lacks_is_sized_and_one_he_holds_is_a_fac
     body = response.json()
     assert (body["budget"], body["slot"], body["sizing"]) == ("150000.00", "7500.00", True)
     assert body["review_date"] == "2025-06-02"
+    assert body["buys"][0]["reason"]["signal_date"] == "2025-05-30"
     assert body["window_ends"] == "2025-07-01"
     assert [(h["isin"], h["quantity"]) for h in body["held"]] == [(held, "7")]
     assert held not in {b["isin"] for b in body["buys"]}
