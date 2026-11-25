@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Prints the backend test files a change can affect, one path per line, relative to backend/.
+
+    scripts/affected-tests [BASE]        BASE defaults to the merge base with origin/main
+    scripts/affected-tests --files PATH...   for these changed paths, relative to the repo
+
+A test file is selected when it changed, when it imports a changed module directly or
+through other modules of the package, or when its name carries the changed module's name. A
+change to tests/conftest.py, to a migration or to a file the selection cannot follow prints
+`ALL`: run the whole suite then.
+
+This is a guess for the fast lane while a change is being written, not a proof. It does not
+follow imports through the app and the registries, which import every area, and it does not
+see a module loaded by name at run time. The whole suite still runs before a merge.
+"""
+
+import ast
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND = ROOT / "backend"
+SRC = BACKEND / "src"
+TESTS = BACKEND / "tests"
+# These read files outside backend/ (docs, frontend, compose, deploy), so any change can reach them.
+REPO_TESTS = (
+    "tests/test_api.py",
+    "tests/test_docs.py",
+    "tests/test_no_order_code.py",
+    "tests/test_processes.py",
+    "tests/test_web_proxy.py",
+)
+HUBS = {
+    "alphapulse.api",
+    "alphapulse.commands",
+    "alphapulse.processes",
+    "alphapulse.worker",
+    "alphapulse.jobs.registry",
+    "alphapulse.models",
+}
+WHOLE_SUITE = ("backend/tests/conftest.py", "backend/pyproject.toml", "backend/uv.lock")
+
+
+def git(*args: str) -> list[str]:
+    out = subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True)
+    return [line for line in out.stdout.splitlines() if line]
+
+
+def changed(base: str | None) -> set[str]:
+    if base is None:
+        base = git("merge-base", "HEAD", "origin/main")[0]
+    committed = git("diff", "--name-only", base, "HEAD")
+    working = git("diff", "--name-only", "HEAD")
+    untracked = git("ls-files", "--others", "--exclude-standard")
+    return {*committed, *working, *untracked}
+
+
+def module_of(path: Path) -> str:
+    parts = list(path.relative_to(SRC).with_suffix("").parts)
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
+
+
+def imports(path: Path, own: str | None, known: set[str]) -> set[str]:
+    """The package's modules that `path` imports. `own` is its dotted name, for relative imports."""
+    found: set[str] = set()
+    tree = ast.parse(path.read_text(), filename=str(path))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                if own is None:
+                    continue
+                package = own.split(".")
+                if path.name != "__init__.py":
+                    package = package[:-1]
+                package = package[: len(package) - node.level + 1]
+                origin = ".".join([*package, *([node.module] if node.module else [])])
+            else:
+                origin = node.module or ""
+            names = [origin, *(f"{origin}.{alias.name}" for alias in node.names)]
+        else:
+            continue
+        for name in names:
+            # `import a.b.c` and `from a.b import c` both load a and a.b, and a.b.c when it
+            # is a module.
+            parts = name.split(".")
+            for end in range(1, len(parts) + 1):
+                candidate = ".".join(parts[:end])
+                if candidate in known:
+                    found.add(candidate)
+    return found
+
+
+def main() -> int:
+    if sys.argv[1:2] == ["--files"]:
+        files = set(sys.argv[2:])
+    else:
+        files = changed(sys.argv[1] if len(sys.argv) > 1 else None)
+    backend_files = {f for f in files if f.startswith("backend/")}
+    if any(f in WHOLE_SUITE or f.startswith("backend/migrations/") for f in backend_files):
+        print("ALL")
+        return 0
+
+    modules = {module_of(path): path for path in SRC.rglob("*.py")}
+    known = set(modules)
+    depends = {name: imports(path, name, known) for name, path in modules.items()}
+
+    touched: set[str] = set()
+    for file in backend_files:
+        path = ROOT / file
+        if file.startswith("backend/src/") and file.endswith(".py"):
+            # A deleted module is not in the graph: nothing can say who used it.
+            if not path.exists():
+                print("ALL")
+                return 0
+            touched.add(module_of(path))
+        elif file.startswith("backend/src/"):
+            # A data file inside the package: who reads it is not in the imports.
+            print("ALL")
+            return 0
+
+    # Everything that depends on a touched module, through any chain of imports. The chain
+    # stops at a hub: the app and the registries import every area, so following them would
+    # select every api test for any change.
+    reached = set(touched)
+    grew = True
+    while grew:
+        grew = False
+        for name, needs in depends.items():
+            if name not in reached and needs & (reached - (HUBS - touched)):
+                reached.add(name)
+                grew = True
+    # A test that reaches the changed area only through the app is found by its name.
+    words = {part for name in touched for part in name.split(".")[1:]} - {"api", "read", "store"}
+    words |= {part.removesuffix("_api") for part in words if part.endswith("_api")}
+
+    selected: set[str] = set()
+    for path in sorted(TESTS.rglob("test_*.py")):
+        relative = path.relative_to(BACKEND).as_posix()
+        if f"backend/{relative}" in files:
+            selected.add(relative)
+        elif imports(path, None, known) & (reached - (HUBS - touched)):
+            selected.add(relative)
+        elif any(word in path.stem.split("_") or word in path.parent.name for word in words):
+            selected.add(relative)
+    # A helper or a data file under tests/ that changed: who reads it is not in the imports.
+    for file in backend_files:
+        if file.startswith("backend/tests/") and not Path(file).name.startswith("test_"):
+            print("ALL")
+            return 0
+    # Some test files import names from another test file.
+    stems = {Path(f).stem for f in backend_files if f.startswith("backend/tests/")}
+    for path in sorted(TESTS.rglob("test_*.py")):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        named = {
+            node.module
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module
+        }
+        if named & stems:
+            selected.add(path.relative_to(BACKEND).as_posix())
+    if files - backend_files or backend_files:
+        selected.update(REPO_TESTS)
+    for line in sorted(selected):
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

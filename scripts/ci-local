@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# The steps of .github/workflows/ci.yml on this checkout, with its own Postgres and Redis.
+# For the time GitHub Actions cannot run, and for a quick check while a change is written.
+#
+#   scripts/ci-local [GITLEAKS]         every job: the check before a merge
+#   scripts/ci-local --fast             lint, types and only the tests the change can affect
+#   scripts/ci-local --force [GITLEAKS] every job, ignoring what already passed
+#
+# GITLEAKS is the gitleaks binary, by default the one on PATH. Without one the gitleaks job
+# fails, so a merge check always scans.
+#
+# A job that passed on the same files is not run again. The backend job's files are
+# everything outside frontend/, and the frontend job's are frontend/ and docs/brand/. A
+# passed job is remembered only for a clean, committed tree. The few backend tests that read
+# files across the repo run every time. Docker is not available on the VPS, so the Compose
+# job's checks run against the app processes started directly.
+set -u
+
+FAST=""; FORCE=""; GITLEAKS="gitleaks"
+for arg in "$@"; do
+  case "$arg" in
+    --fast) FAST=1 ;;
+    --force) FORCE=1 ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) GITLEAKS="$arg" ;;
+  esac
+done
+
+W="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PATH="$HOME/.local/bin:$PATH"
+export SMOKE_PASSWORD=smoke-test-smoke-test
+LOGDIR="$W/.data/ci-local"; rm -rf "$LOGDIR"; mkdir -p "$LOGDIR"
+# Shared by every worktree of the repository: a tree that passed in one has passed.
+PASSED="$(cd "$W" && cd "$(git rev-parse --git-common-dir)/.." && pwd)/.data/ci-passed"
+mkdir -p "$PASSED"
+STATUS=0
+STARTED=$SECONDS
+
+step() {
+  local name="$1" from=$SECONDS; shift
+  if "$@" >"$LOGDIR/$name.log" 2>&1; then
+    echo "PASS $name ($((SECONDS - from))s)"
+  else
+    echo "FAIL $name ($((SECONDS - from))s, see $LOGDIR/$name.log)"; STATUS=1; JOB=1
+  fi
+}
+
+cd "$W"
+echo "head $(git rev-parse --short HEAD)$([ -n "$FAST" ] && echo ', fast lane: not a merge check')"
+CLEAN=""; [ -z "$(git status --porcelain)" ] && CLEAN=1
+[ -z "$CLEAN" ] && echo "the tree has uncommitted changes, so nothing is remembered as passed"
+key() { git ls-tree HEAD -- "$@" | sha256sum | cut -c1-20; }
+BACKEND_KEY="$(git ls-tree HEAD | grep -v "$(printf '\t')frontend$" | sha256sum | cut -c1-20)"
+FRONTEND_KEY="$(key frontend docs/brand)"
+passed() { [ -n "$CLEAN" ] && [ -z "$FORCE" ] && [ -e "$PASSED/$1" ]; }
+remember() { [ -n "$CLEAN" ] && [ "$JOB" = 0 ] && : >"$PASSED/$1"; }
+
+eval "$("$W/scripts/dev-db")" >/dev/null
+eval "$("$W/scripts/dev-redis")" >/dev/null
+case "$DATABASE_URL" in
+  *"host=$W/.data/postgres"*) ;;
+  *) echo "refusing: DATABASE_URL is not this checkout's"; exit 2 ;;
+esac
+reset_db() {
+  (cd "$W/backend" && uv run python -c 'import os, psycopg
+with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c: c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")')
+}
+# The tests that read docs, the frontend, the Compose files and the units.
+REPO_TESTS="tests/test_api.py tests/test_docs.py tests/test_no_order_code.py tests/test_processes.py tests/test_web_proxy.py"
+
+# ---- backend ----
+cd "$W/backend"
+JOB=0
+if [ -n "$FAST" ]; then
+  step backend-ruff-format uv run ruff format --check .
+  step backend-ruff-check uv run ruff check .
+  step backend-mypy uv run mypy
+  SELECTED="$("$W/scripts/affected-tests")"
+  if [ "$SELECTED" = ALL ]; then
+    echo "the change can reach every test, so the fast lane runs the whole suite"
+    reset_db
+    step backend-pytest uv run pytest -p no:cacheprovider -q
+  elif [ -n "$SELECTED" ]; then
+    echo "$(echo "$SELECTED" | wc -l) of $(find tests -name 'test_*.py' | wc -l) test files selected"
+    reset_db
+    # shellcheck disable=SC2086
+    step backend-pytest uv run pytest -p no:cacheprovider -q $SELECTED
+  else
+    echo "no backend test is affected"
+  fi
+  [ -e "$LOGDIR/backend-pytest.log" ] && tail -1 "$LOGDIR/backend-pytest.log"
+elif passed "backend-$BACKEND_KEY"; then
+  echo "SKIP backend: these files passed before (backend-$BACKEND_KEY)"
+  reset_db
+  # shellcheck disable=SC2086
+  step backend-repo-tests uv run pytest -p no:cacheprovider -q $REPO_TESTS
+  tail -1 "$LOGDIR/backend-repo-tests.log"
+else
+  reset_db
+  step backend-uv-sync uv sync --locked
+  step backend-ruff-format uv run ruff format --check .
+  step backend-ruff-check uv run ruff check .
+  step backend-mypy uv run mypy
+  step backend-pytest uv run pytest -p no:cacheprovider
+  tail -1 "$LOGDIR/backend-pytest.log"
+  remember "backend-$BACKEND_KEY"
+fi
+
+# ---- frontend ----
+cd "$W/frontend"
+JOB=0
+if [ -n "$FAST" ]; then
+  BASE="$(git merge-base HEAD origin/main)"
+  CHANGED="$( { git diff --name-only "$BASE" HEAD; git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u | grep -E '^(frontend/|docs/brand/)' || true)"
+  if [ -z "$CHANGED" ]; then
+    echo "no frontend file changed"
+  else
+    step frontend-typecheck bun run typecheck
+    step frontend-lint bun run lint
+    SOURCES="$(echo "$CHANGED" | grep -E '^frontend/src/.*\.(ts|tsx)$' | sed 's#^frontend/##' | while read -r f; do [ -e "$f" ] && echo "$f"; done)"
+    if [ -n "$SOURCES" ] && ! echo "$CHANGED" | grep -qvE '^frontend/src/'; then
+      # shellcheck disable=SC2086
+      step frontend-test bun x vitest related --run $SOURCES
+    else
+      step frontend-test bun run test
+    fi
+    grep -E "Tests +[0-9]" "$LOGDIR/frontend-test.log" | tail -1
+  fi
+elif passed "frontend-$FRONTEND_KEY"; then
+  echo "SKIP frontend: these files passed before (frontend-$FRONTEND_KEY)"
+  # The boot checks below serve the built frontend, and dist/ may be of another tree.
+  step frontend-build bun run build
+else
+  step frontend-install bun install --frozen-lockfile
+  step frontend-typecheck bun run typecheck
+  step frontend-lint bun run lint
+  step frontend-test bun run test
+  grep -E "Tests +[0-9]" "$LOGDIR/frontend-test.log" | tail -1
+  step frontend-build bun run build
+  remember "frontend-$FRONTEND_KEY"
+fi
+
+if [ -z "$FAST" ]; then
+  # ---- gitleaks (the branch's history, as CI's fetch-depth 0) ----
+  cd "$W"
+  step gitleaks "$GITLEAKS" git --redact --verbose --exit-code 1 --log-opts=HEAD
+
+  # ---- the Compose job's checks, against the processes started directly ----
+  cd "$W/backend"
+  reset_db
+  step boot-migrate uv run alembic upgrade head
+  export API_PORT=18000 AUTH_COOKIE_SECURE=false JOB_CATCH_UP=false RAW_DATA_DIR="$W/.data/ci-raw"
+  PIDS=()
+  uv run alphapulse api >"$LOGDIR/run-api.log" 2>&1 & PIDS+=($!)
+  uv run alphapulse worker >"$LOGDIR/run-worker.log" 2>&1 & PIDS+=($!)
+  uv run alphapulse feed >"$LOGDIR/run-feed.log" 2>&1 & PIDS+=($!)
+  (cd "$W/frontend" && VITE_API_PROXY_TARGET=http://127.0.0.1:18000 exec bun x vite preview --host 127.0.0.1 --port 18080 --strictPort) >"$LOGDIR/run-web.log" 2>&1 & PIDS+=($!)
+  for _ in $(seq 60); do curl -fsS http://127.0.0.1:18000/healthz >/dev/null 2>&1 && curl -fsS -o /dev/null http://127.0.0.1:18080/ 2>/dev/null && break; sleep 1; done
+  step boot-healthz curl -fsS http://127.0.0.1:18000/healthz
+  step boot-web curl -fsS -o /dev/null http://127.0.0.1:18080/
+  step boot-locked-without-password test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/jobs)" = 503
+  step boot-set-password sh -c "printf '%s\n' '$SMOKE_PASSWORD' | uv run alphapulse auth set-password --from-stdin"
+  COOKIES="$LOGDIR/cookies"
+  step boot-login sh -c "printf '{\"password\": \"%s\"}' '$SMOKE_PASSWORD' | curl -fsS -c '$COOKIES' -H 'X-AlphaPulse-CSRF: 1' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:18000/api/auth/login"
+  feed_halted() {
+    for _ in $(seq 30); do
+      health="$(curl -fsS -b "$COOKIES" http://127.0.0.1:18000/api/feed | python3 -c 'import json, sys; print(json.load(sys.stdin)["health"])')"
+      [ "$health" = halted ] && return 0
+      sleep 1
+    done
+    echo "feed health is $health"; return 1
+  }
+  step boot-feed-halted feed_halted
+  step boot-universe-upload curl -fsS -X POST -b "$COOKIES" -H 'X-AlphaPulse-CSRF: 1' -H 'Content-Type: text/csv' --data-binary @"$W/backend/tests/fixtures/universe/ind_nifty500list.csv" 'http://127.0.0.1:18000/api/universe/imports?as_of=2026-01-01&file_name=ci-nifty500.csv'
+  step boot-pdf-through-web python3 "$W/scripts/smoke-documents" http://127.0.0.1:18080
+  for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null; done
+  sleep 2
+  for pid in "${PIDS[@]}"; do pkill -P "$pid" 2>/dev/null; kill -9 "$pid" 2>/dev/null; done
+  echo "not run: docker compose build, container boot, compose.vps.yaml render (no Docker on this host)"
+fi
+
+# The stores stay up: another run or a builder in this checkout may be using them.
+echo "overall $([ $STATUS = 0 ] && echo PASS || echo FAIL) in $((SECONDS - STARTED))s"
+exit $STATUS
