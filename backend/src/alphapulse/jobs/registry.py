@@ -26,6 +26,7 @@ from alphapulse.macro.jobs import (
 )
 from alphapulse.news.jobs import news_rss, news_upstox
 from alphapulse.picks.ingest import fund_holdings
+from alphapulse.picks.scheme_changes import fund_scheme_changes
 from alphapulse.rules.evaluate import evaluate_rules
 from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
@@ -205,6 +206,15 @@ JOBS: Mapping[str, Job] = {
             schedule="10 * * * *",
             run=fund_holdings,
             blocks_picks=True,
+        ),
+        Job(
+            name="fund_scheme_changes",
+            description="Stores each change file the mutual fund consensus build wrote: what "
+            "every equity fund scheme did with each stock against the previous month, with its "
+            "weight in both months. A file already stored writes nothing; a corrected one "
+            "replaces its month.",
+            schedule="20 * * * *",
+            run=fund_scheme_changes,
         ),
         Job(
             name="upstox_instruments",

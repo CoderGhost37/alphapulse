@@ -1,4 +1,4 @@
-import type { FundPick, FundPicks, PicksMonth, PicksMover, PicksPortfolio, PicksToday, PickAction, PickPrice } from '../api/picks'
+import type { ConvictionStock, FundConviction, FundPick, FundPicks, PicksMonth, PicksMover, PicksPortfolio, PicksToday, PickAction, PickPrice } from '../api/picks'
 import type { ActionOf } from '../screens/pickSentences'
 
 type Standing = ActionOf<'buy'>['standing']
@@ -209,5 +209,80 @@ export function fundPicks(overrides: Partial<FundPicks> = {}): FundPicks {
     most_sold: [mover(10, 'Infosys', { net_buyers: -15, added: 1, increased: 37, reduced: 41, removed: 12 })],
     method: ['The list is the 25 Indian stocks that India’s diversified equity funds hold the most.', 'Every order is at the market, about the last close.'],
     ...overrides,
+  }
+}
+
+export function fundConviction(overrides: Partial<FundConviction> = {}): FundConviction {
+  return {
+    month: {
+      month: '2026-10',
+      previous_month: '2026-09',
+      schemes_compared: 580,
+      schemes_expected: 589,
+      amcs_not_compared: ['Carnelian Mutual Fund', 'Choice Mutual Fund'],
+      imported_at: '2026-11-12T09:30:00+05:30',
+    },
+    stocks: [
+      {
+        rank: 1,
+        isin: 'INE397D01024',
+        name: 'Bharti Airtel Limited',
+        industry: 'Telecom - Services',
+        rise_pct: '93.1200',
+        buying_schemes: 78,
+        buying_amcs: 32,
+        sectoral_buying: 9,
+        holders: 310,
+        cut: 41,
+        first_bought: 6,
+        largest: {
+          scheme: 'Quant Multi Cap Fund',
+          amc: 'quant Mutual Fund',
+          category: 'Multi Cap',
+          previous_weight_pct: '1.4900',
+          weight_pct: '8.7800',
+          rise_pct: '7.2900',
+          shares_change_pct: '405.4000',
+        },
+        held: true,
+      },
+    ],
+    rule: ['A fund scheme makes a conviction buy when it held a stock the month before, bought more of its shares, and the stock’s share of the scheme rose.'],
+    ...overrides,
+  }
+}
+
+export function convictionStock(): ConvictionStock {
+  return {
+    month: fundConviction().month,
+    isin: 'INE397D01024',
+    name: 'Bharti Airtel Limited',
+    industry: 'Telecom - Services',
+    schemes: [
+      {
+        scheme: 'Quant Multi Cap Fund',
+        amc: 'quant Mutual Fund',
+        category: 'Multi Cap',
+        diversified: true,
+        status: 'increased',
+        conviction: true,
+        previous_weight_pct: '1.4900',
+        weight_pct: '8.7800',
+        weight_change_pct: '7.2900',
+        shares_change_pct: '405.4000',
+      },
+      {
+        scheme: 'HDFC Flexi Cap Fund',
+        amc: 'HDFC Mutual Fund',
+        category: 'Flexi Cap',
+        diversified: true,
+        status: 'removed',
+        conviction: false,
+        previous_weight_pct: '2.1000',
+        weight_pct: null,
+        weight_change_pct: null,
+        shares_change_pct: null,
+      },
+    ],
   }
 }

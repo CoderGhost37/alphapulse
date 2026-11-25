@@ -24,7 +24,7 @@ It prints the AMCs it could not reach, each with its portfolio page. Visit those
 
 The script checks both months' parsed holdings and the finished workbook. Builds of one store take turns under a lock, so a rebuild the Mac asks for waits for a build already running.
 
-The workbook lands in `.data/mf-consensus/out/mf-consensus-2026-11.xlsx`, and beside it `fund-consensus-2026-11.json`, the month as AlphaPulse reads it: every stock a diversified scheme held in either month, with its total weight, holders, change counts and the previous month's total, and the scheme counts. AlphaPulse's hourly `fund_holdings` job picks the file up, or `uv run alphapulse job run fund_holdings` takes it in at once. Parsing caches each AMC's result, so a rerun only reads files that changed. `check_workbook.py` exits 1 when a hard check fails, and one of its checks is that no scheme repeats the previous month to the rupee.
+The workbook lands in `.data/mf-consensus/out/mf-consensus-2026-11.xlsx`, and beside it `fund-consensus-2026-11.json`, the month as AlphaPulse reads it: every stock a diversified scheme held in either month, with its total weight, holders, change counts and the previous month's total, and the scheme counts. AlphaPulse's hourly `fund_holdings` job picks the file up, or `uv run alphapulse job run fund_holdings` takes it in at once. Beside it, when the month is compared with a previous one, goes `fund-scheme-changes-2026-11.json`: every scheme of every equity category read in both months, with each stock it held in either month, its status, both weights and the split-adjusted share change. The `fund_scheme_changes` job takes that one in, and a build with no previous month removes a stale one. Parsing caches each AMC's result, so a rerun only reads files that changed. `check_workbook.py` exits 1 when a hard check fails, and one of its checks is that no scheme repeats the previous month to the rupee.
 
 4. For the Shortlist and Draft 20 tabs, export the app's company scores first and build again:
 
@@ -91,10 +91,11 @@ For a file saved by hand, store the consolidated workbook when the AMC has one. 
 | `portfolio.py` | Finds each portfolio statement on a sheet by its ISIN header row and keeps the equity rows. |
 | `matching.py` | Matches the scheme named above a statement to AMFI's scheme list for that AMC. |
 | `parse_portfolios.py` | Runs the three above over every file for a month and writes `parsed/<month>/holdings.csv` and `sheets.csv`. |
-| `consensus.py` | Classifies each holding as Added, Increased, Reduced, Removed or Held against the previous month. |
+| `consensus.py` | Classifies each holding as Added, Increased, Reduced, Removed or Held against the previous month, and builds both app files. |
+| `app_files.py` | Writes the two month files AlphaPulse reads, each in one step. |
 | `fundamentals.py` | Exports the app's within-sector company scores by ISIN, with each missing metric and the app's reason. It only reads the database. |
 | `selection.py` | Scores the base list on ownership and fundamentals, and gives the draft 20 only when every stock in the running has all its metrics. |
-| `build_workbook.py` | Writes the workbook, and the month file AlphaPulse ingests. |
+| `build_workbook.py` | Writes the workbook, and the month files AlphaPulse ingests. |
 | `check_workbook.py` | Checks coverage and the arithmetic, and reads the finished workbook back. |
 | `overrides.csv` | Names the scheme for a sheet the matcher cannot place. `-` skips a sheet. |
 | `test_mf_consensus.py` | Tests for parsing, matching, change classification, selection and the fetcher's date logic. Run `uv run --with pytest pytest test_mf_consensus.py`. |

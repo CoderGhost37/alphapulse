@@ -9,6 +9,7 @@ import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { NativeSelect } from '../components/ui/native-select'
 import { formatMonthName, formatPercent, formatRupees } from '../lib/format'
+import { ConvictionList } from './ConvictionList'
 import styles from './FundPicksScreen.module.css'
 
 const LISTS = [
@@ -16,6 +17,7 @@ const LISTS = [
   { id: 'bought', label: () => 'Most bought' },
   { id: 'sold', label: () => 'Most sold' },
   { id: 'moved', label: () => 'New and dropped' },
+  { id: 'conviction', label: () => 'Bought more' },
 ] as const
 
 type ListId = (typeof LISTS)[number]['id']
@@ -173,6 +175,8 @@ function ListBody({ picks, list }: { picks: FundPicks; list: ListId }) {
           </section>
         </div>
       )
+    case 'conviction':
+      return <ConvictionList month={picks.month.month} />
   }
 }
 

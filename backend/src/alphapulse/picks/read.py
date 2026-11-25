@@ -15,7 +15,10 @@ from sqlalchemy.orm import Session
 from alphapulse.clock import IST
 from alphapulse.holdings.broker import broker_book
 from alphapulse.models import (
+    FundChangeMonth,
+    FundChangeStock,
     FundMonth,
+    FundSchemeChange,
     FundStock,
     Instrument,
     InstrumentSector,
@@ -26,8 +29,14 @@ from alphapulse.models import (
     Sector,
     SectorScore,
 )
-from alphapulse.models.enums import AssetClass, NewsSource, SectorStage, Timeframe
-from alphapulse.picks import method
+from alphapulse.models.enums import (
+    AssetClass,
+    NewsSource,
+    SchemeChangeStatus,
+    SectorStage,
+    Timeframe,
+)
+from alphapulse.picks import conviction, method
 from alphapulse.picks.method import Advice, Close, Consensus, Held, Month
 
 NEWS_WINDOW = timedelta(days=14)
@@ -349,3 +358,121 @@ def book_isins(session: Session) -> set[str]:
 def pick_isins(session: Session) -> list[str]:
     """`listed_isins` and `book_isins`: the names whose prices and news the picks need."""
     return sorted(listed_isins(session) | book_isins(session))
+
+
+@dataclass(frozen=True)
+class ChangeMonth:
+    month: date
+    previous_month: date
+    schemes_compared: int
+    schemes_expected: int
+    amcs_not_compared: tuple[str, ...]
+    imported_at: datetime
+
+
+@dataclass(frozen=True)
+class Conviction:
+    month: ChangeMonth
+    stocks: tuple[conviction.Conviction, ...]
+    held: frozenset[str]
+
+
+@dataclass(frozen=True)
+class ConvictionStock:
+    month: ChangeMonth
+    stock: conviction.Stock
+    schemes: tuple[conviction.SchemeLine, ...]
+
+
+def change_month(session: Session, month: date | None = None) -> ChangeMonth | None:
+    query = select(FundChangeMonth).order_by(FundChangeMonth.month.desc()).limit(1)
+    if month is not None:
+        query = query.where(FundChangeMonth.month == month)
+    row = session.scalars(query).first()
+    if row is None:
+        return None
+    return ChangeMonth(
+        row.month,
+        row.previous_month,
+        row.schemes_compared,
+        row.schemes_expected,
+        tuple(row.amcs_not_compared),
+        row.imported_at,
+    )
+
+
+def _scheme_change(row: FundSchemeChange) -> conviction.SchemeChange:
+    return conviction.SchemeChange(
+        isin=row.isin,
+        category=row.category,
+        scheme=row.scheme,
+        amc=row.amc,
+        diversified=row.diversified,
+        status=row.status,
+        previous_weight_pct=row.previous_weight_pct,
+        weight_pct=row.weight_pct,
+        shares_change_pct=row.shares_change_pct,
+    )
+
+
+def _change_stock(row: FundChangeStock) -> conviction.Stock:
+    return conviction.Stock(row.isin, row.name, row.industry, row.foreign)
+
+
+def _tallies(session: Session, month: date) -> dict[str, conviction.Tally]:
+    status = FundSchemeChange.status
+    rows = session.execute(
+        select(
+            FundSchemeChange.isin,
+            func.count().filter(status != SchemeChangeStatus.ADDED),
+            func.count().filter(
+                status.in_([SchemeChangeStatus.REDUCED, SchemeChangeStatus.REMOVED])
+            ),
+            func.count().filter(status == SchemeChangeStatus.ADDED),
+        )
+        .where(FundSchemeChange.month == month)
+        .group_by(FundSchemeChange.isin)
+    )
+    return {isin: conviction.Tally(holders, cut, first) for isin, holders, cut, first in rows}
+
+
+def fund_conviction(session: Session, month: date | None = None) -> Conviction | None:
+    """The stocks fund managers kept buying in the newest stored change month, or in `month`.
+    None when that month is not stored.
+    """
+    found = change_month(session, month)
+    if found is None:
+        return None
+    increased = session.scalars(
+        select(FundSchemeChange).where(
+            FundSchemeChange.month == found.month,
+            FundSchemeChange.status == SchemeChangeStatus.INCREASED,
+        )
+    )
+    stocks = {
+        row.isin: _change_stock(row)
+        for row in session.scalars(
+            select(FundChangeStock).where(FundChangeStock.month == found.month)
+        )
+    }
+    listed = conviction.conviction_list(
+        stocks, (_scheme_change(row) for row in increased), _tallies(session, found.month)
+    )
+    return Conviction(found, listed, frozenset(book_isins(session)))
+
+
+def conviction_stock(session: Session, month: ChangeMonth, isin: str) -> ConvictionStock | None:
+    """Every compared scheme's change in one stock. None when no compared scheme held it."""
+    stock = session.get(FundChangeStock, (month.month, isin))
+    if stock is None:
+        return None
+    changes = session.scalars(
+        select(FundSchemeChange).where(
+            FundSchemeChange.month == month.month, FundSchemeChange.isin == isin
+        )
+    )
+    return ConvictionStock(
+        month,
+        _change_stock(stock),
+        conviction.stock_schemes(_scheme_change(row) for row in changes),
+    )

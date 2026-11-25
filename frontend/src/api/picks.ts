@@ -46,3 +46,38 @@ export function useFundPicks(month: string | null) {
     },
   })
 }
+
+export type FundConviction = Schemas['FundConvictionOut']
+export type ConvictionRow = Schemas['ConvictionRowOut']
+export type ConvictionMonth = Schemas['ConvictionMonthOut']
+export type ConvictionStock = Schemas['ConvictionStockOut']
+export type ConvictionScheme = Schemas['ConvictionSchemeOut']
+
+/** A stored month of scheme changes, or `missing` when none is stored for the month. */
+export type FundConvictionReading = { kind: 'list'; conviction: FundConviction } | { kind: 'missing'; detail: string }
+
+export function useFundConviction(month: string) {
+  return useQuery({
+    queryKey: ['picks', 'conviction', month],
+    queryFn: async (): Promise<FundConvictionReading> => {
+      const { data, error, response } = await api.GET('/api/picks/conviction', { params: { query: { month } } })
+      if (data) return { kind: 'list', conviction: data }
+      if (response.status === 404) {
+        const detail = typeof error?.detail === 'string' ? error.detail : 'No fund scheme changes are stored for the month.'
+        return { kind: 'missing', detail }
+      }
+      throw new Error(`The bought more list could not be loaded (HTTP ${response.status}).`)
+    },
+  })
+}
+
+export function useConvictionStock(isin: string, month: string) {
+  return useQuery({
+    queryKey: ['picks', 'conviction', month, isin],
+    queryFn: async (): Promise<ConvictionStock> => {
+      const { data, response } = await api.GET('/api/picks/conviction/{isin}', { params: { path: { isin }, query: { month } } })
+      if (!data || !response.ok) throw new Error(`The schemes could not be loaded (HTTP ${response.status}).`)
+      return data
+    },
+  })
+}
