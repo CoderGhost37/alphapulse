@@ -30,7 +30,6 @@ from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import (
     CorporateAction,
-    FundMonth,
     ListedActionSnapshot,
     PicksPlan,
     PicksPlanLine,
@@ -304,10 +303,10 @@ def _write(session: Session, live: _Live, now: datetime) -> Built:
                 wait_saves=found.wait_saves,
             )
         stored.append(line)
-    again = session.scalar(select(FundMonth.file_sha256).where(FundMonth.month == live.month.month))
-    if again != live.month.file_sha256:
+    if read.current_month_hash(session) != (live.month.month, live.month.file_sha256):
         # A fund file stored while this build read the month would leave its ranks beside the
-        # other file's hash. The job runs again soon.
+        # other file's hash, or build a plan for a month no longer current. The job runs again
+        # soon.
         return Built(None, 0, None)
     budget = live.advice.budget
     # Rounded to the column first, so the stored budget is exactly the stored difference.

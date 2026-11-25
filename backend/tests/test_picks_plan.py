@@ -140,6 +140,40 @@ def test_no_plan_is_built_while_a_split_falls_between_a_close_and_the_sync(world
     assert (body["plan_waiting"], body["waiting_for"]) == ("split_pending", ["Stock 2 Limited"])
 
 
+def test_a_split_being_applied_is_the_reason_given_before_a_missing_close(world: World) -> None:
+    world.stocks(40, unpriced=(5,))
+    october(world)
+    world.holds(HOLDINGS)
+    split(world, 2, date(2026, 11, 21))
+
+    assert run(world) == 0
+    body = today(world)
+    assert (body["plan_waiting"], body["waiting_for"]) == ("split_pending", ["Stock 2 Limited"])
+
+
+def test_no_plan_is_written_when_a_newer_month_becomes_current_under_the_build(
+    world: World,
+) -> None:
+    ready(world)
+    stored: list[bool] = []
+
+    def store_november(*args: Any) -> None:
+        if not stored and "FROM fund_stock" in args[2]:
+            stored.append(True)
+            world.month(month("2026-11", standard_rows(40), previous="2026-10"))
+
+    event.listen(world.engine, "after_cursor_execute", store_november)
+    try:
+        assert run(world) == 0
+    finally:
+        event.remove(world.engine, "after_cursor_execute", store_november)
+
+    assert (stored, plans(world)) == ([True], [])
+    assert run(world, NOW + timedelta(minutes=10)) > 0
+    (built,) = plans(world)
+    assert built.month == date(2026, 11, 1)
+
+
 def test_no_plan_is_built_from_a_friday_sync_and_a_post_split_monday_close(
     world: World,
 ) -> None:

@@ -57,8 +57,9 @@ class PlanWaiting(StrEnum):
     # Groww listed a holding the sync could not save, such as an ISIN the app does not know.
     INCOMPLETE_GROWW_SYNC = "incomplete_groww_sync"
     MISSING_CLOSE = "missing_close"
-    # A split or bonus went ex after a stock's last close and by Groww's holdings day, so its
-    # price and its share count are on different bases until the next close.
+    # A split or bonus went ex after a stock's basis day (the earlier of its last close and two
+    # sessions before Groww's holdings day) and by today, so its price and its share count may
+    # be on different bases.
     SPLIT_PENDING = "split_pending"
     NO_STOCK_MONEY = "no_stock_money"
     # Every condition holds, and the `picks_plan` job builds it on its next run.
@@ -89,6 +90,8 @@ def waiting(
         return PlanWaiting.STALE_GROWW_SYNC
     if unsaved:
         return PlanWaiting.INCOMPLETE_GROWW_SYNC
+    if splitting:
+        return PlanWaiting.SPLIT_PENDING
     unpriced = any(
         (isinstance(a, Buy) and isinstance(a.sizing, NoPrice))
         or (isinstance(a, Hold) and a.why is HoldWhy.NO_PRICE)
@@ -96,8 +99,6 @@ def waiting(
     )
     if unpriced or advice.budget.unpriced:
         return PlanWaiting.MISSING_CLOSE
-    if splitting:
-        return PlanWaiting.SPLIT_PENDING
     if any(isinstance(a, Buy) and isinstance(a.sizing, NoBudget) for a in advice.actions):
         return PlanWaiting.NO_STOCK_MONEY
     return None

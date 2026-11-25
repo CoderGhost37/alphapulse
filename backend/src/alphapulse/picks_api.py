@@ -205,9 +205,10 @@ class PicksStepOut(BaseModel):
         "quantity moved the right way but not all the way. None otherwise."
     )
     split_since: date | None = Field(
-        description="The ex-date of a split or bonus after the plan's Groww holdings, up to "
-        "today. It changes Groww's count with no trade, so Groww never shows the step done "
-        "while it is set."
+        description="The first ex-date of a split or bonus after the step's basis day (the "
+        "earlier of its price day and two sessions before the plan's Groww holdings), up to "
+        "today. It changes Groww's count with no trade, so while it is set Groww shows the step "
+        "done only for a full sale at none."
     )
     drift_pct: str | None = Field(description="The latest close against the plan's price.")
 

@@ -124,6 +124,17 @@ def current_month(session: Session) -> Month | None:
     return None if row is None else _month(row)
 
 
+def current_month_hash(session: Session) -> tuple[date, str] | None:
+    """The current month and its file's hash, read from the database, not the session."""
+    row = session.execute(
+        _usable()
+        .with_only_columns(FundMonth.month, FundMonth.file_sha256)
+        .order_by(FundMonth.month.desc())
+        .limit(1)
+    ).first()
+    return None if row is None else (row.month, row.file_sha256)
+
+
 def consensus_of(session: Session, month: Month) -> Consensus:
     rows = session.execute(
         select(FundStock, Instrument.id, Instrument.symbol)
