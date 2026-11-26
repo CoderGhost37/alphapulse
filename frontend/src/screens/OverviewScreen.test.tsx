@@ -73,8 +73,11 @@ function overview(overrides: Partial<Overview> = {}): Overview {
       unpriced: [],
       cash: '24000.00',
       cash_on: '2026-11-20',
+      cash_unknown: false,
       fund_list_known: true,
       trend_calm_known: false,
+      fund_list_unreadable: false,
+      trend_calm_unreadable: false,
       unvouched: [],
     },
     sectors: {
@@ -396,6 +399,17 @@ describe('Overview', () => {
       expect(card(name).getByRole('link', { name: 'Put it right on Portfolio' })).toHaveAttribute('href', '/portfolio')
     }
     expect(card('This year’s tax-free allowance').getByText(/so its lots are left out of this list/)).toBeInTheDocument()
+  })
+
+  it('says when a list or the plan could not be read instead of dropping it', async () => {
+    const where = overview().where
+    stub(overview({ where: { ...where, cash: null, cash_on: null, cash_unknown: true, fund_list_known: false, fund_list_unreadable: true } }))
+    renderApp('/overview')
+    await ready()
+    const ring = card('Where your money is')
+    expect(ring.getByText('The fund list could not be read, so its stocks count as other stocks.')).toBeInTheDocument()
+    expect(ring.getByText('The plan could not be read, so any cash you stated in Groww is not shown.')).toBeInTheDocument()
+    expect(ring.queryByText(/fund list (and the Trend & Calm list )?(is|are) not stored yet/)).toBeNull()
   })
 
   it('gives the two rules the same four lines', async () => {

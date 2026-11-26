@@ -571,6 +571,52 @@ def test_the_money_by_kind_counts_groww_holdings_against_the_fund_list(world: Wo
     assert (fresh["trades"]["fresh"], fresh["trades"]["behind"]) == (False, 3)
 
 
+def broken(*_: object) -> None:
+    raise RuntimeError("boom")
+
+
+def test_a_fund_list_that_cannot_be_read_hides_neither_the_ring_nor_the_other_rule(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(read, "fund_list", broken)
+
+    body = world_overview(world)
+
+    assert body["fund_picks"]["reason"] == FAILED
+    assert body["trend_calm"]["reason"] == read.TREND_CALM_MISSING
+    assert body["where"]["reason"] is None
+    assert body["where"]["fund_list_unreadable"] is True
+    assert body["where"]["slices"] == [
+        {"kind": "other_stock", "value": "7000.00", "percent": "100.00"}
+    ]
+
+
+def test_a_trend_and_calm_list_that_cannot_be_read_hides_neither_the_ring_nor_fund_picks(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(read, "trend_calm_list", broken)
+
+    body = world_overview(world)
+
+    assert body["fund_picks"]["held"] == 1
+    assert (body["where"]["trend_calm_unreadable"], body["where"]["fund_list_unreadable"]) == (
+        True,
+        False,
+    )
+    assert body["where"]["slices"][0]["kind"] == "fund_list"
+
+
+def test_a_plan_that_cannot_be_read_says_the_stated_cash_is_not_known(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(overview_api.plan_store, "today", broken)
+
+    body = world_overview(world)
+
+    assert body["next_steps"]["reason"] == FAILED
+    assert (body["where"]["cash_unknown"], body["where"]["cash"]) == (True, None)
+
+
 TRADE = datetime(2025, 6, 2, 9, 0, tzinfo=UTC)
 
 

@@ -525,27 +525,66 @@ def turning_soon(book: Portfolio, inputs: Shared) -> Soon:
 
 
 @dataclass(frozen=True)
+class FundList:
+    month: date
+    isins: frozenset[str]
+
+
+def fund_list(session: Session) -> FundList | None:
+    """The current fund picks, or None before any usable month is stored."""
+    month = picks_read.current_month(session)
+    if month is None:
+        return None
+    ranked = picks_read.consensus_of(session, month).ranked[: method.LIST_SIZE]
+    return FundList(month.month, frozenset(r.stock.isin for r in ranked))
+
+
+@dataclass(frozen=True)
+class TrendCalmList:
+    review: TrendCalmReview
+    isins: frozenset[str]
+
+
+def trend_calm_list(session: Session) -> TrendCalmList | None:
+    """The latest stored review's members, or None before any review is stored."""
+    review = trendcalm_store.latest_review(session)
+    if review is None:
+        return None
+    return TrendCalmList(
+        review, frozenset(m.isin for m in trendcalm_store.as_review(review).members)
+    )
+
+
+@dataclass(frozen=True)
 class Lists:
-    """The two rules' current stocks. None when the rule has nothing stored yet."""
+    """The two rules' current stocks, each read on its own. None when the rule has nothing
+    stored yet or, with its `failed` flag, when it could not be read.
+    """
 
     fund_month: date | None
     fund_list: frozenset[str] | None
     trend_calm: frozenset[str] | None
     # The latest stored review, read once for the ring and the rule card.
     review: TrendCalmReview | None = None
+    fund_failed: bool = False
+    trend_calm_failed: bool = False
+
+
+def lists_of(
+    fund: FundList | None, fund_failed: bool, trend: TrendCalmList | None, trend_failed: bool
+) -> Lists:
+    return Lists(
+        fund_month=None if fund is None else fund.month,
+        fund_list=None if fund is None else fund.isins,
+        trend_calm=None if trend is None else trend.isins,
+        review=None if trend is None else trend.review,
+        fund_failed=fund_failed,
+        trend_calm_failed=trend_failed,
+    )
 
 
 def lists(session: Session) -> Lists:
-    month = picks_read.current_month(session)
-    fund = None
-    if month is not None:
-        ranked = picks_read.consensus_of(session, month).ranked[: method.LIST_SIZE]
-        fund = frozenset(r.stock.isin for r in ranked)
-    review = trendcalm_store.latest_review(session)
-    trend_calm = None
-    if review is not None:
-        trend_calm = frozenset(m.isin for m in trendcalm_store.as_review(review).members)
-    return Lists(None if month is None else month.month, fund, trend_calm, review)
+    return lists_of(fund_list(session), False, trend_calm_list(session), False)
 
 
 @dataclass(frozen=True)
@@ -556,9 +595,16 @@ class Where:
     # The money he said was waiting in Groww when he rebuilt the current plan.
     cash: Decimal | None
     cash_on: date | None
+    # The plan could not be read, so any cash he stated is not known.
+    cash_unknown: bool = False
 
 
-def where(held: Sequence[Position], known: Lists, planned: PlannedToday | None) -> Where:
+def where(
+    held: Sequence[Position],
+    known: Lists,
+    planned: PlannedToday | None,
+    plan_failed: bool = False,
+) -> Where:
     fund_list = set(known.fund_list or ())
     trend_calm = set(known.trend_calm or ())
     priced = [p for p in held if p.value is not None]
@@ -587,6 +633,7 @@ def where(held: Sequence[Position], known: Lists, planned: PlannedToday | None) 
         tuple(sorted(p.label for p in held if p.value is None)),
         cash,
         cash_on,
+        plan_failed,
     )
 
 

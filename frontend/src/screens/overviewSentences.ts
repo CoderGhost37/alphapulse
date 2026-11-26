@@ -172,6 +172,15 @@ export function unknownListsLine(fundList: boolean, trendCalm: boolean): string 
   return `The ${missing.join(' and the ')} ${missing.length === 1 ? 'is' : 'are'} not stored yet, so ${missing.length === 1 ? 'its' : 'their'} stocks count as other stocks.`
 }
 
+export const CASH_UNKNOWN = 'The plan could not be read, so any cash you stated in Groww is not shown.'
+
+/** `The fund list could not be read, so its stocks count as other stocks.` Null when both were read. */
+export function unreadableListsLine(fundList: boolean, trendCalm: boolean): string | null {
+  const failed = [fundList ? 'fund list' : null, trendCalm ? 'Trend & Calm list' : null].filter((name) => name !== null)
+  if (failed.length === 0) return null
+  return `The ${failed.join(' and the ')} could not be read, so ${failed.length === 1 ? 'its' : 'their'} stocks count as other stocks.`
+}
+
 export const NOTHING_HELD = 'Nothing is held yet.'
 export const NO_STOCKS = 'You hold no stocks, only funds and ETFs.'
 

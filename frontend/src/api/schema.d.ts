@@ -7641,10 +7641,22 @@ export interface components {
             /** Cash On */
             cash_on: string | null;
             /**
+             * Cash Unknown
+             * @description The plan could not be read, so stated cash is not known.
+             * @default false
+             */
+            cash_unknown: boolean;
+            /**
              * Fund List Known
              * @default false
              */
             fund_list_known: boolean;
+            /**
+             * Fund List Unreadable
+             * @description The fund list could not be read: its stocks count as other.
+             * @default false
+             */
+            fund_list_unreadable: boolean;
             /** Reason */
             reason: string | null;
             /** Slices */
@@ -7656,6 +7668,12 @@ export interface components {
              * @default false
              */
             trend_calm_known: boolean;
+            /**
+             * Trend Calm Unreadable
+             * @description The Trend and Calm list could not be read.
+             * @default false
+             */
+            trend_calm_unreadable: boolean;
             /**
              * Unpriced
              * @description Held with no price yet.

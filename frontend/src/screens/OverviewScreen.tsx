@@ -28,6 +28,7 @@ import { RingChart } from '../components/RingChart'
 import { formatAboutInr, formatInr, formatIstDate, formatIstMonth, formatPercent, formatRupees, formatShares } from '../lib/format'
 import {
   ALL_DONE,
+  CASH_UNKNOWN,
   CHECK_ON_TODAY,
   FRESH_SOURCES,
   FUND_RECORD,
@@ -71,6 +72,7 @@ import {
   stepsLeftLine,
   trendCalmRecordLine,
   unknownListsLine,
+  unreadableListsLine,
   unpricedLine,
   unvouchedLines,
 } from './overviewSentences'
@@ -296,7 +298,8 @@ function AllowanceCard({ allowance }: { allowance: OverviewAllowance }) {
 
 function WhereCard({ where }: { where: OverviewWhere }) {
   const unpriced = unpricedLine(where.unpriced)
-  const lists = where.reason === null ? unknownListsLine(where.fund_list_known, where.trend_calm_known) : null
+  const lists = where.reason === null ? unknownListsLine(where.fund_list_known || where.fund_list_unreadable, where.trend_calm_known || where.trend_calm_unreadable) : null
+  const unreadable = where.reason === null ? unreadableListsLine(where.fund_list_unreadable, where.trend_calm_unreadable) : null
   return (
     <Card title="Where your money is" description="Everything the app knows you hold, by kind." className={styles.card}>
       {where.reason !== null ? (
@@ -313,6 +316,8 @@ function WhereCard({ where }: { where: OverviewWhere }) {
       {where.cash !== null && where.cash_on !== null && <p className={styles.text}>{cashLine(where.cash, where.cash_on)}</p>}
       {unpriced && <p className={styles.small}>{unpriced}</p>}
       {lists && <p className={styles.small}>{lists}</p>}
+      {unreadable && <p className={styles.attention}>{unreadable}</p>}
+      {where.cash_unknown && <p className={styles.small}>{CASH_UNKNOWN}</p>}
       <UnvouchedNote items={where.unvouched} />
       <More to="/portfolio">See holdings</More>
     </Card>

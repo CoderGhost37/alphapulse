@@ -11656,9 +11656,21 @@
             ],
             "title": "Cash On"
           },
+          "cash_unknown": {
+            "default": false,
+            "description": "The plan could not be read, so stated cash is not known.",
+            "title": "Cash Unknown",
+            "type": "boolean"
+          },
           "fund_list_known": {
             "default": false,
             "title": "Fund List Known",
+            "type": "boolean"
+          },
+          "fund_list_unreadable": {
+            "default": false,
+            "description": "The fund list could not be read: its stocks count as other.",
+            "title": "Fund List Unreadable",
             "type": "boolean"
           },
           "reason": {
@@ -11695,6 +11707,12 @@
             "title": "Trend Calm Known",
             "type": "boolean"
           },
+          "trend_calm_unreadable": {
+            "default": false,
+            "description": "The Trend and Calm list could not be read.",
+            "title": "Trend Calm Unreadable",
+            "type": "boolean"
+          },
           "unpriced": {
             "description": "Held with no price yet.",
             "items": {
@@ -11719,8 +11737,11 @@
           "unpriced",
           "cash",
           "cash_on",
+          "cash_unknown",
           "fund_list_known",
           "trend_calm_known",
+          "fund_list_unreadable",
+          "trend_calm_unreadable",
           "unvouched"
         ],
         "title": "OverviewWhereOut",

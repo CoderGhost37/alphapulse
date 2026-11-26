@@ -195,8 +195,17 @@ class OverviewWhereOut(OverviewCardOut):
     unpriced: list[str] = Field(default_factory=list, description="Held with no price yet.")
     cash: str | None = Field(default=None, description="Cash he stated in the current plan.")
     cash_on: date | None = None
+    cash_unknown: bool = Field(
+        default=False, description="The plan could not be read, so stated cash is not known."
+    )
     fund_list_known: bool = False
     trend_calm_known: bool = False
+    fund_list_unreadable: bool = Field(
+        default=False, description="The fund list could not be read: its stocks count as other."
+    )
+    trend_calm_unreadable: bool = Field(
+        default=False, description="The Trend and Calm list could not be read."
+    )
     unvouched: list[OverviewUnvouchedOut] = Field(default_factory=list, description=UNVOUCHED)
 
 
@@ -401,9 +410,12 @@ def _allowance(db: Session, book: Portfolio, inputs: read.Shared) -> OverviewAll
 
 
 def _where(
-    held: list[read.Position], known: read.Lists, planned: PlannedToday | None
+    held: list[read.Position],
+    known: read.Lists,
+    planned: PlannedToday | None,
+    plan_failed: bool,
 ) -> OverviewWhereOut:
-    found = read.where(held, known, planned)
+    found = read.where(held, known, planned, plan_failed)
     return OverviewWhereOut(
         slices=[
             OverviewSliceOut(kind=MoneyKind(s.label), value=_money(s.value), percent=str(s.percent))
@@ -413,8 +425,11 @@ def _where(
         unpriced=list(found.unpriced),
         cash=_maybe_money(found.cash),
         cash_on=found.cash_on,
+        cash_unknown=found.cash_unknown,
         fund_list_known=known.fund_list is not None,
         trend_calm_known=known.trend_calm is not None,
+        fund_list_unreadable=known.fund_failed,
+        trend_calm_unreadable=known.trend_calm_failed,
         unvouched=_unvouched(read.unvouched_of(held)),
     )
 
@@ -509,7 +524,17 @@ def overview(db: Db, now: Now) -> OverviewOut:
     planned: PlannedToday | str | None = _guarded(
         db, lambda: plan_store.today(db, now, details=False), lambda reason: reason
     )
-    known: read.Lists | None = _guarded(db, lambda: read.lists(db), lambda _: None)
+    # Each list is read on its own, so a fault in one never hides the other or the ring.
+    fund: read.FundList | str | None = _guarded(db, lambda: read.fund_list(db), lambda r: r)
+    trend: read.TrendCalmList | str | None = _guarded(
+        db, lambda: read.trend_calm_list(db), lambda r: r
+    )
+    known = read.lists_of(
+        None if isinstance(fund, str) else fund,
+        isinstance(fund, str),
+        None if isinstance(trend, str) else trend,
+        isinstance(trend, str),
+    )
     # What he holds, or None when the holdings could not be read: then every card that needs
     # them says so, and none counts him as holding nothing.
     held: list[read.Position] | None = (
@@ -537,10 +562,12 @@ def overview(db: Db, now: Now) -> OverviewOut:
         return _allowance(db, b, inputs)
 
     def review() -> TrendCalmReview | None:
-        return known.review if known is not None else trendcalm_store.latest_review(db)
+        if known.trend_calm_failed:
+            return trendcalm_store.latest_review(db)
+        return known.review
 
     def fund_month() -> date | None:
-        if known is not None:
+        if not known.fund_failed:
             return known.fund_month
         month = picks_read.current_month(db)
         return None if month is None else month.month
@@ -558,10 +585,8 @@ def overview(db: Db, now: Now) -> OverviewOut:
         ),
         index=with_book(lambda b, _: _index(db, b), lambda r: OverviewIndexOut(reason=r)),
         allowance=with_book(lambda b, _: allowance(b), lambda r: OverviewAllowanceOut(reason=r)),
-        where=OverviewWhereOut(reason=FAILED)
-        if known is None
-        else with_book(
-            lambda _, h: _where(h, known, plan),
+        where=with_book(
+            lambda _, h: _where(h, known, plan, isinstance(planned, str)),
             lambda r: OverviewWhereOut(reason=r),
             queries=False,
         ),
@@ -570,7 +595,7 @@ def overview(db: Db, now: Now) -> OverviewOut:
             lambda _, h: _largest(h), lambda r: OverviewLargestOut(reason=r), queries=False
         ),
         fund_picks=OverviewFundRuleOut(reason=FAILED)
-        if known is None
+        if known.fund_failed
         else _guarded(
             db,
             lambda: _fund_rule(known, held),
