@@ -14,6 +14,13 @@ describe('Change', () => {
     expect(container).toHaveTextContent('Down ▼−0.80%')
   })
 
+  it('shows a percent to the places asked for, and two by default', () => {
+    const { container, rerender } = render(<Change kind="percent" value="62" decimals={1} />)
+    expect(container).toHaveTextContent('Up ▲+62.0%')
+    rerender(<Change kind="percent" value="62" />)
+    expect(container).toHaveTextContent('Up ▲+62.00%')
+  })
+
   it('shows no arrow and no sign for a flat value', () => {
     const { container } = render(<Change kind="inr" value="-0.004" />)
     expect(container).toHaveTextContent('Unchanged ₹0.00')

@@ -24,4 +24,16 @@ describe('DataTable', () => {
     await user.click(within(table).getByRole('button', { name: 'Name' }))
     expect(onSort).toHaveBeenCalledWith('name')
   })
+
+  it('is named by a visible heading when one is given, with no hidden caption', () => {
+    render(
+      <>
+        <h3 id="reports-heading">Reports this year</h3>
+        <DataTable caption="Research reports" labelledBy="reports-heading" columns={columns} rows={rows} rowKey={(row) => row.id} stacked />
+      </>,
+    )
+    const region = screen.getByRole('region', { name: 'Reports this year' })
+    const table = within(region).getByRole('table', { name: 'Reports this year' })
+    expect(table.querySelector('caption')).toBeNull()
+  })
 })

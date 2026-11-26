@@ -58,6 +58,14 @@ Read the PR that you deploy for extra steps. `PROGRESS.md` records each one unde
 - `uv run alphapulse auth status` says whether a password and a portfolio lock are set, and how many sessions and unlocks are live.
 - `uv run alphapulse job run <name>` runs one job now. Load `app.env` and `worker.env` first, as the worker does.
 
+## When Trend & Calm waits for a missing bar
+
+The `trendcalm` job publishes a review only from whole sessions, and checks each review's month boundary against the market calendar. When a bar it needs is missing, the review waits and nothing wrong is shown.
+
+- **See the wait.** The Trend & Calm page says, under its heading, which review is waiting and for which session's closes. The same is in the `waiting` field of the newest `trendcalm_run` row's `record`.
+- **A late close heals itself.** `daily_bars` reads each target from its last stored bar every hour, so closes that Upstox posts late arrive on their own, and the next `trendcalm` run publishes the review.
+- **A skipped bar does not.** When Upstox skipped a bar, such as a month-end Nifty 50 bar, and a later bar is already stored, `daily_bars` never reads that day again. To repair it, delete the `index_bar` rows of `NIFTY 50` dated after the missing day, then run `uv run alphapulse job run daily_bars` with `app.env` and `worker.env` loaded. The job reads forward from the last stored day again, which refills the missing day and the deleted ones if Upstox now has them. Then run `uv run alphapulse job run trendcalm`, or wait for its hourly slot. If Upstox still has no bar for that day, the review keeps waiting.
+
 ## Secrets
 
 Each secret is one line in a file under `~/code/alphapulse/.data/secrets/`, with mode 600. An env file names the path. Only the process in the table reads the file.

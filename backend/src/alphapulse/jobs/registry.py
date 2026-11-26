@@ -33,6 +33,7 @@ from alphapulse.scoring.backtest import backtest_sectors
 from alphapulse.scoring.runs import score_sectors
 from alphapulse.suggestions.build import build_suggestions
 from alphapulse.tax.rules import tax_rules_recheck
+from alphapulse.trendcalm.store import trendcalm
 from alphapulse.upstox.bars import daily_bars
 from alphapulse.upstox.catalogue import upstox_instruments
 from alphapulse.upstox.fii_dii import fii_dii
@@ -251,6 +252,17 @@ JOBS: Mapping[str, Job] = {
             run=daily_bars,
             blocks_picks=True,
             catch_up=timedelta(days=4),
+        ),
+        Job(
+            name="trendcalm",
+            description="Works out the Trend and Calm rule once each session's closes are "
+            "stored for 95% of its stocks: publishes a review that is due, from the stored "
+            "members of the one before, fills an open review's entry prices once its trade "
+            "session is stored, and stores the record, a fresh walk over all history. Does "
+            "nothing when a run exists for the rule and the latest whole session.",
+            # A few minutes after daily_bars, so a close that lands is used within the hour.
+            schedule="12 * * * *",
+            run=trendcalm,
         ),
         Job(
             name="rules",

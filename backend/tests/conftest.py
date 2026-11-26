@@ -156,6 +156,8 @@ CLEAN_OPS_TABLES = (
     "valuation_upload",
     "picks_plan_line",
     "picks_plan",
+    "trendcalm_run",
+    "trendcalm_review",
 )
 
 # A sequence a rolled-back insert advanced leaves its table empty, so it is found by itself.
