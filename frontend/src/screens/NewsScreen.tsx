@@ -79,7 +79,7 @@ export function NewsScreen() {
     <Page>
       <PageHeader
         title="News"
-        description={`The last ${NEWS_DAYS} days from Upstox for your watchlist and candidates, and from the official SEBI, RBI and PIB feeds. Headlines, summaries and links as each source sent them; AlphaPulse never fetches the articles.`}
+        description={`The last ${NEWS_DAYS} days from Upstox for the stocks you hold, the fund picks and the names on your watchlist or in research, and from the official SEBI, RBI and PIB feeds. Headlines, summaries and links as each source sent them; AlphaPulse never fetches the articles.`}
       />
       {news.isPending && <p className={styles.hint}>Loading the news.</p>}
       {news.isError && (

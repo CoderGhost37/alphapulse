@@ -185,14 +185,13 @@ describe('Market strip', () => {
     expect(dii.getByText('Only 5 sessions are stored, so no 20-session sum.')).toBeInTheDocument()
   })
 
-  it('names what is not built, with its reason', async () => {
+  it('shows no placeholder for what is not built', async () => {
     stubApi()
     renderApp('/market')
 
-    const notBuilt = within(await screen.findByRole('region', { name: 'Not built yet' }))
-    expect(notBuilt.queryByText('Nifty P/E:')).not.toBeInTheDocument()
-    expect(notBuilt.getByText('Next RBI policy date:')).toBeInTheDocument()
-    expect(notBuilt.getByText(/Needs the RBI decision/)).toBeInTheDocument()
+    await screen.findByRole('list', { name: 'Indices' })
+    expect(screen.queryByRole('region', { name: 'Not built yet' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Next RBI policy date/)).not.toBeInTheDocument()
   })
 
   it('says when nothing is stored yet', async () => {

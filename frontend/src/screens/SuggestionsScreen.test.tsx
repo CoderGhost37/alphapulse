@@ -86,6 +86,33 @@ const BONUS: Suggestion = {
   health: BONUS_TERMS,
 }
 
+const DIGEST: Suggestion = {
+  ...RULE,
+  id: 14,
+  kind: 'fund_picks',
+  headline: 'October 2026 fund picks are ready',
+  action: "Consider these changes to follow what India's fund managers hold. Every order is at the market, about the last close, and you place each one yourself.",
+  created_at: '2026-11-25T18:05:00+05:30',
+  state_changed_at: '2026-11-25T18:05:00+05:30',
+  event: null,
+  picks: {
+    message: 'digest',
+    month: '2026-10-01',
+    previous_month: '2026-09-01',
+    file_sha256: '9f2c4e7a1b3d5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8',
+    schemes_read: 472,
+    schemes_expected: 480,
+    holdings_as_of: '2026-10-31',
+    counts: { sell: 1, trim: 1, buy: 1, add: 1 },
+    entered: ['ICICI Bank'],
+    left: ['Hindustan Unilever'],
+    lines: [
+      { action: 'sell', isin: 'INE030A01027', name: 'Hindustan Unilever', shares: '12', amount: '28950.00', close: '2412.50' },
+      { action: 'buy', isin: 'INE090A01021', name: 'ICICI Bank', shares: '20', amount: '25840.00', close: '1292.00' },
+    ],
+  },
+}
+
 function inbox(rows: Suggestion[]): Suggestions {
   const count = (state: Suggestion['state']) => rows.filter((row) => row.state === state).length
   return {
@@ -256,6 +283,18 @@ describe('Alerts', () => {
     await user.click(within(screen.getByRole('group', { name: 'State' })).getByRole('button', { name: 'Acted 1' }))
     expect(await screen.findByText('Nothing acted')).toBeInTheDocument()
     expect(reads.at(-1)?.get('state')).toBe('acted')
+  })
+
+  it('filters for the monthly fund picks digest', async () => {
+    const { reads } = stubApi([RULE, JOB, DIGEST])
+    const user = userEvent.setup()
+    renderApp('/alerts')
+    await screen.findByRole('list', { name: 'Alerts' })
+    await user.click(within(screen.getByRole('group', { name: 'Kind' })).getByRole('button', { name: 'Fund picks' }))
+    await waitFor(() => expect(screen.queryByRole('listitem', { name: '9x21 down fired for HDFCBANK' })).not.toBeInTheDocument())
+    expect(screen.queryByRole('listitem', { name: 'The daily_bars job failed' })).not.toBeInTheDocument()
+    expect(screen.getByRole('listitem', { name: 'October 2026 fund picks are ready' })).toBeInTheDocument()
+    expect(reads.at(-1)?.get('kind')).toBe('fund_picks')
   })
 
   it('snoozes for a day or a week, dismisses, and marks acted with a note', async () => {

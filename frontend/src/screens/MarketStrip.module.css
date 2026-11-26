@@ -90,32 +90,6 @@
   color: var(--ap-warning);
 }
 
-.notBuilt {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ap-space-1);
-  padding: var(--ap-space-3);
-  border: 1px dashed var(--ap-border);
-  border-radius: var(--ap-radius-md);
-}
-
-.notBuilt ul {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ap-space-1);
-  margin: 0;
-  padding-left: var(--ap-space-5);
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ap-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.notBuilt strong {
-  font-weight: 600;
-  color: var(--ap-text);
-}
-
 .field {
   display: flex;
   flex-direction: column;

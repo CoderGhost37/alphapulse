@@ -666,7 +666,7 @@ export function sendRebuildButton(planned: boolean): string {
   return planned ? 'Rebuild the plan' : 'Build the plan'
 }
 
-export const EARLIER_SALES_REBUILD = 'Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Tax.'
+export const EARLIER_SALES_REBUILD = 'Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Holdings.'
 
 /** What the dialog says of the shares it will build from, as of Groww's latest sync time. */
 export function growwSharesLine(syncedAt: string | null): string {
@@ -765,7 +765,7 @@ export function cashLine(plan: PicksPlan): { label: string; value: string } {
   }
 }
 
-const UPLOAD_TRADES = 'Upload your trades on Portfolio, Tax to work it out there.'
+const UPLOAD_TRADES = 'Upload your trades on Portfolio, Holdings to work it out there.'
 
 /** What would give the left-out sales an estimate: uploading trades, or each lot's own reason. */
 function remedies(saleActions: readonly PickAction[]): string[] {

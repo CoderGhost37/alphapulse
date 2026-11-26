@@ -140,16 +140,6 @@ export function MarketStripCard() {
               <FlowTile key={flow.participant} flow={flow} />
             ))}
           </ul>
-          <section className={styles.notBuilt} aria-label="Not built yet">
-            <h3 className={styles.tileName}>Not built yet</h3>
-            <ul>
-              {strip.data.not_built.map((item) => (
-                <li key={item.name}>
-                  <strong>{item.name}:</strong> {item.reason}
-                </li>
-              ))}
-            </ul>
-          </section>
         </>
       )}
     </Card>

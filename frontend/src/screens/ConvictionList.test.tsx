@@ -60,6 +60,17 @@ describe('Bought more', () => {
     expect(screen.getByText(/makes a conviction buy when it held a stock/)).toBeInTheDocument()
   })
 
+  it('says the list never changes what Today says, and explains points added', async () => {
+    stub()
+    renderApp('/picks?list=conviction')
+    expect(await screen.findByText('This list is for information only. It never changes what Today tells you to buy or sell.')).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        "Points added: how far the stock's share of each buying scheme rose in October 2026, added up across those schemes, in percentage points (pp): 5% to 7% is 2 pp. Only schemes that held the stock the month before and bought more of its shares count.",
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('opens a row to show every compared scheme’s before and after', async () => {
     const user = userEvent.setup()
     stub()
@@ -121,6 +132,8 @@ describe('Bought more', () => {
     stub({ detail: 'No fund scheme changes are stored for 2026-10.' }, 404)
     renderApp('/picks?list=conviction')
     expect(await screen.findByText('No scheme by scheme changes are stored for October 2026, so this list cannot be shown for it.')).toBeInTheDocument()
+    expect(screen.getByText('This list is for information only. It never changes what Today tells you to buy or sell.')).toBeInTheDocument()
+    expect(screen.queryByText(/^Points added:/)).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
