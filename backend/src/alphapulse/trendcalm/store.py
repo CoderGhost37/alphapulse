@@ -404,8 +404,11 @@ def _publish(
     due from a whole signal session, each from the stored members of the one before. Closing
     first means a review is never worked out from members still missing their entry prices.
     """
-    # A partial session heals itself: `daily_bars` reads each stock from its last stored bar,
-    # so the missing closes land on a later hourly run, and the next run here tries again.
+    # A partial session heals itself while it is the latest: `daily_bars` reads each target
+    # from its last stored bar, so closes that land late arrive on a later hourly run, and the
+    # next run here tries again. A bar Upstox skipped before a later stored bar is never read
+    # again, so a missing month-end Nifty 50 bar holds the review for good until it is
+    # repaired by hand (docs/DEPLOYMENT.md, "When Trend & Calm waits for a missing bar").
     present = _present(h)
 
     def whole(day: date) -> bool:
