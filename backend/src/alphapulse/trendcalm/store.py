@@ -5,13 +5,13 @@ stores the record. Only this module writes `trendcalm_review` and `trendcalm_run
 import hashlib
 import math
 from array import array
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Date, Float, cast, delete, func, select
+from sqlalchemy import Date, Engine, Float, cast, delete, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
@@ -45,8 +45,9 @@ from alphapulse.trendcalm.rule import (
 
 # The newest runs kept; older ones are deleted.
 RUNS_KEPT = 3
-# How far back the job looks for the latest whole session.
-_RECENT = timedelta(days=21)
+# How far back the job looks for the latest whole session: far enough to hold the
+# `rule.WHOLE_LOOKBACK` sessions the coverage test compares a session with.
+_RECENT = timedelta(days=40)
 _LOCK = int.from_bytes(
     hashlib.blake2b(b"alphapulse.trendcalm", digest_size=8).digest(), "big", signed=True
 )
@@ -78,9 +79,8 @@ def _bar_day() -> Any:
 
 
 def latest_session(session: Session, stocks: Sequence[Stock]) -> date | None:
-    """The latest session whose closes are stored for `PUBLISH_COVERAGE_PCT` percent of the
-    stocks that had a close on the session before. A session counts only once it is whole, so
-    a run never works from a half-stored day.
+    """The latest whole session (`rule.whole_session`), so a run never works from a half-stored
+    day, nor from a day after an empty one.
     """
     ids = [s.instrument_id for s in stocks]
     if not ids:
@@ -107,20 +107,18 @@ def latest_session(session: Session, stocks: Sequence[Stock]) -> date | None:
     if len(days) < 2:
         return None
     day = _bar_day()
-    counts: dict[date, int] = dict(
-        session.execute(
-            select(day, func.count())
-            .where(
-                PriceBar.timeframe == Timeframe.DAY,
-                PriceBar.instrument_id.in_(ids),
-                PriceBar.starts_at >= datetime.combine(days[0], time(), IST),
-            )
-            .group_by(day)
-        ).all()
-    )
+    found: dict[date, set[int]] = {}
+    for on, instrument_id in session.execute(
+        select(day, PriceBar.instrument_id).where(
+            PriceBar.timeframe == Timeframe.DAY,
+            PriceBar.instrument_id.in_(ids),
+            PriceBar.starts_at >= datetime.combine(days[0], time(), IST),
+        )
+    ):
+        found.setdefault(on, set()).add(instrument_id)
+    present = [frozenset(found.get(d, ())) for d in days]
     for k in range(len(days) - 1, 0, -1):
-        have, before = counts.get(days[k], 0), counts.get(days[k - 1], 0)
-        if have > 0 and have * 100 >= before * rule.PUBLISH_COVERAGE_PCT:
+        if rule.whole_session(present.__getitem__, k):
             return days[k]
     return None
 
@@ -220,6 +218,7 @@ def _member_json(m: Member) -> dict[str, Any]:
         "calm_rank": m.calm_rank,
         "r12": _text(m.r12),
         "vol": _text(m.vol),
+        "kept_young": m.kept_young,
     }
 
 
@@ -233,6 +232,7 @@ def _member(row: Mapping[str, Any]) -> Member:
         row["calm_rank"],
         _float(row["r12"]),
         _float(row["vol"]),
+        row.get("kept_young", False),
     )
 
 
@@ -273,14 +273,21 @@ def as_review(row: TrendCalmReview) -> Review:
     )
 
 
-def _store(session: Session, done: Review, now: datetime, is_open: bool) -> TrendCalmReview:
+def _store(
+    session: Session, done: Review, now: datetime, *, is_open: bool, starting_point: bool = False
+) -> TrendCalmReview:
     row = TrendCalmReview(
         trade_date=done.trade,
         signal_date=done.signal,
         published_at=now,
         fingerprint=rule.fingerprint(),
         open=is_open,
-        members={"rows": [_member_json(m) for m in done.members], "eligible": done.eligible},
+        starting_point=starting_point,
+        members={
+            "rows": [_member_json(m) for m in done.members],
+            "eligible": done.eligible,
+            "rule_version": rule.RULE_VERSION,
+        },
         leavers={"rows": [_leaver_json(x) for x in done.leavers]},
         entrants={"rows": list(done.entrants)},
         moved={
@@ -307,11 +314,27 @@ def latest_review(session: Session) -> TrendCalmReview | None:
 
 
 def stored_leavers(session: Session) -> list[StoredLeaver]:
-    return [
-        StoredLeaver(_leaver(x), row.trade_date)
-        for row in stored_reviews(session)
-        for x in row.leavers["rows"]
-    ]
+    """Every stock that left a published review while he could hold it for this rule: since it
+    joined, some review that listed it was published inside its sizing window, so he could have
+    bought it. A review published after its window, such as the starting point, sized nothing.
+    """
+    found: list[StoredLeaver] = []
+    buyable: dict[str, bool] = {}
+    for row in stored_reviews(session):
+        found += [
+            StoredLeaver(_leaver(x), row.trade_date)
+            for x in row.leavers["rows"]
+            if buyable.get(x["isin"], False)
+        ]
+        sized = row.published_at.astimezone(IST).date() <= rule.window_ends(row.trade_date)
+        buyable = {m["isin"]: buyable.get(m["isin"], False) or sized for m in row.members["rows"]}
+    return found
+
+
+def starting_point(session: Session) -> TrendCalmReview | None:
+    return session.scalars(
+        select(TrendCalmReview).where(TrendCalmReview.starting_point).limit(1)
+    ).first()
 
 
 def latest_run(session: Session) -> TrendCalmRun | None:
@@ -332,6 +355,43 @@ def _signals(days: Sequence[date], calendar: Calendar) -> list[tuple[int, date]]
     return out
 
 
+def _missing(days: Sequence[date], i: int, calendar: Calendar) -> date | None:
+    """The first trading session by the market calendar that has no bar around the month
+    boundary after session `i`: the month's last session, or the next month's first. A signal
+    taken from the bars alone would otherwise be an earlier session when the last one's bar is
+    missing. None when both are stored.
+    """
+    day = days[i]
+    following = date(day.year + (day.month == 12), day.month % 12 + 1, 1)
+    last = calendar.previous_trading_day(following)
+    if last != day:
+        return last
+    first = calendar.next_trading_day(day)
+    if i + 1 < len(days) and days[i + 1] != first:
+        return first
+    return None
+
+
+def _present(h: rule.History) -> Callable[[int], frozenset[int]]:
+    """The stocks, by place, with a close on a session, worked out once per session asked."""
+    cache: dict[int, frozenset[int]] = {}
+
+    def present(k: int) -> frozenset[int]:
+        if k not in cache:
+            cache[k] = frozenset(n for n, close in enumerate(h.close) if close[k] == close[k])
+        return cache[k]
+
+    return present
+
+
+@dataclass(frozen=True)
+class Published:
+    written: int
+    # The review that cannot go on yet, as (signal, trade, the session whose closes it awaits):
+    # a due review whose signal session is not whole, or an open one whose trade session is not.
+    waiting: tuple[date, date, date] | None
+
+
 def _publish(
     session: Session,
     h: rule.History,
@@ -339,23 +399,72 @@ def _publish(
     walked: Sequence[Review],
     calendar: Calendar,
     now: datetime,
-) -> int:
-    """Store each review not yet stored, each from the stored members of the one before, and
-    fill the entry prices of an open review once its trade session is stored.
+) -> Published:
+    """Fill and close each open review whose trade session is whole, then store each review
+    due from a whole signal session, each from the stored members of the one before. Closing
+    first means a review is never worked out from members still missing their entry prices.
     """
+    # A partial session heals itself while it is the latest: `daily_bars` reads each target
+    # from its last stored bar, so closes that land late arrive on a later hourly run, and the
+    # next run here tries again. A bar Upstox skipped before a later stored bar is never read
+    # again, so a missing month-end Nifty 50 bar holds the review for good until it is
+    # repaired by hand (docs/DEPLOYMENT.md, "When Trend & Calm waits for a missing bar").
+    present = _present(h)
+
+    def whole(day: date) -> bool:
+        at = h.position.get(day)
+        return at is not None and rule.whole_session(present, at)
+
     written = 0
-    stored = stored_reviews(session)
-    if not stored:
-        if not walked:
-            return 0
-        stored = [_store(session, walked[-1], now, is_open=False)]
+    if not stored_reviews(session):
+        start = next(
+            (
+                done
+                for done in reversed(walked)
+                if whole(done.signal)
+                and whole(done.trade)
+                and _missing(h.days, h.position[done.signal], calendar) is None
+            ),
+            None,
+        )
+        if start is None:
+            return Published(0, None)
+        _store(session, start, now, is_open=False, starting_point=True)
         written += 1
-    latest = stored[-1]
+    for row in stored_reviews(session):
+        if not row.open:
+            continue
+        if not whole(row.trade_date):
+            if row.trade_date > h.days[-1]:
+                # Its trade session is still to come: no wait, and nothing after it is due.
+                session.flush()
+                return Published(written, None)
+            # Nothing later is worked out from members still missing their entry prices.
+            session.flush()
+            return Published(written, (row.signal_date, row.trade_date, row.trade_date))
+        at = h.position[row.trade_date]
+        rows = []
+        for m in row.members["rows"]:
+            if m["entry_price"] is None and m["entered"] == row.trade_date.isoformat():
+                price = rule.to_price(h.value_at(m["isin"], at))
+                m = {**m, "entry_price": None if price is None else str(price)}
+            rows.append(m)
+        row.members = {**row.members, "rows": rows}
+        row.open = False
+        written += 1
+    session.flush()
+    latest = stored_reviews(session)[-1]
     for i, trade in _signals(h.days, calendar):
         if trade <= latest.trade_date or i < rule.YEAR_SESSIONS:
             continue
+        gap = _missing(h.days, i, calendar)
+        if gap is not None:
+            signal = gap if gap.month == h.days[i].month else h.days[i]
+            return Published(written, (signal, calendar.next_trading_day(signal), gap))
+        if not rule.whole_session(present, i):
+            return Published(written, (h.days[i], trade, h.days[i]))
         standing = found.standings.get(i) or rule.boards(h, [i])[i]
-        t = h.position.get(trade)
+        t = h.position.get(trade) if whole(trade) else None
         done = rule.review(
             as_review(latest).members,
             standing,
@@ -363,24 +472,15 @@ def _publish(
             trade,
             rule.entry_prices(h, t),
             found.sectors,
+            rule.prices_on(h),
         )
         latest = _store(session, done, now, is_open=t is None)
         written += 1
-    for row in stored_reviews(session):
-        t = h.position.get(row.trade_date)
-        if not row.open or t is None:
-            continue
-        rows = []
-        for m in row.members["rows"]:
-            if m["entry_price"] is None and m["entered"] == row.trade_date.isoformat():
-                price = rule.to_price(h.value_at(m["isin"], t))
-                m = {**m, "entry_price": None if price is None else str(price)}
-            rows.append(m)
-        row.members = {**row.members, "rows": rows}
-        row.open = False
-        written += 1
-    session.flush()
-    return written
+        if t is None and trade in h.position:
+            # Its trade session is stored but partial: nothing later is worked out from
+            # members still missing their entry prices.
+            return Published(written, (h.days[i], trade, trade))
+    return Published(written, None)
 
 
 def _restated(session: Session, walked: Sequence[Review]) -> bool:
@@ -404,51 +504,84 @@ def inputs(session: Session, last: date) -> tuple[backtest.Inputs, list[Stock]]:
     )
 
 
-def take(session: Session, now: datetime) -> int:
-    """Publish what is due and store one run for the latest whole session, in the caller's
-    transaction. Does nothing once a run exists for this rule and session.
+def take(engine: Engine, now: datetime) -> int:
+    """Publish what is due and store one run for the latest whole session. The reviews are
+    committed before the record is built, so an error in the record cannot undo a review, and
+    the last good run stays. Does nothing once a run exists for this rule and session, unless
+    that run left a review waiting for its signal session's closes.
     """
-    session.execute(select(func.pg_advisory_xact_lock(_LOCK)))
-    stocks = universe(session)
-    last = latest_session(session, stocks)
-    if last is None:
-        return 0
     fingerprint = rule.fingerprint()
-    done = session.scalar(
-        select(TrendCalmRun.id).where(
-            TrendCalmRun.fingerprint == fingerprint, TrendCalmRun.last_session == last
+    with Session(engine) as session:
+        session.execute(select(func.pg_advisory_xact_lock(_LOCK)))
+        stocks = universe(session)
+        last = latest_session(session, stocks)
+        if last is None:
+            return 0
+        done = _run(session, fingerprint, last)
+        unfilled = session.scalar(
+            select(TrendCalmReview.id)
+            .where(TrendCalmReview.open, TrendCalmReview.trade_date <= last)
+            .limit(1)
         )
-    )
-    if done is not None:
-        return 0
-    found, _ = inputs(session, last)
-    h = found.history
-    walked = rule.walk(h, found.standings, found.sectors)
-    written = _publish(session, h, found, walked, load_calendar(session), now)
+        if done is not None and done.record.get("waiting") is None and unfilled is None:
+            return 0
+        found, _ = inputs(session, last)
+        h = found.history
+        walked = rule.walk(h, found.standings, found.sectors)
+        published = _publish(session, h, found, walked, load_calendar(session), now)
+        session.commit()
     if not walked:
-        return written
+        return published.written
     figures = backtest.record(found, walked)
     figures["caveats"] = backtest.caveats(figures)
-    session.add(
-        TrendCalmRun(
-            taken_at=now,
-            fingerprint=fingerprint,
-            last_session=last,
-            restated=_restated(session, walked),
-            record=figures,
-        )
+    figures["waiting"] = (
+        None
+        if published.waiting is None
+        else {
+            "signal_date": published.waiting[0].isoformat(),
+            "trade_date": published.waiting[1].isoformat(),
+            "prices_of": published.waiting[2].isoformat(),
+        }
     )
-    session.flush()
-    keep = select(TrendCalmRun.id).order_by(TrendCalmRun.taken_at.desc(), TrendCalmRun.id.desc())
-    kept = list(session.scalars(keep.limit(RUNS_KEPT)))
-    removed = session.scalars(
-        delete(TrendCalmRun).where(TrendCalmRun.id.not_in(kept)).returning(TrendCalmRun.id)
-    ).all()
-    return written + 1 + len(removed)
+    with Session(engine) as session:
+        session.execute(select(func.pg_advisory_xact_lock(_LOCK)))
+        restated = _restated(session, walked)
+        run = _run(session, fingerprint, last)
+        if run is None:
+            session.add(
+                TrendCalmRun(
+                    taken_at=now,
+                    fingerprint=fingerprint,
+                    last_session=last,
+                    restated=restated,
+                    record=figures,
+                )
+            )
+        else:
+            run.taken_at, run.restated, run.record = now, restated, figures
+        session.flush()
+        keep = select(TrendCalmRun.id).order_by(
+            TrendCalmRun.taken_at.desc(), TrendCalmRun.id.desc()
+        )
+        kept = list(session.scalars(keep.limit(RUNS_KEPT)))
+        removed = session.scalars(
+            delete(TrendCalmRun).where(TrendCalmRun.id.not_in(kept)).returning(TrendCalmRun.id)
+        ).all()
+        session.commit()
+    return published.written + 1 + len(removed)
+
+
+def _run(session: Session, fingerprint: str, last: date) -> TrendCalmRun | None:
+    return session.scalars(
+        select(TrendCalmRun).where(
+            TrendCalmRun.fingerprint == fingerprint, TrendCalmRun.last_session == last
+        )
+    ).first()
 
 
 def trendcalm(context: JobContext) -> int:
-    return take(context.session, context.started_at)
+    """Commits its own work on `context.engine`: see `take`."""
+    return take(context.engine, context.started_at)
 
 
 @dataclass(frozen=True)

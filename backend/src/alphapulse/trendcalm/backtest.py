@@ -10,7 +10,7 @@ history. Prices, amounts, charges and tax are `Decimal`; the statistics are floa
 import math
 import statistics
 from array import array
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -141,6 +141,8 @@ class Walk:
     tax_total: Decimal
     orders: int
     years: float
+    # The book's value in rupees on each session asked for in `points`.
+    points: Mapping[int, Decimal] = field(default_factory=dict)
 
 
 def money(
@@ -152,6 +154,7 @@ def money(
     costs: bool = True,
     taxed: bool = True,
     marks: bool = True,
+    points: Collection[int] = (),
 ) -> Walk:
     """Start at `reviews[first]` by buying its members and follow the model to session `end`."""
     days = found.days
@@ -168,6 +171,7 @@ def money(
     paid_charges = ZERO
     orders = 0
     values = array("d")
+    booked: dict[int, Decimal] = {}
 
     def mark(a: int, b: int) -> None:
         if not marks or b < a:
@@ -183,6 +187,14 @@ def money(
                 if not math.isnan(value):
                     total += quantity * value
             values.append(total)
+            if at in points:
+                booked[at] = cash + sum(
+                    (
+                        sum(x.quantity for x in book) * price(isin, at)
+                        for isin, book in lots.items()
+                    ),
+                    ZERO,
+                )
 
     def fee(side: Side, amount: Decimal) -> Decimal:
         return charges(side, amount).total if costs and amount > 0 else ZERO
@@ -264,6 +276,7 @@ def money(
         tax.total,
         orders,
         years,
+        booked,
     )
 
 
@@ -379,13 +392,20 @@ class Inputs:
     sectors: Mapping[str, str]
 
 
+def chart_points(days: Sequence[date], reviews: Sequence[Review], h: History) -> set[int]:
+    """The first session of the record, each month's last session after it, and the last."""
+    s0 = h.position[reviews[0].trade] if reviews else 0
+    last = len(days) - 1
+    return {k for k in range(s0, last + 1) if k in (s0, last) or days[k + 1].month != days[k].month}
+
+
 def record(found: Inputs, reviews: Sequence[Review]) -> dict[str, object]:
     """Every figure the page shows about the rule's past, as JSON. Percents and rupees are
     strings rounded for display.
     """
     days = found.history.days
     h = found.history
-    main = money(h, reviews)
+    main = money(h, reviews, points=chart_points(days, reviews, h))
     gross = money(h, reviews, costs=False, taxed=False)
     small = money(h, reviews, cash=SMALL_AMOUNT)
     s0, e0 = main.first, main.last
@@ -421,16 +441,15 @@ def record(found: Inputs, reviews: Sequence[Review]) -> dict[str, object]:
         {"year": year, "rule": _round(value), "nifty": _round(nifty_years[year])}
         for year, value in rule_years
     ]
-    chart = []
-    for k in range(s0, e0 + 1):
-        if k in (s0, e0) or days[k + 1].month != days[k].month:
-            chart.append(
-                {
-                    "day": days[k].isoformat(),
-                    "rule": _rupees(series["rule"][k - s0]),
-                    "nifty": _rupees(nifty[k - s0]),
-                }
-            )
+    base = Decimal(repr(found.nifty[s0]))
+    chart = [
+        {
+            "day": days[k].isoformat(),
+            "rule": _rupees(main.points[k]),
+            "nifty": _rupees(START_AMOUNT * Decimal(repr(found.nifty[k])) / base),
+        }
+        for k in sorted(main.points)
+    ]
     nifty_sold = index_sold(found.nifty, days, s0, e0, START_AMOUNT)
     starts = []
     for years in ROLLING_YEARS:
@@ -562,12 +581,21 @@ def caveats(figures: Mapping[str, Any]) -> list[str]:
     lines += [
         '"Calm" names how ten stocks are chosen. It is no limit on how far the book can fall.',
         "The rule has no live record. Every figure here is a replay.",
-        f"A ₹{_indian(Decimal(small['amount']))} book skips any share that costs more than a "
-        f"₹{_indian(slot)} slot, and fixed charges are a larger share of each order.",
+        f"Today a ₹{_indian(Decimal(small['amount']))} book skips any share that costs more "
+        f"than a ₹{_indian(slot)} slot, and fixed charges are a larger share of each order. The "
+        "replay judges that on adjusted prices, so its small book is only a rough guide.",
         "The one-year test for long-term tax uses the model's entry date. Check your own buy "
         "date in Groww before a sale.",
         "Running Fund picks and this rule in one Groww account needs a decision on which rule "
         "owns a stock both name.",
+        "A one-day fall beyond 45% or rise beyond 100% that is not a known real move is taken "
+        "as a corporate action nobody adjusted and scaled out of every earlier close. A real "
+        "crash that large does not show in the record at all: a stock held through it shows no "
+        "loss that day. The stock is then kept out of the rule for a year.",
+        "Old prices are Upstox's, adjusted for every later split and bonus, so the replay cannot "
+        "size an order on the price of the day. A share that cost more than a slot at the time "
+        "can look affordable in the replay, so a small book's record may hold shares it could "
+        "not have bought.",
         f"The closes were cleaned before use: {fixes['ticks']} bad ticks undone, "
         f"{fixes['actions']} unadjusted corporate actions adjusted, and {fixes['demergers']} "
         "confirmed demergers adjusted by their cost share.",

@@ -13,9 +13,11 @@ import hashlib
 import json
 import math
 from array import array
+from bisect import bisect_left
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
@@ -55,7 +57,9 @@ MIN_PRICE = 5.0
 VALUE_CARRY = 60
 MOVE_CARRY = 5
 # A stock with a one-session move beyond these in the last year is not eligible: its prices may
-# hold a corporate action nobody adjusted, or it has just crashed.
+# hold a corporate action nobody adjusted, or it has just crashed. A move past the cleaning's
+# thresholds below is scaled away before this test sees it, so a stock with a bar the cleaning
+# adjusted in the last year is not eligible either.
 MOVE_DOWN = -0.30
 MOVE_UP = 0.45
 
@@ -67,9 +71,13 @@ ACTION_UP, ACTION_DOWN = 1.0, -0.45
 # Yes Bank's fall on 6 Mar 2020, when RBI took it over, really happened.
 REAL_MOVES = frozenset({("INE528G01035", date(2020, 3, 6))})
 
-# A review is published once its signal session's closes are stored for this share of the
-# stocks that had a close on the session before.
+# A session is whole once it and the session before are each covered: closes for this share of
+# the most stocks with a close on any of the WHOLE_LOOKBACK sessions before it, and for this share
+# of the stocks that had a close on the session before, counting only those same stocks. A review
+# is published only from a whole signal session, and its entry prices are filled only from a
+# whole trade session.
 PUBLISH_COVERAGE_PCT = 95
+WHOLE_LOOKBACK = 20
 # Orders are sized only in this many days from a review's trade session.
 ADVICE_DAYS = 30
 
@@ -104,6 +112,7 @@ def _constants() -> dict[str, object]:
         "ACTION": [ACTION_UP, ACTION_DOWN],
         "REAL_MOVES": sorted([isin, day.isoformat()] for isin, day in REAL_MOVES),
         "PUBLISH_COVERAGE_PCT": PUBLISH_COVERAGE_PCT,
+        "WHOLE_LOOKBACK": WHOLE_LOOKBACK,
         "ADVICE_DAYS": ADVICE_DAYS,
     }
 
@@ -143,8 +152,9 @@ def constants_text() -> list[tuple[str, str]]:
         (
             "Eligible",
             f"A close on {MIN_CLOSES} of {YEAR_SESSIONS + 1} sessions and in the last "
-            f"{RECENT_SESSIONS}, a price of ₹{MIN_PRICE:.0f} or more, and no one-session move "
-            f"below {MOVE_DOWN:.0%} or above +{MOVE_UP:.0%} in a year",
+            f"{RECENT_SESSIONS}, a price of ₹{MIN_PRICE:.0f} or more, no one-session move "
+            f"below {MOVE_DOWN:.0%} or above +{MOVE_UP:.0%} in a year, and no close the cleaning "
+            "adjusted in a year; each signal sees the closes as they were cleaned that day",
         ),
         (
             "Trend",
@@ -159,9 +169,15 @@ def constants_text() -> list[tuple[str, str]]:
         ),
         (
             "Sector cap",
-            f"At most {SECTOR_CAP_SLEEVE} of one sector in a group and {SECTOR_CAP_BOOK} in the 20",
+            f"At most {SECTOR_CAP_SLEEVE} of one sector in a group and {SECTOR_CAP_BOOK} in the "
+            "20, tested when a stock enters; a member is never sold for its sector",
         ),
         ("Money", f"Each stock gets a {SLOTS}th of the money; nothing is topped up or trimmed"),
+        (
+            "No price",
+            f"In the record, a held stock with no close for {VALUE_CARRY} sessions is valued at "
+            "₹0, and sold for nothing at the next review",
+        ),
         ("Orders", f"Sized only in the {ADVICE_DAYS} days from a review's trade session"),
     ]
 
@@ -221,10 +237,31 @@ class Fixes:
 
 
 @dataclass(frozen=True)
+class Event:
+    """A rescaling of every close before session `position`: an unexplained jump (`action`)
+    or a confirmed demerger.
+    """
+
+    position: int
+    ratio: float
+    action: bool
+
+
+@dataclass(frozen=True)
+class Cleaned:
+    close: array[float]
+    events: tuple[Event, ...]
+    # Each bad tick's session and the session of the bar that reversed it.
+    ticks: tuple[tuple[int, int], ...]
+    fixes: Fixes
+
+
+@dataclass(frozen=True)
 class History:
     """Every stock's cleaned closes and volumes, aligned to the sessions, NaN where it has no
     bar. `value` is the price a holding is valued at: the cleaned close carried forward at most
-    `VALUE_CARRY` sessions.
+    `VALUE_CARRY` sessions. These use every bar stored; `events` and `ticks` say what was known
+    at an earlier session, so a signal there sees its closes as they were cleaned then.
     """
 
     days: tuple[date, ...]
@@ -233,6 +270,8 @@ class History:
     volume: tuple[array[float], ...]
     value: tuple[array[float], ...]
     fixes: Fixes
+    events: tuple[tuple[Event, ...], ...] = ()
+    ticks: tuple[tuple[tuple[int, int], ...], ...] = ()
 
     @cached_property
     def position(self) -> dict[date, int]:
@@ -263,30 +302,19 @@ def carried(series: Sequence[float], limit: int) -> array[float]:
 
 def clean(
     isin: str, days: Sequence[date], close: Sequence[float], demergers: Iterable[Demerger]
-) -> tuple[array[float], Fixes]:
+) -> Cleaned:
     """The closes the signals and the record both use. Upstox's daily closes hold a few bad
     ticks and some corporate actions it never adjusted, such as old demergers. Left in, an
     unadjusted fall would read as a crash in the record and a jump as a trend in the signal.
-    Splits and bonuses are already in Upstox's prices.
+    Splits and bonuses are already in Upstox's prices. A real crash past the thresholds is
+    scaled away too, so a stock with an adjusted bar in the last year is not eligible.
     """
     out = array("d", close)
     present = [k for k, value in enumerate(out) if not math.isnan(value)]
-    v = [out[k] for k in present]
-    ticks = actions = applied = 0
-    for i in range(1, len(v) - 1):
-        a, b = v[i] / v[i - 1] - 1, v[i + 1] / v[i] - 1
-        if (a > TICK_UP and b < TICK_UP_BACK) or (a < TICK_DOWN and b > TICK_DOWN_BACK):
-            v[i] = v[i - 1]
-            ticks += 1
-    for i in range(len(v) - 1, 0, -1):
-        a = v[i] / v[i - 1] - 1
-        if (a > ACTION_UP or a < ACTION_DOWN) and (isin, days[present[i]]) not in REAL_MOVES:
-            ratio = v[i] / v[i - 1]
-            for j in range(i):
-                v[j] *= ratio
-            actions += 1
-    for k, value in zip(present, v, strict=True):
-        out[k] = value
+    events: list[Event] = []
+    applied = 0
+    # A confirmed demerger explains the move across its ex-date, so it is applied first: the
+    # part that left is never taken for an unexplained jump, nor adjusted twice.
     for demerger in demergers:
         if demerger.isin != isin:
             continue
@@ -294,8 +322,32 @@ def clean(
         for k in present:
             if days[k] < demerger.ex_date:
                 out[k] *= keep
+        events.append(Event(bisect_left(days, demerger.ex_date), keep, action=False))
         applied += 1
-    return out, Fixes(ticks, actions, applied)
+    v = [out[k] for k in present]
+    ticks: list[tuple[int, int]] = []
+    for i in range(1, len(v) - 1):
+        a, b = v[i] / v[i - 1] - 1, v[i + 1] / v[i] - 1
+        if (a > TICK_UP and b < TICK_UP_BACK) or (a < TICK_DOWN and b > TICK_DOWN_BACK):
+            v[i] = v[i - 1]
+            ticks.append((present[i], present[i + 1]))
+    actions = 0
+    for i in range(len(v) - 1, 0, -1):
+        a = v[i] / v[i - 1] - 1
+        if (a > ACTION_UP or a < ACTION_DOWN) and (isin, days[present[i]]) not in REAL_MOVES:
+            ratio = v[i] / v[i - 1]
+            for j in range(i):
+                v[j] *= ratio
+            events.append(Event(present[i], ratio, action=True))
+            actions += 1
+    for k, value in zip(present, v, strict=True):
+        out[k] = value
+    return Cleaned(
+        out,
+        tuple(sorted(events, key=lambda e: e.position)),
+        tuple(ticks),
+        Fixes(len(ticks), actions, applied),
+    )
 
 
 def history(
@@ -305,19 +357,22 @@ def history(
 ) -> History:
     """`stocks` maps each ISIN to its raw closes and volumes, aligned to `days`."""
     isins = tuple(sorted(stocks))
-    closes, volumes, values = [], [], []
+    closes, volumes, values, events, late = [], [], [], [], []
     ticks = actions = applied = 0
     for isin in isins:
         raw, volume = stocks[isin]
-        cleaned, fixes = clean(isin, days, raw, demergers)
+        cleaned = clean(isin, days, raw, demergers)
+        fixes = cleaned.fixes
         ticks, actions, applied = (
             ticks + fixes.ticks,
             actions + fixes.actions,
             applied + fixes.demergers,
         )
-        closes.append(cleaned)
+        closes.append(cleaned.close)
         volumes.append(volume)
-        values.append(carried(cleaned, VALUE_CARRY))
+        values.append(carried(cleaned.close, VALUE_CARRY))
+        events.append(cleaned.events)
+        late.append(cleaned.ticks)
     return History(
         tuple(days),
         isins,
@@ -325,6 +380,8 @@ def history(
         tuple(volumes),
         tuple(values),
         Fixes(ticks, actions, applied),
+        tuple(events),
+        tuple(late),
     )
 
 
@@ -333,12 +390,22 @@ def history(
 
 @dataclass(frozen=True)
 class Measure:
+    """A stock at one signal session. `price` and `traded` are on the closes as cleaned at that
+    session; `value` is the valuation price on today's cleaned closes, which entry prices are
+    compared with. NaN `value` means the two are the same.
+    """
+
     isin: str
     price: float
     r12: float
     r6: float
     vol: float
     traded: float
+    value: float = NAN
+
+    @property
+    def basis(self) -> float:
+        return self.price if math.isnan(self.value) else self.value
 
 
 @dataclass(frozen=True)
@@ -391,6 +458,10 @@ def measures(history: History, positions: Iterable[int]) -> dict[int, list[Measu
     root = math.sqrt(YEAR_SESSIONS)
     for k, isin in enumerate(history.isins):
         close, volume, value = history.close[k], history.volume[k], history.value[k]
+        events = history.events[k] if history.events else ()
+        late = history.ticks[k] if history.ticks else ()
+        jumps = {e.position for e in events if e.action}
+        adjusted = _prefix(1.0 if j in jumps else 0.0 for j in range(len(close)))
         moves = carried(close, MOVE_CARRY)
         has = _prefix(0.0 if math.isnan(c) else 1.0 for c in close)
         n = len(close)
@@ -414,10 +485,25 @@ def measures(history: History, positions: Iterable[int]) -> dict[int, list[Measu
             lo = i - YEAR_SESSIONS
             if has[i + 1] - has[lo] < MIN_CLOSES or has[i + 1] - has[i + 1 - RECENT_SESSIONS] < 1:
                 continue
-            price, p12, p6 = value[i], value[lo], value[i - HALF_SESSIONS]
-            if math.isnan(price) or price < MIN_PRICE or math.isnan(p12) or math.isnan(p6):
+            # A spike whose reversing bar is still to come reads at `i` as an unexplained jump,
+            # which the cleaning would scale away, so the year is not clean.
+            if any(tick <= i < back for tick, back in late):
                 continue
             first = i - YEAR_SESSIONS + 1
+            if adjusted[i + 1] - adjusted[first] > 0:
+                continue
+            # The closes as cleaned at `i` differ from today's by the events since, one ratio
+            # for the whole stock: returns and volatility are the same, price and value are not.
+            scale = 1.0
+            for event in events:
+                if event.position > i:
+                    scale *= event.ratio
+            full, p12, p6 = value[i], value[lo], value[i - HALF_SESSIONS]
+            if math.isnan(full) or math.isnan(p12) or math.isnan(p6):
+                continue
+            price = full / scale
+            if price < MIN_PRICE:
+                continue
             if bad_sum[i + 1] - bad_sum[first] > 0:
                 continue
             m = n_sum[i + 1] - n_sum[first]
@@ -438,7 +524,13 @@ def measures(history: History, positions: Iterable[int]) -> dict[int, list[Measu
             median = traded[mid] if len(traded) % 2 else (traded[mid - 1] + traded[mid]) / 2
             found[i].append(
                 Measure(
-                    isin, price, price / p12 - 1, price / p6 - 1, math.sqrt(variance) * root, median
+                    isin,
+                    price,
+                    full / p12 - 1,
+                    full / p6 - 1,
+                    math.sqrt(variance) * root,
+                    median / scale,
+                    full,
                 )
             )
     return found
@@ -506,6 +598,9 @@ class Member:
     calm_rank: int | None = None
     r12: float | None = None
     vol: float | None = None
+    # It stayed at this review only by the young-winner test, past `KEEP_RANK`. An entrant or a
+    # re-picked leaver never carries it.
+    kept_young: bool = False
 
 
 @dataclass(frozen=True)
@@ -551,9 +646,13 @@ def review(
     trade: date,
     entry_price: Callable[[str], Decimal | None],
     sectors: Mapping[str, str],
+    price_on: Callable[[str, date], float | None] | None = None,
 ) -> Review:
     """One review from the members of the review before. `entry_price` is a new member's price
-    at the trade session, None before its closes arrive.
+    at the trade session, None before its closes arrive. `price_on` is a stock's valuation
+    price on a day on today's closes: the young-winner test compares the signal's price with
+    it on the entry date, so a split since entry cannot turn a winner into a loser. Without
+    it, or with no price that day, the stored entry price is used.
     """
     kept: list[Member] = []
     leavers: list[Leaver] = []
@@ -567,14 +666,17 @@ def review(
             )
             continue
         rank = standing.trend_rank if m.sleeve is Sleeve.TREND else standing.calm_rank
+        entered_at = price_on(m.isin, m.entered) if price_on is not None else None
+        if entered_at is None or math.isnan(entered_at):
+            entered_at = None if m.entry_price is None else float(m.entry_price)
         young = (
             not long_term(m.entered, trade)
-            and m.entry_price is not None
-            and standing.measure.price > float(m.entry_price)
+            and entered_at is not None
+            and standing.measure.basis > entered_at
         )
         keep = YOUNG_KEEP_RANK if young else KEEP_RANK
         if rank <= keep:
-            kept.append(m)
+            kept.append(replace(m, kept_young=rank > KEEP_RANK))
         else:
             leavers.append(
                 Leaver(m.isin, m.sleeve, m.entered, m.entry_price, LeftWhy.RANK, rank, keep)
@@ -621,6 +723,7 @@ def review(
                 standing.calm_rank,
                 standing.measure.r12,
                 standing.measure.vol,
+                m.kept_young,
             )
         )
     return Review(
@@ -635,6 +738,27 @@ def review(
     )
 
 
+def whole_session(present: Callable[[int], AbstractSet[Hashable]], k: int) -> bool:
+    """Whether session `k` is whole, from the stocks with a close on each session."""
+    return k >= 2 and _covered(present, k) and _covered(present, k - 1)
+
+
+def _covered(present: Callable[[int], AbstractSet[Hashable]], k: int) -> bool:
+    today, before = present(k), present(k - 1)
+    if not today or not before:
+        return False
+    most = max(len(present(j)) for j in range(max(0, k - WHOLE_LOOKBACK), k))
+    return (
+        len(today) * 100 >= most * PUBLISH_COVERAGE_PCT
+        and len(today & before) * 100 >= len(before) * PUBLISH_COVERAGE_PCT
+    )
+
+
+def kept_to(member: Member) -> int | None:
+    """The rank a member kept by the young-winner test was kept to. None for any other."""
+    return YOUNG_KEEP_RANK if member.kept_young else None
+
+
 def month_ends(days: Sequence[date]) -> list[int]:
     """Positions of each month's last session, where the next session is stored."""
     return [i for i in range(len(days) - 1) if days[i].month != days[i + 1].month]
@@ -647,6 +771,16 @@ def signal_positions(days: Sequence[date], months: Sequence[int] = SIGNAL_MONTHS
 def entry_prices(found: History, at: int | None) -> Callable[[str], Decimal | None]:
     def price(isin: str) -> Decimal | None:
         return None if at is None else to_price(found.value_at(isin, at))
+
+    return price
+
+
+def prices_on(found: History) -> Callable[[str, date], float | None]:
+    """A stock's valuation price on a session, on today's cleaned closes."""
+
+    def price(isin: str, day: date) -> float | None:
+        at = found.position.get(day)
+        return None if at is None else found.value_at(isin, at)
 
     return price
 
@@ -669,7 +803,13 @@ def walk(
         if found.days[t] < start or i not in standings:
             continue
         done = review(
-            members, standings[i], found.days[i], found.days[t], entry_prices(found, t), sectors
+            members,
+            standings[i],
+            found.days[i],
+            found.days[t],
+            entry_prices(found, t),
+            sectors,
+            prices_on(found),
         )
         out.append(done)
         members = done.members
@@ -680,14 +820,14 @@ def next_review(after: date, calendar: Calendar) -> tuple[date, date]:
     """The signal and trade sessions of the first review whose signal is after `after`."""
     year, month = after.year, after.month
     while True:
-        month += 1
-        if month > 12:
-            year, month = year + 1, 1
         if month in SIGNAL_MONTHS:
             following = date(year + (month == 12), month % 12 + 1, 1)
             signal = calendar.previous_trading_day(following)
             if signal > after:
                 return signal, calendar.next_trading_day(signal)
+        month += 1
+        if month > 12:
+            year, month = year + 1, 1
 
 
 # ---------------------------------------------------------------- advice
@@ -716,7 +856,12 @@ class NoPrice:
     pass
 
 
-Sizing = Shares | AboveSlot | NoPrice
+@dataclass(frozen=True)
+class StalePrice:
+    """Its latest close is older than the session before the latest stored one."""
+
+
+Sizing = Shares | AboveSlot | NoPrice | StalePrice
 
 
 @dataclass(frozen=True)
@@ -750,6 +895,8 @@ class LeftLine:
     quantity: Decimal | None
     # Its rank on the fund list, when Fund picks lists it.
     fund_rank: int | None
+    # It leaves at a review still to trade: it is a member until `left_on`.
+    pending: bool = False
 
 
 @dataclass(frozen=True)
@@ -765,6 +912,8 @@ class Advice:
     left: tuple[LeftLine, ...]
     buy_amount: Decimal = field(default=Decimal(0))
     buy_charges: Decimal = field(default=Decimal(0))
+    # Today is in the 30 days from the review's trade session, sized or not.
+    in_window: bool = False
 
 
 def window_ends(trade: date) -> date:
@@ -779,14 +928,21 @@ def advise(
     budget: Decimal,
     today: date,
     fund_ranks: Mapping[str, int],
+    *,
+    book_known: bool = True,
+    fresh_from: date | None = None,
 ) -> Advice:
     """What to do for one book. A member he does not hold is a buy of a slot, a `SLOTS`th of
     `budget`. A member he holds is a fact, never a top-up, a trim or a claim on the budget. A
     stock that left is information, not a sale: the app does not know which of his shares he
     bought for this rule. In the days orders are sized in it lists every leaver of the latest
-    review; at any time, every leaver he still holds. No other holding is listed.
+    review; at any time, every leaver he still holds. No other holding is listed. Nothing is
+    sized unless `book_known`: Groww's latest sync is his whole book today, so a buy is never
+    sized for a stock he already holds. A buy is sized only from a close on or after
+    `fresh_from`, the session before the latest stored one.
     """
-    sizing = latest.trade <= today <= window_ends(latest.trade)
+    in_window = latest.trade <= today <= window_ends(latest.trade)
+    sizing = book_known and in_window
     slot = (budget / SLOTS).quantize(PAISA, rounding=ROUND_DOWN)
     buys, held = [], []
     spent = fees = Decimal(0)
@@ -800,6 +956,8 @@ def advise(
         if sizing:
             if close is None or close.price <= 0:
                 found = NoPrice()
+            elif fresh_from is not None and close.day < fresh_from:
+                found = StalePrice()
             else:
                 shares = int(slot // close.price)
                 if shares < 1:
@@ -823,7 +981,7 @@ def advise(
         quantity = holdings.get(isin)
         holds = quantity is not None and quantity > 0
         # Outside the days orders are sized in, a stock that left is listed only while he holds it.
-        if not holds and (stored.left_on != latest.trade or not sizing):
+        if not holds and (stored.left_on != latest.trade or not in_window):
             continue
         left.append(
             LeftLine(
@@ -832,6 +990,7 @@ def advise(
                 closes.get(isin),
                 quantity if holds else None,
                 fund_ranks.get(isin),
+                today < stored.left_on,
             )
         )
     left.sort(key=lambda line: (-line.left_on.toordinal(), line.leaver.isin))
@@ -846,6 +1005,7 @@ def advise(
         tuple(left),
         spent,
         fees,
+        in_window,
     )
 
 

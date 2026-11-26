@@ -1,5 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Waves } from 'lucide-react'
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   useTrendCalm,
   useTrendCalmAdvice,
@@ -22,28 +23,41 @@ import { LoadFailed } from '../components/LoadFailed'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { Input } from '../components/ui/input'
-import { formatAboutInr, formatIstDate, formatIstMonth, formatPercent, formatRupees, formatShares } from '../lib/format'
+import { formatAboutInr, formatIstDate, formatIstMonth, formatPercent, formatRupees, formatShares, istDateOf } from '../lib/format'
 import { PortfolioOnly, UnlockForm } from '../shell/PortfolioGate'
 import styles from './TrendCalmScreen.module.css'
 import {
   INDEX_FUND_NOTE,
   NO_EFFORT,
-  NO_GROWW,
-  RESTATED,
+  CHART_NOTE,
+  REFRESH_FAILED,
   SELL_ALL,
   SHORT_TERM,
   TRACKING_NOTE,
   calmReason,
+  expiredLine,
   fellTo,
+  keptLine,
+  leavingOn,
+  WARNINGS,
+  firstPublished,
   fundStill,
+  growwWaiting,
   leftWhen,
   leftWhy,
   monthPair,
   openLine,
+  restatedLine,
   sleeveName,
+  dueLine,
+  stalePrice,
+  staleInWindow,
   startThen,
   totalLine,
-  trendReason,
+  trendAfter,
+  trendBefore,
+  upcomingLine,
+  waitingLine,
   windowLine,
   youHold,
 } from './trendCalmSentences'
@@ -55,6 +69,7 @@ const BUDGET_PATTERN = /^[0-9]{1,12}(\.[0-9]{1,2})?$/
 export function TrendCalmScreen() {
   const reading = useTrendCalm()
   const page = reading.data?.kind === 'page' ? reading.data.page : null
+  useNewDayReadsAgain()
   return (
     <Page>
       <PageHeader
@@ -81,7 +96,11 @@ function Dates({ page }: { page: TrendCalm }) {
         Latest review: <strong>{formatIstDate(page.review.trade_date)}</strong> · Next review: <strong>{formatIstDate(page.next_review.trade_date)}</strong>
       </p>
       {page.review.open && <p className={styles.status}>{openLine(page.review.trade_date, page.review.signal_date)}</p>}
-      {page.restated && <p className={styles.status}>{RESTATED}</p>}
+      {page.waiting && !(page.review.open && page.waiting.trade_date === page.review.trade_date) && (
+        <p className={styles.status}>{waitingLine(page.waiting.trade_date, page.waiting.prices_of)}</p>
+      )}
+      {page.restated && <p className={styles.status}>{restatedLine(page.review.rule_version, page.rule_version)}</p>}
+      {page.first_published && <p>{firstPublished(page.first_published.published_on, page.first_published.review_date)}</p>}
     </div>
   )
 }
@@ -137,6 +156,7 @@ function MoneyAndAdvice() {
   const fieldId = useId()
   const problemId = useId()
   const advice = useTrendCalmAdvice(budget)
+  const today = useToday()
   const invalid = !validBudget(draft.trim())
 
   function submit(event: FormEvent) {
@@ -184,27 +204,67 @@ function MoneyAndAdvice() {
       <Card title="What to do">
         {advice.isPending && <p role="status">Working out what to do.</p>}
         {advice.isError && <LoadFailed message={advice.error.message} onRetry={() => void advice.refetch()} retrying={advice.isFetching} />}
-        {advice.data && <Advice advice={advice.data} />}
+        {advice.data && <Advice advice={advice.data} refreshFailed={advice.isError} today={today} />}
         <p className={styles.note}>{TRACKING_NOTE}</p>
       </Card>
     </>
   )
 }
 
-function Advice({ advice }: { advice: TrendCalmAdvice }) {
+/**
+ * Reviews and sizes start and end on IST day boundaries, so a new day reads the page and the
+ * advice again together, whatever the last answers said: one day never shows two reviews.
+ */
+function useNewDayReadsAgain() {
+  const queryClient = useQueryClient()
+  const today = useToday()
+  const readOn = useRef(today)
+  useEffect(() => {
+    if (readOn.current === today) return
+    readOn.current = today
+    void queryClient.invalidateQueries({ queryKey: ['trendcalm'] })
+  }, [today, queryClient])
+}
+
+/** Today's IST date, read again each minute so a tab left open sees the day change. */
+function useToday(): string {
+  const [today, setToday] = useState(() => istDateOf(Date.now()))
+  useEffect(() => {
+    const timer = setInterval(() => setToday(istDateOf(Date.now())), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  return today
+}
+
+function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; refreshFailed: boolean; today: string }) {
+  // Sizes are good only to their last day, and only while the advice could be read again.
+  const expired = advice.sizes_until !== null && today > advice.sizes_until
+  const sizing = advice.sizing && !expired && !refreshFailed
   const sized = advice.buys.filter((buy) => buy.sizing === 'shares')
+  let lead: string
+  // The header names a wait for the review shown; here only a wait for another review leads.
+  if (advice.waiting !== null && advice.waiting.trade_date !== advice.review_date)
+    lead = waitingLine(advice.waiting.trade_date, advice.waiting.prices_of)
+  else if (advice.upcoming_trade !== null) lead = upcomingLine(advice.upcoming_trade)
+  else if (!advice.in_window && advice.next_review <= today) lead = dueLine(advice.next_review)
+  else if (!advice.in_window) lead = startThen(advice.next_review)
+  else if (advice.groww_waiting === 'stale_groww_sync') lead = staleInWindow(advice.window_ends)
+  else if (advice.groww_waiting !== null) lead = growwWaiting(advice.groww_waiting)
+  else if (sizing) lead = windowLine(advice.review_date, advice.sizes_until ?? advice.window_ends)
+  else if (refreshFailed && advice.sizing) lead = REFRESH_FAILED
+  else if (expired && advice.sizes_until !== null) lead = expiredLine(advice.sizes_until)
+  else lead = startThen(advice.next_review)
   return (
     <div className={styles.advice}>
-      {advice.holdings_as_of === null && <p className={styles.status}>{NO_GROWW}</p>}
-      {advice.sizing ? <p>{windowLine(advice.review_date, advice.window_ends)}</p> : <p className={styles.lead}>{startThen(advice.next_review)}</p>}
+      <p className={sizing ? undefined : styles.lead}>{lead}</p>
       {advice.left.length > 0 && (
         <Group title="Left the list">
           {advice.left.map((line) => (
-            <LeftRow key={line.isin} line={line} />
+            <LeftRow key={line.isin} line={line} known={advice.groww_waiting === null} />
           ))}
         </Group>
       )}
-      {advice.sizing ? (
+      {sizing ? (
         <>
           {advice.buys.length > 0 && (
             <Group title="Buy">
@@ -266,11 +326,20 @@ function Row({ name, symbol, sleeve, size, reason, extra }: { name: string; symb
 }
 
 function Reason({ sleeve, reason }: { sleeve: TrendCalmMember['sleeve']; reason: TrendCalmReason }) {
-  if (sleeve === 'calm') return <>{calmReason(reason)}</>
+  const kept = reason.kept_to === null ? null : keptLine(reason.kept_to)
+  if (sleeve === 'calm')
+    return (
+      <>
+        {calmReason(reason)}
+        {kept}
+      </>
+    )
   return (
     <>
-      Up {reason.r12_pct !== null ? <Change kind="percent" value={reason.r12_pct} /> : '–'}
-      {trendReason(reason)}
+      {trendBefore(reason)}
+      {reason.r12_pct !== null ? <Change kind="percent" value={reason.r12_pct} decimals={1} /> : '–'}
+      {trendAfter(reason)}
+      {kept}
     </>
   )
 }
@@ -294,6 +363,9 @@ function BuyRow({ buy }: { buy: TrendCalmBuy }) {
     case 'no_price':
       size = <strong>No price yet</strong>
       break
+    case 'stale_price':
+      size = <strong>{stalePrice(buy.price?.close_date ?? null)}</strong>
+      break
     case 'not_sized':
       size = null
   }
@@ -304,23 +376,23 @@ function HeldRow({ held }: { held: TrendCalmHeld }) {
   return <Row name={held.name} symbol={held.symbol} sleeve={held.sleeve} size={<strong>{youHold(held.quantity)}</strong>} reason={<Reason sleeve={held.sleeve} reason={held.reason} />} />
 }
 
-function LeftRow({ line }: { line: TrendCalmLeft }) {
+function LeftRow({ line, known }: { line: TrendCalmLeft; known: boolean }) {
   return (
     <Row
       name={line.name}
       symbol={line.symbol}
       sleeve={line.sleeve}
-      size={line.quantity !== null ? <strong>{youHold(line.quantity)}</strong> : <span>You hold none.</span>}
+      size={line.quantity !== null ? <strong>{youHold(line.quantity)}</strong> : known ? <span>You hold none.</span> : undefined}
       reason={
         <>
-          {leftWhen(line)} {leftWhy(line)}
+          {line.pending ? leavingOn(line) : leftWhen(line)} {leftWhy(line)}
         </>
       }
       extra={
-        (line.quantity !== null || line.fund_rank !== null) && (
+        ((line.quantity !== null && !line.pending) || line.fund_rank !== null) && (
           <ul className={styles.facts}>
-            {line.quantity !== null && <li>{SELL_ALL}</li>}
-            {line.quantity !== null && <li>{SHORT_TERM}</li>}
+            {line.quantity !== null && !line.pending && <li>{SELL_ALL}</li>}
+            {line.quantity !== null && !line.pending && <li>{SHORT_TERM}</li>}
             {line.fund_rank !== null && <li>{fundStill(line.fund_rank)}</li>}
           </ul>
         )
@@ -332,6 +404,7 @@ function LeftRow({ line }: { line: TrendCalmLeft }) {
 // ---------------------------------------------------------------- the 20
 
 function Members({ page }: { page: TrendCalm }) {
+  const today = useToday()
   const columns: Column<TrendCalmMember>[] = [
     {
       id: 'stock',
@@ -346,7 +419,7 @@ function Members({ page }: { page: TrendCalm }) {
     { id: 'sleeve', header: 'Group', cell: (row) => <span className={`${styles.tag} ${row.sleeve === 'trend' ? styles.trend : styles.calm}`}>{sleeveName(row.sleeve)}</span> },
     { id: 'since', header: 'Since', cell: (row) => formatIstDate(row.since) },
     { id: 'sector', header: 'Sector', cell: (row) => row.sector_name ?? '–' },
-    { id: 'year', header: '12 months', numeric: true, cell: (row) => (row.r12_pct === null ? '–' : <Change kind="percent" value={row.r12_pct} />) },
+    { id: 'year', header: '12 months', numeric: true, cell: (row) => (row.r12_pct === null ? '–' : <Change kind="percent" value={row.r12_pct} decimals={1} />) },
     { id: 'vol', header: 'Volatility', numeric: true, cell: (row) => formatPercent(row.vol_pct, { decimals: 1 }) },
     {
       id: 'close',
@@ -359,22 +432,22 @@ function Members({ page }: { page: TrendCalm }) {
   return (
     <Card title="The 20" description={`From the review of ${formatIstDate(page.review.trade_date)}, out of the ${page.review.universe_size} most traded.`}>
       <SectorBar members={page.members} />
-      <DataTable caption="The rule's 20 stocks" columns={columns} rows={ordered} rowKey={(row) => row.isin} stacked />
+      <DataTable caption="The rule's 20 stocks" columns={labelled(columns)} rows={ordered} rowKey={(row) => row.isin} stacked />
       {(page.entrants.length > 0 || page.leavers.length > 0 || page.moved.length > 0) && (
         <div className={styles.changes}>
           {page.entrants.length > 0 && (
             <p>
-              <strong>Joined at this review:</strong> {page.entrants.map((stock) => `${stock.name} (${sleeveName(stock.sleeve)})`).join(', ')}.
+              <strong>{today < page.review.trade_date ? 'Joins at this review:' : 'Joined at this review:'}</strong> {page.entrants.map((stock) => `${stock.name} (${sleeveName(stock.sleeve)})`).join(', ')}.
             </p>
           )}
           {page.leavers.length > 0 && (
             <p>
-              <strong>Left at this review:</strong> {page.leavers.map((stock) => `${stock.name} (${sleeveName(stock.sleeve)})`).join(', ')}.
+              <strong>{today < page.review.trade_date ? 'Leaves at this review:' : 'Left at this review:'}</strong> {page.leavers.map((stock) => `${stock.name} (${sleeveName(stock.sleeve)})`).join(', ')}.
             </p>
           )}
           {page.moved.length > 0 && (
             <p>
-              <strong>Moved group:</strong>{' '}
+              <strong>{today < page.review.trade_date ? 'Moves group:' : 'Moved group:'}</strong>{' '}
               {page.moved.map((stock) => `${stock.name} (${sleeveName(stock.from_sleeve)} to ${sleeveName(stock.to_sleeve)})`).join(', ')}.
             </p>
           )}
@@ -423,6 +496,7 @@ function Pct({ value }: { value: string | null }) {
 }
 
 function Record({ page }: { page: TrendCalm }) {
+  const ids = useId()
   const record = page.record
   const whole = record.periods.find((period) => period.key === 'whole')
   const points = record.chart.map((point) => ({ label: formatIstMonth(point.day), value: point.rule }))
@@ -461,8 +535,13 @@ function Record({ page }: { page: TrendCalm }) {
         <div className={styles.tiles}>
           <Tile title="Rule, after charges and tax" value={whole?.rule ?? null} fall={record.worst_fall.rule} />
           <Tile title="Nifty 50 index" value={whole?.nifty ?? null} fall={record.worst_fall.nifty} />
+          <ul className={styles.warnings} aria-label="Read with these">
+            {WARNINGS.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
         </div>
-        <p>{fellTo(record.small.amount, record.small.fell_to)}</p>
+        <p>{fellTo(record.small.worst_fall, record.small.amount, record.small.fell_to)}</p>
         <p>
           Sold and taxed on the last day, {formatRupees(record.start_amount)} became {formatRupees(record.sold.rule)} (<Pct value={record.sold.rule_pct} /> a year), against{' '}
           {formatRupees(record.sold.nifty)} (<Pct value={record.sold.nifty_pct} /> a year) in the Nifty 50 bought and sold on the same days.
@@ -478,14 +557,19 @@ function Record({ page }: { page: TrendCalm }) {
           name="Rule"
           compare={{ name: 'Nifty 50', values: nifty }}
         />
-        <DataTable caption="A year, by period, against what picking among the same stocks adds" columns={periodColumns} rows={record.periods} rowKey={(row) => row.key} stacked />
+        <p className={styles.note}>{CHART_NOTE}</p>
+        <TableHeading id={`${ids}-periods`} text="A year, by period, against what picking among the same stocks adds" />
+        <DataTable caption="A year, by period, against what picking among the same stocks adds" labelledBy={`${ids}-periods`} columns={labelled(periodColumns)} rows={record.periods} rowKey={(row) => row.key} stacked />
         <p className={styles.note}>
           Worst falls: rule {formatPercent(record.worst_fall.rule, { decimals: 1 })}, before charges and tax {formatPercent(record.worst_fall.gross, { decimals: 1 })}, all 100 in equal parts{' '}
           {formatPercent(record.worst_fall.basket, { decimals: 1 })}, Nifty 50 {formatPercent(record.worst_fall.nifty, { decimals: 1 })}.
         </p>
-        <DataTable caption={`Each calendar year. Ahead in ${record.years_ahead} of ${record.calendar_years.length}.`} columns={yearColumns} rows={record.calendar_years} rowKey={(row) => String(row.year)} stacked />
-        <DataTable caption="Starting at each review and selling, taxed, after a few years" columns={startColumns} rows={record.starts} rowKey={(row) => String(row.years)} stacked />
-        <DataTable caption="The same rule reviewed in other months" columns={pairColumns} rows={record.month_pairs} rowKey={(row) => row.months.join('-')} stacked />
+        <TableHeading id={`${ids}-years`} text={`Each calendar year: ahead of the Nifty 50 in ${record.years_ahead} of ${record.calendar_years.length}`} />
+        <DataTable caption={`Each calendar year. Ahead in ${record.years_ahead} of ${record.calendar_years.length}.`} labelledBy={`${ids}-years`} columns={labelled(yearColumns)} rows={record.calendar_years} rowKey={(row) => String(row.year)} stacked />
+        <TableHeading id={`${ids}-starts`} text="Starting at each review and selling, taxed, after a few years" />
+        <DataTable caption="Starting at each review and selling, taxed, after a few years" labelledBy={`${ids}-starts`} columns={labelled(startColumns)} rows={record.starts} rowKey={(row) => String(row.years)} stacked />
+        <TableHeading id={`${ids}-pairs`} text="The same rule reviewed in other months" />
+        <DataTable caption="The same rule reviewed in other months" labelledBy={`${ids}-pairs`} columns={labelled(pairColumns)} rows={record.month_pairs} rowKey={(row) => row.months.join('-')} stacked />
         <p className={styles.note}>
           With {formatRupees(record.small.amount)} the rule made <Pct value={record.small.marked_pct} /> a year, and paid {formatRupees(record.small.charges_total)} in charges.
         </p>
@@ -503,6 +587,27 @@ function Record({ page }: { page: TrendCalm }) {
       </div>
     </Card>
   )
+}
+
+function TableHeading({ id, text }: { id: string; text: string }) {
+  return (
+    <h3 id={id} className={styles.tableHeading}>
+      {text}
+    </h3>
+  )
+}
+
+/** Each cell names its column too, shown only where a stacked table hides its header row. */
+function labelled<Row>(columns: readonly Column<Row>[]): Column<Row>[] {
+  return columns.map((column) => ({
+    ...column,
+    cell: (row: Row) => (
+      <>
+        <span className={styles.cellLabel}>{column.header}: </span>
+        {column.cell(row)}
+      </>
+    ),
+  }))
 }
 
 function Tile({ title, value, fall }: { title: string; value: string | null; fall: string }) {

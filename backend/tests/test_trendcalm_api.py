@@ -10,11 +10,14 @@ from api_client import api_client, lock_portfolio
 from conftest import FakeClock
 from fastapi.testclient import TestClient
 from picks_seed import groww
-from sqlalchemy import Engine
+from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session
-from trendcalm_seed import market
+from trendcalm_seed import isin, market
 
+from alphapulse import trendcalm_api
 from alphapulse.api import create_app
+from alphapulse.models import PriceBar, ProviderStatus
+from alphapulse.models.enums import Provider
 from alphapulse.settings import Settings
 from alphapulse.trendcalm import rule, store
 
@@ -30,8 +33,8 @@ def client_at(engine: Engine, at: datetime) -> TestClient:
 def seeded(clean_ops: Engine) -> Iterator[dict[int, int]]:
     with Session(clean_ops) as session:
         ids = market(session)
-        store.take(session, TRADE)
         session.commit()
+    store.take(clean_ops, TRADE)
     yield ids
 
 
@@ -97,6 +100,7 @@ def test_in_the_thirty_days_a_member_he_lacks_is_sized_and_one_he_holds_is_a_fac
     body = response.json()
     assert (body["budget"], body["slot"], body["sizing"]) == ("150000.00", "7500.00", True)
     assert body["review_date"] == "2025-06-02"
+    assert body["buys"][0]["reason"]["signal_date"] == "2025-05-30"
     assert body["window_ends"] == "2025-07-01"
     assert [(h["isin"], h["quantity"]) for h in body["held"]] == [(held, "7")]
     assert held not in {b["isin"] for b in body["buys"]}
@@ -133,3 +137,269 @@ def test_the_advice_needs_the_portfolio_unlock(clean_ops: Engine, seeded: dict[i
     with client_at(clean_ops, TRADE) as client:
         assert advice(client).status_code == 423
         assert client.get("/api/trendcalm").status_code == 200
+
+
+def test_with_no_groww_sync_nothing_is_sized_and_it_says_why(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    assert (body["sizing"], body["groww_waiting"], body["sizes_until"]) == (
+        False,
+        "no_groww_sync",
+        None,
+    )
+    assert {b["sizing"] for b in body["buys"]} == {"not_sized"}
+
+
+def test_a_stale_groww_sync_sizes_nothing_and_a_synced_empty_account_sizes_all(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        groww(session, date(2025, 5, 28), [])
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        stale = advice(client).json()
+        with Session(clean_ops) as session:
+            groww(session, date(2025, 5, 30), [])
+            session.commit()
+        synced = advice(client).json()
+
+    assert (stale["sizing"], stale["groww_waiting"]) == (False, "stale_groww_sync")
+    assert (synced["sizing"], synced["groww_waiting"]) == (True, None)
+    # Groww's sync of Friday 30 May counts as fresh only to the next session, Monday 2 Jun.
+    assert synced["sizes_until"] == "2025-06-02"
+    assert synced["in_window"] is True
+    assert len(synced["buys"]) == 2 * rule.SLEEVE_SIZE
+
+
+def test_after_the_signal_the_advice_names_the_open_review_that_trades_next(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with client_at(clean_ops, datetime(2025, 5, 31, 6, 0, tzinfo=UTC)) as client:
+        body = advice(client).json()
+
+    assert body["upcoming_trade"] == "2025-06-02"
+    assert body["sizing"] is False
+
+
+def test_the_starting_points_leavers_are_never_listed(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        start = store.starting_point(session)
+        latest = store.latest_review(session)
+        assert start is not None and latest is not None
+        named = {m["isin"] for m in latest.members["rows"]} | {
+            x["isin"] for x in latest.leavers["rows"]
+        }
+        number = next(k for k in seeded if isin(k) not in named)
+        start.leavers = {
+            "rows": [
+                {
+                    "isin": isin(number),
+                    "sleeve": "trend",
+                    "entered": "2024-06-03",
+                    "entry_price": "100",
+                    "why": "rank",
+                    "rank": 30,
+                    "keep_rank": 20,
+                }
+            ]
+        }
+        groww(session, date(2025, 5, 30), [(seeded[number], "2", "100")])
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+        page = client.get("/api/trendcalm").json()
+
+    assert isin(number) not in {x["isin"] for x in body["left"]}
+    assert page["first_published"] == {"published_on": "2025-06-02", "review_date": "2024-12-02"}
+    assert page["waiting"] is None
+    assert page["rule_version"] == page["review"]["rule_version"] == rule.RULE_VERSION
+
+
+def test_with_no_review_the_advice_is_404(clean_ops: Engine) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        response = advice(client)
+
+    assert response.status_code == 404
+
+
+def test_a_held_leaver_says_when_fund_picks_lists_it(
+    clean_ops: Engine, seeded: dict[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with Session(clean_ops) as session:
+        gone = leave(session, seeded)
+        start = store.starting_point(session)
+        assert start is not None
+        start.published_at = datetime(2024, 12, 2, 10, 0, tzinfo=UTC)
+        session.commit()
+    monkeypatch.setattr(trendcalm_api, "_fund_ranks", lambda _db: {gone: 12})
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    assert [(x["isin"], x["quantity"], x["fund_rank"]) for x in body["left"]] == [(gone, "3", 12)]
+
+
+def leave(session: Session, ids: dict[int, int]) -> str:
+    """Make the first stock of the starting review a leaver of the latest one, and hold it."""
+    start = store.starting_point(session)
+    latest = store.latest_review(session)
+    assert start is not None and latest is not None
+    gone = start.members["rows"][0]
+    latest.members = {
+        **latest.members,
+        "rows": [m for m in latest.members["rows"] if m["isin"] != gone["isin"]],
+    }
+    latest.leavers = {
+        "rows": [
+            {
+                "isin": gone["isin"],
+                "sleeve": gone["sleeve"],
+                "entered": gone["entered"],
+                "entry_price": gone["entry_price"],
+                "why": "rank",
+                "rank": 33,
+                "keep_rank": 20,
+            }
+        ]
+    }
+    groww(session, date(2025, 5, 30), [(ids[int(gone["isin"][3:8])], "3", "100")])
+    return str(gone["isin"])
+
+
+def test_a_leaver_is_his_to_sell_only_if_he_could_have_bought_it(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = leave(session, seeded)
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        late = advice(client).json()
+        with Session(clean_ops) as session:
+            start = store.starting_point(session)
+            assert start is not None
+            start.published_at = datetime(2024, 12, 2, 10, 0, tzinfo=UTC)
+            session.commit()
+        on_time = advice(client).json()
+        page = client.get("/api/trendcalm").json()
+
+    assert gone not in {x["isin"] for x in late["left"]}
+    assert [(x["isin"], x["pending"]) for x in on_time["left"]] == [(gone, False)]
+    assert gone in {x["isin"] for x in page["leavers"]}
+
+
+def test_a_leaver_of_a_review_still_to_trade_has_not_left_yet(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = leave(session, seeded)
+        start = store.starting_point(session)
+        assert start is not None
+        start.published_at = datetime(2024, 12, 2, 10, 0, tzinfo=UTC)
+        session.commit()
+    with client_at(clean_ops, datetime(2025, 5, 31, 6, 0, tzinfo=UTC)) as client:
+        body = advice(client).json()
+
+    assert [(x["isin"], x["left_on"], x["pending"]) for x in body["left"]] == [
+        (gone, "2025-06-02", True)
+    ]
+
+
+def test_outside_the_window_the_advice_says_so_whatever_groww_says(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with client_at(clean_ops, TRADE + timedelta(days=45)) as client:
+        body = advice(client).json()
+
+    assert (body["in_window"], body["groww_waiting"]) == (False, "no_groww_sync")
+
+
+def test_an_incomplete_groww_sync_sizes_nothing(clean_ops: Engine, seeded: dict[int, int]) -> None:
+    with Session(clean_ops) as session:
+        groww(session, date(2025, 5, 30), [(seeded[1], "2", "100")])
+        status = session.get(ProviderStatus, Provider.GROWW)
+        assert status is not None
+        status.holdings = 2
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    assert (body["sizing"], body["groww_waiting"]) == (False, "incomplete_groww_sync")
+
+
+def test_a_member_with_no_recent_close_waits_for_its_price(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        latest = store.latest_review(session)
+        assert latest is not None
+        quiet = latest.members["rows"][0]["isin"]
+        session.execute(
+            delete(PriceBar).where(
+                PriceBar.instrument_id == seeded[int(quiet[3:8])],
+                PriceBar.starts_at >= datetime(2025, 5, 29, tzinfo=UTC) - timedelta(hours=6),
+            )
+        )
+        groww(session, date(2025, 5, 30), [])
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    rows = {b["isin"]: b for b in body["buys"]}
+    assert (rows[quiet]["sizing"], rows[quiet]["shares"]) == ("stale_price", None)
+    assert rows[quiet]["price"]["close_date"] == "2025-05-28"
+
+
+def test_the_advice_names_a_review_waiting_for_prices(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        run = store.latest_run(session)
+        assert run is not None
+        run.record = {
+            **run.record,
+            "waiting": {
+                "signal_date": "2025-11-28",
+                "trade_date": "2025-12-01",
+                "prices_of": "2025-11-28",
+            },
+        }
+        session.commit()
+    with client_at(clean_ops, datetime(2025, 12, 3, 6, 0, tzinfo=UTC)) as client:
+        body = advice(client).json()
+
+    assert body["waiting"] == {
+        "signal_date": "2025-11-28",
+        "trade_date": "2025-12-01",
+        "prices_of": "2025-11-28",
+    }
+
+
+def test_a_fresh_groww_sync_sizes_nothing_from_closes_stalled_by_a_price_outage(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        groww(session, date(2025, 6, 5), [])
+        session.commit()
+    # Friday 6 Jun 2025, 10:00 IST: the bars stopped after 30 May, Groww synced on the 5th.
+    with client_at(clean_ops, datetime(2025, 6, 6, 4, 30, tzinfo=UTC)) as client:
+        body = advice(client).json()
+
+    assert body["groww_waiting"] is None
+    assert {b["sizing"] for b in body["buys"]} == {"stale_price"}
+
+
+def test_on_a_trade_days_morning_the_previous_close_still_sizes(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        groww(session, date(2025, 5, 30), [])
+        session.commit()
+    # Monday 2 Jun 2025, 09:00 IST: Friday's closes are the latest there can be.
+    with client_at(clean_ops, datetime(2025, 6, 2, 3, 30, tzinfo=UTC)) as client:
+        body = advice(client).json()
+
+    assert "shares" in {b["sizing"] for b in body["buys"]}

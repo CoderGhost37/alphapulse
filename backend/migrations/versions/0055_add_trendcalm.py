@@ -26,6 +26,7 @@ def upgrade() -> None:
         sa.Column("published_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("fingerprint", sa.String(length=64), nullable=False),
         sa.Column("open", sa.Boolean(), nullable=False),
+        sa.Column("starting_point", sa.Boolean(), nullable=False),
         sa.Column("members", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("leavers", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("entrants", postgresql.JSONB(astext_type=sa.Text()), nullable=False),

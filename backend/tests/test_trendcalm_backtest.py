@@ -157,3 +157,131 @@ def test_worst_fall_and_a_years_return() -> None:
         backtest.a_year(100, 121, date(2020, 1, 1), date(2022, 1, 1)), 10.0, abs_tol=0.01
     )
     assert rule.SLOTS == 20
+
+
+def test_the_caveats_say_a_cleaned_crash_does_not_show() -> None:
+    figures = {
+        "month_pairs": [{"marked": "12.7"}, {"marked": "16.1"}],
+        "starts": [{"years": 5, "count": 31, "ahead": 31}],
+        "small": {"amount": "150000"},
+        "fixes": {"ticks": 1, "actions": 2, "demergers": 3},
+    }
+
+    lines = backtest.caveats(figures)
+
+    assert any("does not show in the record at all" in line for line in lines)
+    assert not any("reads smaller" in line for line in lines)
+
+
+def test_the_caveats_say_old_prices_are_adjusted_for_later_splits() -> None:
+    figures = {
+        "month_pairs": [{"marked": "12.7"}, {"marked": "16.1"}],
+        "starts": [{"years": 5, "count": 31, "ahead": 31}],
+        "small": {"amount": "150000"},
+        "fixes": {"ticks": 1, "actions": 2, "demergers": 3},
+    }
+
+    lines = backtest.caveats(figures)
+
+    assert any("adjusted for every later split and bonus" in line for line in lines)
+    assert any("only a rough guide" in line for line in lines)
+
+
+def test_the_month_end_points_are_rupees_worked_out_exactly() -> None:
+    found = book({"A": [100.1, 100.1, 100.3, 100.7]})
+
+    walked = backtest.money(
+        found, [at(found, 1, ["A"])], cash=Decimal(2000), costs=False, points={2, 3}
+    )
+
+    # One twentieth of 2000 buys 0 shares at 100.1, so the book is cash plus 0 shares.
+    assert walked.points == {2: Decimal(2000), 3: Decimal(2000)}
+    bigger = backtest.money(
+        found, [at(found, 1, ["A"])], cash=Decimal(200000), costs=False, points={3}
+    )
+    shares = int(Decimal(10000) // Decimal("100.1"))
+    assert bigger.points == {
+        3: Decimal(200000) - shares * Decimal("100.1") + shares * Decimal("100.7")
+    }
+
+
+def test_the_tax_year_rolls_before_the_final_sale() -> None:
+    days = sessions(40, date(2024, 3, 1))
+    april = next(k for k, d in enumerate(days) if d.month == 4)
+    prices_a = [100.0] * 40
+    prices_a[5] = 200.0
+    prices_b = [100.0] * 40
+    for k in range(april, 40):
+        prices_b[k] = 50.0
+    found = History(
+        tuple(days),
+        ("A", "B"),
+        (array("d", prices_a), array("d", prices_b)),
+        (array("d", prices_a), array("d", prices_b)),
+        (array("d", prices_a), array("d", prices_b)),
+        Fixes(0, 0, 0),
+    )
+
+    walked = backtest.money(
+        found, [at(found, 1, ["A"]), at(found, 5, ["B"])], cash=Decimal(2000), costs=False
+    )
+
+    # March: 1 share of A sold 100 up, taxed short-term. April's loss on B is next year's, so
+    # it cannot refund March's tax.
+    assert walked.tax_before == Decimal("20.80")
+    assert walked.tax_total == Decimal("20.80")
+
+
+def test_the_matched_basket_holds_each_month_ends_universe_in_equal_parts() -> None:
+    days = sessions(45, date(2024, 1, 1))
+    ends = rule.month_ends(days)
+    a = [100.0] * 45
+    b = [100.0 + k for k in range(45)]
+    found = History(
+        tuple(days),
+        ("A", "B"),
+        (array("d", a), array("d", b)),
+        (array("d", a), array("d", b)),
+        (array("d", a), array("d", b)),
+        Fixes(0, 0, 0),
+    )
+
+    def board(*isins: str) -> rule.Board:
+        return rule.Board(
+            len(isins),
+            tuple(
+                rule.Standing(rule.Measure(k, 100.0, 0.1, 0.1, 0.2, 1e6), 0.0, n, n)
+                for n, k in enumerate(isins, 1)
+            ),
+        )
+
+    values = backtest.basket(found, {ends[0]: board("A", "B"), ends[1]: board("B")}, ends[0] + 1)
+
+    first = ends[0] + 1
+    assert values[0] == 1.0
+    k = ends[1] + 1
+    level = (1.0 + b[k] / b[first]) / 2
+    assert math.isclose(values[k - first], level)
+    assert math.isclose(values[-1], level * b[-1] / b[k])
+
+
+def test_a_held_stock_with_no_price_for_sixty_sessions_is_valued_at_nothing() -> None:
+    prices = [100.0, 100.0] + [math.nan] * 70 + [100.0]
+    close = array("d", prices)
+    found = History(
+        tuple(sessions(len(prices))),
+        ("A",),
+        (close,),
+        (close,),
+        (rule.carried(prices, rule.VALUE_CARRY),),
+        Fixes(0, 0, 0),
+    )
+
+    walked = backtest.money(
+        found, [at(found, 1, ["A"]), at(found, 70, [])], cash=Decimal(2000), costs=False
+    )
+
+    assert walked.values[0] == 2000.0
+    assert walked.values[rule.VALUE_CARRY + 1] == 1900.0
+    assert walked.sold == Decimal(1900)
+    assert "valued at ₹0" in dict(rule.constants_text())["No price"]

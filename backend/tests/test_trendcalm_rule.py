@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from alphapulse.market_calendar import Calendar, Holiday
+from alphapulse.models import TrendCalmReview
 from alphapulse.trendcalm import rule
 from alphapulse.trendcalm.rule import (
     AboveSlot,
@@ -23,6 +24,7 @@ from alphapulse.trendcalm.rule import (
     Sleeve,
     StoredLeaver,
 )
+from alphapulse.trendcalm.store import as_review
 
 NAN = math.nan
 TRADE = date(2026, 6, 1)
@@ -48,33 +50,36 @@ def isin(k: int) -> str:
 
 def test_a_spike_that_reverses_next_bar_takes_the_previous_close() -> None:
     d = days(5)
-    up, _ = rule.clean("INE000001010", d, [100, 250, 101, 102, 103], [])
-    down, fixes = rule.clean("INE000001010", d, [100, 40, 99, 100, 101], [])
+    up = rule.clean("INE000001010", d, [100, 250, 101, 102, 103], [])
+    down = rule.clean("INE000001010", d, [100, 40, 99, 100, 101], [])
 
-    assert list(up) == [100, 100, 101, 102, 103]
-    assert list(down) == [100, 100, 99, 100, 101]
-    assert fixes.ticks == 1
+    assert list(up.close) == [100, 100, 101, 102, 103]
+    assert list(down.close) == [100, 100, 99, 100, 101]
+    assert down.fixes.ticks == 1
+    assert down.ticks == ((1, 2),)
 
 
 def test_an_unexplained_jump_scales_every_earlier_close_and_a_named_real_move_stays() -> None:
     d = days(4, date(2020, 3, 4))
-    split, fixes = rule.clean("INE000001010", d, [1000, 1010, 505, 510], [])
-    yes_bank, kept = rule.clean("INE528G01035", d, [37.0, 36.8, 16.6, 16.0], [])
+    split = rule.clean("INE000001010", d, [1000, 1010, 505, 510], [])
+    yes_bank = rule.clean("INE528G01035", d, [37.0, 36.8, 16.6, 16.0], [])
 
-    assert [round(x, 6) for x in split] == [500, 505, 505, 510]
-    assert fixes.actions == 1
-    assert list(yes_bank) == [37.0, 36.8, 16.6, 16.0]
-    assert kept.actions == 0
+    assert [round(x, 6) for x in split.close] == [500, 505, 505, 510]
+    assert split.fixes.actions == 1
+    assert [(e.position, e.action) for e in split.events] == [(2, True)]
+    assert list(yes_bank.close) == [37.0, 36.8, 16.6, 16.0]
+    assert yes_bank.fixes.actions == 0
 
 
 def test_a_confirmed_demerger_scales_the_closes_before_its_ex_date_by_the_part_kept() -> None:
     d = days(4)
-    found, fixes = rule.clean(
+    found = rule.clean(
         "INE000001010", d, [100, 100, NAN, 70], [Demerger("INE000001010", d[2], Decimal(30))]
     )
 
-    assert [round(x, 6) if not math.isnan(x) else None for x in found] == [70, 70, None, 70]
-    assert fixes.demergers == 1
+    assert [round(x, 6) if not math.isnan(x) else None for x in found.close] == [70, 70, None, 70]
+    assert found.fixes.demergers == 1
+    assert [(e.position, e.action) for e in found.events] == [(2, False)]
 
 
 def test_a_close_is_carried_forward_only_so_far() -> None:
@@ -444,3 +449,210 @@ def test_outside_the_thirty_days_only_a_leaver_he_holds_is_listed() -> None:
     )
 
     assert [x.leaver.isin for x in advice.left] == [isin(3)]
+
+
+# ---------------------------------------------------------------- what was known at a signal
+
+
+def flat(n: int, price: float = 10.0) -> list[float]:
+    """A quiet walk around `price` with a small daily wobble, so its volatility is above 0."""
+    return [price * (1.002 if k % 2 else 0.998) for k in range(n)]
+
+
+def test_a_later_unexplained_jump_does_not_reach_back_to_an_earlier_signal() -> None:
+    n = 400
+    prices = flat(n)
+    # An unadjusted corporate action 100 sessions after the signal: the price falls to 40%.
+    prices = [p * (0.4 if k >= 360 else 1.0) for k, p in enumerate(prices)]
+    found = rule.measures(history_of({"INE000000A10": prices}, n), [259])[259]
+
+    assert [m.isin for m in found] == ["INE000000A10"]
+    assert math.isclose(found[0].price, prices[259])
+    assert math.isclose(
+        found[0].traded, sorted(p * 1000 for p in prices[134:260])[63], rel_tol=0.01
+    )
+
+
+def test_a_spike_is_not_fixed_before_the_bar_that_reverses_it() -> None:
+    n = 300
+    prices = flat(n)
+    prices[280] = prices[279] * 2.5
+    stock = history_of({"INE000000A10": prices}, n)
+
+    found = rule.measures(stock, [280, 285])
+
+    assert found[280] == []
+    assert [m.isin for m in found[285]] == ["INE000000A10"]
+
+
+def test_a_stock_whose_jump_was_cleaned_away_is_not_eligible_for_a_year() -> None:
+    n = 600
+    prices = flat(n, 30.0)
+    prices = [p * (0.5 if k >= 300 else 1.0) for k, p in enumerate(prices)]
+    stock = history_of({"INE000000A10": prices}, n)
+
+    found = rule.measures(stock, [299, 300, 551, 552])
+
+    assert [len(found[i]) for i in (299, 300, 551, 552)] == [1, 0, 0, 1]
+
+
+def test_a_confirmed_demerger_leaves_the_stock_eligible() -> None:
+    n = 300
+    d = days(n)
+    prices = [p * (1.0 if k >= 280 else 1.3) for k, p in enumerate(flat(n))]
+    volume = array("d", [1000.0]) * n
+    stock = rule.history(
+        d,
+        {"INE000000A10": (array("d", prices), volume)},
+        [Demerger("INE000000A10", d[280], Decimal("23.0769"))],
+    )
+
+    assert len(rule.measures(stock, [290])[290]) == 1
+
+
+def test_the_young_winner_test_reads_the_entry_from_the_current_prices() -> None:
+    # A published review stored an entry price of 200; a 2-for-1 split later halved every
+    # stored price, so the stock now reads 100 on its entry date and 150 at the signal.
+    row = TrendCalmReview(
+        trade_date=date(2025, 12, 1),
+        signal_date=date(2025, 11, 28),
+        universe_size=100,
+        members={
+            "rows": [
+                {
+                    "isin": isin(1),
+                    "sleeve": "trend",
+                    "entered": "2025-12-01",
+                    "entry_price": "200",
+                    "trend_rank": 5,
+                    "calm_rank": 60,
+                    "r12": "0.3",
+                    "vol": "0.2",
+                }
+            ]
+        },
+        leavers={"rows": []},
+        entrants={"rows": [isin(1)]},
+        moved={"rows": []},
+    )
+    (published,) = as_review(row).members
+    order = list(range(100, 140))
+    order.insert(34, 1)
+    board = ranked(order, list(range(200, 240)), price=150.0)
+
+    without = rule.review([published], board, SIGNAL, TRADE, lambda _: None, {})
+    with_prices = rule.review(
+        [published], board, SIGNAL, TRADE, lambda _: None, {}, price_on=lambda _isin, _day: 100.0
+    )
+
+    assert [x.isin for x in without.leavers] == [isin(1)]
+    assert with_prices.leavers == ()
+    kept = next(m for m in with_prices.members if m.isin == isin(1))
+    assert kept.entry_price == Decimal(200)
+
+
+def test_the_next_review_counts_the_month_it_starts_in() -> None:
+    calendar = Calendar.of([])
+
+    assert rule.next_review(date(2026, 5, 4), calendar) == (date(2026, 5, 29), date(2026, 6, 1))
+    assert rule.next_review(date(2026, 5, 29), calendar)[0] == date(2026, 11, 30)
+    assert rule.next_review(date(2026, 6, 1), calendar)[0] == date(2026, 11, 30)
+    assert rule.next_review(date(2026, 11, 2), calendar)[0] == date(2026, 11, 30)
+
+
+def test_nothing_is_sized_while_his_book_is_unknown() -> None:
+    advice = rule.advise(
+        latest([member(1, Sleeve.TREND)]),
+        [],
+        {},
+        {isin(1): close("700")},
+        Decimal(150000),
+        TRADE,
+        {},
+        book_known=False,
+    )
+
+    assert not advice.sizing
+    assert [line.sizing for line in advice.buys] == [None]
+
+
+def test_the_exact_rule_says_the_sector_cap_is_tested_on_entry_only() -> None:
+    caps = dict(rule.constants_text())["Sector cap"]
+
+    assert "tested when a stock enters" in caps
+    assert "never sold for its sector" in caps
+
+
+def test_a_confirmed_demerger_owns_its_fall_and_is_never_an_unexplained_jump() -> None:
+    d = days(4)
+    found = rule.clean(
+        "INE000001010", d, [100, 100, 35, 35], [Demerger("INE000001010", d[2], Decimal(65))]
+    )
+
+    assert [round(x, 6) for x in found.close] == [35, 35, 35, 35]
+    assert found.fixes.actions == 0
+    assert [(e.position, e.action) for e in found.events] == [(2, False)]
+
+
+def test_a_stock_with_a_confirmed_large_demerger_stays_eligible() -> None:
+    n = 300
+    d = days(n)
+    prices = [p * (1.0 if k >= 280 else 1 / 0.35) for k, p in enumerate(flat(n, 30.0))]
+    volume = array("d", [1000.0]) * n
+    stock = rule.history(
+        d,
+        {"INE000000A10": (array("d", prices), volume)},
+        [Demerger("INE000000A10", d[280], Decimal(65))],
+    )
+
+    assert len(rule.measures(stock, [290])[290]) == 1
+
+
+def sets(*sizes: int) -> list[frozenset[int]]:
+    return [frozenset(range(n)) for n in sizes]
+
+
+def test_a_session_is_whole_only_when_it_and_the_one_before_hold_95_percent() -> None:
+    assert rule.whole_session(sets(500, 500, 480).__getitem__, 2)
+    assert not rule.whole_session(sets(500, 250, 240).__getitem__, 2)
+    assert not rule.whole_session(sets(500, 500, 0).__getitem__, 2)
+
+
+def test_coverage_counts_the_stocks_that_closed_on_both_sessions() -> None:
+    before = frozenset(range(480))
+    today = frozenset(range(436)) | frozenset(range(1000, 1020))
+    present = [before, before, today]
+
+    assert not rule.whole_session(present.__getitem__, 2)
+
+
+def test_only_a_member_kept_by_the_young_winner_test_says_it_was_kept() -> None:
+    order = list(range(100, 140))
+    order.insert(34, 1)
+    young = member(1, Sleeve.TREND, date(2025, 12, 1), "90")
+    # Eight of one sector at the top: the caps let a stock ranked past 20 enter.
+    sectors = {isin(k): "banks" for k in range(100, 125)}
+    found = run([young], ranked(order, list(range(200, 240)), price=100.0), sectors)
+
+    kept = {m.isin: rule.kept_to(m) for m in found.members}
+    assert kept[isin(1)] == 40
+    entrants = [m for m in found.members if m.isin in found.entrants]
+    assert any((m.trend_rank or 0) > 20 for m in entrants if m.sleeve is Sleeve.TREND)
+    assert all(kept[m.isin] is None for m in entrants)
+
+
+def test_a_buy_is_sized_only_from_a_current_close() -> None:
+    advice = rule.advise(
+        latest([member(1, Sleeve.TREND), member(2, Sleeve.CALM)]),
+        [],
+        {},
+        {isin(1): Close(date(2026, 5, 27), Decimal(700)), isin(2): close("700")},
+        Decimal(150000),
+        TRADE,
+        {},
+        fresh_from=date(2026, 5, 29),
+    )
+
+    sizes = {line.member.isin: line.sizing for line in advice.buys}
+    assert sizes[isin(1)] == rule.StalePrice()
+    assert isinstance(sizes[isin(2)], Shares)

@@ -37,6 +37,8 @@ export function useTrendCalmAdvice(budget: string | null) {
   return useQuery({
     queryKey: ['trendcalm', 'advice', budget],
     enabled: budget !== null,
+    // Sizes last only so long, so a tab coming back reads them again.
+    refetchOnWindowFocus: 'always',
     queryFn: async (): Promise<TrendCalmAdvice> => {
       const { data, response } = await api.POST('/api/trendcalm/advice', { body: { budget: budget ?? '' } })
       if (!data || !response.ok) throw new Error(`What to do could not be worked out (HTTP ${response.status}).`)
