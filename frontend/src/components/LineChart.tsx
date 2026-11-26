@@ -23,6 +23,12 @@ interface LineChartProps {
    * to the tooltip. A `series` line keeps the brand series colour, never green or red.
    */
   tone?: 'series' | 'price'
+  /**
+   * A second line drawn against the same axis, such as an index beside a book, with one value
+   * per point. `name` names the first line and `compare.name` the second in the legend.
+   */
+  name?: string
+  compare?: { name: string; values: readonly string[] }
 }
 
 const DEFAULT_WIDTH = 720
@@ -49,10 +55,11 @@ function tooltipPosition(at: number) {
   return { left: `${at * 100}%`, transform: `translateX(${shift})` }
 }
 
-function layout(points: readonly LinePoint[], width: number) {
+function layout(points: readonly LinePoint[], width: number, compare: readonly string[] = []) {
   const values = points.map((point) => Number(point.value))
+  const other = compare.map(Number)
   const last = points.length - 1
-  const ticks = niceTicks(Math.min(...values), Math.max(...values))
+  const ticks = niceTicks(Math.min(...values, ...other), Math.max(...values, ...other))
   const left = Math.max(PAD.left, ...ticks.map((tick) => tickText(tick).length * AXIS_CHAR + 8))
   const endText = shortValue(points[last]?.value ?? '0')
   const tagWidth = endText.length * END_CHAR + 2 * TAG.padX
@@ -68,6 +75,9 @@ function layout(points: readonly LinePoint[], width: number) {
   const path = values
     .map((value, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(value).toFixed(1)}`)
     .join('')
+  const comparePath = other
+    .map((value, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(value).toFixed(1)}`)
+    .join('')
   const bottom = (top + plotHeight).toFixed(1)
   const area = `${path}L${x(last).toFixed(1)},${bottom}L${x(0).toFixed(1)},${bottom}Z`
 
@@ -81,7 +91,7 @@ function layout(points: readonly LinePoint[], width: number) {
   const end = endBeside
     ? { text: endText, x: x(last) + TAG.gap, y: y(values[last]!), width: tagWidth }
     : { text: endText, x: x(last) - tagWidth, y: TOP_LABEL / 2, width: tagWidth }
-  return { width, values, ticks, x, y, path, area, xLabels, left, plotWidth, top, plotHeight, end }
+  return { width, values, ticks, x, y, path, comparePath, area, xLabels, left, plotWidth, top, plotHeight, end }
 }
 
 /** The one place a line's colour is chosen: `series`, or the sign of a price's change. */
@@ -90,7 +100,7 @@ function lineTone(tone: 'series' | 'price', points: readonly LinePoint[]) {
   return signOfDecimal(changeBetween(points[0]!.value, points[points.length - 1]!.value).diff)
 }
 
-export function LineChart({ summary, points, unit, tone = 'series' }: LineChartProps) {
+export function LineChart({ summary, points, unit, tone = 'series', name, compare }: LineChartProps) {
   const tooltipId = useId()
   // A url(#id) fill reference is safest with plain characters, and useId adds punctuation.
   const gradientId = `area${useId().replace(/[^\w-]/g, '')}`
@@ -100,7 +110,7 @@ export function LineChart({ summary, points, unit, tone = 'series' }: LineChartP
   // A tap, a click or the keyboard pins a point until another is chosen; a mouse hover only previews.
   const [selected, setSelected] = useState<number | null>(null)
   const [hovered, setHovered] = useState<number | null>(null)
-  const geometry = useMemo(() => layout(points, width), [points, width])
+  const geometry = useMemo(() => layout(points, width, compare?.values), [points, width, compare?.values])
 
   useEffect(() => {
     if (selected === null) return
@@ -185,6 +195,7 @@ export function LineChart({ summary, points, unit, tone = 'series' }: LineChartP
           </text>
         ))}
         <path d={geometry.area} fill={`url(#${gradientId})`} />
+        {compare && <path className={styles.compareLine} d={geometry.comparePath} />}
         <path className={styles.line} d={geometry.path} />
         <circle className={styles.dot} cx={geometry.x(last)} cy={geometry.y(geometry.values[last]!)} r={4} />
         <rect
@@ -233,14 +244,33 @@ export function LineChart({ summary, points, unit, tone = 'series' }: LineChartP
                 )}
               </span>
             )}
+            {compare && compare.values[shown] !== undefined && (
+              <>
+                <span className={styles.compareKey} aria-hidden />
+                <span className={styles.compareValue}>
+                  {compare.values[shown]} <span className={styles.label}>{compare.name}</span>
+                </span>
+              </>
+            )}
             <span className={styles.label}>
-              <span className={styles.period}>{points[shown]!.label}</span> · {unit}
+              <span className={styles.period}>{points[shown]!.label}</span> · {name ? `${name}, ` : ''}
+              {unit}
             </span>
           </div>
         ) : (
           <p className={styles.placeholder}>Tap the chart to read a value</p>
         )}
       </div>
+      {compare && (
+        <figcaption className={styles.legend}>
+          <span>
+            <span className={styles.key} aria-hidden /> {name}
+          </span>
+          <span>
+            <span className={styles.compareKey} aria-hidden /> {compare.name}
+          </span>
+        </figcaption>
+      )}
     </figure>
   )
 }

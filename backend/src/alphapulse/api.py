@@ -52,6 +52,8 @@ from alphapulse.tax_api import router as tax_router
 from alphapulse.tax_desk_api import router as tax_desk_router
 from alphapulse.themes_api import router as themes_router
 from alphapulse.trades_api import router as trades_router
+from alphapulse.trendcalm_api import advice_router as trendcalm_advice_router
+from alphapulse.trendcalm_api import router as trendcalm_router
 from alphapulse.universe_api import router as universe_router
 from alphapulse.valuation_api import router as valuation_router
 from alphapulse.watchlist_api import router as watchlist_router
@@ -91,6 +93,7 @@ OPEN_ROUTERS = (
     valuation_router,
     corporate_actions_router,
     picks_router,
+    trendcalm_router,
 )
 # His book. Once a portfolio lock is set these also need this browser's unlock.
 PORTFOLIO_ROUTERS = (
@@ -105,6 +108,7 @@ PORTFOLIO_ROUTERS = (
     suggestions_router,
     connections_router,
     records_router,
+    trendcalm_advice_router,
 )
 
 

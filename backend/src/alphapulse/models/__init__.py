@@ -104,6 +104,7 @@ from alphapulse.models.tax import (
     TaxRule,
 )
 from alphapulse.models.themes import Theme, ThemeEvidence, ThemeSectorExposure
+from alphapulse.models.trendcalm import TrendCalmReview, TrendCalmRun
 from alphapulse.models.universe import (
     CapList,
     CapListCapture,
@@ -208,6 +209,8 @@ __all__ = [
     "ThemeSectorExposure",
     "Thesis",
     "Transaction",
+    "TrendCalmReview",
+    "TrendCalmRun",
     "UpstoxInstrument",
     "UserSettings",
     "ValuationUpload",

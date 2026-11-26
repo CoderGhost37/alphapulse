@@ -146,6 +146,14 @@ def _unsaved(session: Session, broker: BrokerBook | None) -> bool:
     return status.holdings is not None and status.holdings > len(broker.snapshots)
 
 
+def groww_waiting(session: Session, broker: BrokerBook | None, today: date) -> PlanWaiting | None:
+    """Why Groww's latest sync is not his whole book today, by the same test a plan needs."""
+    previous = load_calendar(session).previous_trading_day(today)
+    return plan.groww_waiting(
+        None if broker is None else broker.as_of, previous, unsaved=_unsaved(session, broker)
+    )
+
+
 def _basis_day(calendar: Calendar, priced_on: date, holdings_as_of: date) -> date:
     """The last day a stock's price and Groww's count are surely on one basis. Groww credits
     split and bonus shares a day or two after the ex-date, so a count is trusted only up to two

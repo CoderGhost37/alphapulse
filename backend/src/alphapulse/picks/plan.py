@@ -70,6 +70,21 @@ def money(value: Decimal) -> Decimal:
     return value.quantize(MONEY, ROUND_HALF_EVEN)
 
 
+def groww_waiting(
+    holdings_as_of: date | None, previous_session: date, *, unsaved: bool = False
+) -> PlanWaiting | None:
+    """Why Groww's holdings cannot be trusted as his whole book today, or None when they can:
+    a sync from the previous trading session or later that saved every holding it listed.
+    """
+    if holdings_as_of is None:
+        return PlanWaiting.NO_GROWW_SYNC
+    if holdings_as_of < previous_session:
+        return PlanWaiting.STALE_GROWW_SYNC
+    if unsaved:
+        return PlanWaiting.INCOMPLETE_GROWW_SYNC
+    return None
+
+
 def waiting(
     advice: Advice,
     holdings_as_of: date | None,
@@ -84,12 +99,9 @@ def waiting(
     the share count, so it never freezes a missing or mismatched price. `unsaved` is a holding
     the latest sync could not save, `splitting` a split or bonus between a close and the sync.
     """
-    if holdings_as_of is None:
-        return PlanWaiting.NO_GROWW_SYNC
-    if holdings_as_of < previous_session:
-        return PlanWaiting.STALE_GROWW_SYNC
-    if unsaved:
-        return PlanWaiting.INCOMPLETE_GROWW_SYNC
+    found = groww_waiting(holdings_as_of, previous_session, unsaved=unsaved)
+    if found is not None:
+        return found
     if splitting:
         return PlanWaiting.SPLIT_PENDING
     unpriced = any(

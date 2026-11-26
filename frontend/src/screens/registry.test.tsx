@@ -9,6 +9,7 @@ import type { Entry } from './types'
 const SIDEBAR = [
   ['Today', '/'],
   ['Fund picks', '/picks'],
+  ['Trend & Calm', '/trend-calm'],
   ['Portfolio', '/portfolio'],
   ['Market', '/market'],
   ['Alerts', '/alerts'],
@@ -40,6 +41,7 @@ const OFF_SIDEBAR = [
 const PAGES: readonly (readonly [string, string])[] = [
   ['Today', '/'],
   ['Fund picks', '/picks'],
+  ['Trend & Calm', '/trend-calm'],
   ['Alerts', '/alerts'],
   ...SECTIONS.flatMap((section): (readonly [string, string])[] => [...section.tabs]),
   ...OFF_SIDEBAR,
@@ -74,7 +76,7 @@ describe('registry', () => {
 })
 
 describe('sidebar', () => {
-  it('shows six entries in order and nothing else', () => {
+  it('shows seven entries in order and nothing else', () => {
     renderApp('/')
     const links = mainNav().getAllByRole('link')
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual(SIDEBAR)
