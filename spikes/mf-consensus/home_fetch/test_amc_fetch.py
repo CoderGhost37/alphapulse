@@ -66,7 +66,7 @@ def taken(slug: str, month: str) -> set[str]:
     """What the matcher picks for the month, by the file name in its address, or its label when it has none."""
     return {
         file_name(link.href) or link.text.removeprefix("Download ")
-        for link in match(BY_SLUG[slug].wants, links(slug), month).values()
+        for link in match(BY_SLUG[slug].wants_for(month), links(slug), month).values()
     }
 
 
@@ -80,6 +80,7 @@ def test_every_amc_has_archived_links() -> None:
     [
         ("kotak-mahindra", "2026-09", {"Kotak-ConsolidatedSEBIPortfolioSeptember2026.xlsx"}),
         ("kotak-mahindra", "2026-10", {"Kotak-ConsolidatedSEBIPortfolioOctober2026.xlsx"}),
+        ("lic", "2026-01", {"lic mf monthly equity portfolio_jan-26-455771795.xlsx"}),
         ("lic", "2026-07", {"LIC MF Monthly Equity Portfolio_Jul-26.xlsx"}),
         ("lic", "2026-09", {"LIC MF Monthly Equity Portfolio_Sep_26.xlsx"}),
         ("lic", "2026-10", {"LIC MF Monthly Equity Portfolio_Oct-26.xlsx"}),
@@ -96,9 +97,19 @@ def test_every_amc_has_archived_links() -> None:
             "2025-12",
             {"EDEL_Portfolio Monthly Notes 31-Dec-2025_09012026_050035_PM.xlsx"},
         ),
+        (
+            "edelweiss",
+            "2026-01",
+            {"EDEL_Portfolio Monthly Notes 31-Jan-2026_10022026_102622_AM.xlsx"},
+        ),
         ("edelweiss", "2026-07", {"EDEL_Portfolio_Monthly_Notes_31Jul2026_10082026130139.xlsx"}),
         ("edelweiss", "2026-09", {"EDEL_Portfolio_Monthly_Notes_30Sep2026_09102026151145.xlsx"}),
         ("edelweiss", "2026-10", {"EDEL_Portfolio_Monthly_Notes_31Oct2026_09112026141159.xlsx"}),
+        (
+            "bajaj-finserv",
+            "2026-01",
+            {"bajaj_finserv_mutual_fund_monthly_portfolio_as_on_31_jan_2026.xlsx"},
+        ),
         (
             "bajaj-finserv",
             "2026-08",
@@ -114,10 +125,20 @@ def test_every_amc_has_archived_links() -> None:
             "2026-10",
             {"Bajaj-Finserv-Mutual-Fund_Monthly-Portfolio-as-on-31-Oct-2026.xls"},
         ),
+        ("groww", "2026-01", {"Monthly Portfolio- Jan 31, 2026.xlsx"}),
         ("groww", "2026-05", {"Monthly Portfolio- May 31, 2026.xlsx"}),
         ("groww", "2026-07", {"Monthly Portfolio- July 31 2026.xlsx"}),
         ("groww", "2026-09", {"Groww-Monthly-Portfolio--Sep-30-2026.xlsx"}),
         ("groww", "2026-10", {"Groww-Monthly-Portfolio--Oct-31-2026.xlsx"}),
+        (
+            "navi",
+            "2026-01",
+            {
+                "Navi_ELSS_Tax_Saver_Nifty_50_Index_Fund_1st_31st_Jan_2026_20260210182536.xlsx",
+                "Navi_Flexi_Cap_Fund_1st_31st_Jan_2026_20260210182534.xlsx",
+                "Navi_Large_Midcap_Fund_1st_31st_Jan_2026_20260210182537.xlsx",
+            },
+        ),
         (
             "navi",
             "2026-09",
@@ -142,7 +163,35 @@ def test_each_amc_takes_only_its_equity_files_for_the_month(
     slug: str, month: str, files: set[str]
 ) -> None:
     assert taken(slug, month) == files
-    assert len(match(BY_SLUG[slug].wants, links(slug), month)) == len(BY_SLUG[slug].wants)
+    wants = BY_SLUG[slug].wants_for(month)
+    assert len(match(wants, links(slug), month)) == len(wants)
+
+
+def test_whiteoak_january_uses_download_buttons_and_excludes_unlaunched_schemes() -> None:
+    amc = BY_SLUG["whiteoak-capital"]
+    january = match(amc.wants_for("2026-01"), links(amc.slug), "2026-01")
+    assert set(january) == {
+        "Banking and Financial Services",
+        "Digital Bharat",
+        "ELSS Tax Saver",
+        "ESG Best in Class",
+        "Flexi Cap",
+        "Large and Mid Cap",
+        "Large Cap",
+        "Mid Cap",
+        "Multi Cap",
+        "Pharma and Healthcare",
+        "Quality Equity",
+        "Special Opportunities",
+    }
+    assert all(link.text.startswith("Download ") for link in january.values())
+    assert {want.name for want in amc.wants_for("2026-02")} == set(january) | {
+        "Consumption Opportunities"
+    }
+    assert {want.name for want in amc.wants_for("2026-08")} == set(january) | {
+        "Consumption Opportunities",
+        "Dividend Yield",
+    }
 
 
 @pytest.mark.parametrize(
