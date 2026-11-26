@@ -45,6 +45,7 @@ from alphapulse.models import Account, IndexBar, Instrument
 from alphapulse.models.enums import CorporateActionType, ListedAction, SchemeTaxClass
 from alphapulse.overview import read
 from alphapulse.overview_api import FAILED
+from alphapulse.picks import plan_store
 from alphapulse.settings import Settings
 from alphapulse.tax.profile import set_tax_profile, tax_profile
 from alphapulse.tax.rules import sync_tax_rules
@@ -609,7 +610,7 @@ def test_a_trend_and_calm_list_that_cannot_be_read_hides_neither_the_ring_nor_fu
 def test_a_plan_that_cannot_be_read_says_the_stated_cash_is_not_known(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(overview_api.plan_store, "today", broken)
+    monkeypatch.setattr(plan_store, "today", broken)
 
     body = world_overview(world)
 
