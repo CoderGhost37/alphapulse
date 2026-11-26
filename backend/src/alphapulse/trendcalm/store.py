@@ -432,6 +432,10 @@ def _publish(
         if not row.open:
             continue
         if not whole(row.trade_date):
+            if row.trade_date > h.days[-1]:
+                # Its trade session is still to come: no wait, and nothing after it is due.
+                session.flush()
+                return Published(written, None)
             # Nothing later is worked out from members still missing their entry prices.
             session.flush()
             return Published(written, (row.signal_date, row.trade_date, row.trade_date))

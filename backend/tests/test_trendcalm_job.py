@@ -487,3 +487,20 @@ def test_a_missing_last_session_of_the_month_holds_the_review_until_its_bar_arri
         (date(2024, 11, 29), date(2024, 12, 2)),
         (SIGNAL, TRADE),
     ]
+
+
+def test_an_open_review_whose_trade_date_is_still_to_come_is_not_a_wait(
+    clean_ops: Engine, seeded: dict[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    take(clean_ops)
+    # A run that is not skipped, here under a new rule version, finds the review still open
+    # before its trade session.
+    monkeypatch.setattr(rule, "RULE_VERSION", rule.RULE_VERSION + 1)
+
+    take(clean_ops)
+
+    with Session(clean_ops) as session:
+        run = session.scalars(select(TrendCalmRun).order_by(TrendCalmRun.id.desc())).first()
+        assert run is not None
+        assert run.record["waiting"] is None
+    assert take(clean_ops) == 0
