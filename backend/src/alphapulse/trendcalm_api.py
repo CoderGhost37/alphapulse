@@ -281,7 +281,6 @@ def trendcalm(db: Db, now: Now) -> TrendCalmOut:
     signal, trade = rule.next_review(latest.signal, load_calendar(db))
     sleeve_of = {m.isin: m.sleeve for m in latest.members}
     start = store.starting_point(db)
-    waiting = run.record.get("waiting")
     return TrendCalmOut(
         rule_text=rule.rule_text(),
         constants=[TrendCalmConstantOut(label=a, value=b) for a, b in rule.constants_text()],
@@ -342,7 +341,7 @@ def trendcalm(db: Db, now: Now) -> TrendCalmOut:
         else TrendCalmFirstOut(
             published_on=start.published_at.astimezone(IST).date(), review_date=start.trade_date
         ),
-        waiting=None if waiting is None else TrendCalmWaitingOut.model_validate(waiting),
+        waiting=_waiting(db),
     )
 
 
@@ -417,6 +416,9 @@ class TrendCalmAdviceOut(BaseModel):
     upcoming_trade: date | None = Field(
         description="The trade session of a published review still to trade. None otherwise."
     )
+    waiting: TrendCalmWaitingOut | None = Field(
+        description="A review that cannot go on until a session's closes are all stored."
+    )
     review_date: date
     window_ends: date = Field(description="The last day orders are sized on.")
     next_review: date
@@ -447,6 +449,12 @@ def _sizes_until(advice: rule.Advice, synced_on: date | None, calendar: Calendar
     if not advice.sizing or synced_on is None:
         return None
     return min(advice.window_ends, calendar.next_trading_day(synced_on))
+
+
+def _waiting(db: Db) -> TrendCalmWaitingOut | None:
+    run = store.latest_run(db)
+    found = None if run is None else run.record.get("waiting")
+    return None if found is None else TrendCalmWaitingOut.model_validate(found)
 
 
 def _fresh_from(db: Db) -> date | None:
@@ -540,6 +548,7 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
         in_window=advice.in_window,
         groww_waiting=waiting,
         upcoming_trade=latest.trade if today < latest.trade else None,
+        waiting=_waiting(db),
         review_date=advice.review_trade,
         window_ends=advice.window_ends,
         next_review=trade,

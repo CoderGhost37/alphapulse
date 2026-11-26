@@ -351,3 +351,28 @@ def test_a_member_with_no_recent_close_waits_for_its_price(
     rows = {b["isin"]: b for b in body["buys"]}
     assert (rows[quiet]["sizing"], rows[quiet]["shares"]) == ("stale_price", None)
     assert rows[quiet]["price"]["close_date"] == "2025-05-28"
+
+
+def test_the_advice_names_a_review_waiting_for_prices(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        run = store.latest_run(session)
+        assert run is not None
+        run.record = {
+            **run.record,
+            "waiting": {
+                "signal_date": "2025-11-28",
+                "trade_date": "2025-12-01",
+                "prices_of": "2025-11-28",
+            },
+        }
+        session.commit()
+    with client_at(clean_ops, datetime(2025, 12, 3, 6, 0, tzinfo=UTC)) as client:
+        body = advice(client).json()
+
+    assert body["waiting"] == {
+        "signal_date": "2025-11-28",
+        "trade_date": "2025-12-01",
+        "prices_of": "2025-11-28",
+    }
