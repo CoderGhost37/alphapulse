@@ -143,26 +143,38 @@ def _lock_key(index_code: str) -> int:
     return int.from_bytes(digest.digest(), "big", signed=True)
 
 
-def _upsert_instruments(session: Session, rows: list[Constituent]) -> dict[str, int]:
-    """Each row's instrument id by ISIN, in one statement. New instruments take their ids in
-    file order, as they did one row at a time.
+# PostgreSQL limits one statement to 65,535 bind parameters; 4 per row allows up to 16,383.
+_UPSERT_BATCH_SIZE = 5_000
+
+
+def _upsert_instruments(
+    session: Session, rows: list[Constituent], *, batch_size: int | None = None
+) -> dict[str, int]:
+    """Each row's instrument id by ISIN, in bounded batches inside the caller's transaction.
+    New instruments take their ids in file order, as they did one row at a time.
     """
-    statement = insert(Instrument).values(
-        [
-            {
-                "isin": row.isin,
-                "symbol": row.symbol,
-                "name": row.name,
-                "asset_class": AssetClass.EQUITY,
-            }
-            for row in rows
-        ]
-    )
-    upsert = statement.on_conflict_do_update(
-        index_elements=[Instrument.isin],
-        set_={"symbol": statement.excluded.symbol, "name": statement.excluded.name},
-    ).returning(Instrument.isin, Instrument.id)
-    return {isin: instrument_id for isin, instrument_id in session.execute(upsert)}
+    size = _UPSERT_BATCH_SIZE if batch_size is None else batch_size
+    ids: dict[str, int] = {}
+    for start in range(0, len(rows), size):
+        chunk = rows[start : start + size]
+        statement = insert(Instrument).values(
+            [
+                {
+                    "isin": row.isin,
+                    "symbol": row.symbol,
+                    "name": row.name,
+                    "asset_class": AssetClass.EQUITY,
+                }
+                for row in chunk
+            ]
+        )
+        upsert = statement.on_conflict_do_update(
+            index_elements=[Instrument.isin],
+            set_={"symbol": statement.excluded.symbol, "name": statement.excluded.name},
+        ).returning(Instrument.isin, Instrument.id)
+        for isin, instrument_id in session.execute(upsert):
+            ids[isin] = instrument_id
+    return ids
 
 
 def _placements(session: Session, instrument_ids: list[int]) -> dict[int, InstrumentSector]:
@@ -171,7 +183,7 @@ def _placements(session: Session, instrument_ids: list[int]) -> dict[int, Instru
     """
     found = session.scalars(
         select(InstrumentSector)
-        .where(InstrumentSector.instrument_id.in_(instrument_ids))
+        .where(InstrumentSector.instrument_id == func.any(instrument_ids))
         .order_by(InstrumentSector.instrument_id)
         .with_for_update()
         .execution_options(populate_existing=True)
@@ -310,7 +322,7 @@ def import_constituents(
             .where(
                 IndexMembership.index_code == index_code,
                 IndexMembership.valid_to.is_(None),
-                IndexMembership.instrument_id.in_(gone),
+                IndexMembership.instrument_id == func.any(gone),
             )
             .values(valid_to=as_of, removed_by_import_id=record.id)
         )
@@ -320,7 +332,7 @@ def import_constituents(
     placed = list(
         session.execute(
             select(InstrumentSector.sector_code, InstrumentSector.basis).where(
-                InstrumentSector.instrument_id.in_(listed)
+                InstrumentSector.instrument_id == func.any(list(listed))
             )
         )
     )

@@ -383,6 +383,8 @@ def test_the_child_cannot_write_past_the_output_bound(tmp_path: Path) -> None:
 def test_a_child_left_to_itself_ends_within_its_time_bound(
     tmp_path: Path, code: str, ended_by: set[int]
 ) -> None:
+    # Calibrate outside the timed assertion so the first call never counts against the 10 s bound.
+    host_limit(30)
     started = time.monotonic()
 
     finished = run_contained(code, PdfLimits(seconds=1), tmp_path / "out")
@@ -440,7 +442,7 @@ def test_a_killed_parent_takes_its_reader_and_the_reader_files_with_it(tmp_path:
         parent.kill()
         parent.wait()
 
-    deadline = time.monotonic() + host_limit(5)
+    deadline = time.monotonic() + 5
     while not process_ended(child) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert process_ended(child)

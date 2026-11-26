@@ -1,3 +1,5 @@
+import os from 'node:os'
+
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
@@ -18,7 +20,7 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
     // vitest's default is one worker less than the CPUs, which is one on the 2-CPU VPS.
-    maxWorkers: 2,
+    maxWorkers: Math.max(2, os.availableParallelism()),
     // A loaded host can take several times the default 5 s; a test that hangs still fails.
     testTimeout: 30_000,
   },

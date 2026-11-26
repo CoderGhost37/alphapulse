@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# A Redis only for the tests, on a unix socket in .data/redis-test, apart from the dev/deployed
+# Redis in .data/redis. Nothing in it is kept, so tests and ci-local may flush or wipe it.
+#   eval "$(scripts/test-redis)"    start it (idempotent) and export REDIS_URL
+#   scripts/test-redis stop         stop it and any per-worker Redis servers
+#   scripts/test-redis wipe         stop them and delete their data directories
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+mkdir -p "$root/.data"
+export TEST_REDIS_ROOT="$root" TEST_REDIS_DIR="$root/.data/redis-test" TEST_REDIS_ACTION="${1:-start}"
+
+exec uv run --quiet --project "$root/backend" python - <<'PY'
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+root = Path(os.environ["TEST_REDIS_ROOT"])
+redis_dir = Path(os.environ["TEST_REDIS_DIR"])
+action = os.environ["TEST_REDIS_ACTION"]
+
+
+def main_checkout() -> Path:
+    res = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode == 0 and res.stdout.strip():
+        return (root / res.stdout.strip()).resolve().parent
+    return Path(str(root).split("/.claude/worktrees/")[0]).resolve()
+
+
+live_redis_dir = (main_checkout() / ".data" / "redis").resolve()
+if redis_dir.is_symlink() or redis_dir.parent.is_symlink():
+    sys.exit(f"refusing: {redis_dir} or its parent is a symlink")
+resolved_dir = redis_dir.resolve()
+if (
+    resolved_dir == live_redis_dir
+    or live_redis_dir in resolved_dir.parents
+    or resolved_dir.name != "redis-test"
+    or resolved_dir.parent.name != ".data"
+):
+    sys.exit(f"refusing: {resolved_dir} is not a .data/redis-test directory")
+
+sock = resolved_dir / "redis.sock"
+pidfile = resolved_dir / "redis.pid"
+workers_dir = root / ".data" / "test-workers"
+
+
+def _stop_one(socket_path: Path, pid_path: Path, expected_dir: Path) -> None:
+    if socket_path.is_symlink() or pid_path.is_symlink():
+        return
+    if (
+        socket_path.exists()
+        and subprocess.run(["redis-cli", "-s", str(socket_path), "ping"], capture_output=True).returncode
+        == 0
+    ):
+        subprocess.run(["redis-cli", "-s", str(socket_path), "shutdown", "nosave"], capture_output=True)
+    socket_path.unlink(missing_ok=True)
+    if pid_path.exists():
+        try:
+            pid = int(pid_path.read_text().strip())
+        except (OSError, ValueError):
+            pid_path.unlink(missing_ok=True)
+            return
+        cmdline_path = Path(f"/proc/{pid}/cmdline")
+        try:
+            cmdline = cmdline_path.read_bytes().decode("utf-8", errors="ignore")
+        except OSError:
+            pid_path.unlink(missing_ok=True)
+            return
+        if "redis-server" in cmdline and str(expected_dir) in cmdline:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            deadline = time.monotonic() + 5
+            while cmdline_path.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+        pid_path.unlink(missing_ok=True)
+
+
+def stop_all() -> None:
+    _stop_one(sock, pidfile, resolved_dir)
+    if workers_dir.exists() and not workers_dir.is_symlink():
+        resolved_workers = workers_dir.resolve()
+        names = {p.stem for p in workers_dir.glob("*.sock")} | {p.stem for p in workers_dir.glob("*.pid")}
+        for name in sorted(names):
+            _stop_one(workers_dir / f"{name}.sock", workers_dir / f"{name}.pid", resolved_workers)
+
+
+if action == "stop":
+    stop_all()
+    print("test redis stopped", file=sys.stderr)
+elif action == "wipe":
+    stop_all()
+    shutil.rmtree(resolved_dir, ignore_errors=True)
+    if workers_dir.exists() and not workers_dir.is_symlink():
+        shutil.rmtree(workers_dir, ignore_errors=True)
+    print("test redis wiped", file=sys.stderr)
+elif action == "start":
+    if sock.is_symlink():
+        sys.exit(f"refusing: {sock} is a symlink")
+    if len(str(sock).encode("utf-8")) >= 107:
+        sys.exit(f"refusing: unix socket path exceeds 106 bytes ({len(str(sock).encode('utf-8'))}): {sock}")
+    resolved_dir.mkdir(parents=True, exist_ok=True)
+    ping = ["redis-cli", "-s", str(sock), "ping"]
+    if subprocess.run(ping, capture_output=True).returncode != 0:
+        sock.unlink(missing_ok=True)
+        subprocess.run(
+            [
+                "redis-server",
+                "--port",
+                "0",
+                "--unixsocket",
+                str(sock),
+                "--unixsocketperm",
+                "700",
+                "--save",
+                "",
+                "--appendonly",
+                "no",
+                "--daemonize",
+                "yes",
+                "--pidfile",
+                str(pidfile),
+                "--logfile",
+                str(resolved_dir / "redis.log"),
+                "--dir",
+                str(resolved_dir),
+            ],
+            check=True,
+        )
+        deadline = time.monotonic() + 30
+        while subprocess.run(ping, capture_output=True).returncode != 0:
+            if time.monotonic() >= deadline:
+                sys.exit(f"test redis did not start at {sock}")
+            time.sleep(0.1)
+    print(f"export REDIS_URL='unix://{sock}'")
+else:
+    sys.exit(f"unknown action {action!r}; use start, stop or wipe")
+PY

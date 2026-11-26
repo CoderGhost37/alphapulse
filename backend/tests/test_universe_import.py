@@ -273,3 +273,44 @@ def test_the_cli_imports_a_file(clean_ops: Engine, tmp_path: Path) -> None:
     assert exit_info.value.code == 0
     with Session(clean_ops) as session:
         assert session.scalar(select(IndexImport.members)) == 500
+
+
+def test_batched_upserts_preserve_order_and_fit_postgres_parameter_limit(
+    session: Session, store: RawStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from alphapulse.universe import importer
+
+    assert importer._UPSERT_BATCH_SIZE * 4 <= 65_535
+    # Force multiple batches on a small CSV and verify inserts + conflict updates stay ordered.
+    monkeypatch.setattr(importer, "_UPSERT_BATCH_SIZE", 2)
+    rows = [
+        ("Alpha Ltd.", "Power", "ALPHA", "INE000A01001"),
+        ("Beta Ltd.", "Power", "BETA", "INE000A01002"),
+        ("Gamma Ltd.", "Power", "GAMMA", "INE000A01003"),
+        ("Delta Ltd.", "Power", "DELTA", "INE000A01004"),
+        ("Epsilon Ltd.", "Power", "EPSILON", "INE000A01005"),
+    ]
+    csv_v1 = (
+        HEADER
+        + "".join(
+            f"{name},{industry},{symbol},EQ,{isin}\n" for name, industry, symbol, isin in rows
+        ).encode()
+    )
+    csv_v2 = (
+        HEADER
+        + "".join(
+            f"{name} Renamed,{industry},{symbol}2,EQ,{isin}\n"
+            for name, industry, symbol, isin in rows
+        ).encode()
+    )
+
+    first = run(session, store, csv_v1, date(2026, 11, 16))
+    session.commit()
+    second = run(session, store, csv_v2, date(2026, 11, 17))
+    session.commit()
+
+    assert (first.members, first.added, first.removed) == (5, 5, 0)
+    assert (second.members, second.added, second.removed) == (5, 0, 0)
+    stored = list(session.scalars(select(Instrument).order_by(Instrument.id)))
+    assert [i.isin for i in stored] == [isin for _, _, _, isin in rows]
+    assert [i.symbol for i in stored] == [f"{symbol}2" for _, _, symbol, _ in rows]

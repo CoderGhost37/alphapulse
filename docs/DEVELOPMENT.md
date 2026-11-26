@@ -10,12 +10,12 @@ You need [uv](https://docs.astral.sh/uv/) and [bun](https://bun.sh/). The local 
 
 1. Install the backend with `uv sync` in `backend/`.
 2. Start the local Postgres with `eval "$(../scripts/dev-db)"`. The script starts Postgres in `.data/postgres` and exports `DATABASE_URL`. For the tests, start their own Postgres with `eval "$(../scripts/test-db)"` instead: see the facts below.
-3. Start the local Redis with `eval "$(../scripts/dev-redis)"`. The script starts `redis-server` on a socket in `.data/redis` and exports `REDIS_URL`.
+3. Start the local Redis with `eval "$(../scripts/dev-redis)"`. The script starts `redis-server` on a socket in `.data/redis` and exports `REDIS_URL`. For the tests, start their own Redis with `eval "$(../scripts/test-redis)"` instead, so test flushes never touch a dev or deployed Redis.
 4. Apply the migrations with `uv run alembic upgrade head`.
 5. Install the frontend with `bun install` in `frontend/`.
 6. Install the git hooks once with `uv run pre-commit install`. The hooks run gitleaks and ruff.
 
-To stop the local stores, run `../scripts/dev-db stop`, `../scripts/test-db stop` and `../scripts/dev-redis stop`. Never run `scripts/dev-db stop` in the main checkout on the VPS.
+To stop the local stores, run `../scripts/dev-db stop`, `../scripts/test-db stop`, `../scripts/dev-redis stop` and `../scripts/test-redis stop`. Both `scripts/test-db stop` and `scripts/test-redis stop` also shut down any per-worker Redis daemons in `.data/test-workers/`. Before merging or removing a worktree, always stop its test stores (`scripts/test-db stop && scripts/test-redis stop`) so no Postgres or Redis daemons are orphaned. Never run `scripts/dev-db stop` or `scripts/dev-redis stop` in the main checkout on the VPS.
 
 ## Run the app
 
@@ -34,7 +34,7 @@ Run every check before a commit.
 |---|---|---|
 | `backend/` | `uv run ruff check . && uv run ruff format --check .` | Lint and format. |
 | `backend/` | `uv run mypy` | Types, in strict mode. |
-| `backend/` | `uv run pytest -n 2` | The tests, on two workers. They need `DATABASE_URL` from `scripts/test-db` and `REDIS_URL`. |
+| `backend/` | `uv run pytest` (or `uv run pytest -n 2`) | The tests (serial, or on two workers). They need `DATABASE_URL` from `scripts/test-db` and `REDIS_URL` from `scripts/test-redis`. |
 | `frontend/` | `bun run typecheck` | Types. |
 | `frontend/` | `bun run lint` | oxlint, with warnings as errors. |
 | `frontend/` | `bun run test` | The vitest suite. |
@@ -42,13 +42,14 @@ Run every check before a commit.
 
 Know these facts about the suites before you run them:
 
-- Run the tests on their own Postgres: `eval "$(../scripts/test-db)"` starts one in `.data/postgres-test` with fsync, full-page writes and synchronous commit off. It is about a third faster than the dev database, and a crash of the machine can corrupt it, which is why nothing else uses it. `../scripts/test-db wipe` deletes it. The tests refuse the deployed database (`alphapulse_app`, or the main checkout's `.data/postgres`).
-- `uv run pytest -n 2` runs the suite on both CPUs. Before the two workers start, the run migrates `alphapulse_template` and copies it to `alphapulse_gw0` and `alphapulse_gw1`; each worker also starts its own `redis-server` on a socket in `.data/test-workers` and keeps its raw files there. Two workers never share a database, a Redis server or a raw-file directory. A Redis database number would not do: pub/sub channels are shared by every database of a server. On a bigger machine `-n 4` works with no change.
-- Without `-n`, as for one test or `--pdb`, the run uses `DATABASE_URL` and `REDIS_URL` as they are. It empties tables in that database and flushes that Redis database. For a manual run of the app next to the tests, use the dev database and add `?db=1` to `REDIS_URL`.
-- Two serial runs on one database break each other. A parallel run and a serial run do not, since the workers use their own databases.
+- Run the tests on their own Postgres and Redis: `eval "$(../scripts/test-db)"` starts Postgres in `.data/postgres-test` with fsync, full-page writes and synchronous commit off (about a third faster than the dev database; a crash can corrupt it, which is why nothing else uses it), and `eval "$(../scripts/test-redis)"` starts Redis in `.data/redis-test`. `../scripts/test-db wipe` and `../scripts/test-redis wipe` stop and delete them (and `.data/test-workers/`). Both scripts reject symlinks or aliases to the main checkout's live `.data/postgres` and `.data/redis`, and pytest validates the resolved effective `DATABASE_URL` and `REDIS_URL` targets (including URL-decoding, `..`/symlinks, `PGDATABASE`/`PGHOST`/`PGSERVICE`, and worktrees outside `.claude/worktrees/`) and refuses anything that points at `alphapulse_app` or the main checkout's live stores.
+- `uv run pytest -n 2` runs the suite on both CPUs. Before the two workers start, the run migrates `alphapulse_template` and copies it to `alphapulse_gw0` and `alphapulse_gw1`; each worker also starts and flushes its own `redis-server` on a socket in `.data/test-workers` and keeps its raw files there. Two workers never share a database, a Redis server or a raw-file directory. A Redis database number would not do: pub/sub channels are shared by every database of a server. On a bigger machine `-n 4` works with no change.
+- `scripts/ci-local` defaults to serial pytest on hosts with fewer than 4 CPUs (on the 2-CPU VPS, two workers plus Postgres contend on the 20-second PDF bound without beating serial wall time) and to 2 workers on 4+ CPUs. Override it with `CI_WORKERS=2` (or `CI_WORKERS=4`).
+- Without `-n`, as for one test or `--pdb`, the run uses `DATABASE_URL` and `REDIS_URL` as they are. It empties tables in that database and flushes that Redis database.
+- Two serial runs on one database break each other, and two parallel runs in the same worktree (or `scripts/ci-local` while a manual run is active in that worktree) also collide because they drop and recreate `alphapulse_template`/`alphapulse_gw*` and flush `.data/test-workers/*.sock`. A parallel run and a serial run in the same worktree do not clash, since the workers use their own databases and Redis sockets.
 - On 27 Nov 2026 a full run with `-n 2` took 48 minutes at a load of 5 to 7, and a serial run 48 minutes as the load fell from 4 to 1. The serial run used about 2,100 seconds of CPU (pytest and Postgres), so on this 2-CPU VPS two workers cannot go much under 18 minutes. Run it in the background. While you write a change, run `scripts/ci-local --fast`, which runs lint, types and only the tests the change can affect.
 - What keeps a test cheap, so do not undo it: one engine for the whole run; `clean_ops` deletes the rows of only the tables that hold any and skips its first pass after another `clean_ops` test; `engine` migrates only when the schema is not at head; passwords hash at n = 2^10 unless a test is marked `full_scrypt`; the command-line tool imports only the module of the process it runs.
-- The frontend suite runs on two vitest workers. A test file that needs no DOM starts with `// @vitest-environment node`. The per-test limit is 30 seconds and a `findBy` waits up to 10, so a loaded host slows the suite but does not fail it.
+- The frontend suite runs on `Math.max(2, os.availableParallelism())` vitest workers (2 on the 2-CPU VPS). A test file that needs no DOM starts with `// @vitest-environment node`. The per-test limit is 30 seconds and a `findBy` waits up to 10, so a loaded host slows the suite but does not fail it.
 - A wait in a test uses `host_limit(seconds)` from `conftest.py`, which adds five start-ups of the command as the host runs now, so a loaded host slows a test but does not fail it. A test that asserts something happens within a time, such as a refusal within one second, keeps its figure.
 - A worker that a test starts must set `JOB_CATCH_UP=false`, or it runs real catch-up jobs against the network.
 
