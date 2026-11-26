@@ -404,6 +404,8 @@ def _publish(
     due from a whole signal session, each from the stored members of the one before. Closing
     first means a review is never worked out from members still missing their entry prices.
     """
+    # A partial session heals itself: `daily_bars` reads each stock from its last stored bar,
+    # so the missing closes land on a later hourly run, and the next run here tries again.
     present = _present(h)
 
     def whole(day: date) -> bool:
