@@ -376,3 +376,30 @@ def test_the_advice_names_a_review_waiting_for_prices(
         "trade_date": "2025-12-01",
         "prices_of": "2025-11-28",
     }
+
+
+def test_a_fresh_groww_sync_sizes_nothing_from_closes_stalled_by_a_price_outage(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        groww(session, date(2025, 6, 5), [])
+        session.commit()
+    # Friday 6 Jun 2025, 10:00 IST: the bars stopped after 30 May, Groww synced on the 5th.
+    with client_at(clean_ops, datetime(2025, 6, 6, 4, 30, tzinfo=UTC)) as client:
+        body = advice(client).json()
+
+    assert body["groww_waiting"] is None
+    assert {b["sizing"] for b in body["buys"]} == {"stale_price"}
+
+
+def test_on_a_trade_days_morning_the_previous_close_still_sizes(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        groww(session, date(2025, 5, 30), [])
+        session.commit()
+    # Monday 2 Jun 2025, 09:00 IST: Friday's closes are the latest there can be.
+    with client_at(clean_ops, datetime(2025, 6, 2, 3, 30, tzinfo=UTC)) as client:
+        body = advice(client).json()
+
+    assert "shares" in {b["sizing"] for b in body["buys"]}

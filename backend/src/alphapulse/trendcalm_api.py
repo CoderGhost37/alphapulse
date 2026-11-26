@@ -4,7 +4,7 @@ his Groww holdings and a budget he states. Money and percents are strings. Nothi
 an order.
 """
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -457,8 +457,12 @@ def _waiting(db: Db) -> TrendCalmWaitingOut | None:
     return None if found is None else TrendCalmWaitingOut.model_validate(found)
 
 
-def _fresh_from(db: Db) -> date | None:
-    """The session before the latest stored one: a close older than it is not sized from."""
+def _fresh_from(db: Db, now: datetime, calendar: Calendar) -> date | None:
+    """The oldest close a buy is sized from: the session before the latest stored one, and
+    never older than the session before the latest the calendar says has closed, so a stalled
+    price feed does not leave old closes looking current. On a trade day's morning the latest
+    closed session is the day before, so its close still sizes.
+    """
     days = list(
         db.scalars(
             select(IndexBar.day)
@@ -467,7 +471,16 @@ def _fresh_from(db: Db) -> date | None:
             .limit(2)
         )
     )
-    return days[-1] if days else None
+    stored = days[-1] if days else None
+    at = now.astimezone(IST)
+    today = calendar.session(at.date())
+    closed = (
+        at.date()
+        if today is not None and at >= today.closes_at
+        else calendar.previous_trading_day(at.date())
+    )
+    by_calendar = calendar.previous_trading_day(closed)
+    return by_calendar if stored is None else max(stored, by_calendar)
 
 
 def _fund_ranks(db: Db) -> dict[str, int]:
@@ -498,6 +511,7 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
     isins = sorted({m.isin for m in latest.members} | {x.leaver.isin for x in leavers})
     prices = store.closes(db, isins, now)
     today = now.astimezone(IST).date()
+    calendar = load_calendar(db)
     waiting = plan_store.groww_waiting(db, broker, today)
     advice = rule.advise(
         latest,
@@ -508,10 +522,9 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
         today,
         _fund_ranks(db),
         book_known=waiting is None,
-        fresh_from=_fresh_from(db),
+        fresh_from=_fresh_from(db, now, calendar),
     )
     found = store.named(db, isins)
-    calendar = load_calendar(db)
     _, trade = rule.next_review(latest.signal, calendar)
     buys = []
     for line in advice.buys:
