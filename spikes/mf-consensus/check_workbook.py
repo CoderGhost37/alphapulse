@@ -12,7 +12,7 @@ does not rely on, so a wrong column or a wrong unit shows up here:
 - coverage: every equity scheme in AMFI's list is parsed or named as missing
 - weights: each scheme's equity adds up to a believable percent of net assets
 - implied scheme size: market value / weightage is the same for every row of a scheme
-- implied price: market value / quantity for a stock agrees across AMCs
+- implied price: market value / quantity for exchange-quoted stocks agrees across AMCs
 - workbook: totals and the Added and Removed counts in the finished file match
   what holdings.csv gives, on every category tab
 
@@ -37,6 +37,11 @@ SIZE_TOLERANCE = 0.03
 def load(path: pathlib.Path) -> list[dict[str, str]]:
     with path.open() as f:
         return list(csv.DictReader(f))
+
+
+def unlisted_at(month: str) -> set[str]:
+    evidence = load(pathlib.Path(__file__).with_name("unlisted_equity.csv"))
+    return {row["isin"] for row in evidence if row["first_month"] <= month <= row["last_month"]}
 
 
 def main() -> int:
@@ -105,11 +110,16 @@ def main() -> int:
     if uneven:
         failures.append(f"{len(uneven)} schemes have inconsistent value and weight columns")
 
-    print("== Implied price (value / quantity, the same stock should agree across AMCs)")
+    print("== Implied price (value / quantity for exchange-quoted stocks)")
+    unlisted = unlisted_at(args.month)
     prices: dict[str, list[tuple[float, str]]] = defaultdict(list)
     for row in holdings:
+        if row["isin"] in unlisted:
+            continue
         if row["value_lakh"] and row["quantity"] and float(row["quantity"]) > 0 and float(row["value_lakh"]) > 1:
             prices[row["isin"]].append((float(row["value_lakh"]) * 1e5 / float(row["quantity"]), row["amc"]))
+    if unlisted:
+        print(f"  {len(unlisted)} unlisted ISINs have no common exchange price (see unlisted_equity.csv)")
     off_by_amc: Counter[str] = Counter()
     rows_by_amc: Counter[str] = Counter()
     for isin, entries in prices.items():

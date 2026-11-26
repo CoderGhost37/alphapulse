@@ -49,6 +49,9 @@ import zipfile
 from collections import Counter, defaultdict
 
 AGENT = "AlphaPulse/0.1 (private portfolio reader)"
+MAC_ONLY = {
+    "bajaj-finserv", "edelweiss", "groww", "kotak-mahindra", "lic", "navi", "whiteoak-capital",
+}
 SUFFIXES = (".xlsx", ".xlsb", ".xls", ".zip")
 # A quoted link, also when the page holds it inside escaped text (\\"...\\").
 FILE_LINK = re.compile(r"""["']([^"'<>\\]+?\.(?:xlsx|xlsb|xls|zip)(?:\?[^"'<>\\]*)?)\\?["']""", re.IGNORECASE)
@@ -366,6 +369,10 @@ def main() -> int:
     for path, manifest in manifests:
         slug = manifest["slug"]
         page = manifest.get("listing_url") or "no page on file"
+        if slug in MAC_ONLY:
+            if not args.check and not month_files(args.data, slug, args.month):
+                visit.append(f"{slug} (Mac fetch only): {page}")
+            continue
         if args.check:
             have = set(http_files(manifest, args.month))
             if not have:

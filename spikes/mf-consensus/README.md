@@ -2,7 +2,7 @@
 
 Builds an Excel workbook of what every actively managed equity mutual fund scheme in India holds, one tab per SEBI category, with a month-on-month change matrix and a ranked list of the most widely held stocks. The ranked list is the starting universe for picking a 20-stock portfolio. It runs beside the top-down research funnel as a second, bottom-up method.
 
-This is a spike. It runs from the command line, reads files from `.data/mf-consensus/` and writes a workbook there. Nothing in the app imports it, and it places no orders.
+The command-line tools read from `.data/mf-consensus/` and write the workbook and the two files AlphaPulse ingests. AlphaPulse places no orders.
 
 ## Monthly run
 
@@ -49,13 +49,13 @@ No aggregator site is read, and each file is fetched once into the store. Kushag
 
 **A new month** is fetched once by `fetch_month.py`, with plain HTTP and no browser, under the name `AlphaPulse/0.1 (private portfolio reader)`. It fetches a file only as the successor of one stored for the month before: the same name once dates, counters and ids are taken out, at an address that states the new month's end. It finds the address in two ways, both from what the manifest already holds: the address follows from the month (as HDFC's and Canara Robeco's do), or the AMC's portfolio page links to it. So it leaves alone the fortnightly files, factsheets and debt schemes a page also lists. It keeps a download only when it is a whole spreadsheet or zip whose bytes match no stored file, names it by its own name, and overwrites nothing. An AMC is reported reached only when every one of last month's files has a successor, and a rerun fetches only what is still missing.
 
-**An earlier month** is fetched the same way, backward. A month needs the files of the newest month stored before it and of every month stored after it, and each file follows the nearest earlier month that has it, else the nearest later one. So `fetch_month.py --month 2026-08` with nothing stored before August follows September, July then follows August, and a file August could not get is still looked for in July from September. A new month has no later month, so it needs exactly last month's files, and a scheme the AMC closed is not wanted past the month after its last file. On the manifests of 25 Nov 2026 that leaves a fetch of November 2026 wanting the same 181 files at the same addresses as before; following every month within two months instead would have wanted 28 more, all of them September names that the AMC renamed in October. The cost falls on earlier months: a file renamed or a scheme launched in a later month is wanted back to January and never found, so its AMC stays on the visit list for those months. Each report line names the months its files followed, as `following 2026-08 for 12 and 2026-09 for 3`. Fetch one month at a time, newest first. Run back to January 2026 on 25 Nov 2026 with the older rule, it reached 15 to 20 AMCs a month and 145 to 219 equity schemes, and every stored file stated its folder's month. Rerun the same day with this rule, and with each other AMC's own listing called the way its manifest records, the store holds 38 to 40 AMCs a month for January to August and 436 to 474 equity schemes parse. The months it still lacks are the seven AMCs from the Mac, Bank of India (its listing call answered HTTP 500) and Canara Robeco for January and February (its page sits behind reCAPTCHA and its REST API serves only the newest 100 posts). Until then May had been the thinnest month, because May's full and short names are the same word and its addresses were never predicted.
+**An earlier month** is fetched the same way, backward. A month needs the files of the newest month stored before it and of every month stored after it, and each file follows the nearest earlier month that has it, else the nearest later one. So `fetch_month.py --month 2026-08` with nothing stored before August follows September, July then follows August, and a file August could not get is still looked for in July from September. A new month has no later month, so it needs exactly last month's files, and a scheme the AMC closed is not wanted past the month after its last file. On the manifests of 25 Nov 2026 that leaves a fetch of November 2026 wanting the same 181 files at the same addresses as before; following every month within two months instead would have wanted 28 more, all of them September names that the AMC renamed in October. The cost falls on earlier months: a file renamed or a scheme launched in a later month is wanted back to January and never found, so its AMC stays on the visit list for those months. Each report line names the months its files followed, as `following 2026-08 for 12 and 2026-09 for 3`. Fetch one month at a time, newest first. Run back to January 2026 on 25 Nov 2026 with the older rule, it reached 15 to 20 AMCs a month and 145 to 219 equity schemes, and every stored file stated its folder's month. Rerun the same day with this rule, and with each other AMC's own listing called the way its manifest records, the store holds 38 to 40 AMCs a month for January to August and 436 to 474 equity schemes parse. At the end of that run the store still lacked the seven AMCs from the Mac, seven Bank of India months, and January and February for Canara Robeco. See the [26 Nov backfill](#vps-backfill-on-26-nov-2026) for the files reached on the next run. Until then May had been the thinnest month, because May's full and short names are the same word and its addresses were never predicted.
 
-Two limits follow from that rule. A scheme launched this month has no file to succeed, so it shows as Missing on the Coverage tab until its file is saved by hand. And an AMC that renames its file needs a visit that month.
+The fetcher needs a published file for a new scheme or a renamed file before it can follow that name. The workbook's Coverage tab lists what the build read. Each build also writes `out/coverage-<month>.csv` with one row per AMFI equity scheme, its diversified flag, its comparison status, and the reason for any gap. A read row names its source file and sheet. `coverage_notes.csv` records dated findings from AMFI and the AMCs. A gap without evidence stays `missing`.
 
 Tested by fetching October 2026 into an empty store that knew only September: 20 of the 41 AMCs were reached, and every October file the store holds for those 20 came back byte for byte, with no other file fetched. `--check` repeats the address part of that test without downloading. The other 21 need one visit a month. Some renamed a file between the two months (Abakkus, AlphaGrep, Franklin Templeton, UTI) or added or dropped one (Aditya Birla Sun Life, Bandhan, NJ). The rest list files through a form, a script or a browser: Axis, Bank of India, Invesco, ITI, Jio BlackRock, JM Financial, Mahindra Manulife, Mirae, Quant, Quantum, SBI, Sundaram, The Wealth Company and Trust. Each `manifest.json` says how October's file was reached. In October that meant decoding the file list with the site's own script for Mahindra Manulife and JM Financial, and pressing the page's download button in a headless browser for Axis and ITI.
 
-Seven AMC sites refuse a server's address even in a real browser: Kotak, Edelweiss, Bajaj Finserv, WhiteOak, Groww, Navi and LIC (checked 21 Nov 2026). The spike does not work around a site's block. Their files come from Kushagra's Mac instead, where the pages open in a normal browser, and land in the same `raw/<amc_slug>/<month>/` folders; `--record` adds them to the manifests. September and October 2026 went in by hand on 23 Nov 2026. `fetch_month.py` lists these seven for a visit every month, because a file saved from the Mac has no address to follow.
+Seven AMC sites refuse the VPS address even in a browser. Kotak, Edelweiss, Bajaj Finserv, WhiteOak, Groww, Navi, and LIC come from Kushagra's Mac. The files land in `raw/<amc_slug>/<month>/`, and `--record` adds them to the manifests. September and October 2026 went in by hand on 23 Nov 2026. `fetch_month.py` skips HTTP for all seven AMCs and lists the ones whose month folders are empty.
 
 ### The seven AMCs from the Mac
 
@@ -79,7 +79,87 @@ uv run amc_fetch.py --check
 
 The rules were written from the Wayback Machine's copies of each page and the file names in the store, without opening the live sites, which refuse the VPS. `home_fetch/fixtures/links.json` holds those links, and `test_amc_fetch.py` checks each rule picks exactly September's and October's files from them. `test_browser.py` drives the browser half against a local stand-in of the pages in headless Chromium. Least certain, because their lists appear only after script runs that the archive never captured: Kotak (a dropdown whose files load on choice), Edelweiss and LIC (a tab, then a form), and WhiteOak (buttons that save each file, possibly over several pages). The first `--check` on the Mac shows which rules hold.
 
-For a file saved by hand, store the consolidated workbook when the AMC has one. When it publishes one file per scheme (WhiteOak, Navi) or splits equity from debt (LIC), store only the files of schemes AMFI lists under an equity category. Debt, hybrid, index and fund of funds files stay out.
+For a file saved by hand, store the original consolidated workbook when the AMC publishes one. For LIC, use its Monthly Equity Portfolio workbook. The parser gives a tab only to schemes in AMFI's equity categories. For an AMC that publishes one file per scheme, such as WhiteOak or Navi, store only the files AMFI puts in an equity category.
+
+### Backfill Kotak for January through August 2026
+
+Open the checkout with this backfill code on the Mac. Run the fetcher once per month for Kotak and wait for the last report before rebuilding on the VPS.
+
+```bash
+cd spikes/mf-consensus/home_fetch
+for n in 01 02 03 04 05 06 07 08; do
+    uv run amc_fetch.py --month "2026-$n" --only kotak-mahindra --store-only
+done
+```
+
+`--store-only` checks the date in each workbook before upload and leaves the rebuild to the VPS. The fetcher uses this mode automatically for months older than the latest disclosure month. The reports and screenshots are under `~/Library/Logs/alphapulse-amc-fetch/`. You can also download Kotak's original consolidated monthly workbook from its own site and copy it into `raw/kotak-mahindra/<month>/` in the permanent store.
+
+For other historical runs, WhiteOak's January list excludes Consumption Opportunities and its January through July lists exclude Dividend Yield, based on their AMFI NAV histories. Navi's January through March list includes the original ELSS Tax Saver Fund and the Nifty 50 index scheme.
+
+On the VPS, open the worktree with this backfill code and rebuild in order. Keep the store's `NAVAll.txt` so the comparison uses the same AMFI scheme categories. The rebuild runs the spike's spreadsheet readers with `python -I`.
+
+```bash
+cd spikes/mf-consensus
+store="$HOME/code/alphapulse/.data/mf-consensus"
+logs="$HOME/.cache/mf-backfill"
+mkdir -p "$logs"
+nice -n 10 ./run_month.sh --through 2026-10 "$store" 2026-01 \
+    > "$logs/rebuild-2026.log" 2>&1
+```
+
+After October completes, ingest the rebuilt files.
+
+```bash
+cd "$HOME/code/alphapulse/backend"
+set -a
+. "$HOME/.config/alphapulse/app.env"
+. "$HOME/.config/alphapulse/worker.env"
+set +a
+uv run alphapulse job run fund_holdings
+uv run alphapulse job run fund_scheme_changes
+```
+
+### VPS backfill on 26 Nov 2026
+
+Bank of India's listing still returned HTTP 500 for page numbers 0, 1, 2, 3, and 5. The AMC's published workbook paths supplied all seven missing months. Canara Robeco's WordPress API returned the same results for several page and date filters. Its January and February workbook URLs use `Jan` and `Feb`. Its attachment API also supplied older ELSS and Infrastructure files.
+
+The HDFC and HSBC file hosts supplied workbooks under older names. Tata's consolidated workbooks already held the ELSS scheme on sheet `TTSF96`, where the scheme was labelled Tata ELSS Fund through July. ICICI Prudential's January through July Pharma Healthcare and Diagnostics workbook uses the same `PHARMA` sheet ID as the later Healthcare Fund workbook. The parser maps both to the AMFI scheme.
+
+AlphaGrep's Flexi Cap Fund first has an AMFI NAV on 13 Aug and the AMC first lists its August portfolio. Choice Large & Mid Cap's first AMFI NAV is 6 Nov and the AMC's portfolio list through October has only its ETFs, index funds, and overnight fund. Carnelian's scheme page dates Small Cap's allotment to 5 Nov. These schemes have no expected portfolios before launch.
+
+Capitalmind's April and May statements mark four Vedanta demerger holdings as unlisted. AMCs assigned them different fair values. `unlisted_equity.csv` records the four ISINs for those two months so the exchange-price check can use the securities that have a common quote. The holdings keep the values the AMCs disclosed.
+
+Kushagra supplied 160 January through August workbooks from the Mac. Every workbook matched the month end in its folder. The manifest records the original bytes and the date received.
+
+| AMC | Workbooks stored |
+|---|---:|
+| Bajaj Finserv | 8 |
+| Edelweiss | 8 |
+| Groww | 8 |
+| LIC | 8 |
+| Navi | 24 |
+| WhiteOak Capital | 104 |
+
+Kotak is the remaining gap among the Mac-only AMCs. The recurring AMC reminder checks the most recently closed month. The coverage CSVs list the historical gaps.
+
+#### Live database coverage before and after
+
+Each cell shows the live database count before the backfill and after it. January has no previous month.
+
+| Month | Diversified read (of 333) | Equity compared (of 589) | AMCs compared / not compared |
+|---|---:|---:|---:|
+| 2026-01 | 241 → 297 | — | — |
+| 2026-02 | 243 → 299 | 436 → 517 | 38 / 12 → 46 / 4 |
+| 2026-03 | 255 → 303 | 441 → 525 | 38 / 12 → 46 / 4 |
+| 2026-04 | 250 → 299 | 451 → 527 | 39 / 11 → 46 / 4 |
+| 2026-05 | 263 → 305 | 452 → 528 | 39 / 11 → 46 / 4 |
+| 2026-06 | 258 → 307 | 459 → 535 | 39 / 11 → 46 / 4 |
+| 2026-07 | 258 → 308 | 461 → 539 | 39 / 11 → 46 / 4 |
+| 2026-08 | 266 → 314 | 462 → 539 | 39 / 11 → 46 / 4 |
+| 2026-09 | 327 → 327 | 474 → 548 | 40 / 10 → 47 / 3 |
+| 2026-10 | 328 → 328 | 580 → 580 | 48 / 2 → 48 / 2 |
+
+September compares 314 diversified schemes with August. October's consensus SHA-256 is `642eb712f894d9b7a400a5fdb1385a92c46a5d3996a7f948878efe77c05961bb` before and after the rebuild.
 
 ## How it works
 
@@ -97,7 +177,7 @@ For a file saved by hand, store the consolidated workbook when the AMC has one. 
 | `app_files.py` | Writes the two month files AlphaPulse reads, each in one step. |
 | `fundamentals.py` | Exports the app's within-sector company scores by ISIN, with each missing metric and the app's reason. It only reads the database. |
 | `selection.py` | Scores the base list on ownership and fundamentals, and gives the draft 20 only when every stock in the running has all its metrics. |
-| `build_workbook.py` | Writes the workbook, and the month files AlphaPulse ingests. |
+| `build_workbook.py` | Writes the workbook, the scheme coverage CSV, and the month files AlphaPulse ingests. |
 | `check_workbook.py` | Checks coverage and the arithmetic, and reads the finished workbook back. |
 | `overrides.csv` | Names the scheme for a sheet the matcher cannot place. `-` skips a sheet. |
 | `test_mf_consensus.py` | Tests for parsing, matching, change classification, selection and the fetcher's date logic. Run `uv run --with pytest pytest test_mf_consensus.py`. |

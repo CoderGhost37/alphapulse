@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["playwright==1.64.1"]
+# dependencies = ["playwright==1.64.1", "openpyxl", "xlrd"]
 # ///
 """Download the seven blocked AMCs' monthly portfolio files on Kushagra's Mac and copy them to
 the VPS store.
@@ -8,6 +8,7 @@ the VPS store.
     uv run amc_fetch.py                  # the month just ended
     uv run amc_fetch.py --check          # open each page, say what it would download
     uv run amc_fetch.py --month 2026-11 --only groww
+    uv run amc_fetch.py --month 2026-01 --store-only
 
 Kotak, LIC, WhiteOak, Edelweiss, Bajaj Finserv, Groww and Navi refuse the VPS, so this runs
 from his home connection in his installed Google Chrome, doing what he does by hand: open the
@@ -74,6 +75,8 @@ class Want:
     name: str
     pattern: str
     avoid: str = ""
+    first_month: str = ""
+    last_month: str = "9999-12"
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,7 @@ class Amc:
     # What a person does on the page before the files show: a tab, a section, a dropdown.
     show: Callable[[Any, list[str]], None] | None = None
     filtered: bool = False
+    max_views: int = MAX_VIEWS
 
 
 class Status(StrEnum):
@@ -92,6 +96,7 @@ class Status(StrEnum):
     BLOCKED = "blocked"
     INCOMPLETE = "not every file found"
     BAD_FILE = "a download was not a spreadsheet"
+    WRONG_MONTH = "the workbook does not state the requested month end"
     SAME_FILE = "two downloads were the same file"
     FAILED = "failed"
     WOULD_DOWNLOAD = "would download"
@@ -218,6 +223,10 @@ def match(wants: Iterable[Want], links: Iterable[Link], month: str) -> dict[str,
     return chosen
 
 
+def wants_for(amc: Amc, month: str) -> list[Want]:
+    return [want for want in amc.wants if want.first_month <= month <= want.last_month]
+
+
 def spreadsheet_suffix(body: bytes) -> str | None:
     """.xlsx or .xls when the bytes are a whole workbook, None for anything else, such as an HTML page."""
     if body.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
@@ -232,6 +241,45 @@ def spreadsheet_suffix(body: bytes) -> str | None:
     except zipfile.BadZipFile:
         return None
     return ".xlsx" if "[Content_Types].xml" in members and "xl/workbook.xml" in members else None
+
+
+def states_month_end(path: Path, month: str) -> bool:
+    """Check the date in the workbook header, including dates stored as Excel dates."""
+    end = month_end(month)
+    dates = (
+        rf"{end.day:02d}[. /-]+{end.month:02d}[. /-]+(?:{end.year}|{end:%y})",
+        rf"{end.year}[. /-]+{end.month:02d}[. /-]+{end.day:02d}",
+        rf"{end.day:02d}(?:st|nd|rd|th)?[. /-]*(?:{end:%B}|{end:%b})[. ,/-]*(?:{end.year}|{end:%y})",
+        rf"(?:{end:%B}|{end:%b})[. /-]+{end.day:02d}(?:st|nd|rd|th)?[. ,/-]*(?:{end.year}|{end:%y})",
+    )
+    date = re.compile(rf"(?<![a-z0-9])(?:{'|'.join(dates)})(?!\d)", re.IGNORECASE)
+    if path.suffix.lower() == ".xls":
+        import xlrd
+
+        with xlrd.open_workbook(path, on_demand=True) as book:
+            for sheet in book.sheets():
+                for row in range(min(sheet.nrows, 30)):
+                    for cell in sheet.row(row):
+                        value = cell.value
+                        if cell.ctype == xlrd.XL_CELL_DATE:
+                            value = xlrd.xldate_as_datetime(value, book.datemode)
+                        if date.search(str(value)):
+                            return True
+    else:
+        from openpyxl import load_workbook
+
+        book = load_workbook(path, read_only=True, data_only=True)
+        try:
+            return any(
+                date.search(str(cell))
+                for sheet in book
+                for row in sheet.iter_rows(max_row=30, values_only=True)
+                for cell in row
+                if cell is not None
+            )
+        finally:
+            book.close()
+    return False
 
 
 CHALLENGES = (
@@ -592,20 +640,20 @@ def views(page: Any, amc: Amc, month: str) -> Iterator[int]:
     month under the month it was published in."""
     number = 0
     for attempt in (month, shift(month, 1)) if amc.filtered else (month,):
-        picked = fill_filters(page, attempt) if amc.filtered else False
-        for _ in range(MAX_VIEWS):
+        if amc.filtered:
+            fill_filters(page, attempt)
+        for _ in range(amc.max_views):
             yield number
             number += 1
             if not next_view(page):
                 break
-        if not picked:
-            break
 
 
 def visit(page: Any, amc: Amc, month: str, folder: Path, check: bool) -> Visit:
     """Finds every file the AMC's month needs, and only then downloads them, so a month the page
     does not fully list yet costs no download."""
     notes: list[str] = []
+    wants = wants_for(amc, month)
     blocked = open_page(page, amc, notes)
     if blocked:
         return Visit(amc.slug, Status.BLOCKED, blocked)
@@ -620,12 +668,12 @@ def visit(page: Any, amc: Amc, month: str, folder: Path, check: bool) -> Visit:
             for link in on_page
             if SPREADSHEET_LINK.search(file_name(link.href)) or "portfolio" in link.text.lower()
         ]
-        remaining = [want for want in amc.wants if want.name not in taken]
+        remaining = [want for want in wants if want.name not in taken]
         for name, link in match(remaining, on_page, month).items():
             taken[name], found_in[name] = link, last
-        if len(taken) == len(amc.wants):
+        if len(taken) == len(wants):
             break
-    missing = [want.name for want in amc.wants if want.name not in taken]
+    missing = [want.name for want in wants if want.name not in taken]
     if missing:
         return Visit(
             amc.slug,
@@ -658,9 +706,9 @@ def visit(page: Any, amc: Amc, month: str, folder: Path, check: bool) -> Visit:
             blocked = challenge(page.url, None, page.title(), page.inner_text("body"))
             if blocked:
                 return Visit(amc.slug, Status.BLOCKED, f"{blocked} after a download")
-        if len(files) == len(amc.wants):
+        if len(files) == len(wants):
             break
-    if len(files) < len(amc.wants):
+    if len(files) < len(wants):
         return Visit(
             amc.slug, Status.INCOMPLETE, "the page changed between reading and downloading"
         )
@@ -675,11 +723,11 @@ def visit(page: Any, amc: Amc, month: str, folder: Path, check: bool) -> Visit:
             path = path.rename(free_path(folder, stem + suffix))
         digests.add(hashlib.sha256(body).hexdigest())
         stored.append(path.name)
-    if len(digests) < len(amc.wants):
+    if len(digests) < len(wants):
         return Visit(
             amc.slug,
             Status.SAME_FILE,
-            f"{len(amc.wants)} files wanted, but the downloads hold {len(digests)} different ones",
+            f"{len(wants)} files wanted, but the downloads hold {len(digests)} different ones",
         )
     return Visit(amc.slug, Status.DOWNLOADED, files=stored)
 
@@ -720,8 +768,8 @@ def navi(page: Any, notes: list[str]) -> None:
         click(page, page.get_by_text("Monthly", exact=True), "the Monthly section", notes)
 
 
-def scheme(name: str, pattern: str, avoid: str = r"fortnight|halfyear") -> Want:
-    return Want(name, pattern, avoid)
+def scheme(name: str, pattern: str, first_month: str = "") -> Want:
+    return Want(name, pattern, r"fortnight|halfyear", first_month)
 
 
 AMCS = (
@@ -744,9 +792,9 @@ AMCS = (
         "https://mf.whiteoakamc.com/regulatory-disclosures/scheme-portfolios",
         (
             scheme("Banking and Financial Services", r"banking(and)?financial"),
-            scheme("Consumption Opportunities", r"consumption"),
+            scheme("Consumption Opportunities", r"consumption", first_month="2026-02"),
             scheme("Digital Bharat", r"digitalbharat"),
-            scheme("Dividend Yield", r"dividend"),
+            scheme("Dividend Yield", r"dividen[dt]", first_month="2026-08"),
             scheme("ELSS Tax Saver", r"elss"),
             scheme("ESG Best in Class", r"esg"),
             scheme("Flexi Cap", r"flexicap"),
@@ -760,6 +808,7 @@ AMCS = (
         ),
         whiteoak,
         filtered=True,
+        max_views=20,
     ),
     Amc(
         "edelweiss",
@@ -786,7 +835,13 @@ AMCS = (
         (
             Want("Flexi Cap", r"naviflexicap"),
             Want("Large & Midcap", r"navilarge(and)?midcap"),
-            Want("ELSS Tax Saver Nifty 50 Index", r"navielsstaxsavernifty50index"),
+            scheme("ELSS Tax Saver Nifty 50 Index", r"navielsstaxsavernifty50index"),
+            Want(
+                "ELSS Tax Saver",
+                r"navielsstaxsaver",
+                r"nifty|fortnight|halfyear",
+                last_month="2026-03",
+            ),
         ),
         navi,
         filtered=True,
@@ -815,7 +870,14 @@ def notice(month: str, results: list[Visit], after: str) -> str | None:
     trouble = [
         r.slug
         for r in results
-        if r.status in (Status.BLOCKED, Status.FAILED, Status.BAD_FILE, Status.SAME_FILE)
+        if r.status
+        in (
+            Status.BLOCKED,
+            Status.FAILED,
+            Status.BAD_FILE,
+            Status.WRONG_MONTH,
+            Status.SAME_FILE,
+        )
     ]
     parts = [
         *([f"stored {', '.join(stored)}"] if stored else []),
@@ -876,6 +938,7 @@ def run(
     *,
     check: bool = False,
     scheduled: bool = False,
+    store_only: bool = False,
     now: datetime.datetime | None = None,
     browse: Callable[[], contextlib.AbstractContextManager[Any]] = chrome,
 ) -> int:
@@ -918,6 +981,14 @@ def run(
                 page = context.new_page()
                 try:
                     result = visit(page, amc, month, folder, check)
+                    if store_only and result.status is Status.DOWNLOADED:
+                        wrong = [
+                            name
+                            for name in result.files
+                            if not states_month_end(folder / name, month)
+                        ]
+                        if wrong:
+                            result = Visit(amc.slug, Status.WRONG_MONTH, ", ".join(wrong))
                 except Exception as error:
                     result = Visit(
                         amc.slug,
@@ -929,10 +1000,14 @@ def run(
                     Status.INCOMPLETE,
                     Status.FAILED,
                     Status.BAD_FILE,
+                    Status.WRONG_MONTH,
                     Status.SAME_FILE,
                 ):
                     try:
-                        page.screenshot(path=str(logs / f"{today}-{amc.slug}.png"), full_page=True)
+                        page.screenshot(
+                            path=str(logs / f"{today}-{month}-{amc.slug}.png"),
+                            full_page=True,
+                        )
                     except Exception:
                         pass
                 page.close()
@@ -947,7 +1022,7 @@ def run(
                         )
                 results.append(result)
     after = ""
-    if any(result.status is Status.STORED for result in results):
+    if not store_only and any(result.status is Status.STORED for result in results):
         ok, tail = rebuild(month)
         after = f"run_month.sh --if-late on the VPS {'passed' if ok else 'FAILED'}:\n{tail}"
     log(render(month, check, sorted(results, key=lambda r: r.slug), after, now))
@@ -969,12 +1044,18 @@ def main() -> int:
     )
     parser.add_argument("--only", choices=[amc.slug for amc in AMCS])
     parser.add_argument(
+        "--store-only",
+        action="store_true",
+        help="copy files and leave rebuilding to the VPS operator",
+    )
+    parser.add_argument(
         "--scheduled",
         action="store_true",
         help=f"as the LaunchAgent runs it: open nothing outside {MORNING[0]:%H:%M} to {MORNING[1]:%H:%M}",
     )
     args = parser.parse_args()
-    month = args.month or last_month(datetime.date.today())
+    latest = last_month(datetime.date.today())
+    month = args.month or latest
     if not MONTH.fullmatch(month):
         parser.error("--month must be YYYY-MM")
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -984,6 +1065,7 @@ def main() -> int:
         LOGS,
         check=args.check,
         scheduled=args.scheduled,
+        store_only=args.store_only or month < latest,
     )
 
 

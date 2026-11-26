@@ -429,6 +429,26 @@ def test_the_fetcher_says_who_it_is() -> None:
     assert agents == ["AlphaPulse/0.1 (private portfolio reader)"]
 
 
+def test_vps_fetch_skips_mac_only_amcs_even_with_an_http_source(tmp_path: Path, monkeypatch) -> None:
+    import sys
+
+    import fetch_month
+
+    folder = tmp_path / "raw/kotak-mahindra"
+    folder.mkdir(parents=True)
+    manifest = stored(("2026-02", "https://amc.example/Monthly-Portfolio-February-2026.xlsx"))
+    manifest.update(slug="kotak-mahindra", listing_url="https://amc.example/listing")
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+
+    def unexpected_fetch(*args):
+        raise AssertionError("the VPS contacted a Mac-only AMC")
+
+    monkeypatch.setattr(fetch_month, "candidates", unexpected_fetch)
+    for flags in ([], ["--check"]):
+        monkeypatch.setattr(sys, "argv", ["fetch_month.py", "--data", str(tmp_path), "--month", "2026-01", *flags])
+        assert fetch_month.main() == 0
+
+
 RUN_MONTH = Path(__file__).parent / "run_month.sh"
 
 
@@ -481,6 +501,20 @@ def test_two_builds_of_the_store_take_turns(tmp_path: Path) -> None:
     callers = [line.split()[0] for line in steps(tmp_path)]
     assert len(callers) == 14
     assert callers[:7] == [callers[0]] * 7 and callers[7:] == [callers[7]] * 7
+
+
+def test_a_range_verifies_once_and_builds_each_month_against_the_previous(tmp_path: Path) -> None:
+    data = tmp_path / "store"
+    data.mkdir()
+    subprocess.run(
+        [str(RUN_MONTH), "--through", "2026-03", str(data), "2026-01"],
+        env=stub_uv(tmp_path), check=True, capture_output=True, text=True,
+    )
+    calls = steps(tmp_path)
+    assert sum("--verify" in call for call in calls) == 1
+    assert [call.split("--month ")[1] for call in calls if "build_workbook.py" in call] == [
+        "2026-01", "2026-02 --previous 2026-01", "2026-03 --previous 2026-02",
+    ]
 
 
 def stored(*files: tuple[str, str]) -> dict:
@@ -590,3 +624,33 @@ def test_the_report_names_the_months_each_file_was_followed_from(tmp_path: Path)
 def test_a_file_saved_by_hand_gives_no_month_to_follow() -> None:
     manifest = stored(("2026-09", "saved by hand or unzipped, recorded 2026-11-23"))
     assert candidates(manifest, "2026-08") == {}
+
+
+def test_coverage_csv_records_evidence_and_comparison(tmp_path: Path) -> None:
+    import csv
+
+    from coverage_report import coverage_rows, write_coverage_csv
+
+    master = [
+        {"tab": "Flexi Cap", "scheme": name, "amc": slug, "amc_slug": slug}
+        for name, slug in [("Read", "navi"), ("Before launch", "navi"), ("Fetch on Mac", "lic"), ("Unknown", "other")]
+    ]
+    positions = {("Flexi Cap", "Read"): {"stock": object()}}
+    notes = [{
+        "first_month": "2026-01", "last_month": "2026-01", "amc_slug": "navi",
+        "scheme": "Before launch", "status": "not launched", "reason": "First NAV in February",
+    }]
+    sheets = [{
+        "amc_slug": "navi", "matched_scheme": "Read", "status": "ok",
+        "source_file": "raw/navi/2026-01/fund.xlsx", "sheet": "Fund",
+    }]
+    path = tmp_path / "coverage-2026-01.csv"
+    write_coverage_csv(path, coverage_rows("2026-01", master, positions, positions, sheets, notes))
+    with path.open() as stream:
+        rows = {row["scheme"]: row for row in csv.DictReader(stream)}
+    assert {name: row["status"] for name, row in rows.items()} == {
+        "Read": "read", "Before launch": "not launched", "Fetch on Mac": "blocked AMC", "Unknown": "missing",
+    }
+    assert rows["Read"]["compared"] == "1"
+    assert rows["Read"]["source_file"] == "raw/navi/2026-01/fund.xlsx"
+    assert rows["Before launch"]["reason"] == "First NAV in February"

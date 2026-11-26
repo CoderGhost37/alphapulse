@@ -23,6 +23,7 @@ import xlsxwriter
 
 from app_files import write_app_files
 from consensus import ADDED, HELD, INCREASED, REDUCED, REMOVED, Position, Stock, corporate_action_ratios, fund_consensus, positions, renamed_isins, scheme_change_document, scheme_changes, stock_table
+from coverage_report import coverage_rows, write_coverage_csv
 from scheme_master import RANKED_TABS, TAB_ORDER
 from selection import MAX_PER_INDUSTRY_GROUP, MIN_SCHEMES_PCT, PORTFOLIO_SIZE, Candidate, Draft, Scored, draft, score
 
@@ -644,8 +645,11 @@ def main() -> int:
         write_draft(out, args.month, rows, scored, result, stocks, fundamentals, ranked_schemes)
     for tab in TAB_ORDER:
         write_category(out, tab, args.month, previous_month, current, previous, changes, stocks, expected[tab])
-    write_coverage(out, master, current, previous, load(args.data / "parsed" / args.month / "sheets.csv"), args.month, previous_month)
+    sheets = load(args.data / "parsed" / args.month / "sheets.csv")
+    write_coverage(out, master, current, previous, sheets, args.month, previous_month)
     out.book.close()
+    notes = load(pathlib.Path(__file__).with_name("coverage_notes.csv"))
+    write_coverage_csv(path.parent / f"coverage-{args.month}.csv", coverage_rows(args.month, master, current, previous, sheets, notes))
 
     with (path.parent / f"top-stocks-{args.month}.csv").open("w", newline="") as f:
         writer = csv.writer(f)
