@@ -266,6 +266,12 @@ class OverviewRecordPointOut(BaseModel):
     nifty: str
 
 
+class OverviewTrendCalmWaitingOut(BaseModel):
+    signal_date: date
+    trade_date: date
+    prices_of: date = Field(description="The session whose closes it waits for.")
+
+
 class OverviewTrendCalmRuleOut(OverviewCardOut):
     reason: str | None = None
     latest_trade: date | None = None
@@ -277,6 +283,15 @@ class OverviewTrendCalmRuleOut(OverviewCardOut):
     rule_worst_fall: str | None = None
     nifty_worst_fall: str | None = None
     chart: list[OverviewRecordPointOut] = Field(default_factory=list)
+    review_open: bool = Field(
+        default=False, description="The latest review waits for its trade session's closes."
+    )
+    started: date | None = Field(
+        default=None, description="The trade session of the first review stored here."
+    )
+    waiting: OverviewTrendCalmWaitingOut | None = Field(
+        default=None, description="A due review waiting for its signal session's closes."
+    )
 
 
 class OverviewFreshOut(BaseModel):
@@ -502,6 +517,15 @@ def _trend_calm(
         rule_worst_fall=found.rule_worst_fall,
         nifty_worst_fall=found.nifty_worst_fall,
         chart=[OverviewRecordPointOut(day=p.day, rule=p.rule, nifty=p.nifty) for p in found.chart],
+        review_open=found.review_open,
+        started=found.started,
+        waiting=None
+        if found.waiting is None
+        else OverviewTrendCalmWaitingOut(
+            signal_date=found.waiting[0],
+            trade_date=found.waiting[1],
+            prices_of=found.waiting[2],
+        ),
     )
 
 

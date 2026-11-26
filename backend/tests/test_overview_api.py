@@ -41,7 +41,7 @@ from alphapulse import overview_api
 from alphapulse.api import create_app
 from alphapulse.holdings.valuation import portfolio
 from alphapulse.ledger import accounts, actions
-from alphapulse.models import Account, IndexBar, Instrument
+from alphapulse.models import Account, IndexBar, Instrument, TrendCalmRun
 from alphapulse.models.enums import (
     AccountKind,
     CorporateActionType,
@@ -690,17 +690,69 @@ TRADE = datetime(2025, 6, 2, 9, 0, tzinfo=UTC)
 def test_the_trend_and_calm_card_reads_the_stored_review_and_record(clean_ops: Engine) -> None:
     with Session(clean_ops) as session:
         market(session)
-        store.take(session, TRADE)
         session.commit()
+    store.take(clean_ops, TRADE)
 
     card = overview(clean_ops, TRADE)["trend_calm"]
 
     assert card["reason"] is None
     assert (card["latest_trade"], card["next_trade"]) == ("2025-06-02", "2025-12-01")
+    # The review of 2 Jun 2025 waits for its closes; the first stored, of 2 Dec 2024, is where
+    # following the rule here began.
+    assert (card["review_open"], card["started"], card["waiting"]) == (True, "2024-12-02", None)
     assert (card["size"], card["held"]) == (20, 0)
     assert card["rule_a_year"] is not None
     assert card["rule_worst_fall"] is not None
     assert len(card["chart"]) >= 2
+
+
+def test_the_trend_and_calm_card_names_a_review_waiting_for_its_closes(clean_ops: Engine) -> None:
+    with Session(clean_ops) as session:
+        market(session)
+        session.commit()
+    store.take(clean_ops, TRADE)
+    with Session(clean_ops) as session:
+        run = store.latest_run(session)
+        assert run is not None
+        waiting = {
+            "signal_date": "2025-11-28",
+            "trade_date": "2025-12-01",
+            "prices_of": "2025-11-28",
+        }
+        run.record = {**run.record, "waiting": waiting}
+        session.commit()
+
+    card = overview(clean_ops, TRADE)["trend_calm"]
+
+    assert card["waiting"] == waiting
+
+
+def test_with_only_a_waiting_record_the_trend_and_calm_card_says_what_it_waits_for(
+    clean_ops: Engine,
+) -> None:
+    with Session(clean_ops) as session:
+        session.add(
+            TrendCalmRun(
+                fingerprint="0" * 64,
+                last_session=date(2025, 11, 27),
+                taken_at=NOW,
+                record={
+                    "waiting": {
+                        "signal_date": "2025-11-28",
+                        "trade_date": "2025-12-01",
+                        "prices_of": "2025-11-28",
+                    }
+                },
+                restated=False,
+            )
+        )
+        session.commit()
+
+    card = overview(clean_ops)["trend_calm"]
+
+    assert card["reason"] == (
+        "The first review, trading on 2025-12-01, waits for the closes of 2025-11-28."
+    )
 
 
 # The tax-free allowance, worked from Portfolio's book on 20 Nov 2026, in FY 2026-27.

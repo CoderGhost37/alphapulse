@@ -116,6 +116,9 @@ function overview(overrides: Partial<Overview> = {}): Overview {
         { day: '2006-06-30', rule: '598817', nifty: '600000' },
         { day: '2026-11-23', rule: '9459892', nifty: '4561299' },
       ],
+      review_open: false,
+      started: '2026-06-01',
+      waiting: null,
     },
     freshness: {
       reason: null,
@@ -474,7 +477,7 @@ describe('Overview', () => {
     expect(fund.getByText('You hold 9 of its 25.')).toBeInTheDocument()
     expect(fund.getByText('Tracks the Nifty 50 closely; it has no long record.')).toBeInTheDocument()
     const rule = card('Trend & Calm')
-    expect(rule.getByText('Next review: 1 Dec 2026.')).toBeInTheDocument()
+    expect(rule.getByText('Next review: 1 Dec 2026. Followed here since the review of 1 Jun 2026.')).toBeInTheDocument()
     expect(rule.getByText('You hold 1 of its 20.')).toBeInTheDocument()
     expect(rule.getByText(/Replayed: 14.51% a year after charges and tax, against 11.05% for the Nifty 50, worst fall 63.0% against 59.9%/)).toBeInTheDocument()
   })
@@ -487,6 +490,20 @@ describe('Overview', () => {
       expect(card(name).getByText('Not available: your holdings could not be read.')).toBeInTheDocument()
       expect(card(name).queryByText(/You hold 0/)).not.toBeInTheDocument()
     }
+  })
+
+  it('says when a Trend & Calm review is open or waiting for its closes', async () => {
+    const base = overview().trend_calm
+    stub(overview({ trend_calm: { ...base, review_open: true, latest_trade: '2026-12-01' } }))
+    const first = renderApp('/overview')
+    await ready()
+    expect(card('Trend & Calm').getByText(/^The review of 1 Dec 2026 is open: its entry prices fill in once its prices are stored\./)).toBeInTheDocument()
+    first.unmount()
+
+    stub(overview({ trend_calm: { ...base, waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-11-30' } } }))
+    renderApp('/overview')
+    await ready()
+    expect(card('Trend & Calm').getByText(/^The review that trades on 1 Dec 2026 is waiting for the closes of 30 Nov 2026\./)).toBeInTheDocument()
   })
 
   it('says Trend & Calm is not available yet when nothing is stored', async () => {

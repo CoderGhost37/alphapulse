@@ -1,5 +1,5 @@
 import Big from 'big.js'
-import type { MoneyKind, OverviewFresh, OverviewIndex } from '../api/overview'
+import type { MoneyKind, OverviewFresh, OverviewIndex, OverviewTrendCalmRule } from '../api/overview'
 import { formatIstDate, formatIstMonth, formatPercent, formatQuantity, formatRupees } from '../lib/format'
 
 /** Every sentence the Overview shows, one function per sentence. */
@@ -301,6 +301,22 @@ function nextMonth(month: string): string {
 
 export function nextReviewLine(day: string): string {
   return `Next review: ${formatIstDate(day)}.`
+}
+
+/** When the Trend and Calm rule next acts: a review waiting for its closes, one open now, or the next one. */
+export function trendCalmNextLine(rule: OverviewTrendCalmRule): string | null {
+  if (rule.waiting !== null) {
+    return `The review that trades on ${formatIstDate(rule.waiting.trade_date)} is waiting for the closes of ${formatIstDate(rule.waiting.prices_of)}.`
+  }
+  if (rule.review_open && rule.latest_trade !== null) {
+    return `The review of ${formatIstDate(rule.latest_trade)} is open: its entry prices fill in once its prices are stored.`
+  }
+  return rule.next_trade === null ? null : nextReviewLine(rule.next_trade)
+}
+
+/** `Followed here since the review of 1 Jun 2026.` Null before any review is stored. */
+export function trendCalmStartedLine(started: string | null): string | null {
+  return started === null ? null : `Followed here since the review of ${formatIstDate(started)}.`
 }
 
 export function heldLine(held: number | null, size: number): string {

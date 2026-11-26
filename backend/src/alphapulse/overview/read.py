@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -819,19 +820,46 @@ class TrendCalmRule:
     rule_worst_fall: str | None
     nifty_worst_fall: str | None
     chart: tuple[RecordPoint, ...]
+    # The latest review waits for its trade session's closes to fill its entry prices.
+    review_open: bool = False
+    # The trade session of the first review stored, where following the rule here began.
+    started: date | None = None
+    # A due review the job waits to publish until its signal session's closes are stored:
+    # its signal and trade sessions and the session whose closes it waits for.
+    waiting: tuple[date, date, date] | None = None
 
 
 TREND_CALM_MISSING = "The Trend and Calm rule has no stored review and record yet."
 
 
+def _waiting(record: dict[str, Any]) -> tuple[date, date, date] | None:
+    found = record.get("waiting")
+    if not found:
+        return None
+    return (
+        date.fromisoformat(found["signal_date"]),
+        date.fromisoformat(found["trade_date"]),
+        date.fromisoformat(found["prices_of"]),
+    )
+
+
 def trend_calm_rule(
     session: Session, row: TrendCalmReview | None, held: Sequence[Position] | None
 ) -> TrendCalmRule | str:
-    """`row` is the latest stored review, as `lists` read it."""
+    """`row` is the latest stored review, as `lists` read it. The record and its waiting state
+    are the stored run's, as the Trend & Calm page reads them.
+    """
     run = trendcalm_store.latest_run(session)
+    waiting = None if run is None else _waiting(run.record)
+    if row is None and waiting is not None:
+        return (
+            f"The first review, trading on {waiting[1].isoformat()}, waits for the closes of "
+            f"{waiting[2].isoformat()}."
+        )
     if row is None or run is None:
         return TREND_CALM_MISSING
     review = trendcalm_store.as_review(row)
+    start = trendcalm_store.starting_point(session)
     _, trade = trendcalm_rule.next_review(review.signal, load_calendar(session))
     record = run.record
     whole = next((p for p in record.get("periods", []) if p.get("key") == "whole"), None)
@@ -850,6 +878,9 @@ def trend_calm_rule(
             RecordPoint(date.fromisoformat(p["day"]), str(p["rule"]), str(p["nifty"]))
             for p in record.get("chart", [])
         ),
+        review_open=row.open,
+        started=None if start is None else start.trade_date,
+        waiting=waiting,
     )
 
 

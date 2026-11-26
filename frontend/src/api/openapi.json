@@ -11552,6 +11552,12 @@
             ],
             "title": "Reason"
           },
+          "review_open": {
+            "default": false,
+            "description": "The latest review waits for its trade session's closes.",
+            "title": "Review Open",
+            "type": "boolean"
+          },
           "rule_a_year": {
             "anyOf": [
               {
@@ -11584,6 +11590,30 @@
               }
             ],
             "title": "Size"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The trade session of the first review stored here.",
+            "title": "Started"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewTrendCalmWaitingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A due review waiting for its signal session's closes."
           }
         },
         "required": [
@@ -11596,9 +11626,39 @@
           "nifty_a_year",
           "rule_worst_fall",
           "nifty_worst_fall",
-          "chart"
+          "chart",
+          "review_open",
+          "started",
+          "waiting"
         ],
         "title": "OverviewTrendCalmRuleOut",
+        "type": "object"
+      },
+      "OverviewTrendCalmWaitingOut": {
+        "properties": {
+          "prices_of": {
+            "description": "The session whose closes it waits for.",
+            "format": "date",
+            "title": "Prices Of",
+            "type": "string"
+          },
+          "signal_date": {
+            "format": "date",
+            "title": "Signal Date",
+            "type": "string"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signal_date",
+          "trade_date",
+          "prices_of"
+        ],
+        "title": "OverviewTrendCalmWaitingOut",
         "type": "object"
       },
       "OverviewTwinPointOut": {

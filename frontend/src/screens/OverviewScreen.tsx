@@ -67,7 +67,8 @@ import {
   missingSalesLine,
   unknownLotsLine,
   nextListLine,
-  nextReviewLine,
+  trendCalmNextLine,
+  trendCalmStartedLine,
   pricedOnlyLine,
   recordSummary,
   ringSummary,
@@ -441,7 +442,7 @@ function TrendCalmCard({ rule }: { rule: OverviewTrendCalmRule }) {
       ) : (
         <RuleLines
           what={TREND_CALM_RULE}
-          next={nextReviewLine(rule.next_trade)}
+          next={[trendCalmNextLine(rule), trendCalmStartedLine(rule.started)].filter((line) => line !== null).join(' ')}
           held={heldLine(rule.held, rule.size ?? 20)}
           record={
             <>

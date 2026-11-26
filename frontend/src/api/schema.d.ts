@@ -7608,12 +7608,44 @@ export interface components {
             nifty_worst_fall: string | null;
             /** Reason */
             reason: string | null;
+            /**
+             * Review Open
+             * @description The latest review waits for its trade session's closes.
+             * @default false
+             */
+            review_open: boolean;
             /** Rule A Year */
             rule_a_year: string | null;
             /** Rule Worst Fall */
             rule_worst_fall: string | null;
             /** Size */
             size: number | null;
+            /**
+             * Started
+             * @description The trade session of the first review stored here.
+             */
+            started: string | null;
+            /** @description A due review waiting for its signal session's closes. */
+            waiting: components["schemas"]["OverviewTrendCalmWaitingOut"] | null;
+        };
+        /** OverviewTrendCalmWaitingOut */
+        OverviewTrendCalmWaitingOut: {
+            /**
+             * Prices Of
+             * Format: date
+             * @description The session whose closes it waits for.
+             */
+            prices_of: string;
+            /**
+             * Signal Date
+             * Format: date
+             */
+            signal_date: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
         };
         /** OverviewTwinPointOut */
         OverviewTwinPointOut: {
