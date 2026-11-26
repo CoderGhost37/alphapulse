@@ -7332,6 +7332,11 @@ export interface components {
             /** Reason */
             reason: string | null;
             /**
+             * Stale Prices
+             * @description Holdings priced more than 7 days before the newest price valued.
+             */
+            stale_prices: components["schemas"]["OverviewStalePriceOut"][];
+            /**
              * Taken Out
              * @description Every rupee he took out.
              */
@@ -7545,6 +7550,17 @@ export interface components {
              */
             units: boolean;
         };
+        /** OverviewStalePriceOut */
+        OverviewStalePriceOut: {
+            /**
+             * Day
+             * Format: date
+             * @description The day of its latest stored close or NAV.
+             */
+            day: string;
+            /** Label */
+            label: string;
+        };
         /** OverviewTrendCalmRuleOut */
         OverviewTrendCalmRuleOut: {
             /** Chart */
@@ -7573,9 +7589,15 @@ export interface components {
             /**
              * Day
              * Format: date
-             * @description The last Nifty 50 session of a month, or the latest one.
+             * @description The last Nifty 50 session of a month, the latest one, or a later trade.
              */
             day: string;
+            /**
+             * Priced On
+             * Format: date
+             * @description The Nifty 50 close the twin is valued at.
+             */
+            priced_on: string;
             /**
              * Put In
              * @description Rupees put in up to the day, net of what came out.

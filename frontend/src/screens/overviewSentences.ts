@@ -73,6 +73,16 @@ export function indexDatesLine(index: OverviewIndex): string | null {
   return `Your prices up to ${formatIstDate(index.value_as_of)} · the index’s close of ${formatIstDate(index.twin_as_of)}`
 }
 
+/** `TCS is priced at the close of 5 Nov 2026, 14 days before the newest price.` One per holding. */
+export function stalePriceLines(index: OverviewIndex): string[] {
+  const newest = index.value_as_of
+  if (newest === null) return []
+  return index.stale_prices.map((stale) => {
+    const days = Math.round((Date.parse(newest) - Date.parse(stale.day)) / 86_400_000)
+    return `${stale.label} is priced at ${formatIstDate(stale.day)}, ${days} days before the newest price, so its value may be out of date.`
+  })
+}
+
 function capital(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 }

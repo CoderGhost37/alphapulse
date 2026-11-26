@@ -42,8 +42,8 @@ def test_a_buy_puts_its_rupees_in_the_index_at_that_days_close() -> None:
         date(2026, 11, 3),
     )
     assert found.points == (
-        Point(date(2026, 10, 30), D("1000.00"), D("1100.00")),
-        Point(date(2026, 11, 3), D("1000.00"), D("1250.00")),
+        Point(date(2026, 10, 30), D("1000.00"), D("1100.00"), date(2026, 10, 30)),
+        Point(date(2026, 11, 3), D("1000.00"), D("1250.00"), date(2026, 11, 3)),
     )
 
 
@@ -52,7 +52,9 @@ def test_a_sale_takes_its_rupees_out_at_that_days_close() -> None:
 
     # 10 units, less 600 / 120 = 5, leaves 5 at 125.
     assert (found.put_in, found.value) == (D("400.00"), D("625.00"))
-    assert found.points[0] == Point(date(2026, 10, 30), D("1000.00"), D("1100.00"))
+    assert found.points[0] == Point(
+        date(2026, 10, 30), D("1000.00"), D("1100.00"), date(2026, 10, 30)
+    )
 
 
 def test_a_day_with_no_index_bar_takes_the_close_before_it() -> None:
@@ -60,7 +62,9 @@ def test_a_day_with_no_index_bar_takes_the_close_before_it() -> None:
 
     # Saturday's buy is at Friday's 110: 10 units.
     assert found.value == D("1250.00")
-    assert found.points[0] == Point(date(2026, 10, 30), D("1100.00"), D("1100.00"))
+    assert found.points[0] == Point(
+        date(2026, 10, 30), D("1100.00"), D("1100.00"), date(2026, 10, 30)
+    )
 
 
 def test_two_buys_on_one_day_both_take_that_close() -> None:
@@ -100,9 +104,60 @@ def test_a_flow_counts_in_the_month_it_happened_though_priced_the_month_before()
 
     # Sunday 1 Nov is priced at Friday's 110 but belongs to November.
     assert found.points == (
-        Point(date(2026, 10, 30), D("1000.00"), D("1100.00")),
-        Point(date(2026, 11, 3), D("2100.00"), D("2500.00")),
+        Point(date(2026, 10, 30), D("1000.00"), D("1100.00"), date(2026, 10, 30)),
+        Point(date(2026, 11, 3), D("2100.00"), D("2500.00"), date(2026, 11, 3)),
     )
+
+
+def test_a_days_trades_give_the_same_twin_in_either_order() -> None:
+    day = [(date(2026, 10, 30), "1500"), (date(2026, 10, 30), "-600")]
+    before = [(date(2026, 10, 29), "-1000")]
+
+    one = twin(before + day)
+    other = twin(before + day[::-1])
+
+    # The day's 600 in funds 600 of the 1,500 out; the twin sells 900 of its 1,100.
+    assert one == other
+    assert (one.value, one.paid_out, one.short) == (D("227.27"), D("1500.00"), D("0.00"))
+
+
+def test_a_day_that_takes_out_more_than_the_twin_and_the_days_buys_runs_short_once() -> None:
+    found = twin(
+        [(date(2026, 10, 29), "-1000"), (date(2026, 10, 30), "-200"), (date(2026, 10, 30), "1500")]
+    )
+
+    # 1,100 held and 200 bought that day pay 1,300 of the 1,500.
+    assert (found.value, found.paid_out, found.short) == (D("0.00"), D("1300.00"), D("200.00"))
+    assert found.short_since == date(2026, 10, 30)
+
+
+def test_a_flow_after_the_last_close_has_its_own_point_priced_at_that_close() -> None:
+    closes = [Close(date(2026, 10, 30), D(110)), Close(date(2026, 11, 27), D(120))]
+
+    found = twin([(date(2026, 11, 27), "-1200"), (date(2026, 12, 1), "-600")], closes)
+
+    # November's point is before the December buy; the buy is priced at 27 Nov's 120.
+    assert found.points == (
+        Point(date(2026, 11, 27), D("1200.00"), D("1200.00"), date(2026, 11, 27)),
+        Point(date(2026, 12, 1), D("1800.00"), D("1800.00"), date(2026, 11, 27)),
+    )
+    assert found.as_of == date(2026, 11, 27)
+
+
+def test_no_point_comes_before_the_first_rupee() -> None:
+    found = twin([(date(2026, 11, 1), "-1100")])
+
+    # Sunday 1 Nov is priced at Friday 30 Oct, but October had nothing in it.
+    assert [point.day for point in found.points] == [date(2026, 11, 3)]
+
+
+def test_a_flow_priced_at_a_close_more_than_a_week_old_gives_a_reason() -> None:
+    closes = [Close(date(2026, 10, 1), D(100)), Close(date(2026, 10, 20), D(110))]
+
+    found = index_twin([(date(2026, 10, 12), D(-1000))], closes)
+
+    assert isinstance(found, NoTwin)
+    assert "no stored close in the 7 days up to the trade of 2026-10-12" in found.reason
 
 
 def test_with_no_flows_or_no_closes_there_is_no_twin() -> None:

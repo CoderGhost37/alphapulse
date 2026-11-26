@@ -244,6 +244,8 @@ class IndexCard:
     # The latest price day among the holdings valued.
     value_as_of: date
     twin: Twin
+    # Holdings priced more than `STALE_DAYS` days before `value_as_of`, with their price day.
+    stale: tuple[tuple[str, date], ...] = ()
 
     @property
     def gain(self) -> Decimal:
@@ -359,8 +361,12 @@ def index_card(session: Session, book: Portfolio) -> IndexCard | Refused:
     twin = index_twin(flows, _nifty_closes(session, first, book.as_of))
     if isinstance(twin, NoTwin):
         return Refused(twin.reason)
-    priced = [row.price.day for row in rows if row.quantity > 0 and row.price is not None]
-    return IndexCard(figures.money(book.totals.value), max(priced, default=book.as_of), twin)
+    priced = [(row.label, row.price.day) for row in rows if row.quantity > 0 and row.price]
+    newest = max((day for _, day in priced), default=book.as_of)
+    stale = tuple(
+        sorted((label, day) for label, day in priced if newest - day > timedelta(days=STALE_DAYS))
+    )
+    return IndexCard(figures.money(book.totals.value), newest, twin, stale)
 
 
 # This year's tax-free allowance.

@@ -10838,6 +10838,14 @@
             ],
             "title": "Reason"
           },
+          "stale_prices": {
+            "description": "Holdings priced more than 7 days before the newest price valued.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewStalePriceOut"
+            },
+            "title": "Stale Prices",
+            "type": "array"
+          },
           "taken_out": {
             "anyOf": [
               {
@@ -10963,6 +10971,7 @@
           "twin_gain",
           "ahead",
           "twin_as_of",
+          "stale_prices",
           "points",
           "left_out"
         ],
@@ -11389,6 +11398,26 @@
         "title": "OverviewSoonOut",
         "type": "object"
       },
+      "OverviewStalePriceOut": {
+        "properties": {
+          "day": {
+            "description": "The day of its latest stored close or NAV.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "day"
+        ],
+        "title": "OverviewStalePriceOut",
+        "type": "object"
+      },
       "OverviewTrendCalmRuleOut": {
         "properties": {
           "chart": {
@@ -11518,9 +11547,15 @@
       "OverviewTwinPointOut": {
         "properties": {
           "day": {
-            "description": "The last Nifty 50 session of a month, or the latest one.",
+            "description": "The last Nifty 50 session of a month, the latest one, or a later trade.",
             "format": "date",
             "title": "Day",
+            "type": "string"
+          },
+          "priced_on": {
+            "description": "The Nifty 50 close the twin is valued at.",
+            "format": "date",
+            "title": "Priced On",
             "type": "string"
           },
           "put_in": {
@@ -11536,6 +11571,7 @@
         },
         "required": [
           "day",
+          "priced_on",
           "put_in",
           "twin"
         ],

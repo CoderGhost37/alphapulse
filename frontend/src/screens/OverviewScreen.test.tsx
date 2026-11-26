@@ -40,10 +40,11 @@ function overview(overrides: Partial<Overview> = {}): Overview {
       twin_gain: '36000.00',
       ahead: '-12000.00',
       twin_as_of: '2026-11-25',
+      stale_prices: [],
       points: [
-        { day: '2026-09-30', put_in: '300000.00', twin: '301000.00' },
-        { day: '2026-10-30', put_in: '600000.00', twin: '612000.00' },
-        { day: '2026-11-25', put_in: '600000.00', twin: '636000.00' },
+        { day: '2026-09-30', priced_on: '2026-09-30', put_in: '300000.00', twin: '301000.00' },
+        { day: '2026-10-30', priced_on: '2026-10-30', put_in: '600000.00', twin: '612000.00' },
+        { day: '2026-11-25', priced_on: '2026-11-25', put_in: '600000.00', twin: '636000.00' },
       ],
       left_out: { count: 2, value: '45000.00', unpriced: 0 },
     },
@@ -235,6 +236,13 @@ describe('Overview', () => {
     renderApp('/overview')
     await ready()
     expect(card('Your money against an index fund').getByText('Both at the closes of 25 Nov 2026')).toBeInTheDocument()
+  })
+
+  it('names a holding priced more than a week before the newest price', async () => {
+    stub(overview({ index: { ...overview().index, stale_prices: [{ label: 'TCS', day: '2026-11-12' }] } }))
+    renderApp('/overview')
+    await ready()
+    expect(card('Your money against an index fund').getByText('TCS is priced at 12 Nov 2026, 14 days before the newest price, so its value may be out of date.')).toBeInTheDocument()
   })
 
   it('never shows the index as worth less than nothing when he took out more than it had', async () => {

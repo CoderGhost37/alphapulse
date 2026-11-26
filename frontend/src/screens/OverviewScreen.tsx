@@ -66,6 +66,7 @@ import {
   pricedOnlyLine,
   shortLine,
   soonLine,
+  stalePriceLines,
   stepsLeftLine,
   trendCalmRecordLine,
   unknownListsLine,
@@ -185,6 +186,11 @@ function IndexCard({ index }: { index: OverviewIndex }) {
         <>
           <p className={styles.headline}>{indexHeadline(index)}</p>
           {dates && <p className={styles.small}>{dates}</p>}
+          {stalePriceLines(index).map((line) => (
+            <p key={line} className={styles.attention}>
+              {line}
+            </p>
+          ))}
           {short && <p className={styles.small}>{short}</p>}
           <dl className={styles.figures}>
             <div>

@@ -154,9 +154,10 @@ def test_the_index_card_puts_the_same_rupees_in_the_nifty_50_on_the_same_days(
     )
     assert index["twin_as_of"] == "2026-11-19"
     assert index["points"] == [
-        {"day": "2026-10-30", "put_in": "10000.00", "twin": "10500.00"},
-        {"day": "2026-11-19", "put_in": "10000.00", "twin": "11000.00"},
+        {"day": "2026-10-30", "priced_on": "2026-10-30", "put_in": "10000.00", "twin": "10500.00"},
+        {"day": "2026-11-19", "priced_on": "2026-11-19", "put_in": "10000.00", "twin": "11000.00"},
     ]
+    assert index["stale_prices"] == []
 
 
 def test_when_he_took_out_more_than_the_index_had_both_sides_count_what_they_paid_out(
@@ -198,6 +199,22 @@ def test_when_he_took_out_more_than_the_index_had_both_sides_count_what_they_pai
     assert all(D(point["twin"]) >= 0 for point in index["points"])
 
 
+def test_a_holding_priced_more_than_a_week_before_the_newest_price_is_named(
+    book: Engine,
+) -> None:
+    with Session(book) as session:
+        tcs = instrument(session, TCS, "TCS")
+        account = session.scalars(select(Account).where(Account.institution == "Groww")).one()
+        trade(session, account, TCS, entry(BUY, date(2026, 10, 1), "2", "3000"))
+        close(session, tcs, date(2026, 11, 5), "3100")
+        session.commit()
+
+    index = overview(book)["index"]
+
+    assert index["value_as_of"] == "2026-11-19"
+    assert index["stale_prices"] == [{"label": "TCS", "day": "2026-11-05"}]
+
+
 def test_a_groww_count_the_trades_do_not_match_withholds_the_comparison(book: Engine) -> None:
     with Session(book) as session:
         reliance = session.scalars(select(Instrument).where(Instrument.isin == RELIANCE)).one()
@@ -232,6 +249,7 @@ def test_a_split_entered_after_a_holding_was_sold_does_not_block_the_comparison(
         account = session.scalars(select(Account).where(Account.institution == "Groww")).one()
         trade(session, account, TCS, entry(BUY, date(2026, 10, 1), "2", "3000"))
         trade(session, account, TCS, entry(SELL, date(2026, 10, 15), "2", "3100"))
+        nifty(session, [(date(2026, 10, 15), "20500")])
         actions.add_action(
             session, tcs, CorporateActionType.SPLIT, date(2026, 11, 2), 1, 2, now=NOW
         )

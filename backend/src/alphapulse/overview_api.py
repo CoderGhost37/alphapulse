@@ -79,7 +79,10 @@ class OverviewNextStepsOut(OverviewCardOut):
 
 
 class OverviewTwinPointOut(BaseModel):
-    day: date = Field(description="The last Nifty 50 session of a month, or the latest one.")
+    day: date = Field(
+        description="The last Nifty 50 session of a month, the latest one, or a later trade."
+    )
+    priced_on: date = Field(description="The Nifty 50 close the twin is valued at.")
     put_in: str = Field(description="Rupees put in up to the day, net of what came out.")
     twin: str = Field(description="What the same rupees in the Nifty 50 were worth that day.")
 
@@ -88,6 +91,11 @@ class OverviewLeftOutOut(BaseModel):
     count: int = Field(description="Groww holdings with no lots, which the card leaves out.")
     value: str = Field(description="Their value at Groww's quantity and the latest closes.")
     unpriced: int
+
+
+class OverviewStalePriceOut(BaseModel):
+    label: str
+    day: date = Field(description="The day of its latest stored close or NAV.")
 
 
 class OverviewIndexOut(OverviewCardOut):
@@ -116,6 +124,10 @@ class OverviewIndexOut(OverviewCardOut):
         description="His value and rupees out less the twin's value and payouts; negative behind.",
     )
     twin_as_of: date | None = Field(default=None, description="The close the twin is valued at.")
+    stale_prices: list[OverviewStalePriceOut] = Field(
+        default_factory=list,
+        description="Holdings priced more than 7 days before the newest price valued.",
+    )
     points: list[OverviewTwinPointOut] = Field(default_factory=list)
     left_out: OverviewLeftOutOut | None = None
 
@@ -324,8 +336,11 @@ def _index(db: Session, book: Portfolio) -> OverviewIndexOut:
         twin_gain=_money(twin.gain),
         ahead=_money(found.ahead),
         twin_as_of=twin.as_of,
+        stale_prices=[OverviewStalePriceOut(label=label, day=day) for label, day in found.stale],
         points=[
-            OverviewTwinPointOut(day=p.day, put_in=_money(p.put_in), twin=_money(p.value))
+            OverviewTwinPointOut(
+                day=p.day, priced_on=p.priced_on, put_in=_money(p.put_in), twin=_money(p.value)
+            )
             for p in twin.points
         ],
         left_out=left_out,
