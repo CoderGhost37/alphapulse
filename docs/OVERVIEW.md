@@ -56,13 +56,26 @@ Since 26 Nov 2026 the app has a second long-term stock rule on a page of its own
 
 The constants are in `backend/src/alphapulse/trendcalm/rule.py`. Change the rule only there. The page states the record's caveats in plain words, and makes no forecast.
 
+## The Overview page
+
+Since 26 Nov 2026 the app has an Overview page, the cockpit Kushagra chose from three mockups, with the words "dont overhaul the UI which is currently present". It changes no other screen. One route, `GET /api/overview` behind the portfolio lock, works out every card when the page reads it and stores nothing.
+
+- **Next steps.** The first three steps of the current plan that are not done, as Today orders them, and how many are left. A step Today warns about shows no count and sends him to Today. Today keeps the ticks.
+- **Your money against an index fund.** Every rupee put into the holdings in the ledger, on the same days, in the Nifty 50 index without its dividends at that day's close, with a sale taking its rupees out the same way, and each flow in the month it happened. The index works a day at a time, a day's money in funding its money out first, and never sells more than it holds: past that it pays out all it has, and the card counts what each side paid out. A flow priced at a close more than 7 days old gives a reason instead of a figure. Portfolio's book and the Holdings XIRR's flows, less cash dividends; a mutual fund's NAV keeps its own. His own value is one point for today, because Upstox restates old prices after a split while past share counts are not. The comparison is withheld while Groww and the trades disagree on a holding or a split waits to be confirmed.
+- **This year's tax-free allowance.** The allowance from the stored rule for today, what the realised report's long-term equity gains after set-off use of it, and equity lots at a gain that turn long-term in the next 60 days, leaving out a holding with a split waiting and a locked ELSS lot. It says when Groww shows a sale the imported trades lack, since the used figure then leaves it out.
+- **Where your money is, by sector, and the largest holdings.** Portfolio's holdings and Groww's holdings with no lots, by kind against the two rules' lists, by the sector map, and the ten largest. A holding Groww and the ledger disagree on is valued at Groww's count with no gain, and each card says so. Cash appears only when he stated it in the current plan.
+- **The two rules and freshness.** Each rule's next action, how many of its stocks he holds and its record, from the Trend and Calm rule's stored review and record; then the dates of Groww's sync, the prices, the fund list and the imported trades.
+
+A card that cannot be worked out says why, and the others still show. When the holdings cannot be read, every card that needs them says so instead of counting nothing.
+
 ## What he sees
 
-The sidebar has seven entries.
+The sidebar has eight entries.
 
 | Entry | What it shows |
 |---|---|
 | Today | The month's plan as a checklist: what it costs, the steps to sell and to buy with a tick for each, the reason for each stock, and a button to rebuild the plan with the money in Groww. |
+| Overview | The cockpit: the plan's next steps, the holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings, the two rules side by side and how fresh the data is. |
 | Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
 | Trend & Calm | The second rule: its 20 stocks, what to do with the money he gives it in the 30 days after a review, and its record against the Nifty 50 with every caveat. |
 | Portfolio | Holdings, and the Tax tab with tax lots, the sell preview and realised gains. |
@@ -85,7 +98,7 @@ The app also copies some suggestions to Telegram. Those are the monthly fund pic
 
 The app has one login password. Nothing listens on a public interface. Kushagra reaches the app over his tailnet.
 
-The portfolio lock is a second password. With it set, someone who has the login password sees the general screens and nothing of his book. Today, Portfolio, Alerts and Rules show an unlock card until that browser enters the portfolio password. The api enforces the lock, so the frontend cannot leak a locked route.
+The portfolio lock is a second password. With it set, someone who has the login password sees the general screens and nothing of his book. Today, Overview, Portfolio, Alerts and Rules show an unlock card until that browser enters the portfolio password. The api enforces the lock, so the frontend cannot leak a locked route.
 
 ## What is built but paused
 

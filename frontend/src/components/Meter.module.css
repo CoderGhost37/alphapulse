@@ -1,0 +1,11 @@
+.meter svg {
+  display: block;
+}
+
+.track {
+  fill: var(--ap-border);
+}
+
+.fill {
+  fill: var(--ap-chart-1);
+}

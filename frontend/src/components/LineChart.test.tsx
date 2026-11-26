@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LineChart } from './LineChart'
@@ -54,6 +54,60 @@ describe('LineChart', () => {
     expect(screen.getByRole('img', { name: 'Real GDP growth, IND, 2023 to 2025' })).toBeInTheDocument()
     expect(screen.getByText('7.57')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Tap the chart to read a value')
+  })
+
+  it('shows the end label and the readout through a formatter when given one', async () => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    render(
+      <LineChart
+        summary="Book"
+        points={[
+          { label: 'Oct 2026', value: '150000.00' },
+          { label: 'Nov 2026', value: '196316.00' },
+        ]}
+        unit="₹"
+        name="Index"
+        compare={{ name: 'Put in', values: ['140000.00', '75830.00'] }}
+        mark={{ name: 'Yours', value: '200100.00' }}
+        format={(value) => `₹${value.split('.')[0]}`}
+      />,
+    )
+    const chart = screen.getByRole('img', { name: 'Book' })
+    expect(within(chart as unknown as HTMLElement).getByText('₹196316')).toBeInTheDocument()
+    chart.focus()
+    await userEvent.keyboard('{End}')
+    const readout = screen.getByRole('status')
+    expect(readout).toHaveTextContent('₹196316')
+    expect(readout).toHaveTextContent('₹75830 Put in')
+    expect(readout).toHaveTextContent('₹200100 Yours')
+    expect(readout).not.toHaveTextContent('196316.00')
+  })
+
+  it('keeps the Overview index chart’s last date label inside its card at 320 px', () => {
+    // A 320 px page less two 16 px gutters and the card's two 20 px sides of padding.
+    const width = 320 - 2 * 16 - 2 * 20
+    // Seven month ends, so the axis draws every third label and the last is the latest month's.
+    const months = ['May 2026', 'Jun 2026', 'Jul 2026', 'Aug 2026', 'Sep 2026', 'Oct 2026', 'Nov 2026']
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    render(
+      <LineChart
+        summary="Index"
+        points={months.map((label, at) => ({ label, value: String(100000 + at * 5000) }))}
+        unit="₹"
+        name="Nifty 50, no dividends"
+        compare={{ name: 'Put in, net', values: months.map(() => '100000') }}
+        height={104}
+      />,
+    )
+    act(() => resize?.(width))
+    const chart = screen.getByRole('img', { name: 'Index' })
+    // The period labels along the bottom, not the end tag, which is centred too.
+    const labels = [...chart.querySelectorAll('text[text-anchor="middle"]')].filter((text) => text.getAttribute('y') === String(104 - 8))
+    const last = labels[labels.length - 1]!
+    expect(last.textContent).toBe('Nov 2026')
+    // The axis font's width per character, as the chart lays its labels out.
+    const right = Number(last.getAttribute('x')) + (last.textContent!.length * 6.7) / 2
+    expect(right).toBeLessThanOrEqual(width + 20)
   })
 
   it('reads values point by point from the keyboard, exact value first', async () => {

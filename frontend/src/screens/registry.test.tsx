@@ -8,6 +8,7 @@ import type { Entry } from './types'
 
 const SIDEBAR = [
   ['Today', '/'],
+  ['Overview', '/overview'],
   ['Fund picks', '/picks'],
   ['Trend & Calm', '/trend-calm'],
   ['Portfolio', '/portfolio'],
@@ -40,6 +41,7 @@ const OFF_SIDEBAR = [
 /** Every address with a screen, and the heading and title label it shows. */
 const PAGES: readonly (readonly [string, string])[] = [
   ['Today', '/'],
+  ['Overview', '/overview'],
   ['Fund picks', '/picks'],
   ['Trend & Calm', '/trend-calm'],
   ['Alerts', '/alerts'],
@@ -76,7 +78,7 @@ describe('registry', () => {
 })
 
 describe('sidebar', () => {
-  it('shows seven entries in order and nothing else', () => {
+  it('shows eight entries in order and nothing else', () => {
     renderApp('/')
     const links = mainNav().getAllByRole('link')
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual(SIDEBAR)
