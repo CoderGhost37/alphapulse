@@ -4,6 +4,65 @@ import { formatIstDate, formatIstMonth, formatPercent, formatQuantity, formatRup
 
 /** Every sentence the Overview shows, one function per sentence. */
 
+/** The Overview's fixed words: titles, the line under each title, labels and links. */
+export const WORDS = {
+  page: 'Overview',
+  loading: 'Loading the overview.',
+  noHoldings: 'No holdings yet',
+  noHoldingsBody: 'Once Groww syncs your holdings or your trades are uploaded, these cards fill in.',
+  rules: 'The two rules',
+  noPlan: 'No plan is built for this month yet.',
+  nextSteps: 'Next steps',
+  nextStepsAbout: 'The first steps of this month’s fund picks plan that are not done yet.',
+  fullPlan: 'See the full plan',
+  index: 'Your money against an index fund',
+  putIn: 'Put in, net',
+  indexLine: 'Nifty 50, no dividends',
+  compares: 'What this compares',
+  seeHoldings: 'See holdings',
+  allowance: 'This year’s tax-free allowance',
+  allowanceAbout: 'Long-term gains on shares and equity funds are tax-free up to this much each tax year.',
+  allowanceUnread: 'The allowance could not be read.',
+  allowanceUsed: 'Allowance used',
+  soon: 'Turns long-term soon',
+  lotsUnread: 'The lots could not be read.',
+  tax: 'Portfolio, Tax',
+  where: 'Where your money is',
+  whereAbout: 'Everything the app knows you hold, by kind.',
+  sectors: 'Your stocks by sector',
+  sectorsAbout: 'Each sector’s share of your stock value, largest first.',
+  largest: 'Largest holdings',
+  largestAbout: 'Your ten largest holdings, their share of everything you hold, and each one’s gain.',
+  noLots: 'No lots yet',
+  ruleWhat: 'What it is',
+  ruleNext: 'When it next acts',
+  ruleHeld: 'What you hold',
+  ruleRecord: 'Its record',
+  fundPicks: 'Fund picks',
+  seeFundPicks: 'See Fund picks',
+  trendCalm: 'Trend & Calm',
+  seeTrendCalm: 'See Trend & Calm',
+  nifty: 'Nifty 50',
+  fresh: 'Is the data fresh?',
+  freshAbout: 'When each source the cards read was last brought in.',
+  system: 'Settings, System',
+} as const
+
+/** `Your holdings, 25 Nov 2026`: his value's point on the index chart. */
+export function holdingsMarkName(day: string | null): string {
+  return `Your holdings, ${formatIstDate(day)}`
+}
+
+/** What the ring shows, for screen readers. */
+export function ringSummary(slices: readonly { kind: MoneyKind; value: string; percent: string }[]): string {
+  return `Where your money is: ${slices.map((slice) => `${KIND_LABEL[slice.kind]} ${formatRupees(slice.value)}, ${formatPercent(slice.percent, { decimals: 1 })}`).join('; ')}.`
+}
+
+/** What the Trend & Calm record chart shows, for screen readers. */
+export function recordSummary(first: string, last: string): string {
+  return `The rule's replayed book and the Nifty 50, month by month from ${formatIstMonth(first)} to ${formatIstMonth(last)}.`
+}
+
 export const KIND_LABEL: Record<MoneyKind, string> = {
   fund_list: 'Stocks on the fund list',
   trend_calm: 'Stocks on the Trend & Calm list',

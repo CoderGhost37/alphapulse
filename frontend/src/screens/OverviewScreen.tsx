@@ -25,9 +25,10 @@ import { Meter } from '../components/Meter'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { RingChart } from '../components/RingChart'
-import { formatAboutInr, formatInr, formatIstDate, formatIstMonth, formatPercent, formatRupees, formatShares } from '../lib/format'
+import { formatAboutInr, formatInr, formatIstDate, formatIstMonth, formatRupees, formatShares } from '../lib/format'
 import {
   ALL_DONE,
+  WORDS,
   CASH_UNKNOWN,
   CHECK_ON_TODAY,
   FRESH_SOURCES,
@@ -57,6 +58,7 @@ import {
   fixLink,
   formatUnits,
   heldLine,
+  holdingsMarkName,
   indexDatesLine,
   indexHeadline,
   indexSummary,
@@ -66,6 +68,8 @@ import {
   nextListLine,
   nextReviewLine,
   pricedOnlyLine,
+  recordSummary,
+  ringSummary,
   shortLine,
   soonLine,
   stalePriceLines,
@@ -84,8 +88,8 @@ export function OverviewScreen() {
   const data = overview.data
   return (
     <Page>
-      <PageHeader title="Overview" description={data ? asOfLine(data.as_of) : undefined} />
-      {overview.isPending && <p role="status">Loading the overview.</p>}
+      <PageHeader title={WORDS.page} description={data ? asOfLine(data.as_of) : undefined} />
+      {overview.isPending && <p role="status">{WORDS.loading}</p>}
       {overview.isError && <LoadFailed message={overview.error.message} onRetry={() => void overview.refetch()} retrying={overview.isFetching} />}
       {data && <Cards overview={data} />}
     </Page>
@@ -97,8 +101,8 @@ function Cards({ overview }: { overview: Overview }) {
   return (
     <>
       {empty && (
-        <EmptyState icon={LayoutDashboard} title="No holdings yet">
-          <p>Once Groww syncs your holdings or your trades are uploaded, these cards fill in.</p>
+        <EmptyState icon={LayoutDashboard} title={WORDS.noHoldings}>
+          <p>{WORDS.noHoldingsBody}</p>
         </EmptyState>
       )}
       <div className={styles.grid}>
@@ -108,7 +112,7 @@ function Cards({ overview }: { overview: Overview }) {
         <AllowanceCard allowance={overview.allowance} />
         <SectorsCard sectors={overview.sectors} holdsAnything={overview.where.slices.length > 0} />
         <LargestCard largest={overview.largest} />
-        <section className={styles.rules} aria-label="The two rules">
+        <section className={styles.rules} aria-label={WORDS.rules}>
           <FundRuleCard rule={overview.fund_picks} asOf={overview.as_of} />
           <TrendCalmCard rule={overview.trend_calm} />
         </section>
@@ -149,7 +153,7 @@ function NextStepsCard({ steps }: { steps: OverviewNextSteps }) {
   let body: ReactNode
   if (steps.reason !== null) body = <Reason text={steps.reason} />
   else if (steps.month === null) body = <p className={styles.text}>{NO_FUND_LIST}</p>
-  else if (!steps.has_plan) body = <p className={styles.text}>{waitingNote(steps.waiting) ?? 'No plan is built for this month yet.'}</p>
+  else if (!steps.has_plan) body = <p className={styles.text}>{waitingNote(steps.waiting) ?? WORDS.noPlan}</p>
   else if (steps.left === 0) body = <p className={styles.text}>{ALL_DONE}</p>
   else
     body = (
@@ -182,9 +186,9 @@ function NextStepsCard({ steps }: { steps: OverviewNextSteps }) {
       </>
     )
   return (
-    <Card title="Next steps" description="The first steps of this month’s fund picks plan that are not done yet." className={styles.card}>
+    <Card title={WORDS.nextSteps} description={WORDS.nextStepsAbout} className={styles.card}>
       {body}
-      <More to="/">See the full plan</More>
+      <More to="/">{WORDS.fullPlan}</More>
     </Card>
   )
 }
@@ -195,7 +199,7 @@ function IndexCard({ index }: { index: OverviewIndex }) {
   const dates = indexDatesLine(index)
   const fix = index.fix === null ? null : fixLink(index.fix)
   return (
-    <Card title="Your money against an index fund" description={INDEX_ABOUT} className={styles.card}>
+    <Card title={WORDS.index} description={INDEX_ABOUT} className={styles.card}>
       {index.reason !== null ? (
         <>
           <Reason text={index.reason} />
@@ -221,7 +225,7 @@ function IndexCard({ index }: { index: OverviewIndex }) {
               <dd>{index.twin_gain !== null && <Change kind="inr" value={index.twin_gain} />}</dd>
             </div>
             <div>
-              <dt>Put in, net</dt>
+              <dt>{WORDS.putIn}</dt>
               <dd className="tabular">{formatRupees(index.put_in)}</dd>
             </div>
           </dl>
@@ -233,22 +237,22 @@ function IndexCard({ index }: { index: OverviewIndex }) {
                 value: point.twin,
               }))}
               unit="₹"
-              name="Nifty 50, no dividends"
-              compare={{ name: 'Put in, net', values: index.points.map((point) => point.put_in) }}
-              mark={{ name: `Your holdings, ${formatIstDate(index.value_as_of)}`, value: index.value }}
+              name={WORDS.indexLine}
+              compare={{ name: WORDS.putIn, values: index.points.map((point) => point.put_in) }}
+              mark={{ name: holdingsMarkName(index.value_as_of), value: index.value }}
               height={104}
               format={formatRupees}
             />
           )}
           <p className={styles.small}>{ONE_POINT}</p>
           <details className={styles.detail}>
-            <summary>What this compares</summary>
+            <summary>{WORDS.compares}</summary>
             <p className={styles.small}>{INDEX_DETAIL}</p>
           </details>
         </>
       )}
       {left && <p className={styles.small}>{left}</p>}
-      <More to="/portfolio">See holdings</More>
+      <More to="/portfolio">{WORDS.seeHoldings}</More>
     </Card>
   )
 }
@@ -259,22 +263,22 @@ function AllowanceCard({ allowance }: { allowance: OverviewAllowance }) {
   const missing = missingSalesLine(allowance.missing_sales)
   const unknown = unknownLotsLine(allowance.soon_unknown)
   return (
-    <Card title="This year’s tax-free allowance" description="Long-term gains on shares and equity funds are tax-free up to this much each tax year." className={styles.card}>
+    <Card title={WORDS.allowance} description={WORDS.allowanceAbout} className={styles.card}>
       {allowance.reason !== null || whole === null || used === null || left === null ? (
-        <Reason text={allowance.reason ?? 'The allowance could not be read.'} />
+        <Reason text={allowance.reason ?? WORDS.allowanceUnread} />
       ) : (
         <>
           <p className={`${styles.allowance} tabular`}>{allowanceLine(used, whole, left)}</p>
-          <Meter label="Allowance used" value={used} max={whole} valueText={allowanceLine(used, whole, left)} />
+          <Meter label={WORDS.allowanceUsed} value={used} max={whole} valueText={allowanceLine(used, whole, left)} />
           {above && <p className={styles.text}>{above}</p>}
         </>
       )}
       {missing && <p className={styles.attention}>{missing}</p>}
       {allowance.profile_note && <p className={styles.small}>{allowance.profile_note}</p>}
       <p className={styles.small}>{allowanceAbout(allowance.financial_year)}</p>
-      <h3 className={styles.subhead}>Turns long-term soon</h3>
+      <h3 className={styles.subhead}>{WORDS.soon}</h3>
       {allowance.soon === null ? (
-        <p className={styles.text}>{allowance.soon_reason ?? 'The lots could not be read.'}</p>
+        <p className={styles.text}>{allowance.soon_reason ?? WORDS.lotsUnread}</p>
       ) : allowance.soon.length === 0 ? (
         <p className={styles.text}>{NOTHING_SOON}</p>
       ) : (
@@ -291,7 +295,7 @@ function AllowanceCard({ allowance }: { allowance: OverviewAllowance }) {
       )}
       {unknown && <p className={styles.small}>{unknown}</p>}
       <UnvouchedNote items={allowance.unvouched} lots />
-      <More to="/portfolio/tax">Portfolio, Tax</More>
+      <More to="/portfolio/tax">{WORDS.tax}</More>
     </Card>
   )
 }
@@ -301,14 +305,14 @@ function WhereCard({ where }: { where: OverviewWhere }) {
   const lists = where.reason === null ? unknownListsLine(where.fund_list_known || where.fund_list_unreadable, where.trend_calm_known || where.trend_calm_unreadable) : null
   const unreadable = where.reason === null ? unreadableListsLine(where.fund_list_unreadable, where.trend_calm_unreadable) : null
   return (
-    <Card title="Where your money is" description="Everything the app knows you hold, by kind." className={styles.card}>
+    <Card title={WORDS.where} description={WORDS.whereAbout} className={styles.card}>
       {where.reason !== null ? (
         <Reason text={where.reason} />
       ) : where.slices.length === 0 ? (
         <p className={styles.text}>{NOTHING_HELD}</p>
       ) : (
         <RingChart
-          summary={`Where your money is: ${where.slices.map((slice) => `${KIND_LABEL[slice.kind]} ${formatRupees(slice.value)}, ${formatPercent(slice.percent, { decimals: 1 })}`).join('; ')}.`}
+          summary={ringSummary(where.slices)}
           slices={where.slices.map((slice) => ({ key: slice.kind, label: KIND_LABEL[slice.kind], percent: slice.percent, amount: formatRupees(slice.value), colour: KIND_COLOUR[slice.kind] }))}
           centre={{ value: formatInr(where.total, { compact: true }), label: 'in all' }}
         />
@@ -319,7 +323,7 @@ function WhereCard({ where }: { where: OverviewWhere }) {
       {unreadable && <p className={styles.attention}>{unreadable}</p>}
       {where.cash_unknown && <p className={styles.small}>{CASH_UNKNOWN}</p>}
       <UnvouchedNote items={where.unvouched} />
-      <More to="/portfolio">See holdings</More>
+      <More to="/portfolio">{WORDS.seeHoldings}</More>
     </Card>
   )
 }
@@ -327,7 +331,7 @@ function WhereCard({ where }: { where: OverviewWhere }) {
 function SectorsCard({ sectors, holdsAnything }: { sectors: OverviewSectors; holdsAnything: boolean }) {
   const unpriced = pricedOnlyLine('stocks', sectors.unpriced)
   return (
-    <Card title="Your stocks by sector" description="Each sector’s share of your stock value, largest first." className={styles.card}>
+    <Card title={WORDS.sectors} description={WORDS.sectorsAbout} className={styles.card}>
       {sectors.reason !== null ? (
         <Reason text={sectors.reason} />
       ) : sectors.bars.length === 0 ? (
@@ -340,14 +344,14 @@ function SectorsCard({ sectors, holdsAnything }: { sectors: OverviewSectors; hol
             </p>
           )}
           <BarList
-            label="Your stocks by sector"
+            label={WORDS.sectors}
             items={sectors.bars.map((bar) => ({ key: bar.label, label: bar.label, percent: bar.percent, detail: formatRupees(bar.value) }))}
           />
         </>
       )}
       {unpriced && <p className={styles.small}>{unpriced}</p>}
       <UnvouchedNote items={sectors.unvouched} />
-      <More to="/portfolio">See holdings</More>
+      <More to="/portfolio">{WORDS.seeHoldings}</More>
     </Card>
   )
 }
@@ -355,25 +359,25 @@ function SectorsCard({ sectors, holdsAnything }: { sectors: OverviewSectors; hol
 function LargestCard({ largest }: { largest: OverviewLargest }) {
   const unpriced = pricedOnlyLine('holdings', largest.unpriced)
   return (
-    <Card title="Largest holdings" description="Your ten largest holdings, their share of everything you hold, and each one’s gain." className={styles.card}>
+    <Card title={WORDS.largest} description={WORDS.largestAbout} className={styles.card}>
       {largest.reason !== null ? (
         <Reason text={largest.reason} />
       ) : largest.holdings.length === 0 ? (
         <p className={styles.text}>{NOTHING_HELD}</p>
       ) : (
         <BarList
-          label="Largest holdings"
+          label={WORDS.largest}
           items={largest.holdings.map((holding) => ({
             key: holding.key,
             label: holding.label,
             percent: holding.percent,
-            detail: holding.gain === null ? <span className={styles.small}>No lots yet</span> : <Change kind="inr" value={holding.gain} />,
+            detail: holding.gain === null ? <span className={styles.small}>{WORDS.noLots}</span> : <Change kind="inr" value={holding.gain} />,
           }))}
         />
       )}
       {unpriced && <p className={styles.small}>{unpriced}</p>}
       <UnvouchedNote items={largest.unvouched} />
-      <More to="/portfolio">See holdings</More>
+      <More to="/portfolio">{WORDS.seeHoldings}</More>
     </Card>
   )
 }
@@ -382,19 +386,19 @@ function RuleLines({ what, next, held, record }: { what: string; next: string; h
   return (
     <dl className={styles.ruleLines}>
       <div>
-        <dt>What it is</dt>
+        <dt>{WORDS.ruleWhat}</dt>
         <dd>{what}</dd>
       </div>
       <div>
-        <dt>When it next acts</dt>
+        <dt>{WORDS.ruleNext}</dt>
         <dd>{next}</dd>
       </div>
       <div>
-        <dt>What you hold</dt>
+        <dt>{WORDS.ruleHeld}</dt>
         <dd>{held}</dd>
       </div>
       <div>
-        <dt>Its record</dt>
+        <dt>{WORDS.ruleRecord}</dt>
         <dd>{record}</dd>
       </div>
     </dl>
@@ -403,20 +407,20 @@ function RuleLines({ what, next, held, record }: { what: string; next: string; h
 
 function FundRuleCard({ rule, asOf }: { rule: OverviewFundRule; asOf: string }) {
   return (
-    <Card title="Fund picks" className={styles.card}>
+    <Card title={WORDS.fundPicks} className={styles.card}>
       {rule.reason !== null || rule.month === null || rule.next_due === null ? (
         <RuleLines what={FUND_RULE} next={rule.reason ?? NOT_AVAILABLE} held={NOT_AVAILABLE} record={FUND_RECORD} />
       ) : (
         <RuleLines what={FUND_RULE} next={nextListLine(rule.month, rule.next_due, asOf)} held={heldLine(rule.held, rule.size ?? 25)} record={FUND_RECORD} />
       )}
-      <More to="/picks">See Fund picks</More>
+      <More to="/picks">{WORDS.seeFundPicks}</More>
     </Card>
   )
 }
 
 function TrendCalmCard({ rule }: { rule: OverviewTrendCalmRule }) {
   return (
-    <Card title="Trend & Calm" className={styles.card}>
+    <Card title={WORDS.trendCalm} className={styles.card}>
       {rule.reason !== null || rule.next_trade === null ? (
         <>
           <p className={styles.text}>{TREND_CALM_RULE}</p>
@@ -434,11 +438,11 @@ function TrendCalmCard({ rule }: { rule: OverviewTrendCalmRule }) {
               {trendCalmRecordLine(rule.rule_a_year, rule.nifty_a_year, rule.rule_worst_fall, rule.nifty_worst_fall)}
               {rule.chart.length > 1 && (
                 <LineChart
-                  summary={`The rule's replayed book and the Nifty 50, month by month from ${formatIstMonth(rule.chart[0]!.day)} to ${formatIstMonth(rule.chart[rule.chart.length - 1]!.day)}.`}
+                  summary={recordSummary(rule.chart[0]!.day, rule.chart[rule.chart.length - 1]!.day)}
                   points={rule.chart.map((point) => ({ label: formatIstMonth(point.day), value: point.rule }))}
                   unit="₹"
-                  name="Trend & Calm"
-                  compare={{ name: 'Nifty 50', values: rule.chart.map((point) => point.nifty) }}
+                  name={WORDS.trendCalm}
+                  compare={{ name: WORDS.nifty, values: rule.chart.map((point) => point.nifty) }}
                   height={150}
                   format={formatRupees}
                 />
@@ -447,7 +451,7 @@ function TrendCalmCard({ rule }: { rule: OverviewTrendCalmRule }) {
           }
         />
       )}
-      <More to="/trend-calm">See Trend & Calm</More>
+      <More to="/trend-calm">{WORDS.seeTrendCalm}</More>
     </Card>
   )
 }
@@ -455,7 +459,7 @@ function TrendCalmCard({ rule }: { rule: OverviewTrendCalmRule }) {
 function FreshnessCard({ freshness }: { freshness: OverviewFreshness }) {
   const sources = (Object.keys(FRESH_SOURCES) as (keyof typeof FRESH_SOURCES)[]).map((key) => ({ key, fresh: freshness[key] }))
   return (
-    <Card title="Is the data fresh?" description="When each source the cards read was last brought in." className={styles.card}>
+    <Card title={WORDS.fresh} description={WORDS.freshAbout} className={styles.card}>
       {freshness.reason !== null ? (
         <Reason text={freshness.reason} />
       ) : (
@@ -476,7 +480,7 @@ function FreshnessCard({ freshness }: { freshness: OverviewFreshness }) {
           )}
         </ul>
       )}
-      <More to="/settings/system">Settings, System</More>
+      <More to="/settings/system">{WORDS.system}</More>
     </Card>
   )
 }
