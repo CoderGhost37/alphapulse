@@ -20,6 +20,7 @@ const dom = typeof document !== 'undefined'
 
 afterEach(() => {
   if (dom) cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   if (!dom) return
   localStorage.clear()
