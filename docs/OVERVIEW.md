@@ -59,13 +59,13 @@ The constants are in `backend/src/alphapulse/trendcalm/rule.py`. Change the rule
 
 Since 26 Nov 2026 the app has an Overview page, the cockpit Kushagra chose from three mockups, with the words "dont overhaul the UI which is currently present". It changes no other screen. One route, `GET /api/overview` behind the portfolio lock, works out every card when the page reads it and stores nothing.
 
-- **Next steps.** The first three steps of the current plan that are not done, as Today orders them, and how many are left. Today keeps the ticks.
-- **Your money against an index fund.** Every rupee put into the holdings in the ledger, on the same days, in the Nifty 50 price index at that day's close, with a sale taking its rupees out the same way. Portfolio's book and the Holdings XIRR's flows, less dividends, on both sides. His own value is one point for today, because Upstox restates old prices after a split while past share counts are not.
-- **This year's tax-free allowance.** The allowance from the stored rule for today, what the realised report's long-term equity gains after set-off use of it, and equity lots at a gain that turn long-term in the next 60 days.
+- **Next steps.** The first three steps of the current plan that are not done, as Today orders them, and how many are left. A step Today warns about shows no count and sends him to Today. Today keeps the ticks.
+- **Your money against an index fund.** Every rupee put into the holdings in the ledger, on the same days, in the Nifty 50 index without its dividends at that day's close, with a sale taking its rupees out the same way, and each flow in the month it happened. The index never sells more than it holds: past that it pays out all it has, and the card counts what each side paid out. Portfolio's book and the Holdings XIRR's flows, less cash dividends; a mutual fund's NAV keeps its own. His own value is one point for today, because Upstox restates old prices after a split while past share counts are not. The comparison is withheld while Groww and the trades disagree on a holding or a split waits to be confirmed.
+- **This year's tax-free allowance.** The allowance from the stored rule for today, what the realised report's long-term equity gains after set-off use of it, and equity lots at a gain that turn long-term in the next 60 days, leaving out a holding with a split waiting and a locked ELSS lot. It says when Groww shows a sale the imported trades lack, since the used figure then leaves it out.
 - **Where your money is, by sector, and the largest holdings.** Portfolio's holdings and Groww's holdings with no lots, by kind against the two rules' lists, by the sector map, and the ten largest. Cash appears only when he stated it in the current plan.
 - **The two rules and freshness.** Each rule's next action, how many of its stocks he holds and its record, from the Trend and Calm rule's stored review and record; then the dates of Groww's sync, the prices, the fund list and the imported trades.
 
-A card that cannot be worked out says why, and the others still show.
+A card that cannot be worked out says why, and the others still show. When the holdings cannot be read, every card that needs them says so instead of counting nothing.
 
 ## What he sees
 
