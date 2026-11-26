@@ -1,0 +1,90 @@
+.figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ap-space-4);
+  margin: 0;
+}
+
+.svg {
+  display: block;
+  flex: none;
+}
+
+.track {
+  fill: none;
+  stroke: var(--ap-border);
+}
+
+.arc {
+  fill: none;
+  transition: opacity 120ms ease;
+}
+
+.arc:hover {
+  opacity: 0.8;
+}
+
+.centreValue {
+  fill: var(--ap-text);
+  font-family: var(--ap-font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.centreLabel {
+  fill: var(--ap-text-muted);
+  font-size: 11px;
+}
+
+.legend {
+  display: grid;
+  gap: var(--ap-space-1);
+  min-width: 0;
+  flex: 1 1 160px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--ap-space-2);
+}
+
+.key {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ap-text);
+}
+
+.amount {
+  color: var(--ap-text-secondary);
+}
+
+.percent {
+  min-width: 48px;
+  text-align: right;
+  font-weight: 600;
+  color: var(--ap-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arc {
+    transition: none;
+  }
+}
+
+.figure > figcaption {
+  flex: 1 1 160px;
+  min-width: 0;
+}

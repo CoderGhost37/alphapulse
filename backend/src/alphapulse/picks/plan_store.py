@@ -118,12 +118,18 @@ class _Live:
     advice: Advice
 
 
-def _live(session: Session, month: Month, now: datetime, cash: Decimal = Decimal(0)) -> _Live:
+def _live(
+    session: Session,
+    month: Month,
+    now: datetime,
+    cash: Decimal = Decimal(0),
+    details: bool = True,
+) -> _Live:
     consensus = read.consensus_of(session, month)
     broker = broker_book(session)
     book = read.stock_book(session, broker)
     ids = read.listed_ids(consensus) | {h.instrument_id for h in book.stocks}
-    context = read.context_of(session, ids, month.month, now)
+    context = read.context_of(session, ids, month.month, now, details=details)
     priced = read.priced(book.stocks, context.closes)
     advice = method.advise(consensus, priced, context.closes, cash)
     return _Live(month, consensus, broker, book, context, advice)
@@ -536,11 +542,13 @@ def _earlier_sales_done(session: Session, row: PicksPlan, stored: Sequence[Line]
     return False
 
 
-def _planned(session: Session, month: Month, row: PicksPlan, now: datetime) -> PlannedToday:
+def _planned(
+    session: Session, month: Month, row: PicksPlan, now: datetime, details: bool = True
+) -> PlannedToday:
     broker = broker_book(session)
     stored = _lines(session, row.id)
     ids = {line.instrument_id for line in stored if line.instrument_id is not None}
-    context = read.context_of(session, ids, month.month, now)
+    context = read.context_of(session, ids, month.month, now, details=details)
     splits = _plan_splits(session, row, stored, now)
     shown = _groww(stored, broker, row.built_at, splits)
     after = plan.cash_after(stored, row.cash)
@@ -587,17 +595,18 @@ def _planned(session: Session, month: Month, row: PicksPlan, now: datetime) -> P
     )
 
 
-def today(session: Session, now: datetime) -> PlannedToday | None:
+def today(session: Session, now: datetime, *, details: bool = True) -> PlannedToday | None:
     """The current plan's actions as stored, or without one the live advice and why there is no
-    plan. None when no usable month is stored.
+    plan. None when no usable month is stored. Without `details` the context carries only the
+    closes, not the month's ranges, the news or the sectors.
     """
     month = read.current_month(session)
     if month is None:
         return None
     current = _current(session, month)
     if current is not None:
-        return _planned(session, month, current, now)
-    live = _live(session, month, now)
+        return _planned(session, month, current, now, details)
+    live = _live(session, month, now, details=details)
     waiting, waiting_for = _waiting(session, live, now)
     return PlannedToday(
         month=month,

@@ -37,7 +37,7 @@ for the year is shown, with the exit load of that date. The price is held consta
 move.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -195,17 +195,29 @@ def _target_of(session: Session, holding: Holding) -> Instrument | Scheme:
     return session.get_one(Scheme, holding.scheme_id)
 
 
-def realised_items(session: Session, rules: Sequence[Rule], year: int) -> list[RealisedItem]:
-    """Every stored sell's matches in the financial year, oldest sale first."""
+def realised_items(
+    session: Session,
+    rules: Sequence[Rule],
+    year: int,
+    *,
+    books: Mapping[Holding, LotBook] | None = None,
+    tax_classes: Mapping[Holding, TaxClass] | None = None,
+) -> list[RealisedItem]:
+    """Every stored sell's matches in the financial year, oldest sale first. A caller that has
+    already replayed the books or read the tax classes passes them, so they are not read again.
+    """
     start, before = year_bounds(year)
     found = []
     for holding in holdings(session):
-        book = book_of(session, holding)
+        book = (
+            books[holding] if books is not None and holding in books else book_of(session, holding)
+        )
         matches = [m for m in book.matches if start <= m.sold_on < before]
         if not matches:
             continue
         target = _target_of(session, holding)
-        tax_class = tax_class_of(session, target)
+        known = tax_classes.get(holding) if tax_classes is not None else None
+        tax_class = known if known is not None else tax_class_of(session, target)
         names = origin_names(session, list(book.lots))
         rows = stored_lots(session, holding, book)
         account = session.get_one(Account, holding.account_id)
@@ -881,14 +893,22 @@ class RealisedYear:
     profile_updated_at: datetime
 
 
-def realised_year(session: Session, year: int, today: date) -> RealisedYear:
+def realised_year(
+    session: Session,
+    year: int,
+    today: date,
+    *,
+    rules: Sequence[Rule] | None = None,
+    books: Mapping[Holding, LotBook] | None = None,
+    tax_classes: Mapping[Holding, TaxClass] | None = None,
+) -> RealisedYear:
     """Gains from stored sells in the financial year, by asset class and term, and the year's
     tax after set-off with the profile's figures, as a preview on `today` works it without its
-    sale.
+    sale. A caller that has read the rules, books or tax classes passes them.
     """
-    rules = stored_rules(session)
+    rules = stored_rules(session) if rules is None else rules
     profile, updated_at = tax_profile(session)
-    items = realised_items(session, rules, year)
+    items = realised_items(session, rules, year, books=books, tax_classes=tax_classes)
     start, before = year_bounds(year)
     inputs = year_inputs(profile, rules, min(max(today, start), before - timedelta(days=1)), items)
     groups: dict[tuple[TaxAssetClass | None, TaxTerm | None], list[Decimal]] = {}

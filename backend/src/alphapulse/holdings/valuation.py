@@ -98,6 +98,8 @@ class Flow:
     on: date
     amount: Decimal
     what: str
+    # A dividend or IDCW payout. The Overview's index twin leaves these out on both sides.
+    dividend: bool = False
 
 
 @dataclass(frozen=True)
@@ -339,7 +341,7 @@ def _flows(session: Session, holding: Holding) -> list[Flow]:
         if payout.kind is CashFlowKind.DIVIDEND:
             tds = f", gross before ₹{payout.tds.normalize():f} TDS" if payout.tds else ""
             what = f"Dividend{tds} (payout {payout.id})"
-            flows.append(Flow(payout.paid_on, payout.amount, what))
+            flows.append(Flow(payout.paid_on, payout.amount, what, dividend=True))
         else:
             flows.append(Flow(payout.paid_on, -payout.amount, f"Charge (cash flow {payout.id})"))
     return sorted(flows, key=lambda flow: flow.on)
@@ -429,6 +431,20 @@ def _fraction(quantity: Decimal) -> str:
     )
 
 
+RATE_SKIPPED = "The rate was not worked out for this read."
+
+
+def _rate(
+    flows: Sequence[Flow], value: Decimal | None, today: date, missing: str | None, rates: bool
+) -> Xirr:
+    """The XIRR, or with `rates` off none at all: its solver is the slow part of a read, and a
+    reader that shows no rate need not pay for it.
+    """
+    if rates:
+        return solve(flows, value, today, missing)
+    return Xirr(None, RATE_SKIPPED, tuple(flows), None)
+
+
 def _value(
     session: Session,
     holding: Holding,
@@ -437,6 +453,7 @@ def _value(
     asset_class: str,
     price: Price | None,
     today: date,
+    rates: bool = True,
 ) -> HoldingValue:
     book = book_of(session, holding)
     open_lots = [
@@ -487,13 +504,15 @@ def _value(
         income_tds=sum((row.tds for row in dividends), Decimal(0)),
         payouts=len(dividends),
         flows=tuple(flows),
-        xirr=solve(flows, value, today, no_rate),
+        xirr=_rate(flows, value, today, no_rate, rates),
         issues=tuple(issues),
         pending_actions=tuple(pending),
     )
 
 
-def _totals(rows: Sequence[HoldingValue], flows: Sequence[Flow], today: date) -> Totals:
+def _totals(
+    rows: Sequence[HoldingValue], flows: Sequence[Flow], today: date, rates: bool = True
+) -> Totals:
     held = [row for row in rows if row.quantity > 0]
     priced = [row for row in held if row.value is not None]
     unpriced = len(held) - len(priced)
@@ -509,7 +528,7 @@ def _totals(rows: Sequence[HoldingValue], flows: Sequence[Flow], today: date) ->
         value=value if priced or not held else None,
         priced_invested=sum((row.invested for row in priced), Decimal(0)),
         unpriced=unpriced,
-        xirr=solve(flows, value, today, missing),
+        xirr=_rate(flows, value, today, missing, rates),
         income=sum((row.income for row in rows), Decimal(0)),
         income_tds=sum((row.income_tds for row in rows), Decimal(0)),
     )
@@ -547,9 +566,9 @@ def _largest_first(row: HoldingValue | WithoutLots) -> tuple[bool, Decimal, str]
     return row.value is None, -(row.value or Decimal(0)), row.label.lower()
 
 
-def portfolio(session: Session, now: datetime) -> Portfolio:
+def portfolio(session: Session, now: datetime, *, rates: bool = True) -> Portfolio:
     """Every holding by account, with totals per account and for the whole book, and Groww's
-    holdings that have no lots yet.
+    holdings that have no lots yet. With `rates` off no XIRR is worked out.
     """
     today = now.astimezone(IST).date()
     found = holdings(session)
@@ -582,6 +601,7 @@ def portfolio(session: Session, now: datetime) -> Portfolio:
                 instrument.asset_class.value,
                 closes.get(instrument.id),
                 today,
+                rates,
             )
             if broker is not None and account.id == broker.account.id:
                 row = replace(row, reconciliation=check(broker, instrument.id, row.book))
@@ -590,10 +610,19 @@ def portfolio(session: Session, now: datetime) -> Portfolio:
             scheme = schemes[holding.scheme_id]
             asset_class = classes.get(scheme.id, "unclassified")
             rows.append(
-                _value(session, holding, account, scheme, asset_class, navs.get(scheme.id), today)
+                _value(
+                    session,
+                    holding,
+                    account,
+                    scheme,
+                    asset_class,
+                    navs.get(scheme.id),
+                    today,
+                    rates,
+                )
             )
 
-    whole = _totals(rows, [flow for row in rows for flow in row.flows], today)
+    whole = _totals(rows, [flow for row in rows for flow in row.flows], today, rates)
     if whole.value:
         rows = [_weighted(row, whole.value) for row in rows]
     by_account: dict[int, list[HoldingValue]] = defaultdict(list)
@@ -613,7 +642,7 @@ def portfolio(session: Session, now: datetime) -> Portfolio:
         AccountHoldings(
             account=accounts[account_id],
             holdings=sorted(members, key=lambda row: (row.quantity == 0, *_largest_first(row))),
-            totals=_totals(members, [flow for row in members for flow in row.flows], today),
+            totals=_totals(members, [flow for row in members for flow in row.flows], today, rates),
             without_lots=[row for row in unlotted if row.account.id == account_id],
         )
         for account_id, members in sorted(by_account.items())
