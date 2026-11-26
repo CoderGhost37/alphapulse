@@ -469,7 +469,7 @@ function FreshnessCard({ freshness }: { freshness: OverviewFreshness }) {
                 </span>
                 <span className={styles.freshFigures}>
                   <span className="tabular">{freshDay(key, fresh)}</span>
-                  <span className={fresh.fresh ? styles.small : styles.warnText}>{freshState(key, fresh)}</span>
+                  <span className={fresh.fresh ? styles.small : styles.warnText}>{freshState(key, fresh, freshness.groww?.day ?? null)}</span>
                 </span>
               </li>
             ),

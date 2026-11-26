@@ -242,8 +242,10 @@ export function freshDay(source: keyof typeof FRESH_SOURCES, fresh: OverviewFres
 }
 
 /** `Fresh`, or how far behind a source is, in plain words. */
-export function freshState(source: keyof typeof FRESH_SOURCES, fresh: OverviewFresh): string {
+export function freshState(source: keyof typeof FRESH_SOURCES, fresh: OverviewFresh, growwDay: string | null = null): string {
   if (fresh.day === null) return source === 'trades' ? 'No trades uploaded' : 'Not read yet'
+  // Equal counts cannot prove that no trade is missing, so the row says only what matched.
+  if (fresh.fresh && source === 'trades') return growwDay === null ? 'Quantities match Groww’s snapshot' : `Quantities match Groww’s snapshot of ${formatIstDate(growwDay)}`
   if (fresh.fresh) return 'Fresh'
   if (source === 'prices' && fresh.behind > 0) return `${fresh.behind} ${fresh.behind === 1 ? 'holding has' : 'holdings have'} an old or no price`
   if (source === 'trades' && fresh.behind > 0) return `${fresh.behind} ${fresh.behind === 1 ? 'holding does' : 'holdings do'} not match the trades`

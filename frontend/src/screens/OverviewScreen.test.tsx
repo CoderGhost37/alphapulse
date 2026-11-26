@@ -484,6 +484,15 @@ describe('Overview', () => {
     ])
   })
 
+  it('says the trades only match Groww’s snapshot, never that they are fresh', async () => {
+    const freshness = overview().freshness
+    stub(overview({ freshness: { ...freshness, trades: { day: '2026-11-20', age_days: 6, fresh: true, behind: 0 } } }))
+    renderApp('/overview')
+    await ready()
+    const rows = card('Is the data fresh?').getAllByRole('listitem').map((item) => item.textContent)
+    expect(rows[3]).toBe('Trades through20 Nov 2026Quantities match Groww’s snapshot of 26 Nov 2026')
+  })
+
   it('shows a card that cannot be worked out with its reason and leaves the others', async () => {
     stub(
       overview({
