@@ -48,6 +48,10 @@ def pytest_configure(config: pytest.Config) -> None:
         pytest.exit('DATABASE_URL is not set. Run: eval "$(../scripts/dev-db)"', returncode=2)
     if "REDIS_URL" not in os.environ:
         pytest.exit('REDIS_URL is not set. Run: eval "$(../scripts/dev-redis)"', returncode=2)
+    # Every connection of the run and of its child processes commits without waiting for
+    # the disk: about 1 ms a commit in place of 13 to 18 on the VPS. It is a setting of each
+    # connection, so the server and its other databases keep theirs.
+    os.environ["PGOPTIONS"] = f"{os.environ.get('PGOPTIONS', '')} -c synchronous_commit=off"
 
 
 @pytest.fixture(autouse=True)
