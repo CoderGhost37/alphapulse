@@ -19,9 +19,17 @@ export type OverviewFresh = Schemas['OverviewFreshOut']
 export type MoneyKind = Schemas['MoneyKind']
 export type OverviewUnvouched = Schemas['OverviewUnvouchedOut']
 
+export const OVERVIEW = ['overview'] as const
+
+/**
+ * Read afresh every time the page opens, so a step ticked on Today a moment ago never shows as
+ * still to do, and not when the window regains focus, since a read is costly.
+ */
 export function useOverview() {
   return useQuery({
-    queryKey: ['overview'],
+    queryKey: OVERVIEW,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
     queryFn: async (): Promise<Overview> => {
       const { data, response } = await api.GET('/api/overview')
       if (!data) throw new Error(`The overview could not be loaded (HTTP ${response.status}).`)

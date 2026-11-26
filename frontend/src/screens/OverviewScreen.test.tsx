@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Overview } from '../api/overview'
 import { renderApp } from '../test/renderApp'
@@ -149,6 +149,33 @@ function card(name: string) {
 }
 
 describe('Overview', () => {
+  it('reads the overview afresh when he comes back from Today', async () => {
+    const steps = overview().next_steps
+    const readings = [overview(), overview({ next_steps: { ...steps, steps: steps.steps.slice(1), left: 3 } })]
+    let reads = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url)
+        if (url.pathname === '/api/overview') return json(readings[Math.min(reads++, 1)])
+        if (url.pathname === '/api/picks/today') return json({ status: 'no_fund_data', month: null, portfolio: null, actions: [], counts: {}, plan: null })
+        if (url.pathname === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null })
+        return json({})
+      }),
+    )
+    const { router } = renderApp('/overview')
+    await ready()
+    expect(screen.getByText('Sell 14 shares')).toBeInTheDocument()
+
+    await act(() => router.navigate('/'))
+    await screen.findByRole('heading', { level: 1, name: 'Today' }, { timeout: 10_000 })
+    await act(() => router.navigate('/overview'))
+
+    expect(await screen.findByText('3 of 6 steps left', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(screen.queryByText('Sell 14 shares')).not.toBeInTheDocument()
+    expect(reads).toBe(2)
+  })
+
   it('says it is loading until the cards arrive', async () => {
     stub(overview())
     renderApp('/overview')
