@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from conftest import FakeClock
+from conftest import FakeClock, host_limit
 from redis import Redis
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
@@ -179,7 +179,7 @@ def make_rig(
 
 
 def wait_for(done: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + host_limit(5)
     while not done():
         assert time.monotonic() < deadline
         time.sleep(0.01)

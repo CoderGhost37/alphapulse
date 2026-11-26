@@ -5,6 +5,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from conftest import host_limit
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_cli import CLI
@@ -54,7 +55,7 @@ def test_a_valid_login_and_a_synced_catalogue_pass(
 def test_no_login_and_no_catalogue_fail_without_reaching_upstox(clean_ops: Engine) -> None:
     env = {k: v for k, v in os.environ.items() if k != "UPSTOX_ANALYTICS_TOKEN_FILE"}
     result = subprocess.run(
-        [CLI, "upstox", "check"], capture_output=True, text=True, timeout=30, env=env
+        [CLI, "upstox", "check"], capture_output=True, text=True, timeout=host_limit(30), env=env
     )
     assert result.returncode == 1
     assert result.stdout == (

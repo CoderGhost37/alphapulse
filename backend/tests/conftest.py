@@ -1,6 +1,9 @@
 import functools
 import logging
 import os
+import subprocess
+import sys
+import time
 from collections.abc import Iterator
 from dataclasses import asdict
 from datetime import datetime, timedelta
@@ -21,6 +24,23 @@ from alphapulse.settings import Settings
 from alphapulse.tax.profile import SEEDED_PROFILE
 
 BACKEND = Path(__file__).resolve().parents[1]
+CLI = str(Path(sys.executable).parent / "alphapulse")
+
+
+@functools.cache
+def _start_up_seconds() -> float:
+    """How long the `alphapulse` command takes to start on this host, timed once a run."""
+    started = time.monotonic()
+    subprocess.run([CLI, "--help"], capture_output=True, check=True)
+    return time.monotonic() - started
+
+
+def host_limit(seconds: float) -> float:
+    """A wait that takes `seconds` on a quiet host, plus five start-ups of the command as this
+    host runs now. Other work on the host slows a test but does not fail it, and a hang still
+    fails.
+    """
+    return seconds + 5 * _start_up_seconds()
 
 
 def pytest_configure(config: pytest.Config) -> None:

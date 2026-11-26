@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from api_client import api_client
-from conftest import FakeClock
+from conftest import FakeClock, host_limit
 from fastapi.testclient import TestClient
 from pdf_files import Page, dense_page, lines, pdf
 from sqlalchemy import Engine, func, select
@@ -283,7 +283,7 @@ def test_an_upload_while_another_pdf_is_read_is_refused_at_once(
     reading = threading.Thread(target=lambda: _ignore_refusal(slow, tmp_path / "other"))
     reading.start()
     try:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + host_limit(10)
         while not started.exists() and time.monotonic() < deadline:
             time.sleep(0.01)
         asked = time.monotonic()

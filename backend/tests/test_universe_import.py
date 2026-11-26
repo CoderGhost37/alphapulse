@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from conftest import host_limit
 from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 
@@ -192,14 +193,14 @@ def test_a_second_import_waits_for_the_first_and_then_sees_its_date(
     with ThreadPoolExecutor(1) as pool, Session(clean_ops) as first:
         run(first, store, FILE, date(2026, 11, 17))
         second = pool.submit(later_upload_of_an_earlier_file)
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + host_limit(10)
         while not waiting_for_advisory_lock():
             assert time.monotonic() < deadline, "the second import never waited"
             time.sleep(0.01)
         first.commit()
 
         with pytest.raises(OutOfOrderError, match="2026-11-17"):
-            second.result(timeout=10)
+            second.result(timeout=host_limit(10))
 
     with Session(clean_ops) as session:
         assert session.scalars(select(IndexImport.as_of)).all() == [date(2026, 11, 17)]
