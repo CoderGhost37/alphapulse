@@ -129,6 +129,16 @@ describe('Today with a plan', () => {
     expect(screen.getByText('Buy once the sale money shows in Groww. It can take until the next trading day. Check Available to invest in Groww first.')).toBeInTheDocument()
   })
 
+  it('numbers the buys as step 1 when the plan sells nothing', async () => {
+    stubToday([planned([buy('ICICI Bank'), add('HDFC Bank'), hold('Infosys')])])
+    renderApp('/')
+    await stepOf('Buy and add')
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+    expect(headings).toContain('Step 1. Buy and add')
+    expect(headings.some((heading) => heading?.startsWith('Step 2.'))).toBe(false)
+    expect(screen.queryByRole('region', { name: /Sell and trim/ })).not.toBeInTheDocument()
+  })
+
   it('shows a sale’s size, reason, gain and charges, and no tax on the row', async () => {
     stubToday([planned(ALL)])
     renderApp('/')
@@ -301,7 +311,7 @@ describe('the cost card', () => {
     [
       'no sale estimable',
       plan({ tax: null, exemption_used: null, tax_unestimated: 2, tax_refused: 'The plan’s 2 sales have no tax estimate, so there is no total.' }),
-      ['Tax not estimated.', 'The plan’s 2 sales have no tax estimate, so there is no total.', 'Upload your trades on Portfolio, Tax to work it out there.'],
+      ['Tax not estimated.', 'The plan’s 2 sales have no tax estimate, so there is no total.', 'Upload your trades on Portfolio, Holdings to work it out there.'],
       [
         sell('Hindustan Unilever', { step: step({ short_gain: null, tax_refused: 'No trades in HINDUNILVR are on file.', tax_refused_kind: 'trades' }) }),
         trim('Reliance Industries', { step: step({ short_gain: null, tax_refused: 'No trades in RELIANCE are on file.', tax_refused_kind: 'trades' }) }),
@@ -978,7 +988,7 @@ describe('the rebuild dialog', () => {
     stubRebuild(() => planned([sell('Cipla', { step: step({ placed_at: TICKED_AT }) }), buy('ICICI Bank')]), () => json({}, 500))
     renderApp('/')
     const { panel } = await openDialog()
-    expect(panel.getByText('Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Tax.')).toBeInTheDocument()
+    expect(panel.getByText('Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Holdings.')).toBeInTheDocument()
   })
 })
 
@@ -1024,7 +1034,7 @@ describe('the rebuild guards', () => {
     stubToday([planned(ALL, { plan: plan({ ...STATED, earlier_sales_done: true }) })])
     renderApp('/')
     await user.click(await screen.findByRole('button', { name: 'Rebuild this plan' }))
-    expect(rebuildDialog().getByText('Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Tax.')).toBeInTheDocument()
+    expect(rebuildDialog().getByText('Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Holdings.')).toBeInTheDocument()
   })
 })
 

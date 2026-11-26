@@ -2,7 +2,6 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { renderApp } from '../test/renderApp'
-import { SYSTEM_SECTIONS } from './systemSections'
 
 function healthResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -141,16 +140,13 @@ describe('System screen health', () => {
   })
 })
 
-describe('System screen sections without data', () => {
-  it('lists every section from the plan as a labelled empty state with its build item', () => {
+describe('System screen parts not built', () => {
+  it('shows no placeholder card or build item number', async () => {
     renderApp('/settings/system')
-    const titles = SYSTEM_SECTIONS.map((s) => s.title)
-    expect(titles).toEqual(['Rate limits', 'Reconciliation', 'Notification log'])
-    for (const section of SYSTEM_SECTIONS) {
-      const card = screen.getByRole('region', { name: section.title })
-      expect(within(card).getByText('Not available yet')).toBeInTheDocument()
-      expect(within(card).getAllByText(/^Item \d+$/).length).toBe(section.arrives.length)
-    }
+    await screen.findByRole('heading', { level: 1, name: 'System' })
+    expect(screen.queryByText('Not available yet')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Item \d+$/)).not.toBeInTheDocument()
+    for (const title of ['Rate limits', 'Reconciliation', 'Notification log']) expect(screen.queryByRole('region', { name: title })).not.toBeInTheDocument()
   })
 })
 

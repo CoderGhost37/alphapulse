@@ -154,12 +154,11 @@ function Checklist({ today }: { today: Ready }) {
       </div>
       <PlanHead today={today} notice={planNotice} saving={pending.size > 0} onRebuild={() => setRebuilding(true)} />
       {plan && <CostCard plan={plan} sales={actions.filter((pick) => pick.action === 'sell' || pick.action === 'trim')} />}
-      {STEPS.map((step, index) => {
-        const members = actions.filter((pick) => (step.kinds as readonly string[]).includes(pick.action))
-        return members.length === 0 ? null : (
+      {STEPS.map((step) => ({ step, members: actions.filter((pick) => (step.kinds as readonly string[]).includes(pick.action)) }))
+        .filter(({ members }) => members.length > 0)
+        .map(({ step, members }, index) => (
           <StepSection key={step.id} number={index + 1} title={step.title} lead={step.lead} members={members} context={context} />
-        )
-      })}
+        ))}
       {quiet.length > 0 && <NothingToDo actions={quiet} context={context} />}
       {portfolio.unpriced.length > 0 && (
         <p className={styles.quietLine}>No price is on file yet for {listed(portfolio.unpriced)}, so your stock value leaves them out.</p>
