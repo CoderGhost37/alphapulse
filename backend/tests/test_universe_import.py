@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from conftest import host_limit
 from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 
@@ -192,14 +193,14 @@ def test_a_second_import_waits_for_the_first_and_then_sees_its_date(
     with ThreadPoolExecutor(1) as pool, Session(clean_ops) as first:
         run(first, store, FILE, date(2026, 11, 17))
         second = pool.submit(later_upload_of_an_earlier_file)
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + host_limit(10)
         while not waiting_for_advisory_lock():
             assert time.monotonic() < deadline, "the second import never waited"
             time.sleep(0.01)
         first.commit()
 
         with pytest.raises(OutOfOrderError, match="2026-11-17"):
-            second.result(timeout=10)
+            second.result(timeout=host_limit(10))
 
     with Session(clean_ops) as session:
         assert session.scalars(select(IndexImport.as_of)).all() == [date(2026, 11, 17)]
@@ -272,3 +273,44 @@ def test_the_cli_imports_a_file(clean_ops: Engine, tmp_path: Path) -> None:
     assert exit_info.value.code == 0
     with Session(clean_ops) as session:
         assert session.scalar(select(IndexImport.members)) == 500
+
+
+def test_batched_upserts_preserve_order_and_fit_postgres_parameter_limit(
+    session: Session, store: RawStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from alphapulse.universe import importer
+
+    assert importer._UPSERT_BATCH_SIZE * 4 <= 65_535
+    # Force multiple batches on a small CSV and verify inserts + conflict updates stay ordered.
+    monkeypatch.setattr(importer, "_UPSERT_BATCH_SIZE", 2)
+    rows = [
+        ("Alpha Ltd.", "Power", "ALPHA", "INE000A01001"),
+        ("Beta Ltd.", "Power", "BETA", "INE000A01002"),
+        ("Gamma Ltd.", "Power", "GAMMA", "INE000A01003"),
+        ("Delta Ltd.", "Power", "DELTA", "INE000A01004"),
+        ("Epsilon Ltd.", "Power", "EPSILON", "INE000A01005"),
+    ]
+    csv_v1 = (
+        HEADER
+        + "".join(
+            f"{name},{industry},{symbol},EQ,{isin}\n" for name, industry, symbol, isin in rows
+        ).encode()
+    )
+    csv_v2 = (
+        HEADER
+        + "".join(
+            f"{name} Renamed,{industry},{symbol}2,EQ,{isin}\n"
+            for name, industry, symbol, isin in rows
+        ).encode()
+    )
+
+    first = run(session, store, csv_v1, date(2026, 11, 16))
+    session.commit()
+    second = run(session, store, csv_v2, date(2026, 11, 17))
+    session.commit()
+
+    assert (first.members, first.added, first.removed) == (5, 5, 0)
+    assert (second.members, second.added, second.removed) == (5, 0, 0)
+    stored = list(session.scalars(select(Instrument).order_by(Instrument.id)))
+    assert [i.isin for i in stored] == [isin for _, _, _, isin in rows]
+    assert [i.symbol for i in stored] == [f"{symbol}2" for _, _, symbol, _ in rows]

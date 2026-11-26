@@ -33,6 +33,7 @@ dev = [
     "pgserver>=0.1.4",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.17.5",
     "types-pyyaml>=6.0.12.20261113",
 ]

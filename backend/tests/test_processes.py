@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from conftest import host_limit
 from redis import Redis
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -94,14 +95,14 @@ def test_feed_without_a_login_halts_and_clears_its_status_on_sigterm(
     with subprocess.Popen([CLI, "feed"], stderr=subprocess.PIPE, text=True, env=env) as feed:
         assert feed.stderr is not None
         assert "feed started" in feed.stderr.readline()
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + host_limit(10)
         while (status := LiveReader(redis).status()) is None:
             assert time.monotonic() < deadline, "no feed status"
             time.sleep(0.1)
         assert status.phase.model_dump()["phase"] == "halted"
 
         feed.send_signal(signal.SIGTERM)
-        assert feed.wait(timeout=10) == 0
+        assert feed.wait(timeout=host_limit(10)) == 0
         assert "feed stopped" in feed.stderr.read()
     assert LiveReader(redis).status() is None
 
@@ -115,13 +116,13 @@ def test_worker_runs_a_requested_job_and_stops_on_sigterm(clean_ops: Engine) -> 
             run_id = request_run(session, "heartbeat", datetime.now(UTC))
             session.commit()
 
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + host_limit(10)
         while (status := run_status(clean_ops, run_id)) is not JobStatus.SUCCEEDED:
             assert time.monotonic() < deadline, f"request still {status}"
             time.sleep(0.1)
 
         worker.send_signal(signal.SIGTERM)
-        assert worker.wait(timeout=10) == 0
+        assert worker.wait(timeout=host_limit(10)) == 0
         assert "worker stopped" in worker.stderr.read()
 
 

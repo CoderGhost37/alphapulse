@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from alphapulse import api, commands, feed, worker
+from alphapulse import commands
 from alphapulse.amfi.backfill import Scope
 from alphapulse.clock import IST, utc_now
 from alphapulse.instruments import tracking
@@ -23,15 +23,35 @@ class Process:
     run: Callable[[Settings], None]
 
 
+# Each process imports its own module when it starts, so a command such as `alphapulse auth`
+# does not pay for importing the API, which is half of its start-up.
+def _api(settings: Settings) -> None:
+    from alphapulse import api
+
+    api.run(settings)
+
+
+def _worker(settings: Settings) -> None:
+    from alphapulse import worker
+
+    worker.run(settings)
+
+
+def _feed(settings: Settings) -> None:
+    from alphapulse import feed
+
+    feed.run(settings)
+
+
 PROCESSES: dict[str, Process] = {
     p.name: p
     for p in (
-        Process("api", "HTTP API and UI. Holds no broker secrets.", api.run),
-        Process("worker", "Scheduler and jobs. Reads broker secrets and API keys.", worker.run),
+        Process("api", "HTTP API and UI. Holds no broker secrets.", _api),
+        Process("worker", "Scheduler and jobs. Reads broker secrets and API keys.", _worker),
         Process(
             "feed",
             "Live quotes for held and watched names. Reads only the Upstox token.",
-            feed.run,
+            _feed,
         ),
     )
 }

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import type { Feed, LiveQuote } from '../api/live'
 import { feed } from '../test/eventSource'

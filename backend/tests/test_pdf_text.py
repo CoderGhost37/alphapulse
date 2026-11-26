@@ -11,6 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 import pytest
+from conftest import host_limit
 from pdf_files import Page, Run, dense_page, lines, pdf
 
 from alphapulse.documents.pdf_text import (
@@ -305,9 +306,11 @@ def test_a_second_parse_is_refused_at_once_while_one_runs(scratch: Path) -> None
             refusal(lambda: read_pdf(ONE_PAGE, scratch=scratch, child=slow))
         )
     )
+    # Taken first: the first call times a start-up, which the slow parse would outlast.
+    limit = host_limit(10)
     thread.start()
     try:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + limit
         while not started.exists() and time.monotonic() < deadline:
             time.sleep(0.01)
         asked = time.monotonic()
@@ -327,7 +330,7 @@ def run_contained(code: str, limits: PdfLimits, out: Path) -> subprocess.Complet
             stdin=subprocess.DEVNULL,
             stdout=stdout,
             env={},
-            timeout=30,
+            timeout=host_limit(30),
             check=False,
         )
 
@@ -380,6 +383,8 @@ def test_the_child_cannot_write_past_the_output_bound(tmp_path: Path) -> None:
 def test_a_child_left_to_itself_ends_within_its_time_bound(
     tmp_path: Path, code: str, ended_by: set[int]
 ) -> None:
+    # Calibrate outside the timed assertion so the first call never counts against the 10 s bound.
+    host_limit(30)
     started = time.monotonic()
 
     finished = run_contained(code, PdfLimits(seconds=1), tmp_path / "out")
@@ -426,7 +431,7 @@ def test_a_killed_parent_takes_its_reader_and_the_reader_files_with_it(tmp_path:
     sleeper = contained(f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)")[-1]
     parent = subprocess.Popen([*PYTHON, PARENT, str(scratch), sleeper], env={})
     try:
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + host_limit(20)
         while not (pid_file.exists() and pid_file.read_text()) and time.monotonic() < deadline:
             time.sleep(0.05)
         child = int(pid_file.read_text())

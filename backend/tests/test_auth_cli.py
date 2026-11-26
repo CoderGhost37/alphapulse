@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from conftest import host_limit
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -190,7 +191,12 @@ def test_from_stdin_still_needs_twelve_characters(
 def test_the_cli_sets_a_piped_password_and_reports_status(clean_ops: Engine) -> None:
     def run(*args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [CLI, "auth", *args], input=stdin, capture_output=True, text=True, check=False
+            [CLI, "auth", *args],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=host_limit(30),
         )
 
     before = run("status")
@@ -335,7 +341,12 @@ def test_the_cli_sets_a_piped_portfolio_password_reports_it_and_clears_it(
 ) -> None:
     def run(*args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [CLI, "auth", *args], input=stdin, capture_output=True, text=True, check=False
+            [CLI, "auth", *args],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=host_limit(30),
         )
 
     assert run("set-password", "--from-stdin", stdin=PASSWORD + "\n").returncode == 0

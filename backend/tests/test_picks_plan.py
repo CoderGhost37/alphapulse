@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 from api_client import api_client, lock_portfolio
-from conftest import FakeClock
+from conftest import FakeClock, host_limit
 from ledger_seed import listed_action
 from picks_seed import bar, ingest, isin, month, row, standard_rows
 from sqlalchemy import Engine, event, select, text, update
@@ -415,7 +415,7 @@ def test_a_tick_that_lands_after_a_replacement_is_refused(world: World) -> None:
         ticking.start()
         until_a_lock_is_awaited(world.engine)
         building.commit()
-    ticking.join(timeout=30)
+    ticking.join(timeout=host_limit(30))
 
     assert answers == [409]
     body = today(world)
@@ -429,10 +429,14 @@ def test_a_tick_that_lands_after_a_replacement_is_refused(world: World) -> None:
 
 
 def until_a_lock_is_awaited(engine: Engine) -> None:
-    for _ in range(1000):
+    deadline = time.monotonic() + host_limit(10)
+    while time.monotonic() < deadline:
         with engine.connect() as connection:
             waiting = connection.scalar(
-                text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+                text(
+                    "SELECT count(*) FROM pg_locks JOIN pg_database ON pg_database.oid = database "
+                    "WHERE datname = current_database() AND locktype = 'advisory' AND NOT granted"
+                )
             )
         if waiting:
             return

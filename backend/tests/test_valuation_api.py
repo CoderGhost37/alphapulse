@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from api_client import api_client
+from conftest import host_limit
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -192,7 +193,7 @@ def test_the_cli_loads_several_files_and_lists_refused_lines(
         [CLI, "market", "nifty-pe", "import", str(first), str(second), str(missing)],
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=host_limit(60),
         env=env,
     )
 

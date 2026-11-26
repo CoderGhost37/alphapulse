@@ -10,7 +10,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import FakeClock
+from conftest import FakeClock, host_limit
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -60,7 +60,7 @@ class Gate:
     def __call__(self, context: JobContext) -> int:
         self.calls += 1
         self.entered.set()
-        assert self.release.wait(timeout=10)
+        assert self.release.wait(timeout=host_limit(10))
         return 0
 
 
@@ -133,14 +133,14 @@ def test_a_second_run_while_one_holds_the_lock_is_recorded_as_skipped(
     gate = Gate()
     slow = job("slow", gate)
     first = in_thread(lambda: Runner(clean_ops).run_now(slow))
-    assert gate.entered.wait(timeout=10)
+    assert gate.entered.wait(timeout=host_limit(10))
 
     second = Runner(other_engine).run_now(slow)
 
     assert (second.status, second.error) == (JobStatus.SKIPPED, ledger.BUSY)
     assert [r.status for r in runs(clean_ops, "slow")] == [JobStatus.RUNNING, JobStatus.SKIPPED]
     gate.release.set()
-    first.join(timeout=10)
+    first.join(timeout=host_limit(10))
     assert [r.status for r in runs(clean_ops, "slow")] == [JobStatus.SUCCEEDED, JobStatus.SKIPPED]
     assert Runner(other_engine).run_now(slow).status is JobStatus.SUCCEEDED
     assert gate.calls == 2
@@ -153,11 +153,11 @@ def test_a_scheduled_slot_runs_at_most_once_across_workers(
     slow = job("slow", gate)
     slot = datetime(2026, 11, 16, 16, 0, tzinfo=IST)
     first = in_thread(lambda: Runner(clean_ops).run_slot(slow, slot))
-    assert gate.entered.wait(timeout=10)
+    assert gate.entered.wait(timeout=host_limit(10))
 
     assert Runner(other_engine).run_slot(slow, slot) is None
     gate.release.set()
-    first.join(timeout=10)
+    first.join(timeout=host_limit(10))
     assert Runner(other_engine).run_slot(slow, slot) is None
 
     [run] = runs(clean_ops, "slow")
@@ -171,11 +171,11 @@ def test_a_slot_that_finds_its_job_busy_is_skipped_once(
     slow = job("slow", gate)
     slot = datetime(2026, 11, 16, 16, 0, tzinfo=IST)
     manual = in_thread(lambda: Runner(clean_ops).run_now(slow))
-    assert gate.entered.wait(timeout=10)
+    assert gate.entered.wait(timeout=host_limit(10))
 
     result = Runner(other_engine).run_slot(slow, slot)
     gate.release.set()
-    manual.join(timeout=10)
+    manual.join(timeout=host_limit(10))
 
     assert result is not None
     assert (result.status, result.error) == (JobStatus.SKIPPED, ledger.BUSY)
@@ -200,7 +200,7 @@ Runner(create_db_engine(Settings())).run_now(Job("crashes", "test", "* * * * *",
 
 
 def wait_for(condition: Callable[[], bool], timeout: float = 15) -> None:
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + host_limit(timeout)
     while not condition():
         assert time.monotonic() < deadline, "timed out"
         time.sleep(0.05)
@@ -216,7 +216,7 @@ def test_a_run_left_by_a_killed_process_is_closed_when_a_worker_starts(
         wait_for(lambda: [r.status for r in runs(clean_ops, "crashes")] == [JobStatus.RUNNING])
         assert restarted.close_stale_runs() == 0, "a live run is not stale"
         process.send_signal(signal.SIGKILL)
-        process.wait(timeout=10)
+        process.wait(timeout=host_limit(10))
 
     wait_for(lambda: restarted.close_stale_runs() == 1)
 
@@ -273,13 +273,13 @@ def test_a_request_for_a_busy_or_unknown_job_is_skipped_with_its_reason(
         unknown = ledger.request_run(session, "retired", START)
         session.commit()
     holder = in_thread(lambda: Runner(clean_ops).run_now(slow))
-    assert gate.entered.wait(timeout=10)
+    assert gate.entered.wait(timeout=host_limit(10))
 
     runner = Runner(other_engine)
     busy_result = runner.run_request(busy, {"slow": slow})
     unknown_result = runner.run_request(unknown, {"slow": slow})
     gate.release.set()
-    holder.join(timeout=10)
+    holder.join(timeout=host_limit(10))
 
     assert busy_result is not None
     assert unknown_result is not None

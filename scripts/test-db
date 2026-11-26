@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# A Postgres only for the tests, in .data/postgres-test, apart from the dev database in
+# .data/postgres. It runs with fsync, full-page writes and synchronous commit off: a crash
+# of the machine can corrupt it, and nothing in it is kept, so the tests may wipe it.
+#   eval "$(scripts/test-db)"    start it (idempotent) and export DATABASE_URL
+#   scripts/test-db stop         stop it and any per-worker Redis servers
+#   scripts/test-db wipe         stop them and delete their data directories
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+mkdir -p "$root/.data"
+export TEST_DB_ROOT="$root" TEST_DB_DIR="$root/.data/postgres-test" TEST_DB_ACTION="${1:-start}"
+
+exec uv run --quiet --project "$root/backend" python - <<'PY'
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pgserver
+import psycopg
+from pgserver._commands import pg_ctl
+
+root = Path(os.environ["TEST_DB_ROOT"])
+pgdata = Path(os.environ["TEST_DB_DIR"])
+action = os.environ["TEST_DB_ACTION"]
+
+
+def main_checkout() -> Path:
+    res = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode == 0 and res.stdout.strip():
+        return (root / res.stdout.strip()).resolve().parent
+    return Path(str(root).split("/.claude/worktrees/")[0]).resolve()
+
+
+live_pgdata = (main_checkout() / ".data" / "postgres").resolve()
+# Refuse symlink aliases or resolved paths that could reach the deployed .data/postgres cluster.
+if pgdata.is_symlink() or pgdata.parent.is_symlink():
+    sys.exit(f"refusing: {pgdata} or its parent is a symlink")
+resolved = pgdata.resolve()
+if (
+    resolved == live_pgdata
+    or live_pgdata in resolved.parents
+    or resolved.name != "postgres-test"
+    or resolved.parent.name != ".data"
+):
+    sys.exit(f"refusing: {resolved} is not a .data/postgres-test directory")
+
+UNSAFE = {"fsync": "off", "full_page_writes": "off", "synchronous_commit": "off"}
+WORKERS_DIR = root / ".data" / "test-workers"
+
+
+def stop_worker_redis() -> None:
+    if not WORKERS_DIR.exists() or WORKERS_DIR.is_symlink():
+        return
+    for sock in sorted(WORKERS_DIR.glob("*.sock")):
+        if sock.is_symlink():
+            continue
+        if subprocess.run(["redis-cli", "-s", str(sock), "ping"], capture_output=True).returncode == 0:
+            subprocess.run(["redis-cli", "-s", str(sock), "shutdown", "nosave"], capture_output=True)
+        sock.unlink(missing_ok=True)
+    for pidfile in sorted(WORKERS_DIR.glob("*.pid")):
+        if pidfile.is_symlink():
+            continue
+        try:
+            pid = int(pidfile.read_text().strip())
+        except (OSError, ValueError):
+            pidfile.unlink(missing_ok=True)
+            continue
+        cmdline_path = Path(f"/proc/{pid}/cmdline")
+        try:
+            cmdline = cmdline_path.read_bytes().decode("utf-8", errors="ignore")
+        except OSError:
+            pidfile.unlink(missing_ok=True)
+            continue
+        if "redis-server" in cmdline and str(WORKERS_DIR.resolve()) in cmdline:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            deadline = time.monotonic() + 5
+            while cmdline_path.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+        pidfile.unlink(missing_ok=True)
+
+
+def stop() -> None:
+    if (resolved / "postmaster.pid").exists():
+        pgserver.get_server(resolved, cleanup_mode="stop").cleanup()
+    stop_worker_redis()
+
+
+if action == "stop":
+    stop()
+    print("test database and worker redis stopped", file=sys.stderr)
+elif action == "wipe":
+    stop()
+    shutil.rmtree(resolved, ignore_errors=True)
+    if WORKERS_DIR.exists() and not WORKERS_DIR.is_symlink():
+        shutil.rmtree(WORKERS_DIR, ignore_errors=True)
+    print("test database and worker stores wiped", file=sys.stderr)
+elif action == "start":
+    server = pgserver.get_server(resolved, cleanup_mode=None)
+    with psycopg.connect(server.get_uri("postgres"), autocommit=True) as db:
+        held = {name: db.execute(f"SHOW {name}").fetchone()[0] for name in UNSAFE}
+        if held != UNSAFE:
+            for name, value in UNSAFE.items():
+                db.execute(f"ALTER SYSTEM SET {name} = {value}")
+    if held != UNSAFE:
+        # fsync and full_page_writes take effect on a restart, which keeps the start options.
+        pg_ctl(["-w", "restart"], pgdata=resolved)
+    with psycopg.connect(server.get_uri("postgres"), autocommit=True) as db:
+        if db.execute("SELECT 1 FROM pg_database WHERE datname = 'alphapulse'").fetchone() is None:
+            db.execute("CREATE DATABASE alphapulse")
+    print(f"export DATABASE_URL='{server.get_uri('alphapulse')}'")
+else:
+    sys.exit(f"unknown action {action!r}; use start, stop or wipe")
+PY

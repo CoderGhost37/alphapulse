@@ -4,6 +4,7 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
+from conftest import host_limit
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from test_trades_api import ALPHA, BETA, BOUGHT, PARTIAL, seed
@@ -18,7 +19,7 @@ CLI = str(Path(sys.executable).parent / "alphapulse")
 
 
 def alphapulse(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([CLI, *args], capture_output=True, text=True, timeout=30)
+    return subprocess.run([CLI, *args], capture_output=True, text=True, timeout=host_limit(30))
 
 
 def test_job_run_runs_the_job_here_and_records_a_manual_run(clean_ops: Engine) -> None:
@@ -87,7 +88,7 @@ def test_corporate_actions_import_loads_an_nse_file_and_prints_its_problem_lines
         [CLI, "corporate-actions", "import", str(listing)],
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=host_limit(30),
         env={**os.environ, "RAW_DATA_DIR": str(tmp_path / "raw")},
     )
 
@@ -125,7 +126,7 @@ def test_trades_import_checks_a_groww_export_and_then_imports_it(
             [CLI, "trades", "import", *flags, str(export)],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=host_limit(30),
             env=env,
         )
 

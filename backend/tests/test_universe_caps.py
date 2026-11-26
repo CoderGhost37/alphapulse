@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from amfi_workbook import DEC_2025, JUN_2026, book, workbook
-from conftest import FakeClock
+from conftest import FakeClock, host_limit
 from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 
@@ -375,7 +375,7 @@ def waiting_for_advisory_lock(engine: Engine) -> bool:
 
 
 def wait_until_blocked(engine: Engine) -> None:
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + host_limit(30)
     while not waiting_for_advisory_lock(engine):
         assert time.monotonic() < deadline, "the second import never waited for the first"
         time.sleep(0.01)
@@ -397,7 +397,7 @@ def test_the_later_import_reads_the_clock_only_after_the_first_commits(
         wait_until_blocked(clean_ops)
         assert clock.now == NOW + timedelta(seconds=1), "the waiting import read the clock"
         first.commit()
-        corrected = second.result(timeout=60)
+        corrected = second.result(timeout=host_limit(60))
 
     assert corrected.outcome is CaptureOutcome.IN_USE
     assert corrected.uploaded.captured_at > original.uploaded.captured_at
@@ -419,7 +419,7 @@ def test_identical_uploads_at_once_capture_the_file_once(
         second = pool.submit(same_file_again)
         wait_until_blocked(clean_ops)
         first.commit()
-        repeat = second.result(timeout=60)
+        repeat = second.result(timeout=host_limit(60))
 
     assert repeat.outcome is CaptureOutcome.UNCHANGED
     assert repeat.uploaded == original.uploaded

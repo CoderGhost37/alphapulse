@@ -365,7 +365,7 @@ describe('Funds', () => {
 
   it('reads at 320 px with no figure hidden behind a sideways scroll', async () => {
     stubApi()
-    window.innerWidth = 320
+    vi.stubGlobal('innerWidth', 320)
     window.dispatchEvent(new Event('resize'))
     renderApp('/funds')
 

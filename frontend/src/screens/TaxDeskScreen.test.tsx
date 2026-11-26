@@ -487,7 +487,7 @@ describe('Tax lot desk', () => {
 
   it('reads at 320 px: the lots table stacks, so the exit load reads on its own', async () => {
     stubApi()
-    window.innerWidth = 320
+    vi.stubGlobal('innerWidth', 320)
     window.dispatchEvent(new Event('resize'))
     const user = userEvent.setup()
     renderApp('/portfolio/tax')

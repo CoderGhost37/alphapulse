@@ -10,6 +10,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from conftest import host_limit
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
@@ -209,7 +210,7 @@ def test_the_cli_refuses_an_end_before_the_start() -> None:
         [CLI, "amfi", "backfill", "--amc-id", "3", "--from", "2026-11-10", "--to", "2026-11-01"],
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=host_limit(30),
     )
     assert result.returncode == 2
     assert "is before --from" in result.stderr

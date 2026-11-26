@@ -145,6 +145,7 @@ def sessions(engine: Engine) -> list[AuthSession]:
 # Hashing
 
 
+@pytest.mark.full_scrypt
 def test_a_hash_names_scrypt_and_its_parameters_and_verifies_only_its_password() -> None:
     encoded = auth.hash_password(PASSWORD)
 
