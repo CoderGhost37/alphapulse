@@ -22497,6 +22497,17 @@
             "description": "The trade session of a published review still to trade. None otherwise.",
             "title": "Upcoming Trade"
           },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrendCalmWaitingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A review that cannot go on until a session's closes are all stored."
+          },
           "window_ends": {
             "description": "The last day orders are sized on.",
             "format": "date",
@@ -22512,6 +22523,7 @@
           "in_window",
           "groww_waiting",
           "upcoming_trade",
+          "waiting",
           "review_date",
           "window_ends",
           "next_review",
@@ -22584,11 +22596,12 @@
             "title": "Shares"
           },
           "sizing": {
-            "description": "not_sized outside the days orders are sized in.",
+            "description": "not_sized outside the days orders are sized in; stale_price when its latest close is older than the session before the latest stored one.",
             "enum": [
               "shares",
               "above_slot",
               "no_price",
+              "stale_price",
               "not_sized"
             ],
             "title": "Sizing",

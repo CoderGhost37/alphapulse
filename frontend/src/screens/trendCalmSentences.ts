@@ -85,7 +85,15 @@ export function windowLine(review: string, ends: string): string {
 }
 
 export function openLine(trade: string, signal: string): string {
-  return `The review of ${formatIstDate(trade)} is open: it was worked out from the closes of ${formatIstDate(signal)}, and its entry prices fill in once the closes of ${formatIstDate(trade)} arrive.`
+  return `The review of ${formatIstDate(trade)} is open: it was worked out from the closes of ${formatIstDate(signal)}, and its entry prices fill in once the prices of ${formatIstDate(trade)} are stored.`
+}
+
+export function staleInWindow(windowEnds: string): string {
+  return `Groww's latest sync is older than the previous session, so the sizes are hidden. A fresh sync brings them back during this review, until ${formatIstDate(windowEnds)}.`
+}
+
+export function stalePrice(closeDate: string | null): string {
+  return closeDate === null ? 'Price waiting' : `Price waiting: the last close is from ${formatIstDate(closeDate)}`
 }
 
 export function restatedLine(published: number, now: number): string {

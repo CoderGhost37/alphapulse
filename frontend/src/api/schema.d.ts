@@ -12346,6 +12346,8 @@ export interface components {
              * @description The trade session of a published review still to trade. None otherwise.
              */
             upcoming_trade: string | null;
+            /** @description A review that cannot go on until a session's closes are all stored. */
+            waiting: components["schemas"]["TrendCalmWaitingOut"] | null;
             /**
              * Window Ends
              * Format: date
@@ -12372,10 +12374,10 @@ export interface components {
             shares: number | null;
             /**
              * Sizing
-             * @description not_sized outside the days orders are sized in.
+             * @description not_sized outside the days orders are sized in; stale_price when its latest close is older than the session before the latest stored one.
              * @enum {string}
              */
-            sizing: "shares" | "above_slot" | "no_price" | "not_sized";
+            sizing: "shares" | "above_slot" | "no_price" | "stale_price" | "not_sized";
             sleeve: components["schemas"]["Sleeve"];
             /** Symbol */
             symbol: string | null;

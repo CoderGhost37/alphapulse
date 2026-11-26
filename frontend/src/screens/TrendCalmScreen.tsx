@@ -1,5 +1,5 @@
 import { Waves } from 'lucide-react'
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   useTrendCalm,
   useTrendCalmAdvice,
@@ -48,6 +48,8 @@ import {
   openLine,
   restatedLine,
   sleeveName,
+  stalePrice,
+  staleInWindow,
   startThen,
   totalLine,
   trendAfter,
@@ -91,7 +93,9 @@ function Dates({ page }: { page: TrendCalm }) {
         Latest review: <strong>{formatIstDate(page.review.trade_date)}</strong> · Next review: <strong>{formatIstDate(page.next_review.trade_date)}</strong>
       </p>
       {page.review.open && <p className={styles.status}>{openLine(page.review.trade_date, page.review.signal_date)}</p>}
-      {page.waiting && <p className={styles.status}>{waitingLine(page.waiting.trade_date, page.waiting.prices_of)}</p>}
+      {page.waiting && !(page.review.open && page.waiting.trade_date === page.review.trade_date) && (
+        <p className={styles.status}>{waitingLine(page.waiting.trade_date, page.waiting.prices_of)}</p>
+      )}
       {page.restated && <p className={styles.status}>{restatedLine(page.review.rule_version, page.rule_version)}</p>}
       {page.first_published && <p>{firstPublished(page.first_published.published_on, page.first_published.review_date)}</p>}
     </div>
@@ -150,12 +154,15 @@ function MoneyAndAdvice() {
   const problemId = useId()
   const advice = useTrendCalmAdvice(budget)
   const today = useToday()
-  const until = advice.data?.sizes_until ?? null
   const { refetch } = advice
-  // The sizes end at a day boundary, Groww's freshness or the window's: read them again then.
+  const readOn = useRef(today)
+  // Sizes start and end on IST day boundaries, so a new day reads the advice again, whatever
+  // the last answer said.
   useEffect(() => {
-    if (until !== null && today > until) void refetch()
-  }, [today, until, refetch])
+    if (readOn.current === today) return
+    readOn.current = today
+    void refetch()
+  }, [today, refetch])
   const invalid = !validBudget(draft.trim())
 
   function submit(event: FormEvent) {
@@ -226,10 +233,12 @@ function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; ref
   const sizing = advice.sizing && !expired && !refreshFailed
   const sized = advice.buys.filter((buy) => buy.sizing === 'shares')
   let lead: string
-  if (advice.upcoming_trade !== null) lead = upcomingLine(advice.upcoming_trade)
+  if (advice.waiting !== null) lead = waitingLine(advice.waiting.trade_date, advice.waiting.prices_of)
+  else if (advice.upcoming_trade !== null) lead = upcomingLine(advice.upcoming_trade)
   else if (!advice.in_window) lead = startThen(advice.next_review)
+  else if (advice.groww_waiting === 'stale_groww_sync') lead = staleInWindow(advice.window_ends)
   else if (advice.groww_waiting !== null) lead = growwWaiting(advice.groww_waiting)
-  else if (sizing) lead = windowLine(advice.review_date, advice.window_ends)
+  else if (sizing) lead = windowLine(advice.review_date, advice.sizes_until ?? advice.window_ends)
   else if (refreshFailed && advice.sizing) lead = REFRESH_FAILED
   else if (expired && advice.sizes_until !== null) lead = expiredLine(advice.sizes_until)
   else lead = startThen(advice.next_review)
@@ -342,6 +351,9 @@ function BuyRow({ buy }: { buy: TrendCalmBuy }) {
     case 'no_price':
       size = <strong>No price yet</strong>
       break
+    case 'stale_price':
+      size = <strong>{stalePrice(buy.price?.close_date ?? null)}</strong>
+      break
     case 'not_sized':
       size = null
   }
@@ -380,6 +392,7 @@ function LeftRow({ line, known }: { line: TrendCalmLeft; known: boolean }) {
 // ---------------------------------------------------------------- the 20
 
 function Members({ page }: { page: TrendCalm }) {
+  const today = useToday()
   const columns: Column<TrendCalmMember>[] = [
     {
       id: 'stock',
@@ -417,7 +430,7 @@ function Members({ page }: { page: TrendCalm }) {
           )}
           {page.leavers.length > 0 && (
             <p>
-              <strong>Left at this review:</strong> {page.leavers.map((stock) => `${stock.name} (${sleeveName(stock.sleeve)})`).join(', ')}.
+              <strong>{today < page.review.trade_date ? 'Leaves at this review:' : 'Left at this review:'}</strong> {page.leavers.map((stock) => `${stock.name} (${sleeveName(stock.sleeve)})`).join(', ')}.
             </p>
           )}
           {page.moved.length > 0 && (

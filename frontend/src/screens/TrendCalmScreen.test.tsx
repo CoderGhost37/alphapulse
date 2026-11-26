@@ -1,11 +1,16 @@
 import { focusManager } from '@tanstack/react-query'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { TrendCalm, TrendCalmAdvice, TrendCalmBuy, TrendCalmMember } from '../api/trendcalm'
 import { istDateOf } from '../lib/format'
 import { renderApp } from '../test/renderApp'
 import { growwWaiting } from './trendCalmSentences'
+
+// This screen makes two requests before it settles, so on a loaded machine its waits need
+// longer than the defaults.
+configure({ asyncUtilTimeout: 5000 })
+vi.setConfig({ testTimeout: 30_000 })
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -112,6 +117,7 @@ function advice(overrides: Partial<TrendCalmAdvice> = {}): TrendCalmAdvice {
     in_window: true,
     groww_waiting: null,
     upcoming_trade: null,
+    waiting: null,
     review_date: '2026-12-01',
     window_ends: '2026-12-30',
     next_review: '2027-06-01',
@@ -165,6 +171,77 @@ function stub(reading: TrendCalm | Response, answer: TrendCalmAdvice = advice(),
   return seen
 }
 
+describe('Trend & Calm, round 3', () => {
+  it('asks again when the IST date turns, from an unsized answer, and gets sizes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const unsized = advice({ sizing: false, sizes_until: null, in_window: false, next_review: istDateOf(Date.now() + 24 * 60 * 60 * 1000), buys: [], held: [], left: [] })
+      let asked = 0
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (request: Request) => {
+          const url = new URL(request.url)
+          if (url.pathname === '/api/trendcalm') return json(page())
+          if (url.pathname === '/api/trendcalm/advice') {
+            asked += 1
+            return json(asked > 1 ? advice() : unsized)
+          }
+          return json({})
+        }),
+      )
+      renderApp('/trend-calm')
+      const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+      expect(await todo.findByText(/Start then\./)).toBeInTheDocument()
+
+      vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(61_000)
+      })
+
+      expect(await todo.findByText('Buy 10 shares', {}, { timeout: 5000 })).toBeInTheDocument()
+      expect(todo.getByText(/sized until 31 Dec 2099/)).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 30_000)
+
+  it('says a fresh Groww sync brings the sizes back during the review', async () => {
+    stub(page(), advice({ sizing: false, sizes_until: null, groww_waiting: 'stale_groww_sync', window_ends: '2026-12-30' }))
+    renderApp('/trend-calm')
+    expect(await screen.findByText(/A fresh sync brings them back during this review, until 30 Dec 2026/)).toBeInTheDocument()
+  })
+
+  it('names a review waiting for prices instead of a date that has passed', async () => {
+    stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, next_review: '2026-12-01', waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-11-30' }, left: [] }))
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect(await todo.findByText(/The review that trades on 1 Dec 2026 is waiting for the closes of 30 Nov 2026/)).toBeInTheDocument()
+    expect(todo.queryByText(/Start then/)).not.toBeInTheDocument()
+  })
+
+  it('shows one header line for an open review waiting for its trade session', async () => {
+    stub(page({ review: { ...page().review, open: true, trade_date: '2026-12-01', signal_date: '2026-11-30' }, waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-12-01' } }))
+    renderApp('/trend-calm')
+    expect(await screen.findByText(/The review of 1 Dec 2026 is open/)).toHaveTextContent('its entry prices fill in once the prices of 1 Dec 2026 are stored')
+    expect(screen.queryByText(/is waiting for the closes of/)).not.toBeInTheDocument()
+  })
+
+  it('says a stock leaves at a review still to trade', async () => {
+    stub(page({ review: { ...page().review, open: true, trade_date: '2099-12-01', signal_date: '2099-11-30' } }))
+    renderApp('/trend-calm')
+    const members = within(await screen.findByRole('region', { name: 'The 20' }))
+    expect(members.getByText(/Leaves at this review:/)).toBeInTheDocument()
+    expect(members.queryByText(/Left at this review:/)).not.toBeInTheDocument()
+  })
+
+  it('says a stale price is waiting and sizes nothing for it', async () => {
+    stub(page(), advice({ buys: [buy('Multi Commodity', 'trend', { sizing: 'stale_price', shares: null, amount: null, charges: null, price: { close: '700', close_date: '2026-11-20' } })] }))
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect(await todo.findByText('Price waiting: the last close is from 20 Nov 2026')).toBeInTheDocument()
+  })
+})
+
 describe('Trend & Calm, round 2', () => {
   it('words a leaver of a review still to trade as leaving on that date, with no sell line', async () => {
     stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, upcoming_trade: '2026-12-01', left: [{ ...advice().left[0]!, pending: true }] }))
@@ -178,7 +255,7 @@ describe('Trend & Calm, round 2', () => {
     stub(page(), advice({ sizing: false, sizes_until: null, groww_waiting: 'stale_groww_sync', left: [{ ...advice().left[0]!, quantity: null }] }))
     renderApp('/trend-calm')
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
-    expect(await todo.findByText(/Groww last synced before the previous session/)).toBeInTheDocument()
+    expect(await todo.findByText(/A fresh sync brings them back during this review/)).toBeInTheDocument()
     expect(todo.queryByText('You hold none.')).not.toBeInTheDocument()
   })
 
