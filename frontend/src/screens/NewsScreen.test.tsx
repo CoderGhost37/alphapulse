@@ -114,6 +114,18 @@ describe('News', () => {
     expect(screen.getByText('3 items, newest first.')).toBeInTheDocument()
   })
 
+  it('says the news covers his holdings, the fund picks and the names he watches', async () => {
+    stubApi(() => page([RBI, UPSTOX, PIB]))
+    renderApp('/market/news')
+
+    expect(
+      await screen.findByText(
+        'The last 7 days from Upstox for the stocks you hold, the fund picks and the names on your watchlist or in research, and from the official SEBI, RBI and PIB feeds. Headlines, summaries and links as each source sent them; AlphaPulse never fetches the articles.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/watchlist and candidates/)).not.toBeInTheDocument()
+  })
+
   it('filters by source and by name, and keeps the filter in the address', async () => {
     const asked = stubApi((query) =>
       page(query.get('source') === 'upstox' || query.get('isin') ? [UPSTOX] : [RBI, UPSTOX, PIB]),
