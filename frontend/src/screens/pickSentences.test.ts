@@ -281,7 +281,7 @@ describe('the plan’s money', () => {
     expect(taxLines(plan({ tax_unestimated: 1, exemption_used: '25000.0000' }), [...TWO_SALES, sell('ITC', { step: step() }), NO_TRADES])).toEqual([
       'Tax on the 3 sales that could be estimated: about ₹6,150.',
       '1 sale is not in this figure.',
-      'Upload your trades on Portfolio, Tax to work it out there.',
+      'Upload your trades on Portfolio, Holdings to work it out there.',
       'Groww pays you the full sale money. The tax is yours to pay later.',
       'The sales that could be estimated use ₹25,000 of your ₹1.25 lakh yearly long-term exemption.',
     ])
@@ -316,7 +316,7 @@ describe('the plan’s money', () => {
     ).toEqual([
       'Tax not estimated.',
       'The plan’s 2 sales have no tax estimate, so there is no total.',
-      'Upload your trades on Portfolio, Tax to work it out there.',
+      'Upload your trades on Portfolio, Holdings to work it out there.',
       'Tata Steel: The lot bought on 2 Jan 2018 has no STT paid on its purchase.',
     ])
     expect(taxLines(plan({ tax: null, exemption_used: null, tax_refused: 'No single verified rule gives the rate for the profile’s short-term gains.' }), TWO_SALES)).toEqual([

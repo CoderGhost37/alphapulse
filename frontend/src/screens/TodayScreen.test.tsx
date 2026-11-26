@@ -301,7 +301,7 @@ describe('the cost card', () => {
     [
       'no sale estimable',
       plan({ tax: null, exemption_used: null, tax_unestimated: 2, tax_refused: 'The plan’s 2 sales have no tax estimate, so there is no total.' }),
-      ['Tax not estimated.', 'The plan’s 2 sales have no tax estimate, so there is no total.', 'Upload your trades on Portfolio, Tax to work it out there.'],
+      ['Tax not estimated.', 'The plan’s 2 sales have no tax estimate, so there is no total.', 'Upload your trades on Portfolio, Holdings to work it out there.'],
       [
         sell('Hindustan Unilever', { step: step({ short_gain: null, tax_refused: 'No trades in HINDUNILVR are on file.', tax_refused_kind: 'trades' }) }),
         trim('Reliance Industries', { step: step({ short_gain: null, tax_refused: 'No trades in RELIANCE are on file.', tax_refused_kind: 'trades' }) }),
@@ -978,7 +978,7 @@ describe('the rebuild dialog', () => {
     stubRebuild(() => planned([sell('Cipla', { step: step({ placed_at: TICKED_AT }) }), buy('ICICI Bank')]), () => json({}, 500))
     renderApp('/')
     const { panel } = await openDialog()
-    expect(panel.getByText('Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Tax.')).toBeInTheDocument()
+    expect(panel.getByText('Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Holdings.')).toBeInTheDocument()
   })
 })
 
@@ -1024,7 +1024,7 @@ describe('the rebuild guards', () => {
     stubToday([planned(ALL, { plan: plan({ ...STATED, earlier_sales_done: true }) })])
     renderApp('/')
     await user.click(await screen.findByRole('button', { name: 'Rebuild this plan' }))
-    expect(rebuildDialog().getByText('Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Tax.')).toBeInTheDocument()
+    expect(rebuildDialog().getByText('Tax on sales you already made is not in the new plan’s figure. Upload those trades on Portfolio, Holdings.')).toBeInTheDocument()
   })
 })
 
