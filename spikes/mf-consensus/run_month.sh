@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
-# Parse two months, build the workbook for the later one and check it.
+# Build and check one month, or a range in chronological order under the same lock.
 #   ./run_month.sh ../../.data/mf-consensus 2026-10 2026-09
 #   ./run_month.sh --if-late ../../.data/mf-consensus 2026-10 2026-09
-# --if-late builds only when a file for the month landed after the month's last build started.
-# Before the month's first build it builds nothing, since the monthly run takes every file.
-# Builds of one store take turns, so the Mac's rebuild and the monthly run never overlap.
+#   ./run_month.sh --through 2026-10 ../../.data/mf-consensus 2026-01
 set -euo pipefail
 late=false
-if [ "${1:-}" = "--if-late" ]; then
-    late=true
-    shift
-fi
+through=
+case "${1:-}" in
+    --if-late) late=true; shift ;;
+    --through) through="$2"; shift 2 ;;
+esac
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-data="$1" month="$2" previous="$3"
+data="$1" month="$2" previous="${3:-}"
+through="${through:-$month}"
+if [[ ! "$month" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ||
+      ! "$through" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ || "$through" < "$month" ]]; then
+    echo "Use YYYY-MM and a range end at or after the first month." >&2
+    exit 2
+fi
 cd "$here"
+run_spike() {
+    uv run -q --no-project --with openpyxl --with xlrd --with pyxlsb --with xlsxwriter \
+        python -I "$here/run_isolated.py" "$@"
+}
 exec 9>>"$data/.run_month.lock"
 flock 9
 started="$data/.run_month-$month.started"
@@ -28,13 +37,27 @@ if $late; then
     fi
     echo "A file for $month landed after its last build started, so it builds again."
 fi
-# Written as the build starts, so a file that lands while it runs is newer and --if-late takes it.
+# A file that lands after this marker triggers an --if-late rebuild.
 touch "$started"
-# Files saved by hand join the manifests, then every stored file must match its record.
-uv run -q fetch_month.py --data "$data" --record
-uv run -q fetch_month.py --data "$data" --verify
-uv run -q parse_portfolios.py --data "$data" --month "$previous"
-uv run -q parse_portfolios.py --data "$data" --month "$month"
-uv run -q build_workbook.py --data "$data" --month "$month" --previous "$previous"
-uv run -q check_workbook.py --data "$data" --month "$previous" --holdings-only
-uv run -q check_workbook.py --data "$data" --month "$month" --previous "$previous"
+run_spike fetch_month.py --data "$data" --record
+run_spike fetch_month.py --data "$data" --verify
+
+if [ -n "$previous" ]; then
+    run_spike parse_portfolios.py --data "$data" --month "$previous" --jobs 1
+    run_spike check_workbook.py --data "$data" --month "$previous" --holdings-only
+fi
+while true; do
+    comparison=()
+    if [ -n "$previous" ]; then
+        comparison=(--previous "$previous")
+    fi
+    run_spike parse_portfolios.py --data "$data" --month "$month" --jobs 1
+    run_spike build_workbook.py --data "$data" --month "$month" "${comparison[@]}"
+    run_spike check_workbook.py --data "$data" --month "$month" "${comparison[@]}"
+    if [ "$month" = "$through" ]; then
+        break
+    fi
+    previous="$month"
+    month="$(date -d "$month-01 +1 month" +%Y-%m)"
+    touch "$data/.run_month-$month.started"
+done

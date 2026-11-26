@@ -1,0 +1,54 @@
+amc_slug,scheme,first_month,last_month,status,reason
+abakkus,Abakkus Large & Mid Cap Fund,2026-01,2026-07,not launched,AMFI first NAV 2026-08-06.
+abakkus,Abakkus Small Cap Fund,2026-01,2026-02,not launched,AMFI first NAV 2026-03-20.
+alphagrep,AlphaGrep Flexi Cap Fund,2026-01,2026-07,not launched,AMFI first NAV 2026-08-13. The AMC's disclosure list starts in August for this scheme.
+bandhan,Bandhan Contra Fund,2026-01,2026-08,not launched,AMFI first NAV 2026-09-02.
+bank-of-india,BANK OF INDIA VALUE FUND,2026-01,2026-08,not launched,AMFI first NAV 2026-09-22.
+bank-of-india,Bank of India Banking & Financial Services Fund,2026-01,2026-01,not launched,AMFI first NAV 2026-02-02.
+baroda-bnp-paribas,Baroda BNP Paribas ESG Best-in-Class Strategy Fund,2026-01,2026-02,not launched,AMFI first NAV 2026-03-06.
+baroda-bnp-paribas,Baroda BNP Paribas Services Fund,2026-01,2026-07,not launched,AMFI first NAV 2026-08-05.
+canara-robeco,,2026-01,2026-02,missing,The WordPress portfolio listing repeats cached pages. The reachable short-month workbook URLs did not cover this scheme.
+canara-robeco,Canara Robeco Banking and Financial Services Fund,2026-01,2026-02,not launched,AMFI first NAV 2026-03-23.
+carnelian,Carnelian Small Cap Fund,2026-01,2026-10,not launched,The AMC lists an allotment date of 2026-11-05.
+choice,Choice Large & Mid Cap Fund,2026-01,2026-10,not launched,AMFI first NAV 2026-11-06. The AMC's monthly portfolio list includes no file for this scheme through October.
+edelweiss,Edelweiss Financial Services Fund,2026-01,2026-01,not launched,AMFI first NAV 2026-02-18.
+groww,Groww Small Cap Fund,2026-01,2026-01,not launched,AMFI first NAV 2026-02-02.
+hdfc,HDFC Consumption Fund,2026-01,2026-02,missing,AMFI NAV history confirms the scheme was active. No January or February workbook was reached.
+hdfc,HDFC ELSS - Tax Saver Fund,2026-01,2026-07,missing,AMFI NAV history confirms the scheme was active. The earlier workbook names could not be established from the AMC file host.
+hdfc,HDFC Long Term Advantage Plan,2026-01,2026-10,no portfolio published,The AMC has no monthly statement for the plan. Last NAV in AMFI history 2022-01-14.
+icici-prudential,ICICI Prudential Contra Fund,2026-01,2026-09,not launched,AMFI first NAV 2026-10-16.
+icici-prudential,ICICI Prudential US Bluechip Equity Fund,2026-01,2026-10,missing,The stored statement is matched. The parser reads no equity rows from its foreign securities section.
+invesco,Invesco India Pharma and Healthcare Fund,2026-01,2026-08,not launched,AMFI first NAV 2026-09-10.
+iti,ITI Business Cycle Fund,2026-01,2026-02,not launched,AMFI first NAV 2026-03-12.
+jio-blackrock,JioBlackRock Large Cap Fund,2026-01,2026-03,not launched,AMFI first NAV 2026-04-16.
+jio-blackrock,JioBlackRock Sector Rotation Fund,2026-01,2026-01,not launched,AMFI first NAV 2026-02-19.
+kotak-mahindra,Kotak Dividend Yield Fund,2026-01,2026-01,not launched,AMFI first NAV 2026-02-03.
+kotak-mahindra,Kotak Services Fund,2026-01,2026-02,not launched,AMFI first NAV 2026-03-02.
+lic,LIC MF Technology Fund,2026-01,2026-02,not launched,AMFI first NAV 2026-03-19.
+motilal-oswal,Motilal Oswal Contra Fund,2026-01,2026-05,not launched,AMFI first NAV 2026-06-04.
+motilal-oswal,Motilal Oswal Financial Services Fund,2026-01,2026-01,not launched,AMFI first NAV 2026-02-20.
+motilal-oswal,Motilal Oswal Quality Fund,2026-01,2026-08,not launched,AMFI first NAV 2026-09-22.
+navi,Navi ELSS Tax Saver Fund,2026-04,2026-10,no portfolio published,Last NAV in AMFI's file was 2026-04-10. Look for the original active scheme in January through March.
+navi,Navi ELSS Tax Saver Fund,2026-01,2026-03,missing,AMFI NAV history confirms the original active scheme. The Mac files include the distinct Nifty 50 index scheme.
+nj,NJ Momentum Fund,2026-01,2026-07,not launched,AMFI first NAV 2026-08-03.
+nj,NJ Value Fund,2026-01,2026-07,not launched,AMFI first NAV 2026-08-03.
+old-bridge,Old Bridge Flexi Cap Fund,2026-01,2026-02,not launched,AMFI first NAV 2026-03-04.
+ppfas,Parag Parikh Large Cap Fund,2026-01,2026-01,not launched,AMFI first NAV 2026-02-06.
+quantum,Quantum Flexi Cap Fund,2026-01,2026-08,not launched,AMFI first NAV 2026-09-10.
+samco,Samco ELSS Tax Saver Fund,2026-04,2026-04,no portfolio published,The AMC's monthly portfolio list has no April statement for this scheme.
+samco,Samco Large & Mid Cap Fund,2026-04,2026-04,no portfolio published,The AMC's monthly portfolio list has no April statement for this scheme.
+samco,Samco Mid Cap Fund,2026-01,2026-01,not launched,AMFI first NAV 2026-02-13.
+samco,Samco Mid Cap Fund,2026-04,2026-04,no portfolio published,The AMC's monthly portfolio list has no April statement for this scheme.
+samco,Samco Multi Cap Fund,2026-04,2026-04,no portfolio published,The AMC's monthly portfolio list has no April statement for this scheme.
+samco,Samco Small Cap Fund,2026-04,2026-04,no portfolio published,The AMC's monthly portfolio list has no April statement for this scheme.
+samco,Samco Special Opportunities Fund,2026-04,2026-04,no portfolio published,The AMC's monthly portfolio list has no April statement for this scheme.
+sbi,SBI Quality Fund,2026-01,2026-01,not launched,AMFI first NAV 2026-02-23.
+tata,Tata Quant Fund,2026-01,2026-10,no portfolio published,The AMC says the scheme merged into Tata Flexi Cap. Last NAV in AMFI history 2025-03-21.
+the-wealth-company,The Wealth Company Large & Mid Cap Fund,2026-01,2026-05,not launched,AMFI first NAV 2026-06-12.
+the-wealth-company,The Wealth Company Mid Cap Fund,2026-01,2026-07,not launched,AMFI first NAV 2026-08-06.
+the-wealth-company,The Wealth Company Multi Cap Fund,2026-01,2026-08,not launched,AMFI first NAV 2026-09-21.
+the-wealth-company,The Wealth Company Small Cap Fund,2026-01,2026-02,not launched,AMFI first NAV 2026-03-30.
+trust,TRUSTMF LARGE & MIDCAP FUND,2026-01,2026-06,not launched,AMFI first NAV 2026-07-30.
+trust,TRUSTMF MID CAP FUND,2026-01,2026-02,not launched,AMFI first NAV 2026-03-24.
+whiteoak-capital,WhiteOak Capital Consumption Opportunities Fund,2026-01,2026-01,not launched,AMFI first NAV 2026-02-11.
+whiteoak-capital,WhiteOak Capital Dividend Yield Fund,2026-01,2026-07,not launched,AMFI first NAV 2026-08-31.

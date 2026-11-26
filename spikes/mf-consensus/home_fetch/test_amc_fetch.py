@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shutil
+import sys
 import zipfile
 from pathlib import Path
 
@@ -27,14 +28,64 @@ from amc_fetch import (
     run,
     safe_name,
     spreadsheet_suffix,
+    states_month_end,
     to_visit,
     upload,
     vps_presence,
+    wants_for,
     year_forms,
 )
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "links.json").read_text())
 BY_SLUG = {amc.slug: amc for amc in AMCS}
+
+
+def test_whiteoak_requires_only_schemes_that_had_launched_by_month_end() -> None:
+    amc = BY_SLUG["whiteoak-capital"]
+    january = {want.name for want in wants_for(amc, "2026-01")}
+    february = {want.name for want in wants_for(amc, "2026-02")}
+    august = {want.name for want in wants_for(amc, "2026-08")}
+    assert february - january == {"Consumption Opportunities"}
+    assert august - february == {"Dividend Yield"}
+    assert len(august) == 14
+
+
+def test_navi_matches_both_elss_statements_in_march() -> None:
+    amc = BY_SLUG["navi"]
+    disclosures = [
+        Link("Navi ELSS Tax Saver Fund 1st to 31st March 2026", ""),
+        Link("Navi ELSS Tax Saver Nifty 50 Index Fund 1st to 31st March 2026", ""),
+    ]
+    assert match(wants_for(amc, "2026-03"), disclosures, "2026-03") == {
+        "ELSS Tax Saver": disclosures[0],
+        "ELSS Tax Saver Nifty 50 Index": disclosures[1],
+    }
+    assert "ELSS Tax Saver" not in {want.name for want in wants_for(amc, "2026-04")}
+
+
+def test_backfill_checks_the_workbook_date_even_when_the_filename_looks_right(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "Monthly Equity Portfolio Feb 2026.xlsx"
+    book = pytest.importorskip("openpyxl").Workbook()
+    book.active.append(["Monthly Portfolio Statement as on 28th February, 2026"])
+    book.save(path)
+    assert states_month_end(path, "2026-02")
+    assert not states_month_end(path, "2026-01")
+
+
+def test_a_historical_cli_run_defers_the_rebuild(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(amc_fetch, "LOGS", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["amc_fetch.py", "--month", "2026-01"])
+
+    def run_backfill(_amcs, month, _logs, *, store_only, **_options):
+        assert month == "2026-01"
+        assert store_only
+        return 0
+
+    monkeypatch.setattr(amc_fetch, "run", run_backfill)
+    assert amc_fetch.main() == 0
+
 
 WHITEOAK_OCTOBER = [
     "WOC Banking and Financial Services Fund_Oct 2026",
@@ -66,7 +117,7 @@ def taken(slug: str, month: str) -> set[str]:
     """What the matcher picks for the month, by the file name in its address, or its label when it has none."""
     return {
         file_name(link.href) or link.text.removeprefix("Download ")
-        for link in match(BY_SLUG[slug].wants, links(slug), month).values()
+        for link in match(wants_for(BY_SLUG[slug], month), links(slug), month).values()
     }
 
 
@@ -142,7 +193,8 @@ def test_each_amc_takes_only_its_equity_files_for_the_month(
     slug: str, month: str, files: set[str]
 ) -> None:
     assert taken(slug, month) == files
-    assert len(match(BY_SLUG[slug].wants, links(slug), month)) == len(BY_SLUG[slug].wants)
+    wants = wants_for(BY_SLUG[slug], month)
+    assert len(match(wants, links(slug), month)) == len(wants)
 
 
 @pytest.mark.parametrize(
