@@ -24,7 +24,7 @@ import { Meter } from '../components/Meter'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { RingChart } from '../components/RingChart'
-import { formatAboutInr, formatIstDate, formatIstMonth, formatPercent, formatRupees, formatShares } from '../lib/format'
+import { formatAboutInr, formatInr, formatIstDate, formatIstMonth, formatPercent, formatRupees, formatShares } from '../lib/format'
 import {
   ALL_DONE,
   CHECK_ON_TODAY,
@@ -203,8 +203,8 @@ function IndexCard({ index }: { index: OverviewIndex }) {
           {index.points.length > 0 && index.value !== null && (
             <LineChart
               summary={indexSummary(index)}
-              points={index.points.map((point, at) => ({
-                label: at === index.points.length - 1 ? formatIstDate(point.day) : formatIstMonth(point.day),
+              points={index.points.map((point) => ({
+                label: formatIstMonth(point.day),
                 value: point.twin,
               }))}
               unit="₹"
@@ -212,6 +212,7 @@ function IndexCard({ index }: { index: OverviewIndex }) {
               compare={{ name: 'Put in, net', values: index.points.map((point) => point.put_in) }}
               mark={{ name: `Your holdings, ${formatIstDate(index.value_as_of)}`, value: index.value }}
               height={120}
+              format={formatRupees}
             />
           )}
           <p className={styles.small}>{ONE_POINT}</p>
@@ -282,7 +283,7 @@ function WhereCard({ where }: { where: OverviewWhere }) {
         <RingChart
           summary={`Where your money is: ${where.slices.map((slice) => `${KIND_LABEL[slice.kind]} ${formatRupees(slice.value)}, ${formatPercent(slice.percent, { decimals: 1 })}`).join('; ')}.`}
           slices={where.slices.map((slice) => ({ key: slice.kind, label: KIND_LABEL[slice.kind], percent: slice.percent, amount: formatRupees(slice.value), colour: KIND_COLOUR[slice.kind] }))}
-          centre={{ value: formatAboutInr(where.total), label: 'in all' }}
+          centre={{ value: formatInr(where.total, { compact: true }), label: 'in all' }}
         />
       )}
       {where.cash !== null && where.cash_on !== null && <p className={styles.text}>{cashLine(where.cash, where.cash_on)}</p>}
@@ -407,6 +408,7 @@ function TrendCalmCard({ rule }: { rule: OverviewTrendCalmRule }) {
                   name="Trend & Calm"
                   compare={{ name: 'Nifty 50', values: rule.chart.map((point) => point.nifty) }}
                   height={150}
+                  format={formatRupees}
                 />
               )}
             </>

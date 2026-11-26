@@ -323,6 +323,7 @@ describe('Overview', () => {
       'Mutual funds₹3,00,00048.1%',
     ])
     expect(where.getByText(/Cash in Groww, as you stated it on 20 Nov 2026: ₹24,000/)).toBeInTheDocument()
+    expect(where.getByText('₹6.24 L')).toBeInTheDocument()
     expect(where.getByText(/The Trend & Calm list is not stored yet/)).toBeInTheDocument()
   })
 

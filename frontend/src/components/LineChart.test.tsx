@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LineChart } from './LineChart'
@@ -54,6 +54,33 @@ describe('LineChart', () => {
     expect(screen.getByRole('img', { name: 'Real GDP growth, IND, 2023 to 2025' })).toBeInTheDocument()
     expect(screen.getByText('7.57')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Tap the chart to read a value')
+  })
+
+  it('shows the end label and the readout through a formatter when given one', async () => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    render(
+      <LineChart
+        summary="Book"
+        points={[
+          { label: 'Oct 2026', value: '150000.00' },
+          { label: 'Nov 2026', value: '196316.00' },
+        ]}
+        unit="₹"
+        name="Index"
+        compare={{ name: 'Put in', values: ['140000.00', '75830.00'] }}
+        mark={{ name: 'Yours', value: '200100.00' }}
+        format={(value) => `₹${value.split('.')[0]}`}
+      />,
+    )
+    const chart = screen.getByRole('img', { name: 'Book' })
+    expect(within(chart as unknown as HTMLElement).getByText('₹196316')).toBeInTheDocument()
+    chart.focus()
+    await userEvent.keyboard('{End}')
+    const readout = screen.getByRole('status')
+    expect(readout).toHaveTextContent('₹196316')
+    expect(readout).toHaveTextContent('₹75830 Put in')
+    expect(readout).toHaveTextContent('₹200100 Yours')
+    expect(readout).not.toHaveTextContent('196316.00')
   })
 
   it('reads values point by point from the keyboard, exact value first', async () => {
