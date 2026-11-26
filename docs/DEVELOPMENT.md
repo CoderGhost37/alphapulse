@@ -9,13 +9,13 @@ Run backend commands in `backend/` and frontend commands in `frontend/`.
 You need [uv](https://docs.astral.sh/uv/) and [bun](https://bun.sh/). The local database and Redis need no Docker.
 
 1. Install the backend with `uv sync` in `backend/`.
-2. Start the local Postgres with `eval "$(../scripts/dev-db)"`. The script starts Postgres in `.data/postgres` and exports `DATABASE_URL`.
+2. Start the local Postgres with `eval "$(../scripts/dev-db)"`. The script starts Postgres in `.data/postgres` and exports `DATABASE_URL`. For the tests, start their own Postgres with `eval "$(../scripts/test-db)"` instead: see the facts below.
 3. Start the local Redis with `eval "$(../scripts/dev-redis)"`. The script starts `redis-server` on a socket in `.data/redis` and exports `REDIS_URL`.
 4. Apply the migrations with `uv run alembic upgrade head`.
 5. Install the frontend with `bun install` in `frontend/`.
 6. Install the git hooks once with `uv run pre-commit install`. The hooks run gitleaks and ruff.
 
-To stop the local stores, run `../scripts/dev-db stop` and `../scripts/dev-redis stop`. Never run `scripts/dev-db stop` in the main checkout on the VPS.
+To stop the local stores, run `../scripts/dev-db stop`, `../scripts/test-db stop` and `../scripts/dev-redis stop`. Never run `scripts/dev-db stop` in the main checkout on the VPS.
 
 ## Run the app
 
@@ -34,18 +34,22 @@ Run every check before a commit.
 |---|---|---|
 | `backend/` | `uv run ruff check . && uv run ruff format --check .` | Lint and format. |
 | `backend/` | `uv run mypy` | Types, in strict mode. |
-| `backend/` | `uv run pytest` | The tests. They need `DATABASE_URL` and `REDIS_URL`. |
+| `backend/` | `uv run pytest -n 2` | The tests, on two workers. They need `DATABASE_URL` from `scripts/test-db` and `REDIS_URL`. |
 | `frontend/` | `bun run typecheck` | Types. |
 | `frontend/` | `bun run lint` | oxlint, with warnings as errors. |
 | `frontend/` | `bun run test` | The vitest suite. |
 | `frontend/` | `bun run build` | The production build. |
 
-Know these facts about the backend suite before you run it:
+Know these facts about the suites before you run them:
 
-- The suite truncates tables in the worktree's dev database and flushes Redis database 0. For a manual run of the app next to the tests, point `DATABASE_URL` at a second database and add `?db=1` to `REDIS_URL`.
-- Two pytest runs on one dev database break each other. Run one at a time per worktree.
-- A full run takes about 20 minutes when other builders share the VPS. Run it in the background. While you write a change, run `scripts/ci-local --fast`, which runs lint, types and only the tests the change can affect.
-- `clean_ops` in `backend/tests/conftest.py` empties only the tables that hold rows, and `engine` migrates only when the schema is not at head. Both leave the database as the plain statements would. Do not put the plain `TRUNCATE` of every table or an upgrade on every test back: together they cost about 12 minutes of a run.
+- Run the tests on their own Postgres: `eval "$(../scripts/test-db)"` starts one in `.data/postgres-test` with fsync, full-page writes and synchronous commit off. It is about a third faster than the dev database, and a crash of the machine can corrupt it, which is why nothing else uses it. `../scripts/test-db wipe` deletes it. The tests refuse the deployed database (`alphapulse_app`, or the main checkout's `.data/postgres`).
+- `uv run pytest -n 2` runs the suite on both CPUs. Before the two workers start, the run migrates `alphapulse_template` and copies it to `alphapulse_gw0` and `alphapulse_gw1`; each worker also starts its own `redis-server` on a socket in `.data/test-workers` and keeps its raw files there. Two workers never share a database, a Redis server or a raw-file directory. A Redis database number would not do: pub/sub channels are shared by every database of a server. On a bigger machine `-n 4` works with no change.
+- Without `-n`, as for one test or `--pdb`, the run uses `DATABASE_URL` and `REDIS_URL` as they are. It empties tables in that database and flushes that Redis database. For a manual run of the app next to the tests, use the dev database and add `?db=1` to `REDIS_URL`.
+- Two serial runs on one database break each other. A parallel run and a serial run do not, since the workers use their own databases.
+- A full run with `-n 2` took 48 minutes at a load of 5 to 7 on 27 Nov 2026, with other builders on the VPS; from its CPU time it should take about 7 to 8 minutes on the quiet VPS. Run it in the background. While you write a change, run `scripts/ci-local --fast`, which runs lint, types and only the tests the change can affect.
+- What keeps a test cheap, so do not undo it: one engine for the whole run; `clean_ops` deletes the rows of only the tables that hold any and skips its first pass after another `clean_ops` test; `engine` migrates only when the schema is not at head; passwords hash at n = 2^10 unless a test is marked `full_scrypt`; the command-line tool imports only the module of the process it runs.
+- The frontend suite runs on two vitest workers. A test file that needs no DOM starts with `// @vitest-environment node`. The per-test limit is 30 seconds and a `findBy` waits up to 10, so a loaded host slows the suite but does not fail it.
+- A wait in a test uses `host_limit(seconds)` from `conftest.py`, which adds five start-ups of the command as the host runs now, so a loaded host slows a test but does not fail it. A test that asserts something happens within a time, such as a refusal within one second, keeps its figure.
 - A worker that a test starts must set `JOB_CATCH_UP=false`, or it runs real catch-up jobs against the network.
 
 ## Use the command line
@@ -131,7 +135,7 @@ All build work runs on the VPS, not on the Mac. Connect with `ssh kushagra-vps`.
 
 Since late November 2026 every Actions job fails in a few seconds on a billing error. Until Kushagra fixes the billing, run the same steps on the VPS before a merge:
 
-1. Run `scripts/ci-local ~/code/alphapulse/.data/tools/gitleaks` in the worktree, on the exact tree that you will merge. The script runs the backend, frontend and gitleaks jobs, then boots the processes and runs the Compose job's API checks against them. It uses the worktree's own Postgres and Redis and leaves them running.
+1. Run `scripts/ci-local ~/code/alphapulse/.data/tools/gitleaks` in the worktree, on the exact tree that you will merge. The script runs the backend, frontend and gitleaks jobs, then boots the processes and runs the Compose job's API checks against them. It runs the backend suite with `-n 2` on the worktree's test database (`scripts/test-db`), so it never empties the dev database, and leaves the stores running.
    - A job that already passed on the same files is skipped. The backend job's files are everything outside `frontend/`, and the frontend job's are `frontend/` and `docs/brand/`. So a fix to the frontend alone does not run the backend suite again, apart from the five test files that read across the repo. `--force` runs every job.
    - A pass is remembered only for a clean, committed tree, under `.data/ci-passed/` of the main checkout.
    - `scripts/ci-local --fast` is for the time a change is being written and is not a merge check. `scripts/affected-tests` picks its backend tests from the imports and the file names, and says `ALL` when it cannot tell.
