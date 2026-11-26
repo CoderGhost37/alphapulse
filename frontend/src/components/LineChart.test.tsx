@@ -83,6 +83,30 @@ describe('LineChart', () => {
     expect(readout).not.toHaveTextContent('196316.00')
   })
 
+  it('keeps the Overview index chart’s last date label inside its card at 320 px', () => {
+    // A 320 px page less two 16 px gutters and the card's two 20 px sides of padding.
+    const width = 320 - 2 * 16 - 2 * 20
+    const months = ['Jan 2025', 'Apr 2025', 'Jul 2025', 'Oct 2025', 'Jan 2026', 'Apr 2026', 'Jul 2026', 'Nov 2026']
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    render(
+      <LineChart
+        summary="Index"
+        points={months.map((label, at) => ({ label, value: String(100000 + at * 5000) }))}
+        unit="₹"
+        name="Nifty 50, no dividends"
+        compare={{ name: 'Put in, net', values: months.map(() => '100000') }}
+        height={104}
+      />,
+    )
+    act(() => resize?.(width))
+    const chart = screen.getByRole('img', { name: 'Index' })
+    const labels = [...chart.querySelectorAll('text[text-anchor="middle"]')]
+    const last = labels[labels.length - 1]!
+    // The axis font's width per character, as the chart lays its labels out.
+    const right = Number(last.getAttribute('x')) + (last.textContent!.length * 6.7) / 2
+    expect(right).toBeLessThanOrEqual(width + 20)
+  })
+
   it('reads values point by point from the keyboard, exact value first', async () => {
     const user = userEvent.setup()
     render(<LineChart summary="Real GDP growth" points={POINTS} unit="% a year" />)
