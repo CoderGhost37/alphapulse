@@ -306,9 +306,11 @@ def test_a_second_parse_is_refused_at_once_while_one_runs(scratch: Path) -> None
             refusal(lambda: read_pdf(ONE_PAGE, scratch=scratch, child=slow))
         )
     )
+    # Taken first: the first call times a start-up, which the slow parse would outlast.
+    limit = host_limit(10)
     thread.start()
     try:
-        deadline = time.monotonic() + host_limit(10)
+        deadline = time.monotonic() + limit
         while not started.exists() and time.monotonic() < deadline:
             time.sleep(0.01)
         asked = time.monotonic()
