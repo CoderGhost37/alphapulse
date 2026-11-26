@@ -55,15 +55,27 @@ FRONTEND_KEY="$(key frontend docs/brand)"
 passed() { [ -n "$CLEAN" ] && [ -z "$FORCE" ] && [ -e "$PASSED/$1" ]; }
 remember() { [ -n "$CLEAN" ] && [ "$JOB" = 0 ] && : >"$PASSED/$1"; }
 
-eval "$("$W/scripts/dev-db")" >/dev/null
+# The tests' own Postgres, with fsync off; the dev database in .data/postgres is not touched.
+eval "$("$W/scripts/test-db")" >/dev/null
 eval "$("$W/scripts/dev-redis")" >/dev/null
 case "$DATABASE_URL" in
-  *"host=$W/.data/postgres"*) ;;
-  *) echo "refusing: DATABASE_URL is not this checkout's"; exit 2 ;;
+  *"host=$W/.data/postgres-test"*) ;;
+  *) echo "refusing: DATABASE_URL is not this checkout's test database"; exit 2 ;;
 esac
+# Empties the test database and drops what a parallel run made: the template and the worker
+# databases, and the data in the worker Redis servers. A failure stops the run.
 reset_db() {
-  (cd "$W/backend" && uv run python -c 'import os, psycopg
-with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c: c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")')
+  (cd "$W/backend" && uv run python -c 'import os, re, psycopg
+url = os.environ["DATABASE_URL"]
+with psycopg.connect(url, autocommit=True) as c:
+    c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+with psycopg.connect(re.sub(r"/alphapulse\?", "/postgres?", url), autocommit=True) as c:
+    for (name,) in c.execute("SELECT datname FROM pg_database WHERE datname ~ %s", ["^alphapulse_(template|gw[0-9]+)$"]).fetchall():
+        c.execute(f"DROP DATABASE {name} WITH (FORCE)")') || { echo "FAIL reset of the test database"; exit 1; }
+  for sock in "$W"/.data/test-workers/*.sock; do
+    [ -S "$sock" ] && redis-cli -s "$sock" flushall >/dev/null
+  done
+  return 0
 }
 # The tests that read docs, the frontend, the Compose files and the units.
 REPO_TESTS="tests/test_api.py tests/test_docs.py tests/test_no_order_code.py tests/test_processes.py tests/test_web_proxy.py"
@@ -79,12 +91,15 @@ if [ -n "$FAST" ]; then
   if [ "$SELECTED" = ALL ]; then
     echo "the change can reach every test, so the fast lane runs the whole suite"
     reset_db
-    step backend-pytest uv run pytest -p no:cacheprovider -q
+    step backend-pytest uv run pytest -p no:cacheprovider -q -n 2
   elif [ -n "$SELECTED" ]; then
-    echo "$(echo "$SELECTED" | wc -l) of $(find tests -name 'test_*.py' | wc -l) test files selected"
+    COUNT="$(echo "$SELECTED" | wc -l)"
+    echo "$COUNT of $(find tests -name 'test_*.py' | wc -l) test files selected"
     reset_db
+    # Two workers pay two start-ups, which a few files do not earn back.
+    WORKERS=0; [ "$COUNT" -gt 10 ] && WORKERS=2
     # shellcheck disable=SC2086
-    step backend-pytest uv run pytest -p no:cacheprovider -q $SELECTED
+    step backend-pytest uv run pytest -p no:cacheprovider -q -n $WORKERS $SELECTED
   else
     echo "no backend test is affected"
   fi
@@ -101,7 +116,8 @@ else
   step backend-ruff-format uv run ruff format --check .
   step backend-ruff-check uv run ruff check .
   step backend-mypy uv run mypy
-  step backend-pytest uv run pytest -p no:cacheprovider
+  # Two workers, each with its own database and Redis: see docs/DEVELOPMENT.md.
+  step backend-pytest uv run pytest -p no:cacheprovider -n 2
   tail -1 "$LOGDIR/backend-pytest.log"
   remember "backend-$BACKEND_KEY"
 fi
