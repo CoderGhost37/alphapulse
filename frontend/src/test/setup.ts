@@ -15,9 +15,13 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', FakeEventSource)
 })
 
+// A file marked `@vitest-environment node` has no DOM to clean.
+const dom = typeof document !== 'undefined'
+
 afterEach(() => {
-  cleanup()
+  if (dom) cleanup()
   vi.unstubAllGlobals()
+  if (!dom) return
   localStorage.clear()
   document.documentElement.setAttribute('data-theme', 'light')
 })

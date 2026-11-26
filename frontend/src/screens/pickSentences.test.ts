@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { add, buy, buyStep, hold, keep, OCTOBER, plan, PORTFOLIO, price, sell, standing, step, trim } from '../test/picks'
 import type { PlanRebuildRefused } from '../api/picks'
