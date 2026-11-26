@@ -23,7 +23,7 @@ import styles from './SuggestionsScreen.module.css'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const STATES: readonly SuggestionState[] = ['open', 'snoozed', 'acted', 'dismissed']
-const KINDS: readonly SuggestionKind[] = ['rule', 'data_health']
+const KINDS: readonly SuggestionKind[] = ['rule', 'data_health', 'fund_picks']
 
 const STATE_NAMES: Record<SuggestionState, string> = {
   open: 'Open',
