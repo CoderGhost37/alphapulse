@@ -19,7 +19,7 @@ from sqlalchemy import Connection, Engine, func, text, update
 from sqlalchemy.orm import Session
 
 from alphapulse import auth
-from alphapulse.db import create_db_engine
+from alphapulse.db import Base, create_db_engine
 from alphapulse.logs import RedactingFilter
 from alphapulse.models import TaxProfile
 from alphapulse.settings import Settings
@@ -279,38 +279,56 @@ def _cleaned(connection: Connection) -> tuple[str, ...]:
     return _cleaned_tables[revision]
 
 
+# Children before their parents, so a DELETE never trips a foreign key.
+_DELETE_ORDER = {table.name: n for n, table in enumerate(reversed(Base.metadata.sorted_tables))}
+# Whether the last test was a `clean_ops` one that emptied the tables after itself.
+_left_clean = [False]
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    if "clean_ops" not in getattr(item, "fixturenames", ()):
+        # A test without clean_ops may still advance a sequence with a rolled-back insert.
+        _left_clean[0] = False
+
+
+def _empty(engine: Engine) -> None:
+    with engine.begin() as connection:
+        tables = _cleaned(connection)
+        held = connection.scalars(
+            text(
+                " UNION ALL ".join(
+                    f"SELECT '{table}' WHERE EXISTS (SELECT 1 FROM {table})"  # noqa: S608
+                    for table in tables
+                )
+            )
+        ).all()
+        for table in sorted(held, key=_DELETE_ORDER.__getitem__):
+            connection.execute(text(f"DELETE FROM {table}"))  # noqa: S608
+        for sequence in connection.scalars(_ADVANCED_SEQUENCES, {"tables": list(tables)}):
+            connection.execute(text(f"ALTER SEQUENCE {sequence} RESTART"))
+        connection.execute(
+            update(TaxProfile).values(updated_at=func.now(), **asdict(SEEDED_PROFILE))
+        )
+
+
 @pytest.fixture
 def clean_ops(engine: Engine) -> Iterator[Engine]:
     """For tests whose code commits: empties the job, calendar, AMFI, macro, universe,
     Sources, theme and tax tables around the test, and puts back the seeded tax profile.
 
-    It leaves the tables as `TRUNCATE CLEAN_OPS_TABLES RESTART IDENTITY CASCADE` would, and
-    touches only the ones that hold rows: that statement takes a third of a second over
-    these tables even when all are empty, twice a test.
+    It leaves the tables as `TRUNCATE CLEAN_OPS_TABLES RESTART IDENTITY CASCADE` would: it
+    deletes the rows of the tables that hold any, children first, and restarts the sequences
+    that moved. A TRUNCATE makes new files for every table it reaches and took most of a
+    second for a few small tables on the VPS; deleting a few rows takes a tenth of that. The
+    work before the test is skipped when the test before it was one of these and emptied the
+    tables after itself.
     """
-
-    def truncate() -> None:
-        with engine.begin() as connection:
-            tables = _cleaned(connection)
-            held = connection.scalars(
-                text(
-                    " UNION ALL ".join(
-                        f"SELECT '{table}' WHERE EXISTS (SELECT 1 FROM {table})"  # noqa: S608
-                        for table in tables
-                    )
-                )
-            ).all()
-            if held:
-                connection.execute(text(f"TRUNCATE {', '.join(held)} RESTART IDENTITY CASCADE"))
-            for sequence in connection.scalars(_ADVANCED_SEQUENCES, {"tables": list(tables)}):
-                connection.execute(text(f"ALTER SEQUENCE {sequence} RESTART"))
-            connection.execute(
-                update(TaxProfile).values(updated_at=func.now(), **asdict(SEEDED_PROFILE))
-            )
-
-    truncate()
+    if not _left_clean[0]:
+        _empty(engine)
+    _left_clean[0] = False
     yield engine
-    truncate()
+    _empty(engine)
+    _left_clean[0] = True
 
 
 class FakeClock:
