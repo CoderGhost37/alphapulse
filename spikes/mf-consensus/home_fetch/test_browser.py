@@ -16,12 +16,13 @@ import threading
 import urllib.parse
 import zipfile
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import amc_fetch
 import pytest
-from amc_fetch import STORE, Amc, Status, Want, navi, run, scheme, visit, whiteoak
+from amc_fetch import AMCS, STORE, Amc, Status, Want, navi, run, scheme, visit, whiteoak
 
 CHROMIUM = os.environ.get("AMC_FETCH_CHROMIUM")
 pytestmark = pytest.mark.skipif(not CHROMIUM, reason="AMC_FETCH_CHROMIUM is not set")
@@ -55,6 +56,29 @@ PAGES = {
       <li><a target="_blank" href="/files/Fortnightly%20Portfolio%20-%20Oct%2031,%202026.xlsx">Fortnightly Portfolio - Oct 31, 2026.xlsx</a></li>
       <li><a target="_blank" href="/files/Monthly%20Portfolio-%20Oct%2031%202026.xlsx">Monthly Portfolio- Oct 31 2026.xlsx</a></li>
       <li><a target="_blank" href="/files/Monthly%20Portfolio-%20Sep%2030%202026.xlsx">Monthly Portfolio- Sep 30 2026.xlsx</a></li></ul>""",
+    "/edelweiss-monthly": """<ul>
+      <li class="tabmenu" onclick="tabs.hidden=false">Portfolio of scheme(s)</li></ul>
+      <ul class="innerDownloadTabs" id="tabs" hidden>
+        <li> Weekly Portfolio of selected schemes </li>
+        <li onclick="document.body.append(monthly.content.cloneNode(true))"> Monthly Portfolio and Risk-o-Meter </li>
+      </ul>
+      <template id="monthly"><a href="/files/EDEL_Portfolio%20Monthly%20Notes%2031-Jan-2026.xlsx">
+        Monthly Portfolio - January 31, 2026
+      </a></template>""",
+    "/bajaj-monthly": """<ul><li data-tab="portfolio"><a href="#portfolio">Portfolio</a></li></ul>
+      <style>.bd-accordion:not(.open) .bd-accordion-body { height: 0; overflow: hidden; }</style>
+      <div id="portfolio" class="bd-accordion open">
+        <button class="bd-accordion-header" aria-expanded="false"
+          onclick="this.parentElement.classList.toggle('open')">Monthly Portfolio</button>
+        <div class="bd-accordion-body">
+          <select><option>Select Year</option><option>2026</option></select>
+          <select onchange="documents.append(january.content.cloneNode(true))"><option>Select Month</option><option>January</option></select>
+          <div id="documents"></div>
+        </div>
+      </div>
+      <template id="january">
+        <a href="/files/bajaj_finserv_mutual_fund_monthly_portfolio_as_on_31_jan_2026.xlsx">Download</a>
+      </template>""",
     # A tab, then buttons that fetch the file and save it under a name, as WhiteOak's page does.
     "/whiteoak": """<button onclick="document.getElementById('list').style.display='block'">Monthly</button>
       <div id="list" style="display:none">
@@ -63,6 +87,26 @@ PAGES = {
       <div>WOC Liquid Fund_Oct 2026 <button aria-label="Download WOC Liquid Fund_Oct 2026" onclick="save('WOC Liquid Fund_Oct 2026.xlsx')">D</button></div></div>
       <script>function save(name) { fetch('/files/' + encodeURIComponent(name)).then(r => r.blob()).then(b => {
         const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); }); }</script>""",
+    "/whiteoak-schemes": """<button onclick="tabs.hidden=false">Monthly</button>
+      <div id="tabs" hidden>
+        <button role="tab" id="tab-whiteoak_capital_mid_cap_fund" onclick="show('Mid Cap')">WhiteOak Capital Mid Cap Fund</button>
+        <button role="tab" id="tab-whiteoak_capital_large_mid_cap_fund" onclick="show('Large &amp; Mid Cap')">WhiteOak Capital Large &amp; Mid Cap Fund</button>
+      </div>
+      <div id="out"></div>
+      <script>function show(scheme) {
+        const title = 'WhiteOak Capital ' + scheme + ' Fund Monthly Portfolio Disclosure - 31st January2026';
+        out.innerHTML = '<button aria-label="Share ' + title + '">Share</button>';
+        const button = document.createElement('button');
+        button.setAttribute('aria-label', 'Download ' + title);
+        button.textContent = '↓';
+        button.onclick = () => {
+          const a = document.createElement('a');
+          a.href = '/files/' + encodeURIComponent(scheme + ' January 2026.xlsx');
+          a.download = scheme + ' January 2026.xlsx';
+          a.click();
+        };
+        out.append(button);
+      }</script>""",
     # A closed section with year and month dropdowns whose rows say only Download, as navi.com does.
     "/navi": """<div class="cs-accordion-header" onclick="document.getElementById('m').style.display='block'"><span>Monthly</span></div>
       <div id="m" style="display:none"><div data-item="portfolio_portfolio-monthly">
@@ -214,6 +258,24 @@ def test_a_link_that_opens_a_tab_is_downloaded_and_named_by_the_site(
     assert [path.name for path in tmp_path.iterdir()] == ["Monthly Portfolio- Oct 31 2026.xlsx"]
 
 
+def test_edelweiss_opens_the_monthly_portfolio_tab(base: str, page: Any, tmp_path: Path) -> None:
+    amc = next(amc for amc in AMCS if amc.slug == "edelweiss")
+    fixture = replace(amc, page=f"{base}/edelweiss-monthly")
+    result = visit(page, fixture, "2026-01", tmp_path, check=False)
+    assert result.status is Status.DOWNLOADED
+    assert result.files == ["EDEL_Portfolio Monthly Notes 31-Jan-2026.xlsx"]
+
+
+def test_bajaj_keeps_the_monthly_accordion_open_to_download(
+    base: str, page: Any, tmp_path: Path
+) -> None:
+    amc = next(amc for amc in AMCS if amc.slug == "bajaj-finserv")
+    fixture = replace(amc, page=f"{base}/bajaj-monthly")
+    result = visit(page, fixture, "2026-01", tmp_path, check=False)
+    assert result.status is Status.DOWNLOADED
+    assert result.files == ["bajaj_finserv_mutual_fund_monthly_portfolio_as_on_31_jan_2026.xlsx"]
+
+
 def test_buttons_behind_a_tab_save_each_scheme(base: str, page: Any, tmp_path: Path) -> None:
     result = visit(
         page,
@@ -226,6 +288,19 @@ def test_buttons_behind_a_tab_save_each_scheme(base: str, page: Any, tmp_path: P
     assert sorted(result.files) == [
         "WOC Large and Midcap Fund_Oct 2026.xlsx",
         "WOC Mid Cap Fund_Oct 2026.xlsx",
+    ]
+
+
+def test_whiteoak_downloads_january_via_the_named_scheme_tabs(
+    base: str, page: Any, tmp_path: Path
+) -> None:
+    amc = next(amc for amc in AMCS if amc.slug == "whiteoak-capital")
+    fixture = replace(amc, page=f"{base}/whiteoak-schemes", wants=WHITEOAK)
+    result = visit(page, fixture, "2026-01", tmp_path, check=False)
+    assert result.status is Status.DOWNLOADED
+    assert sorted(result.files) == [
+        "Large & Mid Cap January 2026.xlsx",
+        "Mid Cap January 2026.xlsx",
     ]
 
 

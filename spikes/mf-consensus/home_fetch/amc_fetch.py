@@ -74,6 +74,7 @@ class Want:
     name: str
     pattern: str
     avoid: str = ""
+    first_month: str = ""
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,10 @@ class Amc:
     # What a person does on the page before the files show: a tab, a section, a dropdown.
     show: Callable[[Any, list[str]], None] | None = None
     filtered: bool = False
+    walk: Callable[[Any, str, tuple[Want, ...]], Iterator[int]] | None = None
+
+    def wants_for(self, month: str) -> tuple[Want, ...]:
+        return tuple(want for want in self.wants if want.first_month <= month)
 
 
 class Status(StrEnum):
@@ -435,6 +440,16 @@ def click(page: Any, target: Any, what: str, notes: list[str]) -> bool:
     return False
 
 
+def wait_visible(target: Any, timeout: int) -> bool:
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+
+    try:
+        target.wait_for(timeout=timeout)
+    except BrowserTimeout:
+        return False
+    return True
+
+
 def choose(page: Any, option: re.Pattern[str], notes: list[str], opener: str | None = None) -> bool:
     """Picks an option in a dropdown, a native one or one drawn by the page's script."""
     for select in page.locator("select").all():
@@ -459,10 +474,10 @@ def choose(page: Any, option: re.Pattern[str], notes: list[str], opener: str | N
     return False
 
 
-def pick_native(page: Any, wanted: set[str]) -> bool:
+def pick_native(page: Any, wanted: set[str], scope: Any | None = None) -> bool:
     """Picks the wanted value in every visible native dropdown that offers it."""
     picked = False
-    for select in page.locator("select").all():
+    for select in (page if scope is None else scope).locator("select").all():
         if not select.is_visible():
             continue
         for text in select.locator("option").all_inner_texts():
@@ -478,7 +493,9 @@ def pick_native(page: Any, wanted: set[str]) -> bool:
 
 
 # Dropdowns a page's script draws, such as Angular Material's mat-select, and their options.
-DRAWN_DROPDOWN = "[role=combobox], [aria-haspopup=listbox], mat-select"
+DRAWN_DROPDOWN = (
+    "[role=combobox], [aria-haspopup=listbox], mat-select, button.select_active_option_class"
+)
 DRAWN_OPTION = "[role=option], mat-option"
 
 
@@ -590,6 +607,9 @@ def views(page: Any, amc: Amc, month: str) -> Iterator[int]:
     """Shows each view of the file list a person would read, in turn, and numbers it: the month's
     list and each further page of it, then the same for the next month, since some sites file a
     month under the month it was published in."""
+    if amc.walk:
+        yield from amc.walk(page, month, amc.wants_for(month))
+        return
     number = 0
     for attempt in (month, shift(month, 1)) if amc.filtered else (month,):
         picked = fill_filters(page, attempt) if amc.filtered else False
@@ -609,23 +629,27 @@ def visit(page: Any, amc: Amc, month: str, folder: Path, check: bool) -> Visit:
     blocked = open_page(page, amc, notes)
     if blocked:
         return Visit(amc.slug, Status.BLOCKED, blocked)
+    wants = amc.wants_for(month)
     taken: dict[str, Link] = {}
     found_in: dict[str, int] = {}
     seen: list[str] = []
     last = 0
     for last in views(page, amc, month):
+        blocked = challenge(page.url, None, page.title(), page.inner_text("body"))
+        if blocked:
+            return Visit(amc.slug, Status.BLOCKED, blocked)
         on_page = [link for _, link in links_on(page)]
         seen += [
             f"{link.text} {link.href}".strip()
             for link in on_page
             if SPREADSHEET_LINK.search(file_name(link.href)) or "portfolio" in link.text.lower()
         ]
-        remaining = [want for want in amc.wants if want.name not in taken]
+        remaining = [want for want in wants if want.name not in taken]
         for name, link in match(remaining, on_page, month).items():
             taken[name], found_in[name] = link, last
-        if len(taken) == len(amc.wants):
+        if len(taken) == len(wants):
             break
-    missing = [want.name for want in amc.wants if want.name not in taken]
+    missing = [want.name for want in wants if want.name not in taken]
     if missing:
         return Visit(
             amc.slug,
@@ -658,9 +682,9 @@ def visit(page: Any, amc: Amc, month: str, folder: Path, check: bool) -> Visit:
             blocked = challenge(page.url, None, page.title(), page.inner_text("body"))
             if blocked:
                 return Visit(amc.slug, Status.BLOCKED, f"{blocked} after a download")
-        if len(files) == len(amc.wants):
+        if len(files) == len(wants):
             break
-    if len(files) < len(amc.wants):
+    if len(files) < len(wants):
         return Visit(
             amc.slug, Status.INCOMPLETE, "the page changed between reading and downloading"
         )
@@ -675,11 +699,11 @@ def visit(page: Any, amc: Amc, month: str, folder: Path, check: bool) -> Visit:
             path = path.rename(free_path(folder, stem + suffix))
         digests.add(hashlib.sha256(body).hexdigest())
         stored.append(path.name)
-    if len(digests) < len(amc.wants):
+    if len(digests) < len(wants):
         return Visit(
             amc.slug,
             Status.SAME_FILE,
-            f"{len(amc.wants)} files wanted, but the downloads hold {len(digests)} different ones",
+            f"{len(wants)} files wanted, but the downloads hold {len(digests)} different ones",
         )
     return Visit(amc.slug, Status.DOWNLOADED, files=stored)
 
@@ -695,24 +719,102 @@ def kotak(page: Any, notes: list[str]) -> None:
 
 def lic(page: Any, notes: list[str]) -> None:
     if click(page, page.locator("a.consolidated-tab"), "the Consolidated Portfolio tab", notes):
-        choose(page, re.compile(r"equity", re.IGNORECASE), notes)
+        page.locator("select.consolidated_type").select_option(
+            label="Monthly Portfolio", timeout=15_000
+        )
+
+
+def lic_views(page: Any, month: str, _wants: tuple[Want, ...]) -> Iterator[int]:
+    for step, filing_month in enumerate((month, shift(month, 1))):
+        month_number = month_end(filing_month).month
+        for control, wanted in (
+            ("year", year_forms(filing_month)),
+            ("month", month_words(month_number)),
+        ):
+            select = page.locator(f"select.consolidated_{control}")
+            options = select.locator('option:not([value=""])')
+            options.first.wait_for(state="attached", timeout=10_000)
+            option = next((o for o in options.all() if squash(o.inner_text()) in wanted), None)
+            if option is None:
+                break
+            value = option.get_attribute("value")
+            if select.input_value() != value:
+                select.select_option(value=value)
+        else:
+            page.locator("button.consolidated-submit-btn").click()
+            named_month = calendar.month_name[month_number]
+            title = re.compile(rf"Monthly Portfolio Equity.*\b{named_month}\b", re.IGNORECASE)
+            wait_visible(page.get_by_role("link", name=title).first, 6_000)
+            yield step
 
 
 def edelweiss(page: Any, notes: list[str]) -> None:
     tab = page.locator(
         "li.tabmenu", has_text=re.compile(r"Portfolio of scheme\(s\)", re.IGNORECASE)
     )
-    click(page, tab, "the Portfolio of scheme(s) tab", notes)
+    if click(page, tab, "the Portfolio of scheme(s) tab", notes):
+        monthly = page.locator(
+            "ul.innerDownloadTabs li",
+            has_text=re.compile(r"Monthly Portfolio and Risk", re.IGNORECASE),
+        ).filter(visible=True)
+        monthly.first.wait_for(timeout=20_000)
+        click(page, monthly, "the Monthly Portfolio and Risk-o-Meter tab", notes)
 
 
 def bajaj(page: Any, notes: list[str]) -> None:
     click(page, page.locator('li[data-tab="portfolio"] a'), "the Portfolio tab", notes)
-    section = page.locator(".bd-accordion-header", has_text="Monthly Portfolio")
-    click(page, section, "the Monthly Portfolio section", notes)
+    section = page.locator(
+        ".bd-accordion:not(.open) > .bd-accordion-header", has_text="Monthly Portfolio"
+    )
+    if section.count():
+        click(page, section, "the Monthly Portfolio section", notes)
+
+
+def bajaj_views(page: Any, month: str, _wants: tuple[Want, ...]) -> Iterator[int]:
+    section = page.locator(
+        ".bd-accordion.open",
+        has=page.locator(".bd-accordion-header", has_text="Monthly Portfolio"),
+    )
+    for step, filing_month in enumerate((month, shift(month, 1))):
+        pick_native(page, year_forms(filing_month), section)
+        pick_native(page, month_words(month_end(filing_month).month), section)
+        yield step
 
 
 def whiteoak(page: Any, notes: list[str]) -> None:
     click(page, page.get_by_text("Monthly", exact=True), "the Monthly tab", notes)
+
+
+def whiteoak_views(page: Any, month: str, wants: tuple[Want, ...]) -> Iterator[int]:
+    tabs = page.locator('button[role="tab"][id^="tab-whiteoak_capital_"]')
+    categories = [(tab, tab.inner_text()) for tab in tabs.all()]
+    step = 0
+    for want in wants:
+        category = next(
+            ((tab, title) for tab, title in categories if re.search(want.pattern, squash(title))),
+            None,
+        )
+        if category is None:
+            continue
+        tab, title = category
+        tab.click()
+        downloads = page.get_by_role(
+            "button", name=re.compile(rf"^Download {re.escape(title)}.*Monthly", re.IGNORECASE)
+        )
+        if not wait_visible(downloads.first, 8_000):
+            yield step
+            step += 1
+            continue
+        for _ in range(MAX_VIEWS):
+            yield step
+            step += 1
+            labels = downloads.evaluate_all(
+                'buttons => buttons.map(button => button.getAttribute("aria-label"))'
+            )
+            if any(names_month(label, month) for label in labels):
+                break
+            if not next_view(page):
+                break
 
 
 def navi(page: Any, notes: list[str]) -> None:
@@ -720,8 +822,19 @@ def navi(page: Any, notes: list[str]) -> None:
         click(page, page.get_by_text("Monthly", exact=True), "the Monthly section", notes)
 
 
-def scheme(name: str, pattern: str, avoid: str = r"fortnight|halfyear") -> Want:
-    return Want(name, pattern, avoid)
+def navi_views(page: Any, month: str, _wants: tuple[Want, ...]) -> Iterator[int]:
+    for step, filing_month in enumerate((shift(month, 1), month)):
+        if not fill_filters(page, filing_month):
+            return
+        flexi_cap = page.get_by_text(re.compile(r"^Navi Flexi Cap Fund\b", re.IGNORECASE))
+        wait_visible(flexi_cap.first, 8_000)
+        yield step
+
+
+def scheme(
+    name: str, pattern: str, avoid: str = r"^share|fortnight|halfyear", *, first_month: str = ""
+) -> Want:
+    return Want(name, pattern, avoid, first_month)
 
 
 AMCS = (
@@ -737,16 +850,16 @@ AMCS = (
         "https://www.licmf.com/downloads/monthly-portfolio",
         (Want("monthly equity portfolio", r"monthlyequityportfolio"),),
         lic,
-        filtered=True,
+        walk=lic_views,
     ),
     Amc(
         "whiteoak-capital",
         "https://mf.whiteoakamc.com/regulatory-disclosures/scheme-portfolios",
         (
             scheme("Banking and Financial Services", r"banking(and)?financial"),
-            scheme("Consumption Opportunities", r"consumption"),
+            scheme("Consumption Opportunities", r"consumption", first_month="2026-02"),
             scheme("Digital Bharat", r"digitalbharat"),
-            scheme("Dividend Yield", r"dividend"),
+            scheme("Dividend Yield", r"dividend", first_month="2026-08"),
             scheme("ELSS Tax Saver", r"elss"),
             scheme("ESG Best in Class", r"esg"),
             scheme("Flexi Cap", r"flexicap"),
@@ -759,7 +872,7 @@ AMCS = (
             scheme("Special Opportunities", r"specialopportunit"),
         ),
         whiteoak,
-        filtered=True,
+        walk=whiteoak_views,
     ),
     Amc(
         "edelweiss",
@@ -773,12 +886,13 @@ AMCS = (
         "https://www.bajajamc.com/downloads?statutory-disclosures=",
         (Want("consolidated monthly portfolio", r"mutualfundmonthlyportfolio"),),
         bajaj,
-        filtered=True,
+        walk=bajaj_views,
     ),
     Amc(
         "groww",
         "https://growwmf.in/statutory-disclosure/portfolio",
         (Want("consolidated monthly portfolio", r"monthlyportfolio", r"fortnight"),),
+        filtered=True,
     ),
     Amc(
         "navi",
@@ -789,7 +903,7 @@ AMCS = (
             Want("ELSS Tax Saver Nifty 50 Index", r"navielsstaxsavernifty50index"),
         ),
         navi,
-        filtered=True,
+        walk=navi_views,
     ),
 )
 
