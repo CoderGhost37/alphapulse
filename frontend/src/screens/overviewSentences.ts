@@ -15,6 +15,8 @@ export const WORDS = {
   nextSteps: 'Next steps',
   nextStepsAbout: 'The first steps of this month’s fund picks plan that are not done yet.',
   fullPlan: 'See the full plan',
+  refreshingSteps: 'Refreshing the steps, so none shows that you may have placed already.',
+  stepsUnrefreshed: 'The steps could not be refreshed. Today shows the current plan.',
   index: 'Your money against an index fund',
   putIn: 'Put in, net',
   indexLine: 'Nifty 50, no dividends',

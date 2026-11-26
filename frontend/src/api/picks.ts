@@ -1,5 +1,6 @@
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
+import { OVERVIEW } from './overview'
 import type { components } from './schema'
 
 type Schemas = components['schemas']
@@ -105,7 +106,7 @@ export function useSetPlaced() {
       if (error instanceof PlanChangedError) return
       queryClient.setQueryData<PicksToday>(TODAY, (current) => current && withPlaced(current, planId, isin, context?.previous ?? null))
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['overview'] }),
+    onSuccess: () => queryClient.removeQueries({ queryKey: OVERVIEW }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: TODAY }),
   })
 }
@@ -148,7 +149,7 @@ export function useRebuildPlan() {
       // A read of Today sent before the rebuild could land after it and put the old plan back.
       await queryClient.cancelQueries({ queryKey: TODAY })
       queryClient.setQueryData(TODAY, today)
-      void queryClient.invalidateQueries({ queryKey: ['overview'] })
+      queryClient.removeQueries({ queryKey: OVERVIEW })
     },
     onError: (error) => {
       if (error instanceof PlanRebuildRefusedError && error.refusal.reason === 'plan_changed') void queryClient.invalidateQueries({ queryKey: TODAY })

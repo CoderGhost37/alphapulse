@@ -91,12 +91,12 @@ export function OverviewScreen() {
       <PageHeader title={WORDS.page} description={data ? asOfLine(data.as_of) : undefined} />
       {overview.isPending && <p role="status">{WORDS.loading}</p>}
       {overview.isError && <LoadFailed message={overview.error.message} onRetry={() => void overview.refetch()} retrying={overview.isFetching} />}
-      {data && <Cards overview={data} />}
+      {data && <Cards overview={data} stale={overview.isRefetching ? 'refreshing' : overview.isRefetchError ? 'failed' : null} />}
     </Page>
   )
 }
 
-function Cards({ overview }: { overview: Overview }) {
+function Cards({ overview, stale }: { overview: Overview; stale: 'refreshing' | 'failed' | null }) {
   const empty = overview.where.reason === null && overview.where.slices.length === 0 && overview.where.unpriced.length === 0
   return (
     <>
@@ -106,7 +106,7 @@ function Cards({ overview }: { overview: Overview }) {
         </EmptyState>
       )}
       <div className={styles.grid}>
-        <NextStepsCard steps={overview.next_steps} />
+        <NextStepsCard steps={overview.next_steps} stale={stale} />
         <IndexCard index={overview.index} />
         <WhereCard where={overview.where} />
         <AllowanceCard allowance={overview.allowance} />
@@ -149,9 +149,13 @@ function Reason({ text }: { text: string }) {
   return <p className={styles.reason}>{text}</p>
 }
 
-function NextStepsCard({ steps }: { steps: OverviewNextSteps }) {
+function NextStepsCard({ steps, stale }: { steps: OverviewNextSteps; stale: 'refreshing' | 'failed' | null }) {
   let body: ReactNode
-  if (steps.reason !== null) body = <Reason text={steps.reason} />
+  // A step shown from an earlier read may be one he has since placed, so none shows until a
+  // fresh read arrives.
+  if (stale === 'refreshing') body = <p role="status" className={styles.text}>{WORDS.refreshingSteps}</p>
+  else if (stale === 'failed') body = <Reason text={WORDS.stepsUnrefreshed} />
+  else if (steps.reason !== null) body = <Reason text={steps.reason} />
   else if (steps.month === null) body = <p className={styles.text}>{NO_FUND_LIST}</p>
   else if (!steps.has_plan) body = <p className={styles.text}>{waitingNote(steps.waiting) ?? WORDS.noPlan}</p>
   else if (steps.left === 0) body = <p className={styles.text}>{ALL_DONE}</p>

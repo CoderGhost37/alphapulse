@@ -18,23 +18,23 @@ function answer(body: unknown) {
 }
 
 describe('a tick or a rebuild on Today', () => {
-  it('marks the Overview to be read again once a tick is saved', async () => {
+  it('drops the cached Overview once a tick is saved', async () => {
     const { client, wrapper } = withClient()
     answer({ status: 'ready', actions: [] })
     const { result } = renderHook(() => useSetPlaced(), { wrapper })
 
     await act(() => result.current.mutateAsync({ planId: 1, isin: 'INE040A01034', placed: true }))
 
-    await waitFor(() => expect(client.getQueryState(OVERVIEW)?.isInvalidated).toBe(true))
+    await waitFor(() => expect(client.getQueryState(OVERVIEW)).toBeUndefined())
   })
 
-  it('marks the Overview to be read again once a plan is rebuilt', async () => {
+  it('drops the cached Overview once a plan is rebuilt', async () => {
     const { client, wrapper } = withClient()
     answer({ status: 'ready', actions: [] })
     const { result } = renderHook(() => useRebuildPlan(), { wrapper })
 
     await act(() => result.current.mutateAsync({ cash: '24000', planId: 1 }))
 
-    await waitFor(() => expect(client.getQueryState(OVERVIEW)?.isInvalidated).toBe(true))
+    await waitFor(() => expect(client.getQueryState(OVERVIEW)).toBeUndefined())
   })
 })
