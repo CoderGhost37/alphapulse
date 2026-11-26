@@ -178,10 +178,12 @@ class OverviewSectorsOut(OverviewCardOut):
     reason: str | None = None
     bars: list[OverviewShareOut] = Field(default_factory=list)
     stock_value: str | None = None
-    heavy: OverviewShareOut | None = Field(default=None, description="A sector above 25%.")
+    heavy: OverviewShareOut | None = Field(default=None, description="A named sector above 25%.")
+    unpriced: int = Field(default=0, description="Stocks with no price, left out of the shares.")
 
 
 class OverviewHoldingOut(BaseModel):
+    key: str = Field(description="The ISIN, or the AMFI code.")
     label: str
     name: str
     value: str
@@ -193,6 +195,7 @@ class OverviewHoldingOut(BaseModel):
 class OverviewLargestOut(OverviewCardOut):
     reason: str | None = None
     holdings: list[OverviewHoldingOut] = Field(default_factory=list)
+    unpriced: int = Field(default=0, description="Holdings with no price, left out of the shares.")
 
 
 class OverviewFundRuleOut(OverviewCardOut):
@@ -378,6 +381,7 @@ def _sectors(db: Session, held: list[read.Position]) -> OverviewSectorsOut:
         bars=[_share(bar) for bar in found.bars],
         stock_value=_money(found.stock_value),
         heavy=None if found.heavy is None else _share(found.heavy),
+        unpriced=found.unpriced,
     )
 
 
@@ -385,17 +389,17 @@ def _largest(held: list[read.Position]) -> OverviewLargestOut:
     return OverviewLargestOut(
         holdings=[
             OverviewHoldingOut(
-                label=row.position.label,
-                name=row.position.name,
+                key=row.key,
+                label=row.label,
+                name=row.name,
                 value=_money(row.value),
                 percent=str(row.percent),
-                gain=_maybe_money(row.position.gain),
-                gain_percent=None
-                if row.position.gain_percent is None
-                else str(row.position.gain_percent),
+                gain=_maybe_money(row.gain),
+                gain_percent=None if row.gain_percent is None else str(row.gain_percent),
             )
             for row in read.largest(held)
-        ]
+        ],
+        unpriced=read.unpriced_count(held),
     )
 
 

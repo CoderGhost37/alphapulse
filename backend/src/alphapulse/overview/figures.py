@@ -10,6 +10,8 @@ from enum import StrEnum
 
 MONEY = Decimal("0.01")
 PERCENT = Decimal("0.01")
+# A stock with no sector in the app's sector map; never the sector a warning names.
+NO_SECTOR = "No sector"
 HUNDRED = Decimal(100)
 ZERO = Decimal(0)
 # A sector above this share of his stock value gets one plain line.
@@ -34,12 +36,12 @@ def money(value: Decimal) -> Decimal:
     return value.quantize(MONEY, ROUND_HALF_EVEN)
 
 
-def percent(part: Decimal, whole: Decimal) -> Decimal:
+def percent(part: Decimal, whole: Decimal, places: Decimal = PERCENT) -> Decimal:
     if whole == 0:
         return ZERO
     with localcontext() as context:
         context.prec = 60
-        return (part / whole * HUNDRED).quantize(PERCENT, ROUND_HALF_EVEN)
+        return (part / whole * HUNDRED).quantize(places, ROUND_HALF_EVEN)
 
 
 def kind_of(
@@ -95,9 +97,10 @@ def largest_first(
 
 
 def concentrated(sectors: Sequence[Share]) -> Share | None:
-    """The largest sector when it is above `SECTOR_WARN_PCT` of the stock value."""
-    if sectors and sectors[0].percent > SECTOR_WARN_PCT:
-        return sectors[0]
+    """The largest named sector when it is above `SECTOR_WARN_PCT` of the stock value."""
+    named = [share for share in sectors if share.label != NO_SECTOR]
+    if named and named[0].percent > SECTOR_WARN_PCT:
+        return named[0]
     return None
 
 

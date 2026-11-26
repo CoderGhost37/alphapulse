@@ -150,6 +150,13 @@ export function unknownListsLine(fundList: boolean, trendCalm: boolean): string 
 }
 
 export const NOTHING_HELD = 'Nothing is held yet.'
+export const NO_STOCKS = 'You hold no stocks, only funds and ETFs.'
+
+/** `Shares are of your priced stocks: 2 have no price yet.` Null when all are priced. */
+export function pricedOnlyLine(what: 'stocks' | 'holdings', unpriced: number): string | null {
+  if (unpriced === 0) return null
+  return `Shares are of your priced ${what}: ${unpriced} ${unpriced === 1 ? 'has' : 'have'} no price yet.`
+}
 
 export function heavyLine(sector: string, percent: string): string {
   return `${sector} is ${formatPercent(percent, { decimals: 1 })} of your stocks, more than a quarter.`
@@ -160,8 +167,9 @@ export const FUND_RECORD = 'Tracks the Nifty 50 closely; it has no long record.'
 export const TREND_CALM_RULE = 'Twice a year, the 10 steadiest risers and the 10 calmest of the Nifty 500’s 100 most traded stocks.'
 export const NOT_AVAILABLE = 'Not available yet.'
 
-export function nextListLine(month: string, due: string): string {
-  return `Next list: after the ${formatIstMonth(nextMonth(month))} files arrive, about ${formatIstDate(due)}.`
+export function nextListLine(month: string, due: string, asOf: string): string {
+  const files = `the ${formatIstMonth(nextMonth(month))} files`
+  return due < asOf ? `Next list: ${files} have been due since ${formatIstDate(due)}.` : `Next list: after ${files} arrive, about ${formatIstDate(due)}.`
 }
 
 function nextMonth(month: string): string {
@@ -188,7 +196,7 @@ export const FRESH_SOURCES = {
   groww: 'Groww holdings',
   prices: 'Stock prices',
   fund_list: 'Fund list',
-  trades: 'Imported trades',
+  trades: 'Trades through',
 } as const
 
 function daysOld(days: number): string {

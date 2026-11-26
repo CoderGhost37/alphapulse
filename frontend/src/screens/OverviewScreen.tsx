@@ -39,6 +39,7 @@ import {
   KIND_LABEL,
   NOTHING_HELD,
   NOTHING_SOON,
+  NO_STOCKS,
   NOT_AVAILABLE,
   NO_FUND_LIST,
   ONE_POINT,
@@ -62,6 +63,7 @@ import {
   unknownLotsLine,
   nextListLine,
   nextReviewLine,
+  pricedOnlyLine,
   shortLine,
   soonLine,
   stepsLeftLine,
@@ -99,10 +101,10 @@ function Cards({ overview }: { overview: Overview }) {
         <IndexCard index={overview.index} />
         <WhereCard where={overview.where} />
         <AllowanceCard allowance={overview.allowance} />
-        <SectorsCard sectors={overview.sectors} />
+        <SectorsCard sectors={overview.sectors} holdsAnything={overview.where.slices.length > 0} />
         <LargestCard largest={overview.largest} />
         <section className={styles.rules} aria-label="The two rules">
-          <FundRuleCard rule={overview.fund_picks} />
+          <FundRuleCard rule={overview.fund_picks} asOf={overview.as_of} />
           <TrendCalmCard rule={overview.trend_calm} />
         </section>
         <FreshnessCard freshness={overview.freshness} />
@@ -291,13 +293,14 @@ function WhereCard({ where }: { where: OverviewWhere }) {
   )
 }
 
-function SectorsCard({ sectors }: { sectors: OverviewSectors }) {
+function SectorsCard({ sectors, holdsAnything }: { sectors: OverviewSectors; holdsAnything: boolean }) {
+  const unpriced = pricedOnlyLine('stocks', sectors.unpriced)
   return (
     <Card title="Your stocks by sector" description="Each sector’s share of your stock value, largest first." className={styles.card}>
       {sectors.reason !== null ? (
         <Reason text={sectors.reason} />
       ) : sectors.bars.length === 0 ? (
-        <p className={styles.text}>{NOTHING_HELD}</p>
+        <p className={styles.text}>{holdsAnything ? NO_STOCKS : NOTHING_HELD}</p>
       ) : (
         <>
           {sectors.heavy && (
@@ -311,12 +314,14 @@ function SectorsCard({ sectors }: { sectors: OverviewSectors }) {
           />
         </>
       )}
+      {unpriced && <p className={styles.small}>{unpriced}</p>}
       <More to="/portfolio">See holdings</More>
     </Card>
   )
 }
 
 function LargestCard({ largest }: { largest: OverviewLargest }) {
+  const unpriced = pricedOnlyLine('holdings', largest.unpriced)
   return (
     <Card title="Largest holdings" description="Your ten largest holdings, their share of everything you hold, and each one’s gain." className={styles.card}>
       {largest.reason !== null ? (
@@ -327,13 +332,14 @@ function LargestCard({ largest }: { largest: OverviewLargest }) {
         <BarList
           label="Largest holdings"
           items={largest.holdings.map((holding) => ({
-            key: holding.label,
+            key: holding.key,
             label: holding.label,
             percent: holding.percent,
             detail: holding.gain === null ? <span className={styles.small}>No lots yet</span> : <Change kind="inr" value={holding.gain} />,
           }))}
         />
       )}
+      {unpriced && <p className={styles.small}>{unpriced}</p>}
       <More to="/portfolio">See holdings</More>
     </Card>
   )
@@ -362,13 +368,13 @@ function RuleLines({ what, next, held, record }: { what: string; next: string; h
   )
 }
 
-function FundRuleCard({ rule }: { rule: OverviewFundRule }) {
+function FundRuleCard({ rule, asOf }: { rule: OverviewFundRule; asOf: string }) {
   return (
     <Card title="Fund picks" className={styles.card}>
       {rule.reason !== null || rule.month === null || rule.next_due === null ? (
         <RuleLines what={FUND_RULE} next={rule.reason ?? NOT_AVAILABLE} held={NOT_AVAILABLE} record={FUND_RECORD} />
       ) : (
-        <RuleLines what={FUND_RULE} next={nextListLine(rule.month, rule.next_due)} held={heldLine(rule.held, rule.size ?? 25)} record={FUND_RECORD} />
+        <RuleLines what={FUND_RULE} next={nextListLine(rule.month, rule.next_due, asOf)} held={heldLine(rule.held, rule.size ?? 25)} record={FUND_RECORD} />
       )}
       <More to="/picks">See Fund picks</More>
     </Card>

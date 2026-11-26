@@ -253,9 +253,10 @@ def test_the_book_cards_share_his_holdings(book: Engine) -> None:
     assert body["sectors"]["bars"] == [
         {"label": "No sector", "value": "12500.00", "percent": "100.00"}
     ]
-    assert body["sectors"]["heavy"]["label"] == "No sector"
+    assert body["sectors"]["heavy"] is None
     assert body["largest"]["holdings"] == [
         {
+            "key": RELIANCE,
             "label": "RELIANCE",
             "name": "RELIANCE Ltd",
             "value": "12500.00",
@@ -272,6 +273,33 @@ def test_the_book_cards_share_his_holdings(book: Engine) -> None:
     }
 
 
+def test_the_same_holding_in_two_accounts_is_one_of_the_largest(book: Engine) -> None:
+    with Session(book) as session:
+        other = demat(session, "Second")
+        trade(session, other, RELIANCE, entry(BUY, date(2026, 10, 1), "5", "1100"))
+        session.commit()
+
+    holdings = overview(book)["largest"]["holdings"]
+
+    # 15 shares at 1,250, which cost 10,000 and 5,500.
+    assert [
+        (h["key"], h["value"], h["percent"], h["gain"], h["gain_percent"]) for h in holdings
+    ] == [(RELIANCE, "18750.00", "100.00", "3250.00", "20.9677")]
+
+
+def test_a_groww_holding_at_none_is_not_counted_as_left_out_or_unmatched(book: Engine) -> None:
+    with Session(book) as session:
+        reliance = session.scalars(select(Instrument).where(Instrument.isin == RELIANCE)).one()
+        tcs = instrument(session, TCS, "TCS")
+        groww(session, date(2026, 11, 19), [(reliance.id, "10", "1000"), (tcs.id, "0", None)])
+        session.commit()
+
+    body = overview(book)
+
+    assert body["index"]["left_out"] == {"count": 0, "value": "0.00", "unpriced": 0}
+    assert body["freshness"]["trades"]["behind"] == 0
+
+
 def test_a_holding_with_no_price_leaves_the_index_card_with_its_reason(clean_ops: Engine) -> None:
     with Session(clean_ops) as session:
         instrument(session, TCS, "TCS")
@@ -283,6 +311,7 @@ def test_a_holding_with_no_price_leaves_the_index_card_with_its_reason(clean_ops
     assert body["index"]["reason"].startswith("A holding in the ledger has no price yet")
     assert body["where"]["unpriced"] == ["TCS"]
     assert body["freshness"]["prices"]["behind"] == 1
+    assert (body["sectors"]["unpriced"], body["largest"]["unpriced"]) == (1, 1)
 
 
 def test_a_card_that_fails_says_so_and_the_others_still_show(
@@ -295,7 +324,13 @@ def test_a_card_that_fails_says_so_and_the_others_still_show(
 
     body = overview(book)
 
-    assert body["sectors"] == {"reason": FAILED, "bars": [], "stock_value": None, "heavy": None}
+    assert body["sectors"] == {
+        "reason": FAILED,
+        "bars": [],
+        "stock_value": None,
+        "heavy": None,
+        "unpriced": 0,
+    }
     assert body["index"]["value"] == "12500.00"
     assert body["largest"]["holdings"][0]["label"] == "RELIANCE"
 

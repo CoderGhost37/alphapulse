@@ -7290,6 +7290,11 @@ export interface components {
             gain: string | null;
             /** Gain Percent */
             gain_percent: string | null;
+            /**
+             * Key
+             * @description The ISIN, or the AMFI code.
+             */
+            key: string;
             /** Label */
             label: string;
             /** Name */
@@ -7372,6 +7377,12 @@ export interface components {
             holdings: components["schemas"]["OverviewHoldingOut"][];
             /** Reason */
             reason: string | null;
+            /**
+             * Unpriced
+             * @description Holdings with no price, left out of the shares.
+             * @default 0
+             */
+            unpriced: number;
         };
         /** OverviewLeftOutOut */
         OverviewLeftOutOut: {
@@ -7485,12 +7496,18 @@ export interface components {
         OverviewSectorsOut: {
             /** Bars */
             bars: components["schemas"]["OverviewShareOut"][];
-            /** @description A sector above 25%. */
+            /** @description A named sector above 25%. */
             heavy: components["schemas"]["OverviewShareOut"] | null;
             /** Reason */
             reason: string | null;
             /** Stock Value */
             stock_value: string | null;
+            /**
+             * Unpriced
+             * @description Stocks with no price, left out of the shares.
+             * @default 0
+             */
+            unpriced: number;
         };
         /** OverviewShareOut */
         OverviewShareOut: {

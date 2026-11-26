@@ -10726,6 +10726,11 @@
             ],
             "title": "Gain Percent"
           },
+          "key": {
+            "description": "The ISIN, or the AMFI code.",
+            "title": "Key",
+            "type": "string"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -10745,6 +10750,7 @@
           }
         },
         "required": [
+          "key",
           "label",
           "name",
           "value",
@@ -10982,11 +10988,18 @@
               }
             ],
             "title": "Reason"
+          },
+          "unpriced": {
+            "default": 0,
+            "description": "Holdings with no price, left out of the shares.",
+            "title": "Unpriced",
+            "type": "integer"
           }
         },
         "required": [
           "reason",
-          "holdings"
+          "holdings",
+          "unpriced"
         ],
         "title": "OverviewLargestOut",
         "type": "object"
@@ -11255,7 +11268,7 @@
                 "type": "null"
               }
             ],
-            "description": "A sector above 25%."
+            "description": "A named sector above 25%."
           },
           "reason": {
             "anyOf": [
@@ -11278,13 +11291,20 @@
               }
             ],
             "title": "Stock Value"
+          },
+          "unpriced": {
+            "default": 0,
+            "description": "Stocks with no price, left out of the shares.",
+            "title": "Unpriced",
+            "type": "integer"
           }
         },
         "required": [
           "reason",
           "bars",
           "stock_value",
-          "heavy"
+          "heavy",
+          "unpriced"
         ],
         "title": "OverviewSectorsOut",
         "type": "object"

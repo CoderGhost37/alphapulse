@@ -43,7 +43,7 @@ from alphapulse.trendcalm import rule as trendcalm_rule
 from alphapulse.trendcalm import store as trendcalm_store
 from alphapulse.upstox.market_indices import NIFTY_50
 
-NO_SECTOR = "No sector"
+NO_SECTOR = figures.NO_SECTOR
 EQUITY_CLASSES = frozenset({TaxAssetClass.LISTED_EQUITY_SHARE, TaxAssetClass.EQUITY_ORIENTED_FUND})
 # Far enough back that a lot bought then is long-term today under any equity rule.
 LONG_AGO = timedelta(days=800)
@@ -53,6 +53,8 @@ LONG_AGO = timedelta(days=800)
 class Position:
     """One thing he holds: a holding with a ledger, or a Groww holding with no lots yet."""
 
+    # The ISIN, or the AMFI code: the same holding in two accounts shares it.
+    key: str
     label: str
     name: str
     isin: str | None
@@ -60,9 +62,9 @@ class Position:
     scheme: bool
     metal: bool
     value: Decimal | None
-    # Value less what the open lots cost. None for a Groww holding with no lots.
+    # Value less what the open lots cost, and that cost. None for a Groww holding with no lots.
     gain: Decimal | None
-    gain_percent: Decimal | None
+    invested: Decimal | None
 
     @property
     def stock(self) -> bool:
@@ -79,6 +81,7 @@ def positions(book: Portfolio) -> list[Position]:
             isin = target.isin if isinstance(target, Instrument) else None
             found.append(
                 Position(
+                    key=row.key,
                     label=row.label,
                     name=target.name,
                     isin=isin,
@@ -88,7 +91,7 @@ def positions(book: Portfolio) -> list[Position]:
                     and target.asset_class is not AssetClass.EQUITY,
                     value=row.value,
                     gain=row.gain,
-                    gain_percent=row.gain_percent,
+                    invested=row.invested,
                 )
             )
         for unlotted in group.without_lots:
@@ -97,6 +100,7 @@ def positions(book: Portfolio) -> list[Position]:
             target = unlotted.target
             found.append(
                 Position(
+                    key=target.isin,
                     label=unlotted.label,
                     name=target.name,
                     isin=target.isin,
@@ -105,7 +109,7 @@ def positions(book: Portfolio) -> list[Position]:
                     metal=target.asset_class is not AssetClass.EQUITY,
                     value=unlotted.value,
                     gain=None,
-                    gain_percent=None,
+                    invested=None,
                 )
             )
     return found
@@ -249,7 +253,7 @@ class LeftOut:
 
 
 def left_out(book: Portfolio) -> LeftOut:
-    rows = book.without_lots
+    rows = [row for row in book.without_lots if row.quantity > 0]
     priced = [row.value for row in rows if row.value is not None]
     return LeftOut(len(rows), figures.money(sum(priced, Decimal(0))), len(rows) - len(priced))
 
@@ -517,8 +521,10 @@ def _sector_names(session: Session, ids: Sequence[int]) -> dict[int, str]:
 class Sectors:
     bars: tuple[Share, ...]
     stock_value: Decimal
-    # The largest sector, when it is above `figures.SECTOR_WARN_PCT`.
+    # The largest named sector, when it is above `figures.SECTOR_WARN_PCT`.
     heavy: Share | None
+    # Stocks with no price, which the shares leave out.
+    unpriced: int
 
 
 def sectors(session: Session, held: Sequence[Position]) -> Sectors:
@@ -528,25 +534,59 @@ def sectors(session: Session, held: Sequence[Position]) -> Sectors:
         (names.get(p.instrument_id or 0, NO_SECTOR), p.value) for p in stocks if p.value is not None
     )
     total = sum((p.value for p in stocks if p.value is not None), Decimal(0))
-    return Sectors(tuple(bars), figures.money(total), figures.concentrated(bars))
+    unpriced = sum(1 for p in held if p.stock and p.value is None)
+    return Sectors(tuple(bars), figures.money(total), figures.concentrated(bars), unpriced)
 
 
 @dataclass(frozen=True)
 class Largest:
-    position: Position
+    key: str
+    label: str
+    name: str
     value: Decimal
     percent: Decimal
+    # Summed over the accounts that hold it. None when any has no lots.
+    gain: Decimal | None
+    gain_percent: Decimal | None
+
+
+def _summed(values: Sequence[Decimal | None]) -> Decimal | None:
+    if any(value is None for value in values):
+        return None
+    return sum((value for value in values if value is not None), Decimal(0))
 
 
 def largest(held: Sequence[Position]) -> tuple[Largest, ...]:
-    priced = [p for p in held if p.value is not None]
-    total = sum((p.value for p in priced if p.value is not None), Decimal(0))
-    ordered = sorted(priced, key=lambda p: (-(p.value or Decimal(0)), p.label.lower()))
-    return tuple(
-        Largest(p, figures.money(p.value), figures.percent(p.value, total))
-        for p in ordered[: figures.TOP_HOLDINGS]
-        if p.value is not None
-    )
+    """His largest holdings, each instrument or scheme once across his accounts."""
+    groups: dict[str, list[Position]] = {}
+    for p in held:
+        if p.value is not None:
+            groups.setdefault(p.key, []).append(p)
+    total = sum((p.value for p in held if p.value is not None), Decimal(0))
+    found = []
+    for key, members in groups.items():
+        value = sum((p.value for p in members if p.value is not None), Decimal(0))
+        gain = _summed([p.gain for p in members])
+        invested = _summed([p.invested for p in members])
+        found.append(
+            Largest(
+                key=key,
+                label=members[0].label,
+                name=members[0].name,
+                value=figures.money(value),
+                percent=figures.percent(value, total),
+                gain=gain,
+                gain_percent=None
+                if gain is None or not invested
+                else figures.percent(gain, invested, Decimal("0.0001")),
+            )
+        )
+    found.sort(key=lambda row: (-row.value, row.label.lower()))
+    return tuple(found[: figures.TOP_HOLDINGS])
+
+
+def unpriced_count(held: Sequence[Position]) -> int:
+    return len({p.key for p in held if p.value is None})
 
 
 # The two rules.
@@ -687,7 +727,7 @@ def freshness(session: Session, book: Portfolio, held: Sequence[Position]) -> Fr
         traded = session.scalar(
             select(func.max(Transaction.trade_date)).where(Transaction.account_id == account.id)
         )
-    unmatched = len(book.without_lots) + sum(
+    unmatched = sum(1 for row in book.without_lots if row.quantity > 0) + sum(
         1
         for group in book.accounts
         for row in group.holdings

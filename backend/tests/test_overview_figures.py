@@ -165,6 +165,13 @@ def test_shares_are_largest_first_and_a_heavy_sector_is_named() -> None:
     assert concentrated(even) is None
 
 
+def test_no_sector_is_never_the_sector_the_warning_names() -> None:
+    bars = largest_first([("No sector", D(600)), ("Banks", D(300)), ("IT", D(100))])
+
+    assert concentrated(bars) == bars[1]
+    assert concentrated(largest_first([("No sector", D(900)), ("IT", D(100))])) is None
+
+
 def test_the_allowance_with_nothing_realised_is_all_left() -> None:
     found = allowance_used(D(125000), [])
 

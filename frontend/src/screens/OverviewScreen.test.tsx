@@ -82,13 +82,15 @@ function overview(overrides: Partial<Overview> = {}): Overview {
       ],
       stock_value: '325000.00',
       heavy: { label: 'Banks', value: '200000.00', percent: '61.54' },
+      unpriced: 0,
     },
     largest: {
       reason: null,
       holdings: [
-        { label: 'Parag Parikh Flexi Cap', name: 'Parag Parikh Flexi Cap Fund', value: '300000.00', percent: '48.08', gain: '15000.00', gain_percent: '5.2600' },
-        { label: 'HDFCBANK', name: 'HDFC Bank Ltd', value: '200000.00', percent: '32.05', gain: null, gain_percent: null },
+        { key: '122639', label: 'Parag Parikh Flexi Cap', name: 'Parag Parikh Flexi Cap Fund', value: '300000.00', percent: '48.08', gain: '15000.00', gain_percent: '5.2600' },
+        { key: 'INE040A01034', label: 'HDFCBANK', name: 'HDFC Bank Ltd', value: '200000.00', percent: '32.05', gain: null, gain_percent: null },
       ],
+      unpriced: 0,
     },
     fund_picks: { reason: null, month: '2026-10-01', next_due: '2026-12-12', held: 9, size: 25 },
     trend_calm: {
@@ -129,6 +131,11 @@ function stub(reading: Overview | Response, auth: Record<string, unknown> = {}) 
   )
 }
 
+/** The cards are on screen. The host these tests run on is shared, so the wait is generous. */
+async function ready() {
+  return screen.findByRole('heading', { name: 'Next steps' }, { timeout: 10_000 })
+}
+
 function card(name: string) {
   return within(screen.getByRole('region', { name }))
 }
@@ -138,27 +145,27 @@ describe('Overview', () => {
     stub(overview())
     renderApp('/overview')
     expect(await screen.findByText('Loading the overview.')).toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: 'Next steps' })).toBeInTheDocument()
+    expect(await ready()).toBeInTheDocument()
   })
 
   it('shows the unlock card while the portfolio is locked', async () => {
     stub(overview(), { portfolio_lock_set: true, portfolio_unlocked: false })
     renderApp('/overview')
-    expect(await screen.findByLabelText('Portfolio password')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Portfolio password', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Next steps' })).not.toBeInTheDocument()
   })
 
   it('offers to try again when the overview cannot be read', async () => {
     stub(json({ detail: 'boom' }, 500))
     renderApp('/overview')
-    expect(await screen.findByText('The overview could not be loaded (HTTP 500).')).toBeInTheDocument()
+    expect(await screen.findByText('The overview could not be loaded (HTTP 500).', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
   it('lays the cards out in order, each with a link to its detail', async () => {
     stub(overview())
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     const titles = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
     expect(titles).toEqual([
       'Next steps',
@@ -179,7 +186,7 @@ describe('Overview', () => {
   it('lists the next steps with their shares and rough rupees', async () => {
     stub(overview())
     renderApp('/overview')
-    const steps = card(await screen.findByRole('heading', { name: 'Next steps' }).then((heading) => heading.textContent ?? ''))
+    const steps = card(await ready().then((heading) => heading.textContent ?? ''))
     expect(steps.getByText('4 of 6 steps left')).toBeInTheDocument()
     expect(steps.getByText('Sell 14 shares')).toBeInTheDocument()
     expect(steps.getByText('₹14,000')).toBeInTheDocument()
@@ -191,7 +198,7 @@ describe('Overview', () => {
     const steps = overview().next_steps
     stub(overview({ next_steps: { ...steps, steps: [{ ...steps.steps[0]!, shares: null, amount: null, check: true }, ...steps.steps.slice(1)] } }))
     renderApp('/overview')
-    const card = within(await screen.findByRole('region', { name: 'Next steps' }))
+    const card = within(await screen.findByRole('region', { name: 'Next steps' }, { timeout: 10_000 }))
     const row = within(card.getByText('HDFC Bank').closest('li')!)
     expect(row.getByRole('link', { name: 'Check this step on Today' })).toHaveAttribute('href', '/')
     expect(row.queryByText(/shares/)).not.toBeInTheDocument()
@@ -201,13 +208,13 @@ describe('Overview', () => {
   it('says when nothing is left of the plan', async () => {
     stub(overview({ next_steps: { ...overview().next_steps, steps: [], left: 0 } }))
     renderApp('/overview')
-    expect(await screen.findByText('Every step of this month’s plan is done.')).toBeInTheDocument()
+    expect(await screen.findByText('Every step of this month’s plan is done.', {}, { timeout: 10_000 })).toBeInTheDocument()
   })
 
   it('compares the holdings with the same rupees in the Nifty 50 index, and says what it compares', async () => {
     stub(overview())
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     const index = card('Your money against an index fund')
     expect(
       index.getByText('Your holdings are worth ₹6,24,000. The same rupees in the Nifty 50 index, without its dividends, would be worth ₹6,36,000. You are ₹12,000 behind.'),
@@ -240,7 +247,7 @@ describe('Overview', () => {
       }),
     )
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     const index = card('Your money against an index fund')
     expect(
       index.getByText(
@@ -254,7 +261,7 @@ describe('Overview', () => {
   it('withholds the comparison with its reason and a link to put it right', async () => {
     stub(overview({ index: { ...overview().index, reason: 'Groww holds 7 of RELIANCE and your imported trades hold 10.', fix: 'portfolio', points: [] } }))
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     const index = card('Your money against an index fund')
     expect(index.getByText('Groww holds 7 of RELIANCE and your imported trades hold 10.')).toBeInTheDocument()
     expect(index.getByRole('link', { name: 'Put it right on Portfolio' })).toHaveAttribute('href', '/portfolio')
@@ -264,7 +271,7 @@ describe('Overview', () => {
   it('shows the allowance used with a meter and the lots turning long-term soon', async () => {
     stub(overview())
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     const allowance = card('This year’s tax-free allowance')
     expect(allowance.getByText('₹95,000 of ₹1,25,000 used · ₹30,000 left')).toBeInTheDocument()
     expect(allowance.getByRole('meter', { name: 'Allowance used' })).toHaveAttribute('aria-valuenow', '95000')
@@ -286,7 +293,7 @@ describe('Overview', () => {
       }),
     )
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     const card = within(screen.getByRole('region', { name: 'This year’s tax-free allowance' }))
     expect(card.getByText('Groww shows 2 sales that are not in your imported trades. The used figure leaves them out and may be too low.')).toBeInTheDocument()
     expect(card.getByText(/for FY 2025-26, not FY 2026-27/)).toBeInTheDocument()
@@ -299,7 +306,7 @@ describe('Overview', () => {
     const lot = { name: 'Flexi Fund', long_term_on: '2026-12-08', quantity: '12.345', units: true, gain: '100.00' }
     stub(overview({ allowance: { ...allowance, soon: [lot, lot] } }))
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     const card = within(screen.getByRole('region', { name: 'This year’s tax-free allowance' }))
     expect(card.getAllByText(/Flexi Fund, 12.345 units/)).toHaveLength(2)
   })
@@ -307,7 +314,7 @@ describe('Overview', () => {
   it('names every kind in the ring with rupees and percent, and the cash he stated outside it', async () => {
     stub(overview())
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     const where = card('Where your money is')
     const legend = within(where.getByRole('list'))
     expect(legend.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
@@ -322,17 +329,39 @@ describe('Overview', () => {
   it('warns when one sector is above a quarter of the stocks, and gives each holding its gain', async () => {
     stub(overview())
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     expect(card('Your stocks by sector').getByText('Banks is 61.5% of your stocks, more than a quarter.')).toBeInTheDocument()
     const largest = card('Largest holdings')
     expect(largest.getByText('+₹15,000.00')).toHaveTextContent('Up ▲+₹15,000.00')
     expect(largest.getByText('No lots yet')).toBeInTheDocument()
   })
 
+  it('says the shares are of priced holdings when some have no price', async () => {
+    stub(overview({ sectors: { ...overview().sectors, unpriced: 1 }, largest: { ...overview().largest, unpriced: 2 } }))
+    renderApp('/overview')
+    await ready()
+    expect(card('Your stocks by sector').getByText('Shares are of your priced stocks: 1 has no price yet.')).toBeInTheDocument()
+    expect(card('Largest holdings').getByText('Shares are of your priced holdings: 2 have no price yet.')).toBeInTheDocument()
+  })
+
+  it('says he holds no stocks when he holds only funds and ETFs', async () => {
+    stub(overview({ sectors: { reason: null, bars: [], stock_value: '0.00', heavy: null, unpriced: 0 } }))
+    renderApp('/overview')
+    await ready()
+    expect(card('Your stocks by sector').getByText('You hold no stocks, only funds and ETFs.')).toBeInTheDocument()
+  })
+
+  it('says an overdue fund list has been due since its date', async () => {
+    stub(overview({ as_of: '2026-12-20' }))
+    renderApp('/overview')
+    await ready()
+    expect(card('Fund picks').getByText('Next list: the Nov 2026 files have been due since 12 Dec 2026.')).toBeInTheDocument()
+  })
+
   it('gives the two rules the same four lines', async () => {
     stub(overview())
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     const fund = card('Fund picks')
     expect(fund.getByText('Next list: after the Nov 2026 files arrive, about 12 Dec 2026.')).toBeInTheDocument()
     expect(fund.getByText('You hold 9 of its 25.')).toBeInTheDocument()
@@ -346,7 +375,7 @@ describe('Overview', () => {
   it('says the held counts are not available when his holdings could not be read', async () => {
     stub(overview({ fund_picks: { ...overview().fund_picks, held: null }, trend_calm: { ...overview().trend_calm, held: null } }))
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     for (const name of ['Fund picks', 'Trend & Calm']) {
       expect(card(name).getByText('Not available: your holdings could not be read.')).toBeInTheDocument()
       expect(card(name).queryByText(/You hold 0/)).not.toBeInTheDocument()
@@ -356,21 +385,21 @@ describe('Overview', () => {
   it('says Trend & Calm is not available yet when nothing is stored', async () => {
     stub(overview({ trend_calm: { ...overview().trend_calm, reason: 'The Trend and Calm rule has no stored review and record yet.', next_trade: null, chart: [] } }))
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     expect(card('Trend & Calm').getByText(/Not available yet\. The Trend and Calm rule has no stored review/)).toBeInTheDocument()
   })
 
   it('says how fresh each source is in words', async () => {
     stub(overview())
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     const fresh = card('Is the data fresh?')
     const rows = fresh.getAllByRole('listitem').map((item) => item.textContent)
     expect(rows).toEqual([
       'Groww holdings26 Nov 2026Fresh',
       'Stock prices25 Nov 20262 holdings have an old or no price',
       'Fund listOct 2026Fresh',
-      'Imported trades20 Nov 20263 holdings do not match the trades',
+      'Trades through20 Nov 20263 holdings do not match the trades',
     ])
   })
 
@@ -378,11 +407,11 @@ describe('Overview', () => {
     stub(
       overview({
         index: { ...overview().index, reason: 'A holding in the ledger has no price yet, so the value today is not known.', points: [] },
-        sectors: { reason: FAILED, bars: [], stock_value: null, heavy: null },
+        sectors: { reason: FAILED, bars: [], stock_value: null, heavy: null, unpriced: 0 },
       }),
     )
     renderApp('/overview')
-    await screen.findByRole('heading', { name: 'Next steps' })
+    await ready()
     expect(card('Your money against an index fund').getByText(/A holding in the ledger has no price yet/)).toBeInTheDocument()
     expect(card('Your stocks by sector').getByText(FAILED)).toBeInTheDocument()
     expect(card('Largest holdings').getByText('HDFCBANK')).toBeInTheDocument()
@@ -392,12 +421,12 @@ describe('Overview', () => {
     stub(
       overview({
         where: { ...overview().where, slices: [], total: '0.00', cash: null, cash_on: null },
-        largest: { reason: null, holdings: [] },
-        sectors: { reason: null, bars: [], stock_value: '0.00', heavy: null },
+        largest: { reason: null, holdings: [], unpriced: 0 },
+        sectors: { reason: null, bars: [], stock_value: '0.00', heavy: null, unpriced: 0 },
       }),
     )
     renderApp('/overview')
-    expect(await screen.findByText('No holdings yet')).toBeInTheDocument()
+    expect(await screen.findByText('No holdings yet', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(card('Where your money is').getByText('Nothing is held yet.')).toBeInTheDocument()
   })
 })
