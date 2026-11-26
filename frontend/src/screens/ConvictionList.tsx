@@ -16,7 +16,22 @@ const STATUS: Record<ConvictionScheme['status'], string> = {
   removed: 'Sold out',
 }
 
+export const INFORMATION_ONLY = 'This list is for information only. It never changes what Today tells you to buy or sell.'
+
+function pointsAdded(month: string): string {
+  return `Points added: how far the stock's share of each buying scheme rose in ${formatMonthName(month)}, added up across those schemes, in percentage points (pp): 5% to 7% is 2 pp. Only schemes that held the stock the month before and bought more of its shares count.`
+}
+
 export function ConvictionList({ month }: { month: string }) {
+  return (
+    <>
+      <p className={styles.compared}>{INFORMATION_ONLY}</p>
+      <Conviction month={month} />
+    </>
+  )
+}
+
+function Conviction({ month }: { month: string }) {
   const reading = useFundConviction(month)
   if (reading.isPending) return <p role="status">Loading the bought more list.</p>
   if (reading.isError) return <LoadFailed message={reading.error.message} onRetry={() => void reading.refetch()} retrying={reading.isFetching} />
@@ -30,7 +45,10 @@ export function ConvictionList({ month }: { month: string }) {
       {conviction.stocks.length === 0 ? (
         <p className={styles.empty}>No stock was bought more by schemes of enough fund houses in {formatMonthName(month)}.</p>
       ) : (
-        <Stocks month={conviction.month} rows={conviction.stocks} />
+        <>
+          <p className={styles.compared}>{pointsAdded(conviction.month.month)}</p>
+          <Stocks month={conviction.month} rows={conviction.stocks} />
+        </>
       )}
       <div className={styles.note}>
         {conviction.rule.map((line) => (
