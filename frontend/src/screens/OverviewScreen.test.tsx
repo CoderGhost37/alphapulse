@@ -30,6 +30,7 @@ function overview(overrides: Partial<Overview> = {}): Overview {
       fix: null,
       value: '624000.00',
       value_as_of: '2026-11-26',
+      value_from: '2026-11-26',
       put_in: '600000.00',
       taken_out: '0.00',
       gain: '24000.00',
@@ -266,7 +267,7 @@ describe('Overview', () => {
   })
 
   it('gives one date when his prices and the index close on the same day', async () => {
-    stub(overview({ index: { ...overview().index, value_as_of: '2026-11-25' } }))
+    stub(overview({ index: { ...overview().index, value_as_of: '2026-11-25', value_from: '2026-11-25' } }))
     renderApp('/overview')
     await ready()
     expect(card('Your money against an index fund').getByText('Both at the closes of 25 Nov 2026')).toBeInTheDocument()
@@ -277,6 +278,13 @@ describe('Overview', () => {
     renderApp('/overview')
     await ready()
     expect(card('Your money against an index fund').getByText('TCS is priced at 12 Nov 2026, 14 days before the newest price, so its value may be out of date.')).toBeInTheDocument()
+  })
+
+  it('gives his prices’ date when only the newest of them shares the index’s', async () => {
+    stub(overview({ index: { ...overview().index, value_as_of: '2026-11-25', value_from: '2026-11-20' } }))
+    renderApp('/overview')
+    await ready()
+    expect(card('Your money against an index fund').getByText('Your prices up to 25 Nov 2026 · the index’s close of 25 Nov 2026')).toBeInTheDocument()
   })
 
   it('never shows the index as worth less than nothing when he took out more than it had', async () => {
@@ -305,6 +313,7 @@ describe('Overview', () => {
     ).toBeInTheDocument()
     expect(index.getByText('From 30 Oct 2026 you took out more than the index would have held, so it pays out only ₹10,500 of the ₹15,000 you took out.')).toBeInTheDocument()
     expect(index.getByText(/^Counting what you took out/).textContent).not.toContain('−')
+    expect(index.getByText('The chart shows only what is held. The headline also counts the ₹15,000 you took out and the ₹10,500 the index paid out.')).toBeInTheDocument()
   })
 
   it('withholds the comparison with its reason and a link to put it right', async () => {

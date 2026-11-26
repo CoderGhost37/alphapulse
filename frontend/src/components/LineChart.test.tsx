@@ -86,7 +86,8 @@ describe('LineChart', () => {
   it('keeps the Overview index chart’s last date label inside its card at 320 px', () => {
     // A 320 px page less two 16 px gutters and the card's two 20 px sides of padding.
     const width = 320 - 2 * 16 - 2 * 20
-    const months = ['Jan 2025', 'Apr 2025', 'Jul 2025', 'Oct 2025', 'Jan 2026', 'Apr 2026', 'Jul 2026', 'Nov 2026']
+    // Seven month ends, so the axis draws every third label and the last is the latest month's.
+    const months = ['May 2026', 'Jun 2026', 'Jul 2026', 'Aug 2026', 'Sep 2026', 'Oct 2026', 'Nov 2026']
     vi.stubGlobal('ResizeObserver', FakeResizeObserver)
     render(
       <LineChart
@@ -100,8 +101,10 @@ describe('LineChart', () => {
     )
     act(() => resize?.(width))
     const chart = screen.getByRole('img', { name: 'Index' })
-    const labels = [...chart.querySelectorAll('text[text-anchor="middle"]')]
+    // The period labels along the bottom, not the end tag, which is centred too.
+    const labels = [...chart.querySelectorAll('text[text-anchor="middle"]')].filter((text) => text.getAttribute('y') === String(104 - 8))
     const last = labels[labels.length - 1]!
+    expect(last.textContent).toBe('Nov 2026')
     // The axis font's width per character, as the chart lays its labels out.
     const right = Number(last.getAttribute('x')) + (last.textContent!.length * 6.7) / 2
     expect(right).toBeLessThanOrEqual(width + 20)

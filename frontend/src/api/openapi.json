@@ -10979,6 +10979,19 @@
             ],
             "description": "The latest price day valued.",
             "title": "Value As Of"
+          },
+          "value_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The oldest price day valued.",
+            "title": "Value From"
           }
         },
         "required": [
@@ -10986,6 +10999,7 @@
           "fix",
           "value",
           "value_as_of",
+          "value_from",
           "put_in",
           "taken_out",
           "gain",

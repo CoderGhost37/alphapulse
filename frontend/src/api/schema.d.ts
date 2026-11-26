@@ -7391,6 +7391,11 @@ export interface components {
              * @description The latest price day valued.
              */
             value_as_of: string | null;
+            /**
+             * Value From
+             * @description The oldest price day valued.
+             */
+            value_from: string | null;
         };
         /** OverviewLargestOut */
         OverviewLargestOut: {

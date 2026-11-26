@@ -15,6 +15,7 @@ export const WORDS = {
   nextSteps: 'Next steps',
   nextStepsAbout: 'The first steps of this month’s fund picks plan that are not done yet.',
   fullPlan: 'See the full plan',
+  inAll: 'in all',
   refreshingSteps: 'Refreshing the steps, so none shows that you may have placed already.',
   stepsUnrefreshed: 'The steps could not be refreshed. Today shows the current plan.',
   index: 'Your money against an index fund',
@@ -128,11 +129,19 @@ export function shortLine(index: OverviewIndex): string | null {
   return `From ${formatIstDate(index.twin_short_since)} you took out more than the index would have held, so it pays out only ${formatRupees(index.twin_paid_out)} of the ${formatRupees(index.taken_out)} you took out.`
 }
 
-/** `Your prices up to 19 Nov 2026 · the index's close of 19 Nov 2026` */
+/** `Your prices up to 19 Nov 2026 · the index's close of 19 Nov 2026`, or one date when every price shares the index's. */
 export function indexDatesLine(index: OverviewIndex): string | null {
   if (index.value_as_of === null || index.twin_as_of === null) return null
-  if (index.value_as_of === index.twin_as_of) return `Both at the closes of ${formatIstDate(index.twin_as_of)}`
+  const everyPrice = index.value_from === null || index.value_from === index.value_as_of
+  if (everyPrice && index.value_as_of === index.twin_as_of) return `Both at the closes of ${formatIstDate(index.twin_as_of)}`
   return `Your prices up to ${formatIstDate(index.value_as_of)} · the index’s close of ${formatIstDate(index.twin_as_of)}`
+}
+
+/** Under the chart when the twin ran short: the chart shows only what is held, so his point and the headline can seem to disagree. */
+export function chartShortLine(index: OverviewIndex): string | null {
+  if (index.twin_short === null || index.taken_out === null || index.twin_paid_out === null) return null
+  if (new Big(index.twin_short).eq(0)) return null
+  return `The chart shows only what is held. The headline also counts the ${formatRupees(index.taken_out)} you took out and the ${formatRupees(index.twin_paid_out)} the index paid out.`
 }
 
 /** `TCS is priced at the close of 5 Nov 2026, 14 days before the newest price.` One per holding. */

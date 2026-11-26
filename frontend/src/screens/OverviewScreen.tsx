@@ -52,6 +52,7 @@ import {
   allowanceLine,
   asOfLine,
   cashLine,
+  chartShortLine,
   freshDay,
   freshState,
   heavyLine,
@@ -252,6 +253,7 @@ function IndexCard({ index }: { index: OverviewIndex }) {
               format={formatRupees}
             />
           )}
+          {chartShortLine(index) && <p className={styles.small}>{chartShortLine(index)}</p>}
           <p className={styles.small}>{ONE_POINT}</p>
           <details className={styles.detail}>
             <summary>{WORDS.compares}</summary>
@@ -322,7 +324,7 @@ function WhereCard({ where }: { where: OverviewWhere }) {
         <RingChart
           summary={ringSummary(where.slices)}
           slices={where.slices.map((slice) => ({ key: slice.kind, label: KIND_LABEL[slice.kind], percent: slice.percent, amount: formatRupees(slice.value), colour: KIND_COLOUR[slice.kind] }))}
-          centre={{ value: formatInr(where.total, { compact: true }), label: 'in all' }}
+          centre={{ value: formatInr(where.total, { compact: true }), label: WORDS.inAll }}
         />
       )}
       {where.cash !== null && where.cash_on !== null && <p className={styles.text}>{cashLine(where.cash, where.cash_on)}</p>}

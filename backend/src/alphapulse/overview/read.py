@@ -303,6 +303,8 @@ class IndexCard:
     twin: Twin
     # Holdings priced more than `STALE_DAYS` days before `value_as_of`, with their price day.
     stale: tuple[tuple[str, date], ...] = ()
+    # The oldest price day among the holdings valued.
+    value_from: date | None = None
 
     @property
     def gain(self) -> Decimal:
@@ -454,7 +456,8 @@ def index_card(session: Session, book: Portfolio) -> IndexCard | Refused:
     stale = tuple(
         sorted((label, day) for label, day in priced if newest - day > timedelta(days=STALE_DAYS))
     )
-    return IndexCard(figures.money(book.totals.value), newest, twin, stale)
+    oldest = min((day for _, day in priced), default=book.as_of)
+    return IndexCard(figures.money(book.totals.value), newest, twin, stale, oldest)
 
 
 # This year's tax-free allowance.

@@ -217,7 +217,7 @@ def test_a_holding_priced_more_than_a_week_before_the_newest_price_is_named(
 
     index = overview(book)["index"]
 
-    assert index["value_as_of"] == "2026-11-19"
+    assert (index["value_as_of"], index["value_from"]) == ("2026-11-19", "2026-11-05")
     assert index["stale_prices"] == [{"label": "TCS", "day": "2026-11-05"}]
 
 

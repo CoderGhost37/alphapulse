@@ -103,6 +103,7 @@ class OverviewIndexOut(OverviewCardOut):
     fix: Fix | None = Field(default=None, description="Where to put right what the reason says.")
     value: str | None = Field(default=None, description="The holdings in the ledger, today.")
     value_as_of: date | None = Field(default=None, description="The latest price day valued.")
+    value_from: date | None = Field(default=None, description="The oldest price day valued.")
     put_in: str | None = Field(default=None, description="Rupees put in, net of rupees out.")
     taken_out: str | None = Field(default=None, description="Every rupee he took out.")
     gain: str | None = Field(
@@ -364,6 +365,7 @@ def _index(db: Session, book: Portfolio) -> OverviewIndexOut:
     return OverviewIndexOut(
         value=_money(found.value),
         value_as_of=found.value_as_of,
+        value_from=found.value_from,
         put_in=_money(twin.put_in),
         taken_out=_money(twin.taken_out),
         gain=_money(found.gain),
