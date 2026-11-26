@@ -120,15 +120,27 @@ def _revision(engine: Engine) -> str | None:
         return found
 
 
-@pytest.fixture
-def engine(alembic_config: Config) -> Iterator[Engine]:
+@pytest.fixture(scope="session")
+def _shared_engine() -> Iterator[Engine]:
     engine = create_db_engine(Settings())
-    # Asking for the revision costs one query. Running the upgrade on every test cost minutes
-    # of the suite, and a test that leaves the schema elsewhere is still put right here.
-    if _revision(engine) != _head():
-        command.upgrade(alembic_config, "head")
     yield engine
     engine.dispose()
+
+
+@pytest.fixture
+def engine(_shared_engine: Engine, request: pytest.FixtureRequest) -> Iterator[Engine]:
+    """One engine for the run, so a test does not pay for new connections: two thirds of a
+    second each on a loaded VPS.
+    """
+    # Asking for the revision costs one query. Running the upgrade on every test cost minutes
+    # of the suite, and a test that leaves the schema elsewhere is still put right here.
+    if _revision(_shared_engine) != _head():
+        command.upgrade(Config(BACKEND / "alembic.ini"), "head")
+    yield _shared_engine
+    if "alembic_config" in request.fixturenames:
+        # The test changed the schema: no pooled connection keeps a statement prepared
+        # against the tables it replaced.
+        _shared_engine.dispose()
 
 
 @pytest.fixture
