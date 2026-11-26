@@ -296,7 +296,12 @@ def _sectors(session: Session, ids: Collection[int]) -> dict[int, SectorReading]
     }
 
 
-def context_of(session: Session, ids: Collection[int], month: date, now: datetime) -> Context:
+def context_of(
+    session: Session, ids: Collection[int], month: date, now: datetime, *, details: bool = True
+) -> Context:
+    """The closes, and with `details` the month's ranges, the news and the sectors."""
+    if not details:
+        return Context(_closes(session, ids, now), {}, {}, {})
     return Context(
         _closes(session, ids, now),
         _month_ranges(session, ids, month),

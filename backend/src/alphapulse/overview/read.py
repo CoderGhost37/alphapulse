@@ -18,13 +18,21 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
-from alphapulse.holdings.broker import Reconciliation, broker_book, groww_account
-from alphapulse.holdings.lots import tax_class_of, term_of
-from alphapulse.holdings.valuation import HoldingValue, Portfolio, latest_closes
+from alphapulse.holdings.broker import Reconciliation
+from alphapulse.holdings.lots import TaxClass, tax_class_of, term_of
+from alphapulse.holdings.valuation import HoldingValue, Portfolio
 from alphapulse.ledger.rebuild import describe
-from alphapulse.lots.engine import NOT_BLOCKING, through_demerger
+from alphapulse.lots.engine import NOT_BLOCKING, LotBook, through_demerger
+from alphapulse.lots.store import Holding
 from alphapulse.market_calendar_store import load_calendar
-from alphapulse.models import IndexBar, Instrument, InstrumentSector, Sector, Transaction
+from alphapulse.models import (
+    IndexBar,
+    Instrument,
+    InstrumentSector,
+    Sector,
+    Transaction,
+    TrendCalmReview,
+)
 from alphapulse.models.enums import AssetClass, PlanAction, TaxAssetClass, TaxTerm
 from alphapulse.overview import figures
 from alphapulse.overview.figures import Allowance, Share, SoonLot
@@ -38,7 +46,7 @@ from alphapulse.suggestions.build import PICKS_SYNC_DAYS
 from alphapulse.suggestions.inputs import AMC_DUE_DAY
 from alphapulse.tax.choice import NoRuleError, choose_rule
 from alphapulse.tax.preview import financial_year, realised_year
-from alphapulse.tax.rules import stored_rules
+from alphapulse.tax.rules import Rule, stored_rules
 from alphapulse.trendcalm import rule as trendcalm_rule
 from alphapulse.trendcalm import store as trendcalm_store
 from alphapulse.upstox.market_indices import NIFTY_50
@@ -113,6 +121,26 @@ def positions(book: Portfolio) -> list[Position]:
                 )
             )
     return found
+
+
+@dataclass(frozen=True)
+class Shared:
+    """What several cards read, read once: the tax rules, and each holding's replayed book and
+    tax class, which the realised report would otherwise read again.
+    """
+
+    rules: list[Rule]
+    books: dict[Holding, LotBook]
+    tax_classes: dict[Holding, TaxClass]
+
+
+def shared(session: Session, book: Portfolio) -> Shared:
+    rows = [row for group in book.accounts for row in group.holdings]
+    return Shared(
+        rules=stored_rules(session),
+        books={row.holding: row.book for row in rows},
+        tax_classes={row.holding: tax_class_of(session, row.target) for row in rows},
+    )
 
 
 # Next steps.
@@ -363,10 +391,10 @@ def missing_sales(book: Portfolio) -> int:
     )
 
 
-def allowance_card(session: Session, book: Portfolio) -> AllowanceCard:
+def allowance_card(session: Session, book: Portfolio, inputs: Shared) -> AllowanceCard:
     today = book.as_of
     year = financial_year(today)
-    rules = stored_rules(session)
+    rules = inputs.rules
     found: Allowance | None = None
     reason: str | None = None
     note: str | None = None
@@ -378,7 +406,14 @@ def allowance_card(session: Session, book: Portfolio) -> AllowanceCard:
     if chosen is not None and chosen.rule.exemption is None:
         reason = f"The stored rule {chosen.rule.code} states no allowance."
     elif chosen is not None and chosen.rule.exemption is not None:
-        realised = realised_year(session, year, today)
+        realised = realised_year(
+            session,
+            year,
+            today,
+            rules=rules,
+            books=inputs.books,
+            tax_classes=inputs.tax_classes,
+        )
         note = realised.inputs.profile_note
         if not realised.tax.complete:
             reason = f"What this year's sales used is not known: {realised.tax.cannot_estimate[0]}"
@@ -397,26 +432,25 @@ class Soon:
     unknown: int
 
 
-def turning_soon(session: Session, book: Portfolio) -> Soon:
+def turning_soon(book: Portfolio, inputs: Shared) -> Soon:
     """Equity lots at a gain he could sell long-term within `figures.SOON_DAYS`. A holding with
     a split or bonus waiting has its count and price on different bases, and a locked ELSS lot
     cannot be sold on its long-term day, so both are left out.
     """
     today = book.as_of
-    rules = stored_rules(session)
     found = []
     unknown = 0
     for group in book.accounts:
         for row in group.holdings:
             if row.quantity <= 0 or row.price is None or row.pending_actions:
                 continue
-            tax_class = tax_class_of(session, row.target)
+            tax_class = inputs.tax_classes[row.holding]
             if tax_class.asset_class not in EQUITY_CLASSES:
                 continue
             for lot in row.book.lots:
                 if lot.remaining_quantity <= 0 or lot.available_from > today:
                     continue
-                term = term_of(rules, tax_class, lot.acquired_on, today)
+                term = term_of(inputs.rules, tax_class, lot.acquired_on, today)
                 if term.term is None:
                     unknown += 1
                     continue
@@ -451,6 +485,8 @@ class Lists:
     fund_month: date | None
     fund_list: frozenset[str] | None
     trend_calm: frozenset[str] | None
+    # The latest stored review, read once for the ring and the rule card.
+    review: TrendCalmReview | None = None
 
 
 def lists(session: Session) -> Lists:
@@ -463,7 +499,7 @@ def lists(session: Session) -> Lists:
     trend_calm = None
     if review is not None:
         trend_calm = frozenset(m.isin for m in trendcalm_store.as_review(review).members)
-    return Lists(None if month is None else month.month, fund, trend_calm)
+    return Lists(None if month is None else month.month, fund, trend_calm, review)
 
 
 @dataclass(frozen=True)
@@ -641,8 +677,10 @@ class TrendCalmRule:
 TREND_CALM_MISSING = "The Trend and Calm rule has no stored review and record yet."
 
 
-def trend_calm_rule(session: Session, held: Sequence[Position] | None) -> TrendCalmRule | str:
-    row = trendcalm_store.latest_review(session)
+def trend_calm_rule(
+    session: Session, row: TrendCalmReview | None, held: Sequence[Position] | None
+) -> TrendCalmRule | str:
+    """`row` is the latest stored review, as `lists` read it."""
     run = trendcalm_store.latest_run(session)
     if row is None or run is None:
         return TREND_CALM_MISSING
@@ -698,30 +736,34 @@ class Freshness:
     trades: Fresh
 
 
-def freshness(session: Session, book: Portfolio, held: Sequence[Position]) -> Freshness:
+def freshness(session: Session, book: Portfolio, fund_month: date | None) -> Freshness:
+    """`fund_month` is the current fund month, as `lists` read it. The prices are those
+    Portfolio's book valued each held share and ETF at.
+    """
     today = book.as_of
-    broker = book.broker if book.broker is not None else broker_book(session)
+    broker = book.broker
     synced = None if broker is None else broker.synced_at.astimezone(IST).date()
     groww = Fresh(synced, synced is not None and (today - synced).days <= PICKS_SYNC_DAYS, 0)
 
-    ids = [p.instrument_id for p in held if p.instrument_id is not None]
-    closes = latest_closes(session, ids, today)
-    behind = sum(1 for i in ids if i not in closes or closes[i].stale is not None)
-    latest = max((price.day for price in closes.values()), default=None)
+    prices_of = [
+        row.price
+        for group in book.accounts
+        for row in group.holdings
+        if row.quantity > 0 and isinstance(row.target, Instrument)
+    ] + [row.price for row in book.without_lots if row.quantity > 0]
+    behind = sum(1 for price in prices_of if price is None or price.stale is not None)
+    latest = max((price.day for price in prices_of if price is not None), default=None)
     prices = Fresh(
         latest,
         latest is not None and behind == 0 and (today - latest).days <= STALE_DAYS,
         behind,
     )
 
-    month = picks_read.current_month(session)
     fund_list = Fresh(
-        None if month is None else month.month,
-        month is not None and month.month >= _expected_month(today),
-        0,
+        fund_month, fund_month is not None and fund_month >= _expected_month(today), 0
     )
 
-    account = groww_account(session)
+    account = None if broker is None else broker.account
     traded = None
     if account is not None:
         traded = session.scalar(

@@ -14,14 +14,17 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.holdings.valuation import Portfolio, portfolio
+from alphapulse.models import TrendCalmReview
 from alphapulse.models.enums import PlanAction
 from alphapulse.overview import read
 from alphapulse.overview.figures import MoneyKind, Share
 from alphapulse.overview.read import Fix
 from alphapulse.picks import plan_store
+from alphapulse.picks import read as picks_read
 from alphapulse.picks.plan import PlanWaiting
 from alphapulse.picks.plan_store import PlannedToday
 from alphapulse.system_api import Db, Now
+from alphapulse.trendcalm import store as trendcalm_store
 
 router = APIRouter(prefix="/api/overview", tags=["overview"])
 logger = logging.getLogger(__name__)
@@ -253,10 +256,15 @@ class OverviewOut(BaseModel):
     freshness: OverviewFreshnessOut
 
 
-def _guarded[T](db: Session, make: Callable[[], T], failed: Callable[[str], T]) -> T:
-    # One card's error must not take down the page, so it is logged and the card says so. The
-    # savepoint keeps a failed query from aborting the session the other cards read on.
+def _guarded[T](
+    db: Session, make: Callable[[], T], failed: Callable[[str], T], *, queries: bool = True
+) -> T:
+    # One card's error must not take down the page, so it is logged and the card says so. For
+    # a card that queries, a savepoint keeps a failed query from aborting the session the other
+    # cards read on; a card worked out from what was already read needs none.
     try:
+        if not queries:
+            return make()
         with db.begin_nested():
             return make()
     except Exception:
@@ -327,10 +335,10 @@ def _index(db: Session, book: Portfolio) -> OverviewIndexOut:
 SOON_FAILED = "The lots could not be read, so lots turning long-term are not shown."
 
 
-def _allowance(db: Session, book: Portfolio) -> OverviewAllowanceOut:
-    found = read.allowance_card(db, book)
+def _allowance(db: Session, book: Portfolio, inputs: read.Shared) -> OverviewAllowanceOut:
+    found = read.allowance_card(db, book, inputs)
     figures = found.figures
-    soon = _guarded(db, lambda: read.turning_soon(db, book), lambda _: None)
+    soon = _guarded(db, lambda: read.turning_soon(book, inputs), lambda _: None, queries=False)
     return OverviewAllowanceOut(
         reason=found.reason,
         financial_year=found.financial_year,
@@ -412,8 +420,10 @@ def _fund_rule(known: read.Lists, held: list[read.Position] | None) -> OverviewF
     )
 
 
-def _trend_calm(db: Session, held: list[read.Position] | None) -> OverviewTrendCalmRuleOut:
-    found = read.trend_calm_rule(db, held)
+def _trend_calm(
+    db: Session, review: TrendCalmReview | None, held: list[read.Position] | None
+) -> OverviewTrendCalmRuleOut:
+    found = read.trend_calm_rule(db, review, held)
     if isinstance(found, str):
         return OverviewTrendCalmRuleOut(reason=found)
     return OverviewTrendCalmRuleOut(
@@ -438,8 +448,8 @@ def _fresh(found: read.Fresh, today: date) -> OverviewFreshOut:
     )
 
 
-def _freshness(db: Session, book: Portfolio, held: list[read.Position]) -> OverviewFreshnessOut:
-    found = read.freshness(db, book, held)
+def _freshness(db: Session, book: Portfolio, fund_month: date | None) -> OverviewFreshnessOut:
+    found = read.freshness(db, book, fund_month)
     today = book.as_of
     return OverviewFreshnessOut(
         groww=_fresh(found.groww, today),
@@ -455,46 +465,87 @@ def overview(db: Db, now: Now) -> OverviewOut:
     fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings,
     the two rules and how fresh the data is.
     """
-    book: Portfolio | None = _guarded(db, lambda: portfolio(db, now), lambda _: None)
+    # Neither reader works out what the page does not show: no XIRR, and none of Today's news,
+    # price ranges or sectors.
+    book: Portfolio | None = _guarded(db, lambda: portfolio(db, now, rates=False), lambda _: None)
     planned: PlannedToday | str | None = _guarded(
-        db, lambda: plan_store.today(db, now), lambda reason: reason
+        db, lambda: plan_store.today(db, now, details=False), lambda reason: reason
     )
     known: read.Lists | None = _guarded(db, lambda: read.lists(db), lambda _: None)
     # What he holds, or None when the holdings could not be read: then every card that needs
     # them says so, and none counts him as holding nothing.
     held: list[read.Position] | None = (
-        None if book is None else _guarded(db, lambda: read.positions(book), lambda _: None)
+        None
+        if book is None
+        else _guarded(db, lambda: read.positions(book), lambda _: None, queries=False)
+    )
+    inputs: read.Shared | None = (
+        None if book is None else _guarded(db, lambda: read.shared(db, book), lambda _: None)
     )
 
     def with_book[T](
-        make: Callable[[Portfolio, list[read.Position]], T], failed: Callable[[str], T]
+        make: Callable[[Portfolio, list[read.Position]], T],
+        failed: Callable[[str], T],
+        *,
+        queries: bool = True,
     ) -> T:
         if book is None or held is None:
             return failed(FAILED)
-        return _guarded(db, lambda: make(book, held), failed)
+        return _guarded(db, lambda: make(book, held), failed, queries=queries)
+
+    def allowance(b: Portfolio) -> OverviewAllowanceOut:
+        if inputs is None:
+            return OverviewAllowanceOut(reason=FAILED)
+        return _allowance(db, b, inputs)
+
+    def review() -> TrendCalmReview | None:
+        return known.review if known is not None else trendcalm_store.latest_review(db)
+
+    def fund_month() -> date | None:
+        if known is not None:
+            return known.fund_month
+        month = picks_read.current_month(db)
+        return None if month is None else month.month
 
     plan = None if isinstance(planned, str) else planned
     return OverviewOut(
         as_of=now.astimezone(IST).date() if book is None else book.as_of,
         next_steps=OverviewNextStepsOut(reason=planned)
         if isinstance(planned, str)
-        else _guarded(db, lambda: _next_steps(plan), lambda r: OverviewNextStepsOut(reason=r)),
-        index=with_book(lambda b, _: _index(db, b), lambda r: OverviewIndexOut(reason=r)),
-        allowance=with_book(
-            lambda b, _: _allowance(db, b), lambda r: OverviewAllowanceOut(reason=r)
+        else _guarded(
+            db,
+            lambda: _next_steps(plan),
+            lambda r: OverviewNextStepsOut(reason=r),
+            queries=False,
         ),
+        index=with_book(lambda b, _: _index(db, b), lambda r: OverviewIndexOut(reason=r)),
+        allowance=with_book(lambda b, _: allowance(b), lambda r: OverviewAllowanceOut(reason=r)),
         where=OverviewWhereOut(reason=FAILED)
         if known is None
-        else with_book(lambda _, h: _where(h, known, plan), lambda r: OverviewWhereOut(reason=r)),
+        else with_book(
+            lambda _, h: _where(h, known, plan),
+            lambda r: OverviewWhereOut(reason=r),
+            queries=False,
+        ),
         sectors=with_book(lambda _, h: _sectors(db, h), lambda r: OverviewSectorsOut(reason=r)),
-        largest=with_book(lambda _, h: _largest(h), lambda r: OverviewLargestOut(reason=r)),
+        largest=with_book(
+            lambda _, h: _largest(h), lambda r: OverviewLargestOut(reason=r), queries=False
+        ),
         fund_picks=OverviewFundRuleOut(reason=FAILED)
         if known is None
-        else _guarded(db, lambda: _fund_rule(known, held), lambda r: OverviewFundRuleOut(reason=r)),
+        else _guarded(
+            db,
+            lambda: _fund_rule(known, held),
+            lambda r: OverviewFundRuleOut(reason=r),
+            queries=False,
+        ),
         trend_calm=_guarded(
-            db, lambda: _trend_calm(db, held), lambda r: OverviewTrendCalmRuleOut(reason=r)
+            db,
+            lambda: _trend_calm(db, review(), held),
+            lambda r: OverviewTrendCalmRuleOut(reason=r),
         ),
         freshness=with_book(
-            lambda b, h: _freshness(db, b, h), lambda r: OverviewFreshnessOut(reason=r)
+            lambda b, _: _freshness(db, b, fund_month()),
+            lambda r: OverviewFreshnessOut(reason=r),
         ),
     )

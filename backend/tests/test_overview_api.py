@@ -31,7 +31,7 @@ from ledger_seed import (
     trade,
 )
 from picks_seed import groww, isin
-from sqlalchemy import Engine, select, text
+from sqlalchemy import Engine, event, select, text
 from sqlalchemy.orm import Session
 from test_picks_api import World, october
 from test_picks_plan import HOLDINGS, run, split, tick
@@ -300,6 +300,18 @@ def test_a_groww_holding_at_none_is_not_counted_as_left_out_or_unmatched(book: E
     assert body["freshness"]["trades"]["behind"] == 0
 
 
+def test_portfolio_without_rates_works_out_no_xirr_and_values_the_same(book: Engine) -> None:
+    with Session(book) as session:
+        full = portfolio(session, NOW)
+        quick = portfolio(session, NOW, rates=False)
+
+    assert full.totals.xirr.percent is not None
+    assert quick.totals.xirr.percent is None
+    assert quick.totals.xirr.reason == "The rate was not worked out for this read."
+    assert all(row.xirr.percent is None for group in quick.accounts for row in group.holdings)
+    assert (quick.totals.value, quick.totals.invested) == (full.totals.value, full.totals.invested)
+
+
 def test_a_holding_with_no_price_leaves_the_index_card_with_its_reason(clean_ops: Engine) -> None:
     with Session(clean_ops) as session:
         instrument(session, TCS, "TCS")
@@ -452,6 +464,45 @@ def test_a_split_on_the_plan_flags_every_step_as_today_does(world: World) -> Non
     assert [(s["check"], s["shares"], s["amount"]) for s in steps] == [(True, None, None)] * 3
 
 
+def statements(world: World) -> list[str]:
+    """Every SQL statement one GET /api/overview sends."""
+    sent: list[str] = []
+
+    def record(_conn: object, _cursor: object, statement: str, *_: object) -> None:
+        sent.append(statement)
+
+    with world.client() as client:
+        event.listen(Engine, "before_cursor_execute", record)
+        try:
+            assert client.get("/api/overview").status_code == 200
+        finally:
+            event.remove(Engine, "before_cursor_execute", record)
+    return sent
+
+
+def test_the_route_reads_each_shared_input_once(world: World) -> None:
+    run(world)
+    with Session(world.engine) as session:
+        sync_tax_rules(session, now=NOW)
+        session.commit()
+
+    sent = statements(world)
+
+    def count(table: str) -> int:
+        return sum(
+            1 for sql in sent if f"FROM {table}" in sql and sql.lstrip().startswith("SELECT")
+        )
+
+    assert count("tax_rule") == 1
+    assert count("trendcalm_review") == 1
+    # The plan's own reader and the lists each read the month once; freshness takes it from them.
+    assert count("fund_month") == 2
+    # Portfolio's closes and the plan's; freshness takes its prices from Portfolio's book.
+    assert sum(1 for sql in sent if "DISTINCT ON (price_bar.instrument_id)" in sql) == 2
+    # No news for Today's dialog.
+    assert count("news_item") == 0
+
+
 def world_plan_id(world: World) -> int:
     with world.client() as client:
         body = client.get("/api/picks/today").json()
@@ -503,11 +554,13 @@ def test_the_trend_and_calm_card_reads_the_stored_review_and_record(clean_ops: E
 
 
 def allowance(session: Session) -> read.AllowanceCard:
-    return read.allowance_card(session, portfolio(session, NOW))
+    book = portfolio(session, NOW)
+    return read.allowance_card(session, book, read.shared(session, book))
 
 
 def soon(session: Session) -> "read.Soon":
-    return read.turning_soon(session, portfolio(session, NOW))
+    book = portfolio(session, NOW)
+    return read.turning_soon(book, read.shared(session, book))
 
 
 @pytest.fixture
@@ -635,7 +688,7 @@ def test_lots_that_cannot_be_read_say_so_and_the_allowance_still_shows(
     def broken(*_: object) -> None:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(read, "tax_class_of", broken)
+    monkeypatch.setattr(read, "term_of", broken)
     with Session(clean_ops) as session:
         sync_tax_rules(session, now=NOW)
         reliance = instrument(session, RELIANCE, "RELIANCE")
