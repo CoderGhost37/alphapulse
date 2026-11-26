@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# A Postgres only for the tests, in .data/postgres-test, apart from the dev database in
+# .data/postgres. It runs with fsync, full-page writes and synchronous commit off: a crash
+# of the machine can corrupt it, and nothing in it is kept, so the tests may wipe it.
+#   eval "$(scripts/test-db)"    start it (idempotent) and export DATABASE_URL
+#   scripts/test-db stop         stop it
+#   scripts/test-db wipe         stop it and delete its data directory
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+mkdir -p "$root/.data"
+export TEST_DB_DIR="$root/.data/postgres-test" TEST_DB_ACTION="${1:-start}"
+
+exec uv run --quiet --project "$root/backend" python - <<'PY'
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import pgserver
+import psycopg
+from pgserver._commands import pg_ctl
+
+pgdata, action = Path(os.environ["TEST_DB_DIR"]), os.environ["TEST_DB_ACTION"]
+# Only ever this directory: the deployed database lives in the main checkout's .data/postgres.
+if pgdata.name != "postgres-test" or pgdata.parent.name != ".data":
+    sys.exit(f"refusing: {pgdata} is not a .data/postgres-test directory")
+
+UNSAFE = {"fsync": "off", "full_page_writes": "off", "synchronous_commit": "off"}
+
+
+def stop() -> None:
+    if (pgdata / "postmaster.pid").exists():
+        pgserver.get_server(pgdata, cleanup_mode="stop").cleanup()
+
+
+if action == "stop":
+    stop()
+    print("test database stopped", file=sys.stderr)
+elif action == "wipe":
+    stop()
+    shutil.rmtree(pgdata, ignore_errors=True)
+    print("test database wiped", file=sys.stderr)
+elif action == "start":
+    server = pgserver.get_server(pgdata, cleanup_mode=None)
+    with psycopg.connect(server.get_uri("postgres"), autocommit=True) as db:
+        held = {name: db.execute(f"SHOW {name}").fetchone()[0] for name in UNSAFE}
+        if held != UNSAFE:
+            for name, value in UNSAFE.items():
+                db.execute(f"ALTER SYSTEM SET {name} = {value}")
+    if held != UNSAFE:
+        # fsync and full_page_writes take effect on a restart, which keeps the start options.
+        pg_ctl(["-w", "restart"], pgdata=pgdata)
+    with psycopg.connect(server.get_uri("postgres"), autocommit=True) as db:
+        if db.execute("SELECT 1 FROM pg_database WHERE datname = 'alphapulse'").fetchone() is None:
+            db.execute("CREATE DATABASE alphapulse")
+    print(f"export DATABASE_URL='{server.get_uri('alphapulse')}'")
+else:
+    sys.exit(f"unknown action {action!r}; use start, stop or wipe")
+PY

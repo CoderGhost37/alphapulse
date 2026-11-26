@@ -1,6 +1,7 @@
 import functools
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -44,9 +45,21 @@ def host_limit(seconds: float) -> float:
     return seconds + 5 * _start_up_seconds()
 
 
+# The checkout the deployed app runs from: its Postgres holds `alphapulse_app`.
+MAIN_CHECKOUT = Path(str(BACKEND.parent).split("/.claude/worktrees/")[0])
+
+
+def _refuse_the_deployed_database(url: str) -> None:
+    host = re.search(r"[?&]host=([^&]+)", url)
+    deployed = host is not None and Path(host[1]) == MAIN_CHECKOUT / ".data" / "postgres"
+    if deployed or "alphapulse_app" in url:
+        pytest.exit("refusing: DATABASE_URL is the deployed app's Postgres", returncode=2)
+
+
 def pytest_configure(config: pytest.Config) -> None:
     if "DATABASE_URL" not in os.environ:
-        pytest.exit('DATABASE_URL is not set. Run: eval "$(../scripts/dev-db)"', returncode=2)
+        pytest.exit('DATABASE_URL is not set. Run: eval "$(../scripts/test-db)"', returncode=2)
+    _refuse_the_deployed_database(os.environ["DATABASE_URL"])
     if "REDIS_URL" not in os.environ:
         pytest.exit('REDIS_URL is not set. Run: eval "$(../scripts/dev-redis)"', returncode=2)
     # Every connection of the run and of its child processes commits without waiting for
