@@ -9,13 +9,15 @@ from collections.abc import Iterator
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
+import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from redis import Redis
-from sqlalchemy import Connection, Engine, func, text, update
+from sqlalchemy import Connection, Engine, create_engine, func, text, update
 from sqlalchemy.orm import Session
 
 from alphapulse import auth
@@ -56,10 +58,98 @@ def _refuse_the_deployed_database(url: str) -> None:
         pytest.exit("refusing: DATABASE_URL is the deployed app's Postgres", returncode=2)
 
 
+# --- parallel runs: a database, a Redis server and a raw-file directory per worker ---------
+#
+# `pytest -n 2` runs the suite in two worker processes. Before they start, the controller
+# migrates a template database that no test connects to and copies it to one database per
+# worker. Each worker then points DATABASE_URL, REDIS_URL and RAW_DATA_DIR at its own, so its
+# child processes inherit them and two workers never meet. A Redis database number would not
+# do: pub/sub channels are shared by every database of a server.
+
+WORKER = os.environ.get("PYTEST_XDIST_WORKER")
+STORES = BACKEND.parent / ".data" / "test-workers"
+TEMPLATE = "alphapulse_template"
+
+
+def _named(url: str, database: str) -> str:
+    parts = urlsplit(url)
+    return urlunsplit(parts._replace(path=f"/{database}"))
+
+
+def _workers(config: pytest.Config) -> int:
+    count = getattr(config.option, "numprocesses", None)
+    return count if isinstance(count, int) else 0
+
+
+def _provision(base: str, workers: int) -> None:
+    with psycopg.connect(_named(base, "postgres"), autocommit=True) as server:
+        found = server.execute("SELECT 1 FROM pg_database WHERE datname = %s", [TEMPLATE])
+        if found.fetchone() is None:
+            server.execute(f"CREATE DATABASE {TEMPLATE}")
+    template = create_engine(_named(base, TEMPLATE))
+    try:
+        if _revision(template) != _head():
+            os.environ["DATABASE_URL"] = _named(base, TEMPLATE)
+            try:
+                command.upgrade(Config(BACKEND / "alembic.ini"), "head")
+            finally:
+                os.environ["DATABASE_URL"] = base
+    finally:
+        template.dispose()
+    with psycopg.connect(_named(base, "postgres"), autocommit=True) as server:
+        for n in range(workers):
+            server.execute(f"DROP DATABASE IF EXISTS alphapulse_gw{n} WITH (FORCE)")
+            server.execute(
+                f"CREATE DATABASE alphapulse_gw{n} TEMPLATE {TEMPLATE} STRATEGY FILE_COPY"
+            )
+
+
+def _worker_redis(worker: str) -> str:
+    STORES.mkdir(parents=True, exist_ok=True)
+    socket = STORES / f"{worker}.sock"
+    ping = ["redis-cli", "-s", str(socket), "ping"]
+    if subprocess.run(ping, capture_output=True).returncode != 0:
+        subprocess.run(
+            [
+                "redis-server",
+                "--port",
+                "0",
+                "--unixsocket",
+                str(socket),
+                "--unixsocketperm",
+                "700",
+                "--save",
+                "",
+                "--appendonly",
+                "no",
+                "--daemonize",
+                "yes",
+                "--pidfile",
+                str(STORES / f"{worker}.pid"),
+                "--logfile",
+                str(STORES / f"{worker}.log"),
+                "--dir",
+                str(STORES),
+            ],
+            check=True,
+        )
+        deadline = time.monotonic() + 30
+        while subprocess.run(ping, capture_output=True).returncode != 0:
+            assert time.monotonic() < deadline, f"redis for {worker} did not start"
+            time.sleep(0.1)
+    return f"unix://{socket}"
+
+
 def pytest_configure(config: pytest.Config) -> None:
     if "DATABASE_URL" not in os.environ:
         pytest.exit('DATABASE_URL is not set. Run: eval "$(../scripts/test-db)"', returncode=2)
     _refuse_the_deployed_database(os.environ["DATABASE_URL"])
+    if WORKER:
+        os.environ["DATABASE_URL"] = _named(os.environ["DATABASE_URL"], f"alphapulse_{WORKER}")
+        os.environ["REDIS_URL"] = _worker_redis(WORKER)
+        os.environ["RAW_DATA_DIR"] = str(STORES / f"raw-{WORKER}")
+    elif _workers(config):
+        _provision(os.environ["DATABASE_URL"], _workers(config))
     if "REDIS_URL" not in os.environ:
         pytest.exit('REDIS_URL is not set. Run: eval "$(../scripts/dev-redis)"', returncode=2)
     # Every connection of the run and of its child processes commits without waiting for

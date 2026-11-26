@@ -429,10 +429,14 @@ def test_a_tick_that_lands_after_a_replacement_is_refused(world: World) -> None:
 
 
 def until_a_lock_is_awaited(engine: Engine) -> None:
-    for _ in range(1000):
+    deadline = time.monotonic() + host_limit(10)
+    while time.monotonic() < deadline:
         with engine.connect() as connection:
             waiting = connection.scalar(
-                text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+                text(
+                    "SELECT count(*) FROM pg_locks JOIN pg_database ON pg_database.oid = database "
+                    "WHERE datname = current_database() AND locktype = 'advisory' AND NOT granted"
+                )
             )
         if waiting:
             return
