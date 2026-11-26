@@ -799,3 +799,18 @@ def test_lots_of_a_holding_groww_counts_differently_are_not_listed(ruled: Sessio
     groww(ruled, date(2026, 11, 19), [(reliance.id, "4", "1000")])
 
     assert soon(ruled).lots == ()
+
+
+def test_a_sale_this_year_with_no_tax_rule_gives_the_allowance_its_reason(
+    ruled: Session,
+) -> None:
+    units = folio(ruled)
+    scheme(ruled, ELSS_CODE, "Unsettled Fund", SchemeTaxClass.NEEDS_REVIEW, None, "Other")
+    fund(ruled, units, ELSS_CODE, entry(BUY, date(2025, 1, 10), "100", "40"))
+    fund(ruled, units, ELSS_CODE, entry(SELL, date(2026, 6, 1), "100", "50"))
+
+    found = allowance(ruled)
+
+    assert found.figures is None
+    assert found.reason is not None
+    assert found.reason.startswith("What this year's sales used is not known:")
