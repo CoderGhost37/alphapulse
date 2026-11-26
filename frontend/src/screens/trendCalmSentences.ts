@@ -76,6 +76,10 @@ export const INDEX_FUND_NOTE =
 export const NO_EFFORT =
   "Index funds that follow NSE's momentum and low-volatility indices do much the same with no effort, and pay no tax when they change stocks. An index fund suits most of your money."
 
+export function dueLine(trade: string): string {
+  return `The review that trades on ${formatIstDate(trade)} is waiting for its prices.`
+}
+
 export function startThen(nextReview: string): string {
   return `The next review is on ${formatIstDate(nextReview)}. Start then.`
 }

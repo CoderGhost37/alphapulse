@@ -171,6 +171,74 @@ function stub(reading: TrendCalm | Response, answer: TrendCalmAdvice = advice(),
   return seen
 }
 
+describe('Trend & Calm, round 4', () => {
+  it('keeps the sizes lead when the review waiting for prices is the one the advice is for', async () => {
+    const waiting = { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-12-01' }
+    stub(page({ waiting }), advice({ waiting, review_date: '2026-12-01' }))
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect(await todo.findByText(/sized until 31 Dec 2099/)).toBeInTheDocument()
+    expect(todo.queryByText(/is waiting for the closes of/)).not.toBeInTheDocument()
+  })
+
+  it('says a review whose trade date has come is waiting for its prices, never to start then', async () => {
+    stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, next_review: '2020-06-01', buys: [], held: [], left: [] }))
+    renderApp('/trend-calm')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect(await todo.findByText('The review that trades on 1 Jun 2020 is waiting for its prices.')).toBeInTheDocument()
+    expect(todo.queryByText(/Start then/)).not.toBeInTheDocument()
+  })
+
+  it('reads the page and the advice again together when the IST date turns', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let pages = 0
+      let advices = 0
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (request: Request) => {
+          const url = new URL(request.url)
+          if (url.pathname === '/api/trendcalm') {
+            pages += 1
+            return json(page())
+          }
+          if (url.pathname === '/api/trendcalm/advice') {
+            advices += 1
+            return json(advice())
+          }
+          return json({})
+        }),
+      )
+      renderApp('/trend-calm')
+      await screen.findByRole('region', { name: 'What to do' })
+      await waitFor(() => expect([pages, advices]).toEqual([1, 1]))
+
+      vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(61_000)
+      })
+
+      await waitFor(() => expect([pages, advices]).toEqual([2, 2]))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says who joins and moves at a review still to trade', async () => {
+    stub(
+      page({
+        review: { ...page().review, open: true, trade_date: '2099-12-01', signal_date: '2099-11-30' },
+        moved: [{ isin: 'INEBHARTI01', name: 'Bharti Airtel', symbol: 'BHARTIARTL', from_sleeve: 'trend', to_sleeve: 'calm' }],
+      }),
+    )
+    renderApp('/trend-calm')
+    const members = within(await screen.findByRole('region', { name: 'The 20' }))
+    expect(members.getByText(/Joins at this review:/)).toBeInTheDocument()
+    expect(members.getByText(/Moves group:/)).toBeInTheDocument()
+    expect(members.queryByText(/Joined at this review:/)).not.toBeInTheDocument()
+  })
+})
+
 describe('Trend & Calm, round 3', () => {
   it('asks again when the IST date turns, from an unsized answer, and gets sizes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -212,7 +280,7 @@ describe('Trend & Calm, round 3', () => {
   })
 
   it('names a review waiting for prices instead of a date that has passed', async () => {
-    stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, next_review: '2026-12-01', waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-11-30' }, left: [] }))
+    stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, review_date: '2026-06-01', next_review: '2026-12-01', waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-11-30' }, left: [] }))
     renderApp('/trend-calm')
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/The review that trades on 1 Dec 2026 is waiting for the closes of 30 Nov 2026/)).toBeInTheDocument()

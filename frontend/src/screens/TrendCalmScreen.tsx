@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Waves } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
@@ -48,6 +49,7 @@ import {
   openLine,
   restatedLine,
   sleeveName,
+  dueLine,
   stalePrice,
   staleInWindow,
   startThen,
@@ -67,6 +69,7 @@ const BUDGET_PATTERN = /^[0-9]{1,12}(\.[0-9]{1,2})?$/
 export function TrendCalmScreen() {
   const reading = useTrendCalm()
   const page = reading.data?.kind === 'page' ? reading.data.page : null
+  useNewDayReadsAgain()
   return (
     <Page>
       <PageHeader
@@ -154,15 +157,6 @@ function MoneyAndAdvice() {
   const problemId = useId()
   const advice = useTrendCalmAdvice(budget)
   const today = useToday()
-  const { refetch } = advice
-  const readOn = useRef(today)
-  // Sizes start and end on IST day boundaries, so a new day reads the advice again, whatever
-  // the last answer said.
-  useEffect(() => {
-    if (readOn.current === today) return
-    readOn.current = today
-    void refetch()
-  }, [today, refetch])
   const invalid = !validBudget(draft.trim())
 
   function submit(event: FormEvent) {
@@ -217,6 +211,21 @@ function MoneyAndAdvice() {
   )
 }
 
+/**
+ * Reviews and sizes start and end on IST day boundaries, so a new day reads the page and the
+ * advice again together, whatever the last answers said: one day never shows two reviews.
+ */
+function useNewDayReadsAgain() {
+  const queryClient = useQueryClient()
+  const today = useToday()
+  const readOn = useRef(today)
+  useEffect(() => {
+    if (readOn.current === today) return
+    readOn.current = today
+    void queryClient.invalidateQueries({ queryKey: ['trendcalm'] })
+  }, [today, queryClient])
+}
+
 /** Today's IST date, read again each minute so a tab left open sees the day change. */
 function useToday(): string {
   const [today, setToday] = useState(() => istDateOf(Date.now()))
@@ -233,8 +242,11 @@ function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; ref
   const sizing = advice.sizing && !expired && !refreshFailed
   const sized = advice.buys.filter((buy) => buy.sizing === 'shares')
   let lead: string
-  if (advice.waiting !== null) lead = waitingLine(advice.waiting.trade_date, advice.waiting.prices_of)
+  // The header names a wait for the review shown; here only a wait for another review leads.
+  if (advice.waiting !== null && advice.waiting.trade_date !== advice.review_date)
+    lead = waitingLine(advice.waiting.trade_date, advice.waiting.prices_of)
   else if (advice.upcoming_trade !== null) lead = upcomingLine(advice.upcoming_trade)
+  else if (!advice.in_window && advice.next_review <= today) lead = dueLine(advice.next_review)
   else if (!advice.in_window) lead = startThen(advice.next_review)
   else if (advice.groww_waiting === 'stale_groww_sync') lead = staleInWindow(advice.window_ends)
   else if (advice.groww_waiting !== null) lead = growwWaiting(advice.groww_waiting)
@@ -425,7 +437,7 @@ function Members({ page }: { page: TrendCalm }) {
         <div className={styles.changes}>
           {page.entrants.length > 0 && (
             <p>
-              <strong>Joined at this review:</strong> {page.entrants.map((stock) => `${stock.name} (${sleeveName(stock.sleeve)})`).join(', ')}.
+              <strong>{today < page.review.trade_date ? 'Joins at this review:' : 'Joined at this review:'}</strong> {page.entrants.map((stock) => `${stock.name} (${sleeveName(stock.sleeve)})`).join(', ')}.
             </p>
           )}
           {page.leavers.length > 0 && (
@@ -435,7 +447,7 @@ function Members({ page }: { page: TrendCalm }) {
           )}
           {page.moved.length > 0 && (
             <p>
-              <strong>Moved group:</strong>{' '}
+              <strong>{today < page.review.trade_date ? 'Moves group:' : 'Moved group:'}</strong>{' '}
               {page.moved.map((stock) => `${stock.name} (${sleeveName(stock.from_sleeve)} to ${sleeveName(stock.to_sleeve)})`).join(', ')}.
             </p>
           )}
