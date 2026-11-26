@@ -36,6 +36,7 @@ export const WORDS = {
   largest: 'Largest holdings',
   largestAbout: 'Your ten largest holdings, their share of everything you hold, and each one’s gain.',
   noLots: 'No lots yet',
+  noGain: 'No gain shown',
   ruleWhat: 'What it is',
   ruleNext: 'When it next acts',
   ruleHeld: 'What you hold',
@@ -162,15 +163,33 @@ export const ONE_POINT = 'Your value is one point, for today: past holdings cann
 export const GAIN_LABEL = 'Gain since your first trade, sold and held'
 export const TWIN_GAIN_LABEL = 'The index’s gain'
 
-/** Why a card values some holdings at Groww's count: one sentence per place to put them right. */
-export function unvouchedLines(items: readonly { label: string; fix: 'portfolio' | 'alerts' | null }[], lots: boolean): string[] {
-  const outcome = (many: boolean) =>
-    lots ? `so ${many ? 'their' : 'its'} lots are left out of this list` : `so ${many ? 'they are' : 'it is'} valued at Groww’s count with no gain`
-  const imports = items.filter((item) => item.fix !== 'alerts').map((item) => item.label)
-  const splits = items.filter((item) => item.fix === 'alerts').map((item) => item.label)
+type Doubtful = { label: string; doubt: 'split_pending' | 'count_differs' | 'ledger' | null; valued: boolean }
+
+const DOUBTS = {
+  split_pending: (names: string) => `A split or bonus of ${names} waits to be confirmed`,
+  count_differs: (names: string) => `Groww’s count of ${names} differs from your imported trades`,
+  ledger: (names: string) => `The ledger of ${names} does not add up`,
+} as const
+
+/**
+ * Why a card values some holdings at Groww's count, or leaves them out: one sentence for each
+ * reason and outcome, naming the holdings.
+ */
+export function unvouchedLines(items: readonly Doubtful[], lots: boolean): string[] {
   const lines: string[] = []
-  if (imports.length > 0) lines.push(`Groww’s count of ${listed(imports)} differs from your imported trades, ${outcome(imports.length > 1)}. Import the trades.`)
-  if (splits.length > 0) lines.push(`A split or bonus of ${listed(splits)} waits to be confirmed, ${outcome(splits.length > 1)}.`)
+  for (const doubt of ['split_pending', 'count_differs', 'ledger'] as const) {
+    for (const valued of [true, false]) {
+      const names = items.filter((item) => (item.doubt ?? 'ledger') === doubt && item.valued === valued).map((item) => item.label)
+      if (names.length === 0) continue
+      const many = names.length > 1
+      const outcome = lots
+        ? `so ${many ? 'their' : 'its'} lots are left out of this list`
+        : valued
+          ? `so ${many ? 'they are' : 'it is'} valued at Groww’s count with no gain`
+          : `so ${many ? 'their values are' : 'its value is'} not shown and left out here`
+      lines.push(`${DOUBTS[doubt](listed(names))}, ${outcome}.`)
+    }
+  }
   return lines
 }
 

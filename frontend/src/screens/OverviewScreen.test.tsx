@@ -94,8 +94,8 @@ function overview(overrides: Partial<Overview> = {}): Overview {
     largest: {
       reason: null,
       holdings: [
-        { key: '122639', label: 'Parag Parikh Flexi Cap', name: 'Parag Parikh Flexi Cap Fund', value: '300000.00', percent: '48.08', gain: '15000.00', gain_percent: '5.2600' },
-        { key: 'INE040A01034', label: 'HDFCBANK', name: 'HDFC Bank Ltd', value: '200000.00', percent: '32.05', gain: null, gain_percent: null },
+        { key: '122639', label: 'Parag Parikh Flexi Cap', name: 'Parag Parikh Flexi Cap Fund', value: '300000.00', percent: '48.08', gain: '15000.00', gain_percent: '5.2600', no_lots: false },
+        { key: 'INE040A01034', label: 'HDFCBANK', name: 'HDFC Bank Ltd', value: '200000.00', percent: '32.05', gain: null, gain_percent: null, no_lots: true },
       ],
       unpriced: 0,
       unvouched: [],
@@ -409,7 +409,7 @@ describe('Overview', () => {
   })
 
   it('says which holdings it values at Groww’s count, with the link to import their trades', async () => {
-    const flagged = [{ label: 'RELIANCE', fix: 'portfolio' as const }]
+    const flagged = [{ label: 'RELIANCE', fix: 'portfolio' as const, doubt: 'count_differs' as const, valued: true }]
     const base = overview()
     stub(
       overview({
@@ -422,7 +422,7 @@ describe('Overview', () => {
     renderApp('/overview')
     await ready()
     for (const name of ['Where your money is', 'Your stocks by sector', 'Largest holdings']) {
-      expect(card(name).getByText('Groww’s count of RELIANCE differs from your imported trades, so it is valued at Groww’s count with no gain. Import the trades.')).toBeInTheDocument()
+      expect(card(name).getByText('Groww’s count of RELIANCE differs from your imported trades, so it is valued at Groww’s count with no gain.')).toBeInTheDocument()
       expect(card(name).getByRole('link', { name: 'Put it right on Portfolio' })).toHaveAttribute('href', '/portfolio')
     }
     expect(card('This year’s tax-free allowance').getByText(/so its lots are left out of this list/)).toBeInTheDocument()
@@ -437,6 +437,23 @@ describe('Overview', () => {
     expect(ring.getByText('The fund list could not be read, so its stocks count as other stocks.')).toBeInTheDocument()
     expect(ring.getByText('The plan could not be read, so any cash you stated in Groww is not shown.')).toBeInTheDocument()
     expect(ring.queryByText(/fund list (and the Trend & Calm list )?(is|are) not stored yet/)).toBeNull()
+  })
+
+  it('words each reason apart, names a holding it cannot value, and gives both links', async () => {
+    const base = overview()
+    const flagged = [
+      { label: 'MCX', fix: 'alerts' as const, doubt: 'split_pending' as const, valued: true },
+      { label: 'Flexi Fund', fix: 'portfolio' as const, doubt: 'ledger' as const, valued: false },
+    ]
+    stub(overview({ where: { ...base.where, unvouched: flagged }, largest: { ...base.largest, holdings: [{ ...base.largest.holdings[0]!, gain: null, gain_percent: null, no_lots: false }] } }))
+    renderApp('/overview')
+    await ready()
+    const ring = card('Where your money is')
+    expect(ring.getByText('A split or bonus of MCX waits to be confirmed, so it is valued at Groww’s count with no gain.')).toBeInTheDocument()
+    expect(ring.getByText('The ledger of Flexi Fund does not add up, so its value is not shown and left out here.')).toBeInTheDocument()
+    expect(ring.getByRole('link', { name: 'Confirm it in Alerts' })).toHaveAttribute('href', '/alerts')
+    expect(ring.getByRole('link', { name: 'Put it right on Portfolio' })).toHaveAttribute('href', '/portfolio')
+    expect(card('Largest holdings').getByText('No gain shown')).toBeInTheDocument()
   })
 
   it('gives the two rules the same four lines', async () => {

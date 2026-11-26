@@ -18,7 +18,7 @@ from alphapulse.models import TrendCalmReview
 from alphapulse.models.enums import PlanAction
 from alphapulse.overview import read
 from alphapulse.overview.figures import MoneyKind, Share
-from alphapulse.overview.read import Fix
+from alphapulse.overview.read import Doubt, Fix
 from alphapulse.picks import plan_store
 from alphapulse.picks import read as picks_read
 from alphapulse.picks.plan import PlanWaiting
@@ -135,6 +135,10 @@ class OverviewIndexOut(OverviewCardOut):
 class OverviewUnvouchedOut(BaseModel):
     label: str
     fix: Fix | None = Field(description="Where to put its ledger right.")
+    doubt: Doubt | None = Field(description="Why the app cannot vouch for it.")
+    valued: bool = Field(
+        description="Valued at Groww's count; false when its value is not shown at all."
+    )
 
 
 UNVOUCHED = (
@@ -144,7 +148,10 @@ UNVOUCHED = (
 
 
 def _unvouched(found: tuple[read.Unvouched, ...]) -> list[OverviewUnvouchedOut]:
-    return [OverviewUnvouchedOut(label=u.label, fix=u.fix) for u in found]
+    return [
+        OverviewUnvouchedOut(label=u.label, fix=u.fix, doubt=u.doubt, valued=u.valued)
+        for u in found
+    ]
 
 
 class OverviewSoonOut(BaseModel):
@@ -230,8 +237,11 @@ class OverviewHoldingOut(BaseModel):
     name: str
     value: str
     percent: str = Field(description="Of everything priced.")
-    gain: str | None = Field(description="Null for a Groww holding with no lots.")
+    gain: str | None = Field(
+        description="Null for a Groww holding with no lots, or one the app cannot vouch for."
+    )
     gain_percent: str | None
+    no_lots: bool = Field(description="Groww lists it with no lots yet.")
 
 
 class OverviewLargestOut(OverviewCardOut):
@@ -456,6 +466,7 @@ def _largest(held: list[read.Position]) -> OverviewLargestOut:
                 percent=str(row.percent),
                 gain=_maybe_money(row.gain),
                 gain_percent=None if row.gain_percent is None else str(row.gain_percent),
+                no_lots=row.no_lots,
             )
             for row in read.largest(held)
         ],

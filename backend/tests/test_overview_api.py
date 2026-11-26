@@ -40,9 +40,14 @@ from trendcalm_seed import artifact, market
 from alphapulse import overview_api
 from alphapulse.api import create_app
 from alphapulse.holdings.valuation import portfolio
-from alphapulse.ledger import actions
+from alphapulse.ledger import accounts, actions
 from alphapulse.models import Account, IndexBar, Instrument
-from alphapulse.models.enums import CorporateActionType, ListedAction, SchemeTaxClass
+from alphapulse.models.enums import (
+    AccountKind,
+    CorporateActionType,
+    ListedAction,
+    SchemeTaxClass,
+)
 from alphapulse.overview import read
 from alphapulse.overview_api import FAILED
 from alphapulse.picks import plan_store
@@ -238,7 +243,7 @@ def test_a_holding_groww_counts_differently_is_valued_at_growws_count_with_no_ga
 
     body = overview(book)
 
-    flagged = [{"label": "RELIANCE", "fix": "portfolio"}]
+    flagged = [{"label": "RELIANCE", "fix": "portfolio", "doubt": "count_differs", "valued": True}]
     assert body["where"]["slices"] == [
         {"kind": "other_stock", "value": "8750.00", "percent": "100.00"}
     ]
@@ -247,6 +252,64 @@ def test_a_holding_groww_counts_differently_is_valued_at_growws_count_with_no_ga
     assert (holding["value"], holding["gain"], holding["gain_percent"]) == ("8750.00", None, None)
     for card in ("where", "sectors", "largest", "allowance"):
         assert body[card]["unvouched"] == flagged, card
+
+
+def test_a_split_waiting_comes_first_even_when_growws_count_differs_too(
+    book: Engine, tmp_path: Path
+) -> None:
+    with Session(book) as session:
+        reliance = session.scalars(select(Instrument).where(Instrument.isin == RELIANCE)).one()
+        listed_action(session, tmp_path, reliance, ListedAction.SPLIT, date(2026, 11, 10), (1, 2))
+        groww(session, date(2026, 11, 19), [(reliance.id, "20", "500")])
+        session.commit()
+
+    body = overview(book)
+
+    assert body["index"]["reason"].startswith("A split or bonus of RELIANCE")
+    assert body["index"]["fix"] == "alerts"
+    flagged = [{"label": "RELIANCE", "fix": "alerts", "doubt": "split_pending", "valued": True}]
+    assert body["where"]["unvouched"] == flagged
+    # Valued at Groww's 20, the count after the split, with no gain.
+    assert body["where"]["slices"][0]["value"] == "25000.00"
+    (holding,) = body["largest"]["holdings"]
+    assert (holding["gain"], holding["no_lots"]) == (None, False)
+
+
+def test_a_holding_with_no_groww_count_to_fall_back_on_is_named_and_not_valued(
+    clean_ops: Engine, tmp_path: Path
+) -> None:
+    with Session(clean_ops) as session:
+        reliance = instrument(session, RELIANCE, "RELIANCE")
+        for number in ("Z1", "Z2"):
+            other = accounts.create_account(session, AccountKind.DEMAT, "Zerodha", number, now=NOW)
+            trade(session, other, RELIANCE, entry(BUY, date(2025, 12, 1), "10", "1000"))
+        close(session, reliance, date(2026, 11, 19), "1250")
+        listed_action(session, tmp_path, reliance, ListedAction.SPLIT, date(2026, 11, 10), (1, 2))
+        session.commit()
+
+    body = overview(clean_ops)
+
+    flagged = [{"label": "RELIANCE", "fix": "alerts", "doubt": "split_pending", "valued": False}]
+    for card in ("where", "largest", "allowance"):
+        assert body[card]["unvouched"] == flagged, card
+    assert (body["where"]["slices"], body["where"]["unpriced"]) == ([], [])
+    assert (body["largest"]["holdings"], body["largest"]["unpriced"]) == ([], 0)
+
+
+def test_a_groww_snapshot_older_than_the_latest_trade_is_no_count_to_fall_back_on(
+    book: Engine,
+) -> None:
+    with Session(book) as session:
+        reliance = session.scalars(select(Instrument).where(Instrument.isin == RELIANCE)).one()
+        groww(session, date(2026, 9, 30), [(reliance.id, "3", "1000")])
+        session.commit()
+
+    body = overview(book)
+
+    assert body["where"]["unvouched"] == [
+        {"label": "RELIANCE", "fix": "portfolio", "doubt": "count_differs", "valued": False}
+    ]
+    assert body["where"]["slices"] == []
 
 
 def test_a_split_waiting_to_be_confirmed_withholds_the_comparison(
@@ -303,6 +366,7 @@ def test_the_book_cards_share_his_holdings(book: Engine) -> None:
             "percent": "100.00",
             "gain": "2500.00",
             "gain_percent": "25.0000",
+            "no_lots": False,
         }
     ]
     assert body["freshness"]["prices"] == {
@@ -559,6 +623,8 @@ def test_the_money_by_kind_counts_groww_holdings_against_the_fund_list(world: Wo
         {"kind": "other_stock", "value": "2000.00", "percent": "28.57"},
     ]
     assert body["index"]["left_out"] == {"count": 3, "value": "7000.00", "unpriced": 0}
+    # Groww lists them with no lots yet, which is not a gain withheld.
+    assert [h["no_lots"] for h in body["largest"]["holdings"]] == [True, True, True]
     assert body["fund_picks"] == {
         "reason": None,
         "month": "2026-10-01",

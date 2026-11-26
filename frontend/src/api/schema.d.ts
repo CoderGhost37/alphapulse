@@ -4406,6 +4406,12 @@ export interface components {
             reverse_dcf: components["schemas"]["ReverseDcfOut"];
         };
         /**
+         * Doubt
+         * @description Why the app cannot vouch for a holding's ledger, in the order it is told.
+         * @enum {string}
+         */
+        Doubt: "split_pending" | "count_differs" | "ledger";
+        /**
          * Drawdown
          * @description The close is at least a threshold below its peak: the highest close of the latest
          *     `lookback_sessions`, today's included. Quiet until that many sessions are stored. Re-arms
@@ -7290,7 +7296,7 @@ export interface components {
         OverviewHoldingOut: {
             /**
              * Gain
-             * @description Null for a Groww holding with no lots.
+             * @description Null for a Groww holding with no lots, or one the app cannot vouch for.
              */
             gain: string | null;
             /** Gain Percent */
@@ -7304,6 +7310,11 @@ export interface components {
             label: string;
             /** Name */
             name: string;
+            /**
+             * No Lots
+             * @description Groww lists it with no lots yet.
+             */
+            no_lots: boolean;
             /**
              * Percent
              * @description Of everything priced.
@@ -7626,10 +7637,17 @@ export interface components {
         };
         /** OverviewUnvouchedOut */
         OverviewUnvouchedOut: {
+            /** @description Why the app cannot vouch for it. */
+            doubt: components["schemas"]["Doubt"] | null;
             /** @description Where to put its ledger right. */
             fix: components["schemas"]["Fix"] | null;
             /** Label */
             label: string;
+            /**
+             * Valued
+             * @description Valued at Groww's count; false when its value is not shown at all.
+             */
+            valued: boolean;
         };
         /** OverviewWhereOut */
         OverviewWhereOut: {

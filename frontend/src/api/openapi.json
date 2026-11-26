@@ -3753,6 +3753,16 @@
         "title": "DossierValuationOut",
         "type": "object"
       },
+      "Doubt": {
+        "description": "Why the app cannot vouch for a holding's ledger, in the order it is told.",
+        "enum": [
+          "split_pending",
+          "count_differs",
+          "ledger"
+        ],
+        "title": "Doubt",
+        "type": "string"
+      },
       "Drawdown": {
         "additionalProperties": false,
         "description": "The close is at least a threshold below its peak: the highest close of the latest\n`lookback_sessions`, today's included. Quiet until that many sessions are stored. Re-arms\nwhen the close recovers to less than the threshold below.",
@@ -10721,7 +10731,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null for a Groww holding with no lots.",
+            "description": "Null for a Groww holding with no lots, or one the app cannot vouch for.",
             "title": "Gain"
           },
           "gain_percent": {
@@ -10748,6 +10758,11 @@
             "title": "Name",
             "type": "string"
           },
+          "no_lots": {
+            "description": "Groww lists it with no lots yet.",
+            "title": "No Lots",
+            "type": "boolean"
+          },
           "percent": {
             "description": "Of everything priced.",
             "title": "Percent",
@@ -10765,7 +10780,8 @@
           "value",
           "percent",
           "gain",
-          "gain_percent"
+          "gain_percent",
+          "no_lots"
         ],
         "title": "OverviewHoldingOut",
         "type": "object"
@@ -11607,6 +11623,17 @@
       },
       "OverviewUnvouchedOut": {
         "properties": {
+          "doubt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Doubt"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the app cannot vouch for it."
+          },
           "fix": {
             "anyOf": [
               {
@@ -11621,11 +11648,18 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "valued": {
+            "description": "Valued at Groww's count; false when its value is not shown at all.",
+            "title": "Valued",
+            "type": "boolean"
           }
         },
         "required": [
           "label",
-          "fix"
+          "fix",
+          "doubt",
+          "valued"
         ],
         "title": "OverviewUnvouchedOut",
         "type": "object"

@@ -132,7 +132,7 @@ function More({ to, children }: { to: string; children: ReactNode }) {
 
 function UnvouchedNote({ items, lots = false }: { items: readonly OverviewUnvouched[]; lots?: boolean }) {
   if (items.length === 0) return null
-  const fix = fixLink(items.some((item) => item.fix !== 'alerts') ? 'portfolio' : 'alerts')
+  const fixes = (['alerts', 'portfolio'] as const).filter((fix) => items.some((item) => (item.fix ?? 'portfolio') === fix))
   return (
     <>
       {unvouchedLines(items, lots).map((line) => (
@@ -140,7 +140,11 @@ function UnvouchedNote({ items, lots = false }: { items: readonly OverviewUnvouc
           {line}
         </p>
       ))}
-      <More to={fix.to}>{fix.text}</More>
+      {fixes.map((fix) => (
+        <More key={fix} to={fixLink(fix).to}>
+          {fixLink(fix).text}
+        </More>
+      ))}
     </>
   )
 }
@@ -375,7 +379,7 @@ function LargestCard({ largest }: { largest: OverviewLargest }) {
             key: holding.key,
             label: holding.label,
             percent: holding.percent,
-            detail: holding.gain === null ? <span className={styles.small}>{WORDS.noLots}</span> : <Change kind="inr" value={holding.gain} />,
+            detail: holding.gain === null ? <span className={styles.small}>{holding.no_lots ? WORDS.noLots : WORDS.noGain}</span> : <Change kind="inr" value={holding.gain} />,
           }))}
         />
       )}

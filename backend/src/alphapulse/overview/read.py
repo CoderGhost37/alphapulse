@@ -74,8 +74,15 @@ class Position:
     # and for one whose ledger the app cannot vouch for.
     gain: Decimal | None
     invested: Decimal | None
-    # Why the ledger's count cannot be trusted: the holding is then valued at Groww's count.
+    # Why the ledger's count cannot be trusted: the holding is then valued at Groww's count,
+    # or with none to fall back on (`valued` false) not valued at all.
     unvouched: "Refused | None" = None
+    valued: bool = True
+
+    @property
+    def hidden(self) -> bool:
+        """Left out of the ring, the bars and the unpriced lists: its value is not known."""
+        return not self.valued
 
     @property
     def stock(self) -> bool:
@@ -84,18 +91,23 @@ class Position:
 
 def positions(book: Portfolio) -> list[Position]:
     """What he holds. A holding whose ledger fails `_unvouched` is valued at Groww's count, which
-    is what he holds, with no gain, so every card pairs a count it can trust with the price.
+    is what he holds, with no gain; with no Groww count to fall back on its value is not shown.
     """
     found = []
     for group in book.accounts:
         for row in group.holdings:
             refused = _unvouched(row)
-            check = row.reconciliation
             quantity = row.quantity
             value = row.value
-            if refused is not None and check is not None:
-                quantity = check.reported
-                value = None if row.price is None else figures.money(quantity * row.price.value)
+            valued = True
+            if refused is not None:
+                groww = _groww_count(row, book)
+                valued = groww is not None
+                if groww is not None:
+                    quantity = groww
+                    value = None if row.price is None else figures.money(groww * row.price.value)
+                else:
+                    value = None
             if quantity <= 0:
                 continue
             target = row.target
@@ -114,6 +126,7 @@ def positions(book: Portfolio) -> list[Position]:
                     gain=None if refused is not None else row.gain,
                     invested=None if refused is not None else row.invested,
                     unvouched=refused,
+                    valued=valued,
                 )
             )
         for unlotted in group.without_lots:
@@ -161,26 +174,30 @@ def shared(session: Session, book: Portfolio) -> Shared:
 class Unvouched:
     label: str
     fix: "Fix | None"
+    doubt: "Doubt | None"
+    # Valued at Groww's count; false when the value is not shown.
+    valued: bool
 
 
 def unvouched_of(held: Sequence[Position]) -> tuple[Unvouched, ...]:
-    """The holdings a card values at Groww's count, each once, with where to put them right."""
+    """The holdings a card cannot vouch for, each once across accounts."""
     seen: dict[str, Unvouched] = {}
     for p in held:
         if p.unvouched is not None and p.key not in seen:
-            seen[p.key] = Unvouched(p.label, p.unvouched.fix)
+            seen[p.key] = Unvouched(p.label, p.unvouched.fix, p.unvouched.doubt, p.valued)
     return tuple(sorted(seen.values(), key=lambda u: u.label.lower()))
 
 
 def unvouched_rows(book: Portfolio) -> tuple[Unvouched, ...]:
-    """The same for the rows of Portfolio's book, for the allowance card."""
-    found = []
+    """The same for the rows of Portfolio's book, for the allowance card, each once."""
+    seen: dict[str, Unvouched] = {}
     for group in book.accounts:
         for row in group.holdings:
             refused = _unvouched(row)
-            if refused is not None and row.quantity > 0:
-                found.append(Unvouched(row.label, refused.fix))
-    return tuple(sorted(found, key=lambda u: u.label.lower()))
+            if refused is not None and row.quantity > 0 and row.key not in seen:
+                valued = _groww_count(row, book) is not None
+                seen[row.key] = Unvouched(row.label, refused.fix, refused.doubt, valued)
+    return tuple(sorted(seen.values(), key=lambda u: u.label.lower()))
 
 
 # Next steps.
@@ -307,10 +324,22 @@ class Fix(StrEnum):
     ALERTS = "alerts"
 
 
+class Doubt(StrEnum):
+    """Why the app cannot vouch for a holding's ledger, in the order it is told."""
+
+    # A split or bonus waits to be confirmed: the count and the price are on different bases.
+    SPLIT_PENDING = "split_pending"
+    # Groww's count differs from the imported trades.
+    COUNT_DIFFERS = "count_differs"
+    # The ledger does not add up.
+    LEDGER = "ledger"
+
+
 @dataclass(frozen=True)
 class Refused:
     reason: str
     fix: Fix | None = None
+    doubt: Doubt | None = None
 
 
 @dataclass(frozen=True)
@@ -346,12 +375,16 @@ def _units(quantity: Decimal) -> str:
 
 
 def _unvouched(row: HoldingValue) -> Refused | None:
-    """Why the ledger's figures for one holding cannot be trusted against its price."""
-    blocking = [issue for issue in row.book.issues if issue.kind not in NOT_BLOCKING]
-    if blocking:
+    """Why the ledger's figures for one holding cannot be trusted against its price. A split or
+    bonus waiting comes first: after a real split Groww's count differs too, and confirming the
+    split is what puts both right.
+    """
+    if row.quantity > 0 and row.pending_actions:
         return Refused(
-            f"The ledger of {row.label} does not add up yet: {describe(blocking[0], row.book)}",
-            Fix.PORTFOLIO,
+            f"A split or bonus of {row.label} is waiting to be confirmed, so its share count "
+            "and its price are on different bases. Confirm it in Alerts.",
+            Fix.ALERTS,
+            Doubt.SPLIT_PENDING,
         )
     check = row.reconciliation
     if check is not None and check.status is Reconciliation.UNRECONCILED:
@@ -361,14 +394,29 @@ def _unvouched(row: HoldingValue) -> Refused | None:
             f"{held}, so the comparison would pair the wrong count with the price. Upload the "
             "Groww trade export on Portfolio.",
             Fix.PORTFOLIO,
+            Doubt.COUNT_DIFFERS,
         )
-    if row.quantity > 0 and row.pending_actions:
+    blocking = [issue for issue in row.book.issues if issue.kind not in NOT_BLOCKING]
+    if blocking:
         return Refused(
-            f"A split or bonus of {row.label} is waiting to be confirmed, so its share count "
-            "and its price are on different bases. Confirm it in Alerts.",
-            Fix.ALERTS,
+            f"The ledger of {row.label} does not add up yet: {describe(blocking[0], row.book)}",
+            Fix.PORTFOLIO,
+            Doubt.LEDGER,
         )
     return None
+
+
+def _groww_count(row: HoldingValue, book: Portfolio) -> Decimal | None:
+    """Groww's count of the holding, when its snapshot is no older than his latest recorded
+    trade in it; None when there is none to fall back on.
+    """
+    check = row.reconciliation
+    if check is None or book.broker is None:
+        return None
+    traded = [flow.on for flow in row.flows if not flow.dividend]
+    if traded and book.broker.as_of < max(traded):
+        return None
+    return check.reported
 
 
 def index_card(session: Session, book: Portfolio) -> IndexCard | Refused:
@@ -630,7 +678,7 @@ def where(
     return Where(
         tuple(shares),
         figures.money(sum((p.value for p in priced if p.value is not None), Decimal(0))),
-        tuple(sorted(p.label for p in held if p.value is None)),
+        tuple(sorted(p.label for p in held if p.value is None and not p.hidden)),
         cash,
         cash_on,
         plan_failed,
@@ -663,7 +711,7 @@ def sectors(session: Session, held: Sequence[Position]) -> Sectors:
         (names.get(p.instrument_id or 0, NO_SECTOR), p.value) for p in stocks if p.value is not None
     )
     total = sum((p.value for p in stocks if p.value is not None), Decimal(0))
-    unpriced = sum(1 for p in held if p.stock and p.value is None)
+    unpriced = sum(1 for p in held if p.stock and p.value is None and not p.hidden)
     return Sectors(tuple(bars), figures.money(total), figures.concentrated(bars), unpriced)
 
 
@@ -674,9 +722,11 @@ class Largest:
     name: str
     value: Decimal
     percent: Decimal
-    # Summed over the accounts that hold it. None when any has no lots.
+    # Summed over the accounts that hold it. None when any has no lots or is not vouched for.
     gain: Decimal | None
     gain_percent: Decimal | None
+    # Groww lists it with no lots yet, rather than its gain being withheld.
+    no_lots: bool = False
 
 
 def _summed(values: Sequence[Decimal | None]) -> Decimal | None:
@@ -708,6 +758,7 @@ def largest(held: Sequence[Position]) -> tuple[Largest, ...]:
                 gain_percent=None
                 if gain is None or not invested
                 else figures.percent(gain, invested, Decimal("0.0001")),
+                no_lots=any(p.invested is None and p.unvouched is None for p in members),
             )
         )
     found.sort(key=lambda row: (-row.value, row.label.lower()))
@@ -715,7 +766,7 @@ def largest(held: Sequence[Position]) -> tuple[Largest, ...]:
 
 
 def unpriced_count(held: Sequence[Position]) -> int:
-    return len({p.key for p in held if p.value is None})
+    return len({p.key for p in held if p.value is None and not p.hidden})
 
 
 # The two rules.
