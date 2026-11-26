@@ -143,22 +143,49 @@ def _lock_key(index_code: str) -> int:
     return int.from_bytes(digest.digest(), "big", signed=True)
 
 
-def _upsert_instrument(session: Session, row: Constituent) -> int:
+def _upsert_instruments(session: Session, rows: list[Constituent]) -> dict[str, int]:
+    """Each row's instrument id by ISIN, in one statement. New instruments take their ids in
+    file order, as they did one row at a time.
+    """
     statement = insert(Instrument).values(
-        isin=row.isin, symbol=row.symbol, name=row.name, asset_class=AssetClass.EQUITY
+        [
+            {
+                "isin": row.isin,
+                "symbol": row.symbol,
+                "name": row.name,
+                "asset_class": AssetClass.EQUITY,
+            }
+            for row in rows
+        ]
     )
-    return session.execute(
-        statement.on_conflict_do_update(
-            index_elements=[Instrument.isin],
-            set_={"symbol": statement.excluded.symbol, "name": statement.excluded.name},
-        ).returning(Instrument.id)
-    ).scalar_one()
+    upsert = statement.on_conflict_do_update(
+        index_elements=[Instrument.isin],
+        set_={"symbol": statement.excluded.symbol, "name": statement.excluded.name},
+    ).returning(Instrument.isin, Instrument.id)
+    return {isin: instrument_id for isin, instrument_id in session.execute(upsert)}
 
 
-def _place(session: Session, instrument_id: int, row: Constituent, now: datetime) -> None:
-    # Locked so a sector confirmed or chosen meanwhile waits for this import, then checks
-    # against what it wrote.
-    current = session.get(InstrumentSector, instrument_id, with_for_update=True)
+def _placements(session: Session, instrument_ids: list[int]) -> dict[int, InstrumentSector]:
+    """The current sector of each instrument, locked so a sector confirmed or chosen meanwhile
+    waits for this import, then checks against what it wrote.
+    """
+    found = session.scalars(
+        select(InstrumentSector)
+        .where(InstrumentSector.instrument_id.in_(instrument_ids))
+        .order_by(InstrumentSector.instrument_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return {placement.instrument_id: placement for placement in found}
+
+
+def _place(
+    session: Session,
+    instrument_id: int,
+    current: InstrumentSector | None,
+    row: Constituent,
+    now: datetime,
+) -> None:
     if current is not None and current.basis is SectorBasis.MANUAL:
         current.nse_industry = row.industry
         return
@@ -257,9 +284,13 @@ def import_constituents(
             )
         )
     }
+    # One statement for the instruments and one for their sectors, not a few round trips a
+    # row: an import of the Nifty 500 made about 3,000.
+    ids = _upsert_instruments(session, rows)
+    placements = _placements(session, list(ids.values()))
     listed: set[int] = set()
     for row in rows:
-        instrument_id = _upsert_instrument(session, row)
+        instrument_id = ids[row.isin]
         listed.add(instrument_id)
         if instrument_id not in open_rows:
             session.add(
@@ -271,7 +302,7 @@ def import_constituents(
                 )
             )
             record.added += 1
-        _place(session, instrument_id, row, now)
+        _place(session, instrument_id, placements.get(instrument_id), row, now)
     gone = [instrument_id for instrument_id in open_rows if instrument_id not in listed]
     if gone:
         session.execute(
