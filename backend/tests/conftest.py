@@ -17,6 +17,7 @@ from redis import Redis
 from sqlalchemy import Connection, Engine, func, text, update
 from sqlalchemy.orm import Session
 
+from alphapulse import auth
 from alphapulse.db import create_db_engine
 from alphapulse.logs import RedactingFilter
 from alphapulse.models import TaxProfile
@@ -52,6 +53,24 @@ def pytest_configure(config: pytest.Config) -> None:
     # the disk: about 1 ms a commit in place of 13 to 18 on the VPS. It is a setting of each
     # connection, so the server and its other databases keep theirs.
     os.environ["PGOPTIONS"] = f"{os.environ.get('PGOPTIONS', '')} -c synchronous_commit=off"
+    config.addinivalue_line(
+        "markers", "full_scrypt: hash passwords at the app's cost, for a test of that cost"
+    )
+
+
+@pytest.fixture(autouse=True)
+def _test_cost_scrypt(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Hashes new passwords at n = 2^10 in this process, unless the test is marked
+    `full_scrypt`. A hash names its own parameters, so verifying is unchanged, and the
+    app's cost of 2^15 is a third of a second to a second a hash on the VPS.
+    """
+    if request.node.get_closest_marker("full_scrypt"):
+        yield
+        return
+    app_cost = auth._SCRYPT_N
+    auth._SCRYPT_N = 2**10
+    yield
+    auth._SCRYPT_N = app_cost
 
 
 @pytest.fixture(autouse=True)
