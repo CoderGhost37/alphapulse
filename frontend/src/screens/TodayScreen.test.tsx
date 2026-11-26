@@ -129,6 +129,16 @@ describe('Today with a plan', () => {
     expect(screen.getByText('Buy once the sale money shows in Groww. It can take until the next trading day. Check Available to invest in Groww first.')).toBeInTheDocument()
   })
 
+  it('numbers the buys as step 1 when the plan sells nothing', async () => {
+    stubToday([planned([buy('ICICI Bank'), add('HDFC Bank'), hold('Infosys')])])
+    renderApp('/')
+    await stepOf('Buy and add')
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+    expect(headings).toContain('Step 1. Buy and add')
+    expect(headings.some((heading) => heading?.startsWith('Step 2.'))).toBe(false)
+    expect(screen.queryByRole('region', { name: /Sell and trim/ })).not.toBeInTheDocument()
+  })
+
   it('shows a sale’s size, reason, gain and charges, and no tax on the row', async () => {
     stubToday([planned(ALL)])
     renderApp('/')
