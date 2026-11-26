@@ -1,4 +1,5 @@
 import functools
+import logging
 import os
 from collections.abc import Iterator
 from dataclasses import asdict
@@ -14,6 +15,7 @@ from sqlalchemy import Connection, Engine, func, text, update
 from sqlalchemy.orm import Session
 
 from alphapulse.db import create_db_engine
+from alphapulse.logs import RedactingFilter
 from alphapulse.models import TaxProfile
 from alphapulse.settings import Settings
 from alphapulse.tax.profile import SEEDED_PROFILE
@@ -26,6 +28,22 @@ def pytest_configure(config: pytest.Config) -> None:
         pytest.exit('DATABASE_URL is not set. Run: eval "$(../scripts/dev-db)"', returncode=2)
     if "REDIS_URL" not in os.environ:
         pytest.exit('REDIS_URL is not set. Run: eval "$(../scripts/dev-redis)"', returncode=2)
+
+
+@pytest.fixture(autouse=True)
+def _undo_setup_logging() -> Iterator[None]:
+    """Removes the root handler that `setup_logging` installs when a test runs a command in
+    this process, so later tests see records as the code logged them, whatever ran before.
+    """
+    root = logging.getLogger()
+    level = root.level
+    yield
+    for handler in root.handlers[:]:
+        if any(isinstance(f, RedactingFilter) for f in handler.filters):
+            root.removeHandler(handler)
+            handler.close()
+    root.setLevel(level)
+    logging.captureWarnings(False)
 
 
 @pytest.fixture

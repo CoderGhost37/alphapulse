@@ -239,7 +239,7 @@ def test_the_first_run_backfills_both_from_april_2026_in_30_session_windows(
     assert fii_asks[1] == sessions[-30] - timedelta(days=1)
     assert min(through for through in fii_asks[1:] if through) > HISTORY_START
     (logged,) = [r for r in caplog.records if r.getMessage() == "FII and DII flows stored"]
-    assert (vars(logged)["fii_through"], vars(logged)["requests"]) == (str(FRIDAY), 2 * windows)
+    assert (vars(logged)["fii_through"], vars(logged)["requests"]) == (FRIDAY, 2 * windows)
 
 
 def test_net_is_buy_less_sell_and_each_figure_points_at_its_response(
