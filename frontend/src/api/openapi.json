@@ -10494,6 +10494,14 @@
             "title": "Soon Unknown",
             "type": "integer"
           },
+          "unvouched": {
+            "description": "Holdings whose ledger the app cannot vouch for, valued at Groww's count with no gain and left out of the lots.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewUnvouchedOut"
+            },
+            "title": "Unvouched",
+            "type": "array"
+          },
           "used": {
             "anyOf": [
               {
@@ -10517,7 +10525,8 @@
           "missing_sales",
           "soon",
           "soon_reason",
-          "soon_unknown"
+          "soon_unknown",
+          "unvouched"
         ],
         "title": "OverviewAllowanceOut",
         "type": "object"
@@ -11003,12 +11012,21 @@
             "description": "Holdings with no price, left out of the shares.",
             "title": "Unpriced",
             "type": "integer"
+          },
+          "unvouched": {
+            "description": "Holdings whose ledger the app cannot vouch for, valued at Groww's count with no gain and left out of the lots.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewUnvouchedOut"
+            },
+            "title": "Unvouched",
+            "type": "array"
           }
         },
         "required": [
           "reason",
           "holdings",
-          "unpriced"
+          "unpriced",
+          "unvouched"
         ],
         "title": "OverviewLargestOut",
         "type": "object"
@@ -11306,6 +11324,14 @@
             "description": "Stocks with no price, left out of the shares.",
             "title": "Unpriced",
             "type": "integer"
+          },
+          "unvouched": {
+            "description": "Holdings whose ledger the app cannot vouch for, valued at Groww's count with no gain and left out of the lots.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewUnvouchedOut"
+            },
+            "title": "Unvouched",
+            "type": "array"
           }
         },
         "required": [
@@ -11313,7 +11339,8 @@
           "bars",
           "stock_value",
           "heavy",
-          "unpriced"
+          "unpriced",
+          "unvouched"
         ],
         "title": "OverviewSectorsOut",
         "type": "object"
@@ -11578,6 +11605,31 @@
         "title": "OverviewTwinPointOut",
         "type": "object"
       },
+      "OverviewUnvouchedOut": {
+        "properties": {
+          "fix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Fix"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where to put its ledger right."
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "fix"
+        ],
+        "title": "OverviewUnvouchedOut",
+        "type": "object"
+      },
       "OverviewWhereOut": {
         "properties": {
           "cash": {
@@ -11650,6 +11702,14 @@
             },
             "title": "Unpriced",
             "type": "array"
+          },
+          "unvouched": {
+            "description": "Holdings whose ledger the app cannot vouch for, valued at Groww's count with no gain and left out of the lots.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewUnvouchedOut"
+            },
+            "title": "Unvouched",
+            "type": "array"
           }
         },
         "required": [
@@ -11660,7 +11720,8 @@
           "cash",
           "cash_on",
           "fund_list_known",
-          "trend_calm_known"
+          "trend_calm_known",
+          "unvouched"
         ],
         "title": "OverviewWhereOut",
         "type": "object"

@@ -70,9 +70,12 @@ class Position:
     scheme: bool
     metal: bool
     value: Decimal | None
-    # Value less what the open lots cost, and that cost. None for a Groww holding with no lots.
+    # Value less what the open lots cost, and that cost. None for a Groww holding with no lots,
+    # and for one whose ledger the app cannot vouch for.
     gain: Decimal | None
     invested: Decimal | None
+    # Why the ledger's count cannot be trusted: the holding is then valued at Groww's count.
+    unvouched: "Refused | None" = None
 
     @property
     def stock(self) -> bool:
@@ -80,10 +83,20 @@ class Position:
 
 
 def positions(book: Portfolio) -> list[Position]:
+    """What he holds. A holding whose ledger fails `_unvouched` is valued at Groww's count, which
+    is what he holds, with no gain, so every card pairs a count it can trust with the price.
+    """
     found = []
     for group in book.accounts:
         for row in group.holdings:
-            if row.quantity <= 0:
+            refused = _unvouched(row)
+            check = row.reconciliation
+            quantity = row.quantity
+            value = row.value
+            if refused is not None and check is not None:
+                quantity = check.reported
+                value = None if row.price is None else figures.money(quantity * row.price.value)
+            if quantity <= 0:
                 continue
             target = row.target
             isin = target.isin if isinstance(target, Instrument) else None
@@ -97,9 +110,10 @@ def positions(book: Portfolio) -> list[Position]:
                     scheme=not isinstance(target, Instrument),
                     metal=isinstance(target, Instrument)
                     and target.asset_class is not AssetClass.EQUITY,
-                    value=row.value,
-                    gain=row.gain,
-                    invested=row.invested,
+                    value=value,
+                    gain=None if refused is not None else row.gain,
+                    invested=None if refused is not None else row.invested,
+                    unvouched=refused,
                 )
             )
         for unlotted in group.without_lots:
@@ -141,6 +155,32 @@ def shared(session: Session, book: Portfolio) -> Shared:
         books={row.holding: row.book for row in rows},
         tax_classes={row.holding: tax_class_of(session, row.target) for row in rows},
     )
+
+
+@dataclass(frozen=True)
+class Unvouched:
+    label: str
+    fix: "Fix | None"
+
+
+def unvouched_of(held: Sequence[Position]) -> tuple[Unvouched, ...]:
+    """The holdings a card values at Groww's count, each once, with where to put them right."""
+    seen: dict[str, Unvouched] = {}
+    for p in held:
+        if p.unvouched is not None and p.key not in seen:
+            seen[p.key] = Unvouched(p.label, p.unvouched.fix)
+    return tuple(sorted(seen.values(), key=lambda u: u.label.lower()))
+
+
+def unvouched_rows(book: Portfolio) -> tuple[Unvouched, ...]:
+    """The same for the rows of Portfolio's book, for the allowance card."""
+    found = []
+    for group in book.accounts:
+        for row in group.holdings:
+            refused = _unvouched(row)
+            if refused is not None and row.quantity > 0:
+                found.append(Unvouched(row.label, refused.fix))
+    return tuple(sorted(found, key=lambda u: u.label.lower()))
 
 
 # Next steps.
@@ -439,16 +479,16 @@ class Soon:
 
 
 def turning_soon(book: Portfolio, inputs: Shared) -> Soon:
-    """Equity lots at a gain he could sell long-term within `figures.SOON_DAYS`. A holding with
-    a split or bonus waiting has its count and price on different bases, and a locked ELSS lot
-    cannot be sold on its long-term day, so both are left out.
+    """Equity lots at a gain he could sell long-term within `figures.SOON_DAYS`. A holding whose
+    ledger fails `_unvouched` has lots the app cannot trust, and a locked ELSS lot cannot be sold
+    on its long-term day, so both are left out.
     """
     today = book.as_of
     found = []
     unknown = 0
     for group in book.accounts:
         for row in group.holdings:
-            if row.quantity <= 0 or row.price is None or row.pending_actions:
+            if row.quantity <= 0 or row.price is None or _unvouched(row) is not None:
                 continue
             tax_class = inputs.tax_classes[row.holding]
             if tax_class.asset_class not in EQUITY_CLASSES:

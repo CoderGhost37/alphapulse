@@ -227,6 +227,27 @@ def test_a_groww_count_the_trades_do_not_match_withholds_the_comparison(book: En
     assert (index["fix"], index["value"]) == ("portfolio", None)
 
 
+def test_a_holding_groww_counts_differently_is_valued_at_growws_count_with_no_gain(
+    book: Engine,
+) -> None:
+    with Session(book) as session:
+        reliance = session.scalars(select(Instrument).where(Instrument.isin == RELIANCE)).one()
+        groww(session, date(2026, 11, 19), [(reliance.id, "7", "1000")])
+        session.commit()
+
+    body = overview(book)
+
+    flagged = [{"label": "RELIANCE", "fix": "portfolio"}]
+    assert body["where"]["slices"] == [
+        {"kind": "other_stock", "value": "8750.00", "percent": "100.00"}
+    ]
+    assert body["sectors"]["bars"][0]["value"] == "8750.00"
+    (holding,) = body["largest"]["holdings"]
+    assert (holding["value"], holding["gain"], holding["gain_percent"]) == ("8750.00", None, None)
+    for card in ("where", "sectors", "largest", "allowance"):
+        assert body[card]["unvouched"] == flagged, card
+
+
 def test_a_split_waiting_to_be_confirmed_withholds_the_comparison(
     book: Engine, tmp_path: Path
 ) -> None:
@@ -360,6 +381,7 @@ def test_a_card_that_fails_says_so_and_the_others_still_show(
         "stock_value": None,
         "heavy": None,
         "unpriced": 0,
+        "unvouched": [],
     }
     assert body["index"]["value"] == "12500.00"
     assert body["largest"]["holdings"][0]["label"] == "RELIANCE"
@@ -721,3 +743,13 @@ def test_lots_that_cannot_be_read_say_so_and_the_allowance_still_shows(
         "The lots could not be read, so lots turning long-term are not shown."
     )
     assert card["used"] == "0.00"
+
+
+def test_lots_of_a_holding_groww_counts_differently_are_not_listed(ruled: Session) -> None:
+    account = demat(ruled)
+    reliance = instrument(ruled, RELIANCE, "RELIANCE")
+    close(ruled, reliance, date(2026, 11, 19), "1250")
+    trade(ruled, account, RELIANCE, entry(BUY, date(2025, 12, 1), "10", "1000"))
+    groww(ruled, date(2026, 11, 19), [(reliance.id, "4", "1000")])
+
+    assert soon(ruled).lots == ()

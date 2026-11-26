@@ -101,6 +101,18 @@ export const ONE_POINT = 'Your value is one point, for today: past holdings cann
 export const GAIN_LABEL = 'Gain since your first trade, sold and held'
 export const TWIN_GAIN_LABEL = 'The index’s gain'
 
+/** Why a card values some holdings at Groww's count: one sentence per place to put them right. */
+export function unvouchedLines(items: readonly { label: string; fix: 'portfolio' | 'alerts' | null }[], lots: boolean): string[] {
+  const outcome = (many: boolean) =>
+    lots ? `so ${many ? 'their' : 'its'} lots are left out of this list` : `so ${many ? 'they are' : 'it is'} valued at Groww’s count with no gain`
+  const imports = items.filter((item) => item.fix !== 'alerts').map((item) => item.label)
+  const splits = items.filter((item) => item.fix === 'alerts').map((item) => item.label)
+  const lines: string[] = []
+  if (imports.length > 0) lines.push(`Groww’s count of ${listed(imports)} differs from your imported trades, ${outcome(imports.length > 1)}. Import the trades.`)
+  if (splits.length > 0) lines.push(`A split or bonus of ${listed(splits)} waits to be confirmed, ${outcome(splits.length > 1)}.`)
+  return lines
+}
+
 export function fixLink(fix: 'portfolio' | 'alerts'): { to: string; text: string } {
   return fix === 'portfolio' ? { to: '/portfolio', text: 'Put it right on Portfolio' } : { to: '/alerts', text: 'Confirm it in Alerts' }
 }

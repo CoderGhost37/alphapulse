@@ -7239,6 +7239,11 @@ export interface components {
              * @default 0
              */
             soon_unknown: number;
+            /**
+             * Unvouched
+             * @description Holdings whose ledger the app cannot vouch for, valued at Groww's count with no gain and left out of the lots.
+             */
+            unvouched: components["schemas"]["OverviewUnvouchedOut"][];
             /** Used */
             used: string | null;
         };
@@ -7388,6 +7393,11 @@ export interface components {
              * @default 0
              */
             unpriced: number;
+            /**
+             * Unvouched
+             * @description Holdings whose ledger the app cannot vouch for, valued at Groww's count with no gain and left out of the lots.
+             */
+            unvouched: components["schemas"]["OverviewUnvouchedOut"][];
         };
         /** OverviewLeftOutOut */
         OverviewLeftOutOut: {
@@ -7513,6 +7523,11 @@ export interface components {
              * @default 0
              */
             unpriced: number;
+            /**
+             * Unvouched
+             * @description Holdings whose ledger the app cannot vouch for, valued at Groww's count with no gain and left out of the lots.
+             */
+            unvouched: components["schemas"]["OverviewUnvouchedOut"][];
         };
         /** OverviewShareOut */
         OverviewShareOut: {
@@ -7609,6 +7624,13 @@ export interface components {
              */
             twin: string;
         };
+        /** OverviewUnvouchedOut */
+        OverviewUnvouchedOut: {
+            /** @description Where to put its ledger right. */
+            fix: components["schemas"]["Fix"] | null;
+            /** Label */
+            label: string;
+        };
         /** OverviewWhereOut */
         OverviewWhereOut: {
             /**
@@ -7639,6 +7661,11 @@ export interface components {
              * @description Held with no price yet.
              */
             unpriced: string[];
+            /**
+             * Unvouched
+             * @description Holdings whose ledger the app cannot vouch for, valued at Groww's count with no gain and left out of the lots.
+             */
+            unvouched: components["schemas"]["OverviewUnvouchedOut"][];
         };
         /** ParseOut */
         ParseOut: {

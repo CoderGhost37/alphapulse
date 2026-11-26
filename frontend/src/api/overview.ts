@@ -17,6 +17,7 @@ export type OverviewTrendCalmRule = Schemas['OverviewTrendCalmRuleOut']
 export type OverviewFreshness = Schemas['OverviewFreshnessOut']
 export type OverviewFresh = Schemas['OverviewFreshOut']
 export type MoneyKind = Schemas['MoneyKind']
+export type OverviewUnvouched = Schemas['OverviewUnvouchedOut']
 
 export function useOverview() {
   return useQuery({

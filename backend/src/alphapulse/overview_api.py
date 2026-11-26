@@ -132,6 +132,21 @@ class OverviewIndexOut(OverviewCardOut):
     left_out: OverviewLeftOutOut | None = None
 
 
+class OverviewUnvouchedOut(BaseModel):
+    label: str
+    fix: Fix | None = Field(description="Where to put its ledger right.")
+
+
+UNVOUCHED = (
+    "Holdings whose ledger the app cannot vouch for, valued at Groww's count with no gain and "
+    "left out of the lots."
+)
+
+
+def _unvouched(found: tuple[read.Unvouched, ...]) -> list[OverviewUnvouchedOut]:
+    return [OverviewUnvouchedOut(label=u.label, fix=u.fix) for u in found]
+
+
 class OverviewSoonOut(BaseModel):
     name: str
     long_term_on: date
@@ -164,6 +179,7 @@ class OverviewAllowanceOut(OverviewCardOut):
     )
     soon_reason: str | None = Field(default=None, description="Why `soon` is null.")
     soon_unknown: int = Field(default=0, description="Equity lots with no tax term to place.")
+    unvouched: list[OverviewUnvouchedOut] = Field(default_factory=list, description=UNVOUCHED)
 
 
 class OverviewSliceOut(BaseModel):
@@ -181,6 +197,7 @@ class OverviewWhereOut(OverviewCardOut):
     cash_on: date | None = None
     fund_list_known: bool = False
     trend_calm_known: bool = False
+    unvouched: list[OverviewUnvouchedOut] = Field(default_factory=list, description=UNVOUCHED)
 
 
 class OverviewShareOut(BaseModel):
@@ -195,6 +212,7 @@ class OverviewSectorsOut(OverviewCardOut):
     stock_value: str | None = None
     heavy: OverviewShareOut | None = Field(default=None, description="A named sector above 25%.")
     unpriced: int = Field(default=0, description="Stocks with no price, left out of the shares.")
+    unvouched: list[OverviewUnvouchedOut] = Field(default_factory=list, description=UNVOUCHED)
 
 
 class OverviewHoldingOut(BaseModel):
@@ -211,6 +229,7 @@ class OverviewLargestOut(OverviewCardOut):
     reason: str | None = None
     holdings: list[OverviewHoldingOut] = Field(default_factory=list)
     unpriced: int = Field(default=0, description="Holdings with no price, left out of the shares.")
+    unvouched: list[OverviewUnvouchedOut] = Field(default_factory=list, description=UNVOUCHED)
 
 
 class OverviewFundRuleOut(OverviewCardOut):
@@ -377,6 +396,7 @@ def _allowance(db: Session, book: Portfolio, inputs: read.Shared) -> OverviewAll
         ],
         soon_reason=SOON_FAILED if soon is None else None,
         soon_unknown=0 if soon is None else soon.unknown,
+        unvouched=_unvouched(read.unvouched_rows(book)),
     )
 
 
@@ -395,6 +415,7 @@ def _where(
         cash_on=found.cash_on,
         fund_list_known=known.fund_list is not None,
         trend_calm_known=known.trend_calm is not None,
+        unvouched=_unvouched(read.unvouched_of(held)),
     )
 
 
@@ -405,6 +426,7 @@ def _sectors(db: Session, held: list[read.Position]) -> OverviewSectorsOut:
         stock_value=_money(found.stock_value),
         heavy=None if found.heavy is None else _share(found.heavy),
         unpriced=found.unpriced,
+        unvouched=_unvouched(read.unvouched_of([p for p in held if p.stock])),
     )
 
 
@@ -423,6 +445,7 @@ def _largest(held: list[read.Position]) -> OverviewLargestOut:
             for row in read.largest(held)
         ],
         unpriced=read.unpriced_count(held),
+        unvouched=_unvouched(read.unvouched_of(held)),
     )
 
 

@@ -12,6 +12,7 @@ import {
   type OverviewNextSteps,
   type OverviewSectors,
   type OverviewTrendCalmRule,
+  type OverviewUnvouched,
   type OverviewWhere,
 } from '../api/overview'
 import { BarList } from '../components/BarList'
@@ -71,6 +72,7 @@ import {
   trendCalmRecordLine,
   unknownListsLine,
   unpricedLine,
+  unvouchedLines,
 } from './overviewSentences'
 import { ACTION_TAG, nextStepLine, waitingNote } from './pickSentences'
 import styles from './OverviewScreen.module.css'
@@ -119,6 +121,21 @@ function More({ to, children }: { to: string; children: ReactNode }) {
     <Link to={to} className={styles.more}>
       {children}
     </Link>
+  )
+}
+
+function UnvouchedNote({ items, lots = false }: { items: readonly OverviewUnvouched[]; lots?: boolean }) {
+  if (items.length === 0) return null
+  const fix = fixLink(items.some((item) => item.fix !== 'alerts') ? 'portfolio' : 'alerts')
+  return (
+    <>
+      {unvouchedLines(items, lots).map((line) => (
+        <p key={line} className={styles.attention}>
+          {line}
+        </p>
+      ))}
+      <More to={fix.to}>{fix.text}</More>
+    </>
   )
 }
 
@@ -271,6 +288,7 @@ function AllowanceCard({ allowance }: { allowance: OverviewAllowance }) {
         </ul>
       )}
       {unknown && <p className={styles.small}>{unknown}</p>}
+      <UnvouchedNote items={allowance.unvouched} lots />
       <More to="/portfolio/tax">Portfolio, Tax</More>
     </Card>
   )
@@ -295,6 +313,7 @@ function WhereCard({ where }: { where: OverviewWhere }) {
       {where.cash !== null && where.cash_on !== null && <p className={styles.text}>{cashLine(where.cash, where.cash_on)}</p>}
       {unpriced && <p className={styles.small}>{unpriced}</p>}
       {lists && <p className={styles.small}>{lists}</p>}
+      <UnvouchedNote items={where.unvouched} />
       <More to="/portfolio">See holdings</More>
     </Card>
   )
@@ -322,6 +341,7 @@ function SectorsCard({ sectors, holdsAnything }: { sectors: OverviewSectors; hol
         </>
       )}
       {unpriced && <p className={styles.small}>{unpriced}</p>}
+      <UnvouchedNote items={sectors.unvouched} />
       <More to="/portfolio">See holdings</More>
     </Card>
   )
@@ -347,6 +367,7 @@ function LargestCard({ largest }: { largest: OverviewLargest }) {
         />
       )}
       {unpriced && <p className={styles.small}>{unpriced}</p>}
+      <UnvouchedNote items={largest.unvouched} />
       <More to="/portfolio">See holdings</More>
     </Card>
   )

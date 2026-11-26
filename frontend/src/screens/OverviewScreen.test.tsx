@@ -60,6 +60,7 @@ function overview(overrides: Partial<Overview> = {}): Overview {
       soon: [{ name: 'HDFCBANK', long_term_on: '2026-12-08', quantity: '14', units: false, gain: '2100.00' }],
       soon_reason: null,
       soon_unknown: 0,
+      unvouched: [],
     },
     where: {
       reason: null,
@@ -74,6 +75,7 @@ function overview(overrides: Partial<Overview> = {}): Overview {
       cash_on: '2026-11-20',
       fund_list_known: true,
       trend_calm_known: false,
+      unvouched: [],
     },
     sectors: {
       reason: null,
@@ -84,6 +86,7 @@ function overview(overrides: Partial<Overview> = {}): Overview {
       stock_value: '325000.00',
       heavy: { label: 'Banks', value: '200000.00', percent: '61.54' },
       unpriced: 0,
+      unvouched: [],
     },
     largest: {
       reason: null,
@@ -92,6 +95,7 @@ function overview(overrides: Partial<Overview> = {}): Overview {
         { key: 'INE040A01034', label: 'HDFCBANK', name: 'HDFC Bank Ltd', value: '200000.00', percent: '32.05', gain: null, gain_percent: null },
       ],
       unpriced: 0,
+      unvouched: [],
     },
     fund_picks: { reason: null, month: '2026-10-01', next_due: '2026-12-12', held: 9, size: 25 },
     trend_calm: {
@@ -361,7 +365,7 @@ describe('Overview', () => {
   })
 
   it('says he holds no stocks when he holds only funds and ETFs', async () => {
-    stub(overview({ sectors: { reason: null, bars: [], stock_value: '0.00', heavy: null, unpriced: 0 } }))
+    stub(overview({ sectors: { reason: null, bars: [], stock_value: '0.00', heavy: null, unpriced: 0, unvouched: [] } }))
     renderApp('/overview')
     await ready()
     expect(card('Your stocks by sector').getByText('You hold no stocks, only funds and ETFs.')).toBeInTheDocument()
@@ -372,6 +376,26 @@ describe('Overview', () => {
     renderApp('/overview')
     await ready()
     expect(card('Fund picks').getByText('Next list: the Nov 2026 files have been due since 12 Dec 2026.')).toBeInTheDocument()
+  })
+
+  it('says which holdings it values at Groww’s count, with the link to import their trades', async () => {
+    const flagged = [{ label: 'RELIANCE', fix: 'portfolio' as const }]
+    const base = overview()
+    stub(
+      overview({
+        where: { ...base.where, unvouched: flagged },
+        sectors: { ...base.sectors, unvouched: flagged },
+        largest: { ...base.largest, unvouched: flagged },
+        allowance: { ...base.allowance, unvouched: flagged },
+      }),
+    )
+    renderApp('/overview')
+    await ready()
+    for (const name of ['Where your money is', 'Your stocks by sector', 'Largest holdings']) {
+      expect(card(name).getByText('Groww’s count of RELIANCE differs from your imported trades, so it is valued at Groww’s count with no gain. Import the trades.')).toBeInTheDocument()
+      expect(card(name).getByRole('link', { name: 'Put it right on Portfolio' })).toHaveAttribute('href', '/portfolio')
+    }
+    expect(card('This year’s tax-free allowance').getByText(/so its lots are left out of this list/)).toBeInTheDocument()
   })
 
   it('gives the two rules the same four lines', async () => {
@@ -423,7 +447,7 @@ describe('Overview', () => {
     stub(
       overview({
         index: { ...overview().index, reason: 'A holding in the ledger has no price yet, so the value today is not known.', points: [] },
-        sectors: { reason: FAILED, bars: [], stock_value: null, heavy: null, unpriced: 0 },
+        sectors: { reason: FAILED, bars: [], stock_value: null, heavy: null, unpriced: 0, unvouched: [] },
       }),
     )
     renderApp('/overview')
@@ -437,8 +461,8 @@ describe('Overview', () => {
     stub(
       overview({
         where: { ...overview().where, slices: [], total: '0.00', cash: null, cash_on: null },
-        largest: { reason: null, holdings: [], unpriced: 0 },
-        sectors: { reason: null, bars: [], stock_value: '0.00', heavy: null, unpriced: 0 },
+        largest: { reason: null, holdings: [], unpriced: 0, unvouched: [] },
+        sectors: { reason: null, bars: [], stock_value: '0.00', heavy: null, unpriced: 0, unvouched: [] },
       }),
     )
     renderApp('/overview')
