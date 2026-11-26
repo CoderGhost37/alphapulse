@@ -8,10 +8,12 @@ sells more than it holds: when he takes out more than it is worth that day, it p
 has and the rest is short, what he took out beyond what the index would have had. The two are
 then compared with what each paid out counted, so they stay like with like.
 
-A flow counts in the month it happened, even when it is priced at the close of the month
-before, as a buy on a Saturday the 1st is. A flow after the last stored close counts in a
-point of its own, dated by the flow and priced at that close. A flow whose close is more than
-`STALE_DAYS` days before it is not priced: the stored index has a gap there.
+Each month's point is at its last close and counts the flows of that whole month, so a flow
+counts in the month it happened, even when it is priced at the close of the month before, as a
+buy on a Saturday the 1st is. The point at the latest close counts only the flows up to that
+close: each trade after it, in the same month or later, gets a point of its own, dated by the
+trade and priced at that close. A flow whose close is more than `STALE_DAYS` days before it is
+not priced: the stored index has a gap there.
 
 Dividends are not in the index, and an index fund's yearly cost is not taken off.
 """
@@ -58,8 +60,8 @@ class Twin:
     value: Decimal
     # The index close the value is at.
     as_of: date
-    # The last close of each month from the first flow's, then the latest close, or the last
-    # flow when it is after that close.
+    # The last close of each month from the first flow's, the latest close, then each trade day
+    # after it.
     points: tuple[Point, ...]
     # The first day he took out more than the twin was worth. None when it never ran short.
     short_since: date | None
@@ -171,13 +173,14 @@ def index_twin(flows: Sequence[tuple[date, Decimal]], closes: Sequence[Close]) -
             put_in = state.bought - state.taken_out
             points.append(Point(day, _money(put_in), _money(worth), days[at]))
 
+        latest_close = len(days) - 1
         for k in shown:
-            apply_until(_month_end(days[k]))
+            apply_until(days[k] if k == latest_close else _month_end(days[k]))
             point(days[k], k)
-        if next_flow < len(priced):
-            last = priced[-1][0]
-            apply_until(last)
-            point(last, len(days) - 1)
+        while next_flow < len(priced):
+            later = priced[next_flow][0]
+            apply_until(later)
+            point(later, latest_close)
     latest = points[-1]
     return Twin(
         bought=_money(state.bought),

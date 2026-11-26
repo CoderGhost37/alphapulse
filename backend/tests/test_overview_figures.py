@@ -144,6 +144,16 @@ def test_a_flow_after_the_last_close_has_its_own_point_priced_at_that_close() ->
     assert found.as_of == date(2026, 11, 27)
 
 
+def test_a_buy_the_day_after_the_last_close_in_the_same_month_has_its_own_point() -> None:
+    found = twin([(date(2026, 11, 2), "-1200"), (date(2026, 11, 4), "-500")])
+
+    # 3 Nov's point is before the 4 Nov buy, which is priced at 3 Nov's 125.
+    assert found.points == (
+        Point(date(2026, 11, 3), D("1200.00"), D("1250.00"), date(2026, 11, 3)),
+        Point(date(2026, 11, 4), D("1700.00"), D("1750.00"), date(2026, 11, 3)),
+    )
+
+
 def test_no_point_comes_before_the_first_rupee() -> None:
     found = twin([(date(2026, 11, 1), "-1100")])
 
