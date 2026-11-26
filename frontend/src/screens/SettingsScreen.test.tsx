@@ -431,3 +431,14 @@ describe('Settings exit loads', () => {
     expect(loads.getByRole('link', { name: 'Funds' })).toHaveAttribute('href', '/funds')
   })
 })
+
+describe('Settings parts not built', () => {
+  it('shows no placeholder card or build item number', async () => {
+    fakeApi()
+    renderApp('/settings')
+    await card('Tax profile')
+    expect(screen.queryByText('Not available yet')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Item \d+$/)).not.toBeInTheDocument()
+    for (const title of ['Indicator defaults', 'Channels', 'Tokens']) expect(screen.queryByRole('region', { name: title })).not.toBeInTheDocument()
+  })
+})
