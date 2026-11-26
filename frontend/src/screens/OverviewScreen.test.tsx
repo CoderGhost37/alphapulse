@@ -223,11 +223,18 @@ describe('Overview', () => {
     expect(index.getByText('Gain since your first trade, sold and held').nextSibling).toHaveTextContent('Up ▲+₹24,000.00')
     expect(index.getByRole('img', { name: /Your holdings are worth ₹6,24,000/ })).toBeInTheDocument()
     expect(index.getByText('Your holdings, 26 Nov 2026')).toBeInTheDocument()
-    expect(index.getByText(/Your own value is one point, for today/)).toBeVisible()
+    expect(index.getByText(/Your value is one point, for today/)).toBeVisible()
     expect(index.getByText(/A real index fund would be a little ahead of this line/)).toBeInTheDocument()
     expect(index.getByText(/Cash dividends you received are not counted, while a mutual fund’s NAV includes its own/)).toBeInTheDocument()
     expect(index.queryByText(/Dividends are left out on both sides/)).not.toBeInTheDocument()
     expect(index.getByText(/Groww also lists 2 holdings with no lots yet, worth ₹45,000/)).toBeInTheDocument()
+  })
+
+  it('gives one date when his prices and the index close on the same day', async () => {
+    stub(overview({ index: { ...overview().index, value_as_of: '2026-11-25' } }))
+    renderApp('/overview')
+    await ready()
+    expect(card('Your money against an index fund').getByText('Both at the closes of 25 Nov 2026')).toBeInTheDocument()
   })
 
   it('never shows the index as worth less than nothing when he took out more than it had', async () => {

@@ -211,7 +211,7 @@ function IndexCard({ index }: { index: OverviewIndex }) {
               name="Nifty 50, no dividends"
               compare={{ name: 'Put in, net', values: index.points.map((point) => point.put_in) }}
               mark={{ name: `Your holdings, ${formatIstDate(index.value_as_of)}`, value: index.value }}
-              height={120}
+              height={104}
               format={formatRupees}
             />
           )}

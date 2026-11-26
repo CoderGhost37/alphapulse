@@ -21,7 +21,7 @@
 
 .card {
   height: 100%;
-  gap: var(--ap-space-3);
+  gap: var(--ap-space-2);
 }
 
 .rules {
@@ -150,7 +150,7 @@
 .figures {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--ap-space-2) var(--ap-space-4);
+  gap: var(--ap-space-1) var(--ap-space-4);
   margin: 0;
 }
 

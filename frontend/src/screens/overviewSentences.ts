@@ -69,6 +69,7 @@ export function shortLine(index: OverviewIndex): string | null {
 /** `Your prices up to 19 Nov 2026 · the index's close of 19 Nov 2026` */
 export function indexDatesLine(index: OverviewIndex): string | null {
   if (index.value_as_of === null || index.twin_as_of === null) return null
+  if (index.value_as_of === index.twin_as_of) return `Both at the closes of ${formatIstDate(index.twin_as_of)}`
   return `Your prices up to ${formatIstDate(index.value_as_of)} · the index’s close of ${formatIstDate(index.twin_as_of)}`
 }
 
@@ -83,10 +84,10 @@ export function indexSummary(index: OverviewIndex): string {
   return `The rupees you put in, net, and the same rupees in ${INDEX} at each month end from ${formatIstMonth(first.day)} to ${formatIstDate(last.day)}, when the index was worth ${formatRupees(last.twin)}. Your holdings are worth ${formatRupees(index.value)}.`
 }
 
-export const INDEX_ABOUT = 'Every rupee you put into the holdings in the ledger, on the same days, in the Nifty 50 index without its dividends.'
+export const INDEX_ABOUT = 'The same rupees, on the same days, in the Nifty 50 index without its dividends.'
 export const INDEX_DETAIL =
   'A real index fund would be a little ahead of this line, by its dividends less its small cost. Your side counts the stocks, mutual funds and gold and silver ETFs whose trades are in the ledger. Cash dividends you received are not counted, while a mutual fund’s NAV includes its own.'
-export const ONE_POINT = 'Your own value is one point, for today: the app cannot yet replay your past holdings day by day, because old prices change after a split while past share counts do not.'
+export const ONE_POINT = 'Your value is one point, for today: past holdings cannot yet be replayed day by day, as old prices change after a split and old share counts do not.'
 export const GAIN_LABEL = 'Gain since your first trade, sold and held'
 export const TWIN_GAIN_LABEL = 'The index’s gain'
 
@@ -96,8 +97,8 @@ export function fixLink(fix: 'portfolio' | 'alerts'): { to: string; text: string
 
 export function leftOutLine(count: number, value: string, unpriced: number): string | null {
   if (count === 0) return null
-  const priced = unpriced > 0 ? `, ${unpriced} of them with no price yet` : ''
-  return `Groww also lists ${count} ${count === 1 ? 'holding' : 'holdings'} with no lots yet, worth ${formatRupees(value)} at the latest stored closes${priced}. This card leaves ${count === 1 ? 'it' : 'them'} out.`
+  const priced = unpriced > 0 ? `, ${unpriced} with no price yet` : ''
+  return `Groww also lists ${count} ${count === 1 ? 'holding' : 'holdings'} with no lots yet, worth ${formatRupees(value)}${priced}; this card leaves ${count === 1 ? 'it' : 'them'} out.`
 }
 
 export function allowanceLine(used: string, allowance: string, left: string): string {
