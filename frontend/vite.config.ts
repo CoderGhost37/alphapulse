@@ -17,5 +17,9 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
+    // vitest's default is one worker less than the CPUs, which is one on the 2-CPU VPS.
+    maxWorkers: 2,
+    // A loaded host can take several times the default 5 s; a test that hangs still fails.
+    testTimeout: 30_000,
   },
 })
