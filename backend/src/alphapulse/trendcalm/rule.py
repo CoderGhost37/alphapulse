@@ -45,7 +45,8 @@ SLOTS = 20
 # The rank a member over a year old stays at.
 KEEP_RANK = 50
 # The rank a member under a year old and at or below its entry price stays at. One under a year
-# old and above its entry price stays at any rank, and outside the universe too.
+# old and above its entry price stays at any rank, and outside the universe too. A member that
+# is no longer in `UNIVERSE_INDEX` has no stored closes, so it has no price and leaves.
 YOUNG_LOSER_KEEP_RANK = 30
 SECTOR_CAP = 5
 UNIVERSE_SIZE = 200
@@ -167,8 +168,9 @@ def constants_text() -> list[tuple[str, str]]:
         (
             "Stays",
             f"Over a year old: rank {KEEP_RANK} or better. Under a year old and above its entry "
-            "price: any rank, and outside the universe too. Under a year old and at or below "
-            f"its entry price: rank {YOUNG_LOSER_KEEP_RANK} or better",
+            "price: any rank, and outside the universe too while it is still in the "
+            f"{UNIVERSE_INDEX} and has a price. Under a year old and at or below its entry "
+            f"price: rank {YOUNG_LOSER_KEEP_RANK} or better",
         ),
         (
             "Sector cap",
@@ -881,9 +883,10 @@ class LeftLine:
     fund_rank: int | None
     # It leaves at a review still to trade: it is a member until `left_on`.
     pending: bool = False
-    # None when he holds none, when it is still to leave, when his imported trades do not
-    # account for the shares Groww shows, so their dates and prices are not known, or when no
-    # current close says whether a lot under a year old is in profit.
+    # None when he holds none, when it is still to leave, when Groww's sync is not his whole
+    # book today, when his imported trades do not account for the shares Groww shows, so their
+    # dates and prices are not known, or when no current close says whether a lot under a year
+    # old is in profit.
     own: Own | None = None
 
 
@@ -916,33 +919,44 @@ def long_term_from(bought: date) -> date:
 def own_view(
     lots: Sequence[OwnLot], close: Close | None, today: date, fresh_from: date | None = None
 ) -> Own | None:
-    """The rule's exits read from his own lots, for a stock that left the list. A lot under a
-    year old and above its buy price waits until it is long-term, as the rule keeps a young
-    winner. A lot before the first that waits is sold now: it is long-term already, or it is
-    at a loss, which is worth more as a short-term loss. A demat sells the oldest shares
-    first, so a lot after one that waits cannot be sold before it, whatever its own state.
+    """The rule's exits read from his own lots, for a stock that left the list. Shares under a
+    year old and above their buy price wait until they are long-term, as the rule keeps a
+    young winner. Shares bought before the first that wait are sold now: they are long-term
+    already, or at a loss, which is worth more as a short-term loss. A demat sells the oldest
+    shares first, so shares bought after some that wait cannot be sold before them, whatever
+    their own state. The order of two buys on one day is not known, so on a day with shares
+    that wait, that day's other shares are kept behind them, and the day's shares that wait
+    are one entry.
 
-    None when a lot is under a year old and no close can say whether it is in profit: there
-    is no close, the close is older than `fresh_from`, or it is from before the lot was bought.
+    None when shares are under a year old and no close can say whether they are in profit:
+    there is no close or it is not above 0, it is older than `fresh_from`, or it is from
+    before the newest of them was bought.
     """
-    ordered = sorted(lots, key=lambda x: x.bought)
-    young = [lot for lot in ordered if not long_term(lot.bought, today)]
+    days: dict[date, list[OwnLot]] = {}
+    for lot in lots:
+        days.setdefault(lot.bought, []).append(lot)
+    young = [day for day in days if not long_term(day, today)]
     if young and (
         close is None
-        or close.day < young[-1].bought
+        or close.price <= 0
+        or close.day < max(young)
         or (fresh_from is not None and close.day < fresh_from)
     ):
         return None
     sell = behind = Decimal(0)
     waits = []
-    for lot in ordered:
-        winner = close is not None and not long_term(lot.bought, today) and close.price > lot.price
-        if winner:
-            waits.append(Wait(lot.quantity, lot.bought, long_term_from(lot.bought)))
-        elif waits:
-            behind += lot.quantity
+    for day in sorted(days):
+        mine = days[day]
+        winners = Decimal(0)
+        if close is not None and not long_term(day, today):
+            winners = sum((x.quantity for x in mine if close.price > x.price), Decimal(0))
+        others = sum((x.quantity for x in mine), Decimal(0)) - winners
+        if winners > 0:
+            waits.append(Wait(winners, day, long_term_from(day)))
+        if waits:
+            behind += others
         else:
-            sell += lot.quantity
+            sell += others
     return Own(sell, tuple(waits), behind)
 
 
@@ -968,8 +982,9 @@ def advise(
     sized for a stock he already holds. A buy is sized only from a close on or after
     `fresh_from`, the session before the latest stored one. `lots` holds his open lots of each
     stock whose imported trades account for the shares Groww shows: a stock that left and that
-    he holds is then read lot by lot (`own_view`), from his own buy dates and prices, and only
-    from a close on or after `fresh_from`.
+    he holds is then read lot by lot (`own_view`), from his own buy dates and prices, only
+    from a close on or after `fresh_from`, and only while `book_known`: lots matched against
+    an old sync may no longer be the shares he holds.
     """
     in_window = latest.trade <= today <= window_ends(latest.trade)
     sizing = book_known and in_window
@@ -1024,7 +1039,7 @@ def advise(
                 fund_ranks.get(isin),
                 pending,
                 own_view(mine, closes.get(isin), today, fresh_from)
-                if holds and not pending and mine
+                if holds and not pending and mine and book_known
                 else None,
             )
         )

@@ -727,6 +727,28 @@ def test_a_young_lot_is_not_judged_without_a_current_close_after_its_buy() -> No
     assert rule.own_view([lot], Close(date(2026, 6, 9), Decimal(100)), today, date(2026, 6, 9))
 
 
+def test_a_close_of_zero_judges_no_young_lot() -> None:
+    lot = OwnLot(date(2026, 1, 5), Decimal(4), Decimal(90))
+
+    assert rule.own_view([lot], Close(date(2026, 6, 10), Decimal(0)), date(2026, 6, 10)) is None
+
+
+def test_on_a_day_with_shares_that_wait_the_days_other_shares_stay_behind_them() -> None:
+    today = date(2026, 6, 10)
+    price = Close(today, Decimal(100))
+    day = date(2026, 2, 3)
+    mixed = [OwnLot(day, Decimal(2), Decimal(110)), OwnLot(day, Decimal(3), Decimal(90))]
+    winners = [OwnLot(day, Decimal(2), Decimal(80)), OwnLot(day, Decimal(2), Decimal(90))]
+
+    # The order of two buys on one day is not known, so neither order sells the loser first.
+    expected = rule.Own(Decimal(0), (Wait(Decimal(3), day, date(2027, 2, 4)),), Decimal(2))
+    assert rule.own_view(mixed, price, today) == expected
+    assert rule.own_view(mixed[::-1], price, today) == expected
+    assert rule.own_view(winners, price, today) == rule.Own(
+        Decimal(0), (Wait(Decimal(4), day, date(2027, 2, 4)),)
+    )
+
+
 def test_lots_over_a_year_old_need_no_close_to_be_sold() -> None:
     lot = OwnLot(date(2025, 3, 3), Decimal(4), Decimal(90))
 
@@ -756,6 +778,23 @@ def test_a_leaver_he_holds_is_read_from_his_lots_when_they_are_known() -> None:
     # His trades do not account for it, and he holds none of the last.
     assert own[isin(3)] is None
     assert own[isin(4)] is None
+
+
+def test_a_leaver_is_not_read_from_his_lots_while_his_book_is_unknown() -> None:
+    advice = rule.advise(
+        latest([member(1)], (leaver(2),)),
+        [StoredLeaver(leaver(2), TRADE)],
+        {isin(2): Decimal(4)},
+        {isin(2): close("100")},
+        Decimal(150000),
+        TRADE,
+        {},
+        book_known=False,
+        lots={isin(2): [OwnLot(date(2025, 1, 6), Decimal(4), Decimal(90))]},
+    )
+
+    (line,) = advice.left
+    assert (line.quantity, line.own) == (Decimal(4), None)
 
 
 def test_a_leaver_still_to_leave_is_not_read_from_his_lots() -> None:

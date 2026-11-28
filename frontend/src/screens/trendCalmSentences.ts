@@ -45,7 +45,7 @@ export function leftWhen(line: TrendCalmLeft): string {
 
 export const SELL_ALL = 'If you bought it for this rule, sell all of it.'
 export const SHORT_TERM =
-  'A sale in profit under a year after the buy is taxed at 20%. Your imported trades do not account for the shares Groww shows, so the app does not know when you bought these. Check the date in Groww first: if they are under a year old and above your buy price, keep them until they are over a year old.'
+  'A sale in profit under a year after the buy is taxed at 20%. The app cannot read your own buy dates and prices for these shares right now, so check them in Groww first: if they are under a year old and above your buy price, keep them until they are over a year old.'
 
 /**
  * What his own buy dates say about a stock that left: what to sell now, and what to keep until
@@ -67,7 +67,7 @@ export function ownLines(own: TrendCalmOwn): string[] {
   }
   if (Number(own.behind) > 0) {
     lines.push(
-      `Keep the ${formatShares(own.behind)} bought after those too, though they are at or below what you paid: Groww sells your oldest shares first, so they cannot be sold before the ones above.`,
+      `Keep your other ${formatShares(own.behind)} for now too, though they are at or below what you paid: Groww sells your oldest shares first, so they can be sold only after the shares you are keeping that were bought before them or on the same day.`,
     )
   }
   return lines

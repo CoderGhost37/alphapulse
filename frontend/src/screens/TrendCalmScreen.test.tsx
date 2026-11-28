@@ -476,7 +476,7 @@ describe('Trend 20', () => {
     expect(todo.getByText(/44th strongest trend of 200/)).toBeInTheDocument()
     expect(todo.getByText('You hold 4 shares.')).toBeInTheDocument()
     expect(todo.getByText('If you bought it for this rule, sell all of it.')).toBeInTheDocument()
-    expect(todo.getByText(/taxed at 20%\. Your imported trades do not account for the shares Groww shows/)).toBeInTheDocument()
+    expect(todo.getByText(/taxed at 20%\. The app cannot read your own buy dates and prices for these shares right now/)).toBeInTheDocument()
     expect(todo.getByText('Fund picks still lists it, at rank 12.')).toBeInTheDocument()
     expect(todo.getByText(/It fell to 57th, and stays only at 50th or better\./)).toBeInTheDocument()
     expect(todo.getByText(/does not yet track which shares you buy for this rule/)).toBeInTheDocument()
@@ -558,9 +558,9 @@ describe('Trend 20', () => {
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/sell 2 shares now, your oldest: by your trades they are over a year old, or at or below what you paid\./)).toBeInTheDocument()
     expect(todo.getByText(/Keep the 3 shares bought on 3 Feb 2026 until 4 Feb 2027/)).toHaveTextContent('a sale before then is taxed at 20%, and from then at 12.5%')
-    expect(todo.getByText(/Keep the 1 share bought after those too/)).toHaveTextContent('Groww sells your oldest shares first')
+    expect(todo.getByText(/Keep your other 1 share for now too/)).toHaveTextContent('Groww sells your oldest shares first, so they can be sold only after the shares you are keeping that were bought before them or on the same day.')
     expect(todo.queryByText('If you bought it for this rule, sell all of it.')).not.toBeInTheDocument()
-    expect(todo.queryByText(/Your imported trades do not account/)).not.toBeInTheDocument()
+    expect(todo.queryByText(/The app cannot read your own buy dates/)).not.toBeInTheDocument()
   })
 
   it('says to sell all of a stock that left when every lot of his is old or at a loss', async () => {

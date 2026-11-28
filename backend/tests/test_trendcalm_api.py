@@ -4,12 +4,14 @@ advice behind the portfolio lock with its budget checks."""
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
 from api_client import api_client, lock_portfolio
 from conftest import FakeClock
 from fastapi.testclient import TestClient
+from ledger_seed import listed_action
 from picks_seed import groww
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
@@ -17,8 +19,22 @@ from trendcalm_seed import isin, market
 
 from alphapulse import trendcalm_api
 from alphapulse.api import create_app
-from alphapulse.models import Account, Instrument, PriceBar, ProviderStatus, Transaction
-from alphapulse.models.enums import Provider, Source, TransactionType
+from alphapulse.models import (
+    Account,
+    CorporateAction,
+    HoldingSnapshot,
+    Instrument,
+    PriceBar,
+    ProviderStatus,
+    Transaction,
+)
+from alphapulse.models.enums import (
+    CorporateActionType,
+    ListedAction,
+    Provider,
+    Source,
+    TransactionType,
+)
 from alphapulse.settings import Settings
 from alphapulse.trendcalm import rule, store
 
@@ -472,7 +488,7 @@ def test_a_held_leaver_whose_trades_do_not_match_groww_has_no_dates(
 
 
 def test_a_held_leaver_with_a_split_waiting_has_no_dates(
-    clean_ops: Engine, seeded: dict[int, int], monkeypatch: pytest.MonkeyPatch
+    clean_ops: Engine, seeded: dict[int, int], tmp_path: Path
 ) -> None:
     with Session(clean_ops) as session:
         gone = his_to_sell(session, seeded)
@@ -480,12 +496,60 @@ def test_a_held_leaver_with_a_split_waiting_has_no_dates(
         session.commit()
     with client_at(clean_ops, TRADE) as client:
         known = advice(client).json()
-        # A split not yet confirmed: the stored closes are after it and his lots before it.
-        monkeypatch.setattr(store, "pending", lambda *_args, **_kwargs: [object()])
+        with Session(clean_ops) as session:
+            # A split listed and not yet confirmed: the closes after it and his lots before it
+            # are on different bases.
+            row = session.scalars(select(Instrument).where(Instrument.isin == gone)).one()
+            listed_action(session, tmp_path, row, ListedAction.SPLIT, date(2025, 5, 20), (1, 2))
+            session.commit()
         waiting = advice(client).json()
 
     assert [x["own"] is not None for x in known["left"]] == [True]
     assert [x["own"] for x in waiting["left"]] == [None]
+
+
+def test_a_held_leaver_with_bonus_shares_has_no_dates(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = his_to_sell(session, seeded)
+        bought(session, gone, date(2025, 2, 3), "3", "1")
+        row = session.scalars(select(Instrument).where(Instrument.isin == gone)).one()
+        # A confirmed 1:1 bonus: 6 shares, which Groww shows too.
+        session.add(
+            CorporateAction(
+                instrument_id=row.id,
+                type=CorporateActionType.BONUS,
+                ex_date=date(2025, 3, 3),
+                ratio_from=1,
+                ratio_to=1,
+                confirmed_at=datetime(2025, 3, 4, tzinfo=UTC),
+                source=Source.MANUAL,
+            )
+        )
+        snapshot = session.scalars(
+            select(HoldingSnapshot).where(HoldingSnapshot.instrument_id == row.id)
+        ).one()
+        snapshot.quantity = Decimal(6)
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    assert [(x["quantity"], x["own"]) for x in body["left"]] == [("6", None)]
+
+
+def test_a_held_leaver_is_not_read_from_his_lots_while_groww_is_stale(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = his_to_sell(session, seeded)
+        bought(session, gone, date(2025, 2, 3), "3", "1")
+        session.commit()
+    with client_at(clean_ops, TRADE + timedelta(days=3)) as client:
+        body = advice(client).json()
+
+    assert body["groww_waiting"] == "stale_groww_sync"
+    assert [(x["isin"], x["own"]) for x in body["left"]] == [(gone, None)]
 
 
 def test_a_held_leaver_bought_after_groww_synced_has_no_dates(
