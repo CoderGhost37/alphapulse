@@ -27,17 +27,16 @@ import { formatAboutInr, formatIstDate, formatIstMonth, formatPercent, formatRup
 import { PortfolioOnly, UnlockForm } from '../shell/PortfolioGate'
 import styles from './TrendCalmScreen.module.css'
 import {
-  INDEX_FUND_NOTE,
   NO_EFFORT,
   CHART_NOTE,
   REFRESH_FAILED,
   SELL_ALL,
   SHORT_TERM,
   TRACKING_NOTE,
-  calmReason,
   expiredLine,
+  fallNote,
   fellTo,
-  keptLine,
+  KEPT_YOUNG,
   leavingOn,
   WARNINGS,
   firstPublished,
@@ -47,8 +46,8 @@ import {
   leftWhy,
   monthPair,
   openLine,
+  ownLines,
   restatedLine,
-  sleeveName,
   dueLine,
   stalePrice,
   staleInWindow,
@@ -73,8 +72,8 @@ export function TrendCalmScreen() {
   return (
     <Page>
       <PageHeader
-        title="Trend & Calm"
-        description={page ? page.rule_text.join(' ') : 'A second long-term stock rule: ten stocks with a steady trend and ten calm ones, reviewed twice a year.'}
+        title="Trend 20"
+        description={page ? page.rule_text.join(' ') : 'A long-term stock rule: the twenty stocks with the steadiest rise, reviewed twice a year.'}
         meta={page ? <Dates page={page} /> : undefined}
       />
       {reading.isPending && <p role="status">Loading the rule.</p>}
@@ -108,8 +107,8 @@ function Dates({ page }: { page: TrendCalm }) {
 function Body({ page }: { page: TrendCalm }) {
   return (
     <>
-      <PortfolioOnly fallback={<LockedMoney />}>
-        <MoneyAndAdvice />
+      <PortfolioOnly fallback={<LockedMoney fall={page.record.worst_fall.rule} />}>
+        <MoneyAndAdvice fall={page.record.worst_fall.rule} />
       </PortfolioOnly>
       <Members page={page} />
       <Record page={page} />
@@ -127,10 +126,10 @@ function Body({ page }: { page: TrendCalm }) {
   )
 }
 
-function LockedMoney() {
+function LockedMoney({ fall }: { fall: string }) {
   return (
     <Card title="Your money for this rule">
-      <p className={styles.note}>{INDEX_FUND_NOTE}</p>
+      <p className={styles.note}>{fallNote(fall)}</p>
       <p className={styles.note}>What to do with your own money shows once the portfolio is open on this browser.</p>
       <UnlockForm />
     </Card>
@@ -150,7 +149,7 @@ function validBudget(value: string): boolean {
   return BUDGET_PATTERN.test(value) && /[1-9]/.test(value)
 }
 
-function MoneyAndAdvice() {
+function MoneyAndAdvice({ fall }: { fall: string }) {
   const [budget, setBudget] = useState(savedBudget)
   const [draft, setDraft] = useState(budget)
   const fieldId = useId()
@@ -199,7 +198,7 @@ function MoneyAndAdvice() {
           )}
           <p className={styles.note}>Each stock gets a twentieth: {formatRupees(advice.data?.slot ?? null)} a stock.</p>
         </form>
-        <p className={styles.note}>{INDEX_FUND_NOTE}</p>
+        <p className={styles.note}>{fallNote(fall)}</p>
       </Card>
       <Card title="What to do">
         {advice.isPending && <p role="status">Working out what to do.</p>}
@@ -285,10 +284,10 @@ function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; ref
       ) : (
         <Group title="The 20 for now">
           {advice.buys.map((buy) => (
-            <Row key={buy.isin} name={buy.name} symbol={buy.symbol} sleeve={buy.sleeve} reason={<Reason sleeve={buy.sleeve} reason={buy.reason} />} />
+            <Row key={buy.isin} name={buy.name} symbol={buy.symbol} reason={<Reason reason={buy.reason} />} />
           ))}
           {advice.held.map((held) => (
-            <Row key={held.isin} name={held.name} symbol={held.symbol} sleeve={held.sleeve} reason={<Reason sleeve={held.sleeve} reason={held.reason} />} size={youHold(held.quantity)} />
+            <Row key={held.isin} name={held.name} symbol={held.symbol} reason={<Reason reason={held.reason} />} size={youHold(held.quantity)} />
           ))}
         </Group>
       )}
@@ -308,13 +307,12 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Row({ name, symbol, sleeve, size, reason, extra }: { name: string; symbol: string | null; sleeve: TrendCalmMember['sleeve']; size?: ReactNode; reason: ReactNode; extra?: ReactNode }) {
+function Row({ name, symbol, size, reason, extra }: { name: string; symbol: string | null; size?: ReactNode; reason: ReactNode; extra?: ReactNode }) {
   return (
     <li className={styles.row}>
       <div className={styles.stock}>
         <span className={styles.name}>{name}</span>
         <span className={styles.symbol}>{symbol}</span>
-        <span className={`${styles.tag} ${sleeve === 'trend' ? styles.trend : styles.calm}`}>{sleeveName(sleeve)}</span>
       </div>
       {size && <div className={styles.size}>{size}</div>}
       <div className={styles.reason}>
@@ -325,15 +323,8 @@ function Row({ name, symbol, sleeve, size, reason, extra }: { name: string; symb
   )
 }
 
-function Reason({ sleeve, reason }: { sleeve: TrendCalmMember['sleeve']; reason: TrendCalmReason }) {
-  const kept = reason.kept_to === null ? null : keptLine(reason.kept_to)
-  if (sleeve === 'calm')
-    return (
-      <>
-        {calmReason(reason)}
-        {kept}
-      </>
-    )
+function Reason({ reason }: { reason: TrendCalmReason }) {
+  const kept = reason.kept_young ? KEPT_YOUNG : null
   return (
     <>
       {trendBefore(reason)}
@@ -369,11 +360,11 @@ function BuyRow({ buy }: { buy: TrendCalmBuy }) {
     case 'not_sized':
       size = null
   }
-  return <Row name={buy.name} symbol={buy.symbol} sleeve={buy.sleeve} size={size} reason={<Reason sleeve={buy.sleeve} reason={buy.reason} />} />
+  return <Row name={buy.name} symbol={buy.symbol} size={size} reason={<Reason reason={buy.reason} />} />
 }
 
 function HeldRow({ held }: { held: TrendCalmHeld }) {
-  return <Row name={held.name} symbol={held.symbol} sleeve={held.sleeve} size={<strong>{youHold(held.quantity)}</strong>} reason={<Reason sleeve={held.sleeve} reason={held.reason} />} />
+  return <Row name={held.name} symbol={held.symbol} size={<strong>{youHold(held.quantity)}</strong>} reason={<Reason reason={held.reason} />} />
 }
 
 function LeftRow({ line, known }: { line: TrendCalmLeft; known: boolean }) {
@@ -381,7 +372,6 @@ function LeftRow({ line, known }: { line: TrendCalmLeft; known: boolean }) {
     <Row
       name={line.name}
       symbol={line.symbol}
-      sleeve={line.sleeve}
       size={line.quantity !== null ? <strong>{youHold(line.quantity)}</strong> : known ? <span>You hold none.</span> : undefined}
       reason={
         <>
@@ -391,8 +381,9 @@ function LeftRow({ line, known }: { line: TrendCalmLeft; known: boolean }) {
       extra={
         ((line.quantity !== null && !line.pending) || line.fund_rank !== null) && (
           <ul className={styles.facts}>
-            {line.quantity !== null && !line.pending && <li>{SELL_ALL}</li>}
-            {line.quantity !== null && !line.pending && <li>{SHORT_TERM}</li>}
+            {line.own !== null && ownLines(line.own).map((text) => <li key={text}>{text}</li>)}
+            {line.own === null && line.quantity !== null && !line.pending && <li>{SELL_ALL}</li>}
+            {line.own === null && line.quantity !== null && !line.pending && <li>{SHORT_TERM}</li>}
             {line.fund_rank !== null && <li>{fundStill(line.fund_rank)}</li>}
           </ul>
         )
@@ -416,7 +407,7 @@ function Members({ page }: { page: TrendCalm }) {
         </span>
       ),
     },
-    { id: 'sleeve', header: 'Group', cell: (row) => <span className={`${styles.tag} ${row.sleeve === 'trend' ? styles.trend : styles.calm}`}>{sleeveName(row.sleeve)}</span> },
+    { id: 'rank', header: 'Trend rank', numeric: true, cell: (row) => (row.rank === null ? '–' : String(row.rank)) },
     { id: 'since', header: 'Since', cell: (row) => formatIstDate(row.since) },
     { id: 'sector', header: 'Sector', cell: (row) => row.sector_name ?? '–' },
     { id: 'year', header: '12 months', numeric: true, cell: (row) => (row.r12_pct === null ? '–' : <Change kind="percent" value={row.r12_pct} decimals={1} />) },
@@ -428,27 +419,21 @@ function Members({ page }: { page: TrendCalm }) {
       cell: (row) => (row.price ? `${formatRupees(row.price.close)} on ${formatIstDate(row.price.close_date)}` : '–'),
     },
   ]
-  const ordered = [...page.members].sort((a, b) => (a.sleeve === b.sleeve ? a.since.localeCompare(b.since) : a.sleeve === 'trend' ? -1 : 1))
+  const ordered = [...page.members].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || a.since.localeCompare(b.since))
   return (
     <Card title="The 20" description={`From the review of ${formatIstDate(page.review.trade_date)}, out of the ${page.review.universe_size} most traded.`}>
       <SectorBar members={page.members} />
       <DataTable caption="The rule's 20 stocks" columns={labelled(columns)} rows={ordered} rowKey={(row) => row.isin} stacked />
-      {(page.entrants.length > 0 || page.leavers.length > 0 || page.moved.length > 0) && (
+      {(page.entrants.length > 0 || page.leavers.length > 0) && (
         <div className={styles.changes}>
           {page.entrants.length > 0 && (
             <p>
-              <strong>{today < page.review.trade_date ? 'Joins at this review:' : 'Joined at this review:'}</strong> {page.entrants.map((stock) => `${stock.name} (${sleeveName(stock.sleeve)})`).join(', ')}.
+              <strong>{today < page.review.trade_date ? 'Joins at this review:' : 'Joined at this review:'}</strong> {page.entrants.map((stock) => stock.name).join(', ')}.
             </p>
           )}
           {page.leavers.length > 0 && (
             <p>
-              <strong>{today < page.review.trade_date ? 'Leaves at this review:' : 'Left at this review:'}</strong> {page.leavers.map((stock) => `${stock.name} (${sleeveName(stock.sleeve)})`).join(', ')}.
-            </p>
-          )}
-          {page.moved.length > 0 && (
-            <p>
-              <strong>{today < page.review.trade_date ? 'Moves group:' : 'Moved group:'}</strong>{' '}
-              {page.moved.map((stock) => `${stock.name} (${sleeveName(stock.from_sleeve)} to ${sleeveName(stock.to_sleeve)})`).join(', ')}.
+              <strong>{today < page.review.trade_date ? 'Leaves at this review:' : 'Left at this review:'}</strong> {page.leavers.map((stock) => stock.name).join(', ')}.
             </p>
           )}
         </div>
@@ -505,7 +490,7 @@ function Record({ page }: { page: TrendCalm }) {
     { id: 'period', header: 'Period', cell: periodName },
     { id: 'rule', header: 'Rule, after charges and tax', numeric: true, cell: (row) => <Pct value={row.rule} /> },
     { id: 'gross', header: 'Rule, before them', numeric: true, cell: (row) => <Pct value={row.gross} /> },
-    { id: 'basket', header: 'All 100, equal parts, no costs', numeric: true, cell: (row) => <Pct value={row.basket} /> },
+    { id: 'basket', header: `All ${page.review.universe_size}, equal parts, no costs`, numeric: true, cell: (row) => <Pct value={row.basket} /> },
     { id: 'nifty', header: 'Nifty 50', numeric: true, cell: (row) => <Pct value={row.nifty} /> },
   ]
   const yearColumns: Column<TrendCalmRecord['calendar_years'][number]>[] = [
@@ -561,7 +546,7 @@ function Record({ page }: { page: TrendCalm }) {
         <TableHeading id={`${ids}-periods`} text="A year, by period, against what picking among the same stocks adds" />
         <DataTable caption="A year, by period, against what picking among the same stocks adds" labelledBy={`${ids}-periods`} columns={labelled(periodColumns)} rows={record.periods} rowKey={(row) => row.key} stacked />
         <p className={styles.note}>
-          Worst falls: rule {formatPercent(record.worst_fall.rule, { decimals: 1 })}, before charges and tax {formatPercent(record.worst_fall.gross, { decimals: 1 })}, all 100 in equal parts{' '}
+          Worst falls: rule {formatPercent(record.worst_fall.rule, { decimals: 1 })}, before charges and tax {formatPercent(record.worst_fall.gross, { decimals: 1 })}, all {page.review.universe_size} in equal parts{' '}
           {formatPercent(record.worst_fall.basket, { decimals: 1 })}, Nifty 50 {formatPercent(record.worst_fall.nifty, { decimals: 1 })}.
         </p>
         <TableHeading id={`${ids}-years`} text={`Each calendar year: ahead of the Nifty 50 in ${record.years_ahead} of ${record.calendar_years.length}`} />

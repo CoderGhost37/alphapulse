@@ -1,11 +1,7 @@
-import type { Sleeve, TrendCalmLeft, TrendCalmLeaver, TrendCalmReason } from '../api/trendcalm'
+import type { TrendCalmLeft, TrendCalmLeaver, TrendCalmOwn, TrendCalmReason } from '../api/trendcalm'
 import { formatAboutInr, formatIstDate, formatPercent, formatRupees, formatShares } from '../lib/format'
 
-/** Every sentence of the Trend and Calm screen. Fund picks words its own in `pickSentences.ts`. */
-
-export function sleeveName(sleeve: Sleeve): string {
-  return sleeve === 'trend' ? 'Trend' : 'Calm'
-}
+/** Every sentence of the Trend 20 screen. Fund picks words its own in `pickSentences.ts`. */
 
 export function ordinal(n: number): string {
   const tens = n % 100
@@ -14,50 +10,61 @@ export function ordinal(n: number): string {
   return `${n}${suffix}`
 }
 
-/** The words before a trend member's 12-month return. */
+/** The words before a member's 12-month return. */
 export function trendBefore(reason: TrendCalmReason): string {
   return `12 months to ${formatIstDate(reason.signal_date)}: `
 }
 
-/** The words after a trend member's 12-month return. */
+/** The words after a member's 12-month return. */
 export function trendAfter(reason: TrendCalmReason): string {
-  return ` (${ordinal(reason.trend_rank ?? 0)} strongest trend of ${reason.universe_size})`
+  if (reason.rank === null) return ` (no longer among the ${reason.universe_size} most traded)`
+  return ` (${ordinal(reason.rank)} strongest trend of ${reason.universe_size})`
 }
 
-export function calmReason(reason: TrendCalmReason): string {
-  const rank = reason.calm_rank ?? 0
-  return rank <= 10
-    ? `Among the 10 calmest of ${reason.universe_size} for a year`
-    : `The ${ordinal(rank)} calmest of ${reason.universe_size} for a year`
-}
-
-/** Why a stock left the list, and when. */
-export function leftWhy(leaver: Pick<TrendCalmLeaver, 'why' | 'rank' | 'keep_rank' | 'sleeve'>): string {
-  if (leaver.why === 'universe' || leaver.rank === null) return 'It is no longer among the 100 most traded stocks the rule picks from.'
-  return `It fell to ${ordinal(leaver.rank)} in ${sleeveName(leaver.sleeve)}, and stays only at ${ordinal(leaver.keep_rank)} or better.`
+/** Why a stock left the list. */
+export function leftWhy(leaver: Pick<TrendCalmLeaver, 'why' | 'rank' | 'keep_rank'>): string {
+  if (leaver.why === 'universe' || leaver.rank === null) return 'It is no longer among the most traded stocks the rule picks from.'
+  return `It fell to ${ordinal(leaver.rank)}, and stays only at ${ordinal(leaver.keep_rank)} or better.`
 }
 
 export function leavingOn(line: TrendCalmLeft): string {
-  return `Leaves the list on ${formatIstDate(line.left_on)}, after joining ${sleeveName(line.sleeve)} on ${formatIstDate(line.since)}.`
+  return `Leaves the list on ${formatIstDate(line.left_on)}, after joining on ${formatIstDate(line.since)}.`
 }
 
-export function keptLine(keptTo: number): string {
-  return `; kept: under a year old and above its entry price, so it stays to ${ordinal(keptTo)}`
-}
+export const KEPT_YOUNG = '; kept: it is under a year old and above its entry price, so it stays whatever its rank'
 
 export const WARNINGS = [
-  "Only today's Nifty 500 stocks: companies that collapsed are missing.",
+  "Only today's Nifty 500 stocks: companies that collapsed are missing, which flatters a rule like this by several points a year.",
   'Prices cleaned by rule before use.',
   'No live record: this is a replay.',
 ] as const
 
 export function leftWhen(line: TrendCalmLeft): string {
-  return `Left the list on ${formatIstDate(line.left_on)}, after joining ${sleeveName(line.sleeve)} on ${formatIstDate(line.since)}.`
+  return `Left the list on ${formatIstDate(line.left_on)}, after joining on ${formatIstDate(line.since)}.`
 }
 
 export const SELL_ALL = 'If you bought it for this rule, sell all of it.'
 export const SHORT_TERM =
-  'A sale in profit under a year after the buy is taxed at 20%. The app does not know the date you bought it for this rule, so check it in Groww first.'
+  'A sale in profit under a year after the buy is taxed at 20%. Your imported trades do not account for the shares Groww shows, so the app does not know when you bought these. Check the date in Groww first: if they are under a year old and above your buy price, keep them until they are a year old.'
+
+/** What his own buy dates say about a stock that left: what to sell now, and what to keep until it is long-term. */
+export function ownLines(own: TrendCalmOwn): string[] {
+  const lines: string[] = []
+  const selling = Number(own.sell_now) > 0
+  if (selling) {
+    lines.push(
+      own.waits.length > 0
+        ? `If you bought it for this rule, sell ${formatShares(own.sell_now)} now: by your trades they are over a year old, or at or below what you paid.`
+        : 'If you bought it for this rule, sell all of it: by your trades every share is over a year old, or at or below what you paid.',
+    )
+  }
+  for (const wait of own.waits) {
+    lines.push(
+      `Keep the ${formatShares(wait.quantity)} bought on ${formatIstDate(wait.bought)} until ${formatIstDate(wait.long_term_from)}: they are above what you paid and under a year old, so a sale before then is taxed at 20%, and from then at 12.5%. Sell them then if the stock is still off the list.`,
+    )
+  }
+  return lines
+}
 
 export function fundStill(rank: number): string {
   return `Fund picks still lists it, at rank ${rank}.`
@@ -70,11 +77,14 @@ export function youHold(quantity: string): string {
 export const TRACKING_NOTE =
   'The app does not yet track which shares you buy for this rule. Fund picks counts every stock in your Groww account as its own, so shares bought here show there as extra.'
 
-export const INDEX_FUND_NOTE =
-  'An index fund pays no tax when it changes the stocks inside it, so many investors keep most of their money in one and give a rule like this a fixed part.'
+/** The warning beside the money: how far the replay's book fell at its worst. */
+export function fallNote(fall: string): string {
+  const size = formatPercent(fall.replace(/^-/, ''), { decimals: 0 })
+  return `In the replay this book fell by ${size} at its worst, and nothing in the rule limits a fall. Give it only money you can leave alone for years.`
+}
 
 export const NO_EFFORT =
-  "Index funds that follow NSE's momentum and low-volatility indices do much the same with no effort, and pay no tax when they change stocks. An index fund suits most of your money."
+  "Index funds that follow NSE's momentum indices do much the same with no effort, and pay no tax when they change stocks."
 
 export function dueLine(trade: string): string {
   return `The review that trades on ${formatIstDate(trade)} is waiting for its prices.`

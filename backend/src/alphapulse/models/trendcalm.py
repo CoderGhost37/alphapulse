@@ -8,10 +8,11 @@ from alphapulse.db import Base
 
 
 class TrendCalmReview(Base):
-    """One published review of the Trend and Calm rule, worked out once from the members of the
+    """One published review of the Trend 20 rule, worked out once from the members of the
     review before and never recomputed. Only `alphapulse.trendcalm.store` writes it, and the
     one change it makes to a stored row is to fill the entry prices of an open review and close
-    it. `members`, `leavers`, `entrants` and `moved` hold `{"rows": [...]}`.
+    it. `members`, `leavers` and `entrants` hold `{"rows": [...]}`. The tables keep the name of
+    the rule this one replaced, Trend and Calm.
     """
 
     __tablename__ = "trendcalm_review"
@@ -35,12 +36,11 @@ class TrendCalmReview(Base):
     members: Mapped[dict[str, Any]]
     leavers: Mapped[dict[str, Any]]
     entrants: Mapped[dict[str, Any]]
-    moved: Mapped[dict[str, Any]]
     universe_size: Mapped[int]
 
 
 class TrendCalmRun(Base):
-    """One run of the Trend and Calm job: the record, a fresh walk over all stored history, as
+    """One run of the Trend 20 job: the record, a fresh walk over all stored history, as
     it came out on `last_session` under the rule `fingerprint`. Only the newest few are kept.
     """
 

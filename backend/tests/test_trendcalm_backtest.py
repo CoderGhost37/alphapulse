@@ -1,4 +1,4 @@
-"""The Trend and Calm record: whole shares and cash, charges, each tax set-off, a refund within
+"""The Trend 20 record: whole shares and cash, charges, each tax set-off, a refund within
 a year, a member that cannot be bought, and the statistics."""
 
 import math
@@ -9,7 +9,7 @@ from decimal import Decimal
 from alphapulse.picks.charges import Side, charges
 from alphapulse.trendcalm import backtest, rule
 from alphapulse.trendcalm.backtest import Tax
-from alphapulse.trendcalm.rule import Fixes, History, Member, Review, Sleeve
+from alphapulse.trendcalm.rule import Fixes, History, Member, Review
 
 # ---------------------------------------------------------------- tax
 
@@ -96,8 +96,7 @@ def at(found: History, position: int, members: list[str], entered: int | None = 
     return Review(
         found.days[position - 1],
         day,
-        tuple(Member(k, Sleeve.TREND, found.days[entered or position], None) for k in members),
-        (),
+        tuple(Member(k, found.days[entered or position], None) for k in members),
         (),
         (),
         100,
@@ -250,7 +249,7 @@ def test_the_matched_basket_holds_each_month_ends_universe_in_equal_parts() -> N
         return rule.Board(
             len(isins),
             tuple(
-                rule.Standing(rule.Measure(k, 100.0, 0.1, 0.1, 0.2, 1e6), 0.0, n, n)
+                rule.Standing(rule.Measure(k, 100.0, 0.1, 0.1, 0.2, 1e6), 0.0, n)
                 for n, k in enumerate(isins, 1)
             ),
         )

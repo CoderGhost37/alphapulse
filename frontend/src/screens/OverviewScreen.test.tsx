@@ -214,7 +214,7 @@ describe('Overview', () => {
       'Your stocks by sector',
       'Largest holdings',
       'Fund picks',
-      'Trend & Calm',
+      'Trend 20',
       'Is the data fresh?',
     ])
     expect(card('Next steps').getByRole('link', { name: 'See the full plan' })).toHaveAttribute('href', '/')
@@ -385,7 +385,7 @@ describe('Overview', () => {
     ])
     expect(where.getByText(/Cash in Groww, as you stated it on 20 Nov 2026: ₹24,000/)).toBeInTheDocument()
     expect(where.getByText('₹6.24 L')).toBeInTheDocument()
-    expect(where.getByText(/The Trend & Calm list is not stored yet/)).toBeInTheDocument()
+    expect(where.getByText(/The Trend 20 list is not stored yet/)).toBeInTheDocument()
   })
 
   it('warns when one sector is above a quarter of the stocks, and gives each holding its gain', async () => {
@@ -448,7 +448,7 @@ describe('Overview', () => {
     const ring = card('Where your money is')
     expect(ring.getByText('The fund list could not be read, so its stocks count as other stocks.')).toBeInTheDocument()
     expect(ring.getByText('The plan could not be read, so any cash you stated in Groww is not shown.')).toBeInTheDocument()
-    expect(ring.queryByText(/fund list (and the Trend & Calm list )?(is|are) not stored yet/)).toBeNull()
+    expect(ring.queryByText(/fund list (and the Trend 20 list )?(is|are) not stored yet/)).toBeNull()
   })
 
   it('words each reason apart, names a holding it cannot value, and gives both links', async () => {
@@ -476,7 +476,7 @@ describe('Overview', () => {
     expect(fund.getByText('Next list: after the Nov 2026 files arrive, about 12 Dec 2026.')).toBeInTheDocument()
     expect(fund.getByText('You hold 9 of its 25.')).toBeInTheDocument()
     expect(fund.getByText('Tracks the Nifty 50 closely; it has no long record.')).toBeInTheDocument()
-    const rule = card('Trend & Calm')
+    const rule = card('Trend 20')
     expect(rule.getByText('Next review: 1 Dec 2026. Followed here since the review of 1 Jun 2026.')).toBeInTheDocument()
     expect(rule.getByText('You hold 1 of its 20.')).toBeInTheDocument()
     expect(rule.getByText(/Replayed: 14.51% a year after charges and tax, against 11.05% for the Nifty 50, worst fall 63.0% against 59.9%/)).toBeInTheDocument()
@@ -486,31 +486,31 @@ describe('Overview', () => {
     stub(overview({ fund_picks: { ...overview().fund_picks, held: null }, trend_calm: { ...overview().trend_calm, held: null } }))
     renderApp('/overview')
     await ready()
-    for (const name of ['Fund picks', 'Trend & Calm']) {
+    for (const name of ['Fund picks', 'Trend 20']) {
       expect(card(name).getByText('Not available: your holdings could not be read.')).toBeInTheDocument()
       expect(card(name).queryByText(/You hold 0/)).not.toBeInTheDocument()
     }
   })
 
-  it('says when a Trend & Calm review is open or waiting for its closes', async () => {
+  it('says when a Trend 20 review is open or waiting for its closes', async () => {
     const base = overview().trend_calm
     stub(overview({ trend_calm: { ...base, review_open: true, latest_trade: '2026-12-01' } }))
     const first = renderApp('/overview')
     await ready()
-    expect(card('Trend & Calm').getByText(/^The review of 1 Dec 2026 is open: its entry prices fill in once its prices are stored\./)).toBeInTheDocument()
+    expect(card('Trend 20').getByText(/^The review of 1 Dec 2026 is open: its entry prices fill in once its prices are stored\./)).toBeInTheDocument()
     first.unmount()
 
     stub(overview({ trend_calm: { ...base, waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-11-30' } } }))
     renderApp('/overview')
     await ready()
-    expect(card('Trend & Calm').getByText(/^The review that trades on 1 Dec 2026 is waiting for the closes of 30 Nov 2026\./)).toBeInTheDocument()
+    expect(card('Trend 20').getByText(/^The review that trades on 1 Dec 2026 is waiting for the closes of 30 Nov 2026\./)).toBeInTheDocument()
   })
 
-  it('says Trend & Calm is not available yet when nothing is stored', async () => {
-    stub(overview({ trend_calm: { ...overview().trend_calm, reason: 'The Trend and Calm rule has no stored review and record yet.', next_trade: null, chart: [] } }))
+  it('says Trend 20 is not available yet when nothing is stored', async () => {
+    stub(overview({ trend_calm: { ...overview().trend_calm, reason: 'The Trend 20 rule has no stored review and record yet.', next_trade: null, chart: [] } }))
     renderApp('/overview')
     await ready()
-    expect(card('Trend & Calm').getByText(/Not available yet\. The Trend and Calm rule has no stored review/)).toBeInTheDocument()
+    expect(card('Trend 20').getByText(/Not available yet\. The Trend 20 rule has no stored review/)).toBeInTheDocument()
   })
 
   it('says how fresh each source is in words', async () => {

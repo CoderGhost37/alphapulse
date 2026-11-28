@@ -1,4 +1,4 @@
-"""A small made-up market for the Trend and Calm job: today's Nifty 500 members with steady
+"""A small made-up market for the Trend 20 job: today's Nifty 500 members with steady
 random walks, the Nifty 50's sessions, and a sector for some of them."""
 
 import math

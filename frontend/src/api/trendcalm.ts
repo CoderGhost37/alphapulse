@@ -13,7 +13,7 @@ export type TrendCalmBuy = Schemas['TrendCalmBuyOut']
 export type TrendCalmHeld = Schemas['TrendCalmHeldOut']
 export type TrendCalmLeft = Schemas['TrendCalmLeftOut']
 export type TrendCalmReason = Schemas['TrendCalmReasonOut']
-export type Sleeve = TrendCalmMember['sleeve']
+export type TrendCalmOwn = Schemas['TrendCalmOwnOut']
 
 export type TrendCalmReading = { kind: 'page'; page: TrendCalm } | { kind: 'missing'; detail: string }
 
@@ -27,7 +27,7 @@ export function useTrendCalm() {
         const detail = typeof error?.detail === 'string' ? error.detail : 'No run of the rule is stored yet.'
         return { kind: 'missing', detail }
       }
-      throw new Error(`The Trend and Calm page could not be loaded (HTTP ${response.status}).`)
+      throw new Error(`The Trend 20 page could not be loaded (HTTP ${response.status}).`)
     },
   })
 }

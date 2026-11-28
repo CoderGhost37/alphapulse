@@ -1,4 +1,4 @@
-"""The Trend and Calm record: a fresh walk of the rule over all stored history, as pure
+"""The Trend 20 record: a fresh walk of the rule over all stored history, as pure
 functions. It is recomputed history, labelled as such; only the published reviews are frozen.
 
 A person starts at a review by buying that review's members, then follows the model: at each
@@ -561,7 +561,13 @@ def caveats(figures: Mapping[str, Any]) -> list[str]:
     lines = [
         "The record is a replay on stocks that are in the Nifty 500 today, and it uses today's "
         "members for every past year. Companies that collapsed and left the index are missing, "
-        "so real falls would have been deeper.",
+        "so real falls would have been deeper and real returns lower. The gap grows with the "
+        "number of stocks the rule picks from, and it is larger for a rule that buys what has "
+        "risen.",
+        "Measured on 27 Nov 2026: a copy of NSE's Nifty200 Momentum 30 index built on the 200 "
+        "most traded of today's members made about 25% a year from August 2020, where the real "
+        "index made about 15%, no more than the Nifty 500. Read every figure here with that "
+        "gap in mind.",
         "Prices leave out dividends, for the rule and for the Nifty 50 alike.",
         "Today's tax law is applied to every year, with the whole ₹1.25 lakh allowance for "
         "long-term gains given to this rule. The rule uses the allowance every year, while the "
@@ -579,13 +585,15 @@ def caveats(figures: Mapping[str, Any]) -> list[str]:
             f"{float(high):.1f}% a year, depending on which two months the reviews fall in."
         )
     lines += [
-        '"Calm" names how ten stocks are chosen. It is no limit on how far the book can fall.',
+        "Nothing in the rule limits how far the book can fall. Selling when the market broke "
+        "its trend, and stop-losses, were tested on 27 Nov 2026 and cost more than they saved.",
         "The rule has no live record. Every figure here is a replay.",
         f"Today a ₹{_indian(Decimal(small['amount']))} book skips any share that costs more "
         f"than a ₹{_indian(slot)} slot, and fixed charges are a larger share of each order. The "
         "replay judges that on adjusted prices, so its small book is only a rough guide.",
-        "The one-year test for long-term tax uses the model's entry date. Check your own buy "
-        "date in Groww before a sale.",
+        "The list's one-year test uses the model's entry date. For a stock that left, the page "
+        "reads your own buy dates from your imported trades when they account for the shares "
+        "Groww shows; without them, check your buy date in Groww before a sale.",
         "Running Fund picks and this rule in one Groww account needs a decision on which rule "
         "owns a stock both name.",
         "A one-day fall beyond 45% or rise beyond 100% that is not a known real move is taken "

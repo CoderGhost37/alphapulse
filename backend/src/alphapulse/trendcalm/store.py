@@ -1,4 +1,4 @@
-"""Every query behind the Trend and Calm page, and the `trendcalm` job that publishes reviews and
+"""Every query behind the Trend 20 page, and the `trendcalm` job that publishes reviews and
 stores the record. Only this module writes `trendcalm_review` and `trendcalm_run`.
 """
 
@@ -16,7 +16,10 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
+from alphapulse.holdings.broker import BrokerBook, Reconciliation, check
 from alphapulse.jobs.job import JobContext
+from alphapulse.ledger.rebuild import book_of
+from alphapulse.lots.store import InstrumentHolding, holdings
 from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import (
@@ -37,9 +40,8 @@ from alphapulse.trendcalm.rule import (
     Leaver,
     LeftWhy,
     Member,
-    Move,
+    OwnLot,
     Review,
-    Sleeve,
     StoredLeaver,
 )
 
@@ -211,11 +213,9 @@ def _float(value: str | None) -> float | None:
 def _member_json(m: Member) -> dict[str, Any]:
     return {
         "isin": m.isin,
-        "sleeve": m.sleeve.value,
         "entered": m.entered.isoformat(),
         "entry_price": None if m.entry_price is None else str(m.entry_price),
-        "trend_rank": m.trend_rank,
-        "calm_rank": m.calm_rank,
+        "rank": m.rank,
         "r12": _text(m.r12),
         "vol": _text(m.vol),
         "kept_young": m.kept_young,
@@ -225,11 +225,9 @@ def _member_json(m: Member) -> dict[str, Any]:
 def _member(row: Mapping[str, Any]) -> Member:
     return Member(
         row["isin"],
-        Sleeve(row["sleeve"]),
         date.fromisoformat(row["entered"]),
         None if row["entry_price"] is None else Decimal(row["entry_price"]),
-        row["trend_rank"],
-        row["calm_rank"],
+        row["rank"],
         _float(row["r12"]),
         _float(row["vol"]),
         row.get("kept_young", False),
@@ -239,7 +237,6 @@ def _member(row: Mapping[str, Any]) -> Member:
 def _leaver_json(leaver: Leaver) -> dict[str, Any]:
     return {
         "isin": leaver.isin,
-        "sleeve": leaver.sleeve.value,
         "entered": leaver.entered.isoformat(),
         "entry_price": None if leaver.entry_price is None else str(leaver.entry_price),
         "why": leaver.why.value,
@@ -251,7 +248,6 @@ def _leaver_json(leaver: Leaver) -> dict[str, Any]:
 def _leaver(row: Mapping[str, Any]) -> Leaver:
     return Leaver(
         row["isin"],
-        Sleeve(row["sleeve"]),
         date.fromisoformat(row["entered"]),
         None if row["entry_price"] is None else Decimal(row["entry_price"]),
         LeftWhy(row["why"]),
@@ -267,7 +263,6 @@ def as_review(row: TrendCalmReview) -> Review:
         tuple(_member(m) for m in row.members["rows"]),
         tuple(_leaver(x) for x in row.leavers["rows"]),
         tuple(row.entrants["rows"]),
-        tuple(Move(x["isin"], Sleeve(x["from"]), Sleeve(x["to"])) for x in row.moved["rows"]),
         row.universe_size,
         row.members.get("eligible", 0),
     )
@@ -290,12 +285,6 @@ def _store(
         },
         leavers={"rows": [_leaver_json(x) for x in done.leavers]},
         entrants={"rows": list(done.entrants)},
-        moved={
-            "rows": [
-                {"isin": x.isin, "from": x.from_sleeve.value, "to": x.to_sleeve.value}
-                for x in done.moved
-            ]
-        },
         universe_size=done.universe,
     )
     session.add(row)
@@ -408,7 +397,7 @@ def _publish(
     # from its last stored bar, so closes that land late arrive on a later hourly run, and the
     # next run here tries again. A bar Upstox skipped before a later stored bar is never read
     # again, so a missing month-end Nifty 50 bar holds the review for good until it is
-    # repaired by hand (docs/DEPLOYMENT.md, "When Trend & Calm waits for a missing bar").
+    # repaired by hand (docs/DEPLOYMENT.md, "When Trend 20 waits for a missing bar").
     present = _present(h)
 
     def whole(day: date) -> bool:
@@ -489,8 +478,7 @@ def _restated(session: Session, walked: Sequence[Review]) -> bool:
         fresh = by_trade.get(row.trade_date)
         if fresh is None:
             continue
-        mine = {(m["isin"], m["sleeve"]) for m in row.members["rows"]}
-        return mine != {(m.isin, m.sleeve.value) for m in fresh.members}
+        return {m["isin"] for m in row.members["rows"]} != {m.isin for m in fresh.members}
     return False
 
 
@@ -622,3 +610,33 @@ def closes(session: Session, isins: Sequence[str], now: datetime) -> dict[str, r
     return {
         isin: rule.Close(starts_at.astimezone(IST).date(), close) for isin, starts_at, close in rows
     }
+
+
+def own_lots(
+    session: Session, broker: BrokerBook | None, ids: Mapping[str, int]
+) -> dict[str, tuple[OwnLot, ...]]:
+    """His open lots of each stock in `ids` (instrument id by ISIN), for the stocks whose
+    imported trades account for exactly the shares Groww shows. A stock with no imported
+    trades, a count that differs, or a ledger that does not add up is left out: its buy dates
+    are not known.
+    """
+    if broker is None or not ids:
+        return {}
+    traded = {
+        h.instrument_id
+        for h in holdings(session)
+        if isinstance(h, InstrumentHolding) and h.account_id == broker.account.id
+    }
+    found = {}
+    for isin, instrument_id in ids.items():
+        if instrument_id not in traded:
+            continue
+        book = book_of(session, InstrumentHolding(broker.account.id, instrument_id))
+        if check(broker, instrument_id, book).status is not Reconciliation.RECONCILED:
+            continue
+        found[isin] = tuple(
+            OwnLot(lot.acquired_on, lot.remaining_quantity, lot.unit_cost)
+            for lot in book.lots
+            if lot.remaining_quantity > 0 and lot.available_from <= broker.as_of
+        )
+    return found

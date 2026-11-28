@@ -55,8 +55,8 @@ export const ENTRIES: readonly Entry[] = [
   {
     kind: 'screen',
     id: 'trendcalm',
-    path: '/trend-calm',
-    label: 'Trend & Calm',
+    path: '/trend-20',
+    label: 'Trend 20',
     icon: Waves,
     component: TrendCalmScreen,
   },

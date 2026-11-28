@@ -829,7 +829,7 @@ class TrendCalmRule:
     waiting: tuple[date, date, date] | None = None
 
 
-TREND_CALM_MISSING = "The Trend and Calm rule has no stored review and record yet."
+TREND_CALM_MISSING = "The Trend 20 rule has no stored review and record yet."
 
 
 def _waiting(record: dict[str, Any]) -> tuple[date, date, date] | None:
@@ -847,7 +847,7 @@ def trend_calm_rule(
     session: Session, row: TrendCalmReview | None, held: Sequence[Position] | None
 ) -> TrendCalmRule | str:
     """`row` is the latest stored review, as `lists` read it. The record and its waiting state
-    are the stored run's, as the Trend & Calm page reads them.
+    are the stored run's, as the Trend 20 page reads them.
     """
     run = trendcalm_store.latest_run(session)
     waiting = None if run is None else _waiting(run.record)

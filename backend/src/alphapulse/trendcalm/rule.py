@@ -1,9 +1,12 @@
-"""The Trend and Calm rule, as pure functions. Change the rule only here.
+"""The Trend 20 rule, as pure functions. Change the rule only here.
 
-Twice a year the rule takes the 100 most traded of the stocks with a clean year of prices, and
-holds 10 with the strongest steady trend and 10 of the calmest. A member stays while it ranks
-20th or better in its own sleeve, or 40th or better while it is not yet a year old and above
-its entry price, so a young winner is not sold short-term for a small slip in rank.
+The package keeps the name of the rule it replaced on 28 Nov 2026, Trend and Calm.
+
+Twice a year the rule takes the 200 most traded of the stocks with a clean year of prices, and
+holds the 20 with the strongest steady trend. A member over a year old stays while it ranks
+50th or better. A member under a year old and above its entry price stays whatever its rank,
+so a gain is never sold short-term. One under a year old and below its entry price stays only
+at 30th or better, so a loss is taken while it still sets off other gains.
 
 Prices are floats here: they only rank stocks and are adjusted by ratios. Anything that becomes
 money, an entry price or an order, is turned into a `Decimal` first.
@@ -28,7 +31,7 @@ from alphapulse.picks.charges import Side, charges
 
 # A change to any constant below changes the fingerprint. Raise this when the rule changes in a
 # way the constants do not show.
-RULE_VERSION = 1
+RULE_VERSION = 2
 
 # The days the Nifty 50 has a bar are the sessions.
 SESSION_INDEX = "NIFTY 50"
@@ -38,13 +41,14 @@ UNIVERSE_INDEX = "NIFTY 500"
 SIGNAL_MONTHS = (5, 11)
 FIRST_REVIEW_FROM = date(2006, 4, 3)
 
-SLEEVE_SIZE = 10
-SLOTS = 2 * SLEEVE_SIZE
-KEEP_RANK = 20
-YOUNG_KEEP_RANK = 40
-SECTOR_CAP_SLEEVE = 3
-SECTOR_CAP_BOOK = 5
-UNIVERSE_SIZE = 100
+SLOTS = 20
+# The rank a member over a year old stays at.
+KEEP_RANK = 50
+# The rank a member under a year old and at or below its entry price stays at. One under a year
+# old and above its entry price stays at any rank, and outside the universe too.
+YOUNG_LOSER_KEEP_RANK = 30
+SECTOR_CAP = 5
+UNIVERSE_SIZE = 200
 UNIVERSE_SHARE_PCT = 60
 
 YEAR_SESSIONS = 252
@@ -92,11 +96,10 @@ def _constants() -> dict[str, object]:
         "UNIVERSE_INDEX": UNIVERSE_INDEX,
         "SIGNAL_MONTHS": list(SIGNAL_MONTHS),
         "FIRST_REVIEW_FROM": FIRST_REVIEW_FROM.isoformat(),
-        "SLEEVE_SIZE": SLEEVE_SIZE,
+        "SLOTS": SLOTS,
         "KEEP_RANK": KEEP_RANK,
-        "YOUNG_KEEP_RANK": YOUNG_KEEP_RANK,
-        "SECTOR_CAP_SLEEVE": SECTOR_CAP_SLEEVE,
-        "SECTOR_CAP_BOOK": SECTOR_CAP_BOOK,
+        "YOUNG_LOSER_KEEP_RANK": YOUNG_LOSER_KEEP_RANK,
+        "SECTOR_CAP": SECTOR_CAP,
         "UNIVERSE_SIZE": UNIVERSE_SIZE,
         "UNIVERSE_SHARE_PCT": UNIVERSE_SHARE_PCT,
         "YEAR_SESSIONS": YEAR_SESSIONS,
@@ -130,11 +133,11 @@ def rule_text() -> list[str]:
         f"Twice a year, after the last session of {months}, the rule looks at the "
         f"{UNIVERSE_SIZE} most traded stocks of today's Nifty 500 that have a clean year of "
         "prices.",
-        f"It holds the {SLEEVE_SIZE} with the strongest steady rise over the last year and six "
-        f"months (Trend), and the {SLEEVE_SIZE} whose prices moved least over the year (Calm).",
-        f"A stock stays while it ranks {KEEP_RANK}th or better in its own group, or "
-        f"{YOUNG_KEEP_RANK}th or better while it is under a year old and above its entry price, "
-        "and nothing changes between reviews.",
+        f"It holds the {SLOTS} with the strongest steady rise over the last year and six months.",
+        f"A stock held over a year stays while it ranks {KEEP_RANK}th or better. One under a "
+        "year old stays at any rank while it is above its entry price, and only at "
+        f"{YOUNG_LOSER_KEEP_RANK}th or better while it is below. Nothing changes between "
+        "reviews.",
     ]
 
 
@@ -159,18 +162,19 @@ def constants_text() -> list[tuple[str, str]]:
         (
             "Trend",
             f"Half the 12-month and half the 6-month return, each divided by volatility, as "
-            f"z-scores; the best {SLEEVE_SIZE}",
+            f"z-scores; the best {SLOTS}",
         ),
-        ("Calm", f"The lowest volatility of daily returns over a year; the {SLEEVE_SIZE} lowest"),
         (
             "Stays",
-            f"Rank {KEEP_RANK} or better; rank {YOUNG_KEEP_RANK} or better while under a year "
-            "old and above its entry price",
+            f"Over a year old: rank {KEEP_RANK} or better. Under a year old and above its entry "
+            "price: any rank, and outside the universe too. Under a year old and at or below "
+            f"its entry price: rank {YOUNG_LOSER_KEEP_RANK} or better",
         ),
         (
             "Sector cap",
-            f"At most {SECTOR_CAP_SLEEVE} of one sector in a group and {SECTOR_CAP_BOOK} in the "
-            "20, tested when a stock enters; a member is never sold for its sector",
+            f"At most {SECTOR_CAP} of one sector in the {SLOTS}, tested when a stock enters; a "
+            "member is never sold for its sector, and a stock that leaves at a review is not "
+            "picked again at it",
         ),
         ("Money", f"Each stock gets a {SLOTS}th of the money; nothing is topped up or trimmed"),
         (
@@ -411,9 +415,8 @@ class Measure:
 @dataclass(frozen=True)
 class Standing:
     measure: Measure
-    trend_score: float
-    trend_rank: int
-    calm_rank: int
+    score: float
+    rank: int
 
     @property
     def isin(self) -> str:
@@ -422,7 +425,7 @@ class Standing:
 
 @dataclass(frozen=True)
 class Board:
-    """The universe at one signal session, in order of traded value, with both ranks."""
+    """The universe at one signal session, in order of traded value, with each stock's rank."""
 
     eligible: int
     standings: tuple[Standing, ...]
@@ -432,12 +435,8 @@ class Board:
         return {s.isin: s for s in self.standings}
 
     @cached_property
-    def trend_order(self) -> list[str]:
-        return [s.isin for s in sorted(self.standings, key=lambda s: s.trend_rank)]
-
-    @cached_property
-    def calm_order(self) -> list[str]:
-        return [s.isin for s in sorted(self.standings, key=lambda s: s.calm_rank)]
+    def order(self) -> list[str]:
+        return [s.isin for s in sorted(self.standings, key=lambda s: s.rank)]
 
 
 def _prefix(flags: Iterable[float]) -> array[float]:
@@ -545,7 +544,7 @@ def _z(values: Sequence[float]) -> list[float]:
 
 
 def board(eligible: Sequence[Measure]) -> Board:
-    """The universe of `eligible` and its two rankings. Ties break by ISIN."""
+    """The universe of `eligible` and its ranking by trend. Ties break by ISIN."""
     size = min(UNIVERSE_SIZE, len(eligible) * UNIVERSE_SHARE_PCT // 100)
     universe = sorted(eligible, key=lambda m: (-m.traded, m.isin))[:size]
     scores = [
@@ -557,12 +556,9 @@ def board(eligible: Sequence[Measure]) -> Board:
         )
     ]
     by_trend = sorted(range(len(universe)), key=lambda k: (-scores[k], universe[k].isin))
-    by_calm = sorted(range(len(universe)), key=lambda k: (universe[k].vol, universe[k].isin))
-    trend_rank = {k: r for r, k in enumerate(by_trend, 1)}
-    calm_rank = {k: r for r, k in enumerate(by_calm, 1)}
+    rank = {k: r for r, k in enumerate(by_trend, 1)}
     return Board(
-        len(eligible),
-        tuple(Standing(m, scores[k], trend_rank[k], calm_rank[k]) for k, m in enumerate(universe)),
+        len(eligible), tuple(Standing(m, scores[k], rank[k]) for k, m in enumerate(universe))
     )
 
 
@@ -573,57 +569,39 @@ def boards(history: History, positions: Iterable[int]) -> dict[int, Board]:
 # ---------------------------------------------------------------- reviews
 
 
-class Sleeve(StrEnum):
-    TREND = "trend"
-    CALM = "calm"
-
-
 class LeftWhy(StrEnum):
-    # It ranked below what its sleeve keeps.
+    # It ranked below what it needed to stay.
     RANK = "rank"
-    # It was not among the 100 most traded eligible stocks.
+    # It was not among the most traded eligible stocks the rule picks from.
     UNIVERSE = "universe"
 
 
 @dataclass(frozen=True)
 class Member:
     isin: str
-    sleeve: Sleeve
     # The trade session it entered, and the price it is valued at then. None until the trade
     # session's closes arrive.
     entered: date
     entry_price: Decimal | None
-    # At this review's signal session.
-    trend_rank: int | None = None
-    calm_rank: int | None = None
+    # At this review's signal session. None for a member outside the universe then.
+    rank: int | None = None
     r12: float | None = None
     vol: float | None = None
-    # It stayed at this review only by the young-winner test, past `KEEP_RANK`. An entrant or a
-    # re-picked leaver never carries it.
+    # It stayed at this review only because it is under a year old and above its entry price:
+    # it ranked past `YOUNG_LOSER_KEEP_RANK`, or outside the universe. An entrant never carries
+    # it.
     kept_young: bool = False
 
 
 @dataclass(frozen=True)
 class Leaver:
     isin: str
-    sleeve: Sleeve
     entered: date
     entry_price: Decimal | None
     why: LeftWhy
-    # Its rank in its own sleeve, and the rank it needed. None when it left the universe.
+    # Its rank, and the rank it needed. `rank` is None when it left the universe.
     rank: int | None
     keep_rank: int
-
-
-@dataclass(frozen=True)
-class Move:
-    """A member that left one sleeve and was picked by the other at the same review. It keeps
-    its entry date and price, and nothing is sold or bought.
-    """
-
-    isin: str
-    from_sleeve: Sleeve
-    to_sleeve: Sleeve
 
 
 @dataclass(frozen=True)
@@ -634,7 +612,6 @@ class Review:
     members: tuple[Member, ...]
     leavers: tuple[Leaver, ...]
     entrants: tuple[str, ...]
-    moved: tuple[Move, ...]
     universe: int
     eligible: int
 
@@ -652,87 +629,65 @@ def review(
     at the trade session, None before its closes arrive. `price_on` is a stock's valuation
     price on a day on today's closes: the young-winner test compares the signal's price with
     it on the entry date, so a split since entry cannot turn a winner into a loser. Without
-    it, or with no price that day, the stored entry price is used.
+    it, or with no price that day, the stored entry price is used. A member outside the
+    universe has no measure, so its price at the signal comes from `price_on` too, and with
+    none it is no winner.
     """
     kept: list[Member] = []
     leavers: list[Leaver] = []
     for m in previous:
         standing = found.by_isin.get(m.isin)
-        if standing is None:
-            leavers.append(
-                Leaver(
-                    m.isin, m.sleeve, m.entered, m.entry_price, LeftWhy.UNIVERSE, None, KEEP_RANK
-                )
-            )
-            continue
-        rank = standing.trend_rank if m.sleeve is Sleeve.TREND else standing.calm_rank
+        rank = None if standing is None else standing.rank
         entered_at = price_on(m.isin, m.entered) if price_on is not None else None
         if entered_at is None or math.isnan(entered_at):
             entered_at = None if m.entry_price is None else float(m.entry_price)
-        young = (
-            not long_term(m.entered, trade)
-            and entered_at is not None
-            and standing.measure.basis > entered_at
-        )
-        keep = YOUNG_KEEP_RANK if young else KEEP_RANK
-        if rank <= keep:
-            kept.append(replace(m, kept_young=rank > KEEP_RANK))
+        if standing is not None:
+            now: float | None = standing.measure.basis
         else:
-            leavers.append(
-                Leaver(m.isin, m.sleeve, m.entered, m.entry_price, LeftWhy.RANK, rank, keep)
-            )
+            now = price_on(m.isin, signal) if price_on is not None else None
+            if now is not None and math.isnan(now):
+                now = None
+        young = not long_term(m.entered, trade)
+        if young and entered_at is not None and now is not None and now > entered_at:
+            kept.append(replace(m, kept_young=rank is None or rank > YOUNG_LOSER_KEEP_RANK))
+            continue
+        keep = YOUNG_LOSER_KEEP_RANK if young else KEEP_RANK
+        if rank is not None and rank <= keep:
+            kept.append(replace(m, kept_young=False))
+        else:
+            why = LeftWhy.UNIVERSE if rank is None else LeftWhy.RANK
+            leavers.append(Leaver(m.isin, m.entered, m.entry_price, why, rank, keep))
     members = list(kept)
-    left = {leaver.isin: leaver for leaver in leavers}
+    taken = {m.isin for m in members} | {leaver.isin for leaver in leavers}
     entrants: list[str] = []
-    moved: list[Move] = []
-    for sleeve, order in ((Sleeve.TREND, found.trend_order), (Sleeve.CALM, found.calm_order)):
-        have = sum(1 for m in members if m.sleeve is sleeve)
-        for isin in order:
-            if have >= SLEEVE_SIZE:
-                break
-            if any(m.isin == isin for m in members):
-                continue
-            sector = sectors.get(isin)
-            if sector is not None:
-                if sum(1 for m in members if sectors.get(m.isin) == sector) >= SECTOR_CAP_BOOK:
-                    continue
-                if (
-                    sum(1 for m in members if m.sleeve is sleeve and sectors.get(m.isin) == sector)
-                    >= SECTOR_CAP_SLEEVE
-                ):
-                    continue
-            have += 1
-            gone = left.pop(isin, None)
-            if gone is not None:
-                members.append(Member(isin, sleeve, gone.entered, gone.entry_price))
-                if gone.sleeve is not sleeve:
-                    moved.append(Move(isin, gone.sleeve, sleeve))
-                continue
-            members.append(Member(isin, sleeve, trade, entry_price(isin)))
-            entrants.append(isin)
+    for isin in found.order:
+        if len(members) >= SLOTS:
+            break
+        if isin in taken:
+            continue
+        sector = sectors.get(isin)
+        if (
+            sector is not None
+            and sum(1 for m in members if sectors.get(m.isin) == sector) >= SECTOR_CAP
+        ):
+            continue
+        members.append(Member(isin, trade, entry_price(isin)))
+        entrants.append(isin)
     ranked = []
     for m in members:
-        standing = found.by_isin[m.isin]
-        ranked.append(
-            Member(
-                m.isin,
-                m.sleeve,
-                m.entered,
-                m.entry_price,
-                standing.trend_rank,
-                standing.calm_rank,
-                standing.measure.r12,
-                standing.measure.vol,
-                m.kept_young,
+        standing = found.by_isin.get(m.isin)
+        if standing is None:
+            ranked.append(replace(m, rank=None, r12=None, vol=None))
+        else:
+            ranked.append(
+                replace(m, rank=standing.rank, r12=standing.measure.r12, vol=standing.measure.vol)
             )
-        )
     return Review(
         signal,
         trade,
         tuple(ranked),
-        tuple(leaver for leaver in leavers if leaver.isin in left),
+        tuple(leavers),
         tuple(entrants),
-        tuple(moved),
         len(found.standings),
         found.eligible,
     )
@@ -752,11 +707,6 @@ def _covered(present: Callable[[int], AbstractSet[Hashable]], k: int) -> bool:
         len(today) * 100 >= most * PUBLISH_COVERAGE_PCT
         and len(today & before) * 100 >= len(before) * PUBLISH_COVERAGE_PCT
     )
-
-
-def kept_to(member: Member) -> int | None:
-    """The rank a member kept by the young-winner test was kept to. None for any other."""
-    return YOUNG_KEEP_RANK if member.kept_young else None
 
 
 def month_ends(days: Sequence[date]) -> list[int]:
@@ -887,6 +837,37 @@ class HeldLine:
 
 
 @dataclass(frozen=True)
+class OwnLot:
+    """One of his open lots of a stock, from his imported trades."""
+
+    bought: date
+    quantity: Decimal
+    # What one share cost, without charges.
+    price: Decimal
+
+
+@dataclass(frozen=True)
+class Wait:
+    """Shares of a stock that left, bought under a year ago and above their buy price. Sold
+    today the gain is short-term; from `long_term_from` it is long-term.
+    """
+
+    quantity: Decimal
+    bought: date
+    long_term_from: date
+
+
+@dataclass(frozen=True)
+class Own:
+    """What his own lots say about a stock that left: the shares to sell now, and the lots to
+    keep until they turn long-term.
+    """
+
+    sell_now: Decimal
+    waits: tuple[Wait, ...]
+
+
+@dataclass(frozen=True)
 class LeftLine:
     leaver: Leaver
     left_on: date
@@ -897,6 +878,9 @@ class LeftLine:
     fund_rank: int | None
     # It leaves at a review still to trade: it is a member until `left_on`.
     pending: bool = False
+    # None when he holds none, when it is still to leave, or when his imported trades do not
+    # account for the shares Groww shows, so their dates and prices are not known.
+    own: Own | None = None
 
 
 @dataclass(frozen=True)
@@ -920,6 +904,28 @@ def window_ends(trade: date) -> date:
     return trade + timedelta(days=ADVICE_DAYS - 1)
 
 
+def long_term_from(bought: date) -> date:
+    """The first day a sale of a lot bought on `bought` is long-term."""
+    return add_years(bought, 1) + timedelta(days=1)
+
+
+def own_view(lots: Sequence[OwnLot], close: Close | None, today: date) -> Own:
+    """The rule's exits read from his own lots, for a stock that left the list. A lot under a
+    year old and above its buy price waits until it is long-term, as the rule keeps a young
+    winner. Every other lot is sold now: it is long-term already, or it is at a loss, which
+    is worth more as a short-term loss. With no close, nothing is known to be in profit.
+    """
+    sell = Decimal(0)
+    waits = []
+    for lot in sorted(lots, key=lambda x: x.bought):
+        young = not long_term(lot.bought, today)
+        if young and close is not None and close.price > lot.price:
+            waits.append(Wait(lot.quantity, lot.bought, long_term_from(lot.bought)))
+        else:
+            sell += lot.quantity
+    return Own(sell, tuple(waits))
+
+
 def advise(
     latest: Review,
     leavers: Sequence[StoredLeaver],
@@ -931,6 +937,7 @@ def advise(
     *,
     book_known: bool = True,
     fresh_from: date | None = None,
+    lots: Mapping[str, Sequence[OwnLot]] | None = None,
 ) -> Advice:
     """What to do for one book. A member he does not hold is a buy of a slot, a `SLOTS`th of
     `budget`. A member he holds is a fact, never a top-up, a trim or a claim on the budget. A
@@ -939,7 +946,9 @@ def advise(
     review; at any time, every leaver he still holds. No other holding is listed. Nothing is
     sized unless `book_known`: Groww's latest sync is his whole book today, so a buy is never
     sized for a stock he already holds. A buy is sized only from a close on or after
-    `fresh_from`, the session before the latest stored one.
+    `fresh_from`, the session before the latest stored one. `lots` holds his open lots of each
+    stock whose imported trades account for the shares Groww shows: a stock that left and that
+    he holds is then read lot by lot (`own_view`), from his own buy dates and prices.
     """
     in_window = latest.trade <= today <= window_ends(latest.trade)
     sizing = book_known and in_window
@@ -983,6 +992,8 @@ def advise(
         # Outside the days orders are sized in, a stock that left is listed only while he holds it.
         if not holds and (stored.left_on != latest.trade or not in_window):
             continue
+        pending = today < stored.left_on
+        mine = None if lots is None else lots.get(isin)
         left.append(
             LeftLine(
                 stored.leaver,
@@ -990,7 +1001,8 @@ def advise(
                 closes.get(isin),
                 quantity if holds else None,
                 fund_ranks.get(isin),
-                today < stored.left_on,
+                pending,
+                own_view(mine, closes.get(isin), today) if holds and not pending and mine else None,
             )
         )
     left.sort(key=lambda line: (-line.left_on.toordinal(), line.leaver.isin))
