@@ -355,10 +355,12 @@ describe('Trend 20, round 2', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const today = istDateOf(Date.now())
-      const seen = stub(page(), advice({ sizes_until: today }))
+      const left = advice().left[0]!
+      const seen = stub(page(), advice({ sizes_until: today, left: [{ ...left, own: { sell_now: '3', waits: [], behind: '0' } }] }))
       renderApp('/trend-20')
       const todo = within(await screen.findByRole('region', { name: 'What to do' }))
       expect(await todo.findByText('Buy 10 shares')).toBeInTheDocument()
+      expect(todo.getByText(/sell all of it: by your trades/)).toBeInTheDocument()
 
       vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000)
       await act(async () => {
@@ -366,6 +368,9 @@ describe('Trend 20, round 2', () => {
       })
 
       await waitFor(() => expect(todo.queryByText('Buy 10 shares')).not.toBeInTheDocument())
+      // What his own lots said was for the day it was read, so it goes with the sizes.
+      expect(todo.queryByText(/sell all of it: by your trades/)).not.toBeInTheDocument()
+      expect(todo.getByText(/The app cannot read your own buy dates and prices for these shares right now/)).toBeInTheDocument()
       await waitFor(() => expect(seen.budgets.length).toBe(2))
     } finally {
       vi.useRealTimers()

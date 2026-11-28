@@ -238,6 +238,8 @@ function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; ref
   // Sizes are good only to their last day, and only while the advice could be read again.
   const expired = advice.sizes_until !== null && today > advice.sizes_until
   const sizing = advice.sizing && !expired && !refreshFailed
+  // What his own lots say holds only for the day it was read: a price or a sync can change it.
+  const stale = expired || refreshFailed
   const sized = advice.buys.filter((buy) => buy.sizing === 'shares')
   let lead: string
   // The header names a wait for the review shown; here only a wait for another review leads.
@@ -258,7 +260,7 @@ function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; ref
       {advice.left.length > 0 && (
         <Group title="Left the list">
           {advice.left.map((line) => (
-            <LeftRow key={line.isin} line={line} known={advice.groww_waiting === null} />
+            <LeftRow key={line.isin} line={stale ? { ...line, own: null } : line} known={advice.groww_waiting === null && !stale} />
           ))}
         </Group>
       )}
