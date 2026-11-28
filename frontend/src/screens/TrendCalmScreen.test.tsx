@@ -540,7 +540,7 @@ describe('Trend 20', () => {
     expect(firstYear).toBeDefined()
     expect(record.getByText('May and November (this rule)')).toBeInTheDocument()
     expect(record.getByText('The rule has no live record. Every figure here is a replay.')).toBeInTheDocument()
-    expect(record.getByText(/Index funds that follow NSE's momentum indices/)).toBeInTheDocument()
+    expect(record.queryByText(/[Ii]ndex fund/)).not.toBeInTheDocument()
     expect(record.getByRole('columnheader', { name: 'All 200, equal parts, no costs' })).toBeInTheDocument()
     expect(members.getAllByRole('row')[1]).toHaveTextContent('Multi Commodity')
     expect(screen.getByRole('region', { name: 'The exact rule' })).toHaveTextContent('Signal at the last session of May and November')
@@ -551,20 +551,21 @@ describe('Trend 20', () => {
     stub(
       page(),
       advice({
-        left: [{ ...left, quantity: '5', own: { sell_now: '2', waits: [{ quantity: '3', bought: '2026-02-03', long_term_from: '2027-02-04' }] } }],
+        left: [{ ...left, quantity: '5', own: { sell_now: '2', waits: [{ quantity: '3', bought: '2026-02-03', long_term_from: '2027-02-04' }], behind: '1' } }],
       }),
     )
     renderApp('/trend-20')
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
-    expect(await todo.findByText(/sell 2 shares now: by your trades they are over a year old, or at or below what you paid\./)).toBeInTheDocument()
+    expect(await todo.findByText(/sell 2 shares now, your oldest: by your trades they are over a year old, or at or below what you paid\./)).toBeInTheDocument()
     expect(todo.getByText(/Keep the 3 shares bought on 3 Feb 2026 until 4 Feb 2027/)).toHaveTextContent('a sale before then is taxed at 20%, and from then at 12.5%')
+    expect(todo.getByText(/Keep the 1 share bought after those too/)).toHaveTextContent('Groww sells your oldest shares first')
     expect(todo.queryByText('If you bought it for this rule, sell all of it.')).not.toBeInTheDocument()
     expect(todo.queryByText(/Your imported trades do not account/)).not.toBeInTheDocument()
   })
 
   it('says to sell all of a stock that left when every lot of his is old or at a loss', async () => {
     const left = advice().left[0]!
-    stub(page(), advice({ left: [{ ...left, own: { sell_now: '3', waits: [] } }] }))
+    stub(page(), advice({ left: [{ ...left, own: { sell_now: '3', waits: [], behind: '0' } }] }))
     renderApp('/trend-20')
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/sell all of it: by your trades every share is over a year old, or at or below what you paid\./)).toBeInTheDocument()

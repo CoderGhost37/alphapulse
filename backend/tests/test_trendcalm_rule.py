@@ -667,7 +667,7 @@ def test_a_buy_is_sized_only_from_a_current_close() -> None:
 # ---------------------------------------------------------------- his own lots
 
 
-def test_a_young_lot_in_profit_waits_and_every_other_lot_is_sold_now() -> None:
+def test_the_oldest_shares_sell_first_so_a_lot_after_one_that_waits_is_not_sold() -> None:
     today = date(2026, 6, 10)
     lots = [
         OwnLot(date(2026, 1, 5), Decimal(4), Decimal(90)),
@@ -678,25 +678,57 @@ def test_a_young_lot_in_profit_waits_and_every_other_lot_is_sold_now() -> None:
 
     found = rule.own_view(lots, Close(today, Decimal(100)), today)
 
-    # The long-term lot and the one below its buy price go now.
-    assert found.sell_now == Decimal(5)
-    assert found.waits == (
-        Wait(Decimal(5), date(2025, 12, 1), date(2026, 12, 2)),
-        Wait(Decimal(4), date(2026, 1, 5), date(2027, 1, 6)),
+    # Only the long-term lot goes now. The lot below its buy price was bought after two that
+    # wait, and a demat sells the oldest shares first.
+    assert found == rule.Own(
+        Decimal(3),
+        (
+            Wait(Decimal(5), date(2025, 12, 1), date(2026, 12, 2)),
+            Wait(Decimal(4), date(2026, 1, 5), date(2027, 1, 6)),
+        ),
+        Decimal(2),
     )
+
+
+def test_a_young_lot_at_or_below_its_buy_price_before_any_that_waits_is_sold_now() -> None:
+    today = date(2026, 6, 10)
+    lots = [
+        OwnLot(date(2026, 1, 5), Decimal(2), Decimal(120)),
+        OwnLot(date(2026, 1, 6), Decimal(1), Decimal(100)),
+        OwnLot(date(2026, 2, 2), Decimal(4), Decimal(90)),
+    ]
+
+    found = rule.own_view(lots, Close(today, Decimal(100)), today)
+
+    assert found == rule.Own(Decimal(3), (Wait(Decimal(4), date(2026, 2, 2), date(2027, 2, 3)),))
 
 
 def test_a_lot_turns_long_term_the_day_after_a_year_and_then_is_sold() -> None:
     lot = OwnLot(date(2025, 6, 10), Decimal(4), Decimal(90))
     price = Close(date(2026, 6, 10), Decimal(100))
 
-    assert rule.own_view([lot], price, date(2026, 6, 10)).sell_now == Decimal(0)
-    assert rule.own_view([lot], price, date(2026, 6, 11)).sell_now == Decimal(4)
+    assert rule.own_view([lot], price, date(2026, 6, 10)) == rule.Own(
+        Decimal(0), (Wait(Decimal(4), date(2025, 6, 10), date(2026, 6, 11)),)
+    )
+    assert rule.own_view([lot], price, date(2026, 6, 11)) == rule.Own(Decimal(4), ())
     assert rule.long_term_from(date(2025, 6, 10)) == date(2026, 6, 11)
 
 
-def test_with_no_close_nothing_is_known_to_be_in_profit() -> None:
-    lot = OwnLot(date(2026, 1, 5), Decimal(4), Decimal(90))
+def test_a_young_lot_is_not_judged_without_a_current_close_after_its_buy() -> None:
+    today = date(2026, 6, 10)
+    lot = OwnLot(date(2026, 6, 5), Decimal(4), Decimal(90))
+
+    assert rule.own_view([lot], None, today) is None
+    # The close is from before he bought, and then older than the freshness floor.
+    assert rule.own_view([lot], Close(date(2026, 6, 4), Decimal(100)), today) is None
+    assert (
+        rule.own_view([lot], Close(date(2026, 6, 5), Decimal(100)), today, date(2026, 6, 9)) is None
+    )
+    assert rule.own_view([lot], Close(date(2026, 6, 9), Decimal(100)), today, date(2026, 6, 9))
+
+
+def test_lots_over_a_year_old_need_no_close_to_be_sold() -> None:
+    lot = OwnLot(date(2025, 3, 3), Decimal(4), Decimal(90))
 
     assert rule.own_view([lot], None, date(2026, 6, 10)) == rule.Own(Decimal(4), ())
 

@@ -375,6 +375,10 @@ class TrendCalmOwnOut(BaseModel):
     waits: list[TrendCalmWaitOut] = Field(
         description="His lots under a year old and above their buy price, oldest first."
     )
+    behind: str = Field(
+        description="His shares bought after a lot that waits and not in profit themselves. "
+        "A demat sells the oldest shares first, so they cannot be sold before it."
+    )
 
 
 class TrendCalmLeftOut(TrendCalmStockOut):
@@ -389,8 +393,8 @@ class TrendCalmLeftOut(TrendCalmStockOut):
     pending: bool = Field(description="It leaves at a review still to trade, on left_on.")
     own: TrendCalmOwnOut | None = Field(
         description="The rule's exits read from his own lots. None when he holds none, when it "
-        "is still to leave, or when his imported trades do not account for the shares Groww "
-        "shows."
+        "is still to leave, when his imported trades do not account for the shares Groww "
+        "shows, or when no current close says whether a lot under a year old is in profit."
     )
 
 
@@ -442,6 +446,7 @@ def _own(own: rule.Own | None) -> TrendCalmOwnOut | None:
         return None
     return TrendCalmOwnOut(
         sell_now=_quantity(own.sell_now),
+        behind=_quantity(own.behind),
         waits=[
             TrendCalmWaitOut(
                 quantity=_quantity(w.quantity), bought=w.bought, long_term_from=w.long_term_from
@@ -525,7 +530,7 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
     waiting = plan_store.groww_waiting(db, broker, today)
     left = {x.leaver.isin for x in leavers}
     lots = store.own_lots(
-        db, broker, {h.isin: h.instrument_id for h in book.stocks if h.isin in left}
+        db, broker, {h.isin: h.instrument_id for h in book.stocks if h.isin in left}, today
     )
     advice = rule.advise(
         latest,

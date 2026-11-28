@@ -45,22 +45,29 @@ export function leftWhen(line: TrendCalmLeft): string {
 
 export const SELL_ALL = 'If you bought it for this rule, sell all of it.'
 export const SHORT_TERM =
-  'A sale in profit under a year after the buy is taxed at 20%. Your imported trades do not account for the shares Groww shows, so the app does not know when you bought these. Check the date in Groww first: if they are under a year old and above your buy price, keep them until they are a year old.'
+  'A sale in profit under a year after the buy is taxed at 20%. Your imported trades do not account for the shares Groww shows, so the app does not know when you bought these. Check the date in Groww first: if they are under a year old and above your buy price, keep them until they are over a year old.'
 
-/** What his own buy dates say about a stock that left: what to sell now, and what to keep until it is long-term. */
+/**
+ * What his own buy dates say about a stock that left: what to sell now, and what to keep until
+ * it is long-term. Groww sells the oldest shares first, so the shares to sell now are his oldest.
+ */
 export function ownLines(own: TrendCalmOwn): string[] {
   const lines: string[] = []
-  const selling = Number(own.sell_now) > 0
-  if (selling) {
+  if (Number(own.sell_now) > 0) {
     lines.push(
       own.waits.length > 0
-        ? `If you bought it for this rule, sell ${formatShares(own.sell_now)} now: by your trades they are over a year old, or at or below what you paid.`
+        ? `If you bought it for this rule, sell ${formatShares(own.sell_now)} now, your oldest: by your trades they are over a year old, or at or below what you paid.`
         : 'If you bought it for this rule, sell all of it: by your trades every share is over a year old, or at or below what you paid.',
     )
   }
   for (const wait of own.waits) {
     lines.push(
       `Keep the ${formatShares(wait.quantity)} bought on ${formatIstDate(wait.bought)} until ${formatIstDate(wait.long_term_from)}: they are above what you paid and under a year old, so a sale before then is taxed at 20%, and from then at 12.5%. Sell them then if the stock is still off the list.`,
+    )
+  }
+  if (Number(own.behind) > 0) {
+    lines.push(
+      `Keep the ${formatShares(own.behind)} bought after those too, though they are at or below what you paid: Groww sells your oldest shares first, so they cannot be sold before the ones above.`,
     )
   }
   return lines
@@ -82,9 +89,6 @@ export function fallNote(fall: string): string {
   const size = formatPercent(fall.replace(/^-/, ''), { decimals: 0 })
   return `In the replay this book fell by ${size} at its worst, and nothing in the rule limits a fall. Give it only money you can leave alone for years.`
 }
-
-export const NO_EFFORT =
-  "Index funds that follow NSE's momentum indices do much the same with no effort, and pay no tax when they change stocks."
 
 export function dueLine(trade: string): string {
   return `The review that trades on ${formatIstDate(trade)} is waiting for its prices.`

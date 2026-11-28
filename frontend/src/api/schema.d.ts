@@ -13077,7 +13077,7 @@ export interface components {
             left_on: string;
             /** Name */
             name: string;
-            /** @description The rule's exits read from his own lots. None when he holds none, when it is still to leave, or when his imported trades do not account for the shares Groww shows. */
+            /** @description The rule's exits read from his own lots. None when he holds none, when it is still to leave, when his imported trades do not account for the shares Groww shows, or when no current close says whether a lot under a year old is in profit. */
             own: components["schemas"]["TrendCalmOwnOut"] | null;
             /**
              * Pending
@@ -13198,6 +13198,11 @@ export interface components {
         };
         /** TrendCalmOwnOut */
         TrendCalmOwnOut: {
+            /**
+             * Behind
+             * @description His shares bought after a lot that waits and not in profit themselves. A demat sells the oldest shares first, so they cannot be sold before it.
+             */
+            behind: string;
             /**
              * Sell Now
              * @description His shares that are long-term already, or at or below their buy price.

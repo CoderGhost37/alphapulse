@@ -136,7 +136,7 @@ def rule_text() -> list[str]:
         f"It holds the {SLOTS} with the strongest steady rise over the last year and six months.",
         f"A stock held over a year stays while it ranks {KEEP_RANK}th or better. One under a "
         "year old stays at any rank while it is above its entry price, and only at "
-        f"{YOUNG_LOSER_KEEP_RANK}th or better while it is below. Nothing changes between "
+        f"{YOUNG_LOSER_KEEP_RANK}th or better while it is at or below. Nothing changes between "
         "reviews.",
     ]
 
@@ -865,6 +865,9 @@ class Own:
 
     sell_now: Decimal
     waits: tuple[Wait, ...]
+    # Shares bought after a lot that waits, and not in profit themselves. A demat sells the
+    # oldest shares first, so they cannot be sold before that lot.
+    behind: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -878,8 +881,9 @@ class LeftLine:
     fund_rank: int | None
     # It leaves at a review still to trade: it is a member until `left_on`.
     pending: bool = False
-    # None when he holds none, when it is still to leave, or when his imported trades do not
-    # account for the shares Groww shows, so their dates and prices are not known.
+    # None when he holds none, when it is still to leave, when his imported trades do not
+    # account for the shares Groww shows, so their dates and prices are not known, or when no
+    # current close says whether a lot under a year old is in profit.
     own: Own | None = None
 
 
@@ -909,21 +913,37 @@ def long_term_from(bought: date) -> date:
     return add_years(bought, 1) + timedelta(days=1)
 
 
-def own_view(lots: Sequence[OwnLot], close: Close | None, today: date) -> Own:
+def own_view(
+    lots: Sequence[OwnLot], close: Close | None, today: date, fresh_from: date | None = None
+) -> Own | None:
     """The rule's exits read from his own lots, for a stock that left the list. A lot under a
     year old and above its buy price waits until it is long-term, as the rule keeps a young
-    winner. Every other lot is sold now: it is long-term already, or it is at a loss, which
-    is worth more as a short-term loss. With no close, nothing is known to be in profit.
+    winner. A lot before the first that waits is sold now: it is long-term already, or it is
+    at a loss, which is worth more as a short-term loss. A demat sells the oldest shares
+    first, so a lot after one that waits cannot be sold before it, whatever its own state.
+
+    None when a lot is under a year old and no close can say whether it is in profit: there
+    is no close, the close is older than `fresh_from`, or it is from before the lot was bought.
     """
-    sell = Decimal(0)
+    ordered = sorted(lots, key=lambda x: x.bought)
+    young = [lot for lot in ordered if not long_term(lot.bought, today)]
+    if young and (
+        close is None
+        or close.day < young[-1].bought
+        or (fresh_from is not None and close.day < fresh_from)
+    ):
+        return None
+    sell = behind = Decimal(0)
     waits = []
-    for lot in sorted(lots, key=lambda x: x.bought):
-        young = not long_term(lot.bought, today)
-        if young and close is not None and close.price > lot.price:
+    for lot in ordered:
+        winner = close is not None and not long_term(lot.bought, today) and close.price > lot.price
+        if winner:
             waits.append(Wait(lot.quantity, lot.bought, long_term_from(lot.bought)))
+        elif waits:
+            behind += lot.quantity
         else:
             sell += lot.quantity
-    return Own(sell, tuple(waits))
+    return Own(sell, tuple(waits), behind)
 
 
 def advise(
@@ -948,7 +968,8 @@ def advise(
     sized for a stock he already holds. A buy is sized only from a close on or after
     `fresh_from`, the session before the latest stored one. `lots` holds his open lots of each
     stock whose imported trades account for the shares Groww shows: a stock that left and that
-    he holds is then read lot by lot (`own_view`), from his own buy dates and prices.
+    he holds is then read lot by lot (`own_view`), from his own buy dates and prices, and only
+    from a close on or after `fresh_from`.
     """
     in_window = latest.trade <= today <= window_ends(latest.trade)
     sizing = book_known and in_window
@@ -1002,7 +1023,9 @@ def advise(
                 quantity if holds else None,
                 fund_ranks.get(isin),
                 pending,
-                own_view(mine, closes.get(isin), today) if holds and not pending and mine else None,
+                own_view(mine, closes.get(isin), today, fresh_from)
+                if holds and not pending and mine
+                else None,
             )
         )
     left.sort(key=lambda line: (-line.left_on.toordinal(), line.leaver.isin))

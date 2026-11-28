@@ -449,6 +449,7 @@ def test_a_held_leaver_is_read_from_his_own_buy_dates(
     assert line["own"] == {
         "sell_now": "1",
         "waits": [{"quantity": "2", "bought": "2025-02-03", "long_term_from": "2026-02-04"}],
+        "behind": "0",
     }
 
 
@@ -468,3 +469,35 @@ def test_a_held_leaver_whose_trades_do_not_match_groww_has_no_dates(
 
     assert [x["own"] for x in none["left"]] == [None]
     assert [x["own"] for x in short["left"]] == [None]
+
+
+def test_a_held_leaver_with_a_split_waiting_has_no_dates(
+    clean_ops: Engine, seeded: dict[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with Session(clean_ops) as session:
+        gone = his_to_sell(session, seeded)
+        bought(session, gone, date(2025, 2, 3), "3", "1")
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        known = advice(client).json()
+        # A split not yet confirmed: the stored closes are after it and his lots before it.
+        monkeypatch.setattr(store, "pending", lambda *_args, **_kwargs: [object()])
+        waiting = advice(client).json()
+
+    assert [x["own"] is not None for x in known["left"]] == [True]
+    assert [x["own"] for x in waiting["left"]] == [None]
+
+
+def test_a_held_leaver_bought_after_groww_synced_has_no_dates(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = his_to_sell(session, seeded)
+        bought(session, gone, date(2025, 2, 3), "3", "1")
+        # Imported, but bought after the sync of 30 May that shows 3 shares.
+        bought(session, gone, date(2025, 6, 2), "2", "1")
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    assert [x["own"] for x in body["left"]] == [None]

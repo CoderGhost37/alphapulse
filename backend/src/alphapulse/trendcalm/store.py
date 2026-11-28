@@ -18,7 +18,9 @@ from sqlalchemy.orm import Session
 from alphapulse.clock import IST
 from alphapulse.holdings.broker import BrokerBook, Reconciliation, check
 from alphapulse.jobs.job import JobContext
+from alphapulse.ledger.actions import pending
 from alphapulse.ledger.rebuild import book_of
+from alphapulse.lots.engine import FromTransaction
 from alphapulse.lots.store import InstrumentHolding, holdings
 from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
@@ -613,12 +615,15 @@ def closes(session: Session, isins: Sequence[str], now: datetime) -> dict[str, r
 
 
 def own_lots(
-    session: Session, broker: BrokerBook | None, ids: Mapping[str, int]
+    session: Session, broker: BrokerBook | None, ids: Mapping[str, int], today: date
 ) -> dict[str, tuple[OwnLot, ...]]:
     """His open lots of each stock in `ids` (instrument id by ISIN), for the stocks whose
-    imported trades account for exactly the shares Groww shows. A stock with no imported
-    trades, a count that differs, or a ledger that does not add up is left out: its buy dates
-    are not known.
+    imported trades account for exactly the shares Groww shows. A stock is left out, its buy
+    dates and prices not known, when it has no imported trades, a count that differs, or a
+    ledger that does not add up; when a split or bonus waits to be confirmed, since its
+    prices and its lots are then on different bases; when a lot became his after Groww's
+    sync; and when a lot came from a split, a bonus or a demerger, since a bonus share's year
+    runs from its allotment, which the ledger does not hold.
     """
     if broker is None or not ids:
         return {}
@@ -634,9 +639,15 @@ def own_lots(
         book = book_of(session, InstrumentHolding(broker.account.id, instrument_id))
         if check(broker, instrument_id, book).status is not Reconciliation.RECONCILED:
             continue
+        if pending(session, instrument_id, accounts=[broker.account.id], today=today):
+            continue
+        held = [lot for lot in book.lots if lot.remaining_quantity > 0]
+        if any(
+            lot.available_from > broker.as_of or not isinstance(lot.origin, FromTransaction)
+            for lot in held
+        ):
+            continue
         found[isin] = tuple(
-            OwnLot(lot.acquired_on, lot.remaining_quantity, lot.unit_cost)
-            for lot in book.lots
-            if lot.remaining_quantity > 0 and lot.available_from <= broker.as_of
+            OwnLot(lot.acquired_on, lot.remaining_quantity, lot.unit_cost) for lot in held
         )
     return found

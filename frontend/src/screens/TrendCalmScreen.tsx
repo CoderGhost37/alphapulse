@@ -27,7 +27,6 @@ import { formatAboutInr, formatIstDate, formatIstMonth, formatPercent, formatRup
 import { PortfolioOnly, UnlockForm } from '../shell/PortfolioGate'
 import styles from './TrendCalmScreen.module.css'
 import {
-  NO_EFFORT,
   CHART_NOTE,
   REFRESH_FAILED,
   SELL_ALL,
@@ -566,7 +565,6 @@ function Record({ page }: { page: TrendCalm }) {
             {page.caveats.map((line) => (
               <li key={line}>{line}</li>
             ))}
-            <li>{NO_EFFORT}</li>
           </ul>
         </section>
       </div>
