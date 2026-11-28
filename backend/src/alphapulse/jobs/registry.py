@@ -255,7 +255,7 @@ JOBS: Mapping[str, Job] = {
         ),
         Job(
             name="trendcalm",
-            description="Works out the Trend and Calm rule once each session's closes are "
+            description="Works out the Trend 20 rule once each session's closes are "
             "stored for 95% of its stocks: publishes a review that is due, from the stored "
             "members of the one before, fills an open review's entry prices once its trade "
             "session is stored, and stores the record, a fresh walk over all history. Does "

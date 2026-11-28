@@ -1,5 +1,6 @@
-"""The trendcalm job: it stores the starting review and a run once, waits for a whole session,
-publishes a due review open and closes it when its trade session arrives."""
+"""The trendcalm job, which runs the Trend 20 rule: it stores the starting review and a run
+once, waits for a whole session, publishes a due review open and closes it when its trade
+session arrives."""
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -68,7 +69,7 @@ def test_the_first_run_stores_the_latest_review_publishes_the_due_one_open_and_a
     assert all(r.fingerprint == rule.fingerprint() for r in stored)
     first, due = stored
     assert all(m["entry_price"] is not None for m in first.members["rows"])
-    assert len(due.members["rows"]) == 2 * rule.SLEEVE_SIZE
+    assert len(due.members["rows"]) == rule.SLOTS
     entered = [m for m in due.members["rows"] if m["entered"] == TRADE.isoformat()]
     assert [m["entry_price"] for m in entered] == [None] * len(entered)
     assert {m["isin"] for m in entered} == set(due.entrants["rows"])
@@ -112,14 +113,14 @@ def test_a_stored_review_is_never_recomputed(clean_ops: Engine, seeded: dict[int
         row = session.get(TrendCalmReview, before.id)
         assert row is not None
         rows = row.members["rows"]
-        row.members = {**row.members, "rows": [{**rows[0], "trend_rank": 999}, *rows[1:]]}
+        row.members = {**row.members, "rows": [{**rows[0], "rank": 999}, *rows[1:]]}
         sessions(session, [TRADE], seeded)
         session.commit()
 
     take(clean_ops)
 
     after = reviews(clean_ops)[-1]
-    assert after.members["rows"][0]["trend_rank"] == 999
+    assert after.members["rows"][0]["rank"] == 999
     assert after.published_at == before.published_at
 
 
@@ -266,11 +267,7 @@ def test_restated_prices_leave_a_stored_review_as_it_was_apart_from_the_open_fil
     after = reviews(clean_ops)[-1]
     unfilled = [{**m, "entry_price": None} for m in after.members["rows"]]
     assert unfilled == [{**m, "entry_price": None} for m in before.members["rows"]]
-    assert (after.leavers, after.entrants, after.moved) == (
-        before.leavers,
-        before.entrants,
-        before.moved,
-    )
+    assert (after.leavers, after.entrants) == (before.leavers, before.entrants)
     assert not after.open
 
 

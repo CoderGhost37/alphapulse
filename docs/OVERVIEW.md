@@ -43,16 +43,18 @@ Today shows the month's actions as a stored plan, so he can work through it over
 
 The Bought more list is a second, separate rule in `backend/src/alphapulse/picks/conviction.py`. It lists the stocks that schemes already holding them raised, and it never changes a pick or an action.
 
-## The Trend and Calm rule
+## The Trend 20 rule
 
-Since 26 Nov 2026 the app has a second long-term stock rule on a page of its own, Trend & Calm. Kushagra asked for a better long-term rule with a record. It does not change Fund picks, Today, the monthly plan or the Telegram digest.
+Since 28 Nov 2026 the app's long-term stock rule is Trend 20, on a page of its own. It replaced Trend and Calm, the rule of 26 Nov 2026, after a council of three models and a second round of about 60 backtests (`.data/council-2026-11-27/` in the main checkout). Kushagra holds mutual funds outside the app and wants the app to recommend stocks only. It does not change Fund picks, Today, the monthly plan or the Telegram digest.
 
-- Twice a year, after the last session of May and of November, the rule takes the stocks of today's Nifty 500 with a clean year of prices, and the 100 most traded of them by median daily value.
-- Trend holds the 10 with the steadiest rise: half the 12-month and half the 6-month return, each divided by the year's volatility, as z-scores. Calm holds the 10 whose daily prices moved least over the year.
-- A member stays while it ranks 20th or better in its own group, or 40th or better while it is under a year old and above its entry price. A stock that leaves one group and is picked by the other moves with its entry date and price. No more than 3 of one sector sit in a group and 5 in the 20.
+- Twice a year, after the last session of May and of November, the rule takes the stocks of today's Nifty 500 with a clean year of prices, and the 200 most traded of them by median daily value.
+- It holds the 20 with the steadiest rise: half the 12-month and half the 6-month return, each divided by the year's volatility, as z-scores.
+- A member over a year old stays while it ranks 50th or better. A member under a year old and above its entry price stays at any rank, so a gain is never sold short-term; one that has left the Nifty 500 has no stored price and leaves. A member under a year old and at or below its entry price stays only at 30th or better, so a loss is taken while it is still short-term. No more than 5 of one sector enter, and a stock that leaves at a review is not picked again at it.
 - Each stock gets a twentieth of the money he gives the rule. Orders are sized only in the 30 days from a review's trade session. A stock that left is information, because the app does not know which of his shares he bought for this rule.
+- For a stock that left and that he holds, the page reads his own lots when his imported trades account for exactly the shares Groww shows. A lot under a year old and above its buy price is kept until the day it turns long-term. A lot before the first such lot is sold now. Groww sells the oldest shares first, so a lot bought after one that is kept, or on the same day, waits behind it. The page falls back to "check the buy date in Groww" when Groww's sync is not his whole book today, the trades do not match, a split or bonus waits to be confirmed, a lot came from a split, bonus or demerger, a lot was bought after Groww's latest sync, or no current close says whether a young lot is in profit.
 - Each signal sees its closes as they were cleaned on that day, and a stock with a jump the cleaning scaled away in the last year is not eligible.
 - A review is worked out once, from the stored members of the one before, and never recomputed. It is published only once its signal session's closes are stored, and orders are sized only while Groww has synced his whole book since the previous session. The record is a fresh walk over all stored history, labelled as recomputed history, with whole shares, Groww's charges and today's tax law.
+- The record flatters the rule, and the page says so first. Only today's Nifty 500 members have prices, and a copy of NSE's Nifty200 Momentum 30 index on the same 200 stocks made about 25% a year from August 2020 where the real index made about 15%.
 
 The constants are in `backend/src/alphapulse/trendcalm/rule.py`. Change the rule only there. The page states the record's caveats in plain words, and makes no forecast.
 
@@ -64,7 +66,7 @@ Since 26 Nov 2026 the app has an Overview page, the cockpit Kushagra chose from 
 - **Your money against an index fund.** Every rupee put into the holdings in the ledger, on the same days, in the Nifty 50 index without its dividends at that day's close, with a sale taking its rupees out the same way, and each flow in the month it happened. The index works a day at a time, a day's money in funding its money out first, and never sells more than it holds: past that it pays out all it has, and the card counts what each side paid out. A flow priced at a close more than 7 days old gives a reason instead of a figure. Portfolio's book and the Holdings XIRR's flows, less cash dividends; a mutual fund's NAV keeps its own. His own value is one point for today, because Upstox restates old prices after a split while past share counts are not. The comparison is withheld while Groww and the trades disagree on a holding or a split waits to be confirmed.
 - **This year's tax-free allowance.** The allowance from the stored rule for today, what the realised report's long-term equity gains after set-off use of it, and equity lots at a gain that turn long-term in the next 60 days, leaving out a holding with a split waiting and a locked ELSS lot. It says when Groww shows a sale the imported trades lack, since the used figure then leaves it out.
 - **Where your money is, by sector, and the largest holdings.** Portfolio's holdings and Groww's holdings with no lots, by kind against the two rules' lists, by the sector map, and the ten largest. A holding Groww and the ledger disagree on is valued at Groww's count with no gain, and each card says so. Cash appears only when he stated it in the current plan.
-- **The two rules and freshness.** Each rule's next action, how many of its stocks he holds and its record, from the Trend and Calm rule's stored review and record; then the dates of Groww's sync, the prices, the fund list and the imported trades.
+- **The two rules and freshness.** Each rule's next action, how many of its stocks he holds and its record, from the Trend 20 rule's stored review and record; then the dates of Groww's sync, the prices, the fund list and the imported trades.
 
 A card that cannot be worked out says why, and the others still show. When the holdings cannot be read, every card that needs them says so instead of counting nothing.
 
@@ -77,7 +79,7 @@ The sidebar has eight entries.
 | Today | The month's plan as a checklist: what it costs, the steps to sell and to buy with a tick for each, the reason for each stock, and a button to rebuild the plan with the money in Groww. |
 | Overview | The cockpit: the plan's next steps, the holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings, the two rules side by side and how fresh the data is. |
 | Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
-| Trend & Calm | The second rule: its 20 stocks, what to do with the money he gives it in the 30 days after a review, and its record against the Nifty 50 with every caveat. |
+| Trend 20 | The long-term stock rule: its 20 stocks, what to do with the money he gives it in the 30 days after a review, and its record against the Nifty 50 with every caveat. |
 | Portfolio | Holdings, and the Tax tab with tax lots, the sell preview and realised gains. |
 | Market | The Nifty 50 strip, FII and DII flows, and the News tab. |
 | Alerts | The inbox of suggestions and reminders. |
@@ -118,8 +120,8 @@ The two plans are the design record. Both predate fund picks, and each opens wit
 | The book | Kushagra's holdings, their quantities and values, his trades, gains and tax, and what to do about a holding. |
 | Fund month | One month of AMC portfolio disclosures, stored whole from one file. |
 | Pick | One of the 25 stocks on the fund picks list. |
-| Review | One of the Trend and Calm rule's twice-yearly changes of its 20 stocks, named by its trade session. |
-| Trend, Calm | The two groups of 10 in the Trend and Calm rule: the steadiest rise, and the least movement. |
+| Review | One of the Trend 20 rule's twice-yearly changes of its 20 stocks, named by its trade session. |
+| Trend | A stock's rank by steady rise among the 200 the Trend 20 rule picks from. |
 | Suggestion | One item in the Alerts inbox. A rule event, a reminder, a job failure or the monthly digest becomes one. |
 | Rule event | One time a rule fired on a session, stored with every input. |
 | Raw artifact | A file a job downloaded or Kushagra uploaded, kept on disk by its content hash. |

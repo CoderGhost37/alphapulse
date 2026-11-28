@@ -212,7 +212,7 @@ class OverviewWhereOut(OverviewCardOut):
         default=False, description="The fund list could not be read: its stocks count as other."
     )
     trend_calm_unreadable: bool = Field(
-        default=False, description="The Trend and Calm list could not be read."
+        default=False, description="The Trend 20 list could not be read."
     )
     unvouched: list[OverviewUnvouchedOut] = Field(default_factory=list, description=UNVOUCHED)
 

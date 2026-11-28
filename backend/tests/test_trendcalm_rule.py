@@ -1,5 +1,5 @@
-"""The Trend and Calm rule on small series: cleaning, eligibility, the universe, both ranks, the
-review's stays, leaves, moves and caps, and the advice for one book."""
+"""The Trend 20 rule on small series: cleaning, eligibility, the universe, the rank, the
+review's stays, leaves and cap, and the advice for one book."""
 
 import math
 from array import array
@@ -19,10 +19,11 @@ from alphapulse.trendcalm.rule import (
     Measure,
     Member,
     NoPrice,
+    OwnLot,
     Review,
     Shares,
-    Sleeve,
     StoredLeaver,
+    Wait,
 )
 from alphapulse.trendcalm.store import as_review
 
@@ -161,16 +162,16 @@ def measure(k: int, r12: float = 0.1, vol: float = 0.2, traded: float = 1e6) -> 
     return Measure(isin(k), 100.0, r12, r12 / 2, vol, traded)
 
 
-def test_the_universe_is_the_most_traded_hundred_or_sixty_percent_of_the_eligible() -> None:
+def test_the_universe_is_the_most_traded_two_hundred_or_sixty_percent_of_the_eligible() -> None:
     few = rule.board([measure(k, traded=float(k)) for k in range(1, 11)])
-    many = rule.board([measure(k, traded=float(k)) for k in range(1, 301)])
+    many = rule.board([measure(k, traded=float(k)) for k in range(1, 401)])
 
     assert [s.isin for s in few.standings] == [isin(k) for k in range(10, 4, -1)]
     assert few.eligible == 10
-    assert len(many.standings) == 100
+    assert len(many.standings) == 200
 
 
-def test_trend_ranks_the_steadiest_rise_first_and_calm_the_lowest_volatility() -> None:
+def test_the_rank_puts_the_steadiest_rise_first() -> None:
     found = rule.board(
         [
             measure(1, r12=0.5, vol=0.5),
@@ -181,162 +182,187 @@ def test_trend_ranks_the_steadiest_rise_first_and_calm_the_lowest_volatility() -
         ]
     )
 
-    assert found.trend_order[:2] == [isin(2), isin(1)]
     # Five eligible make a universe of three, the most traded, ties by ISIN.
-    assert found.calm_order == [isin(3), isin(2), isin(1)]
+    assert found.order == [isin(2), isin(1), isin(3)]
+    assert [s.rank for s in found.standings] == [2, 1, 3]
 
 
 def test_equal_scores_break_by_isin() -> None:
     found = rule.board([measure(k) for k in (3, 1, 2, 5, 4)])
 
-    assert found.trend_order == [isin(k) for k in (1, 2, 3)]
-    assert found.calm_order == [isin(k) for k in (1, 2, 3)]
+    assert found.order == [isin(k) for k in (1, 2, 3)]
 
 
 # ---------------------------------------------------------------- reviews
 
 
-def ranked(
-    trend: list[int], calm: list[int], price: float = 100.0, extra: tuple[int, ...] = ()
-) -> Board:
-    """A board whose trend order is `trend` and calm order is `calm`, by stock number."""
-    numbers = sorted(set(trend) | set(calm) | set(extra))
-    standings = []
-    for k in numbers:
-        t = trend.index(k) + 1 if k in trend else len(trend) + 1 + numbers.index(k)
-        c = calm.index(k) + 1 if k in calm else len(calm) + 1 + numbers.index(k)
-        standings.append(rule.Standing(Measure(isin(k), price, 0.2, 0.1, 0.2, 1e6), -t, t, c))
-    return Board(len(numbers), tuple(standings))
+def ranked(order: list[int], price: float = 100.0) -> Board:
+    """A board whose order by rank is `order`, by stock number."""
+    standings = [
+        rule.Standing(Measure(isin(k), price, 0.2, 0.1, 0.2, 1e6), -float(r), r)
+        for r, k in enumerate(order, 1)
+    ]
+    return Board(len(order), tuple(standings))
 
 
-def member(k: int, sleeve: Sleeve, entered: date = date(2024, 6, 3), price: str = "100") -> Member:
-    return Member(isin(k), sleeve, entered, Decimal(price))
+OLD = date(2024, 6, 3)
+YOUNG = date(2025, 12, 1)
+
+
+def member(k: int, entered: date = OLD, price: str = "100") -> Member:
+    return Member(isin(k), entered, Decimal(price))
 
 
 def run(previous: list[Member], found: Board, sectors: dict[str, str] | None = None) -> Review:
     return rule.review(previous, found, SIGNAL, TRADE, lambda _: Decimal("123.4"), sectors or {})
 
 
-def sleeve_of(found: Review) -> dict[str, Sleeve]:
-    return {m.isin: m.sleeve for m in found.members}
+def at(rank: int, *stocks: int, size: int = 120) -> list[int]:
+    """An order of `size` other stocks with `stocks` put at `rank` and the ranks after it."""
+    order = list(range(1000, 1000 + size))
+    for n, k in enumerate(stocks):
+        order.insert(rank - 1 + n, k)
+    return order
 
 
-def test_a_first_review_fills_ten_of_each_sleeve_from_the_best_ranks() -> None:
-    found = run([], ranked(list(range(1, 31)), list(range(30, 0, -1))))
+def test_a_first_review_takes_the_twenty_best_ranks() -> None:
+    found = run([], ranked(list(range(1, 61))))
 
-    trend = [m.isin for m in found.members if m.sleeve is Sleeve.TREND]
-    calm = [m.isin for m in found.members if m.sleeve is Sleeve.CALM]
-    assert trend == [isin(k) for k in range(1, 11)]
-    assert calm == [isin(k) for k in range(30, 20, -1)]
+    assert [m.isin for m in found.members] == [isin(k) for k in range(1, 21)]
+    assert [m.rank for m in found.members] == list(range(1, 21))
     assert all(m.entry_price == Decimal("123.4") and m.entered == TRADE for m in found.members)
-    assert len(found.entrants) == 20
+    assert found.entrants == tuple(isin(k) for k in range(1, 21))
+    assert not any(m.kept_young for m in found.members)
 
 
-def test_a_stock_is_in_one_sleeve_only() -> None:
-    found = run([], ranked(list(range(1, 31)), list(range(1, 31))))
+def test_a_member_over_a_year_old_stays_at_rank_fifty_and_leaves_at_fifty_one() -> None:
+    found = run([member(1), member(2)], ranked(at(50, 1, 2)))
 
-    assert len({m.isin for m in found.members}) == 20
-    assert [m.isin for m in found.members if m.sleeve is Sleeve.CALM] == [
-        isin(k) for k in range(11, 21)
-    ]
-
-
-def test_a_member_stays_at_rank_twenty_and_leaves_at_twenty_one() -> None:
-    order = list(range(100, 130))
-    order.insert(19, 1)
-    order.insert(20, 2)
-    old = date(2024, 6, 3)
-    found = run(
-        [member(1, Sleeve.TREND, old), member(2, Sleeve.TREND, old)],
-        ranked(order, list(range(200, 230))),
-    )
-
-    assert isin(1) in sleeve_of(found)
+    assert isin(1) in {m.isin for m in found.members}
     assert [(x.isin, x.why, x.rank, x.keep_rank) for x in found.leavers] == [
-        (isin(2), LeftWhy.RANK, 21, 20)
+        (isin(2), LeftWhy.RANK, 51, 50)
     ]
 
 
-def test_a_young_winner_stays_to_rank_forty_in_either_sleeve() -> None:
-    order = list(range(100, 140))
-    order.insert(34, 1)
-    calm_order = list(range(200, 240))
-    calm_order.insert(34, 2)
-    young = date(2025, 12, 1)
-    found = run(
-        [member(1, Sleeve.TREND, young, "90"), member(2, Sleeve.CALM, young, "90")],
-        ranked(order, calm_order, price=100.0),
-    )
+def test_a_young_winner_stays_at_any_rank() -> None:
+    found = run([member(1, YOUNG, "90")], ranked(at(119, 1), price=100.0))
 
-    assert sleeve_of(found)[isin(1)] is Sleeve.TREND
-    assert sleeve_of(found)[isin(2)] is Sleeve.CALM
+    (kept,) = [m for m in found.members if m.isin == isin(1)]
+    assert (kept.rank, kept.kept_young, kept.entered) == (119, True, YOUNG)
     assert found.leavers == ()
 
 
-def test_the_extension_ends_a_year_after_entry_by_the_calendar_and_below_the_entry_price() -> None:
-    order = list(range(100, 140))
-    order.insert(34, 1)
-    order.insert(35, 2)
-    order.insert(36, 3)
+def test_a_young_loser_stays_at_rank_thirty_and_leaves_at_thirty_one() -> None:
+    found = run(
+        [member(1, YOUNG, "110"), member(2, YOUNG, "110"), member(3, YOUNG, "100")],
+        ranked(at(30, 1, 2, 3), price=100.0),
+    )
+
+    assert isin(1) in {m.isin for m in found.members}
+    # At its entry price exactly it is no winner.
+    assert [(x.isin, x.rank, x.keep_rank) for x in found.leavers] == [
+        (isin(2), 31, 30),
+        (isin(3), 32, 30),
+    ]
+
+
+def test_a_member_is_young_until_a_year_after_entry_by_the_calendar() -> None:
     found = run(
         [
             # Entered exactly a year before the trade: still short-term, so still young.
-            member(1, Sleeve.TREND, date(2025, 6, 1), "90"),
-            member(2, Sleeve.TREND, date(2025, 5, 30), "90"),
-            member(3, Sleeve.TREND, date(2025, 12, 1), "110"),
+            member(1, date(2025, 6, 1), "90"),
+            member(2, date(2025, 5, 30), "90"),
         ],
-        ranked(order, list(range(200, 240)), price=100.0),
+        ranked(at(80, 1, 2), price=100.0),
     )
 
-    assert isin(1) in sleeve_of(found)
-    assert {x.isin for x in found.leavers} == {isin(2), isin(3)}
+    assert isin(1) in {m.isin for m in found.members}
+    assert [(x.isin, x.keep_rank) for x in found.leavers] == [(isin(2), 50)]
 
 
-def test_a_member_outside_the_universe_leaves() -> None:
-    found = run([member(1, Sleeve.CALM)], ranked(list(range(10, 40)), list(range(10, 40))))
-
-    assert [(x.isin, x.why, x.rank) for x in found.leavers] == [(isin(1), LeftWhy.UNIVERSE, None)]
-
-
-def test_a_stock_that_leaves_one_sleeve_for_the_other_moves_with_its_entry() -> None:
-    trend = list(range(100, 140))
-    trend.insert(25, 1)
-    calm = [1, *range(200, 240)]
-    found = run([member(1, Sleeve.TREND, date(2024, 6, 3), "77")], ranked(trend, calm))
-
-    moved = next(m for m in found.members if m.isin == isin(1))
-    assert (moved.sleeve, moved.entered, moved.entry_price) == (
-        Sleeve.CALM,
-        date(2024, 6, 3),
-        Decimal("77"),
+def test_a_member_outside_the_universe_leaves_unless_it_is_a_young_winner() -> None:
+    board = ranked(list(range(10, 70)))
+    prices = {(isin(2), YOUNG): 80.0, (isin(2), SIGNAL): 100.0, (isin(3), SIGNAL): 70.0}
+    found = rule.review(
+        [member(1), member(2, YOUNG, "80"), member(3, YOUNG, "80"), member(4, YOUNG, "80")],
+        board,
+        SIGNAL,
+        TRADE,
+        lambda _: Decimal("123.4"),
+        {},
+        price_on=lambda stock, day: prices.get((stock, day)),
     )
-    assert found.leavers == ()
-    assert isin(1) not in found.entrants
-    assert [(x.isin, x.from_sleeve, x.to_sleeve) for x in found.moved] == [
-        (isin(1), Sleeve.TREND, Sleeve.CALM)
+
+    (kept,) = [m for m in found.members if m.isin == isin(2)]
+    assert (kept.rank, kept.r12, kept.kept_young) == (None, None, True)
+    # Over a year old, below its entry price, and with no price at the signal.
+    assert [(x.isin, x.why, x.rank, x.keep_rank) for x in found.leavers] == [
+        (isin(1), LeftWhy.UNIVERSE, None, 50),
+        (isin(3), LeftWhy.UNIVERSE, None, 30),
+        (isin(4), LeftWhy.UNIVERSE, None, 30),
     ]
+    assert len(found.members) == 20
 
 
-def test_at_most_three_of_a_sector_in_a_sleeve_and_five_in_the_book() -> None:
+def test_without_prices_a_young_member_outside_the_universe_is_no_winner() -> None:
+    found = run([member(1, YOUNG, "80")], ranked(list(range(10, 70))))
+
+    assert [x.isin for x in found.leavers] == [isin(1)]
+
+
+def test_at_most_five_of_a_sector_enter() -> None:
     sectors = {isin(k): "banks" for k in range(1, 9)}
-    found = run([], ranked(list(range(1, 41)), list(range(5, 45))), sectors)
+    found = run([], ranked(list(range(1, 61))), sectors)
 
-    banks = [m for m in found.members if sectors.get(m.isin) == "banks"]
-    assert [m.isin for m in banks if m.sleeve is Sleeve.TREND] == [isin(k) for k in (1, 2, 3)]
-    assert [m.isin for m in banks if m.sleeve is Sleeve.CALM] == [isin(5), isin(6)]
-    assert len([m for m in found.members if m.sleeve is Sleeve.TREND]) == 10
+    banks = [m.isin for m in found.members if sectors.get(m.isin) == "banks"]
+    assert banks == [isin(k) for k in range(1, 6)]
+    assert len(found.members) == 20
+    assert found.members[-1].rank == 23
+
+
+def test_a_member_is_never_sold_for_its_sector() -> None:
+    sectors = {isin(k): "banks" for k in range(1, 9)}
+    found = run([member(k) for k in range(1, 9)], ranked(list(range(1, 61))), sectors)
+
+    assert found.leavers == ()
+    assert len([m for m in found.members if sectors.get(m.isin) == "banks"]) == 8
 
 
 def test_a_stock_with_no_sector_is_never_capped() -> None:
-    found = run([], ranked(list(range(1, 41)), list(range(1, 41))), {})
+    found = run([], ranked(list(range(1, 61))), {})
 
     assert len(found.members) == 20
 
 
-def test_a_review_before_its_trade_session_closes_is_open() -> None:
-    found = rule.review(
-        [], ranked(list(range(1, 31)), list(range(30, 0, -1))), SIGNAL, TRADE, lambda _: None, {}
+def test_a_stock_that_leaves_is_not_picked_again_at_the_same_review() -> None:
+    # 25 of one sector lead the ranks, so entrants are taken from past rank 30, where a young
+    # loser has just left.
+    order = at(31, 1, size=60)
+    sectors = {isin(k): "banks" for k in order[:25]}
+    found = run([member(1, YOUNG, "110")], ranked(order, price=100.0), sectors)
+
+    assert [x.isin for x in found.leavers] == [isin(1)]
+    assert isin(1) not in {m.isin for m in found.members}
+    assert max(m.rank or 0 for m in found.members) > 31
+
+
+def test_only_a_member_kept_as_a_young_winner_past_thirty_says_so() -> None:
+    found = run(
+        [member(1, YOUNG, "90"), member(2, YOUNG, "90"), member(3)],
+        ranked([2, *at(40, 1, 3)], price=100.0),
     )
+
+    assert {
+        m.isin: m.kept_young for m in found.members if m.isin in (isin(1), isin(2), isin(3))
+    } == {
+        isin(1): True,
+        isin(2): False,
+        isin(3): False,
+    }
+
+
+def test_a_review_before_its_trade_session_closes_is_open() -> None:
+    found = rule.review([], ranked(list(range(1, 61))), SIGNAL, TRADE, lambda _: None, {})
 
     assert all(m.entry_price is None for m in found.members)
 
@@ -364,11 +390,11 @@ def test_the_fingerprint_follows_the_constants() -> None:
 
 
 def latest(members: list[Member], leavers: tuple[Leaver, ...] = ()) -> Review:
-    return Review(SIGNAL, TRADE, tuple(members), leavers, (), (), 100, 300)
+    return Review(SIGNAL, TRADE, tuple(members), leavers, (), 200, 300)
 
 
 def leaver(k: int) -> Leaver:
-    return Leaver(isin(k), Sleeve.TREND, date(2025, 6, 2), Decimal(90), LeftWhy.RANK, 33, 20)
+    return Leaver(isin(k), date(2025, 6, 2), Decimal(90), LeftWhy.RANK, 63, 50)
 
 
 def close(price: str) -> Close:
@@ -376,9 +402,9 @@ def close(price: str) -> Close:
 
 
 def test_in_the_thirty_days_a_member_he_lacks_is_a_buy_of_a_twentieth() -> None:
-    members = [member(1, Sleeve.TREND), member(2, Sleeve.CALM), member(3, Sleeve.CALM)]
+    members = [member(1), member(2), member(3)]
     advice = rule.advise(
-        latest([*members, member(4, Sleeve.TREND)]),
+        latest([*members, member(4)]),
         [],
         {isin(2): Decimal(7)},
         {isin(1): close("700"), isin(2): close("50"), isin(3): close("9000")},
@@ -402,7 +428,7 @@ def test_in_the_thirty_days_a_member_he_lacks_is_a_buy_of_a_twentieth() -> None:
 
 def test_outside_the_thirty_days_nothing_is_sized() -> None:
     advice = rule.advise(
-        latest([member(1, Sleeve.TREND)]),
+        latest([member(1)]),
         [],
         {},
         {isin(1): close("700")},
@@ -417,7 +443,7 @@ def test_outside_the_thirty_days_nothing_is_sized() -> None:
 
 def test_a_leaver_is_listed_when_it_left_now_or_when_he_still_holds_it() -> None:
     advice = rule.advise(
-        latest([member(1, Sleeve.TREND)], (leaver(2),)),
+        latest([member(1)], (leaver(2),)),
         [
             StoredLeaver(leaver(2), TRADE),
             StoredLeaver(leaver(3), date(2025, 12, 1)),
@@ -439,7 +465,7 @@ def test_a_leaver_is_listed_when_it_left_now_or_when_he_still_holds_it() -> None
 
 def test_outside_the_thirty_days_only_a_leaver_he_holds_is_listed() -> None:
     advice = rule.advise(
-        latest([member(1, Sleeve.TREND)], (leaver(2), leaver(3))),
+        latest([member(1)], (leaver(2), leaver(3))),
         [StoredLeaver(leaver(2), TRADE), StoredLeaver(leaver(3), TRADE)],
         {isin(3): Decimal(5)},
         {},
@@ -521,11 +547,9 @@ def test_the_young_winner_test_reads_the_entry_from_the_current_prices() -> None
             "rows": [
                 {
                     "isin": isin(1),
-                    "sleeve": "trend",
                     "entered": "2025-12-01",
                     "entry_price": "200",
-                    "trend_rank": 5,
-                    "calm_rank": 60,
+                    "rank": 5,
                     "r12": "0.3",
                     "vol": "0.2",
                 }
@@ -533,12 +557,9 @@ def test_the_young_winner_test_reads_the_entry_from_the_current_prices() -> None
         },
         leavers={"rows": []},
         entrants={"rows": [isin(1)]},
-        moved={"rows": []},
     )
     (published,) = as_review(row).members
-    order = list(range(100, 140))
-    order.insert(34, 1)
-    board = ranked(order, list(range(200, 240)), price=150.0)
+    board = ranked(at(35, 1), price=150.0)
 
     without = rule.review([published], board, SIGNAL, TRADE, lambda _: None, {})
     with_prices = rule.review(
@@ -562,7 +583,7 @@ def test_the_next_review_counts_the_month_it_starts_in() -> None:
 
 def test_nothing_is_sized_while_his_book_is_unknown() -> None:
     advice = rule.advise(
-        latest([member(1, Sleeve.TREND)]),
+        latest([member(1)]),
         [],
         {},
         {isin(1): close("700")},
@@ -626,24 +647,9 @@ def test_coverage_counts_the_stocks_that_closed_on_both_sessions() -> None:
     assert not rule.whole_session(present.__getitem__, 2)
 
 
-def test_only_a_member_kept_by_the_young_winner_test_says_it_was_kept() -> None:
-    order = list(range(100, 140))
-    order.insert(34, 1)
-    young = member(1, Sleeve.TREND, date(2025, 12, 1), "90")
-    # Eight of one sector at the top: the caps let a stock ranked past 20 enter.
-    sectors = {isin(k): "banks" for k in range(100, 125)}
-    found = run([young], ranked(order, list(range(200, 240)), price=100.0), sectors)
-
-    kept = {m.isin: rule.kept_to(m) for m in found.members}
-    assert kept[isin(1)] == 40
-    entrants = [m for m in found.members if m.isin in found.entrants]
-    assert any((m.trend_rank or 0) > 20 for m in entrants if m.sleeve is Sleeve.TREND)
-    assert all(kept[m.isin] is None for m in entrants)
-
-
 def test_a_buy_is_sized_only_from_a_current_close() -> None:
     advice = rule.advise(
-        latest([member(1, Sleeve.TREND), member(2, Sleeve.CALM)]),
+        latest([member(1), member(2)]),
         [],
         {},
         {isin(1): Close(date(2026, 5, 27), Decimal(700)), isin(2): close("700")},
@@ -656,3 +662,152 @@ def test_a_buy_is_sized_only_from_a_current_close() -> None:
     sizes = {line.member.isin: line.sizing for line in advice.buys}
     assert sizes[isin(1)] == rule.StalePrice()
     assert isinstance(sizes[isin(2)], Shares)
+
+
+# ---------------------------------------------------------------- his own lots
+
+
+def test_the_oldest_shares_sell_first_so_a_lot_after_one_that_waits_is_not_sold() -> None:
+    today = date(2026, 6, 10)
+    lots = [
+        OwnLot(date(2026, 1, 5), Decimal(4), Decimal(90)),
+        OwnLot(date(2025, 3, 3), Decimal(3), Decimal(60)),
+        OwnLot(date(2026, 2, 2), Decimal(2), Decimal(120)),
+        OwnLot(date(2025, 12, 1), Decimal(5), Decimal(80)),
+    ]
+
+    found = rule.own_view(lots, Close(today, Decimal(100)), today)
+
+    # Only the long-term lot goes now. The lot below its buy price was bought after two that
+    # wait, and a demat sells the oldest shares first.
+    assert found == rule.Own(
+        Decimal(3),
+        (
+            Wait(Decimal(5), date(2025, 12, 1), date(2026, 12, 2)),
+            Wait(Decimal(4), date(2026, 1, 5), date(2027, 1, 6)),
+        ),
+        Decimal(2),
+    )
+
+
+def test_a_young_lot_at_or_below_its_buy_price_before_any_that_waits_is_sold_now() -> None:
+    today = date(2026, 6, 10)
+    lots = [
+        OwnLot(date(2026, 1, 5), Decimal(2), Decimal(120)),
+        OwnLot(date(2026, 1, 6), Decimal(1), Decimal(100)),
+        OwnLot(date(2026, 2, 2), Decimal(4), Decimal(90)),
+    ]
+
+    found = rule.own_view(lots, Close(today, Decimal(100)), today)
+
+    assert found == rule.Own(Decimal(3), (Wait(Decimal(4), date(2026, 2, 2), date(2027, 2, 3)),))
+
+
+def test_a_lot_turns_long_term_the_day_after_a_year_and_then_is_sold() -> None:
+    lot = OwnLot(date(2025, 6, 10), Decimal(4), Decimal(90))
+    price = Close(date(2026, 6, 10), Decimal(100))
+
+    assert rule.own_view([lot], price, date(2026, 6, 10)) == rule.Own(
+        Decimal(0), (Wait(Decimal(4), date(2025, 6, 10), date(2026, 6, 11)),)
+    )
+    assert rule.own_view([lot], price, date(2026, 6, 11)) == rule.Own(Decimal(4), ())
+    assert rule.long_term_from(date(2025, 6, 10)) == date(2026, 6, 11)
+
+
+def test_a_young_lot_is_not_judged_without_a_current_close_after_its_buy() -> None:
+    today = date(2026, 6, 10)
+    lot = OwnLot(date(2026, 6, 5), Decimal(4), Decimal(90))
+
+    assert rule.own_view([lot], None, today) is None
+    # The close is from before he bought, and then older than the freshness floor.
+    assert rule.own_view([lot], Close(date(2026, 6, 4), Decimal(100)), today) is None
+    assert (
+        rule.own_view([lot], Close(date(2026, 6, 5), Decimal(100)), today, date(2026, 6, 9)) is None
+    )
+    assert rule.own_view([lot], Close(date(2026, 6, 9), Decimal(100)), today, date(2026, 6, 9))
+
+
+def test_a_close_of_zero_judges_no_young_lot() -> None:
+    lot = OwnLot(date(2026, 1, 5), Decimal(4), Decimal(90))
+
+    assert rule.own_view([lot], Close(date(2026, 6, 10), Decimal(0)), date(2026, 6, 10)) is None
+
+
+def test_on_a_day_with_shares_that_wait_the_days_other_shares_stay_behind_them() -> None:
+    today = date(2026, 6, 10)
+    price = Close(today, Decimal(100))
+    day = date(2026, 2, 3)
+    mixed = [OwnLot(day, Decimal(2), Decimal(110)), OwnLot(day, Decimal(3), Decimal(90))]
+    winners = [OwnLot(day, Decimal(2), Decimal(80)), OwnLot(day, Decimal(2), Decimal(90))]
+
+    # The order of two buys on one day is not known, so neither order sells the loser first.
+    expected = rule.Own(Decimal(0), (Wait(Decimal(3), day, date(2027, 2, 4)),), Decimal(2))
+    assert rule.own_view(mixed, price, today) == expected
+    assert rule.own_view(mixed[::-1], price, today) == expected
+    assert rule.own_view(winners, price, today) == rule.Own(
+        Decimal(0), (Wait(Decimal(4), day, date(2027, 2, 4)),)
+    )
+
+
+def test_lots_over_a_year_old_need_no_close_to_be_sold() -> None:
+    lot = OwnLot(date(2025, 3, 3), Decimal(4), Decimal(90))
+
+    assert rule.own_view([lot], None, date(2026, 6, 10)) == rule.Own(Decimal(4), ())
+
+
+def test_a_leaver_he_holds_is_read_from_his_lots_when_they_are_known() -> None:
+    lots = {
+        isin(2): [OwnLot(date(2026, 1, 5), Decimal(4), Decimal(90))],
+        isin(4): [OwnLot(date(2026, 1, 5), Decimal(1), Decimal(90))],
+    }
+    advice = rule.advise(
+        latest([member(1)], (leaver(2), leaver(3), leaver(4))),
+        [StoredLeaver(leaver(k), TRADE) for k in (2, 3, 4)],
+        {isin(2): Decimal(4), isin(3): Decimal(6)},
+        {isin(2): close("100"), isin(3): close("100"), isin(4): close("100")},
+        Decimal(150000),
+        TRADE,
+        {},
+        lots=lots,
+    )
+
+    own = {x.leaver.isin: x.own for x in advice.left}
+    assert own[isin(2)] == rule.Own(
+        Decimal(0), (Wait(Decimal(4), date(2026, 1, 5), date(2027, 1, 6)),)
+    )
+    # His trades do not account for it, and he holds none of the last.
+    assert own[isin(3)] is None
+    assert own[isin(4)] is None
+
+
+def test_a_leaver_is_not_read_from_his_lots_while_his_book_is_unknown() -> None:
+    advice = rule.advise(
+        latest([member(1)], (leaver(2),)),
+        [StoredLeaver(leaver(2), TRADE)],
+        {isin(2): Decimal(4)},
+        {isin(2): close("100")},
+        Decimal(150000),
+        TRADE,
+        {},
+        book_known=False,
+        lots={isin(2): [OwnLot(date(2025, 1, 6), Decimal(4), Decimal(90))]},
+    )
+
+    (line,) = advice.left
+    assert (line.quantity, line.own) == (Decimal(4), None)
+
+
+def test_a_leaver_still_to_leave_is_not_read_from_his_lots() -> None:
+    advice = rule.advise(
+        latest([member(1)], (leaver(2),)),
+        [StoredLeaver(leaver(2), TRADE)],
+        {isin(2): Decimal(4)},
+        {isin(2): close("100")},
+        Decimal(150000),
+        TRADE - timedelta(days=1),
+        {},
+        lots={isin(2): [OwnLot(date(2026, 1, 5), Decimal(4), Decimal(90))]},
+    )
+
+    (line,) = advice.left
+    assert (line.pending, line.own) == (True, None)

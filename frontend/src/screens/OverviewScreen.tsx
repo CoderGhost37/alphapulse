@@ -462,7 +462,7 @@ function TrendCalmCard({ rule }: { rule: OverviewTrendCalmRule }) {
           }
         />
       )}
-      <More to="/trend-calm">{WORDS.seeTrendCalm}</More>
+      <More to="/trend-20">{WORDS.seeTrendCalm}</More>
     </Card>
   )
 }

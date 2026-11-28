@@ -44,8 +44,8 @@ export const WORDS = {
   ruleRecord: 'Its record',
   fundPicks: 'Fund picks',
   seeFundPicks: 'See Fund picks',
-  trendCalm: 'Trend & Calm',
-  seeTrendCalm: 'See Trend & Calm',
+  trendCalm: 'Trend 20',
+  seeTrendCalm: 'See Trend 20',
   nifty: 'Nifty 50',
   fresh: 'Is the data fresh?',
   freshAbout: 'When each source the cards read was last brought in.',
@@ -62,14 +62,14 @@ export function ringSummary(slices: readonly { kind: MoneyKind; value: string; p
   return `Where your money is: ${slices.map((slice) => `${KIND_LABEL[slice.kind]} ${formatRupees(slice.value)}, ${formatPercent(slice.percent, { decimals: 1 })}`).join('; ')}.`
 }
 
-/** What the Trend & Calm record chart shows, for screen readers. */
+/** What the Trend 20 record chart shows, for screen readers. */
 export function recordSummary(first: string, last: string): string {
   return `The rule's replayed book and the Nifty 50, month by month from ${formatIstMonth(first)} to ${formatIstMonth(last)}.`
 }
 
 export const KIND_LABEL: Record<MoneyKind, string> = {
   fund_list: 'Stocks on the fund list',
-  trend_calm: 'Stocks on the Trend & Calm list',
+  trend_calm: 'Stocks on the Trend 20 list',
   both: 'Stocks on both lists',
   other_stock: 'Other stocks',
   mutual_fund: 'Mutual funds',
@@ -256,7 +256,7 @@ export function unpricedLine(names: readonly string[]): string | null {
 }
 
 export function unknownListsLine(fundList: boolean, trendCalm: boolean): string | null {
-  const missing = [fundList ? null : 'fund list', trendCalm ? null : 'Trend & Calm list'].filter((name) => name !== null)
+  const missing = [fundList ? null : 'fund list', trendCalm ? null : 'Trend 20 list'].filter((name) => name !== null)
   if (missing.length === 0) return null
   return `The ${missing.join(' and the ')} ${missing.length === 1 ? 'is' : 'are'} not stored yet, so ${missing.length === 1 ? 'its' : 'their'} stocks count as other stocks.`
 }
@@ -265,7 +265,7 @@ export const CASH_UNKNOWN = 'The plan could not be read, so any cash you stated 
 
 /** `The fund list could not be read, so its stocks count as other stocks.` Null when both were read. */
 export function unreadableListsLine(fundList: boolean, trendCalm: boolean): string | null {
-  const failed = [fundList ? 'fund list' : null, trendCalm ? 'Trend & Calm list' : null].filter((name) => name !== null)
+  const failed = [fundList ? 'fund list' : null, trendCalm ? 'Trend 20 list' : null].filter((name) => name !== null)
   if (failed.length === 0) return null
   return `The ${failed.join(' and the ')} could not be read, so ${failed.length === 1 ? 'its' : 'their'} stocks count as other stocks.`
 }
@@ -285,7 +285,7 @@ export function heavyLine(sector: string, percent: string): string {
 
 export const FUND_RULE = 'The 25 stocks India’s diversified equity funds hold most, each weighted by how much they hold.'
 export const FUND_RECORD = 'Tracks the Nifty 50 closely; it has no long record.'
-export const TREND_CALM_RULE = 'Twice a year, the 10 steadiest risers and the 10 calmest of the Nifty 500’s 100 most traded stocks.'
+export const TREND_CALM_RULE = 'Twice a year, the 20 steadiest risers of the Nifty 500’s 200 most traded stocks.'
 export const NOT_AVAILABLE = 'Not available yet.'
 
 export function nextListLine(month: string, due: string, asOf: string): string {
@@ -303,7 +303,7 @@ export function nextReviewLine(day: string): string {
   return `Next review: ${formatIstDate(day)}.`
 }
 
-/** When the Trend and Calm rule next acts: a review waiting for its closes, one open now, or the next one. */
+/** When the Trend 20 rule next acts: a review waiting for its closes, one open now, or the next one. */
 export function trendCalmNextLine(rule: OverviewTrendCalmRule): string | null {
   if (rule.waiting !== null) {
     return `The review that trades on ${formatIstDate(rule.waiting.trade_date)} is waiting for the closes of ${formatIstDate(rule.waiting.prices_of)}.`

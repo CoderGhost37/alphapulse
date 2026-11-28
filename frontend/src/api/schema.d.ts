@@ -2594,7 +2594,8 @@ export interface paths {
          * Trendcalm Advice
          * @description What the latest review means for his Groww holdings and the budget he states: what to
          *     buy in the 30 days from a review, what he already holds, and every stock that left which
-         *     he still holds. A read that takes a body, so the amount stays out of URLs and logs.
+         *     he still holds, read from his own buy dates where his imported trades give them. A read
+         *     that takes a body, so the amount stays out of URLs and logs.
          */
         post: operations["trendcalm_advice_api_trendcalm_advice_post"];
         delete?: never;
@@ -7725,7 +7726,7 @@ export interface components {
             trend_calm_known: boolean;
             /**
              * Trend Calm Unreadable
-             * @description The Trend and Calm list could not be read.
+             * @description The Trend 20 list could not be read.
              * @default false
              */
             trend_calm_unreadable: boolean;
@@ -11729,11 +11730,6 @@ export interface components {
              */
             weight: string;
         };
-        /**
-         * Sleeve
-         * @enum {string}
-         */
-        Sleeve: "trend" | "calm";
         /** SnapshotEvent */
         SnapshotEvent: {
             feed: components["schemas"]["FeedOut"];
@@ -12967,7 +12963,6 @@ export interface components {
              * @enum {string}
              */
             sizing: "shares" | "above_slot" | "no_price" | "stale_price" | "not_sized";
-            sleeve: components["schemas"]["Sleeve"];
             /** Symbol */
             symbol: string | null;
         };
@@ -12987,16 +12982,6 @@ export interface components {
             label: string;
             /** Value */
             value: string;
-        };
-        /** TrendCalmEntrantOut */
-        TrendCalmEntrantOut: {
-            /** Isin */
-            isin: string;
-            /** Name */
-            name: string;
-            sleeve: components["schemas"]["Sleeve"];
-            /** Symbol */
-            symbol: string | null;
         };
         /** TrendCalmFallsOut */
         TrendCalmFallsOut: {
@@ -13046,7 +13031,6 @@ export interface components {
              */
             quantity: string;
             reason: components["schemas"]["TrendCalmReasonOut"];
-            sleeve: components["schemas"]["Sleeve"];
             /** Symbol */
             symbol: string | null;
         };
@@ -13063,7 +13047,7 @@ export interface components {
             name: string;
             /**
              * Rank
-             * @description Its rank in its sleeve. None when outside the 100.
+             * @description Its rank. None when outside the universe.
              */
             rank: number | null;
             /**
@@ -13071,7 +13055,6 @@ export interface components {
              * Format: date
              */
             since: string;
-            sleeve: components["schemas"]["Sleeve"];
             /** Symbol */
             symbol: string | null;
             why: components["schemas"]["LeftWhy"];
@@ -13094,6 +13077,8 @@ export interface components {
             left_on: string;
             /** Name */
             name: string;
+            /** @description The rule's exits read from his own lots. None when he holds none, when it is still to leave, when his imported trades do not account for the shares Groww shows, or when no current close says whether a lot under a year old is in profit. */
+            own: components["schemas"]["TrendCalmOwnOut"] | null;
             /**
              * Pending
              * @description It leaves at a review still to trade, on left_on.
@@ -13112,7 +13097,6 @@ export interface components {
              * Format: date
              */
             since: string;
-            sleeve: components["schemas"]["Sleeve"];
             /** Symbol */
             symbol: string | null;
             why: components["schemas"]["LeftWhy"];
@@ -13120,17 +13104,17 @@ export interface components {
         /** TrendCalmMemberOut */
         TrendCalmMemberOut: {
             /**
-             * Calm Rank
-             * @description Its calm rank at the latest review's signal.
-             */
-            calm_rank: number | null;
-            /**
              * Entry Price
              * @description None until its trade session's close arrives.
              */
             entry_price: string | null;
             /** Isin */
             isin: string;
+            /**
+             * Kept Young
+             * @description It stays only because it is under a year old and above its entry price.
+             */
+            kept_young: boolean;
             /** Name */
             name: string;
             /** @description Its latest stored close. */
@@ -13140,6 +13124,11 @@ export interface components {
              * @description Its 12-month return at the signal, percent.
              */
             r12_pct: string | null;
+            /**
+             * Rank
+             * @description Its rank at the latest review's signal. None outside the universe then.
+             */
+            rank: number | null;
             /** Sector Code */
             sector_code: string | null;
             /** Sector Name */
@@ -13150,30 +13139,13 @@ export interface components {
              * @description The trade session it entered at.
              */
             since: string;
-            sleeve: components["schemas"]["Sleeve"];
             /** Symbol */
             symbol: string | null;
-            /**
-             * Trend Rank
-             * @description Its trend rank at the latest review's signal.
-             */
-            trend_rank: number | null;
             /**
              * Vol Pct
              * @description Its yearly volatility at the signal, percent.
              */
             vol_pct: string | null;
-        };
-        /** TrendCalmMovedOut */
-        TrendCalmMovedOut: {
-            from_sleeve: components["schemas"]["Sleeve"];
-            /** Isin */
-            isin: string;
-            /** Name */
-            name: string;
-            /** Symbol */
-            symbol: string | null;
-            to_sleeve: components["schemas"]["Sleeve"];
         };
         /** TrendCalmNextOut */
         TrendCalmNextOut: {
@@ -13195,14 +13167,12 @@ export interface components {
             /** Constants */
             constants: components["schemas"]["TrendCalmConstantOut"][];
             /** Entrants */
-            entrants: components["schemas"]["TrendCalmEntrantOut"][];
+            entrants: components["schemas"]["TrendCalmStockOut"][];
             first_published: components["schemas"]["TrendCalmFirstOut"] | null;
             /** Leavers */
             leavers: components["schemas"]["TrendCalmLeaverOut"][];
             /** Members */
             members: components["schemas"]["TrendCalmMemberOut"][];
-            /** Moved */
-            moved: components["schemas"]["TrendCalmMovedOut"][];
             next_review: components["schemas"]["TrendCalmNextOut"];
             record: components["schemas"]["TrendCalmRecordOut"];
             /**
@@ -13225,6 +13195,24 @@ export interface components {
             taken_at: string;
             /** @description A review that cannot go on until a session's closes are all stored. */
             waiting: components["schemas"]["TrendCalmWaitingOut"] | null;
+        };
+        /** TrendCalmOwnOut */
+        TrendCalmOwnOut: {
+            /**
+             * Behind
+             * @description His shares bought after a lot that waits and not in profit themselves. A demat sells the oldest shares first, so they cannot be sold before it.
+             */
+            behind: string;
+            /**
+             * Sell Now
+             * @description His shares that are long-term already, or at or below their buy price.
+             */
+            sell_now: string;
+            /**
+             * Waits
+             * @description His lots under a year old and above their buy price, oldest first.
+             */
+            waits: components["schemas"]["TrendCalmWaitOut"][];
         };
         /** TrendCalmPairOut */
         TrendCalmPairOut: {
@@ -13285,23 +13273,24 @@ export interface components {
         };
         /** TrendCalmReasonOut */
         TrendCalmReasonOut: {
-            /** Calm Rank */
-            calm_rank: number | null;
             /**
-             * Kept To
-             * @description Ranked past 20 in its own group, it is kept as a young winner to this rank.
+             * Kept Young
+             * @description It stays only because it is under a year old and above its entry price.
              */
-            kept_to: number | null;
+            kept_young: boolean;
             /** R12 Pct */
             r12_pct: string | null;
+            /**
+             * Rank
+             * @description None outside the universe at the signal.
+             */
+            rank: number | null;
             /**
              * Signal Date
              * Format: date
              * @description The signal session the ranks and return are at.
              */
             signal_date: string;
-            /** Trend Rank */
-            trend_rank: number | null;
             /** Universe Size */
             universe_size: number;
         };
@@ -13453,6 +13442,31 @@ export interface components {
             worst_rule: string | null;
             /** Years */
             years: number;
+        };
+        /** TrendCalmStockOut */
+        TrendCalmStockOut: {
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Symbol */
+            symbol: string | null;
+        };
+        /** TrendCalmWaitOut */
+        TrendCalmWaitOut: {
+            /**
+             * Bought
+             * Format: date
+             */
+            bought: string;
+            /**
+             * Long Term From
+             * Format: date
+             * @description The first day a sale of these is long-term.
+             */
+            long_term_from: string;
+            /** Quantity */
+            quantity: string;
         };
         /** TrendCalmWaitingOut */
         TrendCalmWaitingOut: {

@@ -1,23 +1,40 @@
-"""The Trend and Calm routes: 404 before a run, the open page that names no holding, and the
+"""The Trend 20 routes: 404 before a run, the open page that names no holding, and the
 advice behind the portfolio lock with its budget checks."""
 
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
 from api_client import api_client, lock_portfolio
 from conftest import FakeClock
 from fastapi.testclient import TestClient
+from ledger_seed import listed_action
 from picks_seed import groww
-from sqlalchemy import Engine, delete
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 from trendcalm_seed import isin, market
 
 from alphapulse import trendcalm_api
 from alphapulse.api import create_app
-from alphapulse.models import PriceBar, ProviderStatus
-from alphapulse.models.enums import Provider
+from alphapulse.models import (
+    Account,
+    CorporateAction,
+    HoldingSnapshot,
+    Instrument,
+    PriceBar,
+    ProviderStatus,
+    Transaction,
+)
+from alphapulse.models.enums import (
+    CorporateActionType,
+    ListedAction,
+    Provider,
+    Source,
+    TransactionType,
+)
 from alphapulse.settings import Settings
 from alphapulse.trendcalm import rule, store
 
@@ -47,7 +64,7 @@ def test_before_a_run_the_page_is_404(clean_ops: Engine) -> None:
         response = client.get("/api/trendcalm")
 
     assert response.status_code == 404
-    assert response.json() == {"detail": "The Trend and Calm job has not stored a run yet."}
+    assert response.json() == {"detail": "The Trend 20 job has not stored a run yet."}
 
 
 def test_the_page_shows_the_rule_the_latest_review_its_members_and_the_record(
@@ -59,11 +76,12 @@ def test_the_page_shows_the_rule_the_latest_review_its_members_and_the_record(
     assert body["review"]["trade_date"] == "2025-06-02"
     assert body["review"]["open"] is True
     assert body["next_review"] == {"signal_date": "2025-11-28", "trade_date": "2025-12-01"}
-    assert len(body["members"]) == 2 * rule.SLEEVE_SIZE
+    assert len(body["members"]) == rule.SLOTS
     first = body["members"][0]
     assert first["name"].startswith("Stock ")
     assert first["price"]["close_date"] == "2025-05-30"
-    assert {m["sleeve"] for m in body["members"]} == {"trend", "calm"}
+    assert sorted(m["rank"] for m in body["members"])[0] == 1
+    assert not any(m["kept_young"] for m in body["members"])
     assert body["record"]["label"] == "recomputed history"
     assert body["record"]["chart"][0]["nifty"] == body["record"]["start_amount"]
     assert any("Nifty 500 today" in line for line in body["caveats"])
@@ -104,7 +122,7 @@ def test_in_the_thirty_days_a_member_he_lacks_is_sized_and_one_he_holds_is_a_fac
     assert body["window_ends"] == "2025-07-01"
     assert [(h["isin"], h["quantity"]) for h in body["held"]] == [(held, "7")]
     assert held not in {b["isin"] for b in body["buys"]}
-    assert len(body["buys"]) == 2 * rule.SLEEVE_SIZE - 1
+    assert len(body["buys"]) == rule.SLOTS - 1
     sized = [b for b in body["buys"] if b["sizing"] == "shares"]
     assert sized
     for buy in sized:
@@ -171,7 +189,7 @@ def test_a_stale_groww_sync_sizes_nothing_and_a_synced_empty_account_sizes_all(
     # Groww's sync of Friday 30 May counts as fresh only to the next session, Monday 2 Jun.
     assert synced["sizes_until"] == "2025-06-02"
     assert synced["in_window"] is True
-    assert len(synced["buys"]) == 2 * rule.SLEEVE_SIZE
+    assert len(synced["buys"]) == rule.SLOTS
 
 
 def test_after_the_signal_the_advice_names_the_open_review_that_trades_next(
@@ -199,12 +217,11 @@ def test_the_starting_points_leavers_are_never_listed(
             "rows": [
                 {
                     "isin": isin(number),
-                    "sleeve": "trend",
                     "entered": "2024-06-03",
                     "entry_price": "100",
                     "why": "rank",
-                    "rank": 30,
-                    "keep_rank": 20,
+                    "rank": 60,
+                    "keep_rank": 50,
                 }
             ]
         }
@@ -257,12 +274,11 @@ def leave(session: Session, ids: dict[int, int]) -> str:
         "rows": [
             {
                 "isin": gone["isin"],
-                "sleeve": gone["sleeve"],
                 "entered": gone["entered"],
                 "entry_price": gone["entry_price"],
                 "why": "rank",
-                "rank": 33,
-                "keep_rank": 20,
+                "rank": 63,
+                "keep_rank": 50,
             }
         ]
     }
@@ -403,3 +419,149 @@ def test_on_a_trade_days_morning_the_previous_close_still_sizes(
         body = advice(client).json()
 
     assert "shares" in {b["sizing"] for b in body["buys"]}
+
+
+def bought(session: Session, stock: str, on: date, quantity: str, price: str) -> None:
+    """A buy of `stock` in the Groww account, as an imported trade."""
+    account = session.scalars(select(Account).where(Account.institution == "Groww")).one()
+    instrument = session.scalars(select(Instrument).where(Instrument.isin == stock)).one()
+    session.add(
+        Transaction(
+            account_id=account.id,
+            instrument_id=instrument.id,
+            type=TransactionType.BUY,
+            trade_date=on,
+            quantity=Decimal(quantity),
+            price=Decimal(price),
+            amount=Decimal(quantity) * Decimal(price),
+            source=Source.MANUAL,
+            source_ref=f"made-up-{stock}-{on.isoformat()}",
+        )
+    )
+    session.flush()
+
+
+def his_to_sell(session: Session, ids: dict[int, int]) -> str:
+    gone = leave(session, ids)
+    start = store.starting_point(session)
+    assert start is not None
+    start.published_at = datetime(2024, 12, 2, 10, 0, tzinfo=UTC)
+    return gone
+
+
+def test_a_held_leaver_is_read_from_his_own_buy_dates(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = his_to_sell(session, seeded)
+        # One share long-term already, two bought this year far below today's close.
+        bought(session, gone, date(2024, 5, 2), "1", "1")
+        bought(session, gone, date(2025, 2, 3), "2", "1")
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    (line,) = body["left"]
+    assert line["own"] == {
+        "sell_now": "1",
+        "waits": [{"quantity": "2", "bought": "2025-02-03", "long_term_from": "2026-02-04"}],
+        "behind": "0",
+    }
+
+
+def test_a_held_leaver_whose_trades_do_not_match_groww_has_no_dates(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = his_to_sell(session, seeded)
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        none = advice(client).json()
+        with Session(clean_ops) as session:
+            # Groww shows 3 shares and the imported trades hold 2.
+            bought(session, gone, date(2025, 2, 3), "2", "1")
+            session.commit()
+        short = advice(client).json()
+
+    assert [x["own"] for x in none["left"]] == [None]
+    assert [x["own"] for x in short["left"]] == [None]
+
+
+def test_a_held_leaver_with_a_split_waiting_has_no_dates(
+    clean_ops: Engine, seeded: dict[int, int], tmp_path: Path
+) -> None:
+    with Session(clean_ops) as session:
+        gone = his_to_sell(session, seeded)
+        bought(session, gone, date(2025, 2, 3), "3", "1")
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        known = advice(client).json()
+        with Session(clean_ops) as session:
+            # A split listed and not yet confirmed: the closes after it and his lots before it
+            # are on different bases.
+            row = session.scalars(select(Instrument).where(Instrument.isin == gone)).one()
+            listed_action(session, tmp_path, row, ListedAction.SPLIT, date(2025, 5, 20), (1, 2))
+            session.commit()
+        waiting = advice(client).json()
+
+    assert [x["own"] is not None for x in known["left"]] == [True]
+    assert [x["own"] for x in waiting["left"]] == [None]
+
+
+def test_a_held_leaver_with_bonus_shares_has_no_dates(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = his_to_sell(session, seeded)
+        bought(session, gone, date(2025, 2, 3), "3", "1")
+        row = session.scalars(select(Instrument).where(Instrument.isin == gone)).one()
+        # A confirmed 1:1 bonus: 6 shares, which Groww shows too.
+        session.add(
+            CorporateAction(
+                instrument_id=row.id,
+                type=CorporateActionType.BONUS,
+                ex_date=date(2025, 3, 3),
+                ratio_from=1,
+                ratio_to=1,
+                confirmed_at=datetime(2025, 3, 4, tzinfo=UTC),
+                source=Source.MANUAL,
+            )
+        )
+        snapshot = session.scalars(
+            select(HoldingSnapshot).where(HoldingSnapshot.instrument_id == row.id)
+        ).one()
+        snapshot.quantity = Decimal(6)
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    assert [(x["quantity"], x["own"]) for x in body["left"]] == [("6", None)]
+
+
+def test_a_held_leaver_is_not_read_from_his_lots_while_groww_is_stale(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = his_to_sell(session, seeded)
+        bought(session, gone, date(2025, 2, 3), "3", "1")
+        session.commit()
+    with client_at(clean_ops, TRADE + timedelta(days=3)) as client:
+        body = advice(client).json()
+
+    assert body["groww_waiting"] == "stale_groww_sync"
+    assert [(x["isin"], x["own"]) for x in body["left"]] == [(gone, None)]
+
+
+def test_a_held_leaver_bought_after_groww_synced_has_no_dates(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gone = his_to_sell(session, seeded)
+        bought(session, gone, date(2025, 2, 3), "3", "1")
+        # Imported, but bought after the sync of 30 May that shows 3 shares.
+        bought(session, gone, date(2025, 6, 2), "2", "1")
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        body = advice(client).json()
+
+    assert [x["own"] for x in body["left"]] == [None]
