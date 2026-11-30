@@ -277,6 +277,14 @@ export function waitsTodaySilent(names: readonly string[]): string {
   return `Trend 20 keeps them only until they are long-term, Today names no action: ${listed(names)}.`
 }
 
+export function soldTodayTrims(names: readonly string[]): string {
+  return `Trend 20 says sell all of it, Today only trims: ${listed(names)}.`
+}
+
+export function leavingTodayTrims(names: readonly string[]): string {
+  return `Trend 20 sells all of it at its coming review, Today only trims: ${listed(names)}.`
+}
+
 export function boughtHereNotThere(names: readonly string[]): string {
   return `Trend 20 buys, Today does not: ${listed(names)}.`
 }

@@ -307,6 +307,59 @@ describe('Trend 20 Today', () => {
     expect(screen.queryByText('Today says buy it: it is on the fund list.')).not.toBeInTheDocument()
   })
 
+  it('does not call a trim of a stock Trend 20 sells all of agreement', async () => {
+    stub(advice({ held: [] }), today([trim('Maruti Suzuki', { isin: 'INEMARUTI01' })]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('Trend 20 says sell all of it, Today only trims: Maruti Suzuki.')).toBeInTheDocument()
+    expect(against.queryByText(/agree/)).not.toBeInTheDocument()
+  })
+
+  it('does not call a trim of a stock leaving at the coming review agreement', async () => {
+    stub(advice({ held: [], left: [{ ...advice().left[0], pending: true }] }), today([trim('Maruti Suzuki', { isin: 'INEMARUTI01' })]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('Trend 20 sells all of it at its coming review, Today only trims: Maruti Suzuki.')).toBeInTheDocument()
+    expect(against.queryByText(/agree|Today does not: Maruti/)).not.toBeInTheDocument()
+  })
+
+  it('drops what Today said once a reread of Today fails', async () => {
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url)
+        if (url.pathname === '/api/trendcalm') return json(page())
+        if (url.pathname === '/api/trendcalm/advice') return json(advice())
+        if (url.pathname === '/api/picks/today') {
+          calls += 1
+          return calls > 1 ? json({}, 500) : json(PICKS)
+        }
+        if (url.pathname === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null })
+        return json({})
+      }),
+    )
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      renderApp('/trend-20-today')
+      const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+      expect(await against.findByText(/Trend 20 holds, Today sells or trims/)).toBeInTheDocument()
+      expect(screen.getByText('Today says hold it.')).toBeInTheDocument()
+      // Past the cache's freshness, a return to the tab reads Today again, and that read fails.
+      vi.setSystemTime(Date.now() + 60_000)
+      act(() => {
+        focusManager.setFocused(false)
+        focusManager.setFocused(true)
+      })
+      await waitFor(() => expect(calls).toBe(2))
+      expect(await against.findByText(FUND_LIST_FAILED)).toBeInTheDocument()
+    } finally {
+      focusManager.setFocused(undefined)
+      vi.useRealTimers()
+    }
+    expect(screen.queryByText('Today says hold it.')).not.toBeInTheDocument()
+  })
+
   it('says when Today cannot be read', async () => {
     stub(advice(), new Response('{}', { status: 500 }))
     renderApp('/trend-20-today')

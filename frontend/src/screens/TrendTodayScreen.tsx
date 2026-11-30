@@ -57,6 +57,8 @@ import {
   soldTodayBuys,
   soldTodayKeeps,
   soldTodaySilent,
+  soldTodayTrims,
+  leavingTodayTrims,
   waitsTodaySells,
   waitsTodayBuys,
   waitsTodaySilent,
@@ -111,6 +113,7 @@ function Body({ page }: { page: TrendCalm }) {
           picks={!picks.isError && picks.data?.status === 'ready' ? picks.data : null}
           picksState={picks.isError ? 'failed' : picks.isPending ? 'loading' : 'read'}
           retryPicks={() => void picks.refetch()}
+          retryingPicks={picks.isFetching}
         />
       )}
       <Footer page={page} />
@@ -126,9 +129,10 @@ interface ChecklistProps {
   picks: PicksToday | null
   picksState: 'loading' | 'failed' | 'read'
   retryPicks: () => void
+  retryingPicks: boolean
 }
 
-function Checklist({ page, advice, refreshFailed, day, picks, picksState, retryPicks }: ChecklistProps) {
+function Checklist({ page, advice, refreshFailed, day, picks, picksState, retryPicks, retryingPicks }: ChecklistProps) {
   const { sizing, stale, lead } = adviceState(advice, refreshFailed, day)
   const said = new Map<string, PickAction>(picks?.actions.map((action) => [action.isin, action]) ?? [])
   // Only a fund list read says what Today does with a stock; without one the rows say nothing of it.
@@ -165,7 +169,7 @@ function Checklist({ page, advice, refreshFailed, day, picks, picksState, retryP
           <p className={today.small}>{fallNote(page.record.worst_fall.rule)}</p>
         </Card>
         <Card title="Against Today" className={today.match}>
-          <Against advice={advice} sizing={sizing} stale={stale} picks={picks} state={picksState} onRetry={retryPicks} />
+          <Against advice={advice} sizing={sizing} stale={stale} picks={picks} state={picksState} onRetry={retryPicks} retrying={retryingPicks} />
         </Card>
       </div>
       <section className={today.planHead} aria-label="The review">
@@ -210,17 +214,18 @@ interface AgainstProps {
   picks: PicksToday | null
   state: 'loading' | 'failed' | 'read'
   onRetry: () => void
+  retrying: boolean
 }
 
-function Against({ advice, sizing, stale, picks, state, onRetry }: AgainstProps) {
+function Against({ advice, sizing, stale, picks, state, onRetry, retrying }: AgainstProps) {
   if (picks === null) {
     if (state === 'loading') return <p role="status">Reading Today.</p>
     if (state === 'failed')
       return (
         <div className={styles.against}>
           <p className={today.cardText}>{FUND_LIST_FAILED}</p>
-          <Button variant="secondary" onClick={onRetry}>
-            Try again
+          <Button variant="secondary" onClick={onRetry} disabled={retrying}>
+            {retrying ? 'Trying again' : 'Try again'}
           </Button>
         </div>
       )
@@ -239,20 +244,21 @@ function Against({ advice, sizing, stale, picks, state, onRetry }: AgainstProps)
   const waiting = held.filter(waitsWhole)
   const soon = advice.left.filter((line) => line.quantity !== null && line.pending)
   const rule = new Set([...members.map((m) => m.isin), ...advice.left.map((line) => line.isin)])
-  const heldWhere = (way: TodayStance) => advice.held.filter((held) => stance(held.isin) === way)
-  const leavingWhere = (way: TodayStance) => leaving.filter((line) => stance(line.isin) === way)
+  const where = <T extends { isin: string }>(stocks: readonly T[], ...ways: TodayStance[]) => stocks.filter((stock) => ways.includes(stance(stock.isin)))
   const differences = (
     [
-      [heldTodaySells, heldWhere('sells')],
-      [heldTodayBuys, heldWhere('buys')],
-      [heldTodaySilent, heldWhere('none')],
-      [soldTodayKeeps, leavingWhere('holds')],
-      [soldTodayBuys, leavingWhere('buys')],
-      [soldTodaySilent, leavingWhere('none')],
-      [leavingTodayKeeps, soon.filter((line) => stance(line.isin) !== 'sells')],
-      [waitsTodaySells, waiting.filter((line) => stance(line.isin) === 'sells')],
-      [waitsTodayBuys, waiting.filter((line) => stance(line.isin) === 'buys')],
-      [waitsTodaySilent, waiting.filter((line) => stance(line.isin) === 'none')],
+      [heldTodaySells, where(advice.held, 'sells', 'trims')],
+      [heldTodayBuys, where(advice.held, 'buys')],
+      [heldTodaySilent, where(advice.held, 'none')],
+      [soldTodayKeeps, where(leaving, 'holds')],
+      [soldTodayTrims, where(leaving, 'trims')],
+      [soldTodayBuys, where(leaving, 'buys')],
+      [soldTodaySilent, where(leaving, 'none')],
+      [leavingTodayKeeps, where(soon, 'holds', 'buys', 'none')],
+      [leavingTodayTrims, where(soon, 'trims')],
+      [waitsTodaySells, where(waiting, 'sells', 'trims')],
+      [waitsTodayBuys, where(waiting, 'buys')],
+      [waitsTodaySilent, where(waiting, 'none')],
     ] as const
   )
     .filter(([, stocks]) => stocks.length > 0)

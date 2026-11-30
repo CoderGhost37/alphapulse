@@ -57,8 +57,11 @@ export function todaySays(action: PickAction | null): string {
   }
 }
 
-/** Which way Today, acting on Fund picks, moves a stock now: `none` when it names no action it can take. */
-export type TodayStance = 'buys' | 'sells' | 'holds' | 'none'
+/**
+ * Which way Today, acting on Fund picks, moves a stock now: `sells` all of it, `trims` some of
+ * it, and `none` when it names no action it can take.
+ */
+export type TodayStance = 'buys' | 'sells' | 'trims' | 'holds' | 'none'
 
 export function todayStance(action: PickAction | null): TodayStance {
   if (action === null) return 'none'
@@ -77,8 +80,9 @@ export function todayStance(action: PickAction | null): TodayStance {
     case 'add':
       return 'buys'
     case 'sell':
-    case 'trim':
       return 'sells'
+    case 'trim':
+      return 'trims'
     case 'hold':
     case 'keep':
       return 'holds'
