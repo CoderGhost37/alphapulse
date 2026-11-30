@@ -95,3 +95,8 @@ export function adviceState(advice: TrendCalmAdvice, refreshFailed: boolean, tod
 export function waitsWhole(line: TrendCalmLeft): boolean {
   return line.own !== null && new Big(line.own.sell_now).eq(0) && line.own.waits.length > 0
 }
+
+/** A stock that left whose own lots say to sell some shares now and keep others until they are long-term. */
+export function waitsPart(line: TrendCalmLeft): boolean {
+  return line.own !== null && new Big(line.own.sell_now).gt(0) && line.own.waits.length > 0
+}

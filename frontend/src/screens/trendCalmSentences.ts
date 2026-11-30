@@ -234,7 +234,7 @@ function listed(names: readonly string[]): string {
 }
 
 export function bothLine(both: number, total: number): string {
-  return `${both} of the rule’s ${total} are also on Today’s fund list.`
+  return `${both} of the rule’s ${total} ${both === 1 ? 'is' : 'are'} also on Today’s fund list.`
 }
 
 export function heldTodaySells(names: readonly string[]): string {
@@ -278,11 +278,15 @@ export function waitsTodaySilent(names: readonly string[]): string {
 }
 
 export function soldTodayTrims(names: readonly string[]): string {
-  return `Trend 20 says sell all of it, Today only trims: ${listed(names)}.`
+  return `Trend 20 says sell every share, Today only trims: ${listed(names)}.`
 }
 
 export function leavingTodayTrims(names: readonly string[]): string {
-  return `Trend 20 sells all of it at its coming review, Today only trims: ${listed(names)}.`
+  return `Trend 20 sells every share at its coming review, Today only trims: ${listed(names)}.`
+}
+
+export function partTodaySells(names: readonly string[]): string {
+  return `Trend 20 sells some shares now and keeps the rest until they are long-term, Today sells or trims: ${listed(names)}.`
 }
 
 export function boughtHereNotThere(names: readonly string[]): string {

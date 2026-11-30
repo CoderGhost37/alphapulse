@@ -311,7 +311,7 @@ describe('Trend 20 Today', () => {
     stub(advice({ held: [] }), today([trim('Maruti Suzuki', { isin: 'INEMARUTI01' })]))
     renderApp('/trend-20-today')
     const against = within(await screen.findByRole('region', { name: 'Against Today' }))
-    expect(await against.findByText('Trend 20 says sell all of it, Today only trims: Maruti Suzuki.')).toBeInTheDocument()
+    expect(await against.findByText('Trend 20 says sell every share, Today only trims: Maruti Suzuki.')).toBeInTheDocument()
     expect(against.queryByText(/agree/)).not.toBeInTheDocument()
   })
 
@@ -319,7 +319,7 @@ describe('Trend 20 Today', () => {
     stub(advice({ held: [], left: [{ ...advice().left[0], pending: true }] }), today([trim('Maruti Suzuki', { isin: 'INEMARUTI01' })]))
     renderApp('/trend-20-today')
     const against = within(await screen.findByRole('region', { name: 'Against Today' }))
-    expect(await against.findByText('Trend 20 sells all of it at its coming review, Today only trims: Maruti Suzuki.')).toBeInTheDocument()
+    expect(await against.findByText('Trend 20 sells every share at its coming review, Today only trims: Maruti Suzuki.')).toBeInTheDocument()
     expect(against.queryByText(/agree|Today does not: Maruti/)).not.toBeInTheDocument()
   })
 
@@ -358,6 +358,18 @@ describe('Trend 20 Today', () => {
       vi.useRealTimers()
     }
     expect(screen.queryByText('Today says hold it.')).not.toBeInTheDocument()
+  })
+
+  it('names a stock that left which Trend 20 sells only in part, whether Today sells or trims it', async () => {
+    const own = { sell_now: '1', waits: [{ quantity: '2', bought: '2026-06-02', long_term_from: '2027-06-03' }], behind: '0' }
+    for (const action of [sell('Maruti Suzuki', { isin: 'INEMARUTI01' }), trim('Maruti Suzuki', { isin: 'INEMARUTI01' })]) {
+      stub(advice({ held: [], left: [{ ...advice().left[0], own }] }), today([action]))
+      const { unmount } = renderApp('/trend-20-today')
+      const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+      expect(await against.findByText('Trend 20 sells some shares now and keeps the rest until they are long-term, Today sells or trims: Maruti Suzuki.')).toBeInTheDocument()
+      expect(against.queryByText(/agree|every share/)).not.toBeInTheDocument()
+      unmount()
+    }
   })
 
   it('says when Today cannot be read', async () => {

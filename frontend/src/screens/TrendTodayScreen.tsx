@@ -13,7 +13,7 @@ import { formatRupees } from '../lib/format'
 import { holdsNow, onFundList, todaySays, todayStance, type TodayStance } from './pickSentences'
 import today from './TodayScreen.module.css'
 import { Reason } from './TrendCalmReason'
-import { adviceState, savedBudget, useNewDayReadsAgain, useToday, waitsWhole } from './trendCalmShared'
+import { adviceState, savedBudget, useNewDayReadsAgain, useToday, waitsPart, waitsWhole } from './trendCalmShared'
 import {
   ABOVE_SLOT,
   BUDGET_SHARED,
@@ -58,6 +58,7 @@ import {
   soldTodayKeeps,
   soldTodaySilent,
   soldTodayTrims,
+  partTodaySells,
   leavingTodayTrims,
   waitsTodaySells,
   waitsTodayBuys,
@@ -240,7 +241,10 @@ function Against({ advice, sizing, stale, picks, state, onRetry, retrying }: Aga
   // What he holds is compared only while Groww's sync is his whole book and the advice is current.
   const book = advice.groww_waiting === null && advice.holdings_as_of !== null && !stale
   const held = advice.left.filter((line) => line.quantity !== null && !line.pending)
-  const leaving = held.filter((line) => !waitsWhole(line))
+  // His own lots split a stock that left three ways: sell every share, sell some and keep the
+  // rest until long-term, or keep every share until long-term.
+  const leaving = held.filter((line) => !waitsWhole(line) && !waitsPart(line))
+  const part = held.filter(waitsPart)
   const waiting = held.filter(waitsWhole)
   const soon = advice.left.filter((line) => line.quantity !== null && line.pending)
   const rule = new Set([...members.map((m) => m.isin), ...advice.left.map((line) => line.isin)])
@@ -250,10 +254,11 @@ function Against({ advice, sizing, stale, picks, state, onRetry, retrying }: Aga
       [heldTodaySells, where(advice.held, 'sells', 'trims')],
       [heldTodayBuys, where(advice.held, 'buys')],
       [heldTodaySilent, where(advice.held, 'none')],
-      [soldTodayKeeps, where(leaving, 'holds')],
+      [soldTodayKeeps, where([...leaving, ...part], 'holds')],
       [soldTodayTrims, where(leaving, 'trims')],
-      [soldTodayBuys, where(leaving, 'buys')],
-      [soldTodaySilent, where(leaving, 'none')],
+      [soldTodayBuys, where([...leaving, ...part], 'buys')],
+      [soldTodaySilent, where([...leaving, ...part], 'none')],
+      [partTodaySells, where(part, 'sells', 'trims')],
       [leavingTodayKeeps, where(soon, 'holds', 'buys', 'none')],
       [leavingTodayTrims, where(soon, 'trims')],
       [waitsTodaySells, where(waiting, 'sells', 'trims')],
