@@ -165,3 +165,104 @@ export function monthPair(months: readonly number[]): string {
   return months.map((month) => MONTHS[month - 1] ?? String(month)).join(' and ')
 }
 
+
+// ---------------------------------------------------------------- Trend 20 Today
+
+export const TODAY_TITLE = 'Trend 20 Today'
+
+export const TODAY_DESCRIPTION =
+  'What Today would ask of you if it acted on the Trend 20 rule, to set beside Today. Today still acts on Fund picks.'
+
+export const PREVIEW_ONLY =
+  'A preview to compare with Today. Nothing here is stored or ticked: Today, its monthly plan and the Telegram digest still follow Fund picks.'
+
+export function reviewTitle(review: string, sizing: boolean): string {
+  return sizing ? `Orders for the review of ${formatIstDate(review)}` : `The review of ${formatIstDate(review)}`
+}
+
+export function sizedUntilLine(until: string): string {
+  return `Sized until ${formatIstDate(until)}`
+}
+
+export function nextReviewLine(next: string): string {
+  return `Next review ${formatIstDate(next)}`
+}
+
+export function growwSyncLine(asOf: string | null): string {
+  return asOf === null ? 'Groww has not synced yet' : `Groww synced on ${formatIstDate(asOf)}`
+}
+
+export function slotLine(slot: string): string {
+  return `Each of the 20 gets a twentieth: ${formatRupees(slot)} a stock.`
+}
+
+export const BUDGET_SHARED = 'Set on the Trend 20 page. Both pages use the same amount in this browser.'
+
+export const TODAY_STEPS = {
+  sell: {
+    title: 'Sell what left the list',
+    lead: 'Stocks that left the rule’s 20 and that you hold. Sell only the shares you bought for this rule.',
+  },
+  buy: {
+    title: 'Buy the new members',
+    lead: 'A twentieth of your money in each of the 20 that you do not hold. Place them at the market.',
+  },
+  later: {
+    title: 'Buy at the review',
+    lead: 'Shares are sized only in the 30 days after a review, once Groww has synced your whole book.',
+  },
+} as const
+
+export const NOT_SIZED = 'Not sized yet'
+
+export function buyLead(shares: number): string {
+  return `Buy ${formatShares(shares)}`
+}
+
+export function buyNote(amount: string | null, close: string | null, closeDate: string | null): string {
+  return `about ${formatAboutInr(amount)} at ${formatRupees(close)}, the close of ${formatIstDate(closeDate)}`
+}
+
+export const ABOVE_SLOT = 'One share costs more than a slot'
+export const NO_PRICE = 'No price yet'
+
+function listed(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+export function bothLine(both: number, total: number): string {
+  return `${both} of the rule’s ${total} are also on Today’s fund list.`
+}
+
+export function keptHereSoldThere(names: readonly string[]): string {
+  return `Today says sell, Trend 20 keeps: ${listed(names)}.`
+}
+
+export function soldHereKeptThere(names: readonly string[]): string {
+  return `Trend 20 says sell, Today keeps: ${listed(names)}.`
+}
+
+export function boughtHereNotThere(names: readonly string[]): string {
+  return `Trend 20 buys, Today does not: ${listed(names)}.`
+}
+
+export function outsideRule(names: readonly string[]): string {
+  return `Trend 20 says nothing of the ${names.length === 1 ? 'other stock' : `other ${names.length} stocks`} you hold: ${listed(names)}.`
+}
+
+export const NO_FUND_LIST = 'Today has no fund list yet, so there is nothing to set beside it.'
+export const FUND_LIST_FAILED = 'Today could not be read, so the two cannot be set side by side.'
+export const NO_DISAGREEMENT = 'Today and Trend 20 agree on every stock you hold.'
+
+export function quietHeld(quantity: string): string {
+  return `${youHold(quantity)} Still in the 20.`
+}
+
+export const QUIET_NONE = 'You hold none.'
+
+export const TODAY_WORDS = [
+  { word: 'Review', meaning: 'One of the rule’s twice-yearly changes of its 20 stocks, named by the session its orders are placed on.' },
+  { word: 'Slot', meaning: 'A twentieth of the money you give the rule. Each member you do not hold gets one.' },
+  { word: 'Left the list', meaning: 'A stock that fell out of the 20 at a review. Sell the shares you bought for this rule.' },
+  { word: 'Today', meaning: 'The first page of the app, which acts on Fund picks. This page shows what it would say under Trend 20.' },
+] as const

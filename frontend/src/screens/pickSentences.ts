@@ -19,6 +19,31 @@ export const ACTION_TAG: Record<ActionKind, string> = {
   keep: 'Keep',
 }
 
+/** What Today, acting on Fund picks, says of a stock, for Trend 20 Today to set beside its own word. */
+export function todaySays(action: ActionKind | null): string {
+  switch (action) {
+    case null:
+      return 'Today: not on its fund list, and you do not hold it.'
+    case 'sell':
+      return 'Today says sell all of it: the fund list no longer names it.'
+    case 'trim':
+      return 'Today says trim it: you hold more than its share of the fund list.'
+    case 'buy':
+      return 'Today says buy it: it is on the fund list.'
+    case 'add':
+      return 'Today says add to it: you hold less than its share of the fund list.'
+    case 'hold':
+      return 'Today says hold it.'
+    case 'keep':
+      return 'Today leaves it alone: you keep it outside the plan.'
+  }
+}
+
+/** Whether Today, acting on Fund picks, counts the stock as on its fund list. */
+export function onFundList(action: ActionKind | null): boolean {
+  return action === 'buy' || action === 'add' || action === 'hold' || action === 'trim'
+}
+
 /** One step of the plan as the Overview lists it: `Sell all 10 shares`, `Buy 3 more shares`, `Sell the 4 shares left`. */
 export function nextStepLine(action: ActionKind, shares: string | null, partDone: boolean): string {
   if (shares === null) return ACTION_TAG[action]

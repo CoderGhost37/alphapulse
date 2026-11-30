@@ -8,6 +8,7 @@ import type { Entry } from './types'
 
 const SIDEBAR = [
   ['Today', '/'],
+  ['Trend 20 Today', '/trend-20-today'],
   ['Overview', '/overview'],
   ['Fund picks', '/picks'],
   ['Trend 20', '/trend-20'],
@@ -41,6 +42,7 @@ const OFF_SIDEBAR = [
 /** Every address with a screen, and the heading and title label it shows. */
 const PAGES: readonly (readonly [string, string])[] = [
   ['Today', '/'],
+  ['Trend 20 Today', '/trend-20-today'],
   ['Overview', '/overview'],
   ['Fund picks', '/picks'],
   ['Trend 20', '/trend-20'],

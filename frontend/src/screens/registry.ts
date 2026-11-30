@@ -1,4 +1,4 @@
-import { Bell, Briefcase, CalendarDays, ChartLine, LayoutDashboard, Layers, Settings, Waves } from 'lucide-react'
+import { Bell, Briefcase, CalendarCheck, CalendarDays, ChartLine, LayoutDashboard, Layers, Settings, Waves } from 'lucide-react'
 import { AdvancedListScreen } from './AdvancedListScreen'
 import { CandidatesScreen } from './CandidatesScreen'
 import { DossierScreen } from './DossierScreen'
@@ -17,6 +17,7 @@ import { SystemScreen } from './SystemScreen'
 import { TaxDeskScreen } from './TaxDeskScreen'
 import { TodayScreen } from './TodayScreen'
 import { TrendCalmScreen } from './TrendCalmScreen'
+import { TrendTodayScreen } from './TrendTodayScreen'
 import { UniverseScreen } from './UniverseScreen'
 import { WatchlistScreen } from './WatchlistScreen'
 import type { Destination, Entry, SidebarTabs, Tab } from './types'
@@ -33,6 +34,15 @@ export const ENTRIES: readonly Entry[] = [
     label: 'Today',
     icon: CalendarDays,
     component: TodayScreen,
+    locked: true,
+  },
+  {
+    kind: 'screen',
+    id: 'trendtoday',
+    path: '/trend-20-today',
+    label: 'Trend 20 Today',
+    icon: CalendarCheck,
+    component: TrendTodayScreen,
     locked: true,
   },
   {
