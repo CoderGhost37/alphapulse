@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PicksToday } from '../api/picks'
 import type { TrendCalmAdvice } from '../api/trendcalm'
-import { add, hold, buy as pickBuy, planned, sell, step, today, trim } from '../test/picks'
+import { add, hold, keep, buy as pickBuy, planned, sell, step, today, trim } from '../test/picks'
 import { renderApp } from '../test/renderApp'
 import { advice, page } from '../test/trendcalm'
 import { BUDGET_KEY } from './trendCalmShared'
@@ -138,6 +138,73 @@ describe('Trend 20 Today', () => {
     expect(sell.queryByText(/Keep the 2 shares/)).not.toBeInTheDocument()
     expect(screen.queryByText('Buy 10 shares')).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Step 2. Buy at the review' })).toBeInTheDocument()
+  })
+
+  it('names a stock that left which Today names no action for', async () => {
+    stub(advice({ held: [] }), planned([hold('HDFC Bank')]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('Trend 20 says sell, Today names no action: Maruti Suzuki.')).toBeInTheDocument()
+    expect(against.queryByText(/agree/)).not.toBeInTheDocument()
+  })
+
+  it('lists every member off Today’s list outside a review, held ones too', async () => {
+    stub(advice({ sizing: false, sizes_until: null, in_window: false, left: [] }), today([keep('Tata Consultancy', { isin: 'INETATACO01' })]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('On Trend 20’s list and not on Today’s: Multi Commodity, Costly Mills and Tata Consultancy.')).toBeInTheDocument()
+  })
+
+  it('reads a buy Today’s plan has seen done in Groww as Today holding it', async () => {
+    const tcs = advice().held[0]
+    stub(
+      advice({ buys: [], held: [{ ...tcs, isin: 'INEMULTIC01', name: 'Multi Commodity', quantity: '10' }], left: [] }),
+      planned([pickBuy('Multi Commodity', { isin: 'INEMULTIC01', step: step({ groww_quantity: '10', groww_done: true }) })]),
+    )
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('On the rule’s stocks you hold, Today and Trend 20 agree.')).toBeInTheDocument()
+    expect(against.queryByText(/buys more/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Nothing to do/ }))
+    expect(screen.getByText('Today’s buy is done in Groww, so it holds it now.')).toBeInTheDocument()
+  })
+
+  it('names a stock he holds that leaves at the coming review', async () => {
+    stub(advice({ held: [], left: [{ ...advice().left[0], pending: true }] }), today([hold('Maruti Suzuki', { isin: 'INEMARUTI01' })]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('Trend 20 sells at its coming review, Today does not: Maruti Suzuki.')).toBeInTheDocument()
+    expect(against.queryByText(/agree/)).not.toBeInTheDocument()
+  })
+
+  it('tags a stock that left as Wait when every share waits to turn long-term', async () => {
+    const own = { sell_now: '0', waits: [{ quantity: '3', bought: '2026-06-02', long_term_from: '2027-06-03' }], behind: '0' }
+    stub(advice({ left: [{ ...advice().left[0], own }] }))
+    renderApp('/trend-20-today')
+    const sell = within(await screen.findByRole('region', { name: 'Step 1. Sell what left the list' }))
+    expect(sell.getByText('Wait')).toBeInTheDocument()
+    expect(sell.queryByText('Sell')).not.toBeInTheDocument()
+  })
+
+  it('offers a retry when what to do cannot be worked out', async () => {
+    let asked = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url)
+        if (url.pathname === '/api/trendcalm') return json(page())
+        if (url.pathname === '/api/trendcalm/advice') {
+          asked += 1
+          return asked > 1 ? json(advice()) : json({}, 500)
+        }
+        if (url.pathname === '/api/picks/today') return json(PICKS)
+        if (url.pathname === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null })
+        return json({})
+      }),
+    )
+    renderApp('/trend-20-today')
+    await userEvent.click(await screen.findByRole('button', { name: /Retry|Try again/ }))
+    expect(await screen.findByRole('region', { name: 'Step 1. Sell what left the list' })).toBeInTheDocument()
   })
 
   it('says when Today cannot be read', async () => {

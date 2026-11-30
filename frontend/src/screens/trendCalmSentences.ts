@@ -215,6 +215,9 @@ export const TODAY_STEPS = {
 
 export const NOT_SIZED = 'Not sized yet'
 
+/** The tag of a stock that left whose every share he keeps until it is long-term. */
+export const WAIT_TAG = 'Wait'
+
 export function buyLead(shares: number): string {
   return `Buy ${formatShares(shares)}`
 }
@@ -252,6 +255,14 @@ export function soldTodayKeeps(names: readonly string[]): string {
 
 export function soldTodayBuys(names: readonly string[]): string {
   return `Trend 20 says sell, Today buys more: ${listed(names)}.`
+}
+
+export function soldTodaySilent(names: readonly string[]): string {
+  return `Trend 20 says sell, Today names no action: ${listed(names)}.`
+}
+
+export function leavingTodayKeeps(names: readonly string[]): string {
+  return `Trend 20 sells at its coming review, Today does not: ${listed(names)}.`
 }
 
 export function boughtHereNotThere(names: readonly string[]): string {

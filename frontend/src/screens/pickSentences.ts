@@ -19,17 +19,27 @@ export const ACTION_TAG: Record<ActionKind, string> = {
   keep: 'Keep',
 }
 
+/**
+ * Whether a step of Today's stored plan that buys or trims is already done in Groww. A plan
+ * keeps its actions for the month, so a done step no longer asks anything of him.
+ */
+function stepDone(action: PickAction): boolean {
+  return action.step?.groww_done === true && (action.action === 'buy' || action.action === 'add' || action.action === 'trim')
+}
+
 /** What Today, acting on Fund picks, says of a stock, for Trend 20 Today to set beside its own word. */
-export function todaySays(action: ActionKind | null): string {
-  switch (action) {
-    case null:
-      return 'Today names no action for it.'
+export function todaySays(action: PickAction | null): string {
+  if (action === null) return 'Today names no action for it.'
+  if (stepDone(action)) return `Today’s ${ACTION_TAG[action.action].toLowerCase()} is done in Groww, so it holds it now.`
+  switch (action.action) {
     case 'sell':
       return 'Today says sell all of it: the fund list no longer names it.'
     case 'trim':
       return 'Today says trim it: you hold more than its share of the fund list.'
     case 'buy':
-      return 'Today says buy it: it is on the fund list.'
+      return action.sizing.kind === 'below_one_share'
+        ? 'Today cannot buy it: one share costs more than its share of your money.'
+        : 'Today says buy it: it is on the fund list.'
     case 'add':
       return 'Today says add to it: you hold less than its share of the fund list.'
     case 'hold':
@@ -39,14 +49,15 @@ export function todaySays(action: ActionKind | null): string {
   }
 }
 
-/** Which way Today, acting on Fund picks, moves a stock: `none` when it names no action. */
+/** Which way Today, acting on Fund picks, moves a stock now: `none` when it names no action it can take. */
 export type TodayStance = 'buys' | 'sells' | 'holds' | 'none'
 
-export function todayStance(action: ActionKind | null): TodayStance {
-  switch (action) {
-    case null:
-      return 'none'
+export function todayStance(action: PickAction | null): TodayStance {
+  if (action === null) return 'none'
+  if (stepDone(action)) return 'holds'
+  switch (action.action) {
     case 'buy':
+      return action.sizing.kind === 'below_one_share' ? 'none' : 'buys'
     case 'add':
       return 'buys'
     case 'sell':
