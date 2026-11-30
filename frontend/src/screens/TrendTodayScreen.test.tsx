@@ -1,4 +1,5 @@
-import { configure, screen, waitFor, within } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
+import { act, configure, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PicksToday } from '../api/picks'
@@ -7,7 +8,7 @@ import { add, hold, keep, buy as pickBuy, planned, sell, step, today, trim } fro
 import { renderApp } from '../test/renderApp'
 import { advice, page } from '../test/trendcalm'
 import { BUDGET_KEY } from './trendCalmShared'
-import { BOOK_UNKNOWN, FUND_LIST_FAILED, NO_FUND_LIST, PREVIEW_ONLY, SELL_ALL, growwWaiting, startThen } from './trendCalmSentences'
+import { BOOK_UNKNOWN, REREAD_NEEDED, FUND_LIST_FAILED, NO_FUND_LIST, PREVIEW_ONLY, SELL_ALL, growwWaiting, startThen } from './trendCalmSentences'
 
 // The screen reads the rule, its advice and Today before it settles, so on a loaded machine its
 // waits need longer than the defaults.
@@ -205,6 +206,78 @@ describe('Trend 20 Today', () => {
     renderApp('/trend-20-today')
     await userEvent.click(await screen.findByRole('button', { name: /Retry|Try again/ }))
     expect(await screen.findByRole('region', { name: 'Step 1. Sell what left the list' })).toBeInTheDocument()
+  })
+
+  it('says a sale Today’s plan saw done leaves him holding none', async () => {
+    stub(
+      advice({ held: [], left: [] }),
+      planned([
+        sell('Multi Commodity', { isin: advice().buys[0].isin, step: step({ groww_done: true, groww_quantity: '0' }) }),
+        trim('Costly Mills', { isin: advice().buys[1].isin, step: step({ groww_done: true, groww_quantity: '0' }) }),
+      ]),
+    )
+    renderApp('/trend-20-today')
+    const buys = within(await screen.findByRole('region', { name: 'Step 1. Buy the new members' }))
+    expect(await buys.findByText('Today’s sell is done in Groww, and you hold none now.')).toBeInTheDocument()
+    expect(buys.getByText('Today’s trim is done in Groww, and you hold none now.')).toBeInTheDocument()
+    expect(buys.queryByText(/Today says sell|holds it now/)).not.toBeInTheDocument()
+  })
+
+  it('reads a stock that left and waits to turn long-term as kept, not sold', async () => {
+    const own = { sell_now: '0', waits: [{ quantity: '3', bought: '2026-06-02', long_term_from: '2027-06-03' }], behind: '0' }
+    const waits = advice({ held: [], left: [{ ...advice().left[0], own }] })
+    stub(waits, today([sell('Maruti Suzuki', { isin: 'INEMARUTI01' })]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('Trend 20 keeps them until they are long-term, Today sells: Maruti Suzuki.')).toBeInTheDocument()
+    expect(against.queryByText(/agree/)).not.toBeInTheDocument()
+  })
+
+  it('does not say Trend 20 sells a waiting stock Today keeps', async () => {
+    const own = { sell_now: '0', waits: [{ quantity: '3', bought: '2026-06-02', long_term_from: '2027-06-03' }], behind: '0' }
+    stub(advice({ held: [], left: [{ ...advice().left[0], own }] }), today([hold('Maruti Suzuki', { isin: 'INEMARUTI01' })]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('On the rule’s stocks you hold, Today and Trend 20 agree.')).toBeInTheDocument()
+    expect(against.queryByText(/says sell/)).not.toBeInTheDocument()
+  })
+
+  it('stops comparing holdings when a reread fails, without blaming Groww', async () => {
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url)
+        if (url.pathname === '/api/trendcalm') return json(page())
+        if (url.pathname === '/api/trendcalm/advice') {
+          calls += 1
+          return calls > 1 ? json({}, 500) : json(advice())
+        }
+        if (url.pathname === '/api/picks/today') return json(PICKS)
+        if (url.pathname === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null })
+        return json({})
+      }),
+    )
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText(/Trend 20 holds, Today sells or trims/)).toBeInTheDocument()
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(calls).toBe(2))
+    expect(await against.findByText(REREAD_NEEDED)).toBeInTheDocument()
+    expect(against.queryByText(BOOK_UNKNOWN)).not.toBeInTheDocument()
+    expect(screen.queryByText('Buy 10 shares')).not.toBeInTheDocument()
+    focusManager.setFocused(undefined)
+  })
+
+  it('counts a buy Today cannot size to one share as no buy', async () => {
+    stub(advice(), today([pickBuy('Multi Commodity', { isin: advice().buys[0].isin, sizing: { kind: 'below_one_share' } })]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('Trend 20 buys, Today does not: Multi Commodity.')).toBeInTheDocument()
+    expect(screen.getByText('Today cannot buy it: one share costs more than its share of your money.')).toBeInTheDocument()
   })
 
   it('says when Today cannot be read', async () => {

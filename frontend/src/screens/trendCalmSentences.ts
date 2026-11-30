@@ -265,6 +265,10 @@ export function leavingTodayKeeps(names: readonly string[]): string {
   return `Trend 20 sells at its coming review, Today does not: ${listed(names)}.`
 }
 
+export function waitsTodaySells(names: readonly string[]): string {
+  return `Trend 20 keeps them until they are long-term, Today sells: ${listed(names)}.`
+}
+
 export function boughtHereNotThere(names: readonly string[]): string {
   return `Trend 20 buys, Today does not: ${listed(names)}.`
 }
@@ -279,6 +283,7 @@ export function outsideRule(names: readonly string[]): string {
 
 export const NO_FUND_LIST = 'Today has no fund list yet, so there is nothing to set beside it.'
 export const FUND_LIST_FAILED = 'Today could not be read, so the two cannot be set side by side.'
+export const REREAD_NEEDED = 'What to do needs reading again, so the two are not compared on what you hold.'
 export const AGREE_ON_RULE = 'On the rule’s stocks you hold, Today and Trend 20 agree.'
 export const BOOK_UNKNOWN = 'Groww has not synced your whole book since the previous session, so the two are not compared on what you hold.'
 

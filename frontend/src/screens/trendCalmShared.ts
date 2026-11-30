@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import type { TrendCalmAdvice } from '../api/trendcalm'
+import Big from 'big.js'
+import type { TrendCalmAdvice, TrendCalmLeft } from '../api/trendcalm'
 import { istDateOf } from '../lib/format'
 import {
   REFRESH_FAILED,
@@ -88,4 +89,9 @@ export function adviceState(advice: TrendCalmAdvice, refreshFailed: boolean, tod
   else if (expired && advice.sizes_until !== null) lead = expiredLine(advice.sizes_until)
   else lead = startThen(advice.next_review)
   return { sizing, stale, lead }
+}
+
+/** A stock that left whose own lots say to sell none now and keep the rest until it is long-term. */
+export function waitsWhole(line: TrendCalmLeft): boolean {
+  return line.own !== null && new Big(line.own.sell_now).eq(0) && line.own.waits.length > 0
 }

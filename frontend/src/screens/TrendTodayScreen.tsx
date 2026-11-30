@@ -12,13 +12,14 @@ import { formatRupees } from '../lib/format'
 import { holdsNow, onFundList, todaySays, todayStance, type TodayStance } from './pickSentences'
 import today from './TodayScreen.module.css'
 import { Reason } from './TrendCalmReason'
-import { adviceState, savedBudget, useNewDayReadsAgain, useToday } from './trendCalmShared'
+import { adviceState, savedBudget, useNewDayReadsAgain, useToday, waitsWhole } from './trendCalmShared'
 import {
   ABOVE_SLOT,
   BUDGET_SHARED,
   FUND_LIST_FAILED,
   NOT_SIZED,
   AGREE_ON_RULE,
+  REREAD_NEEDED,
   BOOK_UNKNOWN,
   NO_FUND_LIST,
   NO_PRICE,
@@ -55,6 +56,7 @@ import {
   soldTodayBuys,
   soldTodayKeeps,
   soldTodaySilent,
+  waitsTodaySells,
   leavingTodayKeeps,
   stalePrice,
   totalLine,
@@ -157,7 +159,7 @@ function Checklist({ page, advice, refreshFailed, day, picks, picksState }: Chec
           <p className={today.small}>{fallNote(page.record.worst_fall.rule)}</p>
         </Card>
         <Card title="Against Today" className={today.match}>
-          <Against advice={advice} sizing={sizing} refreshFailed={refreshFailed} picks={picks} state={picksState} />
+          <Against advice={advice} sizing={sizing} stale={stale} picks={picks} state={picksState} />
         </Card>
       </div>
       <section className={today.planHead} aria-label="The review">
@@ -195,7 +197,7 @@ function Checklist({ page, advice, refreshFailed, day, picks, picksState }: Chec
 }
 
 /** Where Today, acting on Fund picks, and Trend 20 part ways over his stocks. */
-function Against({ advice, sizing, refreshFailed, picks, state }: { advice: TrendCalmAdvice; sizing: boolean; refreshFailed: boolean; picks: PicksToday | null; state: 'loading' | 'failed' | 'read' }) {
+function Against({ advice, sizing, stale, picks, state }: { advice: TrendCalmAdvice; sizing: boolean; stale: boolean; picks: PicksToday | null; state: 'loading' | 'failed' | 'read' }) {
   if (picks === null) {
     if (state === 'loading') return <p role="status">Reading Today.</p>
     return <p className={today.cardText}>{state === 'failed' ? FUND_LIST_FAILED : NO_FUND_LIST}</p>
@@ -206,9 +208,11 @@ function Against({ advice, sizing, refreshFailed, picks, state }: { advice: Tren
   const names = (stocks: readonly { name: string }[]) => stocks.map((stock) => stock.name)
   const members = [...advice.buys, ...advice.held]
   const both = members.filter((m) => onFundList(of(m.isin)?.action ?? null)).length
-  // What he holds is compared only while Groww's sync is his whole book, read on this visit.
-  const book = advice.groww_waiting === null && advice.holdings_as_of !== null && !refreshFailed
-  const leaving = advice.left.filter((line) => line.quantity !== null && !line.pending)
+  // What he holds is compared only while Groww's sync is his whole book and the advice is current.
+  const book = advice.groww_waiting === null && advice.holdings_as_of !== null && !stale
+  const held = advice.left.filter((line) => line.quantity !== null && !line.pending)
+  const leaving = held.filter((line) => !waitsWhole(line))
+  const waiting = held.filter(waitsWhole)
   const soon = advice.left.filter((line) => line.quantity !== null && line.pending)
   const rule = new Set([...members.map((m) => m.isin), ...advice.left.map((line) => line.isin)])
   const heldWhere = (way: TodayStance) => advice.held.filter((held) => stance(held.isin) === way)
@@ -222,6 +226,7 @@ function Against({ advice, sizing, refreshFailed, picks, state }: { advice: Tren
       [soldTodayBuys, leavingWhere('buys')],
       [soldTodaySilent, leavingWhere('none')],
       [leavingTodayKeeps, soon.filter((line) => stance(line.isin) !== 'sells')],
+      [waitsTodaySells, waiting.filter((line) => stance(line.isin) === 'sells')],
     ] as const
   )
     .filter(([, stocks]) => stocks.length > 0)
@@ -230,8 +235,8 @@ function Against({ advice, sizing, refreshFailed, picks, state }: { advice: Tren
   const bought = sizing ? advice.buys.filter((buy) => buy.sizing === 'shares' && stance(buy.isin) !== 'buys') : []
   const listedOnly = sizing ? [] : members.filter((m) => !onFundList(of(m.isin)?.action ?? null))
   const lines = [
-    ...(book ? differences : [BOOK_UNKNOWN]),
-    book && differences.length === 0 && advice.held.length + leaving.length + soon.length > 0 ? AGREE_ON_RULE : null,
+    ...(book ? differences : [stale ? REREAD_NEEDED : BOOK_UNKNOWN]),
+    book && differences.length === 0 && advice.held.length + held.length + soon.length > 0 ? AGREE_ON_RULE : null,
     bought.length > 0 ? boughtHereNotThere(names(bought)) : null,
     listedOnly.length > 0 ? listedHereNotThere(names(listedOnly)) : null,
     book && outside.length > 0 ? outsideRule(names(outside)) : null,
@@ -297,9 +302,8 @@ function TodayLine({ text }: { text: string | undefined }) {
 function SellRow({ line, today: said }: { line: TrendCalmLeft; today: string | undefined }) {
   const lines = line.own !== null ? ownLines(line.own) : [SELL_ALL, SHORT_TERM]
   // His own lots can say to keep every share until it is long-term: then nothing is sold now.
-  const waits = line.own !== null && Number(line.own.sell_now) === 0 && line.own.waits.length > 0
   return (
-    <Row tag={waits ? WAIT_TAG : 'Sell'} name={line.name} symbol={line.symbol} size={<strong>{youHold(line.quantity ?? '0')}</strong>}>
+    <Row tag={waitsWhole(line) ? WAIT_TAG : 'Sell'} name={line.name} symbol={line.symbol} size={<strong>{youHold(line.quantity ?? '0')}</strong>}>
       <span className={today.reason}>
         {leftWhen(line)} {leftWhy(line)}
       </span>
