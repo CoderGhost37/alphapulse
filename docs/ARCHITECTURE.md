@@ -168,7 +168,7 @@ The feed is one state machine that only `Feed.step()` advances. Its time comes o
 | `frontend/src/screens/registry.ts` | Every screen, once. A sidebar screen, a sidebar entry with tabs, or an advanced screen. |
 | `frontend/src/router.tsx` | The routes, built from the registry. An entry with `locked: true` goes behind `PortfolioGate`. |
 | `frontend/src/shell/` | The app shell: the sidebar, the tab bars, `PortfolioGate` and `PortfolioOnly`. |
-| `frontend/src/screens/` | One component per screen and its cards. `frontend/src/screens/pickSentences.ts` words every fund picks action. |
+| `frontend/src/screens/` | One component per screen and its cards. `frontend/src/screens/pickSentences.ts` words every fund picks action. `TrendTodayScreen.tsx` is Trend 20 Today, which reads the Trend 20 advice and Today's actions and stores nothing; it shares the budget, the day and the lead line with `TrendCalmScreen.tsx` through `trendCalmShared.ts`. |
 | `frontend/src/api/` | One module per API area. `frontend/src/api/client.ts` is the typed client. |
 | `frontend/src/api/schema.d.ts`, `frontend/src/api/openapi.json` | Generated from the API by `bun run gen:api`. |
 | `frontend/src/api/live.ts` | The server-sent events stream of live quotes. |

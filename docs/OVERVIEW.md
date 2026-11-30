@@ -56,6 +56,8 @@ Since 28 Nov 2026 the app's long-term stock rule is Trend 20, on a page of its o
 - A review is worked out once, from the stored members of the one before, and never recomputed. It is published only once its signal session's closes are stored, and orders are sized only while Groww has synced his whole book since the previous session. The record is a fresh walk over all stored history, labelled as recomputed history, with whole shares, Groww's charges and today's tax law.
 - The record flatters the rule, and the page says so first. Only today's Nifty 500 members have prices, and a copy of NSE's Nifty200 Momentum 30 index on the same 200 stocks made about 25% a year from August 2020 where the real index made about 15%.
 
+Since 30 Nov 2026 a Trend 20 Today page, next to Today in the sidebar, shows the rule laid out as Today lays out a plan, so he can set the two side by side before deciding which rule Today acts on. Today, its monthly plan and the Telegram digest still act on Fund picks. The page reads the same advice as the Trend 20 page, with the amount saved there in that browser, and Today's actions for the comparison. Beside each stock it says what Today says of it, and a card names the stocks the two part on: one Today sells and Trend 20 keeps, one Trend 20 sells and Today keeps, the buys only Trend 20 makes, and the holdings Trend 20 says nothing of.
+
 The constants are in `backend/src/alphapulse/trendcalm/rule.py`. Change the rule only there. The page states the record's caveats in plain words, and makes no forecast.
 
 ## The Overview page
@@ -72,11 +74,12 @@ A card that cannot be worked out says why, and the others still show. When the h
 
 ## What he sees
 
-The sidebar has eight entries.
+The sidebar has nine entries.
 
 | Entry | What it shows |
 |---|---|
 | Today | The month's plan as a checklist: what it costs, the steps to sell and to buy with a tick for each, the reason for each stock, and a button to rebuild the plan with the money in Groww. |
+| Trend 20 Today | A preview, beside Today, of what Today would ask under the Trend 20 rule: the stocks that left to sell, the members to buy, what he already holds, and where Today and Trend 20 part ways. It stores nothing and has no ticks. |
 | Overview | The cockpit: the plan's next steps, the holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings, the two rules side by side and how fresh the data is. |
 | Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
 | Trend 20 | The long-term stock rule: its 20 stocks, what to do with the money he gives it in the 30 days after a review, and its record against the Nifty 50 with every caveat. |
@@ -100,7 +103,7 @@ The app also copies some suggestions to Telegram. Those are the monthly fund pic
 
 The app has one login password. Nothing listens on a public interface. Kushagra reaches the app over his tailnet.
 
-The portfolio lock is a second password. With it set, someone who has the login password sees the general screens and nothing of his book. Today, Overview, Portfolio, Alerts and Rules show an unlock card until that browser enters the portfolio password. The api enforces the lock, so the frontend cannot leak a locked route.
+The portfolio lock is a second password. With it set, someone who has the login password sees the general screens and nothing of his book. Today, Trend 20 Today, Overview, Portfolio, Alerts and Rules show an unlock card until that browser enters the portfolio password. The api enforces the lock, so the frontend cannot leak a locked route.
 
 ## What is built but paused
 
