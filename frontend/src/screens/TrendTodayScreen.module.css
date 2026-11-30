@@ -1,0 +1,54 @@
+/* Trend 20 Today borrows Today's look from TodayScreen.module.css; these are its own parts. */
+
+.row {
+  display: grid;
+  gap: var(--ap-space-1);
+  padding: var(--ap-space-3) var(--ap-space-4);
+  background: var(--ap-surface);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.row + .row {
+  border-top: 1px solid var(--ap-border);
+}
+
+.lines {
+  display: grid;
+  gap: var(--ap-space-1);
+  margin: 0;
+  padding-left: var(--ap-space-4);
+  color: var(--ap-text-secondary);
+  font-size: 13px;
+}
+
+.today {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ap-info);
+}
+
+.against {
+  display: grid;
+  gap: var(--ap-space-2);
+}
+
+.quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ap-space-1) var(--ap-space-2);
+  min-height: 44px;
+  padding: var(--ap-space-1) var(--ap-space-2);
+  font-size: 13px;
+}
+
+.quiet .today {
+  flex-basis: 100%;
+}
+
+@media (max-width: 480px) {
+  .row {
+    padding-inline: var(--ap-space-3);
+  }
+}

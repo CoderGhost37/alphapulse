@@ -165,3 +165,157 @@ export function monthPair(months: readonly number[]): string {
   return months.map((month) => MONTHS[month - 1] ?? String(month)).join(' and ')
 }
 
+
+// ---------------------------------------------------------------- Trend 20 Today
+
+export const TODAY_TITLE = 'Trend 20 Today'
+
+export const TODAY_DESCRIPTION =
+  'What Today would ask of you if it acted on the Trend 20 rule, to set beside Today. Today still acts on Fund picks.'
+
+export const PREVIEW_ONLY =
+  'A preview to compare with Today. Nothing here is stored or ticked: Today, its monthly plan and the Telegram digest still follow Fund picks.'
+
+export function reviewTitle(review: string, sizing: boolean): string {
+  return sizing ? `Orders for the review of ${formatIstDate(review)}` : `The review of ${formatIstDate(review)}`
+}
+
+export function sizedUntilLine(until: string): string {
+  return `Sized until ${formatIstDate(until)}`
+}
+
+export function nextReviewLine(next: string): string {
+  return `Next review ${formatIstDate(next)}`
+}
+
+export function growwSyncLine(asOf: string | null): string {
+  return asOf === null ? 'Groww has not synced yet' : `Groww synced on ${formatIstDate(asOf)}`
+}
+
+export function slotLine(slot: string): string {
+  return `Each of the 20 gets a twentieth: ${formatRupees(slot)} a stock.`
+}
+
+export const BUDGET_SHARED = 'Set on the Trend 20 page. Both pages use the same amount in this browser.'
+
+export const TODAY_STEPS = {
+  sell: {
+    title: 'What left the list',
+    lead: 'Stocks that left the rule’s 20 and that you hold. Sell only the shares you bought for this rule, when each row says.',
+  },
+  buy: {
+    title: 'Buy the new members',
+    lead: 'A twentieth of your money in each of the 20 that you do not hold. Place them at the market.',
+  },
+  later: {
+    title: 'Buy at the review',
+    lead: 'Shares are sized only in the 30 days after a review, once Groww has synced your whole book.',
+  },
+} as const
+
+export const NOT_SIZED = 'Not sized yet'
+
+/** The tag of a stock that left whose every share he keeps until it is long-term. */
+export const WAIT_TAG = 'Wait'
+
+export function buyLead(shares: number): string {
+  return `Buy ${formatShares(shares)}`
+}
+
+export function buyNote(amount: string | null, close: string | null, closeDate: string | null): string {
+  return `about ${formatAboutInr(amount)} at ${formatRupees(close)}, the close of ${formatIstDate(closeDate)}`
+}
+
+export const ABOVE_SLOT = 'One share costs more than a slot'
+export const NO_PRICE = 'No price yet'
+
+function listed(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+export function bothLine(both: number, total: number): string {
+  return `${both} of the rule’s ${total} ${both === 1 ? 'is' : 'are'} also on Today’s fund list.`
+}
+
+export function heldTodaySells(names: readonly string[]): string {
+  return `Trend 20 holds, Today sells or trims: ${listed(names)}.`
+}
+
+export function heldTodayBuys(names: readonly string[]): string {
+  return `Trend 20 holds as it is, Today buys more: ${listed(names)}.`
+}
+
+export function heldTodaySilent(names: readonly string[]): string {
+  return `Trend 20 holds, Today names no action: ${listed(names)}.`
+}
+
+export function soldTodayKeeps(names: readonly string[]): string {
+  return `Trend 20 says sell, Today keeps: ${listed(names)}.`
+}
+
+export function soldTodayBuys(names: readonly string[]): string {
+  return `Trend 20 says sell, Today buys more: ${listed(names)}.`
+}
+
+export function soldTodaySilent(names: readonly string[]): string {
+  return `Trend 20 says sell, Today names no action: ${listed(names)}.`
+}
+
+export function leavingTodayKeeps(names: readonly string[]): string {
+  return `Trend 20 sells at its coming review, Today does not: ${listed(names)}.`
+}
+
+export function waitsTodaySells(names: readonly string[]): string {
+  return `Trend 20 keeps them until they are long-term, Today sells or trims: ${listed(names)}.`
+}
+
+export function waitsTodayBuys(names: readonly string[]): string {
+  return `Trend 20 keeps them only until they are long-term, Today buys more: ${listed(names)}.`
+}
+
+export function waitsTodaySilent(names: readonly string[]): string {
+  return `Trend 20 keeps them only until they are long-term, Today names no action: ${listed(names)}.`
+}
+
+export function soldTodayTrims(names: readonly string[]): string {
+  return `Trend 20 says sell every share, Today only trims: ${listed(names)}.`
+}
+
+export function leavingTodayTrims(names: readonly string[]): string {
+  return `Trend 20 sells every share at its coming review, Today only trims: ${listed(names)}.`
+}
+
+export function partTodaySells(names: readonly string[]): string {
+  return `Trend 20 sells some shares now and keeps the rest until they are long-term, Today sells or trims: ${listed(names)}.`
+}
+
+export function boughtHereNotThere(names: readonly string[]): string {
+  return `Trend 20 buys, Today does not: ${listed(names)}.`
+}
+
+export function listedHereNotThere(names: readonly string[]): string {
+  return `On Trend 20’s list and not on Today’s: ${listed(names)}.`
+}
+
+export function outsideRule(names: readonly string[]): string {
+  return `Trend 20 says nothing of the ${names.length === 1 ? 'other stock' : `other ${names.length} stocks`} you hold: ${listed(names)}.`
+}
+
+export const NO_FUND_LIST = 'Today has no fund list yet, so there is nothing to set beside it.'
+export const FUND_LIST_FAILED = 'Today could not be read, so the two cannot be set side by side.'
+export const REREAD_NEEDED = 'What to do needs reading again, so the two are not compared on what you hold.'
+export const AGREE_ON_RULE = 'On the rule’s stocks you hold, Today and Trend 20 agree.'
+export const BOOK_UNKNOWN = 'Groww has not synced your whole book since the previous session, so the two are not compared on what you hold.'
+
+export function quietHeld(quantity: string): string {
+  return `${youHold(quantity)} Still in the 20.`
+}
+
+export const QUIET_NONE = 'You hold none.'
+
+export const TODAY_WORDS = [
+  { word: 'Review', meaning: 'One of the rule’s twice-yearly changes of its 20 stocks, named by the session its orders are placed on.' },
+  { word: 'Slot', meaning: 'A twentieth of the money you give the rule. Each member you do not hold gets one.' },
+  { word: 'Left the list', meaning: 'A stock that fell out of the 20 at a review. Sell the shares you bought for this rule.' },
+  { word: 'Today', meaning: 'The first page of the app, which acts on Fund picks. This page shows what it would say under Trend 20.' },
+] as const
