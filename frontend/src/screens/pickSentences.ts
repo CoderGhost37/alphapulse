@@ -23,7 +23,7 @@ export const ACTION_TAG: Record<ActionKind, string> = {
 export function todaySays(action: ActionKind | null): string {
   switch (action) {
     case null:
-      return 'Today: not on its fund list, and you do not hold it.'
+      return 'Today names no action for it.'
     case 'sell':
       return 'Today says sell all of it: the fund list no longer names it.'
     case 'trim':
@@ -35,13 +35,61 @@ export function todaySays(action: ActionKind | null): string {
     case 'hold':
       return 'Today says hold it.'
     case 'keep':
-      return 'Today leaves it alone: you keep it outside the plan.'
+      return 'Today keeps it as it is: it ranks just outside the fund list.'
+  }
+}
+
+/** Which way Today, acting on Fund picks, moves a stock: `none` when it names no action. */
+export type TodayStance = 'buys' | 'sells' | 'holds' | 'none'
+
+export function todayStance(action: ActionKind | null): TodayStance {
+  switch (action) {
+    case null:
+      return 'none'
+    case 'buy':
+    case 'add':
+      return 'buys'
+    case 'sell':
+    case 'trim':
+      return 'sells'
+    case 'hold':
+    case 'keep':
+      return 'holds'
   }
 }
 
 /** Whether Today, acting on Fund picks, counts the stock as on its fund list. */
 export function onFundList(action: ActionKind | null): boolean {
-  return action === 'buy' || action === 'add' || action === 'hold' || action === 'trim'
+  switch (action) {
+    case 'buy':
+    case 'add':
+    case 'hold':
+    case 'trim':
+      return true
+    case 'sell':
+    case 'keep':
+    case null:
+      return false
+  }
+}
+
+/**
+ * Whether he holds the stock as Today last saw it: Groww's count since a stored plan was built
+ * when there is one, else whether the action is about shares he holds.
+ */
+export function holdsNow(action: PickAction): boolean {
+  const synced = action.step?.groww_quantity
+  if (synced != null) return new Big(synced).gt(0)
+  switch (action.action) {
+    case 'buy':
+      return false
+    case 'add':
+    case 'trim':
+    case 'hold':
+    case 'keep':
+    case 'sell':
+      return true
+  }
 }
 
 /** One step of the plan as the Overview lists it: `Sell all 10 shares`, `Buy 3 more shares`, `Sell the 4 shares left`. */

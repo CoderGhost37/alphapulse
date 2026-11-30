@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PicksToday } from '../api/picks'
 import type { TrendCalmAdvice } from '../api/trendcalm'
-import { hold, buy as pickBuy, sell, today } from '../test/picks'
+import { add, hold, buy as pickBuy, planned, sell, step, today, trim } from '../test/picks'
 import { renderApp } from '../test/renderApp'
 import { advice, page } from '../test/trendcalm'
 import { BUDGET_KEY } from './trendCalmShared'
-import { NO_FUND_LIST, PREVIEW_ONLY, SELL_ALL, startThen } from './trendCalmSentences'
+import { BOOK_UNKNOWN, FUND_LIST_FAILED, NO_FUND_LIST, PREVIEW_ONLY, SELL_ALL, growwWaiting, startThen } from './trendCalmSentences'
 
 // The screen reads the rule, its advice and Today before it settles, so on a loaded machine its
 // waits need longer than the defaults.
@@ -70,7 +70,7 @@ describe('Trend 20 Today', () => {
     const buys = within(screen.getByRole('region', { name: 'Step 2. Buy the new members' }))
     expect(buys.getByText('Buy 10 shares')).toBeInTheDocument()
     expect(buys.getByText('One share costs more than a slot')).toBeInTheDocument()
-    expect(buys.getAllByText('Today: not on its fund list, and you do not hold it.')).toHaveLength(2)
+    expect(buys.getAllByText('Today names no action for it.')).toHaveLength(2)
 
     expect(screen.getByRole('heading', { name: 'Orders for the review of 1 Dec 2026' })).toBeInTheDocument()
     expect(screen.getByText('₹1,50,000')).toBeInTheDocument()
@@ -85,10 +85,66 @@ describe('Trend 20 Today', () => {
     renderApp('/trend-20-today')
     const against = within(await screen.findByRole('region', { name: 'Against Today' }))
     expect(await against.findByText('0 of the rule’s 3 are also on Today’s fund list.')).toBeInTheDocument()
-    expect(against.getByText('Today says sell, Trend 20 keeps: Tata Consultancy.')).toBeInTheDocument()
+    expect(against.getByText('Trend 20 holds, Today sells or trims: Tata Consultancy.')).toBeInTheDocument()
     expect(against.getByText('Trend 20 says sell, Today keeps: Maruti Suzuki.')).toBeInTheDocument()
-    expect(against.getByText('Trend 20 buys, Today does not: Multi Commodity and Costly Mills.')).toBeInTheDocument()
+    // Costly Mills costs more than a slot, so Trend 20 buys none of it.
+    expect(against.getByText('Trend 20 buys, Today does not: Multi Commodity.')).toBeInTheDocument()
     expect(against.getByText('Trend 20 says nothing of the other stock you hold: HDFC Bank.')).toBeInTheDocument()
+    expect(against.queryByText(/agree/)).not.toBeInTheDocument()
+  })
+
+  it('names a trim Today asks of a stock Trend 20 holds, and a top-up of one Trend 20 sells', async () => {
+    stub(advice(), today([trim('Tata Consultancy', { isin: 'INETATACO01' }), add('Maruti Suzuki', { isin: 'INEMARUTI01' })]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('Trend 20 holds, Today sells or trims: Tata Consultancy.')).toBeInTheDocument()
+    expect(against.getByText('Trend 20 says sell, Today buys more: Maruti Suzuki.')).toBeInTheDocument()
+    expect(against.queryByText(/agree/)).not.toBeInTheDocument()
+  })
+
+  it('names a top-up Today asks of a stock Trend 20 holds as it is', async () => {
+    stub(advice(), today([add('Tata Consultancy', { isin: 'INETATACO01' })]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('Trend 20 holds as it is, Today buys more: Tata Consultancy.')).toBeInTheDocument()
+  })
+
+  it('says they agree only on the rule’s stocks, and leaves out a stock a stored plan saw sold', async () => {
+    const sold = sell('HDFC Bank', { step: step({ groww_done: true, groww_quantity: '0' }) })
+    stub(advice({ left: [] }), planned([hold('Tata Consultancy', { isin: 'INETATACO01' }), sold]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('On the rule’s stocks you hold, Today and Trend 20 agree.')).toBeInTheDocument()
+    expect(against.queryByText(/HDFC Bank/)).not.toBeInTheDocument()
+  })
+
+  it('compares nothing he holds before Groww has synced his whole book', async () => {
+    stub(advice({ groww_waiting: 'no_groww_sync', sizing: false, sizes_until: null, holdings_as_of: null, held: [], left: [] }))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText(BOOK_UNKNOWN)).toBeInTheDocument()
+    expect(against.queryByText(/agree|you hold:/)).not.toBeInTheDocument()
+    expect(against.getByText('On Trend 20’s list and not on Today’s: Multi Commodity and Costly Mills.')).toBeInTheDocument()
+    expect(screen.getByText(growwWaiting('no_groww_sync'))).toBeInTheDocument()
+    expect(screen.queryByText(/you do not hold it/)).not.toBeInTheDocument()
+  })
+
+  it('hides the sizes and his lots once they expire', async () => {
+    const own = { sell_now: '1', waits: [{ quantity: '2', bought: '2026-06-02', long_term_from: '2027-06-03' }], behind: '0' }
+    stub(advice({ sizes_until: '2020-01-01', left: [{ ...advice().left[0], own }] }))
+    renderApp('/trend-20-today')
+    const sell = within(await screen.findByRole('region', { name: 'Step 1. Sell what left the list' }))
+    expect(sell.getByText(SELL_ALL)).toBeInTheDocument()
+    expect(sell.queryByText(/Keep the 2 shares/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Buy 10 shares')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Step 2. Buy at the review' })).toBeInTheDocument()
+  })
+
+  it('says when Today cannot be read', async () => {
+    stub(advice(), new Response('{}', { status: 500 }))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText(FUND_LIST_FAILED)).toBeInTheDocument()
   })
 
   it('lists the buys unsized outside a review, and says when to start', async () => {

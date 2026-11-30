@@ -234,16 +234,32 @@ export function bothLine(both: number, total: number): string {
   return `${both} of the rule’s ${total} are also on Today’s fund list.`
 }
 
-export function keptHereSoldThere(names: readonly string[]): string {
-  return `Today says sell, Trend 20 keeps: ${listed(names)}.`
+export function heldTodaySells(names: readonly string[]): string {
+  return `Trend 20 holds, Today sells or trims: ${listed(names)}.`
 }
 
-export function soldHereKeptThere(names: readonly string[]): string {
+export function heldTodayBuys(names: readonly string[]): string {
+  return `Trend 20 holds as it is, Today buys more: ${listed(names)}.`
+}
+
+export function heldTodaySilent(names: readonly string[]): string {
+  return `Trend 20 holds, Today names no action: ${listed(names)}.`
+}
+
+export function soldTodayKeeps(names: readonly string[]): string {
   return `Trend 20 says sell, Today keeps: ${listed(names)}.`
+}
+
+export function soldTodayBuys(names: readonly string[]): string {
+  return `Trend 20 says sell, Today buys more: ${listed(names)}.`
 }
 
 export function boughtHereNotThere(names: readonly string[]): string {
   return `Trend 20 buys, Today does not: ${listed(names)}.`
+}
+
+export function listedHereNotThere(names: readonly string[]): string {
+  return `On Trend 20’s list and not on Today’s: ${listed(names)}.`
 }
 
 export function outsideRule(names: readonly string[]): string {
@@ -252,7 +268,8 @@ export function outsideRule(names: readonly string[]): string {
 
 export const NO_FUND_LIST = 'Today has no fund list yet, so there is nothing to set beside it.'
 export const FUND_LIST_FAILED = 'Today could not be read, so the two cannot be set side by side.'
-export const NO_DISAGREEMENT = 'Today and Trend 20 agree on every stock you hold.'
+export const AGREE_ON_RULE = 'On the rule’s stocks you hold, Today and Trend 20 agree.'
+export const BOOK_UNKNOWN = 'Groww has not synced your whole book since the previous session, so the two are not compared on what you hold.'
 
 export function quietHeld(quantity: string): string {
   return `${youHold(quantity)} Still in the 20.`

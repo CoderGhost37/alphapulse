@@ -19,6 +19,7 @@ const UNLOCKED: AuthState = { ...LOCKED, portfolio_unlocked: true, unlocked_unti
 /** Every screen that shows the portfolio, by its address and heading. */
 const GATED = [
   ['/', 'Today'],
+  ['/trend-20-today', 'Trend 20 Today'],
   ['/portfolio', 'Holdings'],
   ['/portfolio/tax', 'Tax'],
   ['/alerts', 'Alerts'],

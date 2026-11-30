@@ -9,7 +9,7 @@ import { LoadFailed } from '../components/LoadFailed'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { formatRupees } from '../lib/format'
-import { onFundList, todaySays } from './pickSentences'
+import { holdsNow, onFundList, todaySays, todayStance, type TodayStance } from './pickSentences'
 import today from './TodayScreen.module.css'
 import { Reason } from './TrendCalmReason'
 import { adviceState, savedBudget, useNewDayReadsAgain, useToday } from './trendCalmShared'
@@ -18,7 +18,8 @@ import {
   BUDGET_SHARED,
   FUND_LIST_FAILED,
   NOT_SIZED,
-  NO_DISAGREEMENT,
+  AGREE_ON_RULE,
+  BOOK_UNKNOWN,
   NO_FUND_LIST,
   NO_PRICE,
   PREVIEW_ONLY,
@@ -32,11 +33,14 @@ import {
   TRACKING_NOTE,
   bothLine,
   boughtHereNotThere,
+  heldTodayBuys,
+  heldTodaySells,
+  heldTodaySilent,
+  listedHereNotThere,
   buyLead,
   buyNote,
   fallNote,
   growwSyncLine,
-  keptHereSoldThere,
   leavingOn,
   leftWhen,
   leftWhy,
@@ -47,7 +51,8 @@ import {
   reviewTitle,
   sizedUntilLine,
   slotLine,
-  soldHereKeptThere,
+  soldTodayBuys,
+  soldTodayKeeps,
   stalePrice,
   totalLine,
   youHold,
@@ -87,7 +92,7 @@ function Body({ page }: { page: TrendCalm }) {
     <>
       <p className={today.notice}>{PREVIEW_ONLY}</p>
       {advice.isPending && <p role="status">Working out what to do.</p>}
-      {advice.isError && !advice.data && <LoadFailed message={advice.error.message} onRetry={() => void advice.refetch()} retrying={advice.isFetching} />}
+      {advice.isError && <LoadFailed message={advice.error.message} onRetry={() => void advice.refetch()} retrying={advice.isFetching} />}
       {advice.data && (
         <Checklist
           page={page}
@@ -149,7 +154,7 @@ function Checklist({ page, advice, refreshFailed, day, picks, picksState }: Chec
           <p className={today.small}>{fallNote(page.record.worst_fall.rule)}</p>
         </Card>
         <Card title="Against Today" className={today.match}>
-          <Against advice={advice} picks={picks} state={picksState} />
+          <Against advice={advice} sizing={sizing} picks={picks} state={picksState} />
         </Card>
       </div>
       <section className={today.planHead} aria-label="The review">
@@ -187,21 +192,44 @@ function Checklist({ page, advice, refreshFailed, day, picks, picksState }: Chec
 }
 
 /** Where Today, acting on Fund picks, and Trend 20 part ways over his stocks. */
-function Against({ advice, picks, state }: { advice: TrendCalmAdvice; picks: PicksToday | null; state: 'loading' | 'failed' | 'read' }) {
+function Against({ advice, sizing, picks, state }: { advice: TrendCalmAdvice; sizing: boolean; picks: PicksToday | null; state: 'loading' | 'failed' | 'read' }) {
   if (picks === null) {
     if (state === 'loading') return <p role="status">Reading Today.</p>
     return <p className={today.cardText}>{state === 'failed' ? FUND_LIST_FAILED : NO_FUND_LIST}</p>
   }
   const said = new Map<string, ActionKind>(picks.actions.map((action) => [action.isin, action.action]))
   const of = (isin: string) => said.get(isin) ?? null
+  const stance = (isin: string) => todayStance(of(isin))
+  const names = (stocks: readonly { name: string }[]) => stocks.map((stock) => stock.name)
   const members = [...advice.buys, ...advice.held]
-  const rule = new Set([...members.map((m) => m.isin), ...advice.left.map((line) => line.isin)])
   const both = members.filter((m) => onFundList(of(m.isin))).length
-  const kept = advice.held.filter((held) => of(held.isin) === 'sell').map((held) => held.name)
-  const sold = advice.left.filter((line) => line.quantity !== null && !line.pending && of(line.isin) !== null && of(line.isin) !== 'sell').map((line) => line.name)
-  const bought = advice.buys.filter((buy) => !onFundList(of(buy.isin))).map((buy) => buy.name)
-  const outside = picks.actions.filter((action) => action.action !== 'buy' && !rule.has(action.isin)).map((action) => action.name)
-  const differences = [kept.length > 0 && keptHereSoldThere(kept), sold.length > 0 && soldHereKeptThere(sold)].filter((line) => line !== false)
+  // What he holds is compared only while Groww's sync is his whole book.
+  const book = advice.groww_waiting === null && advice.holdings_as_of !== null
+  const leaving = advice.left.filter((line) => line.quantity !== null && !line.pending)
+  const rule = new Set([...members.map((m) => m.isin), ...advice.left.map((line) => line.isin)])
+  const heldWhere = (way: TodayStance) => advice.held.filter((held) => stance(held.isin) === way)
+  const leavingWhere = (way: TodayStance) => leaving.filter((line) => stance(line.isin) === way)
+  const differences = (
+    [
+      [heldTodaySells, heldWhere('sells')],
+      [heldTodayBuys, heldWhere('buys')],
+      [heldTodaySilent, heldWhere('none')],
+      [soldTodayKeeps, leavingWhere('holds')],
+      [soldTodayBuys, leavingWhere('buys')],
+    ] as const
+  )
+    .filter(([, stocks]) => stocks.length > 0)
+    .map(([line, stocks]) => line(names(stocks)))
+  const outside = picks.actions.filter((action) => holdsNow(action) && !rule.has(action.isin))
+  const bought = sizing ? advice.buys.filter((buy) => buy.sizing === 'shares' && stance(buy.isin) !== 'buys') : []
+  const listedOnly = sizing ? [] : advice.buys.filter((buy) => !onFundList(of(buy.isin)))
+  const lines = [
+    ...(book ? differences : [BOOK_UNKNOWN]),
+    book && differences.length === 0 && advice.held.length + leaving.length > 0 ? AGREE_ON_RULE : null,
+    bought.length > 0 ? boughtHereNotThere(names(bought)) : null,
+    listedOnly.length > 0 ? listedHereNotThere(names(listedOnly)) : null,
+    book && outside.length > 0 ? outsideRule(names(outside)) : null,
+  ].filter((line) => line !== null)
   return (
     <div className={styles.against}>
       <p className={today.matchLine}>
@@ -211,12 +239,9 @@ function Against({ advice, picks, state }: { advice: TrendCalmAdvice; picks: Pic
         <span>{bothLine(both, members.length)}</span>
       </p>
       <ul className={styles.lines}>
-        {differences.length === 0 && <li>{NO_DISAGREEMENT}</li>}
-        {differences.map((line) => (
+        {lines.map((line) => (
           <li key={line}>{line}</li>
         ))}
-        {bought.length > 0 && <li>{boughtHereNotThere(bought)}</li>}
-        {outside.length > 0 && <li>{outsideRule(outside)}</li>}
       </ul>
     </div>
   )
