@@ -1,6 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { Waves } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import {
   useTrendCalm,
   useTrendCalmAdvice,
@@ -10,7 +9,6 @@ import {
   type TrendCalmHeld,
   type TrendCalmLeft,
   type TrendCalmMember,
-  type TrendCalmReason,
   type TrendCalmRecord,
 } from '../api/trendcalm'
 import { Button } from '../components/Button'
@@ -23,46 +21,33 @@ import { LoadFailed } from '../components/LoadFailed'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { Input } from '../components/ui/input'
-import { formatAboutInr, formatIstDate, formatIstMonth, formatPercent, formatRupees, formatShares, istDateOf } from '../lib/format'
+import { formatAboutInr, formatIstDate, formatIstMonth, formatPercent, formatRupees, formatShares } from '../lib/format'
 import { PortfolioOnly, UnlockForm } from '../shell/PortfolioGate'
 import styles from './TrendCalmScreen.module.css'
+import { Reason } from './TrendCalmReason'
+import { adviceState, savedBudget, useNewDayReadsAgain, useToday, validBudget, BUDGET_KEY } from './trendCalmShared'
 import {
   CHART_NOTE,
-  REFRESH_FAILED,
   SELL_ALL,
   SHORT_TERM,
   TRACKING_NOTE,
-  expiredLine,
   fallNote,
   fellTo,
-  KEPT_YOUNG,
   leavingOn,
   WARNINGS,
   firstPublished,
   fundStill,
-  growwWaiting,
   leftWhen,
   leftWhy,
   monthPair,
   openLine,
   ownLines,
   restatedLine,
-  dueLine,
   stalePrice,
-  staleInWindow,
-  startThen,
   totalLine,
-  trendAfter,
-  trendBefore,
-  upcomingLine,
   waitingLine,
-  windowLine,
   youHold,
 } from './trendCalmSentences'
-
-const BUDGET_KEY = 'alphapulse.trendcalm.budget'
-const DEFAULT_BUDGET = '150000'
-const BUDGET_PATTERN = /^[0-9]{1,12}(\.[0-9]{1,2})?$/
 
 export function TrendCalmScreen() {
   const reading = useTrendCalm()
@@ -135,19 +120,6 @@ function LockedMoney({ fall }: { fall: string }) {
   )
 }
 
-function savedBudget(): string {
-  try {
-    const saved = localStorage.getItem(BUDGET_KEY)
-    return saved !== null && validBudget(saved) ? saved : DEFAULT_BUDGET
-  } catch {
-    return DEFAULT_BUDGET
-  }
-}
-
-function validBudget(value: string): boolean {
-  return BUDGET_PATTERN.test(value) && /[1-9]/.test(value)
-}
-
 function MoneyAndAdvice({ fall }: { fall: string }) {
   const [budget, setBudget] = useState(savedBudget)
   const [draft, setDraft] = useState(budget)
@@ -209,51 +181,9 @@ function MoneyAndAdvice({ fall }: { fall: string }) {
   )
 }
 
-/**
- * Reviews and sizes start and end on IST day boundaries, so a new day reads the page and the
- * advice again together, whatever the last answers said: one day never shows two reviews.
- */
-function useNewDayReadsAgain() {
-  const queryClient = useQueryClient()
-  const today = useToday()
-  const readOn = useRef(today)
-  useEffect(() => {
-    if (readOn.current === today) return
-    readOn.current = today
-    void queryClient.invalidateQueries({ queryKey: ['trendcalm'] })
-  }, [today, queryClient])
-}
-
-/** Today's IST date, read again each minute so a tab left open sees the day change. */
-function useToday(): string {
-  const [today, setToday] = useState(() => istDateOf(Date.now()))
-  useEffect(() => {
-    const timer = setInterval(() => setToday(istDateOf(Date.now())), 60_000)
-    return () => clearInterval(timer)
-  }, [])
-  return today
-}
-
 function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; refreshFailed: boolean; today: string }) {
-  // Sizes are good only to their last day, and only while the advice could be read again.
-  const expired = advice.sizes_until !== null && today > advice.sizes_until
-  const sizing = advice.sizing && !expired && !refreshFailed
-  // What his own lots say holds only for the day it was read: a price or a sync can change it.
-  const stale = expired || refreshFailed
+  const { sizing, stale, lead } = adviceState(advice, refreshFailed, today)
   const sized = advice.buys.filter((buy) => buy.sizing === 'shares')
-  let lead: string
-  // The header names a wait for the review shown; here only a wait for another review leads.
-  if (advice.waiting !== null && advice.waiting.trade_date !== advice.review_date)
-    lead = waitingLine(advice.waiting.trade_date, advice.waiting.prices_of)
-  else if (advice.upcoming_trade !== null) lead = upcomingLine(advice.upcoming_trade)
-  else if (!advice.in_window && advice.next_review <= today) lead = dueLine(advice.next_review)
-  else if (!advice.in_window) lead = startThen(advice.next_review)
-  else if (advice.groww_waiting === 'stale_groww_sync') lead = staleInWindow(advice.window_ends)
-  else if (advice.groww_waiting !== null) lead = growwWaiting(advice.groww_waiting)
-  else if (sizing) lead = windowLine(advice.review_date, advice.sizes_until ?? advice.window_ends)
-  else if (refreshFailed && advice.sizing) lead = REFRESH_FAILED
-  else if (expired && advice.sizes_until !== null) lead = expiredLine(advice.sizes_until)
-  else lead = startThen(advice.next_review)
   return (
     <div className={styles.advice}>
       <p className={sizing ? undefined : styles.lead}>{lead}</p>
@@ -321,18 +251,6 @@ function Row({ name, symbol, size, reason, extra }: { name: string; symbol: stri
         {extra}
       </div>
     </li>
-  )
-}
-
-function Reason({ reason }: { reason: TrendCalmReason }) {
-  const kept = reason.kept_young ? KEPT_YOUNG : null
-  return (
-    <>
-      {trendBefore(reason)}
-      {reason.r12_pct !== null ? <Change kind="percent" value={reason.r12_pct} decimals={1} /> : '–'}
-      {trendAfter(reason)}
-      {kept}
-    </>
   )
 }
 
