@@ -38,9 +38,16 @@ export function todaySays(action: PickAction | null): string {
     case 'trim':
       return 'Today says trim it: you hold more than its share of the fund list.'
     case 'buy':
-      return action.sizing.kind === 'below_one_share'
-        ? 'Today cannot buy it: one share costs more than its share of your money.'
-        : 'Today says buy it: it is on the fund list.'
+      switch (action.sizing.kind) {
+        case 'shares':
+          return 'Today says buy it: it is on the fund list.'
+        case 'below_one_share':
+          return 'Today cannot buy it: one share costs more than its share of your money.'
+        case 'no_price':
+          return 'Today names it on the fund list, but has no price to size a buy from yet.'
+        case 'no_budget':
+          return 'Today names it on the fund list, but has no share count for it yet.'
+      }
     case 'add':
       return 'Today says add to it: you hold less than its share of the fund list.'
     case 'hold':
@@ -58,7 +65,15 @@ export function todayStance(action: PickAction | null): TodayStance {
   if (stepDone(action)) return holdsNow(action) ? 'holds' : 'none'
   switch (action.action) {
     case 'buy':
-      return action.sizing.kind === 'below_one_share' ? 'none' : 'buys'
+      // Today buys only what it can size: a buy with no share count asks nothing yet.
+      switch (action.sizing.kind) {
+        case 'shares':
+          return 'buys'
+        case 'below_one_share':
+        case 'no_price':
+        case 'no_budget':
+          return 'none'
+      }
     case 'add':
       return 'buys'
     case 'sell':

@@ -200,8 +200,8 @@ export const BUDGET_SHARED = 'Set on the Trend 20 page. Both pages use the same 
 
 export const TODAY_STEPS = {
   sell: {
-    title: 'Sell what left the list',
-    lead: 'Stocks that left the rule’s 20 and that you hold. Sell only the shares you bought for this rule.',
+    title: 'What left the list',
+    lead: 'Stocks that left the rule’s 20 and that you hold. Sell only the shares you bought for this rule, when each row says.',
   },
   buy: {
     title: 'Buy the new members',
@@ -266,7 +266,15 @@ export function leavingTodayKeeps(names: readonly string[]): string {
 }
 
 export function waitsTodaySells(names: readonly string[]): string {
-  return `Trend 20 keeps them until they are long-term, Today sells: ${listed(names)}.`
+  return `Trend 20 keeps them until they are long-term, Today sells or trims: ${listed(names)}.`
+}
+
+export function waitsTodayBuys(names: readonly string[]): string {
+  return `Trend 20 keeps them only until they are long-term, Today buys more: ${listed(names)}.`
+}
+
+export function waitsTodaySilent(names: readonly string[]): string {
+  return `Trend 20 keeps them only until they are long-term, Today names no action: ${listed(names)}.`
 }
 
 export function boughtHereNotThere(names: readonly string[]): string {

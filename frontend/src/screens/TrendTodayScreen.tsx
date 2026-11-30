@@ -3,6 +3,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { usePicksToday, type PickAction, type PicksToday } from '../api/picks'
 import { useTrendCalm, useTrendCalmAdvice, type TrendCalm, type TrendCalmAdvice, type TrendCalmBuy, type TrendCalmLeft } from '../api/trendcalm'
+import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { EmptyState } from '../components/EmptyState'
 import { LoadFailed } from '../components/LoadFailed'
@@ -57,6 +58,8 @@ import {
   soldTodayKeeps,
   soldTodaySilent,
   waitsTodaySells,
+  waitsTodayBuys,
+  waitsTodaySilent,
   leavingTodayKeeps,
   stalePrice,
   totalLine,
@@ -104,8 +107,10 @@ function Body({ page }: { page: TrendCalm }) {
           advice={advice.data}
           refreshFailed={advice.isError}
           day={day}
-          picks={picks.data?.status === 'ready' ? picks.data : null}
+          // A Today that could not be read again is not set beside a fresh Trend 20.
+          picks={!picks.isError && picks.data?.status === 'ready' ? picks.data : null}
           picksState={picks.isError ? 'failed' : picks.isPending ? 'loading' : 'read'}
+          retryPicks={() => void picks.refetch()}
         />
       )}
       <Footer page={page} />
@@ -120,9 +125,10 @@ interface ChecklistProps {
   day: string
   picks: PicksToday | null
   picksState: 'loading' | 'failed' | 'read'
+  retryPicks: () => void
 }
 
-function Checklist({ page, advice, refreshFailed, day, picks, picksState }: ChecklistProps) {
+function Checklist({ page, advice, refreshFailed, day, picks, picksState, retryPicks }: ChecklistProps) {
   const { sizing, stale, lead } = adviceState(advice, refreshFailed, day)
   const said = new Map<string, PickAction>(picks?.actions.map((action) => [action.isin, action]) ?? [])
   // Only a fund list read says what Today does with a stock; without one the rows say nothing of it.
@@ -159,7 +165,7 @@ function Checklist({ page, advice, refreshFailed, day, picks, picksState }: Chec
           <p className={today.small}>{fallNote(page.record.worst_fall.rule)}</p>
         </Card>
         <Card title="Against Today" className={today.match}>
-          <Against advice={advice} sizing={sizing} stale={stale} picks={picks} state={picksState} />
+          <Against advice={advice} sizing={sizing} stale={stale} picks={picks} state={picksState} onRetry={retryPicks} />
         </Card>
       </div>
       <section className={today.planHead} aria-label="The review">
@@ -197,10 +203,28 @@ function Checklist({ page, advice, refreshFailed, day, picks, picksState }: Chec
 }
 
 /** Where Today, acting on Fund picks, and Trend 20 part ways over his stocks. */
-function Against({ advice, sizing, stale, picks, state }: { advice: TrendCalmAdvice; sizing: boolean; stale: boolean; picks: PicksToday | null; state: 'loading' | 'failed' | 'read' }) {
+interface AgainstProps {
+  advice: TrendCalmAdvice
+  sizing: boolean
+  stale: boolean
+  picks: PicksToday | null
+  state: 'loading' | 'failed' | 'read'
+  onRetry: () => void
+}
+
+function Against({ advice, sizing, stale, picks, state, onRetry }: AgainstProps) {
   if (picks === null) {
     if (state === 'loading') return <p role="status">Reading Today.</p>
-    return <p className={today.cardText}>{state === 'failed' ? FUND_LIST_FAILED : NO_FUND_LIST}</p>
+    if (state === 'failed')
+      return (
+        <div className={styles.against}>
+          <p className={today.cardText}>{FUND_LIST_FAILED}</p>
+          <Button variant="secondary" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      )
+    return <p className={today.cardText}>{NO_FUND_LIST}</p>
   }
   const said = new Map<string, PickAction>(picks.actions.map((action) => [action.isin, action]))
   const of = (isin: string) => said.get(isin) ?? null
@@ -227,6 +251,8 @@ function Against({ advice, sizing, stale, picks, state }: { advice: TrendCalmAdv
       [soldTodaySilent, leavingWhere('none')],
       [leavingTodayKeeps, soon.filter((line) => stance(line.isin) !== 'sells')],
       [waitsTodaySells, waiting.filter((line) => stance(line.isin) === 'sells')],
+      [waitsTodayBuys, waiting.filter((line) => stance(line.isin) === 'buys')],
+      [waitsTodaySilent, waiting.filter((line) => stance(line.isin) === 'none')],
     ] as const
   )
     .filter(([, stocks]) => stocks.length > 0)
@@ -249,11 +275,13 @@ function Against({ advice, sizing, stale, picks, state }: { advice: TrendCalmAdv
         </strong>{' '}
         <span>{bothLine(both, members.length)}</span>
       </p>
-      <ul className={styles.lines}>
-        {lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
+      {lines.length > 0 && (
+        <ul className={styles.lines}>
+          {lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

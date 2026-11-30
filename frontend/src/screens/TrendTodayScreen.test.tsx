@@ -62,7 +62,7 @@ describe('Trend 20 Today', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Trend 20 Today' })).toBeInTheDocument()
     expect(await screen.findByText(PREVIEW_ONLY)).toBeInTheDocument()
 
-    const sell = within(await screen.findByRole('region', { name: 'Step 1. Sell what left the list' }))
+    const sell = within(await screen.findByRole('region', { name: 'Step 1. What left the list' }))
     expect(sell.getByText('Maruti Suzuki')).toBeInTheDocument()
     expect(sell.getByText('You hold 3 shares.')).toBeInTheDocument()
     expect(sell.getByText(SELL_ALL)).toBeInTheDocument()
@@ -134,7 +134,7 @@ describe('Trend 20 Today', () => {
     const own = { sell_now: '1', waits: [{ quantity: '2', bought: '2026-06-02', long_term_from: '2027-06-03' }], behind: '0' }
     stub(advice({ sizes_until: '2020-01-01', left: [{ ...advice().left[0], own }] }))
     renderApp('/trend-20-today')
-    const sell = within(await screen.findByRole('region', { name: 'Step 1. Sell what left the list' }))
+    const sell = within(await screen.findByRole('region', { name: 'Step 1. What left the list' }))
     expect(sell.getByText(SELL_ALL)).toBeInTheDocument()
     expect(sell.queryByText(/Keep the 2 shares/)).not.toBeInTheDocument()
     expect(screen.queryByText('Buy 10 shares')).not.toBeInTheDocument()
@@ -182,7 +182,7 @@ describe('Trend 20 Today', () => {
     const own = { sell_now: '0', waits: [{ quantity: '3', bought: '2026-06-02', long_term_from: '2027-06-03' }], behind: '0' }
     stub(advice({ left: [{ ...advice().left[0], own }] }))
     renderApp('/trend-20-today')
-    const sell = within(await screen.findByRole('region', { name: 'Step 1. Sell what left the list' }))
+    const sell = within(await screen.findByRole('region', { name: 'Step 1. What left the list' }))
     expect(sell.getByText('Wait')).toBeInTheDocument()
     expect(sell.queryByText('Sell')).not.toBeInTheDocument()
   })
@@ -205,7 +205,7 @@ describe('Trend 20 Today', () => {
     )
     renderApp('/trend-20-today')
     await userEvent.click(await screen.findByRole('button', { name: /Retry|Try again/ }))
-    expect(await screen.findByRole('region', { name: 'Step 1. Sell what left the list' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Step 1. What left the list' })).toBeInTheDocument()
   })
 
   it('says a sale Today’s plan saw done leaves him holding none', async () => {
@@ -229,7 +229,7 @@ describe('Trend 20 Today', () => {
     stub(waits, today([sell('Maruti Suzuki', { isin: 'INEMARUTI01' })]))
     renderApp('/trend-20-today')
     const against = within(await screen.findByRole('region', { name: 'Against Today' }))
-    expect(await against.findByText('Trend 20 keeps them until they are long-term, Today sells: Maruti Suzuki.')).toBeInTheDocument()
+    expect(await against.findByText('Trend 20 keeps them until they are long-term, Today sells or trims: Maruti Suzuki.')).toBeInTheDocument()
     expect(against.queryByText(/agree/)).not.toBeInTheDocument()
   })
 
@@ -280,11 +280,39 @@ describe('Trend 20 Today', () => {
     expect(screen.getByText('Today cannot buy it: one share costs more than its share of your money.')).toBeInTheDocument()
   })
 
+  it('names a waiting stock that left which Today buys more of', async () => {
+    const own = { sell_now: '0', waits: [{ quantity: '3', bought: '2026-06-02', long_term_from: '2027-06-03' }], behind: '0' }
+    stub(advice({ held: [], left: [{ ...advice().left[0], own }] }), today([add('Maruti Suzuki', { isin: 'INEMARUTI01' })]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('Trend 20 keeps them only until they are long-term, Today buys more: Maruti Suzuki.')).toBeInTheDocument()
+    expect(against.queryByText(/agree/)).not.toBeInTheDocument()
+  })
+
+  it('names a waiting stock that left which Today names no action for', async () => {
+    const own = { sell_now: '0', waits: [{ quantity: '3', bought: '2026-06-02', long_term_from: '2027-06-03' }], behind: '0' }
+    stub(advice({ held: [], left: [{ ...advice().left[0], own }] }), planned([hold('HDFC Bank')]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('Trend 20 keeps them only until they are long-term, Today names no action: Maruti Suzuki.')).toBeInTheDocument()
+    expect(against.queryByText(/agree/)).not.toBeInTheDocument()
+  })
+
+  it('counts a buy Today has no share count for as no buy', async () => {
+    stub(advice({ held: [], left: [] }), today([pickBuy('Multi Commodity', { isin: advice().buys[0].isin, sizing: { kind: 'no_budget' } })]))
+    renderApp('/trend-20-today')
+    const against = within(await screen.findByRole('region', { name: 'Against Today' }))
+    expect(await against.findByText('Trend 20 buys, Today does not: Multi Commodity.')).toBeInTheDocument()
+    expect(screen.getByText('Today names it on the fund list, but has no share count for it yet.')).toBeInTheDocument()
+    expect(screen.queryByText('Today says buy it: it is on the fund list.')).not.toBeInTheDocument()
+  })
+
   it('says when Today cannot be read', async () => {
     stub(advice(), new Response('{}', { status: 500 }))
     renderApp('/trend-20-today')
     const against = within(await screen.findByRole('region', { name: 'Against Today' }))
     expect(await against.findByText(FUND_LIST_FAILED)).toBeInTheDocument()
+    expect(against.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
   it('lists the buys unsized outside a review, and says when to start', async () => {
@@ -300,7 +328,7 @@ describe('Trend 20 Today', () => {
     localStorage.setItem(BUDGET_KEY, '300000')
     const budgets = stub()
     renderApp('/trend-20-today')
-    await screen.findByRole('region', { name: 'Step 1. Sell what left the list' })
+    await screen.findByRole('region', { name: 'Step 1. What left the list' })
     await waitFor(() => expect(budgets).toEqual(['300000']))
   })
 
