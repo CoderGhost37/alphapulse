@@ -26,6 +26,7 @@ from alphapulse.extraction_api import router as extraction_router
 from alphapulse.feed_api import router as feed_router
 from alphapulse.fund_api import router as fund_router
 from alphapulse.fund_explorer_api import router as fund_explorer_router
+from alphapulse.funds_backtest_api import router as funds_backtest_router
 from alphapulse.holdings_api import router as holdings_router
 from alphapulse.instruments_api import router as instruments_router
 from alphapulse.journal_api import router as journal_router
@@ -71,6 +72,7 @@ OPEN_ROUTERS = (
     system_router,
     fund_router,
     fund_explorer_router,
+    funds_backtest_router,
     macro_router,
     universe_router,
     documents_router,

@@ -70,6 +70,8 @@ The codebase keeps one list per kind of thing, and other code reads the list. To
 
 ## The API
 
+The Backtesting screen combines four login-protected research reads. `GET /api/backtesting/funds` reconstructs the fund selection tests from disclosure and market tables in one consistent database snapshot. Trend 20, the sector backtest and recorded research runs use their existing endpoints. The print layout contains only the report.
+
 The api is FastAPI. Each area has one module named `<area>_api.py` in `backend/src/alphapulse/`. A module exports one router, or two when the area has both open and portfolio routes. Every route in those modules is under `/api/`.
 
 Every router except the login router is in exactly one of two groups in `backend/src/alphapulse/api.py`:

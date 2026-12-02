@@ -5366,6 +5366,77 @@
         "title": "FlowsOut",
         "type": "object"
       },
+      "FundBacktestMonth": {
+        "properties": {
+          "conviction": {
+            "$ref": "#/components/schemas/FundSelectionResult"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "nifty_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nifty Pct"
+          },
+          "picks": {
+            "$ref": "#/components/schemas/FundSelectionResult"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "window_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Reason"
+          }
+        },
+        "required": [
+          "month",
+          "start",
+          "end",
+          "nifty_pct",
+          "window_reason",
+          "picks",
+          "conviction"
+        ],
+        "title": "FundBacktestMonth",
+        "type": "object"
+      },
       "FundConvictionOut": {
         "properties": {
           "month": {
@@ -5825,6 +5896,87 @@
         "title": "FundPicksOut",
         "type": "object"
       },
+      "FundSelectionResult": {
+        "properties": {
+          "imported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imported At"
+          },
+          "names": {
+            "description": "All selected stocks, including those without prices.",
+            "title": "Names",
+            "type": "integer"
+          },
+          "priced": {
+            "description": "Selected stocks with both exact-date closes and no action.",
+            "title": "Priced",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "return_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Pct"
+          },
+          "schemes_expected": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schemes Expected"
+          },
+          "schemes_read": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schemes Read"
+          }
+        },
+        "required": [
+          "names",
+          "priced",
+          "return_pct",
+          "reason",
+          "imported_at",
+          "schemes_read",
+          "schemes_expected"
+        ],
+        "title": "FundSelectionResult",
+        "type": "object"
+      },
       "FundSort": {
         "enum": [
           "name",
@@ -5834,6 +5986,30 @@
         ],
         "title": "FundSort",
         "type": "string"
+      },
+      "FundsBacktestOut": {
+        "properties": {
+          "caveats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Caveats",
+            "type": "array"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/FundBacktestMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          }
+        },
+        "required": [
+          "months",
+          "caveats"
+        ],
+        "title": "FundsBacktestOut",
+        "type": "object"
       },
       "Gate": {
         "enum": [
@@ -28357,6 +28533,28 @@
         "summary": "Auth State",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/backtesting/funds": {
+      "get": {
+        "description": "Two independent one-month selection tests from stored disclosure months.",
+        "operationId": "historical_fund_selections_api_backtesting_funds_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundsBacktestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Historical Fund Selections",
+        "tags": [
+          "backtesting"
         ]
       }
     },

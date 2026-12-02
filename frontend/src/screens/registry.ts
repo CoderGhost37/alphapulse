@@ -1,5 +1,6 @@
-import { Bell, Briefcase, CalendarCheck, CalendarDays, ChartLine, LayoutDashboard, Layers, Settings, Waves } from 'lucide-react'
+import { ChartNoAxesColumnIncreasing, Bell, Briefcase, CalendarCheck, CalendarDays, ChartLine, LayoutDashboard, Layers, Settings, Waves } from 'lucide-react'
 import { AdvancedListScreen } from './AdvancedListScreen'
+import { BacktestingScreen } from './BacktestingScreen'
 import { CandidatesScreen } from './CandidatesScreen'
 import { DossierScreen } from './DossierScreen'
 import { FundPicksScreen } from './FundPicksScreen'
@@ -69,6 +70,14 @@ export const ENTRIES: readonly Entry[] = [
     label: 'Trend 20',
     icon: Waves,
     component: TrendCalmScreen,
+  },
+  {
+    kind: 'screen',
+    id: 'backtesting',
+    path: '/backtesting',
+    label: 'Backtesting',
+    icon: ChartNoAxesColumnIncreasing,
+    component: BacktestingScreen,
   },
   {
     kind: 'tabs',
