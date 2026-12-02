@@ -100,7 +100,7 @@ class FundPicks:
     context: Context
 
 
-def _month(row: FundMonth) -> Month:
+def disclosure_month(row: FundMonth) -> Month:
     return Month(
         row.month,
         row.previous_month,
@@ -121,7 +121,7 @@ def _usable() -> Select[FundMonth]:
 def current_month(session: Session) -> Month | None:
     """The latest month at or above the coverage floor."""
     row = session.scalars(_usable().order_by(FundMonth.month.desc()).limit(1)).first()
-    return None if row is None else _month(row)
+    return None if row is None else disclosure_month(row)
 
 
 def current_month_hash(session: Session) -> tuple[date, str] | None:
@@ -135,6 +135,27 @@ def current_month_hash(session: Session) -> tuple[date, str] | None:
     return None if row is None else (row.month, row.file_sha256)
 
 
+def consensus_stock(
+    row: FundStock, instrument_id: int | None = None, symbol: str | None = None
+) -> method.Stock:
+    return method.Stock(
+        isin=row.isin,
+        name=row.name,
+        industry=row.industry,
+        foreign=row.foreign,
+        total_weight_pct=row.total_weight_pct,
+        schemes=row.schemes,
+        amcs=row.amcs,
+        value_crore=row.value_crore,
+        share_pct=row.share_pct,
+        changes=method.Changes(row.added, row.increased, row.reduced, row.removed),
+        previous_total_weight_pct=row.previous_total_weight_pct,
+        previous_schemes=row.previous_schemes,
+        instrument_id=instrument_id,
+        symbol=symbol,
+    )
+
+
 def consensus_of(session: Session, month: Month) -> Consensus:
     rows = session.execute(
         select(FundStock, Instrument.id, Instrument.symbol)
@@ -143,25 +164,7 @@ def consensus_of(session: Session, month: Month) -> Consensus:
     ).all()
     return method.consensus(
         month,
-        (
-            method.Stock(
-                isin=row.isin,
-                name=row.name,
-                industry=row.industry,
-                foreign=row.foreign,
-                total_weight_pct=row.total_weight_pct,
-                schemes=row.schemes,
-                amcs=row.amcs,
-                value_crore=row.value_crore,
-                share_pct=row.share_pct,
-                changes=method.Changes(row.added, row.increased, row.reduced, row.removed),
-                previous_total_weight_pct=row.previous_total_weight_pct,
-                previous_schemes=row.previous_schemes,
-                instrument_id=instrument_id,
-                symbol=symbol,
-            )
-            for row, instrument_id, symbol in rows
-        ),
+        (consensus_stock(row, instrument_id, symbol) for row, instrument_id, symbol in rows),
     )
 
 
@@ -336,7 +339,8 @@ def today(session: Session, now: datetime) -> Today | None:
 def fund_picks(session: Session, now: datetime, month: date | None = None) -> FundPicks | None:
     """The current month, or the stored `month` asked for. None when there is none."""
     stored = [
-        _month(row) for row in session.scalars(select(FundMonth).order_by(FundMonth.month.desc()))
+        disclosure_month(row)
+        for row in session.scalars(select(FundMonth).order_by(FundMonth.month.desc()))
     ]
     current = next((m for m in stored if m.usable), None)
     chosen = current if month is None else next((m for m in stored if m.month == month), None)
@@ -416,7 +420,7 @@ def change_month(session: Session, month: date | None = None) -> ChangeMonth | N
     )
 
 
-def _scheme_change(row: FundSchemeChange) -> conviction.SchemeChange:
+def scheme_change(row: FundSchemeChange) -> conviction.SchemeChange:
     return conviction.SchemeChange(
         isin=row.isin,
         category=row.category,
@@ -430,7 +434,7 @@ def _scheme_change(row: FundSchemeChange) -> conviction.SchemeChange:
     )
 
 
-def _change_stock(row: FundChangeStock) -> conviction.Stock:
+def change_stock(row: FundChangeStock) -> conviction.Stock:
     return conviction.Stock(row.isin, row.name, row.industry, row.foreign)
 
 
@@ -492,7 +496,7 @@ def _earlier(
                 FundSchemeChange.isin.in_({isin for isin, _, _ in going}),
             )
         )
-        changes = {change.key: change for change in map(_scheme_change, rows)}
+        changes = {change.key: change for change in map(scheme_change, rows)}
         found.append(changes)
         going = {
             key
@@ -516,13 +520,13 @@ def fund_conviction(session: Session, month: date | None = None) -> Conviction |
         )
     )
     stocks = {
-        row.isin: _change_stock(row)
+        row.isin: change_stock(row)
         for row in session.scalars(
             select(FundChangeStock).where(FundChangeStock.month == found.month)
         )
     }
     listed = conviction.conviction_list(
-        stocks, (_scheme_change(row) for row in increased), _tallies(session, found.month)
+        stocks, (scheme_change(row) for row in increased), _tallies(session, found.month)
     )
     earlier = _earlier(session, found, (buy for stock in listed for buy in stock.buys))
     return Conviction(
@@ -538,7 +542,7 @@ def conviction_stock(session: Session, month: ChangeMonth, isin: str) -> Convict
     if stock is None:
         return None
     changes = [
-        _scheme_change(row)
+        scheme_change(row)
         for row in session.scalars(
             select(FundSchemeChange).where(
                 FundSchemeChange.month == month.month, FundSchemeChange.isin == isin
@@ -548,6 +552,6 @@ def conviction_stock(session: Session, month: ChangeMonth, isin: str) -> Convict
     buys = (buy for buy in map(conviction.conviction_buy, changes) if buy is not None)
     return ConvictionStock(
         month,
-        _change_stock(stock),
+        change_stock(stock),
         conviction.stock_schemes(changes, _earlier(session, month, buys)),
     )

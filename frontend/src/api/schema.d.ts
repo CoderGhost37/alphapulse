@@ -226,6 +226,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backtesting/funds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Historical Fund Selections
+         * @description Two independent one-month selection tests from stored disclosure months.
+         */
+        get: operations["historical_fund_selections_api_backtesting_funds_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calendar": {
         parameters: {
             query?: never;
@@ -5102,6 +5122,21 @@ export interface components {
             /** Unit */
             unit: string;
         };
+        /** FundBacktestMonth */
+        FundBacktestMonth: {
+            conviction: components["schemas"]["FundSelectionResult"];
+            /** End */
+            end: string | null;
+            /** Month */
+            month: string;
+            /** Nifty Pct */
+            nifty_pct: string | null;
+            picks: components["schemas"]["FundSelectionResult"];
+            /** Start */
+            start: string | null;
+            /** Window Reason */
+            window_reason: string | null;
+        };
         /** FundConvictionOut */
         FundConvictionOut: {
             month: components["schemas"]["ConvictionMonthOut"];
@@ -5236,11 +5271,41 @@ export interface components {
             /** Picks */
             picks: components["schemas"]["PicksPickOut"][];
         };
+        /** FundSelectionResult */
+        FundSelectionResult: {
+            /** Imported At */
+            imported_at: string | null;
+            /**
+             * Names
+             * @description All selected stocks, including those without prices.
+             */
+            names: number;
+            /**
+             * Priced
+             * @description Selected stocks with both exact-date closes and no action.
+             */
+            priced: number;
+            /** Reason */
+            reason: string | null;
+            /** Return Pct */
+            return_pct: string | null;
+            /** Schemes Expected */
+            schemes_expected: number | null;
+            /** Schemes Read */
+            schemes_read: number | null;
+        };
         /**
          * FundSort
          * @enum {string}
          */
         FundSort: "name" | "ter" | "median_3y" | "consistency";
+        /** FundsBacktestOut */
+        FundsBacktestOut: {
+            /** Caveats */
+            caveats: string[];
+            /** Months */
+            months: components["schemas"]["FundBacktestMonth"][];
+        };
         /**
          * Gate
          * @enum {string}
@@ -14932,6 +14997,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthStateOut"];
+                };
+            };
+        };
+    };
+    historical_fund_selections_api_backtesting_funds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundsBacktestOut"];
                 };
             };
         };
