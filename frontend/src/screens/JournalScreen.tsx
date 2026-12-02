@@ -15,6 +15,7 @@ import {
   type RunSummary,
   type RunWindow,
 } from '../api/journal'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
 import { EmptyState } from '../components/EmptyState'
@@ -79,7 +80,7 @@ function JournalCards() {
   if (journal.isPending) {
     return (
       <Card title="How the decisions did">
-        <p className={styles.hint}>Loading the journal.</p>
+        <LoadingSkeleton shapes={['summary', 'table']}>Loading the journal.</LoadingSkeleton>
       </Card>
     )
   }
@@ -384,7 +385,7 @@ function RunsCard() {
       title="Research runs going forward"
       description="Every stored research run judged as it was taken, themes and activity included: its top third of sectors by composite against its bottom third, each sector’s own index over the 3 and 6 months after the run. The backtest on the Sectors screen cannot judge factors 1 and 2; this can, as runs age."
     >
-      {runs.isPending && <p className={styles.hint}>Loading the runs.</p>}
+      {runs.isPending && <LoadingSkeleton shapes={['table']}>Loading the runs.</LoadingSkeleton>}
       {runs.isError && (
         <p role="alert" className={styles.error}>
           {runs.error.message}

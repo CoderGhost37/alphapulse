@@ -11,6 +11,7 @@ import {
   type TrendCalmMember,
   type TrendCalmRecord,
 } from '../api/trendcalm'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -60,7 +61,7 @@ export function TrendCalmScreen() {
         description={page ? page.rule_text.join(' ') : 'A long-term stock rule: the twenty stocks with the steadiest rise, reviewed twice a year.'}
         meta={page ? <Dates page={page} /> : undefined}
       />
-      {reading.isPending && <p role="status">Loading the rule.</p>}
+      {reading.isPending && <LoadingSkeleton shapes={['form', 'table']}>Loading the rule.</LoadingSkeleton>}
       {reading.isError && <LoadFailed message={reading.error.message} onRetry={() => void reading.refetch()} retrying={reading.isFetching} />}
       {reading.data?.kind === 'missing' && (
         <EmptyState icon={Waves} title="No run of the rule yet">
@@ -172,7 +173,7 @@ function MoneyAndAdvice({ fall }: { fall: string }) {
         <p className={styles.note}>{fallNote(fall)}</p>
       </Card>
       <Card title="What to do">
-        {advice.isPending && <p role="status">Working out what to do.</p>}
+        {advice.isPending && <LoadingSkeleton shapes={['checklist']}>Working out what to do.</LoadingSkeleton>}
         {advice.isError && <LoadFailed message={advice.error.message} onRetry={() => void advice.refetch()} retrying={advice.isFetching} />}
         {advice.data && <Advice advice={advice.data} refreshFailed={advice.isError} today={today} />}
         <p className={styles.note}>{TRACKING_NOTE}</p>

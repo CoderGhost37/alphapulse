@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { useExitLoads, type ExitLoad } from '../api/exitLoads'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
 import { formatIstDate } from '../lib/format'
@@ -56,7 +57,7 @@ export function ExitLoadsCard() {
       title="Exit loads"
       description="Typed in from each scheme's document; AMFI's files carry none, so a scheme not listed has none entered. Enter or change one from the scheme's sheet in Funds. The sell preview charges it on each lot by its own allotment date."
     >
-      {loads.isPending && <p className={styles.hint}>Loading the exit loads.</p>}
+      {loads.isPending && <LoadingSkeleton shapes={['table']}>Loading the exit loads.</LoadingSkeleton>}
       {loads.isError && (
         <p role="alert" className={styles.error}>
           {loads.error.message}

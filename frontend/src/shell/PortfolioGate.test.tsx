@@ -19,6 +19,7 @@ const UNLOCKED: AuthState = { ...LOCKED, portfolio_unlocked: true, unlocked_unti
 /** Every screen that shows the portfolio, by its address and heading. */
 const GATED = [
   ['/', 'Today'],
+  ['/overview', 'Overview'],
   ['/trend-20-today', 'Trend 20 Today'],
   ['/portfolio', 'Holdings'],
   ['/portfolio/tax', 'Tax'],
@@ -29,6 +30,12 @@ const OPEN = ['/picks', '/market', '/market/news', '/settings', '/settings/syste
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function pendingResponse() {
+  let resolve!: (response: Response) => void
+  const promise = new Promise<Response>((done) => { resolve = done })
+  return { promise, resolve }
 }
 
 interface Api {
@@ -74,7 +81,7 @@ describe('a locked portfolio', () => {
     renderApp(path)
 
     expect(await screen.findByRole('heading', { level: 1, name: label })).toBeInTheDocument()
-    const card = within(screen.getByRole('region', { name: 'Portfolio locked' }))
+    const card = within(await screen.findByRole('region', { name: 'Portfolio locked' }))
     expect(card.getByLabelText('Portfolio password')).toHaveAttribute('type', 'password')
     expect(card.getByRole('button', { name: 'Unlock' })).toBeDisabled()
     expect(document.title).toBe(`${label} · AlphaPulse`)
@@ -101,6 +108,37 @@ describe('a locked portfolio', () => {
     await waitFor(() =>
       expect(names()).toEqual(['Today, locked', 'Trend 20 Today, locked', 'Overview, locked', 'Fund picks', 'Trend 20', 'Portfolio, locked', 'Market', 'Alerts, locked', 'Settings']),
     )
+  })
+
+  it('shows loading feedback through the access check, unlock and first private read', async () => {
+    const user = userEvent.setup()
+    const access = pendingResponse()
+    const unlock = pendingResponse()
+    const alerts = pendingResponse()
+    let checking = true
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (request: Request) => {
+      const path = new URL(request.url).pathname
+      if (path === '/api/auth/state') return checking ? access.promise : json(UNLOCKED)
+      asked.push(path)
+      if (path === '/api/auth/portfolio/unlock') return unlock.promise
+      if (path === '/api/suggestions') return alerts.promise
+      return json({ detail: 'Unavailable.' }, 503)
+    })
+    renderApp('/alerts')
+    expect(await screen.findByText('Checking portfolio access.')).toBeInTheDocument()
+    expect(asked).toEqual([])
+    access.resolve(json(LOCKED))
+    await user.type(await screen.findByLabelText('Portfolio password'), 'portfolio-password')
+    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+    expect(screen.getByText('Unlocking the portfolio.')).toBeInTheDocument()
+    expect(asked).toEqual(['/api/auth/portfolio/unlock'])
+    checking = false
+    unlock.resolve(new Response(null, { status: 204 }))
+    expect(await screen.findByText('Loading the alerts.')).toBeInTheDocument()
+    alerts.resolve(json({ counts: {}, suggestions: [] }))
+    expect(await screen.findByText('No alerts yet')).toBeInTheDocument()
+    expect(screen.queryByText('Loading the alerts.')).not.toBeInTheDocument()
   })
 
   it('opens the screen once the portfolio password is right, and reads everything again', async () => {
@@ -140,7 +178,7 @@ describe('a locked portfolio', () => {
   it('hides the parts of Settings and System that read the portfolio, without asking for them', async () => {
     const api = stubApi(LOCKED)
     const settings = renderApp('/settings')
-    expect(await screen.findByRole('region', { name: 'Portfolio lock' })).toHaveTextContent('locked on this browser')
+    expect(await screen.findByText(/The portfolio is locked on this browser/)).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Tax rules' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Tax profile' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Exit loads' })).not.toBeInTheDocument()
@@ -172,7 +210,7 @@ describe('an unlocked portfolio', () => {
     const api = stubApi(UNLOCKED)
     renderApp('/settings')
     const card = within(await screen.findByRole('region', { name: 'Portfolio lock' }))
-    expect(card.getByText(/Unlocked on this browser until 24 Nov 2026, 21:30 IST\./)).toBeInTheDocument()
+    expect(await card.findByText(/Unlocked on this browser until 24 Nov 2026, 21:30 IST\./)).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Tax profile' })).toBeInTheDocument()
 
     await user.click(card.getByRole('button', { name: 'Lock portfolio' }))
@@ -265,7 +303,7 @@ describe('with no portfolio lock set', () => {
     renderApp('/settings')
 
     const card = await screen.findByRole('region', { name: 'Portfolio lock' })
-    expect(card).toHaveTextContent('No portfolio lock is set, so anyone who logs in sees your portfolio.')
+    expect(await within(card).findByText(/No portfolio lock is set, so anyone who logs in sees your portfolio/)).toBeInTheDocument()
     expect(card).toHaveTextContent('uv run alphapulse auth set-portfolio-lock')
     expect(screen.getByRole('region', { name: 'Tax profile' })).toBeInTheDocument()
     await waitFor(() => expect(api.asked).toContain('GET /api/tax/profile'))

@@ -10,6 +10,7 @@ import {
   type SuggestionKind,
   type SuggestionState,
 } from '../api/suggestions'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Textarea } from '../components/ui/textarea'
 import { Button } from '../components/Button'
 import { type Calculation, CalculationDrawer } from '../components/CalculationDrawer'
@@ -391,7 +392,7 @@ export function SuggestionsScreen() {
       <Card title="Inbox" description="Snooze one to put it away for a while, dismiss it, or mark that you acted on it yourself.">
         <Filter label="State" values={STATES} chosen={state} names={STATE_NAMES} counts={data?.counts} onChoose={setState} />
         <Filter label="Kind" values={KINDS} chosen={kind} names={KIND_NAMES} onChoose={setKind} />
-        {suggestions.isPending && <p className={styles.hint}>Loading the alerts.</p>}
+        {suggestions.isPending && <LoadingSkeleton shapes={['list']}>Loading the alerts.</LoadingSkeleton>}
         {suggestions.isError && (
           <p role="alert" className={styles.error}>
             {suggestions.error.message}

@@ -1,6 +1,7 @@
 import { CalendarClock, Play } from 'lucide-react'
 import { useState } from 'react'
 import { type Job, type JobRun, type RunStatus, useJobRuns, useJobs, useRequestRun } from '../api/system'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -103,7 +104,7 @@ export function JobsCard() {
       title="Jobs"
       description="Every scheduled job in the registry, with its latest run that is not waiting for the worker. Open a job for its run history or to run it now."
     >
-      {jobs.isPending && <p className={styles.note}>Loading the jobs.</p>}
+      {jobs.isPending && <LoadingSkeleton shapes={['table']}>Loading the jobs.</LoadingSkeleton>}
       {jobs.isError && (
         <p role="alert" className={styles.alert}>
           {jobs.error.message}
@@ -185,7 +186,7 @@ function JobDetail({ job }: { job: Job }) {
 
       <div className={styles.section}>
         <h3 className={styles.sectionTitle}>Run history</h3>
-        {history.isPending && <p className={styles.note}>Loading the runs.</p>}
+        {history.isPending && <LoadingSkeleton shapes={['table']}>Loading the runs.</LoadingSkeleton>}
         {history.isError && (
           <p role="alert" className={styles.alert}>
             {history.error.message}

@@ -12,6 +12,7 @@ import {
 } from '../api/proposal'
 import type { Bucket } from '../api/screen'
 import { useResearchRuns } from '../api/sectors'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -97,7 +98,7 @@ export function ProposalCard() {
         </div>
       </div>
       <p className={styles.hint}>{SOURCES.find((item) => item.key === source)?.hint}</p>
-      {found.isPending && <p className={styles.hint}>Working out the proposal.</p>}
+      {found.isPending && <LoadingSkeleton shapes={['summary', 'table']}>Working out the proposal.</LoadingSkeleton>}
       {found.isError && (
         <p role="alert" className={styles.error}>
           {found.error.message}
@@ -245,7 +246,7 @@ function SettingsForm() {
   const [draft, setDraft] = useState<Draft>({})
   const weightingId = useId()
 
-  if (settings.isPending) return <p className={styles.hint}>Loading the proposal settings.</p>
+  if (settings.isPending) return <LoadingSkeleton shapes={['form']}>Loading the proposal settings.</LoadingSkeleton>
   if (settings.isError) {
     return (
       <p role="alert" className={styles.error}>

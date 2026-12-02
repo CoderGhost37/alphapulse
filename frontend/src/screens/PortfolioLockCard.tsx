@@ -1,5 +1,6 @@
 import { Lock } from 'lucide-react'
 import { useAuthState, useLockPortfolio, usePortfolioAccess } from '../api/auth'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { formatIstDateTime } from '../lib/format'
@@ -13,12 +14,12 @@ export function PortfolioLockCard() {
   const access = usePortfolioAccess()
   const auth = useAuthState()
   const lock = useLockPortfolio()
-  if (access === 'unknown') return null
   return (
     <Card
       title="Portfolio lock"
       description={`A second password on ${COVERS}. With it you can share the login password without sharing your portfolio.`}
     >
+      {access === 'unknown' && <LoadingSkeleton shapes={['form']}>Checking portfolio access.</LoadingSkeleton>}
       {access === 'open' && (
         <p className={styles.note}>
           No portfolio lock is set, so anyone who logs in sees your portfolio. To set one, run{' '}

@@ -8,6 +8,7 @@ import {
   type AllocationSettings,
   type ResearchRun,
 } from '../api/sectors'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -149,7 +150,7 @@ function SettingsForm() {
   const [draft, setDraft] = useState<Draft>({})
   const modeId = useId()
 
-  if (settings.isPending) return <p className={styles.hint}>Loading the sector weight settings.</p>
+  if (settings.isPending) return <LoadingSkeleton shapes={['form']}>Loading the sector weight settings.</LoadingSkeleton>
   if (settings.isError) {
     return (
       <p role="alert" className={styles.error}>

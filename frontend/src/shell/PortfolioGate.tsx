@@ -1,6 +1,7 @@
 import { LockOpen } from 'lucide-react'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { showsPortfolio, usePortfolioAccess, useUnlockPortfolio } from '../api/auth'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Page } from '../components/Page'
@@ -14,7 +15,14 @@ import styles from './PortfolioGate.module.css'
  */
 export function PortfolioGate({ label, children }: { label: string; children: ReactNode }) {
   const access = usePortfolioAccess()
-  if (access === 'unknown') return null
+  if (access === 'unknown') {
+    return (
+      <Page>
+        <PageHeader title={label} />
+        <LoadingSkeleton shapes={['form']}>Checking portfolio access.</LoadingSkeleton>
+      </Page>
+    )
+  }
   if (showsPortfolio(access)) return children
   return (
     <Page>
@@ -68,6 +76,7 @@ export function UnlockForm() {
           {unlock.isPending ? 'Unlocking' : 'Unlock'}
         </Button>
       </div>
+      {unlock.isPending && <LoadingSkeleton shapes={['form']}>Unlocking the portfolio.</LoadingSkeleton>}
       {unlock.isError && (
         <p id={problemId} className={styles.problem} role="alert">
           {unlock.error.message}

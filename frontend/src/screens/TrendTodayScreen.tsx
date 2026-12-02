@@ -3,6 +3,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { usePicksToday, type PickAction, type PicksToday } from '../api/picks'
 import { useTrendCalm, useTrendCalmAdvice, type TrendCalm, type TrendCalmAdvice, type TrendCalmBuy, type TrendCalmLeft } from '../api/trendcalm'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { EmptyState } from '../components/EmptyState'
@@ -81,7 +82,7 @@ export function TrendTodayScreen() {
   return (
     <Page>
       <PageHeader title={TODAY_TITLE} description={TODAY_DESCRIPTION} />
-      {reading.isPending && <p role="status">Loading the rule.</p>}
+      {reading.isPending && <LoadingSkeleton shapes={['summary', 'checklist']}>Loading the rule.</LoadingSkeleton>}
       {reading.isError && <LoadFailed message={reading.error.message} onRetry={() => void reading.refetch()} retrying={reading.isFetching} />}
       {reading.data?.kind === 'missing' && (
         <EmptyState icon={Waves} title="No run of the rule yet">
@@ -102,7 +103,7 @@ function Body({ page }: { page: TrendCalm }) {
   return (
     <>
       <p className={today.notice}>{PREVIEW_ONLY}</p>
-      {advice.isPending && <p role="status">Working out what to do.</p>}
+      {advice.isPending && <LoadingSkeleton shapes={['checklist']}>Working out what to do.</LoadingSkeleton>}
       {advice.isError && <LoadFailed message={advice.error.message} onRetry={() => void advice.refetch()} retrying={advice.isFetching} />}
       {advice.data && (
         <Checklist
@@ -220,7 +221,7 @@ interface AgainstProps {
 
 function Against({ advice, sizing, stale, picks, state, onRetry, retrying }: AgainstProps) {
   if (picks === null) {
-    if (state === 'loading') return <p role="status">Reading Today.</p>
+    if (state === 'loading') return <LoadingSkeleton shapes={['text']}>Reading Today.</LoadingSkeleton>
     if (state === 'failed')
       return (
         <div className={styles.against}>

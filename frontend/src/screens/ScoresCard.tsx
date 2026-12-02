@@ -16,6 +16,7 @@ import {
   type SectorScore,
   type TrendBase,
 } from '../api/sectors'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -437,7 +438,7 @@ export function ScoresCard() {
             {take.error.message}
           </p>
         )}
-        {runs.isPending && <p className={styles.hint}>Loading the research runs.</p>}
+        {runs.isPending && <LoadingSkeleton shapes={['table']}>Loading the research runs.</LoadingSkeleton>}
         {runs.isError && (
           <p role="alert" className={styles.error}>
             {runs.error.message}
@@ -477,6 +478,7 @@ export function ScoresCard() {
             </div>
           </div>
         )}
+        {run.isLoading && <LoadingSkeleton shapes={['table']}>Loading the sector scores.</LoadingSkeleton>}
         {run.isError && (
           <p role="alert" className={styles.error}>
             {run.error.message}
@@ -582,7 +584,7 @@ function WeightsForm() {
   const save = useSetFactorWeights()
   const [draft, setDraft] = useState<Partial<Record<Factor, string>>>({})
 
-  if (weights.isPending) return <p className={styles.hint}>Loading the factor weights.</p>
+  if (weights.isPending) return <LoadingSkeleton shapes={['form']}>Loading the factor weights.</LoadingSkeleton>
   if (weights.isError) {
     return (
       <p role="alert" className={styles.error}>

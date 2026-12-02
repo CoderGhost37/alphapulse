@@ -7,6 +7,7 @@ import {
   type SchemeOverrideIn,
   type SchemeTaxClass,
 } from '../api/tax'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { NativeSelect } from '../components/ui/native-select'
 import { Textarea } from '../components/ui/textarea'
 import { Button } from '../components/Button'
@@ -118,7 +119,7 @@ export function SchemeClassesCard() {
           </NativeSelect>
         </label>
       </div>
-      {schemes.isPending && <p className={styles.hint}>Loading the schemes.</p>}
+      {schemes.isPending && <LoadingSkeleton shapes={['table']}>Loading the schemes.</LoadingSkeleton>}
       {schemes.data && (
         <DataTable
           caption="Schemes and their tax class"

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useSetTaxProfile, useTaxProfile, type TaxProfile, type TaxProfileIn } from '../api/tax'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -75,7 +76,7 @@ export function TaxProfileCard() {
       title="Tax profile"
       description="What the sell preview uses to estimate tax. Gains and losses realised this financial year outside this ledger, and losses carried into it, are set off with each sale’s gains and losses before the yearly ₹1.25 lakh exemption on equity gains."
     >
-      {profile.isPending && <p className={styles.hint}>Loading the tax profile.</p>}
+      {profile.isPending && <LoadingSkeleton shapes={['form']}>Loading the tax profile.</LoadingSkeleton>}
       {profile.isError && (
         <p role="alert" className={styles.error}>
           {profile.error.message}

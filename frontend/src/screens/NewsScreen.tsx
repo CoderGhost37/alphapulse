@@ -2,6 +2,7 @@ import { Newspaper } from 'lucide-react'
 import { useId } from 'react'
 import { useSearchParams } from 'react-router'
 import { NEWS_DAYS, useNews, type NewsFollowed, type NewsSource, type NewsSourceInfo } from '../api/news'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -81,7 +82,7 @@ export function NewsScreen() {
         title="News"
         description={`The last ${NEWS_DAYS} days from Upstox for the stocks you hold, the fund picks and the names on your watchlist or in research, and from the official SEBI, RBI and PIB feeds. Headlines, summaries and links as each source sent them; AlphaPulse never fetches the articles.`}
       />
-      {news.isPending && <p className={styles.hint}>Loading the news.</p>}
+      {news.isPending && <LoadingSkeleton shapes={['list']}>Loading the news.</LoadingSkeleton>}
       {news.isError && (
         <p role="alert" className={styles.error}>
           {news.error.message}

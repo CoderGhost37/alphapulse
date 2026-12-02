@@ -1,6 +1,7 @@
 import Big from 'big.js'
 import { useId, useState, type FormEvent } from 'react'
 import { useSetCap, useSpend } from '../api/extraction'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -31,7 +32,7 @@ export function SpendCard() {
       title="OpenAI spend"
       description="Document extraction only. Costs are from each answer's token usage at published rates plus 10%, never below the bill. A sent request with no usage counts at its full reservation."
     >
-      {spend.isPending && <p className={styles.hint}>Loading the spend.</p>}
+      {spend.isPending && <LoadingSkeleton shapes={['form']}>Loading the spend.</LoadingSkeleton>}
       {spend.isError && (
         <p role="alert" className={styles.error}>
           {spend.error.message}

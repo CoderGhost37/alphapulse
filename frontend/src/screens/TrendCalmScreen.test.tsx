@@ -192,6 +192,8 @@ describe('Trend 20, round 2', () => {
   })
 
   it('names the coming review outside the window before any Groww state', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-30T12:00:00+05:30'))
     stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, groww_waiting: 'stale_groww_sync', next_review: '2026-12-01', left: [] }))
     renderApp('/trend-20')
     expect(await screen.findByText('The next review is on 1 Dec 2026. Start then.')).toBeInTheDocument()

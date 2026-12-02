@@ -7,6 +7,7 @@ import {
   type BacktestStats,
   type BacktestYear,
 } from '../api/sectors'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
 import { DataTable, type Column } from '../components/DataTable'
@@ -30,7 +31,7 @@ export function SectorBacktestCard() {
       title="Backtest"
       description="Factors 3 to 6 rebuilt at each past month end, the sectors ranked by composite, and whether the top third beat the bottom third over the next 3 and 6 months. A sanity check of the sector model, not evidence of an edge."
     >
-      {backtest.isPending && <p className={styles.hint}>Loading the backtest.</p>}
+      {backtest.isPending && <LoadingSkeleton shapes={['chart']}>Loading the backtest.</LoadingSkeleton>}
       {backtest.isError && (
         <p role="alert" className={styles.error}>
           {backtest.error.message}

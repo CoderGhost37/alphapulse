@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, Layers } from 'lucide-react'
 import { useId, useState, type MouseEvent } from 'react'
 import { PlanChangedError, usePendingTicks, usePicksToday, useSetPlaced, type PickAction, type PicksMonth, type PicksPlan, type PicksPortfolio, type PicksToday } from '../api/picks'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -71,7 +72,7 @@ export function TodayScreen() {
         title="Today"
         description={ready ? [coverageLine(ready.month), pricesLine(ready.actions, ready.plan !== null)].filter(Boolean).join(' ') : undefined}
       />
-      {today.isPending && <p role="status">Loading today’s plan.</p>}
+      {today.isPending && <LoadingSkeleton shapes={['summary', 'checklist', 'checklist']}>Loading today’s plan.</LoadingSkeleton>}
       {today.isError && <LoadFailed message={today.error.message} onRetry={() => void today.refetch()} retrying={today.isFetching} />}
       {data && !ready && (
         <EmptyState icon={Layers} title="No fund list yet">

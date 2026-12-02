@@ -16,6 +16,7 @@ import {
 } from '../api/dossier'
 import { NEWS_DAYS, useNews } from '../api/news'
 import { useUniverse } from '../api/universe'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -76,6 +77,7 @@ function Search() {
             autoComplete="off"
           />
         </div>
+        {universe.isPending && <LoadingSkeleton shapes={['list']}>Loading the company list.</LoadingSkeleton>}
         {universe.isError && (
           <p role="alert" className={styles.error}>
             The Nifty 500 list could not be loaded.
@@ -128,7 +130,7 @@ function CompanyDossier({ isin }: { isin: string }) {
     return (
       <Page>
         <PageHeader title="Dossier" />
-        <p className={styles.hint}>Loading the company.</p>
+        <LoadingSkeleton shapes={['summary', 'table']}>Loading the company.</LoadingSkeleton>
       </Page>
     )
   }
@@ -192,7 +194,7 @@ function DossierNews({ isin }: { isin: string }) {
       description={`The last ${NEWS_DAYS} days from Upstox, as sent. AlphaPulse never fetches the articles.`}
       actions={<Link to={`/market/news?isin=${isin}`}>All news</Link>}
     >
-      {news.isPending && <p className={styles.hint}>Loading the news.</p>}
+      {news.isPending && <LoadingSkeleton shapes={['list']}>Loading the news.</LoadingSkeleton>}
       {news.isError && (
         <p role="alert" className={styles.error}>
           {news.error.message}
@@ -543,6 +545,7 @@ function ReverseDcf({ dossier }: { dossier: Dossier }) {
 
 function DcfSettingsForm() {
   const settings = useDossierSettings()
+  if (settings.isPending) return <LoadingSkeleton shapes={['form']}>Loading valuation settings.</LoadingSkeleton>
   if (!settings.data) return null
   return <DcfSettingsFields key={`${settings.data.discount_rate}-${settings.data.terminal_growth}`} saved={settings.data} />
 }

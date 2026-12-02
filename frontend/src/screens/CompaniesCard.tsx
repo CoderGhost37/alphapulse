@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { Link } from 'react-router'
 import { useSectorCompanies, type SectorCompanies, type SectorCompany, type SetMetric } from '../api/sectors'
 import type { SectorSummary } from '../api/universe'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { NativeSelect } from '../components/ui/native-select'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -172,7 +173,7 @@ export function CompaniesCard({ sectors }: { sectors: readonly SectorSummary[] }
           ))}
         </NativeSelect>
       </div>
-      {companies.isLoading && <p className={styles.hint}>Loading the companies.</p>}
+      {companies.isLoading && <LoadingSkeleton shapes={['table']}>Loading the companies.</LoadingSkeleton>}
       {companies.isError && (
         <p role="alert" className={styles.error}>
           {companies.error.message}

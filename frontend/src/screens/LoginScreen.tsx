@@ -2,6 +2,7 @@ import { LogIn } from 'lucide-react'
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router'
 import { safeNext, useAuthState, useLogin } from '../api/auth'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { Button } from '../components/Button'
 import { Logo } from '../shell/Logo'
@@ -54,7 +55,9 @@ export function LoginScreen() {
       <main className={styles.panel}>
         <Logo />
         <h1 className={styles.title}>Log in</h1>
-        {noPassword ? (
+        {state.isPending ? (
+          <LoadingSkeleton shapes={['form']}>Checking the login session.</LoadingSkeleton>
+        ) : noPassword ? (
           <div className={styles.notice} role="alert">
             <p>No password is set yet, so the app stays locked.</p>
             <p>

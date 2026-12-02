@@ -1,5 +1,6 @@
 import { type CalendarStatus, type MarketDay, useCalendar } from '../api/system'
 import { SOURCE_LABELS } from '../api/macro'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
 import { StatusBadge } from '../components/StatusBadge'
@@ -47,7 +48,7 @@ export function CalendarCard() {
       title="Market calendar"
       description="NSE cash-market holidays and special sessions, IST. Weekdays not listed trade 09:15 to 15:30. Days are loaded by the upstox_holidays job or entered with the CLI."
     >
-      {calendar.isPending && <p className={styles.note}>Loading the calendar.</p>}
+      {calendar.isPending && <LoadingSkeleton shapes={['table']}>Loading the calendar.</LoadingSkeleton>}
       {calendar.isError && (
         <p role="alert" className={styles.alert}>
           {calendar.error.message}
