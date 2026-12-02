@@ -12,6 +12,7 @@ import {
   type WithoutLots,
   type Xirr,
 } from '../api/holdings'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { type Calculation, CalculationDrawer } from '../components/CalculationDrawer'
 import { Card } from '../components/Card'
@@ -541,7 +542,7 @@ function LotSheet({ holding, accountId, onClose }: { holding: Holding; accountId
   return (
     <Sheet open onClose={onClose} title={`Lots of ${label(holding)}`}>
       <div className={styles.sheet}>
-        {lots.isPending && <p className={styles.hint}>Loading the lots.</p>}
+        {lots.isPending && <LoadingSkeleton shapes={['table']}>Loading the lots.</LoadingSkeleton>}
         {lots.isError && (
           <p role="alert" className={styles.error}>
             {lots.error.message}
@@ -609,7 +610,7 @@ export function HoldingsScreen() {
         description="Ledger positions valued at the latest stored Upstox close or AMFI NAV."
         meta={data ? <span className={styles.hint}>Read on {formatIstDate(data.as_of)} from the latest close or NAV stored by then</span> : undefined}
       />
-      {holdings.isPending && <p className={styles.hint}>Loading the holdings.</p>}
+      {holdings.isPending && <LoadingSkeleton shapes={['summary', 'table']}>Loading the holdings.</LoadingSkeleton>}
       {holdings.isError && (
         <p role="alert" className={styles.error}>
           {holdings.error.message}

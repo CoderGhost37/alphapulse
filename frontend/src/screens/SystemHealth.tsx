@@ -1,5 +1,6 @@
 import { RefreshCw } from 'lucide-react'
 import { HEALTH_REFRESH_MS, useHealth, type HealthReading } from '../api/health'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { type Calculation, HowCalculated } from '../components/CalculationDrawer'
@@ -87,9 +88,7 @@ export function SystemHealth() {
       }
     >
       {isPending && (
-        <p role="status" className={styles.note}>
-          Checking the API.
-        </p>
+        <LoadingSkeleton shapes={['table']}>Checking the API.</LoadingSkeleton>
       )}
 
       {unreachable && (

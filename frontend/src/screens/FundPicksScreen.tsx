@@ -2,6 +2,7 @@ import { Layers } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useFundPicks, type FundPick, type FundPicks, type PicksMonth, type PicksMover } from '../api/picks'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState } from '../components/EmptyState'
 import { LoadFailed } from '../components/LoadFailed'
@@ -60,7 +61,7 @@ export function FundPicksScreen() {
           ) : undefined
         }
       />
-      {reading.isPending && <p role="status">Loading the fund list.</p>}
+      {reading.isPending && <LoadingSkeleton shapes={['summary', 'table']}>Loading the fund list.</LoadingSkeleton>}
       {reading.isError && <LoadFailed message={reading.error.message} onRetry={() => void reading.refetch()} retrying={reading.isFetching} />}
       {reading.data?.kind === 'missing' && (
         <EmptyState icon={Layers} title="No fund list yet">

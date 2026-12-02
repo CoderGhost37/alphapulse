@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useClearExitLoad, useExitLoad, useSetExitLoad, type ExitLoadSchedule, type ExitLoadUnit } from '../api/exitLoads'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -211,7 +212,7 @@ export function ExitLoadSection({ code }: { code: number }) {
       <h3 id="fund-exit-load" className={funds.heading}>
         Exit load
       </h3>
-      {found.isPending && <p className={styles.hint}>Loading the exit load.</p>}
+      {found.isPending && <LoadingSkeleton shapes={['table']}>Loading the exit load.</LoadingSkeleton>}
       {found.isError && (
         <p role="alert" className={styles.error}>
           {found.error.message}

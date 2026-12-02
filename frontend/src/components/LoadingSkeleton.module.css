@@ -1,0 +1,72 @@
+.status {
+  min-width: 0;
+  width: 100%;
+}
+
+.stack {
+  display: grid;
+  gap: var(--ap-space-4);
+}
+
+.label {
+  display: block;
+  margin-bottom: var(--ap-space-2);
+  color: var(--ap-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.block {
+  display: grid;
+  align-content: start;
+  gap: var(--ap-space-3);
+  padding: var(--ap-space-4);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-lg);
+  background: var(--ap-surface);
+}
+
+.row {
+  display: grid;
+  align-items: center;
+  gap: var(--ap-space-4);
+}
+
+.row i {
+  height: 0.75rem;
+  border-radius: var(--ap-radius-sm);
+  background: var(--ap-border);
+  animation: breathe 1.6s ease-in-out infinite alternate;
+}
+
+.block[data-shape='table'] .row { grid-template-columns: 2fr 1fr 1fr 1fr; }
+.block[data-shape='list'] .row { grid-template-columns: 3fr 1fr; }
+.block[data-shape='table'] .row + .row,
+.block[data-shape='list'] .row + .row { padding-top: var(--ap-space-3); border-top: 1px solid var(--ap-border); }
+.block[data-shape='checklist'] .row { grid-template-columns: 1rem 3fr 1fr; padding-block: var(--ap-space-2); }
+.block[data-shape='checklist'] i:first-child { height: 1rem; }
+.block[data-shape='summary'] .row { grid-template-columns: repeat(3, 1fr); }
+.block[data-shape='summary'] i { height: 3.5rem; }
+.block[data-shape='chart'] .row:first-child { width: 36%; }
+.block[data-shape='chart'] .row:last-child i { height: 10rem; }
+.block[data-shape='allocation'] .row:first-child { width: 48%; }
+.block[data-shape='allocation'] .row:last-child i {
+  justify-self: center;
+  width: 7rem;
+  height: 7rem;
+  background: transparent;
+  border: 1rem solid var(--ap-border);
+  border-radius: 50%;
+}
+.block[data-shape='form'] .row:first-child { width: 35%; }
+.block[data-shape='form'] .row:nth-child(2) i { height: 2.5rem; }
+.block[data-shape='form'] .row:last-child { width: 25%; }
+.block[data-shape='form'] .row:last-child i { height: 2rem; }
+.block[data-shape='text'] .row:last-child { width: 65%; }
+
+@keyframes breathe {
+  to { opacity: 0.5; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row i { animation: none; }
+}

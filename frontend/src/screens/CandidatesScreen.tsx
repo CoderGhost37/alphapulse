@@ -14,6 +14,7 @@ import {
   type SectorReading,
   type Thesis,
 } from '../api/candidates'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Textarea } from '../components/ui/textarea'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -125,7 +126,7 @@ export function CandidatesScreen() {
         description="The names you research by hand, from the newest run’s shortlist or anywhere in the Nifty 500, with your thesis and decision on each. Screened names are worked out from the shortlist when you open the board; everything you start is kept."
       />
       <Card title="Board" description={board.data ? runNote(board.data.run) : undefined}>
-        {board.isPending && <p className={styles.hint}>Loading the board.</p>}
+        {board.isPending && <LoadingSkeleton shapes={['list']}>Loading the board.</LoadingSkeleton>}
         {board.isError && (
           <p role="alert" className={styles.error}>
             {board.error.message}
@@ -175,7 +176,7 @@ function runNote(run: CandidateBoard['run']): string {
 
 function CandidateSheet({ isin }: { isin: string }) {
   const found = useCandidate(isin)
-  if (found.isPending) return <p className={styles.hint}>Loading the company and its context.</p>
+  if (found.isPending) return <LoadingSkeleton shapes={['text']}>Loading the company and its context.</LoadingSkeleton>
   if (found.isError) {
     return (
       <p role="alert" className={styles.error}>

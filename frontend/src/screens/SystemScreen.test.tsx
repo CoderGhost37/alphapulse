@@ -61,7 +61,8 @@ describe('System screen health', () => {
   it('says it is checking while the first reading is on its way', () => {
     vi.stubGlobal('fetch', () => new Promise(() => {}))
     renderApp('/settings/system')
-    expect(screen.getByRole('status')).toHaveTextContent('Checking the API.')
+    const health = within(screen.getByRole('region', { name: 'API and database' }))
+    expect(health.getByRole('status')).toHaveTextContent('Checking the API.')
   })
 
   it('shows a healthy api and database with the IST time of the check', async () => {

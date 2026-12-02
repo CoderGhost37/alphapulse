@@ -8,6 +8,8 @@ Read this first in a new thread. Then read `AGENTS.md`, which says which guide i
 
 The frontend uses the approved [Research Library design system](docs/brand/design-system.md). The shared shadcn/ui primitives draw from one set of semantic tokens.
 
+Pages show skeletons shaped like their pending content, including tables, charts and checklists. Protected pages show loading feedback while checking portfolio access, unlocking, and reading the private data.
+
 Nifty 50 is the only headline index fetched for the market strip, subscribed to by the live feed and shown on Today and Market. Prior index bars remain stored. Nifty 500 still supplies the research benchmark, and FII/DII flows and Nifty 50 valuations remain available.
 
 ## The Overview page: the cockpit (built 26 Nov 2026, not deployed yet)

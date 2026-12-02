@@ -18,6 +18,7 @@ import {
   type UniverseScreen as Screened,
 } from '../api/screen'
 import { useResearchRuns, type AllocationMode } from '../api/sectors'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Textarea } from '../components/ui/textarea'
@@ -112,7 +113,7 @@ export function UniverseScreen() {
         description="Narrows the Nifty 500 to a shortlist worth researching, for one research run: members on the run’s date, in the sectors its weights hold, in an AMFI market-cap bucket that may pass, with enough daily trading, through the quality gates, then the top K per sector by company score. It is worked out when you open it, under the sector weight settings, screen settings and auditor concerns in force now."
       />
       <Card title="Research run">
-        {runs.isPending && <p className={styles.hint}>Loading the research runs.</p>}
+        {runs.isPending && <LoadingSkeleton shapes={['table']}>Loading the research runs.</LoadingSkeleton>}
         {runs.isError && (
           <p role="alert" className={styles.error}>
             {runs.error.message}
@@ -135,7 +136,7 @@ export function UniverseScreen() {
           </div>
         )}
         {screened.data && <RunNote screened={screened.data} />}
-        {screened.isPending && selected !== null && <p className={styles.hint}>Screening the run.</p>}
+        {screened.isPending && selected !== null && <LoadingSkeleton shapes={['table']}>Screening the run.</LoadingSkeleton>}
         {screened.isError && (
           <p role="alert" className={styles.error}>
             {screened.error.message}
@@ -589,7 +590,7 @@ interface Draft {
 
 function SettingsCard() {
   const settings = useScreenSettings()
-  if (settings.isPending) return null
+  if (settings.isPending) return <LoadingSkeleton shapes={['form']}>Loading the screen settings.</LoadingSkeleton>
   if (settings.isError) {
     return (
       <p role="alert" className={styles.error}>

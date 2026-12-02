@@ -11,6 +11,7 @@ import {
   type Observation,
   type SeriesEdition,
 } from '../api/macro'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -103,7 +104,7 @@ export function MarketScreen() {
       <MarketStripCard />
       <NiftyValuationCard />
       <Card title="Macro series" description="World Bank and IMF yearly series, the World Bank Pink Sheet's monthly commodity prices, MOSPI's monthly industrial production and CPI and its quarterly real GVA by sector, the Office of the Economic Adviser's monthly WPI served by MOSPI, and FRED's monthly US rates, dollar, Brent and rupee.">
-        {series.isPending && <p role="status">Loading the macro series.</p>}
+        {series.isPending && <LoadingSkeleton shapes={['list']}>Loading the macro series.</LoadingSkeleton>}
         {series.isError && <p role="alert">{series.error.message}</p>}
         {series.data && series.data.length === 0 && (
           <EmptyState icon={Globe} title="No macro series yet">
@@ -194,7 +195,7 @@ function SeriesDetail({ series }: { series: MacroSeries }) {
         </label>
       }
     >
-      {observations.isPending && <p role="status">Loading observations.</p>}
+      {observations.isPending && <LoadingSkeleton shapes={['chart']}>Loading observations.</LoadingSkeleton>}
       {observations.isError && <p role="alert">{observations.error.message}</p>}
       {observations.data && (
         <>

@@ -13,6 +13,7 @@ import {
   type SchemeTaxClass,
   type TerMonth,
 } from '../api/funds'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -230,7 +231,7 @@ export function FundsScreen() {
         </p>
       </Card>
       <Card title={data ? `${formatQuantity(String(data.total))} schemes` : 'Schemes'}>
-        {funds.isPending && <p className={styles.hint}>Loading the schemes.</p>}
+        {funds.isPending && <LoadingSkeleton shapes={['table']}>Loading the schemes.</LoadingSkeleton>}
         {funds.isError && (
           <p role="alert" className={styles.error}>
             {funds.error.message}
@@ -272,7 +273,7 @@ function FundSheet({ code, onClose }: { code: number | null; onClose: () => void
   return (
     <>
       <Sheet open={code !== null} onClose={onClose} title={fund.data?.scheme.name ?? 'Scheme'}>
-        {fund.isPending && <p className={styles.hint}>Loading the scheme.</p>}
+        {fund.isPending && <LoadingSkeleton shapes={['chart', 'text']}>Loading the scheme.</LoadingSkeleton>}
         {fund.isError && (
           <p role="alert" className={styles.error}>
             {fund.error.message}

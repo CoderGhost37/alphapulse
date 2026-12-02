@@ -9,6 +9,7 @@ import {
   type StripIndex,
 } from '../api/market'
 import { SOURCE_LABELS } from '../api/macro'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { NativeSelect } from '../components/ui/native-select'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -126,7 +127,7 @@ export function MarketStripCard() {
       title="Market strip"
       description="Nifty 50 live from the Upstox feed in market hours and the latest close from Upstox's daily bars otherwise, and FIIs' and DIIs' latest buying and selling in the NSE cash market."
     >
-      {strip.isPending && <p role="status">Loading the market strip.</p>}
+      {strip.isPending && <LoadingSkeleton shapes={['summary']}>Loading the market strip.</LoadingSkeleton>}
       {strip.isError && <p role="alert">{strip.error.message}</p>}
       {strip.data && (
         <>
@@ -173,7 +174,7 @@ export function FlowsCard() {
         </label>
       }
     >
-      {flows.isPending && <p role="status">Loading the flows.</p>}
+      {flows.isPending && <LoadingSkeleton shapes={['chart']}>Loading the flows.</LoadingSkeleton>}
       {flows.isError && <p role="alert">{flows.error.message}</p>}
       {flows.data && <FlowsChart days={flows.data.days} />}
     </Card>

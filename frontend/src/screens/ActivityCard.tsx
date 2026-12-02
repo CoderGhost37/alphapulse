@@ -7,6 +7,7 @@ import {
   useSetActivitySeries,
   type SectorActivity,
 } from '../api/sectors'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -101,7 +102,7 @@ export function ActivityCard() {
       title="Activity acceleration by sector"
       description="Average growth on a year earlier over the latest 3 months, minus that over the latest 12, from the official series you chose for each sector. A sector with no series, or without every value the 12 months need, skips this factor."
     >
-      {activity.isPending && <p role="status">Loading activity acceleration.</p>}
+      {activity.isPending && <LoadingSkeleton shapes={['chart']}>Loading activity acceleration.</LoadingSkeleton>}
       {activity.isError && (
         <p role="alert" className={styles.error}>
           {activity.error.message}

@@ -2,6 +2,7 @@ import { Check, Copy, Download, FileText } from 'lucide-react'
 import { useId, useState } from 'react'
 import { rawContentUrl, SOURCE_LABELS } from '../api/macro'
 import { type RawArtifact, type Source, useRawArtifacts, useRawText } from '../api/system'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -111,7 +112,7 @@ export function RawDataCard() {
           </NativeSelect>
         </div>
       </div>
-      {artifacts.isPending && <p className={styles.note}>Loading the raw data.</p>}
+      {artifacts.isPending && <LoadingSkeleton shapes={['table']}>Loading the raw data.</LoadingSkeleton>}
       {artifacts.isError && (
         <p role="alert" className={styles.alert}>
           {artifacts.error.message}
@@ -196,7 +197,7 @@ function ArtifactDetail({ artifact }: { artifact: RawArtifact }) {
             A {artifact.content_type} file has no text view here, and only public workbooks are offered as downloads.
           </p>
         )}
-        {textual && text.isPending && <p className={styles.note}>Loading the text.</p>}
+        {textual && text.isPending && <LoadingSkeleton shapes={['text']}>Loading the text.</LoadingSkeleton>}
         {textual && text.isError && (
           <p role="alert" className={styles.alert}>
             {text.error.message}

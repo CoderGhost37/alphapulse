@@ -15,6 +15,7 @@ import {
   type RuleSubject,
 } from '../api/rules'
 import { useWatchable, type Watchable } from '../api/watchlist'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -153,6 +154,7 @@ function InstrumentPicker({ chosen, onChoose }: { chosen: Draft['instrument']; o
         placeholder={chosen ? chosen.label : 'Symbol or name'}
         onChange={(event) => setQuery(event.target.value)}
       />
+      {wanted && instruments.isLoading && <LoadingSkeleton shapes={['list']}>Finding instruments.</LoadingSkeleton>}
       {wanted && instruments.data && (
         <ul className={styles.results} aria-label="Matching instruments">
           {matches.length === 0 && <li className={styles.hint}>No instrument with stored daily bars matches.</li>}
@@ -511,7 +513,7 @@ export function RulesScreen() {
         title="Rules"
         description="Your rules, read at the end of each trading day on the stored daily bars of every name they watch, and the events they fired. Every reading opens its working."
       />
-      {rules.isPending && <p className={styles.hint}>Loading the rules.</p>}
+      {rules.isPending && <LoadingSkeleton shapes={['form', 'list']}>Loading the rules.</LoadingSkeleton>}
       {rules.isError && (
         <p role="alert" className={styles.error}>
           {rules.error.message}
@@ -519,12 +521,13 @@ export function RulesScreen() {
       )}
       {data && (
         <>
-          <Card title={`Events (${events.data?.length ?? 0})`} description="Each session a rule fired for a name, newest first, with the inputs it saw.">
+          <Card title={events.data ? `Events (${events.data.length})` : 'Events'} description="Each session a rule fired for a name, newest first, with the inputs it saw.">
             {events.isError && (
               <p role="alert" className={styles.error}>
                 {events.error.message}
               </p>
             )}
+            {events.isPending && <LoadingSkeleton shapes={['table']}>Loading rule events.</LoadingSkeleton>}
             {events.data && (
               <DataTable
                 caption="Rule events"

@@ -11,6 +11,7 @@ import {
   type ValuationUploaded,
   type ValuationWindow,
 } from '../api/valuation'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { Button } from '../components/Button'
 import { type Calculation, CalculationDrawer } from '../components/CalculationDrawer'
@@ -270,7 +271,7 @@ export function NiftyValuationCard() {
       title="Nifty 50 P/E, P/B and dividend yield"
       description="From the files you download from niftyindices.com, each against its own stored history. AlphaPulse never fetches them: the site’s terms forbid automated collection."
     >
-      {valuation.isPending && <p role="status">Loading the Nifty 50 P/E.</p>}
+      {valuation.isPending && <LoadingSkeleton shapes={['chart']}>Loading the Nifty 50 P/E.</LoadingSkeleton>}
       {valuation.isError && <p role="alert">{valuation.error.message}</p>}
       {data && data.stored_days === 0 && (
         <EmptyState icon={FileUp} title={EMPTY_TITLE}>

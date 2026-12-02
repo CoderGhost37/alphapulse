@@ -1,4 +1,5 @@
 import { type Feed, type FeedHealth, type SegmentStatus, useFeed } from '../api/system'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Card } from '../components/Card'
 import { type Status, StatusBadge } from '../components/StatusBadge'
 import { formatIstDateTime, formatIstTime, formatQuantity } from '../lib/format'
@@ -87,7 +88,7 @@ export function FeedCard() {
       title="Live feed"
       description="One Upstox market data socket for the market strip's indices and the held and watched names, from 09:00 to 16:05 IST on trading days. Each name's latest quote is kept in Redis."
     >
-      {feed.isPending && <p className={cards.note}>Loading the feed status.</p>}
+      {feed.isPending && <LoadingSkeleton shapes={['summary']}>Loading the feed status.</LoadingSkeleton>}
       {feed.isError && (
         <p role="alert" className={cards.alert}>
           {feed.error.message}

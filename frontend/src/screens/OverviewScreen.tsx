@@ -15,6 +15,7 @@ import {
   type OverviewUnvouched,
   type OverviewWhere,
 } from '../api/overview'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { BarList } from '../components/BarList'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -91,7 +92,7 @@ export function OverviewScreen() {
   return (
     <Page>
       <PageHeader title={WORDS.page} description={data ? asOfLine(data.as_of) : undefined} />
-      {overview.isPending && <p role="status">{WORDS.loading}</p>}
+      {overview.isPending && <LoadingSkeleton shapes={['checklist', 'chart', 'allocation', 'summary', 'list', 'table', 'summary', 'list']} layoutClassName={styles.grid}>{WORDS.loading}</LoadingSkeleton>}
       {overview.isError && <LoadFailed message={overview.error.message} onRetry={() => void overview.refetch()} retrying={overview.isFetching} />}
       {data && <Cards overview={data} stale={overview.isRefetching ? 'refreshing' : overview.isRefetchError ? 'failed' : null} />}
     </Page>

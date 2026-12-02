@@ -1,4 +1,5 @@
 import { useTaxRules, type TaxAssetClass, type TaxRule } from '../api/tax'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Card } from '../components/Card'
 import { StatusBadge } from '../components/StatusBadge'
 import { formatInr, formatIstDate, formatRate } from '../lib/format'
@@ -90,7 +91,7 @@ export function TaxRulesCard() {
       title="Tax rules"
       description="The capital-gains rules the sell preview will use, each dated by transfer date and cited to an official page. A rule that needs review is never used to estimate tax. Read only: a rule changes with a new seed."
     >
-      {rules.isPending && <p className={styles.hint}>Loading the tax rules.</p>}
+      {rules.isPending && <LoadingSkeleton shapes={['table']}>Loading the tax rules.</LoadingSkeleton>}
       {rules.isError && (
         <p role="alert" className={styles.error}>
           {rules.error.message}

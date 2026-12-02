@@ -15,6 +15,7 @@ import {
   type WatchlistBook,
   type WatchlistRow,
 } from '../api/watchlist'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -594,6 +595,7 @@ function AddForm({ watched, cap }: { watched: number; cap: number }) {
             {instruments.error.message}
           </p>
         )}
+        {wanted && instruments.isLoading && <LoadingSkeleton shapes={['list']}>Finding instruments.</LoadingSkeleton>}
         {wanted && instruments.data && (
           <>
             <p className={styles.hint} role="status">
@@ -687,7 +689,7 @@ export function WatchlistScreen() {
         title="Watchlist"
         description="The names you watch, in the long-term and short-term books, read at the end of the day from the stored daily bars. Every figure opens its working."
       />
-      {watchlist.isPending && <p className={styles.hint}>Loading the watchlist.</p>}
+      {watchlist.isPending && <LoadingSkeleton shapes={['table']}>Loading the watchlist.</LoadingSkeleton>}
       {watchlist.isError && (
         <p role="alert" className={styles.error}>
           {watchlist.error.message}

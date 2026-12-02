@@ -16,6 +16,7 @@ import {
   type RealisedPart,
   type Wait,
 } from '../api/taxDesk'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -726,6 +727,7 @@ function PreviewCard({ show }: { show: Open }) {
 
   return (
     <Card title="Sell preview" description="FIFO lots, gain per lot, term and estimated tax for a sale you describe. Another matching method is never the default.">
+      {holdings.isPending && <LoadingSkeleton shapes={['form']}>Loading the sell preview holdings.</LoadingSkeleton>}
       {holdings.isError && (
         <p role="alert" className={styles.error}>
           {holdings.error.message}
@@ -908,7 +910,7 @@ function RealisedCard({ show, year, setYear }: { show: Open; year: number | null
         )
       }
     >
-      {realised.isPending && <p className={styles.hint}>Loading the realised gains.</p>}
+      {realised.isPending && <LoadingSkeleton shapes={['summary', 'table']}>Loading the realised gains.</LoadingSkeleton>}
       {realised.isError && (
         <p role="alert" className={styles.error}>
           {realised.error.message}

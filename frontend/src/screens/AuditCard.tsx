@@ -1,6 +1,7 @@
 import { History } from 'lucide-react'
 import { useId, useState } from 'react'
 import { type AuditEntry, useAuditLog } from '../api/system'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -78,7 +79,7 @@ export function AuditCard() {
           </NativeSelect>
         </div>
       </div>
-      {log.isPending && <p className={styles.note}>Loading the audit log.</p>}
+      {log.isPending && <LoadingSkeleton shapes={['table']}>Loading the audit log.</LoadingSkeleton>}
       {log.isError && (
         <p role="alert" className={styles.alert}>
           {log.error.message}

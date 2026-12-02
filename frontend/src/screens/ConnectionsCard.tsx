@@ -9,6 +9,7 @@ import {
   useJobs,
   useRequestRun,
 } from '../api/system'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { StatusBadge } from '../components/StatusBadge'
@@ -125,7 +126,7 @@ export function ConnectionsCard() {
       title="Connections"
       description="Broker logins the worker holds. The Upstox token is checked daily at 07:00 IST with one market status read. Groww is logged in at 08:50 and 16:30 IST on trading days to read the demat's holdings, and is sent nothing else."
     >
-      {connections.isPending && <p className={styles.note}>Loading the connections.</p>}
+      {connections.isPending && <LoadingSkeleton shapes={['list']}>Loading the connections.</LoadingSkeleton>}
       {connections.isError && (
         <p role="alert" className={styles.alert}>
           {connections.error.message}

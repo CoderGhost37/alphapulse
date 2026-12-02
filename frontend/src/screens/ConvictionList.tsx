@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react'
 import { Fragment, useId, useState, type ReactNode } from 'react'
 import { useConvictionStock, useFundConviction, type ConvictionMonth, type ConvictionRow, type ConvictionScheme } from '../api/picks'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { DataTable, type Column } from '../components/DataTable'
 import tableStyles from '../components/DataTable.module.css'
 import { LoadFailed } from '../components/LoadFailed'
@@ -33,7 +34,7 @@ export function ConvictionList({ month }: { month: string }) {
 
 function Conviction({ month }: { month: string }) {
   const reading = useFundConviction(month)
-  if (reading.isPending) return <p role="status">Loading the bought more list.</p>
+  if (reading.isPending) return <LoadingSkeleton shapes={['table']}>Loading the bought more list.</LoadingSkeleton>
   if (reading.isError) return <LoadFailed message={reading.error.message} onRetry={() => void reading.refetch()} retrying={reading.isFetching} />
   if (reading.data.kind === 'missing') {
     return <p className={styles.empty}>No scheme by scheme changes are stored for {formatMonthName(month)}, so this list cannot be shown for it.</p>
@@ -197,7 +198,7 @@ const SCHEME_COLUMNS: Column<ConvictionScheme>[] = [
 
 function Schemes({ isin, name, month }: { isin: string; name: string; month: string }) {
   const reading = useConvictionStock(isin, month)
-  if (reading.isPending) return <p role="status">Loading the schemes that hold {name}.</p>
+  if (reading.isPending) return <LoadingSkeleton shapes={['table']}>Loading the schemes that hold {name}.</LoadingSkeleton>
   if (reading.isError) return <LoadFailed message={reading.error.message} onRetry={() => void reading.refetch()} retrying={reading.isFetching} />
   const bought = reading.data.schemes.filter((row) => row.conviction).length
   return (

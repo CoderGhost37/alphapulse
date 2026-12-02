@@ -19,6 +19,7 @@ import {
   type SectorSummary,
   type Universe,
 } from '../api/universe'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -101,7 +102,7 @@ export function SectorsScreen() {
         title="Sectors"
         description="The sector each Nifty 500 member is studied in, and why. Name rules split NSE's Financial Services into banks, NBFCs, insurance and capital markets, so each of those waits for you to confirm or change it. Sector scores snapshot the built factors, macro tailwind and activity acceleration; the other five come later."
       />
-      {universe.isPending && <p role="status">Loading the Nifty 500.</p>}
+      {universe.isPending && <LoadingSkeleton shapes={['table']}>Loading the Nifty 500.</LoadingSkeleton>}
       {universe.isError && <p role="alert">{universe.error.message}</p>}
       {universe.data && <Members universe={universe.data} />}
       <ConstituentUpload latest={universe.data?.latest_import ?? null} />
@@ -552,7 +553,7 @@ function CapCaptures() {
       ),
     },
   ]
-  if (lists.isPending) return <p className={styles.explain}>Loading the AMFI lists.</p>
+  if (lists.isPending) return <LoadingSkeleton shapes={['table']}>Loading the AMFI lists.</LoadingSkeleton>
   if (lists.isError) return <p className={styles.error}>{lists.error.message}</p>
   return (
     <>

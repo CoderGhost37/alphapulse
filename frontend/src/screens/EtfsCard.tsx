@@ -1,5 +1,6 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { useEtfs, useTrackEtf, useUntrackEtf, type Etf, type TrackedClass } from '../api/instruments'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Input } from '../components/ui/input'
 import { NativeSelect } from '../components/ui/native-select'
 import { Button } from '../components/Button'
@@ -69,7 +70,7 @@ export function EtfsCard() {
           {etfs.error.message}
         </p>
       )}
-      {etfs.isPending && <p className={styles.hint}>Loading the ETFs.</p>}
+      {etfs.isPending && <LoadingSkeleton shapes={['table']}>Loading the ETFs.</LoadingSkeleton>}
       {etfs.data && (
         <DataTable
           caption="Tracked ETFs"
