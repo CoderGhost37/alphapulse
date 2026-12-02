@@ -60,6 +60,14 @@ Since 30 Nov 2026 a Trend 20 Today page, next to Today in the sidebar, shows the
 
 The constants are in `backend/src/alphapulse/trendcalm/rule.py`. Change the rule only there. The page states the record's caveats in plain words, and makes no forecast.
 
+## Comparing methods and sharing the evidence
+
+Open **Backtesting** to compare Fund picks, Bought more, Trend 20 and the sector model. **Print / Save PDF** produces a stand-alone report for someone without a login. The page uses research data only, even when the portfolio is unlocked.
+
+The fund table reconstructs each disclosure month from its latest stored edition. It compares the target-weight Fund picks basket and an equal-weight Bought more basket against the Nifty 50 price index over identical dates. Each test starts at the first session two months after the disclosure month and ends at the first session of the following month. The file import date is shown because a backfill can arrive later. Missing prices and known corporate actions can withhold a result. These one-month tests omit trading costs, taxes and the Fund picks rules for keeping or exiting existing holdings.
+
+Trend 20 shows the stored portfolio replay, including annualised returns, benchmarks, worst falls, costs, taxes and sensitivity to the start or review date. The sector model shows historical ranking spreads and outcomes for research runs recorded before their measurement windows. Each section states its own dates, benchmark and data gaps.
+
 ## The Overview page
 
 Since 26 Nov 2026 the app has an Overview page, the cockpit Kushagra chose from three mockups, with the words "dont overhaul the UI which is currently present". It changes no other screen. One route, `GET /api/overview` behind the portfolio lock, works out every card when the page reads it and stores nothing.
@@ -74,7 +82,7 @@ A card that cannot be worked out says why, and the others still show. When the h
 
 ## What he sees
 
-The sidebar has nine entries.
+The sidebar has ten entries.
 
 | Entry | What it shows |
 |---|---|
@@ -83,6 +91,7 @@ The sidebar has nine entries.
 | Overview | The cockpit: the plan's next steps, the holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings, the two rules side by side and how fresh the data is. |
 | Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
 | Trend 20 | The long-term stock rule: its 20 stocks, what to do with the money he gives it in the 30 days after a review, and its record against the Nifty 50 with every caveat. |
+| Backtesting | A printable comparison of stock selections, the Trend 20 portfolio replay, and historical and forward sector rankings. |
 | Portfolio | Holdings, and the Tax tab with tax lots, the sell preview and realised gains. |
 | Market | The Nifty 50 strip, FII and DII flows, and the News tab. |
 | Alerts | The inbox of suggestions and reminders. |

@@ -4,6 +4,10 @@ _Last updated 30 Nov 2026, with a Trend 20 Today page beside Today (built 30 Nov
 
 Read this first in a new thread. Then read `AGENTS.md`, which says which guide in `docs/` covers what, `docs/plan-fable.md` (the dashboard plan) and `docs/plan-research-funnel.md` (the top-down research funnel, built first). Update this file in the PR that changes what it says.
 
+## Backtesting comparison (built 2 Dec 2026)
+
+The Backtesting page compares Fund picks, Bought more, Trend 20 and sector research and prints a portfolio-free report. The fund tests reconstruct monthly selections with an assumed disclosure lag. The page shows import dates, coverage, missing prices and corporate-action exclusions. Trend 20 reads its stored portfolio replay. Sector research shows both its historical ranking test and forward outcomes. See [the comparison guide](docs/OVERVIEW.md#comparing-methods-and-sharing-the-evidence).
+
 ## Research Library
 
 The frontend uses the approved [Research Library design system](docs/brand/design-system.md). The shared shadcn/ui primitives draw from one set of semantic tokens.
