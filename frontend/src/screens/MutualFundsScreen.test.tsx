@@ -424,6 +424,24 @@ describe('Mutual funds', () => {
     expect(other!.getByText(/Top Liquid Fund does the same job in this goal and earned more over 12 months \(7\.10% against 6\.50%\)/)).toBeInTheDocument()
   })
 
+  it('says when two kept funds tie, and when a missing TER kept TERs out of it', async () => {
+    const keeper = { amfi_code: 3002, name: 'A Flexi Cap Fund', amc: 'Test AMC', category: 'flexi_cap' as const, category_label: 'Flexi Cap', index: null }
+    const stopped = { ...ADVICE.holdings[0]!.when, kind: 'stop_new_money' as const, cost_of_staying: null }
+    stub({
+      ...ADVICE,
+      holdings: [
+        held({ plan: 'direct', verdict: 'consolidate', reason: 'same_category_tie', peer: keeper, when: stopped, now: null }),
+        held({ plan: 'direct', verdict: 'consolidate', reason: 'same_category_no_ter', peer: keeper, when: stopped, now: null }),
+      ],
+    })
+    renderApp('/mutual-funds')
+    const table = within(await screen.findByRole('table', { name: 'Your funds' }))
+    const [tie, noTer] = table.getAllByRole('row').slice(1).map((row) => within(row))
+    expect(tie!.getByText(/nothing compared tells them apart: the holdings are the same size/)).toBeInTheDocument()
+    expect(tie!.queryByText(/is the larger holding/)).not.toBeInTheDocument()
+    expect(noTer!.getByText(/is the larger holding. A fund of this kind in the goal has no TER on file, so TERs are not compared/)).toBeInTheDocument()
+  })
+
   it('says what fell by waiting, never calls the allowance tax-free, and qualifies tax a blocked statement may miss', async () => {
     stub({
       ...ADVICE,

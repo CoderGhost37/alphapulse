@@ -6281,7 +6281,9 @@
           "elss_no_new_money",
           "same_category",
           "same_category_return",
-          "same_category_larger"
+          "same_category_larger",
+          "same_category_no_ter",
+          "same_category_tie"
         ],
         "title": "FundReason",
         "type": "string"

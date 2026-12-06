@@ -608,7 +608,7 @@ class TestConsolidation:
         # A's TER is missing, so TERs are not compared and the larger holding stays.
         assert found[0].verdict is FundVerdict.KEEP
         assert found[1].verdict is FundVerdict.CONSOLIDATE and found[1].peer is a
-        assert found[1].reason is FundReason.SAME_CATEGORY_LARGER
+        assert found[1].reason is FundReason.SAME_CATEGORY_NO_TER
         # Two known TERs in a group where a third is missing do not decide either.
         c = fund("C Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.40")
         three = [held(a, value="10000"), held(b, value="900000"), held(c, value="20000")]
@@ -618,7 +618,14 @@ class TestConsolidation:
             FundVerdict.KEEP,
             FundVerdict.CONSOLIDATE,
         ]
-        assert {j.reason for j in found if j.peer is b} == {FundReason.SAME_CATEGORY_LARGER}
+        assert {j.reason for j in found if j.peer is b} == {FundReason.SAME_CATEGORY_NO_TER}
+
+    def test_two_funds_alike_in_every_compared_figure_are_said_to_tie(self) -> None:
+        a = fund("A Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.60")
+        b = fund("B Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.60")
+        found = rule.judge_all([held(a, value="10000"), held(b, value="10000")], [a, b], {})
+        assert [j.verdict for j in found] == [FundVerdict.KEEP, FundVerdict.CONSOLIDATE]
+        assert (found[1].reason, found[1].peer) == (FundReason.SAME_CATEGORY_TIE, a)
 
 
 APRIL = date(2027, 4, 1)

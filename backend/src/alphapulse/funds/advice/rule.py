@@ -644,10 +644,13 @@ class FundReason(StrEnum):
     ACTIVE_EQUITY = "active_equity"
     ELSS_NO_NEW_MONEY = "elss_no_new_money"
     # Consolidation: the kept fund had the lower TER, the higher 12-month return in a debt
-    # category whose rank persists, or, with TERs tied or unknown, the larger holding.
+    # category whose rank persists, or the larger holding: at the same TER, or with a TER missing
+    # in the group so TERs are not compared. With nothing compared telling them apart, a tie.
     SAME_CATEGORY = "same_category"
     SAME_CATEGORY_RETURN = "same_category_return"
     SAME_CATEGORY_LARGER = "same_category_larger"
+    SAME_CATEGORY_NO_TER = "same_category_no_ter"
+    SAME_CATEGORY_TIE = "same_category_tie"
 
 
 @dataclass(frozen=True)
@@ -880,15 +883,20 @@ def _compared(funds: Sequence[Fund]) -> _Compared:
 
 
 def _consolidation(
-    keeper: Fund, other: Fund, by: _Compared
+    keeper: Fund, other: Fund, by: _Compared, larger: bool
 ) -> tuple[FundReason, dict[str, Decimal]]:
-    """Why `keeper` stays rather than `other`, and the figures that say so."""
+    """Why `keeper` stays rather than `other`, and the figures that say so. `larger` is whether
+    the keeper's holding is larger than the other's."""
     mine, theirs = other.history.change(12), keeper.history.change(12)
     if by.returns and mine is not None and theirs is not None and theirs > mine:
         return FundReason.SAME_CATEGORY_RETURN, {"return_1y": mine, "peer_return_1y": theirs}
     ters = (keeper.ter_pct, other.ter_pct)
     if by.ters and ters[0] is not None and ters[1] is not None and ters[0] < ters[1]:
         return FundReason.SAME_CATEGORY, {}
+    if not larger:
+        return FundReason.SAME_CATEGORY_TIE, {}
+    if not by.ters:
+        return FundReason.SAME_CATEGORY_NO_TER, {}
     return FundReason.SAME_CATEGORY_LARGER, {}
 
 
@@ -910,8 +918,8 @@ def judge_all(
     one goal, the weaker stops taking new money; nothing is sold for it. Two folios of one scheme
     are one fund. In a debt category whose rank persists the higher 12-month return stays;
     elsewhere the cheaper TER; then the larger holding. A return or TER missing for any scheme of
-    the group is not compared, so the larger holding stays. No ELSS takes new money, so ELSS is
-    never a keeper.
+    the group is not compared, so the larger holding stays. When nothing compared tells two apart,
+    one is kept and the reason says they tie. No ELSS takes new money, so ELSS is never a keeper.
     """
     judged = [judge(held, funds, lists) for held in holdings]
     groups: dict[tuple[FundBucket, object], dict[int, list[int]]] = {}
@@ -925,10 +933,12 @@ def judge_all(
         by = _compared([holdings[members[0]].fund for members in schemes.values()])
         keeper_id = min(schemes, key=lambda scheme_id: _strength(holdings, schemes[scheme_id], by))
         keeper = holdings[schemes[keeper_id][0]].fund
+        kept = sum((holdings[i].value for i in schemes[keeper_id]), Decimal(0))
         for scheme_id, members in schemes.items():
             if scheme_id == keeper_id:
                 continue
-            reason, figures = _consolidation(keeper, holdings[members[0]].fund, by)
+            value = sum((holdings[i].value for i in members), Decimal(0))
+            reason, figures = _consolidation(keeper, holdings[members[0]].fund, by, kept > value)
             for i in members:
                 judged[i] = Judged(FundVerdict.CONSOLIDATE, reason, peer=keeper, figures=figures)
     return judged

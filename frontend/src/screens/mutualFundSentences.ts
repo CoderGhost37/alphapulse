@@ -310,7 +310,11 @@ const REASON: Record<FundReason, (held: HeldFund) => string> = {
   same_category_return: (held) =>
     `${peerName(held)} does the same job in this goal and earned more over 12 months (${figure(held, 'peer_return_1y')} against ${figure(held, 'return_1y')}), and in this category rank has carried from one year to the next. New money goes there. Nothing is sold.`,
   same_category_larger: (held) =>
-    `${peerName(held)} does the same job in this goal and is the larger holding; their TERs are equal or one is unknown. New money goes there. Nothing is sold.`,
+    `${peerName(held)} does the same job in this goal at the same TER and is the larger holding. New money goes there. Nothing is sold.`,
+  same_category_no_ter: (held) =>
+    `${peerName(held)} does the same job in this goal and is the larger holding. A fund of this kind in the goal has no TER on file, so TERs are not compared. New money goes there. Nothing is sold.`,
+  same_category_tie: (held) =>
+    `${peerName(held)} does the same job in this goal, and nothing compared tells them apart: the holdings are the same size and neither a TER nor a return decided. New money goes to one of them, ${peerName(held)}. Nothing is sold.`,
 }
 
 export function reasonSentence(held: HeldFund): string {

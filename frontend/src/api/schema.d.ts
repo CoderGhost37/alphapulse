@@ -5551,7 +5551,7 @@ export interface components {
          * FundReason
          * @enum {string}
          */
-        FundReason: "unmapped_category" | "cas_not_reconciled" | "no_nav" | "lots_do_not_add_up" | "junk" | "flat_nav" | "sectoral_thematic" | "credit_risk" | "equity_too_soon" | "regular_plan" | "no_direct_twin" | "twin_is_growth" | "credit_not_stored" | "not_judged" | "index_unknown" | "no_ter" | "no_peer" | "index_dearer" | "index_cheap_enough" | "short_history" | "not_growth" | "few_peers" | "debt_bottom_quartile" | "destination_pending" | "debt_rank_fine" | "arbitrage_fits" | "active_equity" | "elss_no_new_money" | "same_category" | "same_category_return" | "same_category_larger";
+        FundReason: "unmapped_category" | "cas_not_reconciled" | "no_nav" | "lots_do_not_add_up" | "junk" | "flat_nav" | "sectoral_thematic" | "credit_risk" | "equity_too_soon" | "regular_plan" | "no_direct_twin" | "twin_is_growth" | "credit_not_stored" | "not_judged" | "index_unknown" | "no_ter" | "no_peer" | "index_dearer" | "index_cheap_enough" | "short_history" | "not_growth" | "few_peers" | "debt_bottom_quartile" | "destination_pending" | "debt_rank_fine" | "arbitrage_fits" | "active_equity" | "elss_no_new_money" | "same_category" | "same_category_return" | "same_category_larger" | "same_category_no_ter" | "same_category_tie";
         /** FundSelectionResult */
         FundSelectionResult: {
             /** Imported At */
