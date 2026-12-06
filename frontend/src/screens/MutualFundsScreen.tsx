@@ -37,6 +37,8 @@ import {
   bucketChoiceLabel,
   bucketPurpose,
   costGaps,
+  casConfirmedLine,
+  casStatementLine,
   costSentence,
   equityLine,
   evidenceLine,
@@ -79,6 +81,7 @@ export function MutualFundsScreen() {
       <Card title={WORDS.yourFunds} description={WORDS.yourFundsLead}>
         {advice.isPending && <LoadingSkeleton shapes={['table']}>{WORDS.loadingAdvice}</LoadingSkeleton>}
         {advice.isError && <LoadFailed message={advice.error.message} onRetry={() => void advice.refetch()} retrying={advice.isFetching} />}
+        {advice.data && <p className={styles.muted}>{casStatementLine(advice.data.cas_statement_date)}</p>}
         {advice.data && advice.data.holdings.length > 1 && <p className={styles.muted}>{WORDS.salesOrder}</p>}
         {advice.data && <Holdings advice={advice.data} />}
       </Card>
@@ -145,6 +148,7 @@ function Holdings({ advice }: { advice: Advice }) {
             </p>
           ))}
           <p className={styles.muted}>{verdictEvidence(advice.as_of, advice.ter_month)}</p>
+          {casConfirmedLine(held) && <p className={styles.muted}>{casConfirmedLine(held)}</p>}
         </div>
       ),
     },

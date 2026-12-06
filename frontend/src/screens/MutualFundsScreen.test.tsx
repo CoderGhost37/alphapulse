@@ -276,6 +276,56 @@ describe('Mutual funds', () => {
     expect(hybrid.getByText('This scheme’s tax class needs review.')).toBeInTheDocument()
   })
 
+  it('withholds every sale on a fund the latest CAS did not confirm, and names the block and the statement', async () => {
+    const blocked = 'The purchase on 10 Jan 2025 differs from the row an earlier statement stored.'
+    stub({
+      ...ADVICE,
+      cas_statement_date: '2026-12-04',
+      holdings: [
+        held({
+          verdict: 'withheld',
+          reason: 'cas_not_reconciled',
+          peer: null,
+          peer_ter_pct: null,
+          ter_gap_pct: null,
+          when: { kind: 'nothing', on: null, wait_for: [], units_now: null, cost_of_staying: null, saving: null },
+          now: null,
+          cas: { state: 'blocked', statement_date: '2026-12-04', reasons: [blocked] },
+        }),
+        held({
+          account_id: 5,
+          fund: { amfi_code: 3011, name: 'Dear Nifty 50 Index Fund', amc: 'Test AMC', category: 'index_fund', category_label: 'Index Fund', index: 'nifty_50' },
+          cas: { state: 'reconciled', statement_date: '2026-12-04', reasons: [] },
+        }),
+        held({ account_id: 6 }),
+      ],
+    })
+    renderApp('/mutual-funds')
+    const table = within(await screen.findByRole('table', { name: 'Your funds' }))
+    expect(screen.getByText('Last CAS statement imported: to 4 Dec 2026.')).toBeInTheDocument()
+    const [stale, confirmed, manual] = table.getAllByRole('row').slice(1).map((row) => within(row))
+
+    expect(stale!.getByText('Withheld')).toBeInTheDocument()
+    expect(
+      stale!.getByText(
+        `The CAS statement to 4 Dec 2026 could not import this fund in this folio, so its units here are what an earlier statement or your own entries left and may be out of date. No switch, sale or tax is worked out until a statement confirms them. Why: ${blocked} Import a newer statement on Portfolio once it is put right.`,
+      ),
+    ).toBeInTheDocument()
+    expect(stale!.getByText('Nothing to do until it can be judged.')).toBeInTheDocument()
+    expect(stale!.queryByText(/Selling all/)).not.toBeInTheDocument()
+
+    expect(confirmed!.getByText('Units match the CAS statement to 4 Dec 2026.')).toBeInTheDocument()
+    expect(confirmed!.getByText(/Selling all 100 units/)).toBeInTheDocument()
+    expect(manual!.queryByText(/CAS statement/)).not.toBeInTheDocument()
+    expect(manual!.getByText('Act now.')).toBeInTheDocument()
+  })
+
+  it('says when no CAS statement is imported yet', async () => {
+    stub()
+    renderApp('/mutual-funds')
+    expect(await screen.findByText('No CAS statement is imported yet, so every unit is as entered on Portfolio.')).toBeInTheDocument()
+  })
+
   it('says how to add a fund when none is held', async () => {
     stub({ ...ADVICE, holdings: [] })
     renderApp('/mutual-funds')
