@@ -2266,6 +2266,16 @@
         "title": "CasSchemeOut",
         "type": "object"
       },
+      "CasState": {
+        "enum": [
+          "reconciled",
+          "blocked",
+          "unnamed",
+          "unlisted"
+        ],
+        "title": "CasState",
+        "type": "string"
+      },
       "CategoryOut": {
         "properties": {
           "count": {
@@ -6240,6 +6250,7 @@
       "FundReason": {
         "enum": [
           "unmapped_category",
+          "cas_not_reconciled",
           "no_nav",
           "lots_do_not_add_up",
           "junk",
@@ -9806,6 +9817,19 @@
             "title": "As Of",
             "type": "string"
           },
+          "cas_statement_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day of the latest imported CAS; null before the first import.",
+            "title": "Cas Statement Date"
+          },
           "goals": {
             "items": {
               "$ref": "#/components/schemas/MfGoalOut"
@@ -9843,7 +9867,8 @@
           "as_of",
           "ter_month",
           "goals",
-          "holdings"
+          "holdings",
+          "cas_statement_date"
         ],
         "title": "MfAdviceOut",
         "type": "object"
@@ -9936,6 +9961,35 @@
           "parts"
         ],
         "title": "MfBucketOut",
+        "type": "object"
+      },
+      "MfCasOut": {
+        "properties": {
+          "reasons": {
+            "description": "Why the import blocked it, as the import said.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CasState",
+            "description": "Reconciled, or why the latest CAS import left its units unconfirmed."
+          },
+          "statement_date": {
+            "description": "The last day of the latest imported statement.",
+            "format": "date",
+            "title": "Statement Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "statement_date",
+          "reasons"
+        ],
+        "title": "MfCasOut",
         "type": "object"
       },
       "MfCostOut": {
@@ -10254,6 +10308,17 @@
             "title": "Bucket Assumed",
             "type": "boolean"
           },
+          "cas": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MfCasOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the latest CAS import says of it; null when no statement touched it."
+          },
           "figures": {
             "additionalProperties": {
               "type": "string"
@@ -10468,7 +10533,8 @@
           "part",
           "then",
           "locks",
-          "gaps"
+          "gaps",
+          "cas"
         ],
         "title": "MfHoldingOut",
         "type": "object"

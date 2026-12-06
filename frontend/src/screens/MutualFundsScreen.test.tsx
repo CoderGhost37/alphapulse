@@ -157,6 +157,7 @@ function held(overrides: Partial<HeldFund>): HeldFund {
     then: null,
     locks: [],
     gaps: [],
+    cas: null,
     ...overrides,
   }
 }
@@ -165,6 +166,7 @@ const ADVICE: Advice = {
   today: '2026-12-07',
   as_of: '2026-11-30',
   ter_month: '2026-11-01',
+  cas_statement_date: null,
   goals: [
     { bucket: 'emergency', horizon_years: null, horizon_assumed: false, horizon_set_on: null, years_left: null, amount: null, equity_band_low_pct: null, equity_band_high_pct: null, updated_at: null },
     { bucket: 'short', horizon_years: '2', horizon_assumed: true, horizon_set_on: null, years_left: '2', amount: null, equity_band_low_pct: null, equity_band_high_pct: null, updated_at: null },

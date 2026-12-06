@@ -615,6 +615,8 @@ VERDICT_ORDER: tuple[FundVerdict, ...] = (
 
 class FundReason(StrEnum):
     UNMAPPED_CATEGORY = "unmapped_category"
+    # The latest CAS import blocked the holding or did not list it, so its units may be stale.
+    CAS_NOT_RECONCILED = "cas_not_reconciled"
     NO_NAV = "no_nav"
     LOTS_DO_NOT_ADD_UP = "lots_do_not_add_up"
     JUNK = "junk"
@@ -663,6 +665,8 @@ class Held:
     regular_less_direct_pct: Decimal | None = None
     # False when its transactions do not add up, so its units and tax are not known.
     lots_ok: bool = True
+    # False when the latest CAS import blocked it or left it out, so its units may be stale.
+    cas_ok: bool = True
 
 
 @dataclass(frozen=True)
@@ -787,6 +791,9 @@ def judge(held: Held, funds: Sequence[Fund], lists: Mapping[str, RoleList]) -> J
     """The verdict on one holding, before duplicates within a goal are looked at."""
     fund = held.fund
     category = fund.category
+    # Units a newer statement disagrees with, or cannot confirm, size no switch, sale or tax.
+    if not held.cas_ok:
+        return Judged(FundVerdict.WITHHELD, FundReason.CAS_NOT_RECONCILED)
     if category is None:
         return Judged(FundVerdict.WITHHELD, FundReason.UNMAPPED_CATEGORY)
     if not held.lots_ok:

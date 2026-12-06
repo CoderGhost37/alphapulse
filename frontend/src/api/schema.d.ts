@@ -3943,6 +3943,11 @@ export interface components {
             /** @description imported: its rows are in the ledger now (or would be, when only checking). already_imported: every row was stored before. blocked: nothing of it was written. */
             verdict: components["schemas"]["alphapulse__cas__importer__Verdict"];
         };
+        /**
+         * CasState
+         * @enum {string}
+         */
+        CasState: "reconciled" | "blocked" | "unnamed" | "unlisted";
         /** CategoryOut */
         CategoryOut: {
             /** Count */
@@ -5544,7 +5549,7 @@ export interface components {
          * FundReason
          * @enum {string}
          */
-        FundReason: "unmapped_category" | "no_nav" | "lots_do_not_add_up" | "junk" | "flat_nav" | "sectoral_thematic" | "credit_risk" | "equity_too_soon" | "regular_plan" | "no_direct_twin" | "twin_is_growth" | "credit_not_stored" | "not_judged" | "index_unknown" | "no_ter" | "no_peer" | "index_dearer" | "index_cheap_enough" | "short_history" | "not_growth" | "few_peers" | "debt_bottom_quartile" | "destination_pending" | "debt_rank_fine" | "arbitrage_fits" | "active_equity" | "elss_no_new_money" | "same_category" | "same_category_return" | "same_category_larger";
+        FundReason: "unmapped_category" | "cas_not_reconciled" | "no_nav" | "lots_do_not_add_up" | "junk" | "flat_nav" | "sectoral_thematic" | "credit_risk" | "equity_too_soon" | "regular_plan" | "no_direct_twin" | "twin_is_growth" | "credit_not_stored" | "not_judged" | "index_unknown" | "no_ter" | "no_peer" | "index_dearer" | "index_cheap_enough" | "short_history" | "not_growth" | "few_peers" | "debt_bottom_quartile" | "destination_pending" | "debt_rank_fine" | "arbitrage_fits" | "active_equity" | "elss_no_new_money" | "same_category" | "same_category_return" | "same_category_larger";
         /** FundSelectionResult */
         FundSelectionResult: {
             /** Imported At */
@@ -7031,6 +7036,11 @@ export interface components {
              * Format: date
              */
             as_of: string;
+            /**
+             * Cas Statement Date
+             * @description The last day of the latest imported CAS; null before the first import.
+             */
+            cas_statement_date: string | null;
             /** Goals */
             goals: components["schemas"]["MfGoalOut"][];
             /** Holdings */
@@ -7064,6 +7074,22 @@ export interface components {
             horizon_most: string | null;
             /** Parts */
             parts: components["schemas"]["MfPartOut"][];
+        };
+        /** MfCasOut */
+        MfCasOut: {
+            /**
+             * Reasons
+             * @description Why the import blocked it, as the import said.
+             */
+            reasons: string[];
+            /** @description Reconciled, or why the latest CAS import left its units unconfirmed. */
+            state: components["schemas"]["CasState"];
+            /**
+             * Statement Date
+             * Format: date
+             * @description The last day of the latest imported statement.
+             */
+            statement_date: string;
         };
         /** MfCostOut */
         MfCostOut: {
@@ -7183,6 +7209,8 @@ export interface components {
              * @description Assumed from its category until he picks one.
              */
             bucket_assumed: boolean;
+            /** @description What the latest CAS import says of it; null when no statement touched it. */
+            cas: components["schemas"]["MfCasOut"] | null;
             /**
              * Figures
              * @description Returns as percent, counts as numbers.

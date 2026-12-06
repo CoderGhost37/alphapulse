@@ -12,6 +12,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from alphapulse.cas.status import CasState
 from alphapulse.funds.advice import read, rule
 from alphapulse.funds.advice.rule import (
     BUCKET_ROLES,
@@ -287,6 +288,14 @@ class MfLockOut(BaseModel):
     units: str
 
 
+class MfCasOut(BaseModel):
+    state: CasState = Field(
+        description="Reconciled, or why the latest CAS import left its units unconfirmed."
+    )
+    statement_date: date = Field(description="The last day of the latest imported statement.")
+    reasons: list[str] = Field(description="Why the import blocked it, as the import said.")
+
+
 class MfHoldingOut(BaseModel):
     account_id: int
     folio: str
@@ -317,6 +326,9 @@ class MfHoldingOut(BaseModel):
     then: MfCostOut | None = Field(description="Selling every unit on the day `when` names.")
     locks: list[MfLockOut] = Field(description="Locked ELSS units by the day they unlock.")
     gaps: list[str]
+    cas: MfCasOut | None = Field(
+        description="What the latest CAS import says of it; null when no statement touched it."
+    )
 
 
 class MfAdviceOut(BaseModel):
@@ -325,6 +337,9 @@ class MfAdviceOut(BaseModel):
     ter_month: date | None
     goals: list[MfGoalOut]
     holdings: list[MfHoldingOut]
+    cas_statement_date: date | None = Field(
+        description="The last day of the latest imported CAS; null before the first import."
+    )
 
 
 def _goal(goal: read.Goal) -> MfGoalOut:
@@ -405,6 +420,13 @@ def _holding(row: read.HeldAdvice) -> MfHoldingOut:
         then=_cost(row.then),
         locks=[MfLockOut(until=lock.until, units=_exact(lock.units) or "0") for lock in row.locks],
         gaps=list(row.gaps),
+        cas=MfCasOut(
+            state=row.cas.state,
+            statement_date=row.cas.statement_date,
+            reasons=list(row.cas.reasons),
+        )
+        if row.cas is not None
+        else None,
     )
 
 
@@ -420,6 +442,7 @@ def get_advice(db: Db, now: Now) -> MfAdviceOut:
         ter_month=found.ter_month,
         goals=[_goal(found.goals[bucket]) for bucket in FundBucket],
         holdings=[_holding(row) for row in found.holdings],
+        cas_statement_date=found.cas_statement_date,
     )
 
 

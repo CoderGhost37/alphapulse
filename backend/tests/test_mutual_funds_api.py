@@ -12,7 +12,7 @@ import pytest
 from api_client import api_client
 from conftest import FakeClock
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, insert, update
+from sqlalchemy import Engine, insert, select, update
 from sqlalchemy.orm import Session
 
 from alphapulse.api import create_app
@@ -23,11 +23,13 @@ from alphapulse.models import (
     AmfiTerFile,
     AmfiTerLine,
     AmfiTerLink,
+    CasImport,
     FundGoal,
     JobRun,
     NavSnapshot,
     Scheme,
     SchemeTaxClassification,
+    Transaction,
 )
 from alphapulse.models.enums import (
     JobStatus,
@@ -619,3 +621,110 @@ def test_an_elss_exit_sells_unlocked_units_and_lists_each_lock(client: TestClien
         "2028-01-10",
     )
     assert found["when"]["wait_for"] == ["lock"]
+
+
+def test_a_holding_the_latest_cas_did_not_reconcile_gets_no_switch_sale_or_tax(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    by_cas = folio(client, "111")
+    buy(client, by_cas, FLEXI_REGULAR, "2025-01-10", "14")
+    buy(client, by_cas, DEAR_NIFTY, "2025-01-10", "14")
+    buy(client, by_cas, SECTOR, "2025-01-10", "14")
+    # Entered by hand in the statement's folio, and in a folio no statement names.
+    buy(client, by_cas, HELD_LIQUID, "2025-01-10", "13")
+    by_hand = folio(client, "222")
+    buy(client, by_hand, FLEXI_REGULAR, "2025-01-10", "14")
+    unread = folio(client, "333")
+    buy(client, unread, BAF_REGULAR, "2025-01-10", "14")
+    reason = "The purchase on 10 Jan 2025 differs from the row an earlier statement stored."
+    with Session(clean_ops) as session, session.begin():
+        codes = {s.id: s.amfi_code for s in session.scalars(select(Scheme))}
+        for row in session.scalars(select(Transaction)):
+            if row.account_id == unread or (
+                row.account_id == by_cas and codes[row.scheme_id] != HELD_LIQUID  # type: ignore[index]
+            ):
+                row.source, row.source_ref = Source.CAS, f"cas-row/2:{row.id}"
+        session.add(
+            CasImport(
+                imported_at=NOW,
+                file_type="CAMS",
+                period_from=date(2020, 1, 1),
+                period_to=date(2026, 12, 4),
+                parser="cas/2; casparser 1.4.1; pypdfium2 5.15.2",
+                digest="0" * 64,
+                folios=2,
+                schemes=3,
+                imported=0,
+                already_imported=1,
+                blocked=2,
+                transactions_added=0,
+                transactions_on_file=1,
+                details={
+                    "blocked": [
+                        {
+                            "amc": "Test AMC",
+                            "name": "Some Flexi Cap Fund",
+                            "reasons": [reason],
+                            "account_ids": [by_cas],
+                            "amfi_code": FLEXI_REGULAR,
+                        },
+                        {
+                            "amc": "Test AMC",
+                            "name": "Some Balanced Advantage Fund",
+                            "reasons": ["The statement prints no ISIN for it."],
+                            "account_ids": [unread],
+                            "amfi_code": None,
+                        },
+                    ],
+                    "reconciled": [{"account_id": by_cas, "amfi_code": DEAR_NIFTY}],
+                    "notes": [],
+                    "warnings": [],
+                },
+            )
+        )
+
+    body = ok(client.get("/api/mutual-funds/advice"))
+
+    assert body["cas_statement_date"] == "2026-12-04"
+    mine = {(h["account_id"], h["fund"]["amfi_code"]): h for h in body["holdings"]}
+    # Blocked: the ledger still holds what an earlier statement said, so nothing is sized.
+    blocked = mine[by_cas, FLEXI_REGULAR]
+    assert (blocked["verdict"], blocked["reason"]) == ("withheld", "cas_not_reconciled")
+    assert blocked["cas"] == {
+        "state": "blocked",
+        "statement_date": "2026-12-04",
+        "reasons": [reason],
+    }
+    assert blocked["now"] is None and blocked["part"] is None and blocked["then"] is None
+    assert blocked["peer"] is None and blocked["when"]["units_now"] is None
+    # Not in the statement at all, and in a folio whose unnamed scheme was blocked.
+    unlisted = mine[by_cas, SECTOR]
+    assert (unlisted["verdict"], unlisted["cas"]["state"]) == ("withheld", "unlisted")
+    assert unlisted["now"] is None
+    unnamed = mine[unread, BAF_REGULAR]
+    assert (unnamed["reason"], unnamed["cas"]["state"]) == ("cas_not_reconciled", "unnamed")
+    assert unnamed["cas"]["reasons"] == ["The statement prints no ISIN for it."]
+    # Reconciled: judged as before, and says which statement confirmed its units.
+    reconciled = mine[by_cas, DEAR_NIFTY]
+    assert (reconciled["verdict"], reconciled["reason"]) == ("replace_cheaper", "index_dearer")
+    assert reconciled["cas"] == {
+        "state": "reconciled",
+        "statement_date": "2026-12-04",
+        "reasons": [],
+    }
+    assert reconciled["now"] is not None
+    # Entered by hand with no statement involved: unaffected.
+    manual = mine[by_hand, FLEXI_REGULAR]
+    assert (manual["verdict"], manual["cas"]) == ("switch_to_direct", None)
+    assert manual["now"]["units"] == "100"
+    assert mine[by_cas, HELD_LIQUID]["cas"] is None
+    assert mine[by_cas, HELD_LIQUID]["reason"] != "cas_not_reconciled"
+
+
+def test_before_any_cas_import_there_is_no_statement_date(client: TestClient) -> None:
+    buy(client, folio(client), FLEXI_REGULAR, "2025-01-10", "14")
+
+    body = ok(client.get("/api/mutual-funds/advice"))
+
+    assert body["cas_statement_date"] is None
+    assert body["holdings"][0]["cas"] is None

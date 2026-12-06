@@ -157,6 +157,10 @@ class Outcome:
     notes: tuple[str, ...] = ()
     # The dedupe keys of the rows it writes, which the plan's digest covers.
     keys: tuple[str, ...] = ()
+    # The folio account whose lots end at the statement's closing units, for a kept scheme.
+    account_id: int | None = None
+    # False when which stored scheme it is could not be told, so `amfi_code` names none.
+    named: bool = True
 
 
 @dataclass(frozen=True)
@@ -869,6 +873,8 @@ def _settle(
         held: Decimal | None = None,
         amfi_code: int | None = cas.amfi_code,
         keys: tuple[str, ...] = (),
+        account_id: int | None = None,
+        named: bool = True,
     ) -> Outcome:
         return Outcome(
             amc=folio.amc,
@@ -885,6 +891,8 @@ def _settle(
             reasons=tuple(reasons),
             notes=tuple(plan.notes),
             keys=keys,
+            account_id=account_id,
+            named=named,
         )
 
     period_from = statement.period_from
@@ -913,7 +921,7 @@ def _settle(
     found = resolve(session, cas, folio.amc)
     if isinstance(found, str):
         savepoint.rollback()
-        return outcome(Verdict.BLOCKED, reasons=[found, *reasons])
+        return outcome(Verdict.BLOCKED, reasons=[found, *reasons], named=False)
     if reasons:
         savepoint.rollback()
         return outcome(Verdict.BLOCKED, reasons=reasons, amfi_code=found.amfi_code)
@@ -1013,7 +1021,11 @@ def _settle(
         # Nothing to write, and a folio account made only for this scheme is not kept.
         savepoint.rollback()
         return outcome(
-            Verdict.ALREADY_IMPORTED, on_file=len(rows), held=held, amfi_code=found.amfi_code
+            Verdict.ALREADY_IMPORTED,
+            on_file=len(rows),
+            held=held,
+            amfi_code=found.amfi_code,
+            account_id=account.id,
         )
     written = [
         Transaction(
@@ -1063,15 +1075,47 @@ def _settle(
         held=held,
         amfi_code=found.amfi_code,
         keys=tuple(row.key for row in new),
+        account_id=account.id,
     )
 
 
-def _details(result_outcomes: tuple[Outcome, ...], warnings: tuple[str, ...]) -> dict[str, Any]:
+def _folio_accounts(session: Session, number: str, amc: str) -> list[int]:
+    """The folio accounts the statement's folio may be: its number, under a name that is or may
+    be the same fund house.
+    """
+    return [
+        account.id
+        for account in session.scalars(
+            select(Account).where(Account.kind == AccountKind.FOLIO).order_by(Account.id)
+        )
+        if "".join(account.number.split()) == number
+        and amcs.same(account.institution, amc) is not False
+    ]
+
+
+def _details(
+    session: Session, result_outcomes: tuple[Outcome, ...], warnings: tuple[str, ...]
+) -> dict[str, Any]:
+    """What the import page lists, and the holdings the import reconciled or blocked, by account
+    id and AMFI code, which the fund advice reads (`cas/status.py`). A blocked scheme names every
+    folio account it may be, and its AMFI code only when the scheme could be named.
+    """
     return {
         "blocked": [
-            {"amc": o.amc, "name": o.name, "reasons": list(o.reasons)}
+            {
+                "amc": o.amc,
+                "name": o.name,
+                "reasons": list(o.reasons),
+                "account_ids": _folio_accounts(session, o.folio, o.amc),
+                "amfi_code": o.amfi_code if o.named else None,
+            }
             for o in result_outcomes
             if o.verdict is Verdict.BLOCKED
+        ],
+        "reconciled": [
+            {"account_id": o.account_id, "amfi_code": o.amfi_code}
+            for o in result_outcomes
+            if o.verdict is not Verdict.BLOCKED and o.account_id is not None
         ],
         "notes": [note for o in result_outcomes for note in o.notes],
         "warnings": list(warnings),
@@ -1176,7 +1220,7 @@ def import_statement(
             blocked=sum(1 for o in outcomes if o.verdict is Verdict.BLOCKED),
             transactions_added=sum(o.added for o in outcomes),
             transactions_on_file=sum(o.on_file for o in outcomes),
-            details=_details(outcomes, statement.warnings),
+            details=_details(session, outcomes, statement.warnings),
         )
         session.add(row)
         session.flush()

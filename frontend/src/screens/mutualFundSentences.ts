@@ -6,6 +6,7 @@ import type {
   FundReason,
   FundRule,
   FundVerdict,
+  HeldCas,
   HeldFund,
   HeldLock,
   LeftOut,
@@ -31,7 +32,7 @@ export const WORDS = {
   loadingAdvice: 'Loading your funds.',
   loadingShortlists: 'Working out the fund lists.',
   noFunds: 'No fund in a folio yet',
-  noFundsBody: 'Add a fund’s buys to a folio account on Portfolio, and its verdict shows here.',
+  noFundsBody: 'Import your mutual fund statement (CAS), or add a fund’s buys to a folio account, on Portfolio, and its verdict shows here.',
   pastReturns: 'Past returns are shown for reference. They are not predictive: in the council’s test they did not foretell the next period’s rank.',
   noneShown: 'No fund passes every test yet.',
   save: 'Save',
@@ -209,7 +210,38 @@ const TWIN_IS_GROWTH =
   'Your plan pays out (IDCW). The direct plan named is the growth option, which keeps its gains in the fund instead of paying them out.'
 const DESTINATION_PENDING = 'No fund of its category on this goal’s list passes every test yet, so where to move it is pending.'
 
+/** The latest CAS statement the folio units were checked against, for the Your funds card. */
+export function casStatementLine(statementDate: string | null): string {
+  return statementDate === null
+    ? 'No CAS statement is imported yet, so every unit is as entered on Portfolio.'
+    : `Last CAS statement imported: to ${formatIstDate(statementDate)}.`
+}
+
+const CAS_STATE: Record<Exclude<HeldCas['state'], 'reconciled'>, string> = {
+  blocked: 'could not import this fund in this folio',
+  unnamed: 'lists a fund in this folio that could not be named, which may be this one',
+  unlisted: 'does not list this fund in this folio',
+}
+
+function casBlock(held: HeldFund): string {
+  const cas = held.cas
+  if (cas === null || cas.state === 'reconciled') {
+    return 'The latest CAS statement does not confirm its units, so no switch, sale or tax is worked out.'
+  }
+  const why = cas.reasons.length > 0 ? ` Why: ${cas.reasons.join(' ')}` : ''
+  return (
+    `The CAS statement to ${formatIstDate(cas.statement_date)} ${CAS_STATE[cas.state]}, so its units here are what an earlier statement or your own entries left and may be out of date. ` +
+    `No switch, sale or tax is worked out until a statement confirms them.${why} Import a newer statement on Portfolio once it is put right.`
+  )
+}
+
+/** That a statement confirmed the units, for a fund the latest import reconciled. */
+export function casConfirmedLine(held: HeldFund): string | null {
+  return held.cas?.state === 'reconciled' ? `Units match the CAS statement to ${formatIstDate(held.cas.statement_date)}.` : null
+}
+
 const REASON: Record<FundReason, (held: HeldFund) => string> = {
+  cas_not_reconciled: casBlock,
   unmapped_category: () => 'Its category is not one SEBI names today, so the rule cannot judge it.',
   no_nav: () => 'It has no NAV at the latest month end, so it cannot be judged.',
   lots_do_not_add_up: () => 'Its transactions do not add up, so its units and tax cannot be worked out. Put them right on Portfolio.',

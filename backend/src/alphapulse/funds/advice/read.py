@@ -22,6 +22,7 @@ from sqlalchemy import func, literal_column, select, true
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
+from alphapulse.cas.status import CasCheck, cas_book
 from alphapulse.clock import IST
 from alphapulse.funds.advice import rule
 from alphapulse.funds.advice.rule import (
@@ -427,6 +428,8 @@ class HeldAdvice:
     then: Cost | None
     locks: tuple[Lock, ...]
     gaps: tuple[str, ...]
+    # What the latest CAS import says of it; None when no statement has touched it.
+    cas: CasCheck | None = None
 
 
 @dataclass(frozen=True)
@@ -436,6 +439,8 @@ class Advice:
     ter_month: date | None
     goals: dict[FundBucket, Goal]
     holdings: tuple[HeldAdvice, ...]
+    # The last day of the statement the latest CAS import read.
+    cas_statement_date: date | None = None
 
 
 NO_LOAD = (
@@ -635,6 +640,7 @@ class _Row:
     held: Held
     assumed: bool
     issues: tuple[str, ...]
+    cas: CasCheck | None
 
 
 @dataclass(frozen=True)
@@ -725,6 +731,7 @@ def advice(session: Session, now: datetime) -> Advice:
         for row in session.scalars(select(FundBucketChoice))
     }
     prices = latest_navs(session, list(held_schemes), today)
+    statements = cas_book(session, [(h.account_id, h.scheme_id) for h, _, _ in books])
 
     rows: list[_Row] = []
     for holding, book, units in books:
@@ -742,6 +749,7 @@ def advice(session: Session, now: datetime) -> Advice:
             None,
         )
         issues = tuple(describe(i, book) for i in book.issues if i.kind not in NOT_BLOCKING)
+        cas = statements.check(holding.account_id, holding.scheme_id)
         held = Held(
             account_id=holding.account_id,
             fund=fund,
@@ -753,8 +761,9 @@ def advice(session: Session, now: datetime) -> Advice:
             if ter is not None and fund.plan is SchemePlan.REGULAR
             else None,
             lots_ok=not issues,
+            cas_ok=cas is None or cas.reconciled,
         )
-        rows.append(_Row(holding, book, units, held, chosen is None, issues))
+        rows.append(_Row(holding, book, units, held, chosen is None, issues, cas))
     judged = rule.judge_all([row.held for row in rows], pool, lists.lists)
     order = sorted(range(len(rows)), key=lambda i: rule.VERDICT_ORDER.index(judged[i].verdict))
     realised: dict[int, list[RealisedItem]] = {}
@@ -785,6 +794,7 @@ def advice(session: Session, now: datetime) -> Advice:
                 then=plan.then,
                 locks=_locks(row.book, today),
                 gaps=tuple(gaps),
+                cas=row.cas,
             )
         )
     return Advice(
@@ -793,4 +803,5 @@ def advice(session: Session, now: datetime) -> Advice:
         ter_month=lists.ter_month,
         goals=the_goals,
         holdings=tuple(found),
+        cas_statement_date=statements.statement_date,
     )

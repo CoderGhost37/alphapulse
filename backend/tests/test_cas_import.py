@@ -38,6 +38,7 @@ from alphapulse.cas.importer import (
     import_statement,
 )
 from alphapulse.cas.statement import CasStatement
+from alphapulse.cas.status import CasState, cas_book
 from alphapulse.clock import IST
 from alphapulse.ledger import accounts
 from alphapulse.ledger import transactions as ledger
@@ -437,7 +438,16 @@ def test_a_row_the_ledger_cannot_treat_safely_blocks_only_its_scheme(
     assert one(result, "Liquid").verdict is Verdict.IMPORTED
     assert len(rows(session, LIQUID_CODE)) == 1
     blocked = session.scalars(select(CasImport)).one().details["blocked"]
-    assert blocked == [{"amc": "Alpha Mutual Fund", "name": one(result).name, "reasons": [reason]}]
+    # The folio is new, so no account is stored for the blocked scheme to name.
+    assert blocked == [
+        {
+            "amc": "Alpha Mutual Fund",
+            "name": one(result).name,
+            "reasons": [reason],
+            "account_ids": [],
+            "amfi_code": INDEX_CODE,
+        }
+    ]
 
 
 def test_units_that_do_not_reach_the_statements_closing_balance_block_the_scheme(
@@ -1413,3 +1423,67 @@ def test_an_import_held_to_a_check_writes_nothing_when_the_book_changed_since(
     assert [count(session, model) for model in (Transaction, CasImport)] == [0, 0]
     unchanged = load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}), check_only=True)
     assert unchanged.plan_digest != checked.plan_digest
+
+
+# What the fund advice reads
+
+
+def test_each_import_records_the_holdings_it_reconciled_and_blocked_for_the_advice(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    liquid = CasSchemeSpec(name=LIQUID_NAME, isin=LIQUID_ISIN, amfi=str(LIQUID_CODE), rows=SIPS)
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)], BETA: [liquid]}, end="2026-02-28"))
+    alpha, beta = (
+        session.scalars(select(Account.id).where(Account.number == number)).one()
+        for _, number in (ALPHA, BETA)
+    )
+    # A folio entered by hand that no statement names.
+    by_hand = accounts.create_account(
+        session, AccountKind.FOLIO, "Gamma Mutual Fund", "55", now=NOW
+    )
+    entry = Entry(TransactionType.BUY, date(2026, 1, 5), D(10), D("99.995"), D(0), False, None)
+    ledger.add_transaction(session, by_hand.id, SchemeRef(INDEX_CODE), entry, now=NOW)
+    index, liquid_id = stored[INDEX_CODE].id, stored[LIQUID_CODE].id
+    held = [(alpha, index), (beta, liquid_id), (by_hand.id, index)]
+
+    first = cas_book(session, held)
+
+    assert first.statement_date == date(2026, 2, 28)
+    assert first.check(alpha, index) == first.check(beta, liquid_id)
+    assert first.check(alpha, index).state is CasState.RECONCILED  # type: ignore[union-attr]
+    assert first.check(by_hand.id, index) is None
+
+    # A newer statement reads the index fund's February stamp duty differently, and prints no
+    # ISIN for the liquid fund, so neither is imported and the ledger keeps February's units.
+    changed = [*SIPS[:3], stamp("2026-02-05", "0.07")]
+    unnamed = CasSchemeSpec(name=LIQUID_NAME, isin=None, amfi=None, rows=SIPS)
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=changed)], BETA: [unnamed]}))
+    details = session.scalars(select(CasImport).order_by(CasImport.id.desc())).first().details  # type: ignore[union-attr]
+    assert [(b["account_ids"], b["amfi_code"]) for b in details["blocked"]] == [
+        ([alpha], INDEX_CODE),
+        ([beta], None),
+    ]
+    assert details["reconciled"] == []
+
+    second = cas_book(session, held)
+
+    assert second.statement_date == date(2026, 12, 4)
+    blocked = second.check(alpha, index)
+    assert blocked is not None and blocked.state is CasState.BLOCKED
+    assert blocked.reasons == (
+        "The purchase_sip on 5 Feb 2026 differs from the row an earlier statement stored.",
+    )
+    assert blocked.statement_date == date(2026, 12, 4)
+    unread = second.check(beta, liquid_id)
+    assert unread is not None and unread.state is CasState.UNNAMED
+    assert unread.reasons[0].startswith("The statement prints no ISIN for it")
+    assert second.check(by_hand.id, index) is None
+
+    # A statement that leaves the liquid fund out entirely cannot confirm its units either.
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}))
+
+    third = cas_book(session, held)
+
+    assert third.check(alpha, index).state is CasState.RECONCILED  # type: ignore[union-attr]
+    assert third.check(beta, liquid_id).state is CasState.UNLISTED  # type: ignore[union-attr]
+    assert third.check(by_hand.id, index) is None

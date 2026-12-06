@@ -370,6 +370,19 @@ class TestVerdicts:
         found = rule.judge(held(f, lots_ok=False), [f], {})
         assert found == Judged(FundVerdict.WITHHELD, FundReason.LOTS_DO_NOT_ADD_UP)
 
+    def test_units_a_newer_statement_has_not_confirmed_are_withheld_before_all_else(
+        self,
+    ) -> None:
+        sector = fund("Banking Fund", C.SECTORAL_THEMATIC, growing(60))
+        found = rule.judge(held(sector, cas_ok=False), [sector], {})
+        assert found == Judged(FundVerdict.WITHHELD, FundReason.CAS_NOT_RECONCILED)
+        assert rule.when(
+            found, held(sector, cas_ok=False), None, date(2026, 12, 7), D(10)
+        ).kind not in (
+            WhenKind.NOW,
+            WhenKind.SPLIT,
+        )
+
     def test_sectoral_and_credit_risk_are_misfits(self) -> None:
         sector = fund("Banking Fund", C.SECTORAL_THEMATIC, growing(60))
         credit = fund("Credit Risk Fund", C.CREDIT_RISK, growing(60))
