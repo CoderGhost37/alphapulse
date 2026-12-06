@@ -319,6 +319,8 @@ def test_a_scheme_with_no_rows_and_no_units_writes_nothing(
 
     assert (one(result).verdict, one(result).added) == (Verdict.ALREADY_IMPORTED, 0)
     assert count(session, Account) == 0
+    # Nor does the record name the folio account the savepoint made and dropped.
+    assert session.scalars(select(CasImport)).one().details["reconciled"] == []
 
 
 def test_a_cash_idcw_is_noted_and_not_stored(session: Session, stored: dict[int, Scheme]) -> None:
@@ -1487,3 +1489,111 @@ def test_each_import_records_the_holdings_it_reconciled_and_blocked_for_the_advi
     assert third.check(alpha, index).state is CasState.RECONCILED  # type: ignore[union-attr]
     assert third.check(beta, liquid_id).state is CasState.UNLISTED  # type: ignore[union-attr]
     assert third.check(by_hand.id, index) is None
+
+
+def test_an_older_statement_imported_again_cannot_clear_a_newer_block(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    february = statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}, end="2026-02-28")
+    load(session, february)
+    load(
+        session, statement({ALPHA: [CasSchemeSpec(rows=[*SIPS[:3], stamp("2026-02-05", "0.07")])]})
+    )
+    alpha = session.scalars(select(Account.id)).one()
+    held = [(alpha, stored[INDEX_CODE].id)]
+
+    again = load(session, february)
+
+    assert one(again).verdict is Verdict.ALREADY_IMPORTED
+    found = cas_book(session, held)
+    assert found.statement_date == date(2026, 12, 4)
+    assert found.check(*held[0]).state is CasState.BLOCKED  # type: ignore[union-attr]
+
+
+def test_confirmed_units_changed_since_the_import_are_no_longer_confirmed(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}))
+    alpha = session.scalars(select(Account.id)).one()
+    held = [(alpha, stored[INDEX_CODE].id)]
+    assert cas_book(session, held).check(*held[0]).state is CasState.RECONCILED  # type: ignore[union-attr]
+
+    # A redemption entered by hand before the statement's last day.
+    entry = Entry(TransactionType.SELL, date(2026, 3, 2), D(1), D(110), D(0), False, None)
+    ledger.add_transaction(session, alpha, SchemeRef(INDEX_CODE), entry, now=NOW)
+
+    assert cas_book(session, held).check(*held[0]).state is CasState.CHANGED  # type: ignore[union-attr]
+
+
+def test_a_fund_entered_by_hand_in_a_folio_the_statement_covers_but_does_not_list_is_unlisted(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}))
+    alpha = session.scalars(select(Account.id)).one()
+    entry = Entry(TransactionType.BUY, date(2026, 3, 2), D(8), D(2500), D(0), False, None)
+    ledger.add_transaction(session, alpha, SchemeRef(LIQUID_CODE), entry, now=NOW)
+
+    found = cas_book(session, [(alpha, stored[LIQUID_CODE].id)])
+
+    # A Detailed CAS lists every scheme with units in a folio it covers: the registrar has none.
+    assert found.check(alpha, stored[LIQUID_CODE].id).state is CasState.UNLISTED  # type: ignore[union-attr]
+
+
+def record(session: Session, details: dict[str, object]) -> None:
+    session.add(
+        CasImport(
+            imported_at=NOW,
+            file_type="CAMS",
+            period_from=date(2020, 1, 1),
+            period_to=date(2026, 12, 4),
+            parser="cas/2; casparser 1.4.1; pypdfium2 5.15.2",
+            digest="0" * 64,
+            folios=1,
+            schemes=1,
+            imported=1,
+            already_imported=0,
+            blocked=0,
+            transactions_added=0,
+            transactions_on_file=0,
+            details=details,
+        )
+    )
+    session.flush()
+
+
+def test_a_holding_both_confirmed_and_blocked_by_one_statement_is_blocked(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}))
+    alpha = session.scalars(select(Account.id)).one()
+    blocked = {"amc": "Alpha", "name": "x", "reasons": ["Why."], "account_ids": [alpha]}
+    record(
+        session,
+        {
+            "blocked": [blocked | {"amfi_code": INDEX_CODE}],
+            "reconciled": [{"account_id": alpha, "amfi_code": INDEX_CODE, "units": "19.5"}],
+            "notes": [],
+            "warnings": [],
+        },
+    )
+
+    found = cas_book(session, [(alpha, stored[INDEX_CODE].id)])
+
+    assert found.check(alpha, stored[INDEX_CODE].id).state is CasState.BLOCKED  # type: ignore[union-attr]
+
+
+def test_an_import_recorded_before_it_named_what_it_confirmed_asks_for_the_statement_again(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}))
+    alpha = session.scalars(select(Account.id)).one()
+    by_hand = accounts.create_account(session, AccountKind.FOLIO, "Gamma", "55", now=NOW)
+    entry = Entry(TransactionType.BUY, date(2026, 1, 5), D(10), D("99.995"), D(0), False, None)
+    ledger.add_transaction(session, by_hand.id, SchemeRef(INDEX_CODE), entry, now=NOW)
+    record(session, {"blocked": [], "notes": [], "warnings": []})
+    index = stored[INDEX_CODE].id
+
+    found = cas_book(session, [(alpha, index), (by_hand.id, index)])
+
+    assert found.check(alpha, index).state is CasState.NOT_RECORDED  # type: ignore[union-attr]
+    assert found.check(by_hand.id, index) is None

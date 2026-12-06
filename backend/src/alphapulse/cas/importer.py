@@ -1025,7 +1025,8 @@ def _settle(
             on_file=len(rows),
             held=held,
             amfi_code=found.amfi_code,
-            account_id=account.id,
+            # A folio account made inside the savepoint is gone with it.
+            account_id=account.id if existing else None,
         )
     written = [
         Transaction(
@@ -1096,9 +1097,10 @@ def _folio_accounts(session: Session, number: str, amc: str) -> list[int]:
 def _details(
     session: Session, result_outcomes: tuple[Outcome, ...], warnings: tuple[str, ...]
 ) -> dict[str, Any]:
-    """What the import page lists, and the holdings the import reconciled or blocked, by account
-    id and AMFI code, which the fund advice reads (`cas/status.py`). A blocked scheme names every
-    folio account it may be, and its AMFI code only when the scheme could be named.
+    """What the import page lists, and the holdings the import reconciled, with the closing units
+    it confirmed, or blocked, by account id and AMFI code, which the fund advice reads
+    (`cas/status.py`). A blocked scheme names every folio account it may be, and its AMFI code
+    only when the scheme could be named.
     """
     return {
         "blocked": [
@@ -1113,7 +1115,7 @@ def _details(
             if o.verdict is Verdict.BLOCKED
         ],
         "reconciled": [
-            {"account_id": o.account_id, "amfi_code": o.amfi_code}
+            {"account_id": o.account_id, "amfi_code": o.amfi_code, "units": _plain(o.closing)}
             for o in result_outcomes
             if o.verdict is not Verdict.BLOCKED and o.account_id is not None
         ],

@@ -419,8 +419,10 @@ def test_each_held_fund_gets_a_verdict_its_reason_and_the_cost_of_acting(
     assert sector["when"]["on"] == "2027-09-16"
     assert sector["when"]["wait_for"] == ["long_term"]
     assert sector["now"]["tax"] not in (None, "0.00")
-    assert sector["then"]["on"] == "2027-09-16"
-    assert D(sector["then"]["tax"]) < D(sector["now"]["tax"])
+    [later] = sector["legs"]
+    assert (later["on"], later["units"]) == ("2027-09-16", "100")
+    assert D(later["tax"]) < D(sector["now"]["tax"])
+    assert D(sector["when"]["saving"]) == D(sector["now"]["tax"]) - D(later["tax"])
 
     # The sales are listed in verdict order: exits, replacements, switches, then the rest.
     order = [h["verdict"] for h in body["holdings"]]
@@ -554,26 +556,55 @@ def test_years_left_count_down_until_equity_no_longer_fits(
     )
 
 
-def test_two_sales_share_one_allowance_and_the_second_splits(client: TestClient) -> None:
+def test_three_sales_share_each_years_allowance_and_a_split_counts_both_parts(
+    client: TestClient,
+) -> None:
     account_id = folio(client)
-    # About 1,04,000 and 85,000 of long-term gain: each fits a 1,25,000 allowance, both do not.
+    # About 1,04,000, 85,000 and 1,04,000 of long-term gain against a 1,25,000 allowance.
     buy(client, account_id, DEAR_NIFTY, "2024-06-10", "14", quantity="40000")
     buy(client, account_id, DEAR_N100, "2024-06-10", "14", quantity="40000")
+    buy(client, folio(client, "999"), DEAR_NIFTY, "2024-06-10", "14", quantity="40000")
 
     body = ok(client.get("/api/mutual-funds/advice"))
-    first, second = body["holdings"]
-    assert [first["verdict"], second["verdict"]] == ["replace_cheaper", "replace_cheaper"]
+    first, second, third = body["holdings"]
+    assert {h["verdict"] for h in body["holdings"]} == {"replace_cheaper"}
     # The first sale fits the allowance whole.
     assert first["now"]["tax"] == "0.00" and first["when"]["kind"] == "now"
-    # The second counts the first: selling all today is taxed, so the part that fits what is
-    # left of this year's allowance goes now and the rest from 1 April.
+    assert [leg["tax"] for leg in first["legs"]] == ["0.00"]
+    # The second counts the first: the oldest units that fit what is left go now, the rest on
+    # 1 April under next year's allowance, and both parts are shown.
     assert D(second["now"]["tax"]) > 0
     assert (second["when"]["kind"], second["when"]["on"]) == ("split", "2027-04-01")
-    assert "allowance" in second["when"]["wait_for"]
-    part = D(second["when"]["units_now"])
-    assert 0 < part < 40000
-    assert second["part"]["units"] == second["when"]["units_now"]
-    assert second["part"]["tax"] == "0.00"
+    assert second["when"]["wait_for"] == ["allowance"]
+    part, rest = second["legs"]
+    assert (part["on"], part["tax"], rest["on"], rest["tax"]) == (
+        "2026-12-07",
+        "0.00",
+        "2027-04-01",
+        "0.00",
+    )
+    assert 0 < D(part["units"]) < 40000 and D(part["units"]) + D(rest["units"]) == 40000
+    # The third finds this year's allowance spent and next year's partly taken by the second's
+    # rest, so April still costs tax, though less than today.
+    assert (third["when"]["kind"], third["when"]["on"]) == ("after", "2027-04-01")
+    assert third["when"]["wait_for"] == ["allowance"]
+    [april] = third["legs"]
+    assert 0 < D(april["tax"]) < D(third["now"]["tax"])
+
+
+def test_a_gain_above_the_allowance_splits_across_two_years(client: TestClient) -> None:
+    # About 2,00,000 of long-term gain with all of this year's 1,25,000 unused.
+    buy(client, folio(client), DEAR_NIFTY, "2024-06-10", "14", quantity="77000")
+
+    found = held(ok(client.get("/api/mutual-funds/advice")), DEAR_NIFTY)
+
+    # Selling all of it today or all on 1 April is taxed on about 75,000; split, neither part is.
+    assert D(found["now"]["tax"]) > 0
+    assert (found["when"]["kind"], found["when"]["wait_for"]) == ("split", ["allowance"])
+    part, rest = found["legs"]
+    assert (part["tax"], rest["tax"], rest["on"]) == ("0.00", "0.00", "2027-04-01")
+    assert D(part["units"]) + D(rest["units"]) == 77000
+    assert found["when"]["saving"] == found["now"]["tax"]
 
 
 def test_a_payout_plan_switches_to_the_growth_twin_and_says_so(client: TestClient) -> None:
@@ -613,14 +644,26 @@ def test_an_elss_exit_sells_unlocked_units_and_lists_each_lock(client: TestClien
     assert put.status_code == 204
     found = held(ok(client.get("/api/mutual-funds/advice")), TAX_SAVER)
     assert (found["verdict"], found["reason"]) == ("exit_misfit", "equity_too_soon")
-    # The preview leaves the locked units out, and the screen is told how many.
+    # The unlocked units go now, and the locked ones keep their unlock date.
     assert (found["now"]["units"], found["now"]["locked_units"]) == ("100", "100")
-    assert (found["when"]["kind"], found["when"]["units_now"], found["when"]["on"]) == (
-        "split",
-        "100",
-        "2028-01-10",
+    assert (found["when"]["kind"], [leg["units"] for leg in found["legs"]]) == ("now", ["100"])
+    assert found["locks"] == [{"until": "2028-01-10", "units": "100"}]
+
+    # With every unit locked, the first unlock is the day to sell, past the preview's reach.
+    locked = folio(client, "888")
+    buy(client, locked, TAX_SAVER, "2025-01-10", "14")
+    put = client.put(
+        f"/api/mutual-funds/holdings/{locked}/{TAX_SAVER}/bucket", json={"bucket": "short"}
     )
-    assert found["when"]["wait_for"] == ["lock"]
+    assert put.status_code == 204
+    body = ok(client.get("/api/mutual-funds/advice"))
+    waiting = next(h for h in body["holdings"] if h["account_id"] == locked)
+    assert (waiting["when"]["kind"], waiting["when"]["on"], waiting["when"]["wait_for"]) == (
+        "after",
+        "2028-01-10",
+        ["lock"],
+    )
+    assert waiting["legs"] == []
 
 
 def test_a_holding_the_latest_cas_did_not_reconcile_gets_no_switch_sale_or_tax(
@@ -676,7 +719,7 @@ def test_a_holding_the_latest_cas_did_not_reconcile_gets_no_switch_sale_or_tax(
                             "amfi_code": None,
                         },
                     ],
-                    "reconciled": [{"account_id": by_cas, "amfi_code": DEAR_NIFTY}],
+                    "reconciled": [{"account_id": by_cas, "amfi_code": DEAR_NIFTY, "units": "100"}],
                     "notes": [],
                     "warnings": [],
                 },
@@ -695,8 +738,8 @@ def test_a_holding_the_latest_cas_did_not_reconcile_gets_no_switch_sale_or_tax(
         "statement_date": "2026-12-04",
         "reasons": [reason],
     }
-    assert blocked["now"] is None and blocked["part"] is None and blocked["then"] is None
-    assert blocked["peer"] is None and blocked["when"]["units_now"] is None
+    assert blocked["now"] is None and blocked["legs"] == []
+    assert blocked["peer"] is None
     # Not in the statement at all, and in a folio whose unnamed scheme was blocked.
     unlisted = mine[by_cas, SECTOR]
     assert (unlisted["verdict"], unlisted["cas"]["state"]) == ("withheld", "unlisted")
@@ -717,8 +760,12 @@ def test_a_holding_the_latest_cas_did_not_reconcile_gets_no_switch_sale_or_tax(
     manual = mine[by_hand, FLEXI_REGULAR]
     assert (manual["verdict"], manual["cas"]) == ("switch_to_direct", None)
     assert manual["now"]["units"] == "100"
-    assert mine[by_cas, HELD_LIQUID]["cas"] is None
-    assert mine[by_cas, HELD_LIQUID]["reason"] != "cas_not_reconciled"
+    # Entered by hand in a folio the statement covers, which does not list it: the registrar
+    # shows no units of it there.
+    assert mine[by_cas, HELD_LIQUID]["cas"]["state"] == "unlisted"
+    assert mine[by_cas, HELD_LIQUID]["reason"] == "cas_not_reconciled"
+    # The statement blocked schemes and runs into this financial year: tax may miss their sales.
+    assert body["cas_sales_may_be_missing"] is True
 
 
 def test_before_any_cas_import_there_is_no_statement_date(client: TestClient) -> None:
@@ -728,3 +775,4 @@ def test_before_any_cas_import_there_is_no_statement_date(client: TestClient) ->
 
     assert body["cas_statement_date"] is None
     assert body["holdings"][0]["cas"] is None
+    assert body["cas_sales_may_be_missing"] is False
