@@ -2271,7 +2271,9 @@
           "reconciled",
           "blocked",
           "unnamed",
-          "unlisted"
+          "unlisted",
+          "changed",
+          "not_recorded"
         ],
         "title": "CasState",
         "type": "string"
@@ -9817,6 +9819,11 @@
             "title": "As Of",
             "type": "string"
           },
+          "cas_sales_may_be_missing": {
+            "description": "The latest CAS blocked a scheme and reaches into this financial year, so its sales this year may be missing from the tax figures.",
+            "title": "Cas Sales May Be Missing",
+            "type": "boolean"
+          },
           "cas_statement_date": {
             "anyOf": [
               {
@@ -9868,7 +9875,8 @@
           "ter_month",
           "goals",
           "holdings",
-          "cas_statement_date"
+          "cas_statement_date",
+          "cas_sales_may_be_missing"
         ],
         "title": "MfAdviceOut",
         "type": "object"
@@ -10341,6 +10349,14 @@
             "title": "Gaps",
             "type": "array"
           },
+          "legs": {
+            "description": "The sales `when` plans, in date order, the oldest units first.",
+            "items": {
+              "$ref": "#/components/schemas/MfCostOut"
+            },
+            "title": "Legs",
+            "type": "array"
+          },
           "locks": {
             "description": "Locked ELSS units by the day they unlock.",
             "items": {
@@ -10393,17 +10409,6 @@
               }
             ],
             "title": "Option"
-          },
-          "part": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MfCostOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "For a split, selling the units it sells now."
           },
           "peer": {
             "anyOf": [
@@ -10462,17 +10467,6 @@
             ],
             "title": "Ter Pct"
           },
-          "then": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MfCostOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Selling every unit on the day `when` names."
-          },
           "units": {
             "title": "Units",
             "type": "string"
@@ -10530,8 +10524,7 @@
           "figures",
           "when",
           "now",
-          "part",
-          "then",
+          "legs",
           "locks",
           "gaps",
           "cas"
@@ -10944,7 +10937,7 @@
                 "type": "null"
               }
             ],
-            "description": "The day to sell, or for a split the day the rest can go.",
+            "description": "The day the last units are sold, or for locked units the first day any can go.",
             "title": "On"
           },
           "saving": {
@@ -10956,22 +10949,11 @@
                 "type": "null"
               }
             ],
-            "description": "What waiting saves against selling all today.",
+            "description": "What the plan saves against selling all today.",
             "title": "Saving"
           },
-          "units_now": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "For a split, the oldest units to sell now.",
-            "title": "Units Now"
-          },
           "wait_for": {
+            "description": "What makes the plan cost less than selling every unit today.",
             "items": {
               "$ref": "#/components/schemas/WaitFor"
             },
@@ -10983,7 +10965,6 @@
           "kind",
           "on",
           "wait_for",
-          "units_now",
           "cost_of_staying",
           "saving"
         ],
@@ -28283,6 +28264,7 @@
         "type": "object"
       },
       "WaitFor": {
+        "description": "What makes the plan cost less than selling every unit today.",
         "enum": [
           "lock",
           "long_term",
@@ -28800,7 +28782,6 @@
           "now",
           "split",
           "after",
-          "next_allowance",
           "stop_new_money",
           "nothing",
           "tax_unknown"

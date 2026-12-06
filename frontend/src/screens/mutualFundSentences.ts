@@ -24,7 +24,9 @@ export const WORDS = {
   lead: 'What the fund rule says about each fund you hold, and the funds it would pick for each goal. You place every order yourself.',
   yourFunds: 'Your funds',
   yourFundsLead: 'Each fund in a folio, the goal it serves, its verdict and why, and what selling it would cost now or later.',
-  salesOrder: 'Sales are listed first. Each sale’s tax counts the sales listed above it, since they share the year’s tax-free allowance with your shares.',
+  salesOrder: 'Sales are listed first. Each sale’s tax counts the sales listed above it, both parts of a split included, since they share each year’s tax-free allowance with your shares.',
+  casSalesMayBeMissing:
+    'The latest CAS statement blocked a scheme, so any sale of it this financial year may be missing from your realised gains. Each tax figure here may then count more of this year’s allowance as unused than is left.',
   goals: 'Your goals',
   goalsLead: 'When you need the money decides which funds suit it. Leave a field empty to use the rule’s default.',
   shortlists: 'Funds for each goal',
@@ -217,10 +219,29 @@ export function casStatementLine(statementDate: string | null): string {
     : `Last CAS statement imported: to ${formatIstDate(statementDate)}.`
 }
 
-const CAS_STATE: Record<Exclude<HeldCas['state'], 'reconciled'>, string> = {
-  blocked: 'could not import this fund in this folio',
-  unnamed: 'lists a fund in this folio that could not be named, which may be this one',
-  unlisted: 'does not list this fund in this folio',
+const IMPORT_NEWER = 'Import a newer statement on Portfolio once it is put right.'
+
+const CAS_STATE: Record<Exclude<HeldCas['state'], 'reconciled'>, { what: string; fix: string }> = {
+  blocked: {
+    what: 'could not import this fund in this folio, so its units here are what an earlier statement or your own entries left and may be out of date',
+    fix: IMPORT_NEWER,
+  },
+  unnamed: {
+    what: 'lists a fund in this folio that could not be named, which may be this one, so its units here may be out of date',
+    fix: IMPORT_NEWER,
+  },
+  unlisted: {
+    what: 'does not list this fund in this folio, so the registrar shows no units of it there',
+    fix: 'If you no longer hold it, enter the redemption or delete its rows on Portfolio; if you do, import a newer statement that lists it.',
+  },
+  changed: {
+    what: 'confirmed other units for its last day than the ledger now holds, so a row was changed, added or deleted after the import',
+    fix: 'Put the rows right on Portfolio, or import the statement again.',
+  },
+  not_recorded: {
+    what: 'was imported before the app recorded which funds each statement confirms',
+    fix: 'Import the statement again on Portfolio.',
+  },
 }
 
 function casBlock(held: HeldFund): string {
@@ -228,11 +249,17 @@ function casBlock(held: HeldFund): string {
   if (cas === null || cas.state === 'reconciled') {
     return 'The latest CAS statement does not confirm its units, so no switch, sale or tax is worked out.'
   }
+  const state = CAS_STATE[cas.state]
   const why = cas.reasons.length > 0 ? ` Why: ${cas.reasons.join(' ')}` : ''
   return (
-    `The CAS statement to ${formatIstDate(cas.statement_date)} ${CAS_STATE[cas.state]}, so its units here are what an earlier statement or your own entries left and may be out of date. ` +
-    `No switch, sale or tax is worked out until a statement confirms them.${why} Import a newer statement on Portfolio once it is put right.`
+    `The CAS statement to ${formatIstDate(cas.statement_date)} ${state.what}. ` +
+    `No switch, sale or tax is worked out until a statement confirms its units.${why} ${state.fix}`
   )
+}
+
+/** That realised sales of a blocked scheme may be missing from every tax figure. */
+export function casCoverageSentence(advice: { cas_sales_may_be_missing: boolean }): string | null {
+  return advice.cas_sales_may_be_missing ? WORDS.casSalesMayBeMissing : null
 }
 
 /** That a statement confirmed the units, for a fund the latest import reconciled. */
@@ -302,15 +329,17 @@ export function alsoSentences(held: HeldFund): string[] {
   return held.also.map((reason) => ALSO[reason]).filter((line): line is string => line !== undefined)
 }
 
+// What fell against selling every unit today, as the plan's legs were priced.
 const WAIT: Record<WaitFor, string> = {
-  lock: 'the locked units unlock',
-  long_term: 'the last units at a gain turn long-term and are taxed less',
-  exit_load: 'the exit load reaches nil',
-  allowance: 'next financial year’s allowance starts',
+  lock: 'the first locked units unlock',
+  long_term: 'units at a gain have turned long-term and are taxed less',
+  exit_load: 'less exit load is due',
+  allowance: 'next financial year’s allowance covers part of the gain',
 }
 
 function waits(held: HeldFund): string {
-  return held.when.wait_for.map((item) => WAIT[item]).join(' and ')
+  const found = held.when.wait_for.map((item) => WAIT[item])
+  return found.length === 0 ? '' : `, when ${found.join(' and ')}`
 }
 
 /** When to act on the verdict. */
@@ -319,12 +348,12 @@ export function whenSentence(held: HeldFund): string {
   switch (when.kind) {
     case 'now':
       return 'Act now.'
-    case 'split':
-      return `Sell the oldest ${formatQuantity(when.units_now)} units now, and the rest from ${formatIstDate(when.on)}, when ${waits(held)}.`
+    case 'split': {
+      const [first, rest] = held.legs
+      return `Sell the oldest ${formatQuantity(first?.units)} units now, and the other ${formatQuantity(rest?.units)} on ${formatIstDate(when.on)}${waits(held)}.`
+    }
     case 'after':
-      return `Sell from ${formatIstDate(when.on)}, when ${waits(held)}, and put no new money in until then.`
-    case 'next_allowance':
-      return `Sell from ${formatIstDate(when.on)}, using next financial year’s allowance, and put no new money in until then.`
+      return `Sell on ${formatIstDate(when.on)}${waits(held)}, and put no new money in until then.`
     case 'stop_new_money':
       return held.reason === 'debt_bottom_quartile'
         ? 'Put no new money in, and sell once this goal’s list has a fund to move it to.'
@@ -347,7 +376,7 @@ export function newMoneySentence(held: HeldFund): string | null {
 export function savingSentence(held: HeldFund): string | null {
   const saving = held.when.saving
   if (saving === null) return null
-  return `Waiting saves about ${formatRupees(saving)} against selling every unit today.`
+  return `This saves about ${formatRupees(saving)} in tax and exit load against selling every unit today.`
 }
 
 export function stayingSentence(held: HeldFund): string | null {
@@ -360,12 +389,24 @@ function units(cost: SaleCost): string {
   return `${formatQuantity(cost.units)} ${cost.units === '1' ? 'unit' : 'units'}`
 }
 
-/** A sale on one day: the units it sells, what it adds to the year's tax, and the exit load. */
-export function costSentence(cost: SaleCost, what: 'all' | 'part' = 'all'): string {
+const SOLD: Record<'all' | 'part' | 'rest', (cost: SaleCost) => string> = {
+  all: (cost) => `Selling all ${units(cost)} free to sell`,
+  part: (cost) => `Selling the oldest ${units(cost)}`,
+  rest: (cost) => `Selling the other ${units(cost)}`,
+}
+
+/** A sale on one day: the units it sells, what it adds to its year's tax, and the exit load. */
+export function costSentence(cost: SaleCost, what: 'all' | 'part' | 'rest' = 'all'): string {
   const tax = cost.tax === null ? 'tax not worked out' : `${formatRupees(cost.tax)} tax`
   const load = cost.load === null ? 'exit load not known' : `${formatRupees(cost.load)} exit load`
-  const sold = what === 'part' ? `Selling the oldest ${units(cost)}` : `Selling all ${units(cost)} free to sell`
-  return `${sold} on ${formatIstDate(cost.on)}: ${tax}, ${load}.`
+  return `${SOLD[what](cost)} on ${formatIstDate(cost.on)}: ${tax}, ${load}.`
+}
+
+/** The sales the plan makes, each with its units, day, tax and load; none when it sells today. */
+export function legSentences(held: HeldFund): string[] {
+  if (held.when.kind === 'split') return held.legs.map((cost, i) => costSentence(cost, i === 0 ? 'part' : 'rest'))
+  if (held.when.kind === 'after') return held.legs.map((cost) => costSentence(cost))
+  return []
 }
 
 /** Locked ELSS units the preview leaves out of a sale. */

@@ -3947,7 +3947,7 @@ export interface components {
          * CasState
          * @enum {string}
          */
-        CasState: "reconciled" | "blocked" | "unnamed" | "unlisted";
+        CasState: "reconciled" | "blocked" | "unnamed" | "unlisted" | "changed" | "not_recorded";
         /** CategoryOut */
         CategoryOut: {
             /** Count */
@@ -7037,6 +7037,11 @@ export interface components {
              */
             as_of: string;
             /**
+             * Cas Sales May Be Missing
+             * @description The latest CAS blocked a scheme and reaches into this financial year, so its sales this year may be missing from the tax figures.
+             */
+            cas_sales_may_be_missing: boolean;
+            /**
              * Cas Statement Date
              * @description The last day of the latest imported CAS; null before the first import.
              */
@@ -7224,6 +7229,11 @@ export interface components {
             /** Gaps */
             gaps: string[];
             /**
+             * Legs
+             * @description The sales `when` plans, in date order, the oldest units first.
+             */
+            legs: components["schemas"]["MfCostOut"][];
+            /**
              * Locks
              * @description Locked ELSS units by the day they unlock.
              */
@@ -7236,8 +7246,6 @@ export interface components {
             now: components["schemas"]["MfCostOut"] | null;
             /** Option */
             option: string | null;
-            /** @description For a split, selling the units it sells now. */
-            part: components["schemas"]["MfCostOut"] | null;
             /** @description The direct plan, the cheaper same-index fund or the fund it duplicates. */
             peer: components["schemas"]["MfFundOut"] | null;
             /** Peer Ter Pct */
@@ -7248,8 +7256,6 @@ export interface components {
             ter_gap_pct: string | null;
             /** Ter Pct */
             ter_pct: string | null;
-            /** @description Selling every unit on the day `when` names. */
-            then: components["schemas"]["MfCostOut"] | null;
             /** Units */
             units: string;
             /** Value */
@@ -7403,20 +7409,18 @@ export interface components {
             kind: components["schemas"]["WhenKind"];
             /**
              * On
-             * @description The day to sell, or for a split the day the rest can go.
+             * @description The day the last units are sold, or for locked units the first day any can go.
              */
             on: string | null;
             /**
              * Saving
-             * @description What waiting saves against selling all today.
+             * @description What the plan saves against selling all today.
              */
             saving: string | null;
             /**
-             * Units Now
-             * @description For a split, the oldest units to sell now.
+             * Wait For
+             * @description What makes the plan cost less than selling every unit today.
              */
-            units_now: string | null;
-            /** Wait For */
             wait_for: components["schemas"]["WaitFor"][];
         };
         /** MixRowOut */
@@ -14681,6 +14685,7 @@ export interface components {
         };
         /**
          * WaitFor
+         * @description What makes the plan cost less than selling every unit today.
          * @enum {string}
          */
         WaitFor: "lock" | "long_term" | "exit_load" | "allowance";
@@ -14864,7 +14869,7 @@ export interface components {
          * WhenKind
          * @enum {string}
          */
-        WhenKind: "now" | "split" | "after" | "next_allowance" | "stop_new_money" | "nothing" | "tax_unknown";
+        WhenKind: "now" | "split" | "after" | "stop_new_money" | "nothing" | "tax_unknown";
         /**
          * Why
          * @description Why a fund in a role's categories is not on its list. The first that applies wins.

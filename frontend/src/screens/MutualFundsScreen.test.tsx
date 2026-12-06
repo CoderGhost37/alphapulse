@@ -151,10 +151,9 @@ function held(overrides: Partial<HeldFund>): HeldFund {
     peer_ter_pct: '0.6',
     ter_gap_pct: '1',
     figures: {},
-    when: { kind: 'now', on: null, wait_for: [], units_now: null, cost_of_staying: '161.00', saving: null },
+    when: { kind: 'now', on: '2026-12-07', wait_for: [], cost_of_staying: '161.00', saving: null },
     now: cost({ load: null, load_gap: 'No exit load is entered for this scheme, so its load is not known and is not counted.' }),
-    part: null,
-    then: null,
+    legs: [],
     locks: [],
     gaps: [],
     cas: null,
@@ -167,6 +166,7 @@ const ADVICE: Advice = {
   as_of: '2026-11-30',
   ter_month: '2026-11-01',
   cas_statement_date: null,
+  cas_sales_may_be_missing: false,
   goals: [
     { bucket: 'emergency', horizon_years: null, horizon_assumed: false, horizon_set_on: null, years_left: null, amount: null, equity_band_low_pct: null, equity_band_high_pct: null, updated_at: null },
     { bucket: 'short', horizon_years: '2', horizon_assumed: true, horizon_set_on: null, years_left: '2', amount: null, equity_band_low_pct: null, equity_band_high_pct: null, updated_at: null },
@@ -183,14 +183,14 @@ const ADVICE: Advice = {
       peer: null,
       peer_ter_pct: null,
       ter_gap_pct: null,
-      when: { kind: 'split', on: '2027-09-16', wait_for: ['long_term'], units_now: '90', cost_of_staying: null, saving: null },
+      when: { kind: 'split', on: '2027-09-16', wait_for: ['long_term'], cost_of_staying: null, saving: '20.00' },
       now: cost({ tax: '22.00' }),
-      part: cost({ units: '90' }),
+      legs: [cost({ units: '90' }), cost({ on: '2027-09-16', units: '10', tax: '2.00' })],
     }),
     held({
       fund: { amfi_code: 3031, name: 'Some Balanced Advantage Fund', amc: 'Test AMC', category: 'balanced_advantage', category_label: 'Balanced Advantage', index: null },
       also: ['not_judged'],
-      when: { kind: 'tax_unknown', on: null, wait_for: [], units_now: null, cost_of_staying: null, saving: null },
+      when: { kind: 'tax_unknown', on: null, wait_for: [], cost_of_staying: null, saving: null },
       now: cost({ tax: null, tax_gap: 'This scheme’s tax class needs review.', load: null, load_gap: null }),
     }),
   ],
@@ -265,8 +265,10 @@ describe('Mutual funds', () => {
     const sector = within(rows[1]!)
     expect(sector.getByText('Exit')).toBeInTheDocument()
     // One recent lot does not hold back the whole exit.
-    expect(sector.getByText('Sell the oldest 90 units now, and the rest from 16 Sep 2027, when the last units at a gain turn long-term and are taxed less.')).toBeInTheDocument()
+    expect(sector.getByText('Sell the oldest 90 units now, and the other 10 on 16 Sep 2027, when units at a gain have turned long-term and are taxed less.')).toBeInTheDocument()
     expect(sector.getByText('Selling the oldest 90 units on 7 Dec 2026: ₹0 tax, ₹0 exit load.')).toBeInTheDocument()
+    expect(sector.getByText('Selling the other 10 units on 16 Sep 2027: ₹2 tax, ₹0 exit load.')).toBeInTheDocument()
+    expect(sector.getByText('This saves about ₹20 in tax and exit load against selling every unit today.')).toBeInTheDocument()
     expect(sector.getByText('Selling all 100 units free to sell on 7 Dec 2026: ₹22 tax, ₹0 exit load.')).toBeInTheDocument()
     expect(screen.getByText(/Each sale’s tax counts the sales listed above it/)).toBeInTheDocument()
 
@@ -288,7 +290,7 @@ describe('Mutual funds', () => {
           peer: null,
           peer_ter_pct: null,
           ter_gap_pct: null,
-          when: { kind: 'nothing', on: null, wait_for: [], units_now: null, cost_of_staying: null, saving: null },
+          when: { kind: 'nothing', on: null, wait_for: [], cost_of_staying: null, saving: null },
           now: null,
           cas: { state: 'blocked', statement_date: '2026-12-04', reasons: [blocked] },
         }),
@@ -308,7 +310,7 @@ describe('Mutual funds', () => {
     expect(stale!.getByText('Withheld')).toBeInTheDocument()
     expect(
       stale!.getByText(
-        `The CAS statement to 4 Dec 2026 could not import this fund in this folio, so its units here are what an earlier statement or your own entries left and may be out of date. No switch, sale or tax is worked out until a statement confirms them. Why: ${blocked} Import a newer statement on Portfolio once it is put right.`,
+        `The CAS statement to 4 Dec 2026 could not import this fund in this folio, so its units here are what an earlier statement or your own entries left and may be out of date. No switch, sale or tax is worked out until a statement confirms its units. Why: ${blocked} Import a newer statement on Portfolio once it is put right.`,
       ),
     ).toBeInTheDocument()
     expect(stale!.getByText('Nothing to do until it can be judged.')).toBeInTheDocument()
@@ -422,25 +424,62 @@ describe('Mutual funds', () => {
     expect(other!.getByText(/Top Liquid Fund does the same job in this goal and earned more over 12 months \(7\.10% against 6\.50%\)/)).toBeInTheDocument()
   })
 
-  it('says waiting for next year’s allowance without calling it tax-free', async () => {
+  it('says what fell by waiting, never calls the allowance tax-free, and qualifies tax a blocked statement may miss', async () => {
     stub({
       ...ADVICE,
+      cas_statement_date: '2026-12-04',
+      cas_sales_may_be_missing: true,
       holdings: [
         held({
           verdict: 'replace_cheaper',
           reason: 'index_dearer',
-          when: { kind: 'next_allowance', on: '2027-04-01', wait_for: ['allowance'], units_now: null, cost_of_staying: null, saving: '9000.00' },
+          when: { kind: 'after', on: '2027-04-01', wait_for: ['allowance'], cost_of_staying: null, saving: '9000.00' },
           now: cost({ tax: '9000.00', locked_units: '40' }),
-          then: cost({ on: '2027-04-01', tax: '0.00' }),
+          legs: [cost({ on: '2027-04-01', tax: '0.00' })],
+        }),
+        held({
+          account_id: 7,
+          verdict: 'exit_misfit',
+          reason: 'sectoral_thematic',
+          when: { kind: 'after', on: '2027-01-10', wait_for: ['exit_load'], cost_of_staying: null, saving: '50.00' },
+          now: cost({ load: '50.00' }),
+          legs: [cost({ on: '2027-01-10' })],
         }),
       ],
     })
     renderApp('/mutual-funds')
     const table = within(await screen.findByRole('table', { name: 'Your funds' }))
-    expect(table.getByText('Sell from 1 Apr 2027, using next financial year’s allowance, and put no new money in until then.')).toBeInTheDocument()
-    expect(table.getByText('Waiting saves about ₹9,000 against selling every unit today.')).toBeInTheDocument()
-    expect(table.getByText('40 locked units are left out: they cannot be sold yet.')).toBeInTheDocument()
+    const [april, load] = table.getAllByRole('row').slice(1).map((row) => within(row))
+    expect(april!.getByText('Sell on 1 Apr 2027, when next financial year’s allowance covers part of the gain, and put no new money in until then.')).toBeInTheDocument()
+    expect(april!.getByText('Selling all 100 units free to sell on 1 Apr 2027: ₹0 tax, ₹0 exit load.')).toBeInTheDocument()
+    expect(april!.getByText('This saves about ₹9,000 in tax and exit load against selling every unit today.')).toBeInTheDocument()
+    expect(april!.getByText('40 locked units are left out: they cannot be sold yet.')).toBeInTheDocument()
+    expect(load!.getByText('Sell on 10 Jan 2027, when less exit load is due, and put no new money in until then.')).toBeInTheDocument()
     expect(table.queryByText(/tax-free/)).not.toBeInTheDocument()
+    expect(screen.getByText(/The latest CAS statement blocked a scheme, so any sale of it this financial year may be missing/)).toBeInTheDocument()
+  })
+
+  it('names what a statement says of a fund it does not confirm', async () => {
+    stub({
+      ...ADVICE,
+      cas_statement_date: '2026-12-04',
+      holdings: (['unlisted', 'changed', 'not_recorded'] as const).map((state, i) =>
+        held({
+          account_id: 10 + i,
+          verdict: 'withheld',
+          reason: 'cas_not_reconciled',
+          when: { kind: 'nothing', on: null, wait_for: [], cost_of_staying: null, saving: null },
+          now: null,
+          cas: { state, statement_date: '2026-12-04', reasons: [] },
+        }),
+      ),
+    })
+    renderApp('/mutual-funds')
+    const table = within(await screen.findByRole('table', { name: 'Your funds' }))
+    expect(table.getByText(/does not list this fund in this folio, so the registrar shows no units of it there\..*enter the redemption or delete its rows on Portfolio/)).toBeInTheDocument()
+    expect(table.getByText(/confirmed other units for its last day than the ledger now holds/)).toBeInTheDocument()
+    expect(table.getByText(/was imported before the app recorded which funds each statement confirms\..*Import the statement again on Portfolio\./)).toBeInTheDocument()
+    expect(screen.queryByText(/may be missing from your realised gains/)).not.toBeInTheDocument()
   })
 
   it('lists funds per goal with why they passed and what was left out', async () => {

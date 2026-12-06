@@ -38,6 +38,7 @@ import {
   bucketPurpose,
   costGaps,
   casConfirmedLine,
+  casCoverageSentence,
   casStatementLine,
   costSentence,
   equityLine,
@@ -46,6 +47,7 @@ import {
   horizonLine,
   leftOutLine,
   lockLine,
+  legSentences,
   lockedSentence,
   navLine,
   newMoneySentence,
@@ -83,6 +85,7 @@ export function MutualFundsScreen() {
         {advice.isError && <LoadFailed message={advice.error.message} onRetry={() => void advice.refetch()} retrying={advice.isFetching} />}
         {advice.data && <p className={styles.muted}>{casStatementLine(advice.data.cas_statement_date)}</p>}
         {advice.data && advice.data.holdings.length > 1 && <p className={styles.muted}>{WORDS.salesOrder}</p>}
+        {advice.data && casCoverageSentence(advice.data) && <p className={styles.muted}>{casCoverageSentence(advice.data)}</p>}
         {advice.data && <Holdings advice={advice.data} />}
       </Card>
       <Card title={WORDS.goals} description={WORDS.goalsLead}>
@@ -161,9 +164,10 @@ function Holdings({ advice }: { advice: Advice }) {
           {newMoneySentence(held) && <p>{newMoneySentence(held)}</p>}
           {savingSentence(held) && <p className={styles.muted}>{savingSentence(held)}</p>}
           {stayingSentence(held) && <p className={styles.muted}>{stayingSentence(held)}</p>}
-          {held.part && <p>{costSentence(held.part, 'part')}</p>}
-          {held.now && <p>{costSentence(held.now)}</p>}
-          {held.then && <p>{costSentence(held.then)}</p>}
+          {legSentences(held).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+          {held.now && <p className={legSentences(held).length > 0 ? styles.muted : undefined}>{costSentence(held.now)}</p>}
           {held.now && lockedSentence(held.now) && <p className={styles.muted}>{lockedSentence(held.now)}</p>}
           {held.locks.length > 0 && (
             <ul className={styles.gaps} aria-label="Locked units">
@@ -196,7 +200,7 @@ function Holdings({ advice }: { advice: Advice }) {
 }
 
 function Gaps({ held }: { held: HeldFund }) {
-  const costs = [held.now, held.part, held.then].filter((cost) => cost !== null)
+  const costs = [held.now, ...held.legs].filter((cost) => cost !== null)
   const gaps = [...held.gaps, ...costs.flatMap(costGaps)]
   const unique = [...new Set(gaps)]
   if (unique.length === 0) return null
