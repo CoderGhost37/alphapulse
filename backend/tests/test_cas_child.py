@@ -114,6 +114,10 @@ def test_a_row_casparser_took_for_a_purchase_or_sale_keeps_the_event_its_words_n
         ("Unit split", "split"),
         ("Lateral Shift In", "transfer"),
         ("Systematic Transfer Plan Switch In", None),
+        ("Switch-In - From Mirae Asset Emerging Bluechip Fund - Direct Plan", None),
+        ("Switch Out - To Canara Robeco Emerging Equities", None),
+        ("Units allotted on merger of schemes", "merger"),
+        ("Switch In - Merged from Alpha Equity Fund", "merger"),
         ("SIP Purchase - Instalment 3/60", None),
     ],
 )

@@ -28,17 +28,20 @@ and is noted, not stored, with any TDS on it. TDS on a reinvested IDCW is noted 
 reinvested amount is already net of it, so the new units cost what was reinvested.
 
 Blocked. A scheme is left untouched, with nothing of it written, and listed with every reason
-when any of these hold: a row the ledger cannot treat safely (a segregated portfolio, a gift,
-a merger, a transmission, a transfer, a bonus, a consolidation, units that arrive with no
-cost, an amount whose sign disagrees with its units, a reversal that matches no purchase or
-more than one, a row casparser could not classify); a row dated outside the statement's
-period; casparser's own check that the rows add up to the printed running balance failed; the
-statement opens with units and the CAS rows stored before its start do not end at exactly that
-balance; no ISIN was printed, or it names no stored scheme, more than one, or one whose plan,
-option or AMC differs; an existing folio of that number is under an AMC name that may or may
-not be the same fund house; the holding has transactions entered by hand; a row an earlier
-import stored now reads differently or is missing from the statement; or, after the rows are
-added, the lots oversell or do not hold exactly the statement's closing units on its last day.
+when any of these hold: a row the ledger cannot treat safely (a segregated portfolio, a gift, a
+merger, a transmission, a transfer, a bonus, a consolidation, units that arrive with no cost, an
+amount whose sign disagrees with its units, a reversal that matches no purchase or SIP
+instalment or more than one, a row casparser could not classify); a reversal whose purchase may
+be one an earlier statement stored before this one starts; units bought on one day, at different
+costs per unit, listed in another order than the ledger would hold them; a row dated outside the
+statement's period; casparser's own check that the rows add up to the printed running balance
+failed; the statement opens with units and the CAS rows stored before its start do not end at
+exactly that balance; no ISIN was printed, or it names no stored scheme, more than one, or one
+whose plan, option or AMC differs; an existing folio of that number is under an AMC name that
+may or may not be the same fund house; the holding has transactions entered by hand; a row an
+earlier import stored now reads differently or is missing from the statement; or, after the rows
+are added, the lots oversell or do not hold exactly the statement's closing units on its last
+day.
 
 The whole import runs in one savepoint and each scheme in one inside it, so a failure leaves
 the earlier book as it was, and a check rolls everything back.
@@ -88,6 +91,9 @@ _ACQUIRE = {
     "DIVIDEND_REINVEST": TransactionType.DIVIDEND_REINVESTMENT,
 }
 _DISPOSE = {"REDEMPTION": TransactionType.SELL, "SWITCH_OUT": TransactionType.SWITCH_OUT}
+# Only money paid in can bounce, so a reversal can cancel a purchase or SIP instalment and never
+# a switch in or a reinvested IDCW.
+_REVERSIBLE = TransactionType.BUY
 _UNSAFE = {
     "SEGREGATION": "a segregated portfolio, whose units and cost the ledger cannot split",
     "GIFT_IN": "units gifted in, which arrive with no cost of their own",
@@ -193,11 +199,21 @@ class Planned:
     key: str = ""
 
 
+@dataclass(frozen=True)
+class Reversed:
+    """A reversal and the purchase in the statement it cancelled."""
+
+    on: date
+    quantity: Decimal
+    amount: Decimal
+
+
 @dataclass
 class Plan:
     rows: list[Planned] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    reversed: list[Reversed] = field(default_factory=list)
 
     @property
     def live(self) -> list[Planned]:
@@ -306,7 +322,7 @@ def plan_rows(scheme: CasScheme) -> Plan:
                 each
                 for each in plan.rows
                 if not each.cancelled
-                and each.type in _ACQUIRE.values()
+                and each.type is _REVERSIBLE
                 and each.on <= row.on
                 and each.quantity == -row.units
                 and each.amount == -row.amount
@@ -324,6 +340,7 @@ def plan_rows(scheme: CasScheme) -> Plan:
             else:
                 targets[0].cancelled = True
                 reversals.add(row.on)
+                plan.reversed.append(Reversed(row.on, targets[0].quantity, targets[0].amount))
         elif row.kind == "DIVIDEND_PAYOUT":
             if row.units:
                 plan.reasons.append(
@@ -614,6 +631,54 @@ def _clash(
     return None
 
 
+def _earlier_target(plan: Plan, existing: list[Transaction], period_from: date) -> str | None:
+    """Why a reversal may cancel a purchase an earlier statement stored before this one starts,
+    rather than the one in this statement it was matched with."""
+    for reversal in plan.reversed:
+        if any(
+            row.type is _REVERSIBLE
+            and row.trade_date < period_from
+            and (row.quantity, row.amount) == (reversal.quantity, reversal.amount)
+            for row in existing
+        ):
+            return (
+                f"The reversal on {day_text(reversal.on)} matches a purchase in this statement "
+                f"and one an earlier statement stored before {day_text(period_from)}, so which "
+                "one it cancels cannot be told."
+            )
+    return None
+
+
+def _reordered(rows: list[Planned], stored: dict[str, Transaction]) -> str | None:
+    """Why the ledger would take one day's acquisitions in another order than the statement lists
+    them. FIFO takes a day's acquisitions by id, so a stored row comes before a new one; the order
+    matters only when their costs per unit differ.
+    """
+    by_day: dict[date, list[Planned]] = {}
+    for row in rows:
+        if row.type in _ACQUIRE.values():
+            by_day.setdefault(row.on, []).append(row)
+    for day, listed in sorted(by_day.items()):
+        first = listed[0]
+        if all(
+            (row.amount + row.fees) * first.quantity == (first.amount + first.fees) * row.quantity
+            for row in listed
+        ):
+            continue
+        ledger = sorted(
+            listed,
+            key=lambda row: (0, stored[row.key].id) if row.key in stored else (1, row.index),
+        )
+        if [row.key for row in ledger] != [row.key for row in listed]:
+            return (
+                f"The statement lists the units bought on {day_text(day)} in another order than "
+                "the ledger would hold them, and they cost different amounts per unit, so a "
+                "later sale would take other units. This needs review: the import cannot "
+                "reorder stored rows."
+            )
+    return None
+
+
 def _settle(
     session: Session,
     statement: CasStatement,
@@ -735,6 +800,9 @@ def _settle(
             ),
             key=lambda row: (row.trade_date, row.id),
         )
+    reordered = _reordered(rows, stored)
+    if reordered is not None:
+        return blocked(reordered)
     if missing and period_from is not None:
         first = missing[0]
         return blocked(
@@ -744,6 +812,10 @@ def _settle(
             "statement corrects or reverses a stored row, which needs review: the import "
             "cannot change a stored row."
         )
+    if period_from is not None:
+        earlier = _earlier_target(plan, existing, period_from)
+        if earlier is not None:
+            return blocked(earlier)
     if cas.opening != 0:
         if period_from is None:
             return blocked(
@@ -880,6 +952,11 @@ def import_statement(
     if period_to is None:
         raise CasImportRefusedError(
             "The statement's period cannot be read, so no row can be dated."
+        )
+    if statement.period_from is not None and statement.period_from > period_to:
+        raise CasImportRefusedError(
+            f"The statement's period runs from {day_text(statement.period_from)} to "
+            f"{day_text(period_to)}, so it ends before it starts."
         )
     today = now.astimezone(IST).date()
     if period_to > today:

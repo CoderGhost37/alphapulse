@@ -146,6 +146,27 @@ def test_an_import_refuses_when_the_book_changed_since_the_check(
     assert [count(clean_ops, model) for model in (Transaction, CasImport)] == [1, 1]
 
 
+def test_a_statement_that_ends_before_it_starts_is_refused_by_the_check_and_the_import(
+    clean_ops: Engine, app: Any, client: TestClient, tmp_path: Path
+) -> None:
+    app.state.cas_child = answering_child(
+        tmp_path,
+        statement_json({ALPHA: [CasSchemeSpec(rows=[])]}, start="2026-12-05", end="2026-12-04"),
+    )
+
+    checked = send(client, check=True)
+    imported = send(client, digest="0" * 64)
+
+    reason = (
+        "The statement's period runs from 5 Dec 2026 to 4 Dec 2026, so it ends before it starts."
+    )
+    assert [(r.status_code, r.json()["detail"]) for r in (checked, imported)] == [
+        (422, reason),
+        (422, reason),
+    ]
+    assert [count(clean_ops, model) for model in (Transaction, CasImport)] == [0, 0]
+
+
 def test_the_file_reaches_the_reader_byte_for_byte(client: TestClient, tmp_path: Path) -> None:
     content = PLAIN + b"\r\n--not-the-boundary\r\n\r\n\x00\xff\r"
 

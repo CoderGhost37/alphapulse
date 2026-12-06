@@ -39,7 +39,7 @@ _EVENTS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (code, re.compile(pattern, re.IGNORECASE))
     for code, pattern in (
         ("transmission", r"transmission"),
-        ("merger", r"merg(?:er|ed|ing)|amalgamat"),
+        ("merger", r"\bmerg(?:er|ed|ing)|\bamalgamat"),
         ("consolidation", r"consolidat"),
         ("bonus", r"\bbonus"),
         ("segregation", r"segregat"),

@@ -639,6 +639,101 @@ def test_a_purchase_reversed_in_a_later_statement_blocks_the_scheme(
     assert len(rows(session)) == 3
 
 
+def test_a_reversal_never_cancels_a_switch_in(session: Session, stored: dict[int, Scheme]) -> None:
+    april = buy("2026-04-06", "1000.00", "10.000", "100.00")
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=[april])]}, end="2026-04-30"))
+    # May opens with April's 10 units, adds a real switch in alike to April's SIP, and
+    # reverses April's SIP, which lies before the statement starts.
+    may = [
+        Row("2026-05-05", "SWITCH_IN", "1000.00", "10.000", "100.00"),
+        Row("2026-05-08", "REVERSAL", "-1000.00", "-10.000", "100.00"),
+    ]
+
+    result = load(
+        session,
+        statement({ALPHA: [CasSchemeSpec(opening="10.000", rows=may)]}, start="2026-05-01"),
+    )
+
+    assert one(result).reasons == (
+        "The reversal on 8 May 2026 matches no earlier purchase in this statement of the same "
+        "units and amount.",
+    )
+    assert [row.type for row in rows(session)] == [TransactionType.BUY]
+
+
+def test_a_reversal_that_may_cancel_a_purchase_stored_before_the_statement_blocks_the_scheme(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    april = buy("2026-04-06", "1000.00", "10.000", "100.00", "PURCHASE")
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=[april])]}, end="2026-04-30"))
+    may = [
+        buy("2026-05-05", "1000.00", "10.000", "100.00", "PURCHASE"),
+        Row("2026-05-08", "REVERSAL", "-1000.00", "-10.000", "100.00"),
+    ]
+
+    result = load(
+        session,
+        statement({ALPHA: [CasSchemeSpec(opening="10.000", rows=may)]}, start="2026-05-01"),
+    )
+
+    assert one(result).reasons == (
+        "The reversal on 8 May 2026 matches a purchase in this statement and one an earlier "
+        "statement stored before 1 May 2026, so which one it cancels cannot be told.",
+    )
+    assert [row.trade_date for row in rows(session)] == [date(2026, 4, 6)]
+
+
+REORDERED = (
+    "The statement lists the units bought on 1 Apr 2026 in another order than the ledger would "
+    "hold them, and they cost different amounts per unit, so a later sale would take other "
+    "units. This needs review: the import cannot reorder stored rows."
+)
+CHEAP = buy("2026-04-01", "1000.00", "10.000", "100.00", "PURCHASE")
+DEAR = buy("2026-04-01", "2000.00", "10.000", "200.00", "PURCHASE")
+
+
+def test_a_statement_that_lists_one_days_purchases_in_another_order_blocks_the_scheme(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    redeemed = sell("2026-04-02", "1500.00", "10.000", "150.00")
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=[CHEAP, DEAR, redeemed])]}))
+    lots_before = lots(session)
+
+    result = load(session, statement({ALPHA: [CasSchemeSpec(rows=[DEAR, CHEAP, redeemed])]}))
+
+    assert one(result).reasons == (REORDERED,)
+    # The sale still takes the cheaper units the first statement listed first.
+    assert lots(session) == lots_before
+    assert lots_before == [(date(2026, 4, 1), D(0), D(100)), (date(2026, 4, 1), D(10), D(200))]
+
+
+def test_a_new_purchase_listed_ahead_of_a_stored_one_on_its_day_blocks_the_scheme(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=[DEAR])]}, end="2026-04-01"))
+
+    ahead = load(session, statement({ALPHA: [CasSchemeSpec(rows=[CHEAP, DEAR])]}))
+    behind = load(session, statement({ALPHA: [CasSchemeSpec(rows=[DEAR, CHEAP])]}))
+
+    assert one(ahead).reasons == (REORDERED,)
+    assert (one(behind).verdict, one(behind).added) == (Verdict.IMPORTED, 1)
+
+
+@pytest.mark.parametrize("check_only", [True, False], ids=["check", "import"])
+def test_a_statement_that_ends_before_it_starts_writes_nothing(
+    session: Session, stored: dict[int, Scheme], check_only: bool
+) -> None:
+    inverted = statement({ALPHA: [CasSchemeSpec(rows=[])]}, start="2026-12-05", end="2026-12-04")
+
+    with pytest.raises(CasImportRefusedError) as refused:
+        load(session, inverted, check_only=check_only)
+
+    assert str(refused.value) == (
+        "The statement's period runs from 5 Dec 2026 to 4 Dec 2026, so it ends before it starts."
+    )
+    assert [count(session, model) for model in (Account, Transaction, CasImport)] == [0, 0, 0]
+
+
 def test_a_scheme_whose_heading_printed_no_isin_is_blocked(
     session: Session, stored: dict[int, Scheme]
 ) -> None:
