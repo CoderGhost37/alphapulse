@@ -793,6 +793,29 @@ class TestWhen:
         stopped = [SaleLot(D(10), D(-50), False), SaleLot(D(10), D(500), False)]
         assert rule.allowance_units(stopped, D(90000)) == D(10)
 
+    def test_a_wait_that_costs_more_than_staying_keeps_the_units_even_with_no_tax_or_load(
+        self,
+    ) -> None:
+        # 1,00,000 at 0.50% a year with 0.1 years left: staying costs 50. Today's exit load is
+        # 200; on 1 April there is none, but waiting 115 days costs about 158.
+        plans = [today("0", load="200"), sale(leg(APRIL, "0", load="0"))]
+        found = rule.when(self.switch, held(self.f), plans, TODAY, D("0.1"))
+        assert (found.kind, found.cost_of_staying) == (WhenKind.STOP_NEW_MONEY, D(50))
+
+    def test_staying_counts_only_the_units_the_sale_sells(self) -> None:
+        # Half the holding is locked: staying 10 years costs 2,500 on the free half, not 5,000,
+        # so 3,000 of tax is more than staying.
+        found = rule.when(
+            self.switch, held(self.f), [today("3000")], TODAY, D(10), held_units=D(200)
+        )
+        assert (found.kind, found.cost_of_staying) == (WhenKind.STOP_NEW_MONEY, D(2500))
+        whole = rule.when(self.switch, held(self.f), [today("3000")], TODAY, D(10))
+        assert (whole.kind, whole.cost_of_staying) == (WhenKind.NOW, D(5000))
+
+    def test_the_first_leg_stops_at_a_lot_whose_exit_load_falls_later(self) -> None:
+        lots = [SaleLot(D(10), D(-50), False), SaleLot(D(10), D(500), True, load_falls=True)]
+        assert rule.allowance_units(lots, D(90000)) == D(10)
+
     def test_the_next_allowance_is_the_next_first_of_april(self) -> None:
         assert rule.next_allowance(date(2027, 3, 31)) == date(2027, 4, 1)
         assert rule.next_allowance(date(2027, 4, 1)) == date(2028, 4, 1)

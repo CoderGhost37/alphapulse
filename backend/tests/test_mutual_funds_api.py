@@ -611,6 +611,75 @@ def test_a_gain_above_the_allowance_splits_across_two_years(client: TestClient) 
     assert found["when"]["saving"] == found["now"]["tax"]
 
 
+def test_an_exit_does_not_wait_for_one_recent_lot(client: TestClient) -> None:
+    account_id = folio(client)
+    # About 5,00,000 of old units with about 66,000 of long-term gain inside the allowance, and
+    # one SIP lot from last month with about 50 of gain.
+    buy(client, account_id, SECTOR, "2024-06-10", "14", quantity="31000")
+    buy(client, account_id, SECTOR, "2026-11-20", "14.1", quantity="25")
+
+    found = held(ok(client.get("/api/mutual-funds/advice")), SECTOR)
+
+    assert (found["verdict"], found["reason"]) == ("exit_misfit", "sectoral_thematic")
+    assert D(found["now"]["tax"]) > 0
+    # The old units go now at no tax; only the recent lot waits until it turns long-term.
+    assert (found["when"]["kind"], found["when"]["wait_for"]) == ("split", ["long_term"])
+    part, rest = found["legs"]
+    assert (part["on"], part["units"], part["tax"]) == ("2026-12-07", "31000", "0.00")
+    assert (rest["units"], rest["tax"]) == ("25", "0.00")
+    assert rest["on"] == found["when"]["on"] > "2027-11-19"
+
+
+def test_a_split_is_sized_from_the_allowance_left_after_loss_set_off(client: TestClient) -> None:
+    profile = ok(client.get("/api/tax/profile"))
+    profile.pop("updated_at")
+    # 1,25,000 of long-term gains less 25,000 of carried long-term losses leaves 25,000 of the
+    # allowance.
+    profile |= {
+        "financial_year": 2026,
+        "realised_ltcg_equity": "125000",
+        "long_term_loss_carried": "25000",
+    }
+    ok(client.put("/api/tax/profile", json=profile))
+    # About 1,50,000 of long-term gain.
+    buy(client, folio(client), DEAR_NIFTY, "2024-06-10", "14", quantity="57000")
+
+    found = held(ok(client.get("/api/mutual-funds/advice")), DEAR_NIFTY)
+
+    assert D(found["now"]["tax"]) > 0
+    assert (found["when"]["kind"], found["when"]["wait_for"]) == ("split", ["allowance"])
+    part, rest = found["legs"]
+    assert (part["tax"], rest["tax"], rest["on"]) == ("0.00", "0.00", "2027-04-01")
+    # About 25,000 of gain goes today.
+    assert 9000 < D(part["units"]) < 10000
+
+
+def test_next_years_allowance_is_credited_only_when_it_lowers_the_tax(
+    client: TestClient,
+) -> None:
+    # This year's allowance is already spent by gains made outside the ledger.
+    profile = ok(client.get("/api/tax/profile"))
+    profile.pop("updated_at")
+    ok(client.put("/api/tax/profile", json=profile | {"realised_ltcg_equity": "125000"}))
+    first, second = folio(client), folio(client, "999")
+    # About 3,00,000 of long-term gain, sold on 1 April, spends all of next year's allowance.
+    buy(client, first, DEAR_NIFTY, "2024-06-10", "14", quantity="115000")
+    # A long-term lot and one that turns long-term in April 2027, after that.
+    buy(client, second, DEAR_NIFTY, "2024-06-10", "14", quantity="1000")
+    buy(client, second, DEAR_NIFTY, "2026-04-15", "14", quantity="1000")
+
+    body = ok(client.get("/api/mutual-funds/advice"))
+    mine = {h["account_id"]: h for h in body["holdings"]}
+
+    assert (mine[first]["when"]["kind"], mine[first]["when"]["on"]) == ("after", "2027-04-01")
+    assert mine[first]["when"]["wait_for"] == ["allowance"]
+    # Waiting lowers the tax only because a lot turns long-term: next year's allowance is gone.
+    later = mine[second]["when"]
+    assert (later["kind"], later["wait_for"]) == ("after", ["long_term"])
+    assert later["on"] > "2027-04-01"
+    assert D(mine[second]["legs"][0]["tax"]) < D(mine[second]["now"]["tax"])
+
+
 def test_a_payout_plan_switches_to_the_growth_twin_and_says_so(client: TestClient) -> None:
     account_id = folio(client)
     buy(client, account_id, IDCW_REGULAR, "2025-01-10", "14")

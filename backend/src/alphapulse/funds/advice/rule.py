@@ -977,8 +977,8 @@ class Leg:
     load: Decimal | None
     # Units at a gain that are short-term today are long-term on this day.
     turned_long_term: bool = False
-    # It falls in a later financial year than today's, with more long-term gain under the yearly
-    # allowance than this year's allowance had left for it.
+    # It falls in a later financial year than today's, and that year's allowance, after the sales
+    # already planned in it, takes more of its gain than this year's allowance had left for it.
     next_allowance: bool = False
 
 
@@ -1017,6 +1017,8 @@ class SaleLot:
     gain: Decimal
     # A long-term gain under the yearly allowance.
     in_allowance: bool
+    # Its exit load today is more than on the later day the rest is sold.
+    load_falls: bool = False
 
 
 @dataclass(frozen=True)
@@ -1044,11 +1046,15 @@ def _part(lot: SaleLot, gain: Decimal) -> Decimal:
 
 
 def allowance_units(lots: Sequence[SaleLot], allowance: Decimal) -> Decimal:
-    """The oldest units whose gain fits `allowance`: the first leg of the plan that sells the rest
-    on 1 April. It stops at the first lot whose gain falls outside the allowance.
+    """The oldest units that add no tax or load today beyond selling them later: units at a loss
+    and long-term units whose gain fits `allowance`. They are the first leg of a plan that sells
+    the rest on a later day. It stops at the first lot whose gain falls outside the allowance or
+    whose exit load falls by then.
     """
     units, left = Decimal(0), allowance
     for lot in lots:
+        if lot.load_falls:
+            break
         if lot.gain <= 0:
             units += lot.units
             continue
@@ -1064,7 +1070,8 @@ def allowance_units(lots: Sequence[SaleLot], allowance: Decimal) -> Decimal:
 
 
 def _waiting(plan: SalePlan, yearly: Decimal | None, today: date) -> Decimal:
-    """What the costlier plan or fund costs on the units each leg holds until its day."""
+    """What the costlier plan or fund costs on the units each leg holds until its day. `yearly`
+    is a year's cost on the units the plan sells."""
     if yearly is None:
         return Decimal(0)
     units = sum((leg.units for leg in plan.legs), Decimal(0))
@@ -1100,11 +1107,15 @@ def when(
     today: date,
     years_left: Decimal | None,
     locked_until: date | None = None,
+    held_units: Decimal | None = None,
 ) -> When:
     """When to act on a verdict. `plans` are the candidate sales, priced by the tax preview, the
-    first selling every unit free to sell today. The cheapest wins, ties to the earliest day;
-    for a switch or a dearer index fund the cost of staying in the costlier plan until each
-    leg's day counts too, and selling at all must cost less than staying for the years left.
+    first selling every unit free to sell today. The cheapest wins, ties to the earliest day.
+    For a switch or a dearer index fund the cost of staying in the costlier plan until each
+    leg's day counts too, on the units the plans sell (`held_units` is the whole holding, so
+    locked units no plan sells are left out), and the winning plan, waiting included, must cost
+    less than staying through the years left, even when its tax and load are nothing. With the
+    years left unknown, a plan that pays tax or load must cost less than selling today.
     `locked_until` is the earliest unlock when no unit is free to sell.
     """
     if judged.verdict is FundVerdict.CONSOLIDATE or judged.reason is FundReason.ELSS_NO_NEW_MONEY:
@@ -1123,6 +1134,9 @@ def when(
     yearly = None
     if judged.ter_gap_pct is not None:
         yearly = held.value * judged.ter_gap_pct / 100
+        sold = sum((leg.units for leg in today_plan.legs), Decimal(0))
+        if held_units is not None and held_units > 0 and sold < held_units:
+            yearly = yearly * sold / held_units
     # Each plan with its tax and load, and that plus staying in the costlier plan until its day.
     priced = [
         (plan, cost, cost + _waiting(plan, yearly, today))
@@ -1136,13 +1150,13 @@ def when(
     staying = None
     if weighs and yearly is not None and years_left is not None:
         staying = yearly * years_left
-    if weighs and cost > 0:
-        # Selling costs something: it must cost less than staying, or with that unknown, less
-        # than selling today.
-        if staying is not None and staying <= total:
-            return When(WhenKind.STOP_NEW_MONEY, cost_of_staying=staying)
-        if staying is None and cost >= today_cost:
-            return When(WhenKind.STOP_NEW_MONEY)
+    # The plan, waiting included, must cost less than staying through the years left; a plan
+    # that costs nothing at all always does.
+    if weighs and staying is not None and total > 0 and staying <= total:
+        return When(WhenKind.STOP_NEW_MONEY, cost_of_staying=staying)
+    if weighs and staying is None and cost > 0 and cost >= today_cost:
+        # With staying's cost unknown, a sale that costs something must beat selling today.
+        return When(WhenKind.STOP_NEW_MONEY)
     if best is today_plan:
         return When(WhenKind.NOW, today, plan=best, cost_of_staying=staying)
     kind = WhenKind.SPLIT if len(best.legs) > 1 else WhenKind.AFTER

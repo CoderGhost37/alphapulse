@@ -69,6 +69,7 @@ from alphapulse.tax.preview import (
     financial_year,
     preview,
 )
+from alphapulse.tax.setoff import YearTax
 
 _BATCH = 500
 
@@ -502,20 +503,27 @@ def _later_days(found: Preview, today: date) -> list[date]:
     return sorted(day for day in days if day is not None and today < day <= last)
 
 
-def _allowance_gain(found: Preview) -> Decimal:
+def _exempt(tax: YearTax) -> Decimal:
+    """The yearly allowance a year's gains take, after loss set-off."""
     return sum(
-        (
-            lot.item.gain
-            for lot in found.worked.sellable
-            if lot.item.gain > 0 and _in_allowance(lot)
-        ),
+        (line.exemption_used for line in tax.charges if line.charge.exemption is not None),
         Decimal(0),
     )
 
 
+def _sheltered(found: Preview) -> Decimal:
+    """What the sale takes of its year's allowance beyond the year without it, which counts the
+    sales already planned in that year; nothing when the year's tax is not known.
+    """
+    year = found.worked.year
+    if year.cannot_estimate:
+        return Decimal(0)
+    return max(Decimal(0), _exempt(year.with_sale) - _exempt(year.without_sale))
+
+
 def _leg(found: Preview, today: date, room: Decimal | None) -> Leg:
-    """`room` is what this year's allowance has left for the leg; next year's counts only for a
-    gain beyond it, which this year's could not have taken.
+    """`room` is what this year's allowance has left for the leg; next year's counts only when
+    it takes more of the leg's gain than that, after the sales already planned in its year.
     """
     worked = found.worked
     sellable = worked.sellable
@@ -533,13 +541,13 @@ def _leg(found: Preview, today: date, room: Decimal | None) -> Leg:
         ),
         next_allowance=financial_year(worked.on) > financial_year(today)
         and room is not None
-        and _allowance_gain(found) > room,
+        and _sheltered(found) > room,
     )
 
 
 def _allowance_left(found: Preview) -> Decimal | None:
-    """What is left of this financial year's allowance; None when none applies or it is
-    unknown."""
+    """What is left of the sale's financial year's allowance without the sale, after loss
+    set-off, as the tax preview works the year; None when none applies or it is unknown."""
     worked = found.worked
     exemption = next(
         (
@@ -549,9 +557,10 @@ def _allowance_left(found: Preview) -> Decimal | None:
         ),
         None,
     )
-    if exemption is None or worked.exemption.unknown is not None:
+    year = worked.year.without_sale
+    if exemption is None or worked.exemption.unknown is not None or year.cannot_estimate:
         return None
-    return max(Decimal(0), exemption - worked.exemption.used)
+    return max(Decimal(0), exemption - _exempt(year))
 
 
 def _spend(realised: dict[int, list[RealisedItem]], found: Preview) -> None:
@@ -661,8 +670,9 @@ def _candidates(
     realised: dict[int, list[RealisedItem]],
 ) -> list[tuple[SalePlan, tuple[Preview, ...]]]:
     """The sales to choose among, each priced by the tax preview: every unit free to sell today;
-    the same units on each day their cost can change; and the oldest units whose gain fits what
-    is left of this year's allowance today with the rest on 1 April.
+    the same units on each day their cost can change; and for each such day, the oldest units
+    that add no tax or load today beyond selling them then (units at a loss, and long-term units
+    whose gain fits what is left of this year's allowance) with the rest on that day.
     """
     today = now.astimezone(IST).date()
     left = _allowance_left(full)
@@ -670,31 +680,50 @@ def _candidates(
         (SalePlan((_leg(full, today, left),)), (full,))
     ]
 
-    def priced(*legs: tuple[Decimal, date | None, Decimal]) -> None:
+    def priced(*legs: tuple[Decimal, date | None, Decimal]) -> tuple[Preview, ...] | None:
+        # A leg after the first counts the earlier legs in its year, in a copy of the cache. A
+        # preview reads its own year into the copy first, so a spent year is never only planned.
+        trial = {year: list(items) for year, items in realised.items()}
+        previews: list[Preview] = []
         try:
-            previews = tuple(
-                _preview(session, row.holding, scheme, units, on, now, realised, after)
-                for units, on, after in legs
-            )
+            for units, on, after in legs:
+                if previews:
+                    _spend(trial, previews[-1])
+                previews.append(
+                    _preview(session, row.holding, scheme, units, on, now, trial, after)
+                )
         except (PreviewRefusedError, PreviewNotFoundError):
-            return
+            return None
+        spent = {financial_year(p.worked.on) for p in previews[:-1]}
+        for year, items in trial.items():
+            if year not in realised and year not in spent:
+                # A year only read from the ledger, which the cache can keep.
+                realised[year] = items
         room, priced_legs = left, []
         for p in previews:
             priced_legs.append(_leg(p, today, room))
             if room is not None and financial_year(p.worked.on) == financial_year(today):
-                room = max(Decimal(0), room - _allowance_gain(p))
-        found.append((SalePlan(tuple(priced_legs)), previews))
+                room = max(Decimal(0), room - _sheltered(p))
+        found.append((SalePlan(tuple(priced_legs)), tuple(previews)))
+        return tuple(previews)
 
     for day in _later_days(full, today):
-        priced((free, day, Decimal(0)))
-    if left is not None and left > 0:
+        later = priced((free, day, Decimal(0)))
+        if later is None:
+            continue
+        then = {lot.item.match.lot: lot.item.exit_load for lot in later[0].worked.sellable}
         lots = [
-            SaleLot(lot.item.match.quantity, lot.item.gain, _in_allowance(lot))
+            SaleLot(
+                lot.item.match.quantity,
+                lot.item.gain,
+                _in_allowance(lot),
+                load_falls=lot.item.exit_load > then.get(lot.item.match.lot, Decimal(0)),
+            )
             for lot in full.worked.sellable
         ]
-        first = rule.allowance_units(lots, left)
+        first = rule.allowance_units(lots, left or Decimal(0))
         if 0 < first < free:
-            priced((first, None, Decimal(0)), (free - first, rule.next_allowance(today), first))
+            priced((first, None, Decimal(0)), (free - first, day, first))
     return found
 
 
@@ -729,7 +758,14 @@ def _plan(
         timing = rule.when(verdict, held, [], today, held.years_left, locked_until=unlock)
         return _Plan(timing, now=_cost(full))
     candidates = _candidates(session, row, scheme, full, free, now, realised)
-    timing = rule.when(verdict, held, [plan for plan, _ in candidates], today, held.years_left)
+    timing = rule.when(
+        verdict,
+        held,
+        [plan for plan, _ in candidates],
+        today,
+        held.years_left,
+        held_units=row.units,
+    )
     chosen = next((previews for plan, previews in candidates if plan is timing.plan), ())
     for found in chosen:
         _spend(realised, found)
