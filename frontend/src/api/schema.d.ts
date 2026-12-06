@@ -1408,6 +1408,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mutual-funds/advice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Advice
+         * @description His four goals and a verdict on each fund he holds in a folio, with its reason, when to
+         *     act and the tax and exit load of acting now or waiting. Worked out when read.
+         */
+        get: operations["get_advice_api_mutual_funds_advice_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mutual-funds/goals/{bucket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Goal
+         * @description Set a goal's horizon, amount and equity share. An empty field takes the default again.
+         */
+        put: operations["put_goal_api_mutual_funds_goals__bucket__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mutual-funds/holdings/{account_id}/{amfi_code}/bucket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Bucket
+         * @description Pick the goal a held fund serves, or None to go back to the one assumed from its
+         *     category.
+         */
+        put: operations["put_bucket_api_mutual_funds_holdings__account_id___amfi_code__bucket_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mutual-funds/shortlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Shortlists
+         * @description The fund rule's shortlist for each goal, worked out from the stored NAVs and TERs when
+         *     read. It names no holding.
+         */
+        get: operations["get_shortlists_api_mutual_funds_shortlists_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/news": {
         parameters: {
             query?: never;
@@ -5316,6 +5399,12 @@ export interface components {
             /** Window Reason */
             window_reason: string | null;
         };
+        /**
+         * FundBucket
+         * @description What money in a mutual fund is for, by when it is needed: the fund rule's four goals.
+         * @enum {string}
+         */
+        FundBucket: "emergency" | "short" | "medium" | "long";
         /** FundConvictionOut */
         FundConvictionOut: {
             month: components["schemas"]["ConvictionMonthOut"];
@@ -5450,6 +5539,11 @@ export interface components {
             /** Picks */
             picks: components["schemas"]["PicksPickOut"][];
         };
+        /**
+         * FundReason
+         * @enum {string}
+         */
+        FundReason: "unmapped_category" | "no_nav" | "lots_do_not_add_up" | "junk" | "sectoral_thematic" | "credit_risk" | "equity_too_soon" | "regular_plan" | "credit_not_stored" | "not_judged" | "index_unknown" | "no_ter" | "no_peer" | "index_dearer" | "index_cheap_enough" | "short_history" | "few_peers" | "debt_bottom_quartile" | "debt_rank_fine" | "arbitrage_fits" | "active_equity" | "elss_no_new_money" | "same_category";
         /** FundSelectionResult */
         FundSelectionResult: {
             /** Imported At */
@@ -5478,6 +5572,11 @@ export interface components {
          * @enum {string}
          */
         FundSort: "name" | "ter" | "median_3y" | "consistency";
+        /**
+         * FundVerdict
+         * @enum {string}
+         */
+        FundVerdict: "keep" | "switch_to_direct" | "replace_cheaper" | "exit_misfit" | "consolidate" | "withheld";
         /** FundsBacktestOut */
         FundsBacktestOut: {
             /** Caveats */
@@ -6924,6 +7023,323 @@ export interface components {
          * @enum {string}
          */
         MetricUnit: "percent" | "percentage_points" | "ratio";
+        /** MfAdviceOut */
+        MfAdviceOut: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Goals */
+            goals: components["schemas"]["MfGoalOut"][];
+            /** Holdings */
+            holdings: components["schemas"]["MfHoldingOut"][];
+            /** Ter Month */
+            ter_month: string | null;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
+        /** MfBucketIn */
+        MfBucketIn: {
+            /** @description None goes back to the assumed goal. */
+            bucket: components["schemas"]["FundBucket"] | null;
+        };
+        /** MfBucketOut */
+        MfBucketOut: {
+            bucket: components["schemas"]["FundBucket"];
+            /** Default Horizon Years */
+            default_horizon_years: string | null;
+            /** Horizon Below */
+            horizon_below: string | null;
+            /** Horizon From */
+            horizon_from: string | null;
+            /** Parts */
+            parts: components["schemas"]["MfPartOut"][];
+        };
+        /** MfCostOut */
+        MfCostOut: {
+            /** Load */
+            load: string | null;
+            /**
+             * Load Gap
+             * @description Why the exit load is not counted.
+             */
+            load_gap: string | null;
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /**
+             * Tax
+             * @description What selling every unit adds to the year's tax.
+             */
+            tax: string | null;
+            /**
+             * Tax Gap
+             * @description Why the tax is not worked out.
+             */
+            tax_gap: string | null;
+        };
+        /** MfFundOut */
+        MfFundOut: {
+            /** Amc */
+            amc: string;
+            /** Amfi Code */
+            amfi_code: number;
+            category: components["schemas"]["SebiCategory"] | null;
+            /** Category Label */
+            category_label: string | null;
+            index: components["schemas"]["TrackedIndex"] | null;
+            /** Name */
+            name: string;
+        };
+        /** MfGoalIn */
+        MfGoalIn: {
+            /**
+             * Amount
+             * @description Rupees, two places.
+             */
+            amount?: string | null;
+            /**
+             * Equity Share Pct
+             * @description 0 to 100.
+             */
+            equity_share_pct?: string | null;
+            /**
+             * Horizon Years
+             * @description Years, one place.
+             */
+            horizon_years?: string | null;
+        };
+        /** MfGoalOut */
+        MfGoalOut: {
+            /** Amount */
+            amount: string | null;
+            bucket: components["schemas"]["FundBucket"];
+            /** Equity Band High Pct */
+            equity_band_high_pct: string | null;
+            /**
+             * Equity Band Low Pct
+             * @description The medium goal's equity share by years left, judgment, when none is set.
+             */
+            equity_band_low_pct: string | null;
+            /**
+             * Equity Share Pct
+             * @description Set by him, or None.
+             */
+            equity_share_pct: string | null;
+            /**
+             * Horizon Assumed
+             * @description The rule's default, since none is set.
+             */
+            horizon_assumed: boolean;
+            /**
+             * Horizon Years
+             * @description None for the emergency goal.
+             */
+            horizon_years: string | null;
+            /** Updated At */
+            updated_at: string | null;
+        };
+        /** MfHoldingOut */
+        MfHoldingOut: {
+            /** Account Id */
+            account_id: number;
+            /** @description What else the verdict could not judge. */
+            also: components["schemas"]["FundReason"] | null;
+            /** Amc */
+            amc: string;
+            bucket: components["schemas"]["FundBucket"];
+            /**
+             * Bucket Assumed
+             * @description Assumed from its category until he picks one.
+             */
+            bucket_assumed: boolean;
+            /**
+             * Figures
+             * @description Returns as percent, counts as numbers.
+             */
+            figures: {
+                [key: string]: string;
+            };
+            /** Folio */
+            folio: string;
+            fund: components["schemas"]["MfFundOut"];
+            /** Gaps */
+            gaps: string[];
+            /** Nav */
+            nav: string | null;
+            /** Nav Date */
+            nav_date: string | null;
+            now: components["schemas"]["MfCostOut"] | null;
+            /** Option */
+            option: string | null;
+            /** @description The direct plan, the cheaper same-index fund or the fund it duplicates. */
+            peer: components["schemas"]["MfFundOut"] | null;
+            /** Peer Ter Pct */
+            peer_ter_pct: string | null;
+            plan: components["schemas"]["SchemePlan"] | null;
+            reason: components["schemas"]["FundReason"];
+            /** Ter Gap Pct */
+            ter_gap_pct: string | null;
+            /** Ter Pct */
+            ter_pct: string | null;
+            then: components["schemas"]["MfCostOut"] | null;
+            /** Units */
+            units: string;
+            /**
+             * Unlocks On
+             * @description The day its last locked ELSS lot unlocks.
+             */
+            unlocks_on: string | null;
+            /** Value */
+            value: string | null;
+            verdict: components["schemas"]["FundVerdict"];
+            when: components["schemas"]["MfWhenOut"];
+            /** Years Left */
+            years_left: string | null;
+        };
+        /** MfLeftOutOut */
+        MfLeftOutOut: {
+            /** Count */
+            count: number;
+            why: components["schemas"]["Why"];
+            /**
+             * Withheld
+             * @description Missing data, rather than a failed test.
+             */
+            withheld: boolean;
+        };
+        /** MfListedOut */
+        MfListedOut: {
+            /** Amc */
+            amc: string;
+            /** Amfi Code */
+            amfi_code: number;
+            /** Cagr 3Y Pct */
+            cagr_3y_pct: string | null;
+            /** Cagr 5Y Pct */
+            cagr_5y_pct: string | null;
+            category: components["schemas"]["SebiCategory"] | null;
+            /** Category Label */
+            category_label: string | null;
+            index: components["schemas"]["TrackedIndex"] | null;
+            /** Name */
+            name: string;
+            /** Return 1Y Pct */
+            return_1y_pct: string | null;
+            /**
+             * Ter Pct
+             * @description The direct plan's TER for the TER month, percent a year.
+             */
+            ter_pct: string;
+            /** Whole Months */
+            whole_months: number;
+            /**
+             * Worst 12 Months Pct
+             * @description The lowest 12-month return over its unbroken run of month ends.
+             */
+            worst_12_months_pct: string | null;
+        };
+        /** MfPartOut */
+        MfPartOut: {
+            part: components["schemas"]["Part"];
+            /** Roles */
+            roles: components["schemas"]["MfRoleOut"][];
+        };
+        /** MfRoleOut */
+        MfRoleOut: {
+            /**
+             * Awaiting Tax Class
+             * @description The first `show` that pass every test but wait for his tax class.
+             */
+            awaiting_tax_class: components["schemas"]["MfListedOut"][];
+            /**
+             * Candidates
+             * @description Live direct growth plans in its categories or index.
+             */
+            candidates: number;
+            /** Categories */
+            categories: components["schemas"]["SebiCategory"][];
+            /**
+             * Funds
+             * @description The first `show` that passed, in order.
+             */
+            funds: components["schemas"]["MfListedOut"][];
+            index: components["schemas"]["TrackedIndex"] | null;
+            /** Key */
+            key: string;
+            /** Left Out */
+            left_out: components["schemas"]["MfLeftOutOut"][];
+            /** Median Ter Pct */
+            median_ter_pct: string | null;
+            /** Months */
+            months: number;
+            /** Needs Equity Class */
+            needs_equity_class: boolean;
+            /** No Losing Month */
+            no_losing_month: boolean;
+            /** Optional */
+            optional: boolean;
+            /** Passed */
+            passed: number;
+            ranking: components["schemas"]["Ranking"];
+            /** Ter At Or Below Median */
+            ter_at_or_below_median: boolean;
+        };
+        /** MfRuleOut */
+        MfRuleOut: {
+            /** Active Months */
+            active_months: number;
+            /** Equity Floor Years */
+            equity_floor_years: string;
+            /** Flat Months */
+            flat_months: number;
+            /** Index Months */
+            index_months: number;
+            /** Index Ter Gap Pct */
+            index_ter_gap_pct: string;
+            /** Min Quartile Peers */
+            min_quartile_peers: number;
+            /** Safe Months */
+            safe_months: number;
+            /** Show */
+            show: number;
+        };
+        /** MfShortlistsOut */
+        MfShortlistsOut: {
+            /**
+             * As Of
+             * Format: date
+             * @description The month end the NAV figures are measured to.
+             */
+            as_of: string;
+            /** Buckets */
+            buckets: components["schemas"]["MfBucketOut"][];
+            rule: components["schemas"]["MfRuleOut"];
+            /**
+             * Ter Month
+             * @description The month of AMFI's TER every fund is shown at.
+             */
+            ter_month: string | null;
+        };
+        /** MfWhenOut */
+        MfWhenOut: {
+            /**
+             * Cost Of Staying
+             * @description The TER gap over the years left on today's value, against the tax now.
+             */
+            cost_of_staying: string | null;
+            kind: components["schemas"]["WhenKind"];
+            /** On */
+            on: string | null;
+            /** Wait For */
+            wait_for: components["schemas"]["WaitFor"][];
+        };
         /** MixRowOut */
         MixRowOut: {
             bucket: components["schemas"]["Bucket"];
@@ -8010,6 +8426,11 @@ export interface components {
              */
             parser: string;
         };
+        /**
+         * Part
+         * @enum {string}
+         */
+        Part: "all" | "equity" | "safe";
         /** PayoutFields */
         PayoutFields: {
             /**
@@ -9900,6 +10321,11 @@ export interface components {
              */
             since: string;
         };
+        /**
+         * Ranking
+         * @enum {string}
+         */
+        Ranking: "return" | "index_cost" | "cost";
         /** RatingCountOut */
         RatingCountOut: {
             /** Count */
@@ -11528,6 +11954,11 @@ export interface components {
             passed: number;
             step: components["schemas"]["ScreenStep"];
         };
+        /**
+         * SebiCategory
+         * @enum {string}
+         */
+        SebiCategory: "large_cap" | "large_mid_cap" | "mid_cap" | "small_cap" | "multi_cap" | "flexi_cap" | "focused" | "value" | "contra" | "dividend_yield" | "elss" | "sectoral_thematic" | "overnight" | "liquid" | "ultra_short" | "low_duration" | "money_market" | "short_duration" | "medium_duration" | "medium_long_duration" | "long_duration" | "dynamic_bond" | "corporate_bond" | "credit_risk" | "banking_psu" | "gilt" | "gilt_10y" | "floater" | "debt_sectoral" | "fixed_term" | "conservative_hybrid" | "balanced_hybrid" | "aggressive_hybrid" | "balanced_advantage" | "multi_asset" | "arbitrage" | "equity_savings" | "retirement" | "childrens" | "life_cycle" | "index_fund" | "etf" | "fof_domestic" | "fof_overseas";
         /** SectorActivityOut */
         SectorActivityOut: {
             /**
@@ -12988,6 +13419,11 @@ export interface components {
              */
             asset_class: "gold" | "silver";
         };
+        /**
+         * TrackedIndex
+         * @enum {string}
+         */
+        TrackedIndex: "nifty_50" | "nifty_100" | "nifty_500" | "nifty_midcap_150";
         /** TradeImportOut */
         TradeImportOut: {
             /** Already Imported */
@@ -14164,6 +14600,11 @@ export interface components {
              */
             window: number;
         };
+        /**
+         * WaitFor
+         * @enum {string}
+         */
+        WaitFor: "lock" | "long_term" | "exit_load";
         /** WaitOut */
         WaitOut: {
             /**
@@ -14340,6 +14781,17 @@ export interface components {
             /** Weight */
             weight: string;
         };
+        /**
+         * WhenKind
+         * @enum {string}
+         */
+        WhenKind: "now" | "after" | "next_allowance" | "stop_new_money" | "nothing" | "tax_unknown";
+        /**
+         * Why
+         * @description Why a fund in a role's categories is not on its list. The first that applies wins.
+         * @enum {string}
+         */
+        Why: "junk_name" | "flat_nav" | "nav_holes" | "short_history" | "no_ter" | "lost_a_month" | "ter_above_median" | "tax_class";
         /** WindowOut */
         WindowOut: {
             /** Bottom */
@@ -17860,6 +18312,124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_advice_api_mutual_funds_advice_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfAdviceOut"];
+                };
+            };
+        };
+    };
+    put_goal_api_mutual_funds_goals__bucket__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bucket: components["schemas"]["FundBucket"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfGoalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfGoalOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    put_bucket_api_mutual_funds_holdings__account_id___amfi_code__bucket_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: number;
+                amfi_code: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfBucketIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_shortlists_api_mutual_funds_shortlists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfShortlistsOut"];
                 };
             };
         };
