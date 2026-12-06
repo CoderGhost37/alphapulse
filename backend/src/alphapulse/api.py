@@ -15,6 +15,8 @@ from alphapulse.auth_api import require_csrf_header, require_portfolio_unlock, r
 from alphapulse.auth_api import router as auth_router
 from alphapulse.backtest_api import router as backtest_router
 from alphapulse.candidates_api import router as candidates_router
+from alphapulse.cas.statement import CHILD as CAS_CHILD
+from alphapulse.cas_api import router as cas_router
 from alphapulse.clock import Clock, utc_now
 from alphapulse.connections_api import router as connections_router
 from alphapulse.corporate_actions_api import router as corporate_actions_router
@@ -103,6 +105,7 @@ PORTFOLIO_ROUTERS = (
     holdings_router,
     ledger_router,
     trades_router,
+    cas_router,
     tax_desk_router,
     tax_profile_router,
     exit_loads_router,
@@ -167,6 +170,8 @@ def create_app(settings: Settings, clock: Clock = utc_now, relay: Relay | None =
     # Where a PDF and its page text pass between the API and its PDFium child, as anonymous
     # files. On the raw data volume because the API can always write there.
     app.state.pdf_scratch = settings.raw_data_dir / "scratch"
+    # The command that reads a CAS. Tests replace it with a child that answers a fixture.
+    app.state.cas_child = CAS_CHILD
     app.include_router(auth_router)
     for router in OPEN_ROUTERS:
         app.include_router(router, dependencies=[Depends(require_session)])

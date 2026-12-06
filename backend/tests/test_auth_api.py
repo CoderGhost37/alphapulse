@@ -62,6 +62,8 @@ PORTFOLIO_ROUTES = {
     ("POST", "/api/corporate-actions"),
     ("DELETE", "/api/corporate-actions/{action_id}"),
     ("POST", "/api/ledger/trade-files"),
+    ("GET", "/api/cas/imports"),
+    ("POST", "/api/cas/imports"),
     ("GET", "/api/tax/realised"),
     ("GET", "/api/tax/realised.csv"),
     ("POST", "/api/tax/preview"),

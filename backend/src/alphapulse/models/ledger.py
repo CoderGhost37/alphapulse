@@ -7,7 +7,7 @@ impossible while keeping real foreign keys to each table.
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 from sqlalchemy import CheckConstraint, ForeignKey, Numeric, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
@@ -229,3 +229,41 @@ class HoldingSnapshot(HoldingTarget, Base):
     average_price: Mapped[Price | None]
     fetched_at: Mapped[datetime] = mapped_column(server_default=func.now())
     raw_artifact_id: Mapped[int | None] = mapped_column(ForeignKey("raw_artifact.id"))
+
+
+class CasImport(Base):
+    """One import of a CAMS and KFintech Detailed CAS. The statement itself is never kept.
+
+    `details` lists each blocked scheme by AMC and name with its reasons, and the statement's
+    warnings and notes. It holds no folio number and nothing personal.
+    """
+
+    __tablename__ = "cas_import"
+    __table_args__ = (
+        CheckConstraint(
+            "folios >= 0 AND schemes >= 0 AND imported >= 0 AND already_imported >= 0 "
+            "AND blocked >= 0 AND transactions_added >= 0 AND transactions_on_file >= 0",
+            name="counts_not_negative",
+        ),
+        CheckConstraint("period_from IS NULL OR period_from <= period_to", name="period_in_order"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    imported_at: Mapped[datetime]
+    # CAMS or KFINTECH, the RTA that issued the statement.
+    file_type: Mapped[str]
+    period_from: Mapped[date | None]
+    period_to: Mapped[date]
+    # The policy and the casparser and pypdfium2 versions.
+    parser: Mapped[str]
+    # SHA-256 of the statement as the reader returned it.
+    digest: Mapped[str]
+    folios: Mapped[int]
+    schemes: Mapped[int]
+    imported: Mapped[int]
+    already_imported: Mapped[int]
+    blocked: Mapped[int]
+    transactions_added: Mapped[int]
+    # Rows an earlier import had stored already.
+    transactions_on_file: Mapped[int]
+    details: Mapped[dict[str, Any]]
