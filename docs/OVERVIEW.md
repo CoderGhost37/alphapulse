@@ -80,9 +80,17 @@ Since 26 Nov 2026 the app has an Overview page, the cockpit Kushagra chose from 
 
 A card that cannot be worked out says why, and the others still show. When the holdings cannot be read, every card that needs them says so instead of counting nothing.
 
+## The Mutual funds page
+
+Funds came back in scope on 7 Dec 2026, after a council of three models (`.data/council-2026-12-07-funds/DECISIONS.md` in the main checkout). The Mutual funds page judges the funds he holds in a folio and lists the funds the rule would pick for each goal. He places every order himself. Every list and verdict is worked out when the page reads it, from the stored NAVs, AMFI's TERs, his folio lots and his goals, so a change to the rule changes the page at once.
+
+- **Goals.** Money in funds serves one of four goals by when it is needed: emergency (any day), short (under 3 years), medium (3 to 7 years) and long (7 years or more). He may set each goal's years, an amount and an equity share; a goal he has not set shows the rule's default, marked as assumed. Each held fund serves the goal its SEBI category suggests until he picks another.
+- **Funds for each goal.** Each goal has roles, each a SEBI category or an index, and each role lists the first three direct growth plans that pass. Overnight, liquid, money market and arbitrage funds need 36 whole months of NAVs, no month that lost money and a TER at or below their category's median, and rank by the last 12 months' return. Index funds need a year of NAVs and rank by TER, among funds that track the Nifty 50, 100, 500 or Midcap 150 itself; an equal-weight, factor or other variant is no one's peer. Small cap and flexi cap need 60 whole months and a TER at or below their median, and rank by TER; their past returns are shown and labelled not predictive. Each list says how many funds were left out and why, and which of those wait for data rather than failed a test.
+- **Your funds.** Each held fund gets one verdict: keep, switch to direct, replace with a cheaper fund, exit (a sector, theme or credit risk fund, or equity in a goal with under 3 years left), stop new money (two funds of one kind in one goal), or withheld with its gaps. An active equity fund is never sold for lagging. Each verdict says why, the month end it was judged on, when to act (now, after a lock, the long-term date or an exit load tier, or inside next year's allowance) and what selling costs now and then, from the sell preview, which shares the year's allowance with his shares. A missing exit load withholds only the load figure, and a fund whose tax class needs review withholds only the tax figure.
+
 ## What he sees
 
-The sidebar has ten entries.
+The sidebar has eleven entries.
 
 | Entry | What it shows |
 |---|---|
@@ -92,6 +100,7 @@ The sidebar has ten entries.
 | Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
 | Trend 20 | The long-term stock rule: its 20 stocks, what to do with the money he gives it in the 30 days after a review, and its record against the Nifty 50 with every caveat. |
 | Backtesting | A printable comparison of stock selections, the Trend 20 portfolio replay, and historical and forward sector rankings. |
+| Mutual funds | A verdict on each fund he holds in a folio, with why and when, his four goals, and the funds the rule picks for each goal. |
 | Portfolio | Holdings, with the Groww trade export and the mutual fund statement (CAS) uploads, and the Tax tab with tax lots, the sell preview and realised gains. |
 | Market | The Nifty 50 strip, FII and DII flows, and the News tab. |
 | Alerts | The inbox of suggestions and reminders. |
@@ -112,7 +121,7 @@ The app also copies some suggestions to Telegram. Those are the monthly fund pic
 
 The app has one login password. Nothing listens on a public interface. Kushagra reaches the app over his tailnet.
 
-The portfolio lock is a second password. With it set, someone who has the login password sees the general screens and nothing of his book. Today, Trend 20 Today, Overview, Portfolio, Alerts and Rules show an unlock card until that browser enters the portfolio password. The api enforces the lock, so the frontend cannot leak a locked route.
+The portfolio lock is a second password. With it set, someone who has the login password sees the general screens and nothing of his book. Today, Trend 20 Today, Overview, Mutual funds, Portfolio, Alerts and Rules show an unlock card until that browser enters the portfolio password. The api enforces the lock, so the frontend cannot leak a locked route.
 
 ## What is built but paused
 
@@ -147,4 +156,5 @@ Since 7 Dec 2026 his mutual funds are in scope again: he wants the app to judge 
 | Lot | One purchase, tracked until it is sold. The lots give the tax figures. |
 | Session | A trading day on NSE, in IST. |
 | Tier A metric | A company metric that is worked out from stored statements. Tier B metrics come only from uploaded documents. |
+| Goal | What money in mutual funds is for, by when it is needed: emergency, short, medium or long. |
 | Followed name | A stock, ETF or index that the feed subscribes to, because he holds it, watches it, or the market strip shows it. |

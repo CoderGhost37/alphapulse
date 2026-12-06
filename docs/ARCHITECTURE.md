@@ -52,6 +52,8 @@ The same file also defines the one-shot commands, such as `alphapulse job run` a
 
 **Overview.** `GET /api/overview`, behind the portfolio lock, serves every card of the Overview page from one request. `backend/src/alphapulse/overview/read.py` gathers each card through the readers the other screens use: Portfolio's book, the plan, the realised report, the stored tax rules and the Trend 20 store. `backend/src/alphapulse/overview/twin.py` and `backend/src/alphapulse/overview/figures.py` work out the index twin, the allowance and the shares as pure functions. Nothing is stored, and a card that fails carries its reason while the others still show.
 
+**Mutual funds.** `backend/src/alphapulse/funds/advice/rule.py` holds the fund rule as constants and pure functions: the goals, the index registry, the roles and their tests, the verdicts and when to act. `backend/src/alphapulse/funds/categories.py` gives every stored AMFI category text one SEBI category key, joining the 2017 names and the 2026 ones, and a text it does not know gets none, so its funds are withheld. `backend/src/alphapulse/funds/advice/read.py` reads each scheme's NAV at the last 61 month ends, the TER month's AMFI TERs and the tax classes, and for his folio lots runs the sell preview in `backend/src/alphapulse/tax/preview.py` with one cache of the year's realised sales, so the allowance is shared with his shares. `GET /api/mutual-funds/shortlists` serves the lists and names no holding. `GET /api/mutual-funds/advice`, `PUT /api/mutual-funds/goals/{bucket}` and `PUT /api/mutual-funds/holdings/{account_id}/{amfi_code}/bucket` sit behind the portfolio lock. Only his goals (`fund_goal`) and the goal he picks for a held scheme (`fund_bucket_choice`) are stored; everything else is worked out when read.
+
 **Suggestions.** The `rules` job and the feed's live stops store a rule event each time a rule fires. The `suggestions` job turns each new rule event and each data-health finding into one suggestion. It also builds one fund picks digest for each month file and wording, once Groww has synced within 3 days. `backend/src/alphapulse/suggestions/channels.py` delivers it to the in-app inbox and, when `wants_telegram` picks it, to Telegram. `backend/src/alphapulse/telegram.py` is the only module that talks to Telegram.
 
 ## One list for each kind of thing
@@ -145,7 +147,7 @@ Each package under `backend/src/alphapulse/` owns one area. A package's `*_api.p
 | `cas/` | The CAS reader's child process, the parent that checks its answer, and the import of mutual fund folios into the ledger. |
 | `upstox/` | Every Upstox read: instruments, bars, holidays, statements, corporate actions, flows, news and the market feed. |
 | `amfi/` | NAVs, the NAV history backfill and TER files. |
-| `funds/` | The fund explorer: categories, rolling returns and metrics. |
+| `funds/` | The fund explorer: categories, rolling returns and metrics; `funds/advice/` holds the mutual fund rule and what it reads. |
 | `macro/` | The World Bank, IMF, MOSPI, Pink Sheet and FRED series. |
 | `news/` | Upstox news and the official RSS feeds. |
 | `instruments/`, `corporate_actions/`, `watchlist/` | Listings, tracked ETFs, splits and bonuses, and the watchlist. |
@@ -174,7 +176,7 @@ The feed is one state machine that only `Feed.step()` advances. Its time comes o
 | `frontend/src/screens/registry.ts` | Every screen, once. A sidebar screen, a sidebar entry with tabs, or an advanced screen. |
 | `frontend/src/router.tsx` | The routes, built from the registry. An entry with `locked: true` goes behind `PortfolioGate`. |
 | `frontend/src/shell/` | The app shell: the sidebar, the tab bars, `PortfolioGate` and `PortfolioOnly`. |
-| `frontend/src/screens/` | One component per screen and its cards. `frontend/src/screens/pickSentences.ts` words every fund picks action. `TrendTodayScreen.tsx` is Trend 20 Today, which reads the Trend 20 advice and Today's actions and stores nothing; it shares the budget, the day and the lead line with `TrendCalmScreen.tsx` through `trendCalmShared.ts`. |
+| `frontend/src/screens/` | One component per screen and its cards. `frontend/src/screens/pickSentences.ts` words every fund picks action, and `frontend/src/screens/mutualFundSentences.ts` every word of the Mutual funds page. `TrendTodayScreen.tsx` is Trend 20 Today, which reads the Trend 20 advice and Today's actions and stores nothing; it shares the budget, the day and the lead line with `TrendCalmScreen.tsx` through `trendCalmShared.ts`. |
 | `frontend/src/api/` | One module per API area. `frontend/src/api/client.ts` is the typed client. |
 | `frontend/src/api/schema.d.ts`, `frontend/src/api/openapi.json` | Generated from the API by `bun run gen:api`. |
 | `frontend/src/api/live.ts` | The server-sent events stream of live quotes. |
