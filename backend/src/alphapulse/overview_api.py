@@ -24,6 +24,7 @@ from alphapulse.picks import read as picks_read
 from alphapulse.picks.plan import PlanWaiting
 from alphapulse.picks.plan_store import PlannedToday
 from alphapulse.system_api import Db, Now
+from alphapulse.trendcalm import rule as trendcalm_rule
 from alphapulse.trendcalm import store as trendcalm_store
 
 router = APIRouter(prefix="/api/overview", tags=["overview"])
@@ -600,7 +601,7 @@ def overview(db: Db, now: Now) -> OverviewOut:
 
     def review() -> TrendCalmReview | None:
         if known.trend_calm_failed:
-            return trendcalm_store.latest_review(db)
+            return trendcalm_store.latest_review(db, trendcalm_rule.TREND20)
         return known.review
 
     def fund_month() -> date | None:

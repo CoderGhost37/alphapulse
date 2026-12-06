@@ -9,6 +9,7 @@ from decimal import Decimal
 from alphapulse.picks.charges import Side, charges
 from alphapulse.trendcalm import backtest, rule
 from alphapulse.trendcalm.backtest import Tax
+from alphapulse.trendcalm.research import FINDINGS, Notes
 from alphapulse.trendcalm.rule import Fixes, History, Member, Review
 
 # ---------------------------------------------------------------- tax
@@ -166,10 +167,74 @@ def test_the_caveats_say_a_cleaned_crash_does_not_show() -> None:
         "fixes": {"ticks": 1, "actions": 2, "demergers": 3},
     }
 
-    lines = backtest.caveats(figures)
+    lines = backtest.caveats(figures, rule.TREND20)
 
     assert any("does not show in the record at all" in line for line in lines)
     assert not any("reads smaller" in line for line in lines)
+
+
+FIGURES = {
+    "month_pairs": [{"marked": "12.7"}, {"marked": "16.1"}],
+    "starts": [{"years": 5, "count": 31, "ahead": 31}],
+    "small": {"amount": "150000"},
+    "fixes": {"ticks": 1, "actions": 2, "demergers": 3},
+}
+
+
+def test_trend_20s_caveats_are_the_ones_it_had_before_a_second_rule() -> None:
+    lines = backtest.caveats(FIGURES, rule.TREND20)
+
+    assert len(lines) == 15
+    assert lines[1].startswith("Measured on 27 Nov 2026: a copy of NSE's Nifty200 Momentum 30")
+    assert lines[7] == (
+        "Nothing in the rule limits how far the book can fall. Selling when the market broke "
+        "its trend, and stop-losses, were tested on 27 Nov 2026 and cost more than they saved."
+    )
+    assert not any("Midcap" in line or "midcap" in line for line in lines)
+
+
+def test_the_midcap_rules_caveats_carry_what_the_research_found_about_it() -> None:
+    lines = backtest.caveats(FIGURES, rule.MIDCAP20)
+
+    for sentence in (
+        "Today's survivors flatter this slice by about 5 to 6 points a year since 2012. Expect "
+        "much less than the replay.",
+        "Over six review dates its lead over a random 20 matched Trend 20's (about 10.7 against "
+        "10.6 points a year). On the May and November dates it was smaller (7.5 against 10.2).",
+        "In 2022-26 the replay beat a random 20 by about 10 points a year, but NSE's real midcap "
+        "momentum index trailed its parent (13.9% against 14.4%). Trend 20 shows the same gap. "
+        "Trust the recent replay least.",
+        "Since 2012 the replay's worst fall was about 35% on these dates (about 50% on the worst "
+        "timing). The record leaves out 2008: the same rule fell about 72% then, and the real "
+        "Midcap 150 fell 73%.",
+        "The record starts in May 2012, when this pool first held nearly 200 stocks (179 then, "
+        "200 from November 2015).",
+        "The record assumes this rule has your whole ₹1.25 lakh long-term allowance; you have "
+        "one allowance across your Groww book.",
+    ):
+        assert sentence in lines
+    # What was measured on Trend 20's own pool is not said of this one.
+    assert not any("Nifty200 Momentum 30" in line or "stop-losses" in line for line in lines)
+    assert lines[0].startswith("The record is a replay on stocks that are in the Nifty 500 today")
+    assert any("does not show in the record at all" in line for line in lines)
+
+
+def test_every_rule_has_its_findings_and_the_midcap_rules_notes_are_worded_as_agreed() -> None:
+    assert set(FINDINGS) == set(rule.RULES)
+    assert FINDINGS["trend20"].notes == Notes()
+    assert FINDINGS["midcap20"].notes == Notes(
+        pool="Ranks 101 to 300 by traded value among eligible stocks of today's Nifty 500. It "
+        "picks by liquidity, not by NSE's midcap list, so it can hold a large company that "
+        "trades little. About 8 of its 20 stocks are usually in Trend 20 too.",
+        members="About 8 of its 20 stocks are usually in Trend 20 too; each rule counts your "
+        "whole Groww book as its own.",
+        record="Research replay from May 2012, May and November reviews, sold and taxed: 30.6% "
+        "a year. A random 20 of the same stocks: 23.1%. The real Nifty Midcap 150: 17.7% "
+        "(before tax). Trend 20 over the same years: 24.8%.",
+        fall="Since 2012 the replay's worst fall was about 35% on these dates (about 50% on the "
+        "worst timing). The record leaves out 2008: the same rule fell about 72% then, and the "
+        "real Midcap 150 fell 73%.",
+    )
 
 
 def test_the_caveats_say_old_prices_are_adjusted_for_later_splits() -> None:
@@ -180,7 +245,7 @@ def test_the_caveats_say_old_prices_are_adjusted_for_later_splits() -> None:
         "fixes": {"ticks": 1, "actions": 2, "demergers": 3},
     }
 
-    lines = backtest.caveats(figures)
+    lines = backtest.caveats(figures, rule.TREND20)
 
     assert any("adjusted for every later split and bonus" in line for line in lines)
     assert any("only a rough guide" in line for line in lines)
@@ -283,4 +348,4 @@ def test_a_held_stock_with_no_price_for_sixty_sessions_is_valued_at_nothing() ->
     assert walked.values[0] == 2000.0
     assert walked.values[rule.VALUE_CARRY + 1] == 1900.0
     assert walked.sold == Decimal(1900)
-    assert "valued at ₹0" in dict(rule.constants_text())["No price"]
+    assert "valued at ₹0" in dict(rule.constants_text(rule.TREND20))["No price"]

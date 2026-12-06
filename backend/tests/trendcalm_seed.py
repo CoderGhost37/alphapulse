@@ -1,5 +1,6 @@
 """A small made-up market for the Trend 20 job: today's Nifty 500 members with steady
-random walks, the Nifty 50's sessions, and a sector for some of them."""
+random walks, the Nifty 50's sessions, and a sector for some of them. And FRED's monthly
+series, for the oil note."""
 
 import math
 import random
@@ -18,11 +19,13 @@ from alphapulse.models import (
     IndexMembership,
     Instrument,
     InstrumentSector,
+    MacroObservation,
+    MacroSeries,
     PriceBar,
     RawArtifact,
     Sector,
 )
-from alphapulse.models.enums import AssetClass, SectorBasis, Source, Timeframe
+from alphapulse.models.enums import AssetClass, MacroFrequency, SectorBasis, Source, Timeframe
 from alphapulse.trendcalm import rule
 
 START = date(2023, 10, 2)
@@ -166,4 +169,31 @@ def sessions(
             )
     if rows:
         session.execute(insert(PriceBar), rows)
+    session.flush()
+
+
+def fred(session: Session, code: str, values: Sequence[tuple[date, str, datetime]]) -> None:
+    """A FRED series with a value for each (month, value, when it was known)."""
+    series = MacroSeries(
+        source=Source.FRED,
+        code=code,
+        name=code,
+        unit="monthly average",
+        frequency=MacroFrequency.MONTHLY,
+        geography="WLD",
+        year_start_month=1,
+    )
+    session.add(series)
+    session.flush()
+    raw = artifact(session)
+    session.add_all(
+        MacroObservation(
+            series_id=series.id,
+            period_start=period,
+            known_from=known_from,
+            value=Decimal(value),
+            raw_artifact_id=raw,
+        )
+        for period, value, known_from in values
+    )
     session.flush()

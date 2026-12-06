@@ -8634,7 +8634,8 @@
       "LeftWhy": {
         "enum": [
           "rank",
-          "universe"
+          "universe",
+          "above"
         ],
         "title": "LeftWhy",
         "type": "string"
@@ -24041,6 +24042,12 @@
             "pattern": "^[0-9]{1,12}(\\.[0-9]{1,2})?$",
             "title": "Budget",
             "type": "string"
+          },
+          "rule": {
+            "default": "trend20",
+            "description": "A rule's key.",
+            "title": "Rule",
+            "type": "string"
           }
         },
         "required": [
@@ -24131,10 +24138,21 @@
             "title": "Next Review",
             "type": "string"
           },
+          "pool": {
+            "$ref": "#/components/schemas/TrendCalmPoolOut"
+          },
           "review_date": {
             "format": "date",
             "title": "Review Date",
             "type": "string"
+          },
+          "shared": {
+            "description": "The ISINs among the buys, the held and the left that the other rule's latest review holds.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Shared",
+            "type": "array"
           },
           "sizes_until": {
             "anyOf": [
@@ -24191,6 +24209,8 @@
           }
         },
         "required": [
+          "pool",
+          "shared",
           "budget",
           "slot",
           "sizing",
@@ -24797,6 +24817,93 @@
         "title": "TrendCalmNextOut",
         "type": "object"
       },
+      "TrendCalmNotesOut": {
+        "description": "What the research found about this rule, each shown beside what it qualifies.",
+        "properties": {
+          "fall": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beside the record's worst fall.",
+            "title": "Fall"
+          },
+          "members": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beside the members.",
+            "title": "Members"
+          },
+          "pool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beside the exact rule.",
+            "title": "Pool"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beside the record's headline figures.",
+            "title": "Record"
+          }
+        },
+        "required": [
+          "pool",
+          "members",
+          "record",
+          "fall"
+        ],
+        "title": "TrendCalmNotesOut",
+        "type": "object"
+      },
+      "TrendCalmOilOut": {
+        "properties": {
+          "month": {
+            "description": "The latest month FRED has both series for, as YYYY-MM.",
+            "title": "Month",
+            "type": "string"
+          },
+          "ratio": {
+            "description": "A barrel of Brent in rupees, the month's average over the year before's.",
+            "title": "Ratio",
+            "type": "number"
+          },
+          "year_before": {
+            "description": "The month a year before it, as YYYY-MM.",
+            "title": "Year Before",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "year_before",
+          "ratio"
+        ],
+        "title": "TrendCalmOilOut",
+        "type": "object"
+      },
       "TrendCalmOut": {
         "properties": {
           "caveats": {
@@ -24844,8 +24951,29 @@
             "title": "Members",
             "type": "array"
           },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
           "next_review": {
             "$ref": "#/components/schemas/TrendCalmNextOut"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/TrendCalmNotesOut"
+          },
+          "oil": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrendCalmOilOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Brent in rupees against a year earlier. None when FRED has no month with both series and the year before."
+          },
+          "pool": {
+            "$ref": "#/components/schemas/TrendCalmPoolOut"
           },
           "record": {
             "$ref": "#/components/schemas/TrendCalmRecordOut"
@@ -24858,6 +24986,11 @@
           "review": {
             "$ref": "#/components/schemas/TrendCalmReviewOut"
           },
+          "rule": {
+            "description": "The rule's key.",
+            "title": "Rule",
+            "type": "string"
+          },
           "rule_text": {
             "items": {
               "type": "string"
@@ -24869,6 +25002,19 @@
             "description": "The rule's version today.",
             "title": "Rule Version",
             "type": "integer"
+          },
+          "shared": {
+            "description": "The ISINs of the members that the other rule's latest review holds too.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Shared",
+            "type": "array"
+          },
+          "shared_with": {
+            "description": "The other rule's name.",
+            "title": "Shared With",
+            "type": "string"
           },
           "taken_at": {
             "format": "date-time",
@@ -24888,6 +25034,13 @@
           }
         },
         "required": [
+          "rule",
+          "name",
+          "pool",
+          "notes",
+          "shared",
+          "shared_with",
+          "oil",
           "rule_version",
           "rule_text",
           "constants",
@@ -25041,6 +25194,33 @@
           "nifty"
         ],
         "title": "TrendCalmPointOut",
+        "type": "object"
+      },
+      "TrendCalmPoolOut": {
+        "properties": {
+          "above": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The more traded stocks the pool skips, to follow \"the\". None when it skips none.",
+            "title": "Above"
+          },
+          "words": {
+            "description": "The stocks the latest review picked from, to follow \"the\": \"200 most traded\".",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "words",
+          "above"
+        ],
+        "title": "TrendCalmPoolOut",
         "type": "object"
       },
       "TrendCalmReasonOut": {
@@ -36226,8 +36406,22 @@
     },
     "/api/trendcalm": {
       "get": {
-        "description": "The rule, its latest published review with its 20 members, the stocks that came and\nwent, and the record. Names no holding.",
+        "description": "A rule, its latest published review with its 20 members, the stocks that came and\nwent, and the record. Names no holding. 404 for a key that names no rule, and before the\nrule's first run.",
         "operationId": "trendcalm_api_trendcalm_get",
+        "parameters": [
+          {
+            "description": "A rule's key: `trend20` or `midcap20`.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "default": "trend20",
+              "description": "A rule's key: `trend20` or `midcap20`.",
+              "title": "Rule",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -36248,6 +36442,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Trendcalm",
@@ -36258,7 +36462,7 @@
     },
     "/api/trendcalm/advice": {
       "post": {
-        "description": "What the latest review means for his Groww holdings and the budget he states: what to\nbuy in the 30 days from a review, what he already holds, and every stock that left which\nhe still holds, read from his own buy dates where his imported trades give them. A read\nthat takes a body, so the amount stays out of URLs and logs.",
+        "description": "What a rule's latest review means for his Groww holdings and the budget he states: what\nto buy in the 30 days from a review, what he already holds, and every stock that left which\nhe still holds, read from his own buy dates where his imported trades give them. Each rule\ncounts his whole Groww book as its own. A read that takes a body, so the amount stays out\nof URLs and logs.",
         "operationId": "trendcalm_advice_api_trendcalm_advice_post",
         "requestBody": {
           "content": {

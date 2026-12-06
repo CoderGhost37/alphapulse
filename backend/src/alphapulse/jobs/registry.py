@@ -255,11 +255,13 @@ JOBS: Mapping[str, Job] = {
         ),
         Job(
             name="trendcalm",
-            description="Works out the Trend 20 rule once each session's closes are "
-            "stored for 95% of its stocks: publishes a review that is due, from the stored "
-            "members of the one before, fills an open review's entry prices once its trade "
-            "session is stored, and stores the record, a fresh walk over all history. Does "
-            "nothing when a run exists for the rule and the latest whole session.",
+            description="Works out each trend rule, Trend 20 and Midcap Trend 20, once each "
+            "session's closes are stored for 95% of its stocks: publishes a review that is "
+            "due, from the stored members of the one before, fills an open review's entry "
+            "prices once its trade session is stored, and stores the record, a fresh walk "
+            "over all history. Does nothing for a rule that has a run for the latest whole "
+            "session. A rule that fails does not stop the other; the run then fails with its "
+            "error.",
             # A few minutes after daily_bars, so a close that lands is used within the hour.
             schedule="12 * * * *",
             run=trendcalm,

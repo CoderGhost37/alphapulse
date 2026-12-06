@@ -3,6 +3,7 @@ review's stays, leaves and cap, and the advice for one book."""
 
 import math
 from array import array
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -163,12 +164,41 @@ def measure(k: int, r12: float = 0.1, vol: float = 0.2, traded: float = 1e6) -> 
 
 
 def test_the_universe_is_the_most_traded_two_hundred_or_sixty_percent_of_the_eligible() -> None:
-    few = rule.board([measure(k, traded=float(k)) for k in range(1, 11)])
-    many = rule.board([measure(k, traded=float(k)) for k in range(1, 401)])
+    few = rule.board([measure(k, traded=float(k)) for k in range(1, 11)], rule.TREND20)
+    many = rule.board([measure(k, traded=float(k)) for k in range(1, 401)], rule.TREND20)
 
     assert [s.isin for s in few.standings] == [isin(k) for k in range(10, 4, -1)]
     assert few.eligible == 10
     assert len(many.standings) == 200
+
+
+def test_the_midcap_pool_is_ranks_101_to_300_by_traded_value_with_no_ceiling() -> None:
+    # Stock k trades k rupees a day, so the 400th is the most traded.
+    found = rule.board([measure(k, traded=float(k)) for k in range(1, 401)], rule.MIDCAP20)
+    # 60% of 320 is 192, short of rank 300: this pool has no such ceiling.
+    wide = rule.board([measure(k, traded=float(k)) for k in range(1, 321)], rule.MIDCAP20)
+
+    assert [s.isin for s in found.standings] == [isin(k) for k in range(300, 100, -1)]
+    assert found.above == {isin(k) for k in range(301, 401)}
+    assert found.eligible == 400
+    assert len(wide.standings) == 200
+
+
+def test_the_midcap_pool_is_smaller_when_fewer_than_300_are_eligible() -> None:
+    some = rule.board([measure(k, traded=float(k)) for k in range(1, 151)], rule.MIDCAP20)
+    none = rule.board([measure(k, traded=float(k)) for k in range(1, 81)], rule.MIDCAP20)
+
+    assert [s.isin for s in some.standings] == [isin(k) for k in range(50, 0, -1)]
+    assert sorted(s.rank for s in some.standings) == list(range(1, 51))
+    assert none.standings == ()
+    assert len(none.above) == 80
+
+
+def test_trend_20s_pool_skips_no_stock() -> None:
+    found = rule.board([measure(k, traded=float(k)) for k in range(1, 401)], rule.TREND20)
+
+    assert [s.isin for s in found.standings] == [isin(k) for k in range(400, 200, -1)]
+    assert found.above == frozenset()
 
 
 def test_the_rank_puts_the_steadiest_rise_first() -> None:
@@ -179,7 +209,8 @@ def test_the_rank_puts_the_steadiest_rise_first() -> None:
             measure(3, r12=0.1, vol=0.1),
             measure(4, r12=-0.2, vol=0.3),
             measure(5, r12=0.0, vol=0.4),
-        ]
+        ],
+        rule.TREND20,
     )
 
     # Five eligible make a universe of three, the most traded, ties by ISIN.
@@ -188,7 +219,7 @@ def test_the_rank_puts_the_steadiest_rise_first() -> None:
 
 
 def test_equal_scores_break_by_isin() -> None:
-    found = rule.board([measure(k) for k in (3, 1, 2, 5, 4)])
+    found = rule.board([measure(k) for k in (3, 1, 2, 5, 4)], rule.TREND20)
 
     assert found.order == [isin(k) for k in (1, 2, 3)]
 
@@ -278,6 +309,41 @@ def test_a_member_is_young_until_a_year_after_entry_by_the_calendar() -> None:
 
     assert isin(1) in {m.isin for m in found.members}
     assert [(x.isin, x.keep_rank) for x in found.leavers] == [(isin(2), 50)]
+
+
+def test_a_member_that_rose_into_the_stocks_the_pool_skips_leaves_as_above() -> None:
+    pool = ranked(list(range(10, 70)))
+    board = Board(pool.eligible, pool.standings, frozenset({isin(1), isin(2)}))
+    prices = {(isin(2), YOUNG): 80.0, (isin(2), SIGNAL): 100.0}
+    found = rule.review(
+        [member(1), member(2, YOUNG, "80"), member(3)],
+        board,
+        SIGNAL,
+        TRADE,
+        lambda _: Decimal("123.4"),
+        {},
+        price_on=lambda stock, day: prices.get((stock, day)),
+    )
+
+    # The young winner stays whatever the pool; the other two left it at opposite ends.
+    assert isin(2) in {m.isin for m in found.members}
+    assert [(x.isin, x.why, x.rank) for x in found.leavers] == [
+        (isin(1), LeftWhy.ABOVE, None),
+        (isin(3), LeftWhy.UNIVERSE, None),
+    ]
+
+
+def test_a_walk_starts_at_the_first_review_that_trades_on_or_after_the_rules_first_day() -> None:
+    d = days(400, date(2024, 1, 1))
+    flat = array("d", [100.0] * len(d))
+    found = rule.History(tuple(d), (isin(1),), (flat,), (flat,), (flat,), rule.Fixes(0, 0, 0))
+    standings = {i: ranked([1]) for i in rule.month_ends(d)}
+
+    early = rule.walk(found, standings, {}, replace(rule.TREND20, first_review=date(2024, 6, 3)))
+    late = rule.walk(found, standings, {}, replace(rule.TREND20, first_review=date(2024, 6, 4)))
+
+    assert [r.trade for r in early] == [date(2024, 6, 3), date(2024, 12, 2), date(2025, 6, 2)]
+    assert [r.trade for r in late] == [date(2024, 12, 2), date(2025, 6, 2)]
 
 
 def test_a_member_outside_the_universe_leaves_unless_it_is_a_young_winner() -> None:
@@ -382,8 +448,69 @@ def test_the_next_review_is_after_the_last_session_of_may_or_november() -> None:
 
 
 def test_the_fingerprint_follows_the_constants() -> None:
-    assert len(rule.fingerprint()) == 64
-    assert rule.fingerprint() == rule.fingerprint()
+    assert len(rule.fingerprint(rule.TREND20)) == 64
+    assert rule.fingerprint(rule.TREND20) == rule.fingerprint(rule.TREND20)
+
+
+def test_trend_20s_fingerprint_is_the_one_its_stored_reviews_carry() -> None:
+    # What main computed before a second rule existed. A different hash here would mark every
+    # stored Trend 20 review and run as another rule's.
+    assert (
+        rule.fingerprint(rule.TREND20)
+        == "35d79d7f754fed7d500345784a171b562e8746ccba6c40f01c3d468f1b0b9603"
+    )
+
+
+def test_each_rule_has_its_own_fingerprint_that_follows_its_pool() -> None:
+    wider = replace(rule.MIDCAP20, size=300)
+
+    assert rule.fingerprint(rule.MIDCAP20) != rule.fingerprint(rule.TREND20)
+    assert rule.fingerprint(wider) != rule.fingerprint(rule.MIDCAP20)
+    assert rule.fingerprint(replace(rule.MIDCAP20, name="Another name")) == rule.fingerprint(
+        rule.MIDCAP20
+    )
+
+
+def test_the_rules_are_listed_by_key_and_each_names_the_other() -> None:
+    assert list(rule.RULES) == ["trend20", "midcap20"]
+    assert rule.RULES["midcap20"].name == "Midcap Trend 20"
+    assert rule.other(rule.TREND20) == rule.MIDCAP20
+    assert rule.other(rule.MIDCAP20) == rule.TREND20
+
+
+def test_each_rules_words_name_its_own_pool() -> None:
+    trend, midcap = rule.rule_text(rule.TREND20), rule.rule_text(rule.MIDCAP20)
+
+    assert trend[0] == (
+        "Twice a year, after the last session of May and November, the rule looks at the 200 "
+        "most traded stocks of today's Nifty 500 that have a clean year of prices."
+    )
+    assert midcap[0] == (
+        "Twice a year, after the last session of May and November, the rule looks at the 101st "
+        "to 300th most traded stocks of today's Nifty 500 that have a clean year of prices."
+    )
+    assert midcap[1:] == trend[1:]
+    assert dict(rule.constants_text(rule.TREND20))["Universe"] == (
+        "The 200 most traded by median daily value over 126 sessions, at most 60% of those eligible"
+    )
+    assert dict(rule.constants_text(rule.MIDCAP20))["Universe"] == (
+        "The 101st to 300th most traded by median daily value over 126 sessions, fewer when "
+        "fewer are eligible"
+    )
+    assert (rule.pool_words(rule.TREND20), rule.above_words(rule.TREND20)) == (
+        "200 most traded",
+        None,
+    )
+    assert (rule.pool_words(rule.MIDCAP20), rule.above_words(rule.MIDCAP20)) == (
+        "101st to 300th most traded",
+        "100 most traded",
+    )
+
+
+def test_a_reviews_pool_is_worded_by_how_many_stocks_it_held() -> None:
+    assert rule.pool_words(rule.TREND20, 187) == "187 most traded"
+    assert rule.pool_words(rule.MIDCAP20, 179) == "101st to 279th most traded"
+    assert rule.pool_words(rule.MIDCAP20, 200) == rule.pool_words(rule.MIDCAP20)
 
 
 # ---------------------------------------------------------------- advice
@@ -598,7 +725,7 @@ def test_nothing_is_sized_while_his_book_is_unknown() -> None:
 
 
 def test_the_exact_rule_says_the_sector_cap_is_tested_on_entry_only() -> None:
-    caps = dict(rule.constants_text())["Sector cap"]
+    caps = dict(rule.constants_text(rule.TREND20))["Sector cap"]
 
     assert "tested when a stock enters" in caps
     assert "never sold for its sector" in caps

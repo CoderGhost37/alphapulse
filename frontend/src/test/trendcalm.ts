@@ -1,7 +1,7 @@
 import type { TrendCalm, TrendCalmAdvice, TrendCalmBuy, TrendCalmMember } from '../api/trendcalm'
 
 // A Trend 20 page and advice to build tests on: an open review with two sized buys, one held
-// member and one held leaver.
+// member and one held leaver. `midcapPage` is the same review as the midcap rule words it.
 
 export function member(name: string, overrides: Partial<TrendCalmMember> = {}): TrendCalmMember {
   return {
@@ -26,6 +26,13 @@ export const MEMBERS = [member('Multi Commodity', { since: '2024-12-02', sector_
 export function page(overrides: Partial<TrendCalm> = {}): TrendCalm {
   const period = (key: string, start: string, end: string, rule: string) => ({ key, start, end, rule, gross: '15.87', nifty: '11.05', basket: '13.69' })
   return {
+    rule: 'trend20',
+    name: 'Trend 20',
+    pool: { words: '200 most traded', above: null },
+    notes: { pool: null, members: null, record: null, fall: null },
+    shared: [],
+    shared_with: 'Midcap Trend 20',
+    oil: { month: '2026-10', year_before: '2025-10', ratio: 2.0836 },
     rule_version: 2,
     first_published: null,
     waiting: null,
@@ -94,6 +101,8 @@ export function buy(name: string, overrides: Partial<TrendCalmBuy> = {}): TrendC
 
 export function advice(overrides: Partial<TrendCalmAdvice> = {}): TrendCalmAdvice {
   return {
+    pool: { words: '200 most traded', above: null },
+    shared: [],
     budget: '150000.00',
     slot: '7500.00',
     sizing: true,
@@ -130,4 +139,21 @@ export function advice(overrides: Partial<TrendCalmAdvice> = {}): TrendCalmAdvic
     buy_charges: '9.12',
     ...overrides,
   }
+}
+
+/** The page as the midcap rule's response words it: its name, its pool and what the research found. */
+export function midcapPage(overrides: Partial<TrendCalm> = {}): TrendCalm {
+  return page({
+    rule: 'midcap20',
+    name: 'Midcap Trend 20',
+    pool: { words: '101st to 300th most traded', above: '100 most traded' },
+    notes: {
+      pool: "Ranks 101 to 300 by traded value among eligible stocks of today's Nifty 500.",
+      members: 'About 8 of its 20 stocks are usually in Trend 20 too; each rule counts your whole Groww book as its own.',
+      record: 'Research replay from May 2012, May and November reviews, sold and taxed: 30.6% a year.',
+      fall: "Since 2012 the replay's worst fall was about 35% on these dates (about 50% on the worst timing).",
+    },
+    shared_with: 'Trend 20',
+    ...overrides,
+  })
 }

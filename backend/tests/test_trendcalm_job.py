@@ -1,7 +1,9 @@
-"""The trendcalm job, which runs the Trend 20 rule: it stores the starting review and a run
+"""The trendcalm job, which runs each trend rule: it stores the starting review and a run
 once, waits for a whole session, publishes a due review open and closes it when its trade
-session arrives."""
+session arrives. Each rule keeps its own reviews and runs, and one failing leaves the other
+alone."""
 
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -10,6 +12,7 @@ from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session
 from trendcalm_seed import SIGNAL, isin, market, sessions, weekdays
 
+from alphapulse.jobs.job import JobContext, log_failure
 from alphapulse.jobs.registry import JOBS
 from alphapulse.models import CorporateAction, PriceBar, TrendCalmReview, TrendCalmRun
 from alphapulse.models.enums import CorporateActionType, Source
@@ -28,7 +31,7 @@ def seeded(clean_ops: Engine) -> dict[int, int]:
 
 
 def take(engine: Engine) -> int:
-    return store.take(engine, NOW)
+    return store.take(engine, NOW, [rule.TREND20])
 
 
 def reviews(engine: Engine) -> list[TrendCalmReview]:
@@ -66,7 +69,7 @@ def test_the_first_run_stores_the_latest_review_publishes_the_due_one_open_and_a
         (date(2024, 11, 29), date(2024, 12, 2), False),
         (SIGNAL, TRADE, True),
     ]
-    assert all(r.fingerprint == rule.fingerprint() for r in stored)
+    assert all(r.fingerprint == rule.fingerprint(rule.TREND20) for r in stored)
     first, due = stored
     assert all(m["entry_price"] is not None for m in first.members["rows"])
     assert len(due.members["rows"]) == rule.SLOTS
@@ -235,7 +238,7 @@ def test_a_review_under_a_new_rule_starts_from_the_stored_members(
 
     december = reviews(clean_ops)[-1]
     assert december.trade_date == date(2025, 12, 1)
-    assert december.fingerprint == rule.fingerprint()
+    assert december.fingerprint == rule.fingerprint(rule.TREND20)
     named = {m["isin"] for m in december.members["rows"]} | {
         x["isin"] for x in december.leavers["rows"]
     }
@@ -501,3 +504,114 @@ def test_an_open_review_whose_trade_date_is_still_to_come_is_not_a_wait(
         assert run is not None
         assert run.record["waiting"] is None
     assert take(clean_ops) == 0
+
+
+@pytest.fixture
+def wide(clean_ops: Engine) -> dict[int, int]:
+    """Enough members that some are below the 100 most traded, where the midcap rule picks."""
+    with Session(clean_ops) as session:
+        ids = market(session, stocks=130)
+        session.commit()
+    return ids
+
+
+def take_all(engine: Engine) -> int:
+    return store.take(engine, NOW, rule.RULES.values())
+
+
+def of(engine: Engine, spec: rule.RuleSpec) -> list[TrendCalmReview]:
+    with Session(engine) as session:
+        return store.stored_reviews(session, spec)
+
+
+def runs_of(engine: Engine, spec: rule.RuleSpec) -> list[date]:
+    with Session(engine) as session:
+        return list(
+            session.scalars(
+                select(TrendCalmRun.last_session)
+                .where(TrendCalmRun.rule == spec.key)
+                .order_by(TrendCalmRun.id)
+            )
+        )
+
+
+def test_the_job_stores_each_rules_reviews_on_the_same_dates_and_a_run_for_each(
+    clean_ops: Engine, wide: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        context = JobContext(
+            run_id=0, session=session, started_at=NOW, scheduled_for=None, on_failure=log_failure
+        )
+        assert JOBS["trendcalm"].run(context) == 6
+
+    held = {}
+    for spec in rule.RULES.values():
+        stored = of(clean_ops, spec)
+        assert [(r.signal_date, r.trade_date, r.open, r.starting_point) for r in stored] == [
+            (date(2024, 11, 29), date(2024, 12, 2), False, True),
+            (SIGNAL, TRADE, True, False),
+        ]
+        assert all(r.fingerprint == rule.fingerprint(spec) for r in stored)
+        assert runs_of(clean_ops, spec) == [SIGNAL]
+        held[spec.key] = {m["isin"] for m in stored[-1].members["rows"]}
+    assert all(held.values())
+    assert not held["trend20"] & held["midcap20"]
+
+
+def test_the_midcap_rule_picks_only_below_the_hundred_most_traded(
+    clean_ops: Engine, wide: dict[int, int]
+) -> None:
+    take_all(clean_ops)
+
+    with Session(clean_ops) as session:
+        stocks = store.universe(session)
+        found = store.market(session, stocks, SIGNAL)
+    eligible = found.measures[max(found.measures)]
+    top = {m.isin for m in sorted(eligible, key=lambda m: (-m.traded, m.isin))[:100]}
+    midcap = of(clean_ops, rule.MIDCAP20)[-1]
+
+    rows = midcap.members["rows"]
+    assert midcap.universe_size == len(eligible) - 100
+    assert not top & set(midcap.entrants["rows"])
+    # A member that has since risen into the hundred stays only as a young winner.
+    assert all(m["rank"] is None and m["kept_young"] for m in rows if m["isin"] in top)
+    assert any(m["isin"] not in top for m in rows)
+    assert of(clean_ops, rule.TREND20)[-1].universe_size == len(eligible) * 60 // 100
+
+
+def test_a_rule_that_fails_leaves_the_other_rule_its_run_and_fails_the_job(
+    clean_ops: Engine, wide: dict[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = backtest.record
+
+    def broken(found: backtest.Inputs, reviews: Sequence[rule.Review]) -> dict[str, object]:
+        if found.spec == rule.TREND20:
+            raise RuntimeError("the record broke")
+        return record(found, reviews)
+
+    monkeypatch.setattr(backtest, "record", broken)
+    with pytest.raises(store.RuleFailedError, match=r"^Trend 20: RuntimeError: the record broke$"):
+        take_all(clean_ops)
+
+    assert runs_of(clean_ops, rule.TREND20) == []
+    assert runs_of(clean_ops, rule.MIDCAP20) == [SIGNAL]
+    assert len(of(clean_ops, rule.TREND20)) == 2
+
+    monkeypatch.undo()
+
+    assert take_all(clean_ops) == 1
+    assert runs_of(clean_ops, rule.TREND20) == [SIGNAL]
+    assert runs_of(clean_ops, rule.MIDCAP20) == [SIGNAL]
+
+
+def test_each_rule_keeps_its_own_newest_runs(clean_ops: Engine, wide: dict[int, int]) -> None:
+    take_all(clean_ops)
+    for day in weekdays(TRADE, date(2025, 6, 5)):
+        with Session(clean_ops) as session:
+            sessions(session, [day], wide)
+            session.commit()
+        take_all(clean_ops)
+
+    kept = [date(2025, 6, 3), date(2025, 6, 4), date(2025, 6, 5)][-store.RUNS_KEPT :]
+    assert runs_of(clean_ops, rule.TREND20) == kept
+    assert runs_of(clean_ops, rule.MIDCAP20) == kept

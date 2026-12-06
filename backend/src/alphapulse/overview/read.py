@@ -599,7 +599,7 @@ class TrendCalmList:
 
 def trend_calm_list(session: Session) -> TrendCalmList | None:
     """The latest stored review's members, or None before any review is stored."""
-    review = trendcalm_store.latest_review(session)
+    review = trendcalm_store.latest_review(session, trendcalm_rule.TREND20)
     if review is None:
         return None
     return TrendCalmList(
@@ -849,7 +849,7 @@ def trend_calm_rule(
     """`row` is the latest stored review, as `lists` read it. The record and its waiting state
     are the stored run's, as the Trend 20 page reads them.
     """
-    run = trendcalm_store.latest_run(session)
+    run = trendcalm_store.latest_run(session, trendcalm_rule.TREND20)
     waiting = None if run is None else _waiting(run.record)
     if row is None and waiting is not None:
         return (
@@ -859,7 +859,7 @@ def trend_calm_rule(
     if row is None or run is None:
         return TREND_CALM_MISSING
     review = trendcalm_store.as_review(row)
-    start = trendcalm_store.starting_point(session)
+    start = trendcalm_store.starting_point(session, trendcalm_rule.TREND20)
     _, trade = trendcalm_rule.next_review(review.signal, load_calendar(session))
     record = run.record
     whole = next((p for p in record.get("periods", []) if p.get("key") == "whole"), None)

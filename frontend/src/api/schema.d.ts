@@ -2589,8 +2589,9 @@ export interface paths {
         };
         /**
          * Trendcalm
-         * @description The rule, its latest published review with its 20 members, the stocks that came and
-         *     went, and the record. Names no holding.
+         * @description A rule, its latest published review with its 20 members, the stocks that came and
+         *     went, and the record. Names no holding. 404 for a key that names no rule, and before the
+         *     rule's first run.
          */
         get: operations["trendcalm_api_trendcalm_get"];
         put?: never;
@@ -2612,10 +2613,11 @@ export interface paths {
         put?: never;
         /**
          * Trendcalm Advice
-         * @description What the latest review means for his Groww holdings and the budget he states: what to
-         *     buy in the 30 days from a review, what he already holds, and every stock that left which
-         *     he still holds, read from his own buy dates where his imported trades give them. A read
-         *     that takes a body, so the amount stays out of URLs and logs.
+         * @description What a rule's latest review means for his Groww holdings and the budget he states: what
+         *     to buy in the 30 days from a review, what he already holds, and every stock that left which
+         *     he still holds, read from his own buy dates where his imported trades give them. Each rule
+         *     counts his whole Groww book as its own. A read that takes a body, so the amount stays out
+         *     of URLs and logs.
          */
         post: operations["trendcalm_advice_api_trendcalm_advice_post"];
         delete?: never;
@@ -6393,7 +6395,7 @@ export interface components {
          * LeftWhy
          * @enum {string}
          */
-        LeftWhy: "rank" | "universe";
+        LeftWhy: "rank" | "universe" | "above";
         /** LeverageLimitIn */
         LeverageLimitIn: {
             /**
@@ -12934,6 +12936,12 @@ export interface components {
              * @example 150000
              */
             budget: string;
+            /**
+             * Rule
+             * @description A rule's key.
+             * @default trend20
+             */
+            rule: string;
         };
         /** TrendCalmAdviceOut */
         TrendCalmAdviceOut: {
@@ -12971,11 +12979,17 @@ export interface components {
              * Format: date
              */
             next_review: string;
+            pool: components["schemas"]["TrendCalmPoolOut"];
             /**
              * Review Date
              * Format: date
              */
             review_date: string;
+            /**
+             * Shared
+             * @description The ISINs among the buys, the held and the left that the other rule's latest review holds.
+             */
+            shared: string[];
             /**
              * Sizes Until
              * @description The last day the sizes are good for: the window's end, or sooner the last day Groww's sync counts as fresh. None when nothing is sized.
@@ -13225,6 +13239,50 @@ export interface components {
              */
             trade_date: string;
         };
+        /**
+         * TrendCalmNotesOut
+         * @description What the research found about this rule, each shown beside what it qualifies.
+         */
+        TrendCalmNotesOut: {
+            /**
+             * Fall
+             * @description Beside the record's worst fall.
+             */
+            fall: string | null;
+            /**
+             * Members
+             * @description Beside the members.
+             */
+            members: string | null;
+            /**
+             * Pool
+             * @description Beside the exact rule.
+             */
+            pool: string | null;
+            /**
+             * Record
+             * @description Beside the record's headline figures.
+             */
+            record: string | null;
+        };
+        /** TrendCalmOilOut */
+        TrendCalmOilOut: {
+            /**
+             * Month
+             * @description The latest month FRED has both series for, as YYYY-MM.
+             */
+            month: string;
+            /**
+             * Ratio
+             * @description A barrel of Brent in rupees, the month's average over the year before's.
+             */
+            ratio: number;
+            /**
+             * Year Before
+             * @description The month a year before it, as YYYY-MM.
+             */
+            year_before: string;
+        };
         /** TrendCalmOut */
         TrendCalmOut: {
             /** Caveats */
@@ -13238,7 +13296,13 @@ export interface components {
             leavers: components["schemas"]["TrendCalmLeaverOut"][];
             /** Members */
             members: components["schemas"]["TrendCalmMemberOut"][];
+            /** Name */
+            name: string;
             next_review: components["schemas"]["TrendCalmNextOut"];
+            notes: components["schemas"]["TrendCalmNotesOut"];
+            /** @description Brent in rupees against a year earlier. None when FRED has no month with both series and the year before. */
+            oil: components["schemas"]["TrendCalmOilOut"] | null;
+            pool: components["schemas"]["TrendCalmPoolOut"];
             record: components["schemas"]["TrendCalmRecordOut"];
             /**
              * Restated
@@ -13246,6 +13310,11 @@ export interface components {
              */
             restated: boolean;
             review: components["schemas"]["TrendCalmReviewOut"];
+            /**
+             * Rule
+             * @description The rule's key.
+             */
+            rule: string;
             /** Rule Text */
             rule_text: string[];
             /**
@@ -13253,6 +13322,16 @@ export interface components {
              * @description The rule's version today.
              */
             rule_version: number;
+            /**
+             * Shared
+             * @description The ISINs of the members that the other rule's latest review holds too.
+             */
+            shared: string[];
+            /**
+             * Shared With
+             * @description The other rule's name.
+             */
+            shared_with: string;
             /**
              * Taken At
              * Format: date-time
@@ -13335,6 +13414,19 @@ export interface components {
             nifty: string;
             /** Rule */
             rule: string;
+        };
+        /** TrendCalmPoolOut */
+        TrendCalmPoolOut: {
+            /**
+             * Above
+             * @description The more traded stocks the pool skips, to follow "the". None when it skips none.
+             */
+            above: string | null;
+            /**
+             * Words
+             * @description The stocks the latest review picked from, to follow "the": "200 most traded".
+             */
+            words: string;
         };
         /** TrendCalmReasonOut */
         TrendCalmReasonOut: {
@@ -20271,7 +20363,10 @@ export interface operations {
     };
     trendcalm_api_trendcalm_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A rule's key: `trend20` or `midcap20`. */
+                rule?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -20294,6 +20389,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
