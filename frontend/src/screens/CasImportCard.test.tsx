@@ -35,7 +35,7 @@ function result(checkedOnly: boolean): CasImport {
   return {
     checked_only: checkedOnly,
     import_id: checkedOnly ? null : 3,
-    parser: 'cas/1; casparser 1.4.1; pypdfium2 5.15.2',
+    parser: 'cas/2; casparser 1.4.1; pypdfium2 5.15.2',
     file_type: 'CAMS',
     period_from: '2016-01-01',
     period_to: '2026-12-04',
@@ -88,7 +88,7 @@ const RECORD: CasImportRecord = {
   file_type: 'CAMS',
   period_from: '2016-01-01',
   period_to: '2026-11-28',
-  parser: 'cas/1; casparser 1.4.1; pypdfium2 5.15.2',
+  parser: 'cas/2; casparser 1.4.1; pypdfium2 5.15.2',
   schemes: 2,
   imported: 1,
   already_imported: 0,
@@ -172,7 +172,10 @@ describe('CAS upload on Portfolio', () => {
     await user.click(form.getByRole('button', { name: 'Import' }))
 
     expect(await screen.findByText(/Imported: 1 scheme imported with 24 transactions/)).toBeInTheDocument()
+    // Once imported, the card lets go of the statement and its password.
     expect(form.getByLabelText('Statement password')).toHaveValue('')
+    expect((form.getByLabelText('Detailed CAS (PDF)') as HTMLInputElement).files).toHaveLength(0)
+    expect(form.getByRole('button', { name: 'Check' })).toBeDisabled()
     await waitFor(() =>
       expect(sent).toEqual([
         { check: 'true', fields: { file: 'file:cas.pdf', password: 'Tulip-Orbit-7319' } },

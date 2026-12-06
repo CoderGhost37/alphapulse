@@ -118,15 +118,23 @@ function LastImport({ record }: { record: CasImportRecord }) {
 }
 
 export function CasImportCard() {
-  const upload = useUploadCas()
-  const imports = useCasImports()
   const [file, setFile] = useState<File | null>(null)
   const [password, setPassword] = useState('')
+  // A new key empties the file input once the statement is no longer needed.
+  const [picker, setPicker] = useState(0)
+  const upload = useUploadCas(() => (file && password ? { file, password } : null))
+  const imports = useCasImports()
   const checked = upload.data?.checked_only ? upload.data : null
   const ready = file !== null && password !== '' && !upload.isPending
 
   function changed() {
     upload.reset()
+  }
+
+  function release() {
+    setFile(null)
+    setPassword('')
+    setPicker((n) => n + 1)
   }
 
   return (
@@ -150,6 +158,7 @@ export function CasImportCard() {
           <label className={styles.field}>
             <span className={styles.label}>Detailed CAS (PDF)</span>
             <Input
+              key={picker}
               type="file"
               accept=".pdf,application/pdf"
               onChange={(event) => {
@@ -172,20 +181,13 @@ export function CasImportCard() {
           </label>
         </div>
         <div className={styles.actions}>
-          <Button disabled={!ready} onClick={() => file && upload.mutate({ file, password, check: true })}>
+          <Button disabled={!ready} onClick={() => upload.mutate({ check: true })}>
             {upload.isPending && !checked ? 'Reading…' : 'Check'}
           </Button>
           <Button
             variant="primary"
             disabled={!ready || checked === null}
-            onClick={() =>
-              file &&
-              checked &&
-              upload.mutate(
-                { file, password, check: false, digest: checked.digest },
-                { onSuccess: () => setPassword('') },
-              )
-            }
+            onClick={() => checked && upload.mutate({ check: false, digest: checked.digest }, { onSuccess: release })}
           >
             {upload.isPending && checked ? 'Importing…' : 'Import'}
           </Button>

@@ -393,8 +393,9 @@ export interface paths {
          *     `source = cas` and audited as `transaction_import`, only when they account for its whole
          *     holding: its lots, rebuilt FIFO, end at exactly the statement's closing units. Any other
          *     scheme is left untouched and listed with every reason. A row already stored is never stored
-         *     again. With `digest`, the import is refused unless the statement reads as it did when
-         *     checked. The PDF and the password are never stored or logged.
+         *     again. With `digest`, the import is refused unless it would write and block exactly what
+         *     the check said, so a changed statement or a book changed since the check is caught. The PDF
+         *     and the password are never stored or logged.
          */
         post: operations["import_cas_api_cas_imports_post"];
         delete?: never;
@@ -3732,7 +3733,7 @@ export interface components {
             checked_only: boolean;
             /**
              * Digest
-             * @description Send it back with the import to be sure it imports what was checked.
+             * @description A digest of the statement and of what the import writes and blocks against the book as it is. Send it back with the import to be sure it does what was checked.
              */
             digest: string;
             /**

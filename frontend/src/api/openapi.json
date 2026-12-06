@@ -1978,7 +1978,7 @@
             "type": "boolean"
           },
           "digest": {
-            "description": "Send it back with the import to be sure it imports what was checked.",
+            "description": "A digest of the statement and of what the import writes and blocks against the book as it is. Send it back with the import to be sure it does what was checked.",
             "title": "Digest",
             "type": "string"
           },
@@ -29375,7 +29375,7 @@
         ]
       },
       "post": {
-        "description": "Read a CAMS and KFintech Detailed CAS as it arrived by email, with the password chosen\nwhen it was requested, in a child process. A scheme's rows are stored, with\n`source = cas` and audited as `transaction_import`, only when they account for its whole\nholding: its lots, rebuilt FIFO, end at exactly the statement's closing units. Any other\nscheme is left untouched and listed with every reason. A row already stored is never stored\nagain. With `digest`, the import is refused unless the statement reads as it did when\nchecked. The PDF and the password are never stored or logged.",
+        "description": "Read a CAMS and KFintech Detailed CAS as it arrived by email, with the password chosen\nwhen it was requested, in a child process. A scheme's rows are stored, with\n`source = cas` and audited as `transaction_import`, only when they account for its whole\nholding: its lots, rebuilt FIFO, end at exactly the statement's closing units. Any other\nscheme is left untouched and listed with every reason. A row already stored is never stored\nagain. With `digest`, the import is refused unless it would write and block exactly what\nthe check said, so a changed statement or a book changed since the check is caught. The PDF\nand the password are never stored or logged.",
         "operationId": "import_cas_api_cas_imports_post",
         "parameters": [
           {
