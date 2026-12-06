@@ -373,6 +373,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cas/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Cas Imports
+         * @description The latest imports, newest first, each with the schemes it blocked.
+         */
+        get: operations["list_cas_imports_api_cas_imports_get"];
+        put?: never;
+        /**
+         * Import Cas
+         * @description Read a CAMS and KFintech Detailed CAS as it arrived by email, with the password chosen
+         *     when it was requested, in a child process. A scheme's rows are stored, with
+         *     `source = cas` and audited as `transaction_import`, only when they account for its whole
+         *     holding: its lots, rebuilt FIFO, end at exactly the statement's closing units. Any other
+         *     scheme is left untouched and listed with every reason. A row already stored is never stored
+         *     again. With `digest`, the import is refused unless the statement reads as it did when
+         *     checked. The PDF and the password are never stored or logged.
+         */
+        post: operations["import_cas_api_cas_imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/companies/{isin}/reports": {
         parameters: {
             query?: never;
@@ -3680,6 +3710,154 @@ export interface components {
          * @enum {string}
          */
         CaptureOutcome: "unchanged" | "in_use" | "history";
+        /** CasBlockedOut */
+        CasBlockedOut: {
+            /** Amc */
+            amc: string;
+            /** Name */
+            name: string;
+            /** Reasons */
+            reasons: string[];
+        };
+        /** CasImportOut */
+        CasImportOut: {
+            /** Already Imported */
+            already_imported: number;
+            /** Blocked */
+            blocked: number;
+            /**
+             * Checked Only
+             * @description True when nothing was written.
+             */
+            checked_only: boolean;
+            /**
+             * Digest
+             * @description Send it back with the import to be sure it imports what was checked.
+             */
+            digest: string;
+            /**
+             * File Type
+             * @description CAMS or KFINTECH.
+             */
+            file_type: string;
+            /** Folios */
+            folios: number;
+            /** Import Id */
+            import_id: number | null;
+            /** Imported */
+            imported: number;
+            /** Parser */
+            parser: string;
+            /** Period From */
+            period_from: string | null;
+            /**
+             * Period To
+             * Format: date
+             */
+            period_to: string;
+            /** Schemes */
+            schemes: components["schemas"]["CasSchemeOut"][];
+            /** Transactions Added */
+            transactions_added: number;
+            /** Transactions On File */
+            transactions_on_file: number;
+            /**
+             * Warnings
+             * @description casparser's warnings that name no scheme.
+             */
+            warnings: string[];
+        };
+        /** CasImportRecordOut */
+        CasImportRecordOut: {
+            /** Already Imported */
+            already_imported: number;
+            /** Blocked */
+            blocked: number;
+            /** Blocked Schemes */
+            blocked_schemes: components["schemas"]["CasBlockedOut"][];
+            /** File Type */
+            file_type: string;
+            /** Id */
+            id: number;
+            /** Imported */
+            imported: number;
+            /**
+             * Imported At
+             * Format: date-time
+             */
+            imported_at: string;
+            /** Parser */
+            parser: string;
+            /** Period From */
+            period_from: string | null;
+            /**
+             * Period To
+             * Format: date
+             */
+            period_to: string;
+            /** Schemes */
+            schemes: number;
+            /** Transactions Added */
+            transactions_added: number;
+            /** Transactions On File */
+            transactions_on_file: number;
+        };
+        /** CasSchemeOut */
+        CasSchemeOut: {
+            /**
+             * Added
+             * @description Transactions written, or that an import would write.
+             */
+            added: number;
+            /** Amc */
+            amc: string;
+            /**
+             * Amfi Code
+             * @description The stored AMFI scheme it was matched to.
+             */
+            amfi_code: number | null;
+            /**
+             * Closing Units
+             * @description The statement's closing units.
+             */
+            closing_units: string;
+            /** Folio */
+            folio: string;
+            /**
+             * Held Units
+             * @description What the lots hold on the statement's last day. Null when blocked.
+             */
+            held_units: string | null;
+            /** Isin */
+            isin: string | null;
+            /**
+             * Name
+             * @description The scheme's name as the statement prints it.
+             */
+            name: string;
+            /**
+             * Notes
+             * @description What was left out without harm, such as a cash IDCW.
+             */
+            notes: string[];
+            /**
+             * On File
+             * @description Rows an earlier statement had stored already.
+             */
+            on_file: number;
+            /**
+             * Reasons
+             * @description Every reason it was blocked.
+             */
+            reasons: string[];
+            /**
+             * Rows
+             * @description Rows that move units, after fees and reversals are folded.
+             */
+            rows: number;
+            /** @description imported: its rows are in the ledger now (or would be, when only checking). already_imported: every row was stored before. blocked: nothing of it was written. */
+            verdict: components["schemas"]["alphapulse__cas__importer__Verdict"];
+        };
         /** CategoryOut */
         CategoryOut: {
             /** Count */
@@ -12907,7 +13085,7 @@ export interface components {
              */
             trades: number;
             /** @description imported: its trades are in the ledger now (or would be, when only checking). already_imported: every trade on file was stored before. skipped: nothing of it was written. */
-            verdict: components["schemas"]["Verdict"];
+            verdict: components["schemas"]["alphapulse__groww__trade_import__Verdict"];
         };
         /**
          * TransactionType
@@ -13967,11 +14145,6 @@ export interface components {
          */
         ValueStatus: "scored" | "unscored" | "skipped" | "missing";
         /**
-         * Verdict
-         * @enum {string}
-         */
-        Verdict: "imported" | "already_imported" | "skipped";
-        /**
          * VolumeSpike
          * @description The session's volume is at least a multiple of the average of the `window` sessions
          *     before it. Re-arms when a session's volume is below the multiple.
@@ -14480,6 +14653,11 @@ export interface components {
          * @enum {string}
          */
         ZKind: "across_sectors" | "own_history";
+        /**
+         * Verdict
+         * @enum {string}
+         */
+        alphapulse__cas__importer__Verdict: "imported" | "already_imported" | "blocked";
         /** CloseOut */
         alphapulse__dossier_api__CloseOut: {
             /**
@@ -14494,6 +14672,11 @@ export interface components {
              */
             day: string;
         };
+        /**
+         * Verdict
+         * @enum {string}
+         */
+        alphapulse__groww__trade_import__Verdict: "imported" | "already_imported" | "skipped";
         /** CloseOut */
         alphapulse__reports_api__CloseOut: {
             /**
@@ -15333,6 +15516,124 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_cas_imports_api_cas_imports_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CasImportRecordOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_cas_api_cas_imports_post: {
+        parameters: {
+            query?: {
+                /** @description Only say what an import would do, and write nothing. */
+                check?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    digest?: string;
+                    /** Format: binary */
+                    file: string;
+                    /** Format: password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The statement was only checked. Nothing was written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CasImportOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CasImportOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
