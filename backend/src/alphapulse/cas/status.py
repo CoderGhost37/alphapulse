@@ -8,9 +8,12 @@ units may be stale. A holding the latest import blocked, one it confirmed whose 
 statement's last day have changed since, one with CAS rows it did not list, and one entered by
 hand in a folio it covers but does not list (the registrar shows no units of it there) keep their
 verdict and every sale withheld until a statement confirms them. A Detailed CAS lists every
-scheme with units in each folio it covers. A holding entered by hand in a folio no statement
-covers is not affected. An import recorded before the import named the holdings it confirmed
-withholds every holding with CAS rows until the statement is imported again.
+scheme with units in each folio it covers, and a folio counts as covered when the statement
+lists it at all, even with only an empty scheme. A holding entered by hand in a folio no
+statement covers is not affected, nor is one entered by hand that held no units on the
+statement's last day, such as a fund bought after it. An import recorded before the import
+named the holdings it confirmed withholds every holding with CAS rows until the statement is
+imported again.
 """
 
 from dataclasses import dataclass
@@ -130,7 +133,9 @@ def cas_book(session: Session, held: list[tuple[int, int]]) -> CasBook:
     for item in details.get("blocked", []):
         for account_id in item.get("account_ids", []):
             blocked.setdefault((account_id, item.get("amfi_code")), []).extend(item["reasons"])
-    covered = {account_id for account_id, _ in [*confirmed, *blocked]}
+    covered = {account_id for account_id, _ in [*confirmed, *blocked]} | set(
+        details.get("folios", [])
+    )
     units = _units_on(session, held, on)
     checks = {}
     for account_id, scheme_id in held:
@@ -144,6 +149,12 @@ def cas_book(session: Session, held: list[tuple[int, int]]) -> CasBook:
             continue
         elif (account_id, None) in blocked:
             state, reasons = CasState.UNNAMED, tuple(blocked[account_id, None])
+        elif (account_id, scheme_id) not in by_cas and units.get(
+            (account_id, scheme_id), Decimal(0)
+        ) == Decimal(0):
+            # Entered by hand and held no units on the statement's last day, as when bought
+            # after it: the registrar showing none agrees with the ledger.
+            continue
         else:
             state, reasons = CasState.UNLISTED, ()
         checks[account_id, scheme_id] = CasCheck(state, on, reasons)

@@ -1539,6 +1539,36 @@ def test_a_fund_entered_by_hand_in_a_folio_the_statement_covers_but_does_not_lis
     assert found.check(alpha, stored[LIQUID_CODE].id).state is CasState.UNLISTED  # type: ignore[union-attr]
 
 
+def test_a_folio_listed_with_only_an_empty_scheme_is_still_covered(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    alpha = accounts.create_account(session, AccountKind.FOLIO, *ALPHA, now=NOW).id
+    entry = Entry(TransactionType.BUY, date(2026, 3, 2), D(8), D(2500), D(0), False, None)
+    ledger.add_transaction(session, alpha, SchemeRef(LIQUID_CODE), entry, now=NOW)
+
+    # The statement lists the folio, but only a scheme that holds nothing and moved nothing.
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=[])]}))
+
+    details = session.scalars(select(CasImport)).one().details
+    assert (details["reconciled"], details["folios"]) == ([], [alpha])
+    found = cas_book(session, [(alpha, stored[LIQUID_CODE].id)])
+    assert found.check(alpha, stored[LIQUID_CODE].id).state is CasState.UNLISTED  # type: ignore[union-attr]
+
+
+def test_a_fund_entered_by_hand_after_the_statements_last_day_is_not_withheld(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}))
+    alpha = session.scalars(select(Account.id)).one()
+    # Bought in the same folio the day after the statement ends.
+    entry = Entry(TransactionType.BUY, date(2026, 12, 5), D(8), D(2500), D(0), False, None)
+    ledger.add_transaction(session, alpha, SchemeRef(LIQUID_CODE), entry, now=NOW)
+
+    found = cas_book(session, [(alpha, stored[LIQUID_CODE].id)])
+
+    assert found.check(alpha, stored[LIQUID_CODE].id) is None
+
+
 def record(session: Session, details: dict[str, object]) -> None:
     session.add(
         CasImport(

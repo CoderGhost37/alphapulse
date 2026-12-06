@@ -1095,14 +1095,22 @@ def _folio_accounts(session: Session, number: str, amc: str) -> list[int]:
 
 
 def _details(
-    session: Session, result_outcomes: tuple[Outcome, ...], warnings: tuple[str, ...]
+    session: Session, result_outcomes: tuple[Outcome, ...], statement: CasStatement
 ) -> dict[str, Any]:
     """What the import page lists, and the holdings the import reconciled, with the closing units
     it confirmed, or blocked, by account id and AMFI code, which the fund advice reads
     (`cas/status.py`). A blocked scheme names every folio account it may be, and its AMFI code
-    only when the scheme could be named.
+    only when the scheme could be named. `folios` is every folio account the statement covers,
+    read from the statement itself, so a folio whose only scheme is empty still counts.
     """
     return {
+        "folios": sorted(
+            {
+                account_id
+                for folio in statement.folios
+                for account_id in _folio_accounts(session, folio.number, folio.amc)
+            }
+        ),
         "blocked": [
             {
                 "amc": o.amc,
@@ -1120,7 +1128,7 @@ def _details(
             if o.verdict is not Verdict.BLOCKED and o.account_id is not None
         ],
         "notes": [note for o in result_outcomes for note in o.notes],
-        "warnings": list(warnings),
+        "warnings": list(statement.warnings),
     }
 
 
@@ -1222,7 +1230,7 @@ def import_statement(
             blocked=sum(1 for o in outcomes if o.verdict is Verdict.BLOCKED),
             transactions_added=sum(o.added for o in outcomes),
             transactions_on_file=sum(o.on_file for o in outcomes),
-            details=_details(session, outcomes, statement.warnings),
+            details=_details(session, outcomes, statement),
         )
         session.add(row)
         session.flush()
