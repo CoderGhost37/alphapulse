@@ -439,8 +439,11 @@ def _holding(row: read.HeldAdvice) -> MfHoldingOut:
 @advice_router.get("/advice")
 def get_advice(db: Db, now: Now) -> MfAdviceOut:
     """His four goals and a verdict on each fund he holds in a folio, with its reason, when to
-    act and the tax and exit load of acting now or waiting. Worked out when read.
+    act and the tax and exit load of acting now or waiting. Worked out when read, from one
+    snapshot, so an import committed meanwhile cannot mix the statement it checks against with
+    the lots it sizes.
     """
+    db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     found = read.advice(db, now)
     return MfAdviceOut(
         today=found.today,

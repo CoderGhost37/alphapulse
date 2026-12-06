@@ -1418,7 +1418,9 @@ export interface paths {
         /**
          * Get Advice
          * @description His four goals and a verdict on each fund he holds in a folio, with its reason, when to
-         *     act and the tax and exit load of acting now or waiting. Worked out when read.
+         *     act and the tax and exit load of acting now or waiting. Worked out when read, from one
+         *     snapshot, so an import committed meanwhile cannot mix the statement it checks against with
+         *     the lots it sizes.
          */
         get: operations["get_advice_api_mutual_funds_advice_get"];
         put?: never;

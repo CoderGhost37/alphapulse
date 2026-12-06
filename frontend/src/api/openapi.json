@@ -34193,7 +34193,7 @@
     },
     "/api/mutual-funds/advice": {
       "get": {
-        "description": "His four goals and a verdict on each fund he holds in a folio, with its reason, when to\nact and the tax and exit load of acting now or waiting. Worked out when read.",
+        "description": "His four goals and a verdict on each fund he holds in a folio, with its reason, when to\nact and the tax and exit load of acting now or waiting. Worked out when read, from one\nsnapshot, so an import committed meanwhile cannot mix the statement it checks against with\nthe lots it sizes.",
         "operationId": "get_advice_api_mutual_funds_advice_get",
         "responses": {
           "200": {

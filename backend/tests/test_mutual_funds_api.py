@@ -17,7 +17,10 @@ from sqlalchemy.orm import Session
 
 from alphapulse.api import create_app
 from alphapulse.clock import IST
+from alphapulse.funds.advice import read as advice_read
 from alphapulse.funds.advice.read import NO_LOAD, month_ends
+from alphapulse.ledger import transactions as ledger
+from alphapulse.ledger.transactions import Entry, SchemeRef
 from alphapulse.models import (
     AmfiTer,
     AmfiTerFile,
@@ -37,6 +40,7 @@ from alphapulse.models.enums import (
     SchemePlan,
     SchemeTaxClass,
     Source,
+    TransactionType,
 )
 from alphapulse.raw_store import XLSX_MEDIA_TYPE, RawStore
 from alphapulse.settings import Settings
@@ -776,3 +780,60 @@ def test_before_any_cas_import_there_is_no_statement_date(client: TestClient) ->
     assert body["cas_statement_date"] is None
     assert body["holdings"][0]["cas"] is None
     assert body["cas_sales_may_be_missing"] is False
+
+
+def cas_import(session: Session, on: date, reconciled: list[dict[str, Any]]) -> None:
+    session.add(
+        CasImport(
+            imported_at=NOW,
+            file_type="CAMS",
+            period_from=date(2020, 1, 1),
+            period_to=on,
+            parser="cas/2; casparser 1.4.1; pypdfium2 5.15.2",
+            digest="0" * 64,
+            folios=1,
+            schemes=1,
+            imported=1,
+            already_imported=0,
+            blocked=0,
+            transactions_added=1,
+            transactions_on_file=0,
+            details={"blocked": [], "reconciled": reconciled, "notes": [], "warnings": []},
+        )
+    )
+
+
+def test_an_import_committed_during_a_read_does_not_mix_into_its_advice(
+    client: TestClient, clean_ops: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account_id = folio(client)
+    buy(client, account_id, DEAR_NIFTY, "2025-01-10", "14")
+    with Session(clean_ops) as session, session.begin():
+        session.execute(update(Transaction).values(source=Source.CAS, source_ref="cas:first"))
+        confirmed = {"account_id": account_id, "amfi_code": DEAR_NIFTY}
+        cas_import(session, date(2026, 12, 4), [confirmed | {"units": "100"}])
+    read_books = advice_read._held_books
+
+    def books_then_an_import(session: Session) -> Any:
+        found = read_books(session)
+        # A second statement that doubles the holding commits once the lots are read.
+        with Session(clean_ops) as other, other.begin():
+            entry = Entry(TransactionType.BUY, date(2026, 12, 5), D(100), D(14), D(0), False, None)
+            row = ledger.add_transaction(other, account_id, SchemeRef(DEAR_NIFTY), entry, now=NOW)
+            row.source, row.source_ref = Source.CAS, "cas:second"
+            cas_import(other, date(2026, 12, 5), [confirmed | {"units": "200"}])
+        monkeypatch.setattr(advice_read, "_held_books", read_books)
+        return found
+
+    monkeypatch.setattr(advice_read, "_held_books", books_then_an_import)
+
+    during = ok(client.get("/api/mutual-funds/advice"))
+    after = ok(client.get("/api/mutual-funds/advice"))
+
+    # The read in flight sees the book as it was when it began: one statement, 100 units.
+    assert during["cas_statement_date"] == "2026-12-04"
+    [held_then] = during["holdings"]
+    assert (held_then["units"], held_then["cas"]["state"]) == ("100", "reconciled")
+    assert held_then["now"]["units"] == "100"
+    assert after["cas_statement_date"] == "2026-12-05"
+    assert held(after, DEAR_NIFTY)["units"] == "200"
