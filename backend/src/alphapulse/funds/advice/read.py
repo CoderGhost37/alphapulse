@@ -723,7 +723,9 @@ def _plan(
     # sells only those, and the locked units keep their unlock dates.
     free = sum((lot.item.match.quantity for lot in full.worked.sellable), Decimal(0))
     if free <= 0:
-        unlock = min(lot.locked_until for lot in full.worked.lots if lot.locked_until)
+        unlock = min(
+            (lot.locked_until for lot in full.worked.lots if lot.locked_until), default=None
+        )
         timing = rule.when(verdict, held, [], today, held.years_left, locked_until=unlock)
         return _Plan(timing, now=_cost(full))
     candidates = _candidates(session, row, scheme, full, free, now, realised)

@@ -671,6 +671,8 @@ class TestWhen:
         found = rule.when(self.switch, held(self.f), [today(tax=None)], TODAY, D(10))
         assert found.kind is WhenKind.TAX_UNKNOWN
         assert rule.when(self.switch, held(self.f), None, TODAY, D(10)).kind is WhenKind.TAX_UNKNOWN
+        # Nothing free to sell and no unlock date: no day can be given.
+        assert rule.when(self.misfit, held(self.f), [], TODAY, D(10)).kind is WhenKind.TAX_UNKNOWN
 
     def test_no_wait_when_todays_sale_adds_no_tax(self) -> None:
         now = today("0")
