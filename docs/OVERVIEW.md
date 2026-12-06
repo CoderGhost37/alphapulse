@@ -94,7 +94,7 @@ A card that cannot be worked out says why, and the others still show. When the h
 
 ## What he sees
 
-The sidebar has ten entries.
+The sidebar has eleven entries.
 
 | Entry | What it shows |
 |---|---|

@@ -230,7 +230,9 @@ def test_every_rule_has_its_findings_and_the_midcap_rules_notes_are_worded_as_ag
         "whole Groww book as its own.",
         record="Research replay from May 2012, May and November reviews, sold and taxed: 30.6% "
         "a year. A random 20 of the same stocks: 23.1%. The real Nifty Midcap 150: 17.7% "
-        "(before tax). Trend 20 over the same years: 24.8%.",
+        "(before tax). Trend 20 over the same years: 24.8%. The record on this page runs about "
+        "2 points higher, because it ranks what each stock traded on the prices of the day, "
+        "where the research used today's adjusted prices.",
         fall="Since 2012 the replay's worst fall was about 35% on these dates (about 50% on the "
         "worst timing). The record leaves out 2008: the same rule fell about 72% then, and the "
         "real Midcap 150 fell 73%.",
