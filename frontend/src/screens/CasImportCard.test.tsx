@@ -156,7 +156,7 @@ describe('CAS upload on Portfolio', () => {
     const sent = stubApi()
     await nodeForms()
     const user = userEvent.setup()
-    renderApp('/portfolio')
+    const { queryClient } = renderApp('/portfolio')
 
     const form = within(await screen.findByRole('form', { name: 'Upload a CAS' }))
     await user.upload(form.getByLabelText('Detailed CAS (PDF)'), statementFile())
@@ -182,6 +182,14 @@ describe('CAS upload on Portfolio', () => {
         { check: 'false', fields: { file: 'file:cas.pdf', password: 'Tulip-Orbit-7319', digest: 'abc123' } },
       ]),
     )
+    // The mutations the cache keeps cannot send the statement again: they hold neither it nor the password.
+    const kept = queryClient.getMutationCache().getAll()
+    expect(kept.length).toBeGreaterThan(0)
+    for (const mutation of kept) {
+      expect(JSON.stringify(mutation.state)).not.toContain('Tulip-Orbit-7319')
+      await expect(mutation.options.mutationFn?.({ check: true }, undefined as never)).rejects.toThrow('Choose the statement and type its password.')
+    }
+    expect(sent).toHaveLength(2)
   })
 
   it('shows why the api refused the statement', async () => {

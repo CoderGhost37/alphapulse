@@ -24,19 +24,22 @@ export function useCasImports() {
 
 /** The statement and its password, which the card holds until the import is done. */
 export type CasSecret = { file: File; password: string }
+/** Where the card puts the statement and its password, and empties once it lets go of them. */
+export type CasHolder = { current: CasSecret | null }
 export type CasRequest = { check: boolean; digest?: string }
 
 /**
  * Sends the statement and its password as one form. With `check` the api only says what an
  * import would do. With `digest` it imports only what the check said it would. The statement
- * and the password are read from `secret` when the form is sent, so they never become the
- * mutation's variables, which TanStack Query keeps after the request.
+ * and the password are read from `holder` when the form is sent. TanStack Query keeps a
+ * mutation's variables and its function after the request, so neither holds them: the function
+ * holds only the holder, which the card empties.
  */
-export function useUploadCas(secret: () => CasSecret | null) {
+export function useUploadCas(holder: CasHolder) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ check, digest }: CasRequest): Promise<CasImport> => {
-      const held = secret()
+      const held = holder.current
       if (held === null) throw new Error('Choose the statement and type its password.')
       const { file, password } = held
       if (file.size > MAX_CAS_BYTES) throw new Error('The file is larger than 16 MiB, so it is not a CAS.')

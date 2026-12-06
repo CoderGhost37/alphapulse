@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useCasImports, useUploadCas, type CasImport, type CasImportRecord, type CasScheme } from '../api/cas'
+import { useEffect, useRef, useState } from 'react'
+import { useCasImports, useUploadCas, type CasImport, type CasImportRecord, type CasScheme, type CasSecret } from '../api/cas'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { DataTable, type Column } from '../components/DataTable'
@@ -122,7 +122,15 @@ export function CasImportCard() {
   const [password, setPassword] = useState('')
   // A new key empties the file input once the statement is no longer needed.
   const [picker, setPicker] = useState(0)
-  const upload = useUploadCas(() => (file && password ? { file, password } : null))
+  const holder = useRef<CasSecret | null>(null)
+  useEffect(() => {
+    holder.current = file && password ? { file, password } : null
+    // Emptied when the card lets go of them or closes, so the cached mutation keeps neither.
+    return () => {
+      holder.current = null
+    }
+  }, [file, password])
+  const upload = useUploadCas(holder)
   const imports = useCasImports()
   const checked = upload.data?.checked_only ? upload.data : null
   const ready = file !== null && password !== '' && !upload.isPending
