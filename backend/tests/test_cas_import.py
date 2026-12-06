@@ -12,9 +12,11 @@ from cas_fixtures import (
     INDEX_ISIN,
     LIQUID_CODE,
     LIQUID_IDCW_CODE,
+    LIQUID_IDCW_ISIN,
     LIQUID_ISIN,
     LIQUID_NAME,
     REGULAR_CODE,
+    REGULAR_ISIN,
     CasSchemeSpec,
     Row,
     buy,
@@ -30,6 +32,7 @@ from sqlalchemy.orm import Session
 from alphapulse.cas.importer import (
     CasImportRefusedError,
     CasImportResult,
+    CasPlanChangedError,
     Outcome,
     Verdict,
     import_statement,
@@ -159,7 +162,7 @@ def test_a_whole_scheme_lands_in_its_folio_as_cas_transactions_with_fifo_lots(
         stored_import.blocked,
         stored_import.transactions_added,
         stored_import.parser,
-    ) == (date(2026, 12, 4), 1, 0, 3, "cas/1; casparser 1.4.1; pypdfium2 5.15.2")
+    ) == (date(2026, 12, 4), 1, 0, 3, "cas/2; casparser 1.4.1; pypdfium2 5.15.2")
     imported = session.scalars(
         select(AuditLog).where(AuditLog.action == "transaction_import")
     ).all()
@@ -325,7 +328,7 @@ def test_a_cash_idcw_is_noted_and_not_stored(session: Session, stored: dict[int,
     ]
     idcw = CasSchemeSpec(
         name="Beta Liquid Fund - Direct Plan - IDCW",
-        isin=None,
+        isin=LIQUID_IDCW_ISIN,
         amfi=str(LIQUID_IDCW_CODE),
         rows=payout,
     )
@@ -374,8 +377,43 @@ def test_a_cash_idcw_is_noted_and_not_stored(session: Session, stored: dict[int,
             "The row on 1 Mar 2026 reads as a reversal or rejection but adds or removes units as "
             "a purchase, so it cannot be told apart from a real one.",
         ),
+        # casparser calls a transmission with an amount a purchase, from its units alone.
+        (
+            Row("2026-03-01", "PURCHASE", "500.00", "5.000", "100", event="transmission"),
+            "The row on 1 Mar 2026 is a transmission, whose units keep the earlier holder's cost "
+            "and dates.",
+        ),
+        (
+            Row("2026-03-01", "REDEMPTION", "-500.00", "-5.000", "100", event="transfer"),
+            "The row on 1 Mar 2026 is a transfer of units, which is not a purchase or a sale.",
+        ),
+        (
+            Row("2026-03-01", "PURCHASE", "-500.00", "5.000", "100"),
+            "The purchase on 1 Mar 2026 has an amount whose sign disagrees with its units.",
+        ),
+        (
+            Row("2026-03-01", "MISC", None, "5.000"),
+            "The row on 1 Mar 2026 moves 5 units, and casparser could not classify it.",
+        ),
+        (
+            Row("2026-12-05", "PURCHASE", "500.00", "5.000", "100"),
+            "The row on 5 Dec 2026 falls outside the statement's period, from 1 Jan 2020 to 4 Dec "
+            "2026.",
+        ),
     ],
-    ids=["segregation", "gift", "merger", "transfer without cost", "unmatched reversal", "odd"],
+    ids=[
+        "segregation",
+        "gift",
+        "merger",
+        "transfer without cost",
+        "unmatched reversal",
+        "odd",
+        "transmission",
+        "transfer out",
+        "amount sign",
+        "misc with units",
+        "after the period",
+    ],
 )
 def test_a_row_the_ledger_cannot_treat_safely_blocks_only_its_scheme(
     session: Session, stored: dict[int, Scheme], row: Row, reason: str
@@ -423,13 +461,14 @@ def test_rows_that_casparser_could_not_add_up_block_the_scheme(
         rows=SIPS,
         closing="20.500",
         closing_calculated="19.500",
-        warnings=["'Alpha' [X1]: unit-balance discontinuity at 2026-02-05"],
+        warnings=[{"code": "balance_break", "on": "2026-02-05", "units": "-1.000"}],
     )
 
     result = load(session, statement({ALPHA: [misread]}))
 
     assert one(result).reasons == (
-        "casparser: 'Alpha' [X1]: unit-balance discontinuity at 2026-02-05",
+        "casparser found the rows stop adding up to the printed unit balance on 5 Feb 2026, 1 "
+        "units apart, so a row may be missing or misread.",
         "Its rows add up to 19.5 units but the statement closes at 20.5, so a row is missing or "
         "misread.",
     )
@@ -537,3 +576,190 @@ def test_a_statement_with_no_readable_period_or_one_ending_after_today_writes_no
     with pytest.raises(CasImportRefusedError, match="after today"):
         load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}, end="2026-12-08"))
     assert [count(session, model) for model in (Account, Transaction, CasImport)] == [0, 0, 0]
+
+
+def test_a_reversal_that_matches_more_than_one_purchase_blocks_the_scheme(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    # Two purchases alike but for their dates: cancelling either would leave a lot dated wrong.
+    alike = [
+        buy("2026-03-05", "1000.00", "10.000", "100.00", "PURCHASE"),
+        buy("2026-03-06", "1000.00", "10.000", "100.00", "PURCHASE"),
+        Row("2026-03-09", "REVERSAL", "-1000.00", "-10.000", "100.00"),
+    ]
+
+    result = load(session, statement({ALPHA: [CasSchemeSpec(rows=alike)]}))
+
+    assert one(result).reasons == (
+        "The reversal on 9 Mar 2026 matches 2 earlier purchases of the same units and amount, "
+        "so which one it cancels cannot be told.",
+    )
+    assert rows(session) == []
+
+
+def test_a_statement_that_corrects_a_stored_round_trip_blocks_instead_of_adding_a_second(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    trip = [
+        buy("2026-04-01", "200.00", "10.000", "20.00", "PURCHASE"),
+        sell("2026-05-01", "240.00", "10.000", "24.00"),
+    ]
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=trip)]}, end="2026-06-30"))
+    # The same months again, with both amounts corrected: every key differs.
+    corrected = [
+        buy("2026-04-01", "210.00", "10.000", "21.00", "PURCHASE"),
+        sell("2026-05-01", "245.00", "10.000", "24.50"),
+    ]
+
+    result = load(session, statement({ALPHA: [CasSchemeSpec(rows=corrected)]}))
+
+    assert one(result).reasons == (
+        "2 row(s) an earlier statement stored between 1 Jan 2020 and 4 Dec 2026 are not in this "
+        "one, the first a buy on 1 Apr 2026. The statement corrects or reverses a stored row, "
+        "which needs review: the import cannot change a stored row.",
+    )
+    assert [row.amount for row in rows(session)] == [D(200), D(240)]
+
+
+def test_a_purchase_reversed_in_a_later_statement_blocks_the_scheme(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    bounced = buy("2026-12-03", "999.95", "9.000", "111.1056")
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=[*SIPS, bounced])]}, end="2026-12-03"))
+    reversal = Row("2026-12-04", "REVERSAL", "-999.95", "-9.000", "111.1056")
+
+    result = load(session, statement({ALPHA: [CasSchemeSpec(rows=[*SIPS, bounced, reversal])]}))
+
+    assert one(result).verdict is Verdict.BLOCKED
+    reason = one(result).reasons[0]
+    assert reason.startswith(
+        "1 row(s) an earlier statement stored between 1 Jan 2020 and 4 Dec 2026 are not in "
+        "this one, the first a buy on 3 Dec 2026."
+    )
+    assert len(rows(session)) == 3
+
+
+def test_a_scheme_whose_heading_printed_no_isin_is_blocked(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    result = load(session, statement({ALPHA: [CasSchemeSpec(isin=None, rows=SIPS)]}))
+
+    assert one(result).reasons == (
+        "The statement prints no ISIN for it, so which scheme it is cannot be told; casparser's "
+        "guess from its name is not used.",
+    )
+
+
+def test_a_folio_entered_by_hand_under_a_shorter_amc_name_is_the_same_folio(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    folio = accounts.create_account(session, AccountKind.FOLIO, "Alpha", "1234567 / 89", now=NOW)
+    entry = Entry(TransactionType.BUY, date(2026, 1, 5), D(10), D("99.995"), D(0), False, None)
+    ledger.add_transaction(session, folio.id, SchemeRef(REGULAR_CODE), entry, now=NOW)
+    regular = CasSchemeSpec(
+        name="Alpha Nifty 50 Index Fund - Regular Plan - Growth",
+        isin=REGULAR_ISIN,
+        amfi=str(REGULAR_CODE),
+        rows=[buy("2026-01-05", "999.95", "10.000", "99.995", "PURCHASE")],
+    )
+    cas = statement({("Alpha Mutual Fund", "1234567/89"): [CasSchemeSpec(rows=SIPS), regular]})
+
+    result = load(session, cas)
+
+    # The direct plan joins the folio on file. The regular plan entered there by hand is never
+    # merged with the statement's rows.
+    assert one(result, "Direct").verdict is Verdict.IMPORTED
+    reason = one(result, "Regular").reasons[0]
+    assert reason.startswith("The folio holds 1 transaction(s) of this scheme entered by hand.")
+    assert session.scalars(select(Account)).all() == [folio]
+    assert {row.account_id for row in rows(session)} == {folio.id}
+
+
+def test_a_folio_of_the_same_number_under_an_amc_that_may_be_another_blocks_the_scheme(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    accounts.create_account(session, AccountKind.FOLIO, "Alpha Capital", "1234567/89", now=NOW)
+
+    result = load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}))
+
+    assert one(result).reasons == (
+        "A folio numbered 1234567/89 is on file under Alpha Capital, which may or may not be "
+        "Alpha Mutual Fund. Rename its AMC on Portfolio to the statement's, or to another fund "
+        "house's, to import the statement.",
+    )
+    assert rows(session) == []
+
+
+def test_a_renamed_amc_is_the_same_fund_house(session: Session, stored: dict[int, Scheme]) -> None:
+    stored[INDEX_CODE].amc = "Bandhan Mutual Fund"
+    session.flush()
+
+    result = load(
+        session, statement({("IDFC Mutual Fund", "1234567/89"): [CasSchemeSpec(rows=SIPS)]})
+    )
+
+    assert (one(result).verdict, one(result).added) == (Verdict.IMPORTED, 2)
+
+
+def test_the_same_row_worded_differently_by_the_other_registrar_is_not_stored_twice(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}))
+    # KFintech calls the SIP instalments plain purchases.
+    reworded = [
+        Row(
+            row.on,
+            "PURCHASE" if row.kind == "PURCHASE_SIP" else row.kind,
+            row.amount,
+            row.units,
+            row.nav,
+        )
+        for row in SIPS
+    ]
+
+    again = load(session, statement({ALPHA: [CasSchemeSpec(rows=reworded)]}))
+
+    assert (one(again).verdict, one(again).added) == (Verdict.ALREADY_IMPORTED, 0)
+    assert len(rows(session)) == 2
+
+
+def test_tds_on_a_reinvested_idcw_is_noted_and_the_scheme_imports(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    reinvested = [
+        buy("2026-01-10", "10000.00", "10.000", "1000.00", "PURCHASE"),
+        Row("2026-03-31", "DIVIDEND_REINVEST", "108.00", "0.108", "1000.00"),
+        Row("2026-03-31", "TDS_TAX", "12.00", None),
+    ]
+    idcw = CasSchemeSpec(
+        name="Beta Liquid Fund - Direct Plan - IDCW",
+        isin=LIQUID_IDCW_ISIN,
+        amfi=str(LIQUID_IDCW_CODE),
+        rows=reinvested,
+    )
+
+    result = load(session, statement({BETA: [idcw]}))
+
+    outcome = one(result, "IDCW")
+    assert (outcome.verdict, outcome.added, outcome.held) == (Verdict.IMPORTED, 2, D("10.108"))
+    assert outcome.notes == (
+        "TDS of ₹12 on the IDCW reinvested on 31 Mar 2026 is not recorded; the new units cost "
+        "the amount reinvested.",
+    )
+    assert [row.amount for row in rows(session, LIQUID_IDCW_CODE)] == [D(10000), D(108)]
+
+
+def test_an_import_held_to_a_check_writes_nothing_when_the_book_changed_since(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    cas = statement({ALPHA: [CasSchemeSpec(rows=SIPS)]})
+    checked = load(session, cas, check_only=True)
+    # The book changes between the check and the import: a folio of that number by hand.
+    accounts.create_account(session, AccountKind.FOLIO, "Alpha Capital", "1234567/89", now=NOW)
+
+    with pytest.raises(CasPlanChangedError, match="Check it again"):
+        import_statement(session, cas, now=NOW, expected=checked.plan_digest)
+
+    assert [count(session, model) for model in (Transaction, CasImport)] == [0, 0]
+    unchanged = load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS)]}), check_only=True)
+    assert unchanged.plan_digest != checked.plan_digest

@@ -20,6 +20,11 @@ EMAIL = "someone@example.com"
 PHONE = "+919812345678"
 ADDRESS = "12 Example Road, Testnagar 560001"
 NOMINEE = "Nominee Testname"
+INDEX = "Alpha Nifty 50 Index Fund - Direct Plan - Growth"
+# A scheme whose heading printed no ISIN, so casparser guessed one from its name.
+GUESSED = "Alpha Flexi Cap Fund - Direct Plan - Growth"
+# A scheme whose printed ISIN casparser's table does not know, so it guessed another.
+UNKNOWN_TO_CASPARSER = "Alpha Small Cap Fund - Direct Plan - Growth"
 
 
 def cas() -> "CASData":
@@ -70,9 +75,84 @@ def cas() -> "CASData":
             type=TransactionType.GIFT_OUT,
             gift_folio="98765432",
         ),
+        # casparser has no kind for these, so it calls them purchases or redemptions.
+        TransactionData(
+            date=date(2026, 3, 2),
+            description=f"Transmission In - from {NAME}",
+            amount=Decimal("1000"),
+            units=Decimal("10.000"),
+            nav=Decimal("100"),
+            balance=Decimal("20.000"),
+            type=TransactionType.PURCHASE,
+        ),
+        TransactionData(
+            date=date(2026, 3, 3),
+            description="Transfer Out",
+            amount=Decimal("-1000"),
+            units=Decimal("-10.000"),
+            nav=Decimal("100"),
+            balance=Decimal("10.000"),
+            type=TransactionType.REDEMPTION,
+        ),
+        TransactionData(
+            date=date(2026, 3, 4),
+            description="Bonus Units Allotted",
+            units=Decimal("1.000"),
+            balance=Decimal("11.000"),
+            type=TransactionType.PURCHASE,
+        ),
+        TransactionData(
+            date=date(2026, 3, 5),
+            description="Units allotted on Merger",
+            amount=Decimal("100"),
+            units=Decimal("1.000"),
+            nav=Decimal("100"),
+            balance=Decimal("12.000"),
+            type=TransactionType.PURCHASE,
+        ),
+        TransactionData(
+            date=date(2026, 3, 6),
+            description="Segregated Portfolio units extinguished",
+            amount=Decimal("-100"),
+            units=Decimal("-2.000"),
+            nav=Decimal("50"),
+            balance=Decimal("10.000"),
+            type=TransactionType.REDEMPTION,
+        ),
+        # A systematic transfer is a switch, whichever way it is worded.
+        TransactionData(
+            date=date(2026, 3, 7),
+            description="S T P In (from Alpha Liquid Fund)",
+            amount=Decimal("100"),
+            units=Decimal("1.000"),
+            nav=Decimal("100"),
+            balance=Decimal("11.000"),
+            type=TransactionType.SWITCH_IN,
+        ),
+        TransactionData(
+            date=date(2026, 3, 8),
+            description="Systematic Transfer Plan Switch Out",
+            amount=Decimal("-100"),
+            units=Decimal("-1.000"),
+            nav=Decimal("100"),
+            balance=Decimal("10.000"),
+            type=TransactionType.SWITCH_OUT,
+        ),
     ]
+    other = {
+        "rta_code": "X2",
+        "rta": "CAMS",
+        "type": "EQUITY",
+        "open": Decimal(0),
+        "close": Decimal(0),
+        "close_calculated": Decimal(0),
+        "valuation": SchemeValuation(date=date(2026, 12, 4), nav=Decimal(0), value=Decimal(0)),
+        "transactions": [],
+    }
+    guessed = Scheme(scheme=GUESSED, isin="INF000A01AC7", amfi="900005", **other)
+    unknown = Scheme(scheme=UNKNOWN_TO_CASPARSER, isin="INF000A01AD5", amfi="900006", **other)
     scheme = Scheme(
-        scheme="Alpha Nifty 50 Index Fund - Direct Plan - Growth",
+        scheme=INDEX,
         advisor=f"INA000012345 {NAME}",
         rta_code="X1",
         rta="CAMS",
@@ -98,15 +178,24 @@ def cas() -> "CASData":
                 PAN=PAN,
                 KYC="OK",
                 PANKYC="OK",
-                schemes=[scheme],
+                schemes=[scheme, guessed, unknown],
             )
         ],
         investor_info=InvestorInfo(name=NAME, email=EMAIL, address=ADDRESS, mobile=PHONE),
         cas_type=CASFileType.DETAILED,
         file_type=FileType.CAMS,
+        # casparser 1.4.1's own wording, quoting the file as it does.
         parse_warnings=[
-            "'Alpha Nifty 50 Index Fund - Direct Plan - Growth' [X1]: unit-balance discontinuity",
-            f"scheme header region discarded at AMC boundary: 'PAN: {PAN} {EMAIL} {PHONE}'",
+            f"'{INDEX}' [X1]: unit-balance discontinuity at 2026-02-01 (PURCHASE) \u2014 computed "
+            "11.000 but statement printed 10.000 (\u0394=1.000); a transaction row may be "
+            "missing or mis-parsed",
+            f"'{INDEX}' [X1]: closing unit balance mismatch \u2014 computed 10.500 but statement "
+            "printed 10.000 (\u0394=0.500); a transaction row may be missing or mis-parsed",
+            "unparseable scheme header region before 'Opening Unit Balance' on page 3; the "
+            f"scheme and its transactions were skipped: '{NAME} / {ADDRESS}'",
+            "scheme header region discarded at AMC boundary without an 'Opening Unit Balance' "
+            f"anchor; its scheme and transactions were skipped: 'PAN: {PAN} {EMAIL} {PHONE}'",
+            f"Something new about {NAME} at {ADDRESS}",
         ],
     )
 

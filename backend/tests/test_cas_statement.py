@@ -111,6 +111,12 @@ def test_the_real_reader_refuses_a_wrong_password_and_opens_with_the_right_one(
         (json.dumps({**ONE, "file_type": "NSDL"}).encode(), CasLimits()),
         (json.dumps(ONE).replace('"PURCHASE_SIP"', '"BONUS"').encode(), CasLimits()),
         (json.dumps(ONE).replace('"1"', "1", 1).encode(), CasLimits()),
+        (json.dumps({**ONE, "warnings": ["casparser's own words"]}).encode(), CasLimits()),
+        (
+            json.dumps({**ONE, "warnings": [{"code": "unrecognised", "text": "x"}]}).encode(),
+            CasLimits(),
+        ),
+        (json.dumps(ONE).replace('"event": null', '"event": "Kushagra"').encode(), CasLimits()),
         (json.dumps(ONE).encode(), CasLimits(max_output_bytes=64)),
     ],
     ids=[
@@ -120,6 +126,9 @@ def test_the_real_reader_refuses_a_wrong_password_and_opens_with_the_right_one(
         "a depository statement",
         "an unknown row kind",
         "a number that is not a decimal string",
+        "a warning in words",
+        "a warning code with words",
+        "an unknown row event",
         "too much output",
     ],
 )
@@ -145,3 +154,16 @@ def test_a_reader_that_crashes_is_a_failure() -> None:
     crash = (sys.executable, "-c", "import os; os.abort()")
 
     assert refusal(lambda: read_cas(PLAIN, PASSWORD, child=crash)) is CasRefusal.PARSER_FAILED
+
+
+def test_a_protocol_failure_logs_nothing_the_child_wrote(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    answer = json.dumps(ONE).replace('"2026-01-05"', '"Kushagra Testname, 12 Example Road"')
+    child = answering_child(tmp_path, answer.encode())
+    caplog.set_level(logging.DEBUG)
+
+    assert refusal(lambda: read_cas(PLAIN, PASSWORD, child=child)) is CasRefusal.PARSER_FAILED
+    assert "Testname" not in caplog.text
+    assert "Example Road" not in caplog.text
+    assert "does not follow the protocol (ValueError)" in caplog.text

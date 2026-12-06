@@ -2,15 +2,21 @@
 rows account for the whole holding the statement shows.
 
 A folio is `account(kind=folio)`, with the AMC as its institution and the folio number,
-spaces removed, as its number. A scheme is the stored AMFI scheme its ISIN names, or its AMFI
-code when the stored scheme has no ISIN, and its plan, option and AMC must agree with the
-statement's. Each unit row becomes a transaction with `source = cas`, and the holding's lots
-are rebuilt through the FIFO engine as any ledger change rebuilds them.
+spaces removed, as its number. An existing folio account of that number is reused when its AMC
+names the same fund house (`amcs.same`, so "HDFC" is "HDFC Mutual Fund"). A scheme is the
+stored AMFI scheme the ISIN printed in its heading names, or the AMFI code casparser's table
+gives that ISIN when the stored scheme has no ISIN, and its plan, option and AMC must agree
+with the statement's. casparser's guess from the name when no ISIN is printed is never used.
+Each unit row becomes a transaction with `source = cas`, and the holding's lots are rebuilt
+through the FIFO engine as any ledger change rebuilds them.
 
 A row has no id, so its `source_ref` is a hash of the folio, the scheme's AMFI code, the date,
-casparser's kind, the units, the amount and how many identical rows came before it in the
-statement. So a later statement that overlaps an earlier one adds only the rows the earlier one
-did not hold, and two identical purchases on one day are still two.
+the direction of its units, the ledger type, the units, the amount and how many identical rows
+came before it in the statement. casparser's own kind is left out, since it comes from the
+description, which CAMS and KFintech word differently. So a later statement that overlaps an
+earlier one adds only the rows the earlier one did not hold, and two identical purchases on
+one day are still two. A row stored from an earlier statement inside the new one's period
+must be in it again, or the scheme is blocked: the new statement corrects or reverses it.
 
 Mapping. A purchase or SIP instalment is a buy, a redemption a sell, a switch or STP leg a
 switch in or out, and a reinvested IDCW a dividend reinvestment. The amount is the statement's
@@ -18,23 +24,28 @@ amount, which CAMS prints after stamp duty; the stamp duty row on the same day i
 fees, so the lot costs what was paid. An STT row marks the same day's redemption as STT paid
 and adds nothing to it, since the Act allows no deduction for STT. A rejected purchase and the
 reversal that cancels it, same units and amount, are both left out. A cash IDCW moves no units
-and is noted, not stored, with any TDS on it.
+and is noted, not stored, with any TDS on it. TDS on a reinvested IDCW is noted too: the
+reinvested amount is already net of it, so the new units cost what was reinvested.
 
 Blocked. A scheme is left untouched, with nothing of it written, and listed with every reason
 when any of these hold: a row the ledger cannot treat safely (a segregated portfolio, a gift,
-a merger, units that arrive with no cost such as a transfer, a reversal with no purchase to
-cancel, a row casparser could not classify); casparser's own check that the rows add up to the
-printed running balance failed; the statement opens with units and the ledger holds no history
-that ends at that balance; the ISIN or code names no stored scheme, more than one, or one whose
-plan, option or AMC differs; the holding has transactions entered by hand; a row an earlier
-import stored now reads differently; or, after the rows are added, the lots oversell or do not
-hold exactly the statement's closing units on its last day.
+a merger, a transmission, a transfer, a bonus, a consolidation, units that arrive with no
+cost, an amount whose sign disagrees with its units, a reversal that matches no purchase or
+more than one, a row casparser could not classify); a row dated outside the statement's
+period; casparser's own check that the rows add up to the printed running balance failed; the
+statement opens with units and the CAS rows stored before its start do not end at exactly that
+balance; no ISIN was printed, or it names no stored scheme, more than one, or one whose plan,
+option or AMC differs; an existing folio of that number is under an AMC name that may or may
+not be the same fund house; the holding has transactions entered by hand; a row an earlier
+import stored now reads differently or is missing from the statement; or, after the rows are
+added, the lots oversell or do not hold exactly the statement's closing units on its last day.
 
 The whole import runs in one savepoint and each scheme in one inside it, so a failure leaves
 the earlier book as it was, and a check rolls everything back.
 """
 
 import hashlib
+import json
 import logging
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -46,6 +57,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from alphapulse.cas import amcs
 from alphapulse.cas.statement import CasFolio, CasRow, CasScheme, CasStatement
 from alphapulse.clock import IST
 from alphapulse.ledger.accounts import create_account
@@ -67,7 +79,7 @@ from alphapulse.models.enums import AccountKind, SchemePlan, Source, Transaction
 
 log = logging.getLogger(__name__)
 
-KEY_POLICY = "cas-row/1"
+KEY_POLICY = "cas-row/2"
 _LOCK_KEY = 0x0CA5_1A70
 _ACQUIRE = {
     "PURCHASE": TransactionType.BUY,
@@ -84,10 +96,27 @@ _UNSAFE = {
     "SWITCH_OUT_MERGER": "units leaving in a scheme merger, which is not a sale",
     "UNKNOWN": "a row with no units that casparser could not classify",
 }
+# What a row's description names, when casparser took it for a purchase or a redemption.
+_EVENTS = {
+    "transmission": "a transmission, whose units keep the earlier holder's cost and dates",
+    "transfer": "a transfer of units, which is not a purchase or a sale",
+    "merger": "part of a scheme merger, which keeps the old units' cost and dates",
+    "consolidation": "a consolidation of folios or units, which is not a purchase or a sale",
+    "bonus": "bonus units, which arrive with no cost of their own",
+    "segregation": "a segregated portfolio, whose units and cost the ledger cannot split",
+    "gift": "a gift of units, which is not a purchase or a sale",
+    "demat": "a move of units to or from a demat account, which is not a purchase or a sale",
+    "pledge": "a pledge, lien or its invocation, which the ledger cannot follow",
+    "split": "a unit split, which changes units without a purchase or a sale",
+}
 
 
 class CasImportRefusedError(ValueError):
     """Nothing in the statement can be imported, whatever its rows hold."""
+
+
+class CasPlanChangedError(ValueError):
+    """What the import would write differs from what the check that preceded it showed."""
 
 
 class Verdict(StrEnum):
@@ -114,6 +143,8 @@ class Outcome:
     reasons: tuple[str, ...]
     # What the ledger leaves out without harm, such as a cash IDCW.
     notes: tuple[str, ...] = ()
+    # The dedupe keys of the rows it writes, which the plan's digest covers.
+    keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -124,7 +155,11 @@ class CasImportResult:
     file_type: str
     period_from: date | None
     period_to: date
+    # The statement's digest, as read.
     digest: str
+    # A digest of the statement and of what the import writes and blocks against the book as
+    # it is now, so a confirmed import can be held to the check.
+    plan_digest: str
     folios: int
     outcomes: tuple[Outcome, ...]
     warnings: tuple[str, ...]
@@ -213,6 +248,11 @@ def _unit_row(index: int, row: CasRow, plan: Plan) -> Planned | None:
             "transmission does, so their cost is unknown."
         )
         return None
+    if row.amount * row.units < 0:
+        plan.reasons.append(
+            f"The {row.kind.lower()} on {on} has an amount whose sign disagrees with its units."
+        )
+        return None
     quantity, amount = abs(row.units), abs(row.amount)
     price = row.nav if row.nav is not None and row.nav > 0 else unit_price(amount, quantity)
     if not (
@@ -247,34 +287,42 @@ def plan_rows(scheme: CasScheme) -> Plan:
     reversals: set[date] = set()
     for index, row in enumerate(scheme.rows):
         on = day_text(row.on)
-        if row.kind in _UNSAFE:
+        if row.event is not None and (row.units or row.amount):
+            plan.reasons.append(f"The row on {on} is {_EVENTS[row.event]}.")
+        elif row.kind in _UNSAFE:
             plan.reasons.append(f"The row on {on} is {_UNSAFE[row.kind]}.")
         elif row.kind in _ACQUIRE or row.kind in _DISPOSE:
             planned = _unit_row(index, row, plan)
             if planned is not None:
                 plan.rows.append(planned)
         elif row.kind == "REVERSAL":
-            target = next(
-                (
-                    each
-                    for each in reversed(plan.rows)
-                    if not each.cancelled
-                    and each.type in _ACQUIRE.values()
-                    and each.on <= row.on
-                    and row.units is not None
-                    and each.quantity == -row.units
-                    and row.amount is not None
-                    and each.amount == abs(row.amount)
-                ),
-                None,
-            )
-            if target is None:
+            if row.units is None or row.amount is None or row.units >= 0 or row.amount > 0:
+                plan.reasons.append(
+                    f"The reversal on {on} does not take units and an amount out, as reversing "
+                    "a purchase does."
+                )
+                continue
+            targets = [
+                each
+                for each in plan.rows
+                if not each.cancelled
+                and each.type in _ACQUIRE.values()
+                and each.on <= row.on
+                and each.quantity == -row.units
+                and each.amount == -row.amount
+            ]
+            if not targets:
                 plan.reasons.append(
                     f"The reversal on {on} matches no earlier purchase in this statement of the "
                     "same units and amount."
                 )
+            elif len(targets) > 1:
+                plan.reasons.append(
+                    f"The reversal on {on} matches {len(targets)} earlier purchases of the same "
+                    "units and amount, so which one it cancels cannot be told."
+                )
             else:
-                target.cancelled = True
+                targets[0].cancelled = True
                 reversals.add(row.on)
         elif row.kind == "DIVIDEND_PAYOUT":
             if row.units:
@@ -290,18 +338,32 @@ def plan_rows(scheme: CasScheme) -> Plan:
         elif row.kind in ("STAMP_DUTY_TAX", "STT_TAX", "TDS_TAX"):
             fees.append((index, row))
         elif row.kind == "MISC":
-            if row.amount is not None and row.amount != 0:
+            if row.units:
+                plan.reasons.append(
+                    f"The row on {on} moves {_plain(abs(row.units))} units, and casparser could "
+                    "not classify it."
+                )
+            elif row.amount is not None and row.amount != 0:
                 plan.reasons.append(
                     f"The row on {on} has an amount of {_rupees(row.amount)} but no units, and "
                     "casparser could not classify it."
                 )
         else:
             plan.reasons.append(f"The row on {on} is of a kind the import does not know.")
+    reinvested = {row.on for row in plan.live if row.type is TransactionType.DIVIDEND_REINVESTMENT}
     for index, row in fees:
         on = day_text(row.on)
         if row.kind == "TDS_TAX":
-            if row.on not in payouts:
-                plan.reasons.append(f"The TDS on {on} goes with no IDCW payout on that day.")
+            if row.on in reinvested and row.on not in payouts:
+                amount = f" of {_rupees(row.amount)}" if row.amount is not None else ""
+                plan.notes.append(
+                    f"TDS{amount} on the IDCW reinvested on {on} is not recorded; the new units "
+                    "cost the amount reinvested."
+                )
+            elif row.on not in payouts:
+                plan.reasons.append(
+                    f"The TDS on {on} goes with no IDCW paid out or reinvested on that day."
+                )
             continue
         if row.amount is None:
             plan.reasons.append(f"The {_fee_name(row)} row on {on} has no amount.")
@@ -347,7 +409,8 @@ def keyed(plan: Plan, folio: str, amfi_code: int) -> list[Planned]:
             folio,
             str(amfi_code),
             row.on.isoformat(),
-            row.kind,
+            "out" if row.type in _DISPOSE.values() else "in",
+            row.type.value,
             _plain(row.quantity),
             _plain(row.amount),
         )
@@ -382,27 +445,25 @@ def _option_of(text: str) -> str | None:
     return None
 
 
-def _amc_word(text: str) -> str:
-    words = _words(text).split()
-    return words[0] if words else ""
-
-
 def resolve(session: Session, cas: CasScheme, amc: str) -> Scheme | str:
     """The stored scheme the statement's scheme is, or why it cannot be named safely."""
-    by_isin: list[Scheme] = []
-    if cas.isin:
-        by_isin = list(
-            session.scalars(
-                select(Scheme)
-                .where(
-                    or_(
-                        Scheme.isin_payout_or_growth == cas.isin,
-                        Scheme.isin_reinvestment == cas.isin,
-                    )
-                )
-                .order_by(Scheme.amfi_code)
-            )
+    if cas.isin is None:
+        return (
+            "The statement prints no ISIN for it, so which scheme it is cannot be told; "
+            "casparser's guess from its name is not used."
         )
+    by_isin = list(
+        session.scalars(
+            select(Scheme)
+            .where(
+                or_(
+                    Scheme.isin_payout_or_growth == cas.isin,
+                    Scheme.isin_reinvestment == cas.isin,
+                )
+            )
+            .order_by(Scheme.amfi_code)
+        )
+    )
     by_code = None
     if cas.amfi_code is not None:
         by_code = session.scalars(
@@ -427,7 +488,7 @@ def resolve(session: Session, cas: CasScheme, amc: str) -> Scheme | str:
         found = picked[0]
     elif by_code is not None:
         stored = {by_code.isin_payout_or_growth, by_code.isin_reinvestment} - {None}
-        if cas.isin and stored:
+        if stored:
             return (
                 f"Its AMFI code {cas.amfi_code} is stored with the ISIN "
                 f"{', '.join(sorted(s for s in stored if s))}, not {cas.isin}."
@@ -455,7 +516,8 @@ def resolve(session: Session, cas: CasScheme, amc: str) -> Scheme | str:
             f"The statement calls it a {option_said} option but AMFI scheme {found.amfi_code} "
             f"is the {option_stored} option."
         )
-    if _amc_word(amc) != _amc_word(found.amc):
+    # The printed ISIN names the scheme, so only two fund houses told apart block it.
+    if amcs.same(amc, found.amc) is False:
         return f"The statement's AMC is {amc} but AMFI scheme {found.amfi_code} is {found.amc}'s."
     return found
 
@@ -463,16 +525,30 @@ def resolve(session: Session, cas: CasScheme, amc: str) -> Scheme | str:
 # Writing
 
 
-def _folio_account(session: Session, folio: CasFolio, now: datetime) -> Account:
-    found = session.scalars(
-        select(Account).where(
-            Account.kind == AccountKind.FOLIO,
-            Account.institution == folio.amc,
-            Account.number == folio.number,
+def _folio_account(session: Session, folio: CasFolio, now: datetime) -> Account | str:
+    """The folio's account, made when none is on file, or why which one it is cannot be told.
+    A folio entered by hand may carry the number with spaces and the AMC by another name.
+    """
+    numbered = [
+        account
+        for account in session.scalars(select(Account).where(Account.kind == AccountKind.FOLIO))
+        if "".join(account.number.split()) == folio.number
+    ]
+    unclear = [a for a in numbered if amcs.same(a.institution, folio.amc) is None]
+    if unclear:
+        return (
+            f"A folio numbered {folio.number} is on file under {unclear[0].institution}, which "
+            f"may or may not be {folio.amc}. Rename its AMC on Portfolio to the statement's, or "
+            "to another fund house's, to import the statement."
         )
-    ).one_or_none()
-    if found is not None:
-        return found
+    same = [a for a in numbered if amcs.same(a.institution, folio.amc)]
+    if len(same) > 1:
+        return (
+            f"{len(same)} folios numbered {folio.number} are on file under names for "
+            f"{folio.amc}. Delete or merge the extra one on Portfolio to import the statement."
+        )
+    if same:
+        return same[0]
     return create_account(session, AccountKind.FOLIO, folio.amc, folio.number, now=now)
 
 
@@ -557,6 +633,7 @@ def _settle(
         on_file: int = 0,
         held: Decimal | None = None,
         amfi_code: int | None = cas.amfi_code,
+        keys: tuple[str, ...] = (),
     ) -> Outcome:
         return Outcome(
             amc=folio.amc,
@@ -572,10 +649,23 @@ def _settle(
             held=held,
             reasons=tuple(reasons),
             notes=tuple(plan.notes),
+            keys=keys,
         )
 
+    period_from = statement.period_from
     reasons = list(plan.reasons)
-    reasons += [f"casparser: {warning}" for warning in cas.warnings]
+    outside = [
+        row
+        for row in cas.rows
+        if row.on > period_to or (period_from is not None and row.on < period_from)
+    ]
+    if outside:
+        since = "" if period_from is None else f"from {day_text(period_from)} "
+        reasons.append(
+            f"The row on {day_text(outside[0].on)} falls outside the statement's period, "
+            f"{since}to {day_text(period_to)}."
+        )
+    reasons += list(cas.warnings)
     if cas.closing_calculated != cas.closing:
         reasons.append(
             f"Its rows add up to {_plain(cas.closing_calculated)} units but the statement closes "
@@ -592,6 +682,9 @@ def _settle(
         return outcome(Verdict.BLOCKED, reasons=reasons, amfi_code=found.amfi_code)
 
     account = _folio_account(session, folio, now)
+    if isinstance(account, str):
+        savepoint.rollback()
+        return outcome(Verdict.BLOCKED, reasons=[account], amfi_code=found.amfi_code)
     holding = SchemeHolding(account.id, found.id)
     rows = keyed(plan, folio.number, found.amfi_code)
     existing = _holding_rows(session, holding)
@@ -623,16 +716,44 @@ def _settle(
     clash = _clash(stored, rows, holding)
     if clash is not None:
         return blocked(clash)
+    # Every row an earlier statement stored inside this one's period must be in it again. One
+    # that is not was corrected, or reversed later, and needs review rather than a second copy.
+    keys = {row.key for row in rows}
+    if period_from is None:
+        if existing:
+            return blocked(
+                "The statement's start date cannot be read, so the rows an earlier statement "
+                "stored cannot be compared with it."
+            )
+        missing = []
+    else:
+        missing = sorted(
+            (
+                row
+                for row in existing
+                if period_from <= row.trade_date <= period_to and row.source_ref not in keys
+            ),
+            key=lambda row: (row.trade_date, row.id),
+        )
+    if missing and period_from is not None:
+        first = missing[0]
+        return blocked(
+            f"{len(missing)} row(s) an earlier statement stored between {day_text(period_from)} "
+            f"and {day_text(period_to)} are not in this one, the first a "
+            f"{first.type.value.replace('_', ' ')} on {day_text(first.trade_date)}. The "
+            "statement corrects or reverses a stored row, which needs review: the import "
+            "cannot change a stored row."
+        )
     if cas.opening != 0:
-        if statement.period_from is None:
+        if period_from is None:
             return blocked(
                 f"It opens with {_plain(cas.opening)} units and the statement's start date "
                 "cannot be read."
             )
-        before = _units_on(existing, statement.period_from, before=True)
+        before = _units_on(existing, period_from, before=True)
         if before != cas.opening:
             return blocked(
-                f"It opens with {_plain(cas.opening)} units on {day_text(statement.period_from)}, "
+                f"It opens with {_plain(cas.opening)} units on {day_text(period_from)}, "
                 f"and the ledger holds {_plain(before)} before then, so earlier rows are missing: "
                 "request the statement since inception."
             )
@@ -697,6 +818,7 @@ def _settle(
         on_file=len(rows) - len(written),
         held=held,
         amfi_code=found.amfi_code,
+        keys=tuple(row.key for row in new),
     )
 
 
@@ -712,16 +834,47 @@ def _details(result_outcomes: tuple[Outcome, ...], warnings: tuple[str, ...]) ->
     }
 
 
+def plan_digest(statement: CasStatement, outcomes: tuple[Outcome, ...]) -> str:
+    """SHA-256 of the statement and of each scheme's verdict, reasons and the rows it writes."""
+    plan = [
+        statement.digest,
+        list(statement.warnings),
+        [
+            [
+                o.amc,
+                o.folio,
+                o.name,
+                o.isin,
+                o.amfi_code,
+                o.verdict.value,
+                o.rows,
+                o.added,
+                o.on_file,
+                _plain(o.closing),
+                None if o.held is None else _plain(o.held),
+                list(o.reasons),
+                list(o.notes),
+                list(o.keys),
+            ]
+            for o in outcomes
+        ],
+    ]
+    return hashlib.sha256(json.dumps(plan, ensure_ascii=False).encode()).hexdigest()
+
+
 def import_statement(
     session: Session,
     statement: CasStatement,
     *,
     now: datetime,
     check_only: bool = False,
+    expected: str | None = None,
 ) -> CasImportResult:
     """Import the statement in the caller's transaction, or with `check_only` say what an import
     would do and write nothing. Raises `CasImportRefusedError` before anything is written when
-    the statement as a whole cannot be used.
+    the statement as a whole cannot be used. With `expected`, a check's `plan_digest`, raises
+    `CasPlanChangedError` and writes nothing unless the import would do exactly what the check
+    said, against the book as it is now.
     """
     period_to = statement.period_to
     if period_to is None:
@@ -748,7 +901,14 @@ def import_statement(
         whole.rollback()
         raise
     outcomes = tuple(sorted(settled, key=lambda o: (o.amc, o.name, o.folio)))
+    digest = plan_digest(statement, outcomes)
     import_id = None
+    if expected is not None and expected != digest:
+        whole.rollback()
+        raise CasPlanChangedError(
+            "What the import would do differs from the check, because the statement or the "
+            "book changed since. Check it again before importing."
+        )
     if check_only:
         whole.rollback()
     else:
@@ -780,6 +940,7 @@ def import_statement(
         period_from=statement.period_from,
         period_to=period_to,
         digest=statement.digest,
+        plan_digest=digest,
         folios=len(statement.folios),
         outcomes=outcomes,
         warnings=statement.warnings,

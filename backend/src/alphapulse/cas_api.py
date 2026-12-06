@@ -14,6 +14,7 @@ from sqlalchemy import select
 from alphapulse.cas.importer import (
     CasImportRefusedError,
     CasImportResult,
+    CasPlanChangedError,
     Verdict,
     import_statement,
 )
@@ -64,7 +65,8 @@ class CasImportOut(BaseModel):
     period_from: date | None
     period_to: date
     digest: str = Field(
-        description="Send it back with the import to be sure it imports what was checked."
+        description="A digest of the statement and of what the import writes and blocks against "
+        "the book as it is. Send it back with the import to be sure it does what was checked."
     )
     folios: int
     imported: int
@@ -110,7 +112,7 @@ def _out(result: CasImportResult) -> CasImportOut:
         file_type=result.file_type,
         period_from=result.period_from,
         period_to=result.period_to,
-        digest=result.digest,
+        digest=result.plan_digest,
         folios=result.folios,
         imported=result.count(Verdict.IMPORTED),
         already_imported=result.count(Verdict.ALREADY_IMPORTED),
@@ -201,14 +203,15 @@ def import_cas(
     `source = cas` and audited as `transaction_import`, only when they account for its whole
     holding: its lots, rebuilt FIFO, end at exactly the statement's closing units. Any other
     scheme is left untouched and listed with every reason. A row already stored is never stored
-    again. With `digest`, the import is refused unless the statement reads as it did when
-    checked. The PDF and the password are never stored or logged.
+    again. With `digest`, the import is refused unless it would write and block exactly what
+    the check said, so a changed statement or a book changed since the check is caught. The PDF
+    and the password are never stored or logged.
     """
     part = fields.get("file")
     if part is None or part.filename is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "send the statement as file")
     password = _text_field(fields, "password") or ""
-    expected = _text_field(fields, "digest")
+    expected = _text_field(fields, "digest") or None
     child: Sequence[str] = request.app.state.cas_child
     try:
         statement = read_cas(part.content, password, child=child)
@@ -224,16 +227,15 @@ def import_cas(
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     finally:
         del password
-    if expected and expected != statement.digest:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "The statement reads differently from the one checked. Check it again before "
-            "importing.",
-        )
     try:
-        result = import_statement(db, statement, now=now, check_only=check)
+        result = import_statement(
+            db, statement, now=now, check_only=check, expected=None if check else expected
+        )
     except CasImportRefusedError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    except CasPlanChangedError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
     if check:
         db.rollback()
         response.status_code = status.HTTP_200_OK

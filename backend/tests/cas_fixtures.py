@@ -39,6 +39,7 @@ class Row:
     units: str | None
     nav: str | None = None
     reversal_words: bool = False
+    event: str | None = None
 
 
 def buy(on: str, amount: str, units: str, nav: str, kind: str = "PURCHASE_SIP") -> Row:
@@ -67,7 +68,8 @@ class CasSchemeSpec:
     # The statement's closing units. None adds up the rows.
     closing: str | None = None
     closing_calculated: str | None = None
-    warnings: list[str] = field(default_factory=list)
+    # Warning codes as the child writes them.
+    warnings: list[dict[str, Any]] = field(default_factory=list)
 
     def as_json(self, valued_on: str) -> dict[str, Any]:
         balance = Decimal(self.opening)
@@ -84,6 +86,7 @@ class CasSchemeSpec:
                     "nav": row.nav,
                     "balance": None if row.units is None else str(balance),
                     "reversal_words": row.reversal_words,
+                    "event": row.event,
                 }
             )
         return {
@@ -107,7 +110,7 @@ def statement_json(
     *,
     start: str | None = "2020-01-01",
     end: str = "2026-12-04",
-    warnings: list[str] | None = None,
+    warnings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """`folios` maps (AMC, folio number) to the folio's schemes."""
     return {
@@ -127,7 +130,7 @@ def statement(
     *,
     start: str | None = "2020-01-01",
     end: str = "2026-12-04",
-    warnings: list[str] | None = None,
+    warnings: list[dict[str, Any]] | None = None,
 ) -> CasStatement:
     message = statement_json(folios, start=start, end=end, warnings=warnings)
     encoded = json.dumps(message).encode()

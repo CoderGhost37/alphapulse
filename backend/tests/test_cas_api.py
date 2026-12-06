@@ -132,6 +132,20 @@ def test_an_import_of_a_statement_that_reads_differently_from_the_check_is_refus
     assert count(clean_ops, Transaction) == 0
 
 
+def test_an_import_refuses_when_the_book_changed_since_the_check(
+    clean_ops: Engine, client: TestClient
+) -> None:
+    checked = send(client, check=True).json()
+    assert send(client, digest=checked["digest"]).status_code == 201
+
+    # The same check confirmed twice, as a second click would: the book now holds its rows.
+    again = send(client, digest=checked["digest"])
+
+    assert again.status_code == 409
+    assert "Check it again" in again.json()["detail"]
+    assert [count(clean_ops, model) for model in (Transaction, CasImport)] == [1, 1]
+
+
 def test_the_file_reaches_the_reader_byte_for_byte(client: TestClient, tmp_path: Path) -> None:
     content = PLAIN + b"\r\n--not-the-boundary\r\n\r\n\x00\xff\r"
 
