@@ -1,0 +1,448 @@
+"""The Mutual funds routes over HTTP: shortlists from stored NAVs and TERs, his goals, and a
+verdict on each fund he holds in a folio with the tax and exit load of acting on it.
+"""
+
+from collections.abc import Iterator
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from api_client import api_client
+from conftest import FakeClock
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, insert
+from sqlalchemy.orm import Session
+
+from alphapulse.api import create_app
+from alphapulse.clock import IST
+from alphapulse.funds.advice.read import NO_LOAD, month_ends
+from alphapulse.models import (
+    AmfiTer,
+    AmfiTerFile,
+    AmfiTerLine,
+    AmfiTerLink,
+    JobRun,
+    NavSnapshot,
+    Scheme,
+    SchemeTaxClassification,
+)
+from alphapulse.models.enums import (
+    JobStatus,
+    JobTrigger,
+    SchemePlan,
+    SchemeTaxClass,
+    Source,
+)
+from alphapulse.raw_store import XLSX_MEDIA_TYPE, RawStore
+from alphapulse.settings import Settings
+from alphapulse.tax.rules import sync_tax_rules
+
+D = Decimal
+NOW = datetime(2026, 12, 7, 18, 0, tzinfo=IST)
+AS_OF = date(2026, 11, 30)
+TER_MONTH = date(2026, 11, 1)
+LATEST = date(2026, 12, 4)
+
+INDEX = "Index Funds - Equity Funds"
+LIQUID = "Debt Scheme - Liquid Fund"
+FLEXI = "Equity Scheme - Flexi Cap Fund"
+SECTORAL = "Equity Scheme - Sectoral/ Thematic"
+ARBITRAGE = "Hybrid Scheme - Arbitrage Fund"
+BAF = "Hybrid Scheme - Dynamic Asset Allocation or Balanced Advantage"
+
+EQUITY = SchemeTaxClass.EQUITY_ORIENTED_FUND
+
+# Held schemes.
+FLEXI_REGULAR, FLEXI_DIRECT = 3001, 3002
+DEAR_NIFTY = 3011
+SECTOR = 3021
+BAF_REGULAR, BAF_DIRECT = 3031, 3032
+HELD_LIQUID = 3041
+# Not held.
+CHEAP_NIFTY, EQUAL_WEIGHT, ARB_OPEN, ARB_EQUITY = 3051, 3052, 3061, 3062
+
+
+def add_scheme(
+    session: Session,
+    code: int,
+    name: str,
+    category: str,
+    tax_class: SchemeTaxClass,
+    *,
+    rate: str = "0.008",
+    plan: SchemePlan = SchemePlan.DIRECT,
+    months: int = 60,
+) -> Scheme:
+    """A growth plan with a NAV at each of the last `months` + 1 month ends and one in December."""
+    row = Scheme(
+        amfi_code=code, name=name, plan=plan, option="Growth", amc="Test AMC", category=category
+    )
+    session.add(row)
+    session.flush()
+    session.add(
+        SchemeTaxClassification(
+            scheme_id=row.id,
+            derived_class=tax_class,
+            basis=category,
+            derived_reason="Seeded for a test.",
+            lock_in_months=None,
+            classified_at=NOW,
+        )
+    )
+    step = 1 + D(rate)
+    navs = [D(10)]
+    for _ in range(months):
+        navs.append(navs[-1] * step)
+    ends = month_ends(AS_OF, months)
+    rows = [
+        {"scheme_id": row.id, "nav_date": day, "nav": nav.quantize(D("0.0001"))}
+        for day, nav in zip(ends, navs, strict=True)
+    ]
+    rows.append({"scheme_id": row.id, "nav_date": LATEST, "nav": rows[-1]["nav"]})
+    session.execute(insert(NavSnapshot), rows)
+    return row
+
+
+def add_ter(
+    session: Session, store: RawStore, schemes: list[Scheme], regular: str, direct: str
+) -> None:
+    artifact = store.put(
+        session,
+        source=Source.AMFI,
+        name=f"ter-{schemes[0].amfi_code}",
+        content=f"ter {schemes[0].amfi_code}".encode(),
+        content_type=XLSX_MEDIA_TYPE,
+        fetched_at=NOW,
+    )
+    line = AmfiTerLine(
+        nsdl_code=f"TEST/{schemes[0].amfi_code}",
+        name=schemes[0].name,
+        name_key=schemes[0].name.casefold(),
+        scheme_type="Open Ended",
+        category=schemes[0].category or "",
+    )
+    session.add(line)
+    session.flush()
+    for scheme in schemes:
+        session.add(
+            AmfiTerLink(
+                line_id=line.id,
+                scheme_id=scheme.id,
+                linked_at=NOW,
+                master_artifact_id=artifact.id,
+            )
+        )
+    session.add(
+        AmfiTer(
+            line_id=line.id,
+            month=TER_MONTH,
+            ter_date=TER_MONTH,
+            regular_base=D(regular),
+            regular_total=D(regular),
+            direct_base=D(direct),
+            direct_total=D(direct),
+            components=[],
+            raw_artifact_id=artifact.id,
+        )
+    )
+
+
+def ter_file(session: Session, store: RawStore) -> None:
+    at = datetime(2026, 12, 2, 9, 0, tzinfo=IST)
+    run = JobRun(
+        job_name="amfi_ter",
+        trigger=JobTrigger.MANUAL,
+        requested_at=at,
+        started_at=at,
+        finished_at=at,
+        status=JobStatus.SUCCEEDED,
+    )
+    session.add(run)
+    artifact = store.put(
+        session,
+        source=Source.AMFI,
+        name="ter-file",
+        content=b"ter file",
+        content_type=XLSX_MEDIA_TYPE,
+        fetched_at=at,
+    )
+    session.flush()
+    session.add(
+        AmfiTerFile(
+            job_run_id=run.id,
+            month=TER_MONTH,
+            fetched_at=at,
+            raw_artifact_id=artifact.id,
+            master_artifact_id=artifact.id,
+            complete=True,
+            data_rows=0,
+            last_ter_date=TER_MONTH,
+            lines=0,
+            matched_lines=0,
+            unmatched_lines=0,
+            problems={},
+            changes={},
+            unmatched=[],
+        )
+    )
+
+
+@pytest.fixture
+def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
+    store = RawStore(tmp_path)
+    with Session(clean_ops) as session, session.begin():
+        ter_file(session, store)
+        flexi_reg = add_scheme(
+            session, FLEXI_REGULAR, "Some Flexi Cap Fund", FLEXI, EQUITY, plan=SchemePlan.REGULAR
+        )
+        flexi_dir = add_scheme(session, FLEXI_DIRECT, "Some Flexi Cap Fund", FLEXI, EQUITY)
+        add_ter(session, store, [flexi_reg, flexi_dir], "1.60", "0.60")
+        cheap = add_scheme(session, CHEAP_NIFTY, "Cheap Nifty 50 Index Fund", INDEX, EQUITY)
+        add_ter(session, store, [cheap], "0.10", "0.10")
+        dear = add_scheme(
+            session, DEAR_NIFTY, "Dear Nifty 50 Index Fund", INDEX, EQUITY, rate="0.0085"
+        )
+        add_ter(session, store, [dear], "0.35", "0.35")
+        equal = add_scheme(session, EQUAL_WEIGHT, "Nifty 50 Equal Weight Index Fund", INDEX, EQUITY)
+        add_ter(session, store, [equal], "0.05", "0.05")
+        sector = add_scheme(session, SECTOR, "Banking Opportunities Fund", SECTORAL, EQUITY)
+        add_ter(session, store, [sector], "0.80", "0.80")
+        baf_reg = add_scheme(
+            session,
+            BAF_REGULAR,
+            "Some Balanced Advantage Fund",
+            BAF,
+            SchemeTaxClass.NEEDS_REVIEW,
+            plan=SchemePlan.REGULAR,
+        )
+        baf_dir = add_scheme(
+            session, BAF_DIRECT, "Some Balanced Advantage Fund", BAF, SchemeTaxClass.NEEDS_REVIEW
+        )
+        add_ter(session, store, [baf_reg, baf_dir], "1.90", "0.70")
+        for i, (rate, ter) in enumerate(
+            [("0.0050", "0.10"), ("0.0052", "0.12"), ("0.0060", "0.40")]
+        ):
+            liquid = add_scheme(
+                session,
+                HELD_LIQUID + i,
+                f"Liquid Fund {i}",
+                LIQUID,
+                SchemeTaxClass.SPECIFIED_DEBT_FUND,
+                rate=rate,
+            )
+            add_ter(session, store, [liquid], ter, ter)
+        young = add_scheme(
+            session,
+            3049,
+            "Young Liquid Fund",
+            LIQUID,
+            SchemeTaxClass.SPECIFIED_DEBT_FUND,
+            months=20,
+        )
+        add_ter(session, store, [young], "0.20", "0.20")
+        arb_open = add_scheme(
+            session, ARB_OPEN, "Open Arbitrage Fund", ARBITRAGE, SchemeTaxClass.NEEDS_REVIEW
+        )
+        arb_equity = add_scheme(session, ARB_EQUITY, "Equity Arbitrage Fund", ARBITRAGE, EQUITY)
+        add_ter(session, store, [arb_open], "0.30", "0.30")
+        add_ter(session, store, [arb_equity], "0.30", "0.30")
+        sync_tax_rules(session, now=NOW)
+    app = create_app(Settings(raw_data_dir=tmp_path), clock=FakeClock(NOW, step=timedelta(0)))
+    with api_client(app) as client:
+        yield client
+
+
+def ok(response: Any) -> Any:
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def folio(client: TestClient, number: str = "1234567/89") -> int:
+    body = {"kind": "folio", "institution": "Test AMC", "number": number}
+    return int(ok(client.post("/api/accounts", json=body))["id"])
+
+
+def buy(client: TestClient, account_id: int, code: int, on: str, price: str) -> None:
+    body = {
+        "account_id": account_id,
+        "amfi_code": code,
+        "type": "buy",
+        "trade_date": on,
+        "quantity": "100",
+        "price": price,
+        "fees": "0",
+        "stt_paid": False,
+    }
+    ok(client.post("/api/transactions", json=body))
+
+
+def role(body: dict[str, Any], bucket: str, key: str) -> dict[str, Any]:
+    for found in body["buckets"]:
+        if found["bucket"] == bucket:
+            for part in found["parts"]:
+                for item in part["roles"]:
+                    if item["key"] == key:
+                        return dict(item)
+    raise AssertionError(f"No role {key} in {bucket}.")
+
+
+def test_shortlists_are_worked_out_from_stored_navs_and_ters(client: TestClient) -> None:
+    body = ok(client.get("/api/mutual-funds/shortlists"))
+
+    assert (body["as_of"], body["ter_month"]) == ("2026-11-30", "2026-11-01")
+    assert [b["bucket"] for b in body["buckets"]] == ["emergency", "short", "medium", "long"]
+
+    liquid = role(body, "emergency", "liquid")
+    assert [f["amfi_code"] for f in liquid["funds"]] == [HELD_LIQUID + 1, HELD_LIQUID]
+    assert liquid["median_ter_pct"] == "0.16"
+    assert liquid["left_out"] == [
+        {"why": "short_history", "count": 1, "withheld": True},
+        {"why": "ter_above_median", "count": 1, "withheld": False},
+    ]
+    first = liquid["funds"][0]
+    assert first["ter_pct"] == "0.12"
+    assert first["category_label"] == "Liquid"
+    assert first["whole_months"] == 60
+    assert first["return_1y_pct"] is not None and first["cagr_5y_pct"] is not None
+
+    nifty = role(body, "long", "nifty_50")
+    assert [f["name"] for f in nifty["funds"]] == [
+        "Cheap Nifty 50 Index Fund",
+        "Dear Nifty 50 Index Fund",
+    ]
+    assert nifty["ranking"] == "index_cost"
+
+    arbitrage = role(body, "short", "arbitrage")
+    assert [f["amfi_code"] for f in arbitrage["funds"]] == [ARB_EQUITY]
+    assert [f["amfi_code"] for f in arbitrage["awaiting_tax_class"]] == [ARB_OPEN]
+    # A regular plan is never a candidate.
+    flexi = role(body, "long", "flexi_cap")
+    assert flexi["candidates"] == 1 and flexi["optional"]
+
+
+def held(body: dict[str, Any], code: int) -> dict[str, Any]:
+    return next(dict(h) for h in body["holdings"] if h["fund"]["amfi_code"] == code)
+
+
+def test_each_held_fund_gets_a_verdict_its_reason_and_the_cost_of_acting(
+    client: TestClient,
+) -> None:
+    account_id = folio(client)
+    buy(client, account_id, FLEXI_REGULAR, "2025-01-10", "14")
+    buy(client, account_id, DEAR_NIFTY, "2025-01-10", "14")
+    buy(client, account_id, SECTOR, "2026-09-15", "15")
+    buy(client, account_id, BAF_REGULAR, "2025-01-10", "14")
+    buy(client, account_id, HELD_LIQUID, "2025-01-10", "13")
+
+    body = ok(client.get("/api/mutual-funds/advice"))
+
+    assert (body["today"], body["as_of"]) == ("2026-12-07", "2026-11-30")
+    assert len(body["holdings"]) == 5
+
+    flexi = held(body, FLEXI_REGULAR)
+    assert (flexi["verdict"], flexi["reason"]) == ("switch_to_direct", "regular_plan")
+    assert flexi["peer"]["amfi_code"] == FLEXI_DIRECT
+    assert flexi["ter_gap_pct"] == "1"
+    assert (flexi["bucket"], flexi["bucket_assumed"], flexi["years_left"]) == ("long", True, "10")
+    assert flexi["now"]["on"] == "2026-12-07"
+    # A long-term equity gain inside the year's allowance adds no tax, so the switch is now.
+    assert flexi["now"]["tax"] == "0.00"
+    assert flexi["now"]["load"] is None and flexi["now"]["load_gap"] == NO_LOAD
+    assert flexi["when"]["kind"] == "now"
+
+    dear = held(body, DEAR_NIFTY)
+    assert (dear["verdict"], dear["reason"]) == ("replace_cheaper", "index_dearer")
+    assert dear["peer"]["amfi_code"] == CHEAP_NIFTY
+    assert (dear["ter_gap_pct"], dear["peer_ter_pct"]) == ("0.25", "0.1")
+
+    sector = held(body, SECTOR)
+    assert (sector["verdict"], sector["reason"]) == ("exit_misfit", "sectoral_thematic")
+    # A short-term gain waits for the day it turns long-term, when the rate falls.
+    assert sector["when"]["kind"] == "after"
+    assert sector["when"]["wait_for"] == ["long_term"]
+    assert sector["now"]["tax"] not in (None, "0.00")
+
+    # A hybrid whose tax class is not settled: the switch stands, the tax figure is withheld.
+    baf = held(body, BAF_REGULAR)
+    assert (baf["verdict"], baf["also"]) == ("switch_to_direct", "not_judged")
+    assert baf["now"]["tax"] is None and baf["now"]["tax_gap"]
+    assert baf["when"]["kind"] == "tax_unknown"
+
+    liquid = held(body, HELD_LIQUID)
+    assert (liquid["verdict"], liquid["reason"]) == ("withheld", "few_peers")
+    assert (liquid["bucket"], liquid["years_left"]) == ("emergency", None)
+    assert liquid["now"] is None
+
+
+def test_a_goal_and_a_bucket_change_the_verdict(client: TestClient) -> None:
+    account_id = folio(client)
+    buy(client, account_id, FLEXI_DIRECT, "2025-01-10", "14")
+
+    first = held(ok(client.get("/api/mutual-funds/advice")), FLEXI_DIRECT)
+    assert (first["verdict"], first["reason"]) == ("keep", "active_equity")
+
+    response = client.put(
+        f"/api/mutual-funds/holdings/{account_id}/{FLEXI_DIRECT}/bucket", json={"bucket": "short"}
+    )
+    assert response.status_code == 204, response.text
+    moved = held(ok(client.get("/api/mutual-funds/advice")), FLEXI_DIRECT)
+    assert (moved["bucket"], moved["bucket_assumed"]) == ("short", False)
+    assert (moved["verdict"], moved["reason"]) == ("exit_misfit", "equity_too_soon")
+
+    goal = ok(client.put("/api/mutual-funds/goals/short", json={"horizon_years": "2.5"}))
+    assert (goal["horizon_years"], goal["horizon_assumed"]) == ("2.5", False)
+    assert held(ok(client.get("/api/mutual-funds/advice")), FLEXI_DIRECT)["years_left"] == "2.5"
+
+    back = client.put(
+        f"/api/mutual-funds/holdings/{account_id}/{FLEXI_DIRECT}/bucket", json={"bucket": None}
+    )
+    assert back.status_code == 204
+    again = held(ok(client.get("/api/mutual-funds/advice")), FLEXI_DIRECT)
+    assert (again["bucket"], again["bucket_assumed"]) == ("long", True)
+
+
+def test_a_bucket_needs_a_held_scheme(client: TestClient) -> None:
+    account_id = folio(client)
+    response = client.put(
+        f"/api/mutual-funds/holdings/{account_id}/{CHEAP_NIFTY}/bucket", json={"bucket": "long"}
+    )
+    assert response.status_code == 404
+
+
+def test_goals_default_and_refuse_what_does_not_fit(client: TestClient) -> None:
+    goals = {g["bucket"]: g for g in ok(client.get("/api/mutual-funds/advice"))["goals"]}
+    assert goals["emergency"]["horizon_years"] is None
+    assert (goals["medium"]["horizon_years"], goals["medium"]["horizon_assumed"]) == ("5", True)
+    assert (goals["medium"]["equity_band_low_pct"], goals["medium"]["equity_band_high_pct"]) == (
+        "50",
+        "60",
+    )
+
+    for bucket, body in [
+        ("short", {"horizon_years": "4"}),
+        ("emergency", {"horizon_years": "1"}),
+        ("long", {"horizon_years": "10.25"}),
+        ("long", {"amount": "0"}),
+        ("medium", {"equity_share_pct": "101"}),
+        ("medium", {"horizon_years": "five"}),
+    ]:
+        response = client.put(f"/api/mutual-funds/goals/{bucket}", json=body)
+        assert response.status_code == 422, (bucket, body, response.text)
+
+    set_ = ok(
+        client.put(
+            "/api/mutual-funds/goals/medium",
+            json={"horizon_years": "4", "amount": "500000", "equity_share_pct": "35"},
+        )
+    )
+    assert (set_["horizon_years"], set_["amount"], set_["equity_share_pct"]) == (
+        "4",
+        "500000.00",
+        "35",
+    )
+    assert set_["equity_band_low_pct"] is None
+
+    cleared = ok(client.put("/api/mutual-funds/goals/medium", json={}))
+    assert (cleared["horizon_years"], cleared["horizon_assumed"]) == ("5", True)

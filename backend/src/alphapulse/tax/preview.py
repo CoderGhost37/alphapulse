@@ -683,7 +683,11 @@ def preview(
     sale_date: date | None,
     price: Decimal | None,
     now: datetime,
+    realised: dict[int, list[RealisedItem]] | None = None,
 ) -> Preview:
+    """`realised` caches each financial year's stored sells, so a caller previewing several
+    sales against the same ledger reads them once.
+    """
     today = now.astimezone(IST).date()
     on = sale_date or today
     if on < today:
@@ -713,7 +717,7 @@ def preview(
     names = origin_names(session, list(book.lots))
     stt = {origin: row.stt_paid for origin, row in stored_lots(session, holding, book).items()}
     schedule = schedule_of(session, target.id) if isinstance(target, Scheme) else None
-    years: dict[int, list[RealisedItem]] = {}
+    years: dict[int, list[RealisedItem]] = {} if realised is None else realised
 
     def sells_in(year: int) -> list[RealisedItem]:
         if year not in years:

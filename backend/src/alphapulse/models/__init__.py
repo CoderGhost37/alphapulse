@@ -12,6 +12,8 @@ from alphapulse.models.funds import (
     AmfiTerFile,
     AmfiTerLine,
     AmfiTerLink,
+    FundBucketChoice,
+    FundGoal,
     FundMetricSnapshot,
 )
 from alphapulse.models.ledger import (
@@ -150,8 +152,10 @@ __all__ = [
     "ExtractionRun",
     "ExtractionSector",
     "FiledAction",
+    "FundBucketChoice",
     "FundChangeMonth",
     "FundChangeStock",
+    "FundGoal",
     "FundMetricSnapshot",
     "FundMonth",
     "FundSchemeChange",

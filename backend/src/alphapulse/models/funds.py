@@ -1,4 +1,5 @@
-"""The fund explorer: AMFI's scheme-wise TER by month, and each scheme's rolling returns."""
+"""The fund explorer: AMFI's scheme-wise TER by month, and each scheme's rolling returns. And
+Kushagra's goals for his mutual funds, with the goal each held scheme serves."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -8,7 +9,8 @@ from sqlalchemy import CheckConstraint, ForeignKey, Numeric, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from alphapulse.db import Base
+from alphapulse.db import Base, Money
+from alphapulse.models.enums import FundBucket
 
 # A TER or one of its parts, in percent a year. AMFI states them to 4 places.
 TerPercent = Annotated[Decimal, mapped_column(Numeric(10, 6))]
@@ -159,3 +161,42 @@ class FundMetricSnapshot(Base):
     # [{"month_end", "start", "end", "cagr", "median"}], dates ISO and decimals as text;
     # "median" is the category median for that window, or null.
     windows: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+
+
+class FundGoal(Base):
+    """What Kushagra set for one of the fund rule's four goals. A goal with no row, or a field
+    left empty, takes the rule's default, which the screen shows as assumed.
+    """
+
+    __tablename__ = "fund_goal"
+    __table_args__ = (
+        CheckConstraint("horizon_years > 0 AND horizon_years <= 60", name="horizon_in_range"),
+        CheckConstraint("amount > 0", name="amount_positive"),
+        CheckConstraint(
+            "equity_share_pct >= 0 AND equity_share_pct <= 100", name="equity_share_in_range"
+        ),
+    )
+
+    bucket: Mapped[FundBucket] = mapped_column(primary_key=True)
+    # Years until the money is needed. The emergency goal has none: it is needed any day.
+    horizon_years: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    amount: Mapped[Money | None]
+    equity_share_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    updated_at: Mapped[datetime]
+
+
+class FundBucketChoice(Base):
+    """The goal a held scheme serves, as Kushagra picked it. Without a row the rule assumes one
+    from the scheme's category.
+    """
+
+    __tablename__ = "fund_bucket_choice"
+
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("account.id", ondelete="CASCADE"), primary_key=True
+    )
+    scheme_id: Mapped[int] = mapped_column(
+        ForeignKey("scheme.id", ondelete="CASCADE"), primary_key=True
+    )
+    bucket: Mapped[FundBucket]
+    updated_at: Mapped[datetime]

@@ -25,6 +25,15 @@ class SchemePlan(StrEnum):
     REGULAR = "regular"
 
 
+class FundBucket(StrEnum):
+    """What money in a mutual fund is for, by when it is needed: the fund rule's four goals."""
+
+    EMERGENCY = "emergency"
+    SHORT = "short"
+    MEDIUM = "medium"
+    LONG = "long"
+
+
 class Source(StrEnum):
     """Who asserted a ledger or price fact."""
 

@@ -37,6 +37,8 @@ from alphapulse.live_api import Relay
 from alphapulse.live_api import router as live_router
 from alphapulse.macro_api import router as macro_router
 from alphapulse.market_api import router as market_router
+from alphapulse.mutual_funds_api import advice_router as mutual_funds_advice_router
+from alphapulse.mutual_funds_api import router as mutual_funds_router
 from alphapulse.news_api import router as news_router
 from alphapulse.overview_api import router as overview_router
 from alphapulse.picks_api import router as picks_router
@@ -99,6 +101,7 @@ OPEN_ROUTERS = (
     corporate_actions_router,
     picks_router,
     trendcalm_router,
+    mutual_funds_router,
 )
 # His book. Once a portfolio lock is set these also need this browser's unlock.
 PORTFOLIO_ROUTERS = (
@@ -116,6 +119,7 @@ PORTFOLIO_ROUTERS = (
     records_router,
     trendcalm_advice_router,
     overview_router,
+    mutual_funds_advice_router,
 )
 
 
