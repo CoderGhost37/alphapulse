@@ -861,28 +861,46 @@ def _peer_key(fund: Fund) -> object:
     return fund.index if fund.category is C.INDEX_FUND else fund.category
 
 
-_LOWEST = Decimal("-Infinity")
-_HIGHEST = Decimal("Infinity")
+@dataclass(frozen=True)
+class _Compared:
+    """What a group of kept schemes can be told apart by: a figure counts only when every scheme
+    in the group has it, so a missing one never decides.
+    """
+
+    returns: bool
+    ters: bool
 
 
-def _consolidation(keeper: Fund, other: Fund) -> tuple[FundReason, dict[str, Decimal]]:
+def _compared(funds: Sequence[Fund]) -> _Compared:
+    return _Compared(
+        returns=all(f.category in PERSISTENT_DEBT for f in funds)
+        and all(f.history.change(12) is not None for f in funds),
+        ters=all(f.ter_pct is not None for f in funds),
+    )
+
+
+def _consolidation(
+    keeper: Fund, other: Fund, by: _Compared
+) -> tuple[FundReason, dict[str, Decimal]]:
     """Why `keeper` stays rather than `other`, and the figures that say so."""
-    if keeper.category in PERSISTENT_DEBT:
-        mine, theirs = other.history.change(12), keeper.history.change(12)
-        if mine is not None and theirs is not None and theirs > mine:
-            return FundReason.SAME_CATEGORY_RETURN, {"return_1y": mine, "peer_return_1y": theirs}
-    if keeper.ter_pct is not None and other.ter_pct is not None and keeper.ter_pct < other.ter_pct:
+    mine, theirs = other.history.change(12), keeper.history.change(12)
+    if by.returns and mine is not None and theirs is not None and theirs > mine:
+        return FundReason.SAME_CATEGORY_RETURN, {"return_1y": mine, "peer_return_1y": theirs}
+    ters = (keeper.ter_pct, other.ter_pct)
+    if by.ters and ters[0] is not None and ters[1] is not None and ters[0] < ters[1]:
         return FundReason.SAME_CATEGORY, {}
     return FundReason.SAME_CATEGORY_LARGER, {}
 
 
-def _strength(holdings: Sequence[Held], members: Sequence[int]) -> tuple[Decimal, ...]:
+def _strength(
+    holdings: Sequence[Held], members: Sequence[int], by: _Compared
+) -> tuple[Decimal, ...]:
     """A scheme's place among kept schemes of one group, strongest lowest."""
     fund = holdings[members[0]].fund
     value = sum((holdings[i].value for i in members), Decimal(0))
-    ter = fund.ter_pct if fund.ter_pct is not None else _HIGHEST
-    one_year = fund.history.change(12) if fund.category in PERSISTENT_DEBT else None
-    return (-(one_year if one_year is not None else _LOWEST), ter, -value)
+    one_year = fund.history.change(12) if by.returns else None
+    ter = fund.ter_pct if by.ters and fund.ter_pct is not None else Decimal(0)
+    return (-(one_year if one_year is not None else Decimal(0)), ter, -value)
 
 
 def judge_all(
@@ -891,8 +909,9 @@ def judge_all(
     """Each holding's verdict. Of two kept schemes of one category (one index for index funds) in
     one goal, the weaker stops taking new money; nothing is sold for it. Two folios of one scheme
     are one fund. In a debt category whose rank persists the higher 12-month return stays;
-    elsewhere the cheaper TER; then the larger holding. No ELSS takes new money, so ELSS is never
-    a keeper.
+    elsewhere the cheaper TER; then the larger holding. A return or TER missing for any scheme of
+    the group is not compared, so the larger holding stays. No ELSS takes new money, so ELSS is
+    never a keeper.
     """
     judged = [judge(held, funds, lists) for held in holdings]
     groups: dict[tuple[FundBucket, object], dict[int, list[int]]] = {}
@@ -903,12 +922,13 @@ def judge_all(
     for schemes in groups.values():
         if len(schemes) < 2:
             continue
-        keeper_id = min(schemes, key=lambda scheme_id: _strength(holdings, schemes[scheme_id]))
+        by = _compared([holdings[members[0]].fund for members in schemes.values()])
+        keeper_id = min(schemes, key=lambda scheme_id: _strength(holdings, schemes[scheme_id], by))
         keeper = holdings[schemes[keeper_id][0]].fund
         for scheme_id, members in schemes.items():
             if scheme_id == keeper_id:
                 continue
-            reason, figures = _consolidation(keeper, holdings[members[0]].fund)
+            reason, figures = _consolidation(keeper, holdings[members[0]].fund, by)
             for i in members:
                 judged[i] = Judged(FundVerdict.CONSOLIDATE, reason, peer=keeper, figures=figures)
     return judged
@@ -916,20 +936,27 @@ def judge_all(
 
 # When to act on a verdict that sells.
 class WhenKind(StrEnum):
+    # Sell every unit free to sell today.
     NOW = "now"
-    # Sell `units_now` now, the oldest units, and the rest from `on`.
+    # Sell the oldest units now and the rest on a later day.
     SPLIT = "split"
+    # Sell every unit free to sell on a later day.
     AFTER = "after"
-    NEXT_ALLOWANCE = "next_allowance"
     STOP_NEW_MONEY = "stop_new_money"
     NOTHING = "nothing"
     TAX_UNKNOWN = "tax_unknown"
 
 
 class WaitFor(StrEnum):
+    """What makes the plan cost less than selling every unit today."""
+
+    # Every unit is locked: the earliest unlock is the first day any can go.
     LOCK = "lock"
+    # Its tax fell because units at a gain turn long-term by a leg's day.
     LONG_TERM = "long_term"
+    # Its exit load fell.
     EXIT_LOAD = "exit_load"
+    # Its tax fell because a leg's gain falls under next financial year's allowance.
     ALLOWANCE = "allowance"
 
 
@@ -938,61 +965,71 @@ UNIT_PLACES = Decimal("0.001")
 
 
 @dataclass(frozen=True)
-class SaleOption:
-    """Selling every unit free to sell on one day, as the tax preview works it."""
+class Leg:
+    """Selling the oldest units left on one day, as the tax preview prices it."""
 
     on: date
-    # What the sale adds to the year's tax, after set-off; None when it cannot be worked out.
+    units: Decimal
+    # What the sale adds to its financial year's tax, after set-off; None when it cannot be
+    # worked out.
     tax: Decimal | None
     # None when no exit load schedule is entered: the load is unknown and counts as nothing.
     load: Decimal | None
-    # What has happened by this day that selling today would miss.
-    wait_for: tuple[WaitFor, ...] = ()
+    # Units at a gain that are short-term today are long-term on this day.
+    turned_long_term: bool = False
+    # It falls in a later financial year than today's, with more long-term gain under the yearly
+    # allowance than this year's allowance had left for it.
+    next_allowance: bool = False
+
+
+@dataclass(frozen=True)
+class SalePlan:
+    """Selling every unit free to sell today, in one leg or two, oldest units first."""
+
+    legs: tuple[Leg, ...]
+
+    @property
+    def on(self) -> date:
+        return self.legs[-1].on
+
+    @property
+    def tax(self) -> Decimal | None:
+        if any(leg.tax is None for leg in self.legs):
+            return None
+        return sum((leg.tax for leg in self.legs if leg.tax is not None), Decimal(0))
+
+    @property
+    def load(self) -> Decimal:
+        return sum((leg.load for leg in self.legs if leg.load is not None), Decimal(0))
 
     @property
     def cost(self) -> Decimal | None:
-        if self.tax is None:
-            return None
-        return self.tax + (self.load if self.load is not None else Decimal(0))
+        tax = self.tax
+        return None if tax is None else tax + self.load
 
 
 @dataclass(frozen=True)
 class SaleLot:
-    """One lot's part of selling every unit today, oldest first, as a redemption takes them."""
+    """One lot's part of selling every unit free to sell today, oldest first."""
 
     units: Decimal
     # After the exit load.
     gain: Decimal
-    # For a short-term lot at a gain, the day it turns long-term.
-    long_term_on: date | None
-    # Its gain falls under the yearly allowance (a long-term equity fund gain).
+    # A long-term gain under the yearly allowance.
     in_allowance: bool
-    locked_until: date | None
-
-
-@dataclass(frozen=True)
-class SaleFacts:
-    """Selling every unit today and on the days that might cost less, from the tax preview."""
-
-    now: SaleOption
-    later: tuple[SaleOption, ...]
-    lots: tuple[SaleLot, ...]
-    # What is left of this financial year's allowance; None when none applies or it is unknown.
-    allowance_left: Decimal | None
-    next_allowance_on: date
 
 
 @dataclass(frozen=True)
 class When:
     kind: WhenKind
-    # The day to sell on, or for a split the day the rest can go.
+    # The day the last units are sold, or for locked units the first day any can go.
     on: date | None = None
     wait_for: tuple[WaitFor, ...] = ()
-    # For a split, the oldest units to sell now.
-    units_now: Decimal | None = None
+    # The sales to make, for a sale.
+    plan: SalePlan | None = None
     # What staying in the costlier plan or fund costs over the years left, against the tax.
     cost_of_staying: Decimal | None = None
-    # What waiting saves against selling every unit today.
+    # What the plan saves against selling every unit today.
     saving: Decimal | None = None
 
 
@@ -1001,29 +1038,21 @@ def next_allowance(today: date) -> date:
     return date(today.year if today.month < 4 else today.year + 1, 4, 1)
 
 
-def _cheapest_later(facts: SaleFacts, now: Decimal) -> SaleOption | None:
-    """The day that costs least, the earliest of equals, when it costs less than today."""
-    found = [o for o in facts.later if o.cost is not None and o.cost < now]
-    return min(found, key=lambda o: (o.cost, o.on)) if found else None
-
-
 def _part(lot: SaleLot, gain: Decimal) -> Decimal:
     """The units of `lot` whose gain comes to `gain`, rounded down."""
     return (lot.units * gain / lot.gain).quantize(UNIT_PLACES, ROUND_DOWN)
 
 
 def allowance_units(lots: Sequence[SaleLot], allowance: Decimal) -> Decimal:
-    """The oldest units whose long-term gain fits `allowance`, stopping at the first lot that is
-    locked, short-term at a gain, or taxed outside the allowance.
+    """The oldest units whose gain fits `allowance`: the first leg of the plan that sells the rest
+    on 1 April. It stops at the first lot whose gain falls outside the allowance.
     """
     units, left = Decimal(0), allowance
     for lot in lots:
-        if lot.locked_until is not None:
-            break
         if lot.gain <= 0:
             units += lot.units
             continue
-        if lot.long_term_on is not None or not lot.in_allowance:
+        if not lot.in_allowance:
             break
         if lot.gain <= left:
             units += lot.units
@@ -1034,62 +1063,50 @@ def allowance_units(lots: Sequence[SaleLot], allowance: Decimal) -> Decimal:
     return units
 
 
-def free_now(
-    lots: Sequence[SaleLot], allowance: Decimal | None, next_allowance_on: date
-) -> tuple[Decimal, date | None, tuple[WaitFor, ...]]:
-    """The oldest units that can go now with no more tax than waiting would bring (at a loss,
-    long-term inside the allowance, or taxed the same whenever sold), the day the rest can go,
-    and what they wait for. A redemption takes the oldest units first, so the first lot that
-    must wait holds back every lot after it.
-    """
-    units = Decimal(0)
-    left = allowance
-    rest: list[tuple[date, WaitFor]] = []
-    blocked = False
-    for lot in lots:
-        if not blocked:
-            if lot.locked_until is not None or lot.long_term_on is not None:
-                blocked = True
-            elif lot.gain <= 0 or not lot.in_allowance:
-                units += lot.units
-                continue
-            elif left is not None and lot.gain <= left:
-                units += lot.units
-                left -= lot.gain
-                continue
-            else:
-                if left is not None and left > 0:
-                    units += _part(lot, left)
-                blocked = True
-        if lot.locked_until is not None:
-            rest.append((lot.locked_until, WaitFor.LOCK))
-        elif lot.long_term_on is not None:
-            rest.append((lot.long_term_on, WaitFor.LONG_TERM))
-        elif lot.gain > 0 and lot.in_allowance:
-            rest.append((next_allowance_on, WaitFor.ALLOWANCE))
-    on = max((day for day, _ in rest), default=None)
-    return units, on, tuple(dict.fromkeys(why for _, why in rest))
-
-
-def _exit(facts: SaleFacts, now: Decimal) -> When:
-    """An exit sells what can go now and says when the rest can go: one recent lot does not hold
-    back the whole holding.
-    """
-    total = sum((lot.units for lot in facts.lots), Decimal(0))
-    locked = any(lot.locked_until is not None for lot in facts.lots)
-    if not locked and (now <= 0 or _cheapest_later(facts, now) is None):
-        return When(WhenKind.NOW)
-    units, on, waits = free_now(facts.lots, facts.allowance_left, facts.next_allowance_on)
-    if units >= total or on is None:
-        return When(WhenKind.NOW)
+def _waiting(plan: SalePlan, yearly: Decimal | None, today: date) -> Decimal:
+    """What the costlier plan or fund costs on the units each leg holds until its day."""
+    if yearly is None:
+        return Decimal(0)
+    units = sum((leg.units for leg in plan.legs), Decimal(0))
     if units <= 0:
-        return When(WhenKind.AFTER, on, waits)
-    return When(WhenKind.SPLIT, on, waits, units_now=units)
+        return Decimal(0)
+    return sum(
+        (
+            yearly * leg.units / units * Decimal((leg.on - today).days) / DAYS_A_YEAR
+            for leg in plan.legs
+        ),
+        Decimal(0),
+    )
+
+
+def _why(plan: SalePlan, today_plan: SalePlan) -> tuple[WaitFor, ...]:
+    """What fell against selling every unit today, never the date alone."""
+    found = []
+    tax, before = plan.tax, today_plan.tax
+    tax_fell = tax is not None and before is not None and tax < before
+    if tax_fell and any(leg.turned_long_term for leg in plan.legs):
+        found.append(WaitFor.LONG_TERM)
+    if plan.load < today_plan.load:
+        found.append(WaitFor.EXIT_LOAD)
+    if tax_fell and any(leg.next_allowance for leg in plan.legs):
+        found.append(WaitFor.ALLOWANCE)
+    return tuple(found)
 
 
 def when(
-    judged: Judged, held: Held, facts: SaleFacts | None, today: date, years_left: Decimal | None
+    judged: Judged,
+    held: Held,
+    plans: Sequence[SalePlan] | None,
+    today: date,
+    years_left: Decimal | None,
+    locked_until: date | None = None,
 ) -> When:
+    """When to act on a verdict. `plans` are the candidate sales, priced by the tax preview, the
+    first selling every unit free to sell today. The cheapest wins, ties to the earliest day;
+    for a switch or a dearer index fund the cost of staying in the costlier plan until each
+    leg's day counts too, and selling at all must cost less than staying for the years left.
+    `locked_until` is the earliest unlock when no unit is free to sell.
+    """
     if judged.verdict is FundVerdict.CONSOLIDATE or judged.reason is FundReason.ELSS_NO_NEW_MONEY:
         return When(WhenKind.STOP_NEW_MONEY)
     if judged.verdict not in SELLS:
@@ -1097,43 +1114,43 @@ def when(
     if judged.verdict is FundVerdict.REPLACE_CHEAPER and judged.peer is None:
         # Nowhere to move the money to yet.
         return When(WhenKind.STOP_NEW_MONEY)
-    now = facts.now.cost if facts is not None else None
-    if facts is None or now is None:
+    if not plans and locked_until is not None:
+        return When(WhenKind.AFTER, locked_until, (WaitFor.LOCK,))
+    today_cost = plans[0].cost if plans else None
+    if not plans or today_cost is None:
         return When(WhenKind.TAX_UNKNOWN)
-    if judged.verdict is FundVerdict.EXIT_MISFIT:
-        return _exit(facts, now)
-    if now <= 0:
-        return When(WhenKind.NOW)
+    today_plan = plans[0]
     yearly = None
     if judged.ter_gap_pct is not None:
         yearly = held.value * judged.ter_gap_pct / 100
-    best = _cheapest_later(facts, now)
-    if best is not None and best.cost is not None:
-        saving = now - best.cost
-        waiting = Decimal(0)
-        if yearly is not None:
-            # What the costlier plan or fund costs while he waits.
-            waiting = yearly * Decimal((best.on - today).days) / DAYS_A_YEAR
-        allowance = facts.allowance_left
-        if saving > waiting and WaitFor.ALLOWANCE in best.wait_for:
-            # Waiting for next year's allowance must not waste what is left of this year's: the
-            # oldest units that fit it go now, the rest from 1 April.
-            units = Decimal(0)
-            if allowance is not None and allowance > 0:
-                units = allowance_units(facts.lots, allowance)
-            if units > 0:
-                return When(WhenKind.SPLIT, best.on, best.wait_for, units_now=units)
-            if best.on == facts.next_allowance_on:
-                return When(WhenKind.NEXT_ALLOWANCE, best.on, best.wait_for, saving=saving)
-        if saving > waiting:
-            return When(WhenKind.AFTER, best.on, best.wait_for, saving=saving)
-    if judged.reason is FundReason.DEBT_BOTTOM_QUARTILE:
-        # Debt bought from April 2023 is taxed at the slab whenever sold.
-        return When(WhenKind.NOW)
+    # Each plan with its tax and load, and that plus staying in the costlier plan until its day.
+    priced = [
+        (plan, cost, cost + _waiting(plan, yearly, today))
+        for plan in plans
+        if (cost := plan.cost) is not None
+    ]
+    best, cost, total = min(priced, key=lambda found: (found[2], found[0].on, found[0].legs[0].on))
+    weighs = (
+        judged.verdict is FundVerdict.SWITCH_TO_DIRECT or judged.reason is FundReason.INDEX_DEARER
+    )
     staying = None
-    if yearly is not None and years_left is not None:
+    if weighs and yearly is not None and years_left is not None:
         staying = yearly * years_left
-    if judged.verdict is FundVerdict.SWITCH_TO_DIRECT and staying is not None and staying > now:
-        return When(WhenKind.NOW, cost_of_staying=staying)
-    # Selling costs more than it saves: keep the units and send no new money.
-    return When(WhenKind.STOP_NEW_MONEY, cost_of_staying=staying)
+    if weighs and cost > 0:
+        # Selling costs something: it must cost less than staying, or with that unknown, less
+        # than selling today.
+        if staying is not None and staying <= total:
+            return When(WhenKind.STOP_NEW_MONEY, cost_of_staying=staying)
+        if staying is None and cost >= today_cost:
+            return When(WhenKind.STOP_NEW_MONEY)
+    if best is today_plan:
+        return When(WhenKind.NOW, today, plan=best, cost_of_staying=staying)
+    kind = WhenKind.SPLIT if len(best.legs) > 1 else WhenKind.AFTER
+    return When(
+        kind,
+        best.on,
+        _why(best, today_plan),
+        plan=best,
+        cost_of_staying=staying,
+        saving=today_cost - cost,
+    )

@@ -274,13 +274,16 @@ class MfCostOut(BaseModel):
 
 class MfWhenOut(BaseModel):
     kind: WhenKind
-    on: date | None = Field(description="The day to sell, or for a split the day the rest can go.")
-    wait_for: list[WaitFor]
-    units_now: str | None = Field(description="For a split, the oldest units to sell now.")
+    on: date | None = Field(
+        description="The day the last units are sold, or for locked units the first day any can go."
+    )
+    wait_for: list[WaitFor] = Field(
+        description="What makes the plan cost less than selling every unit today."
+    )
     cost_of_staying: str | None = Field(
         description="The TER gap over the years left on today's value, against the tax now."
     )
-    saving: str | None = Field(description="What waiting saves against selling all today.")
+    saving: str | None = Field(description="What the plan saves against selling all today.")
 
 
 class MfLockOut(BaseModel):
@@ -322,8 +325,9 @@ class MfHoldingOut(BaseModel):
     figures: dict[str, str] = Field(description="Returns as percent, counts as numbers.")
     when: MfWhenOut
     now: MfCostOut | None = Field(description="Selling every unit free to sell today.")
-    part: MfCostOut | None = Field(description="For a split, selling the units it sells now.")
-    then: MfCostOut | None = Field(description="Selling every unit on the day `when` names.")
+    legs: list[MfCostOut] = Field(
+        description="The sales `when` plans, in date order, the oldest units first."
+    )
     locks: list[MfLockOut] = Field(description="Locked ELSS units by the day they unlock.")
     gaps: list[str]
     cas: MfCasOut | None = Field(
@@ -339,6 +343,10 @@ class MfAdviceOut(BaseModel):
     holdings: list[MfHoldingOut]
     cas_statement_date: date | None = Field(
         description="The last day of the latest imported CAS; null before the first import."
+    )
+    cas_sales_may_be_missing: bool = Field(
+        description="The latest CAS blocked a scheme and reaches into this financial year, so "
+        "its sales this year may be missing from the tax figures."
     )
 
 
@@ -411,13 +419,11 @@ def _holding(row: read.HeldAdvice) -> MfHoldingOut:
             kind=timing.kind,
             on=timing.on,
             wait_for=list(timing.wait_for),
-            units_now=_exact(timing.units_now),
             cost_of_staying=_money(timing.cost_of_staying),
             saving=_money(timing.saving),
         ),
         now=_cost(row.now),
-        part=_cost(row.part),
-        then=_cost(row.then),
+        legs=[cost for leg in row.legs if (cost := _cost(leg)) is not None],
         locks=[MfLockOut(until=lock.until, units=_exact(lock.units) or "0") for lock in row.locks],
         gaps=list(row.gaps),
         cas=MfCasOut(
@@ -443,6 +449,7 @@ def get_advice(db: Db, now: Now) -> MfAdviceOut:
         goals=[_goal(found.goals[bucket]) for bucket in FundBucket],
         holdings=[_holding(row) for row in found.holdings],
         cas_statement_date=found.cas_statement_date,
+        cas_sales_may_be_missing=found.cas_sales_may_be_missing,
     )
 
 

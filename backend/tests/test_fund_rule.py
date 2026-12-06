@@ -16,9 +16,9 @@ from alphapulse.funds.advice.rule import (
     Held,
     History,
     Judged,
-    SaleFacts,
+    Leg,
     SaleLot,
-    SaleOption,
+    SalePlan,
     TrackedIndex,
     WaitFor,
     WhenKind,
@@ -509,7 +509,7 @@ class TestVerdicts:
         assert found.verdict is FundVerdict.REPLACE_CHEAPER
         assert found.peer is None
         assert found.also == (FundReason.DESTINATION_PENDING,)
-        timing = rule.when(found, held(laggard, B.EMERGENCY, None), facts(), TODAY, None)
+        timing = rule.when(found, held(laggard, B.EMERGENCY, None), [today()], TODAY, None)
         assert timing.kind is WhenKind.STOP_NEW_MONEY
 
     def test_a_payout_debt_plan_is_never_ranked_on_its_nav(self) -> None:
@@ -605,50 +605,50 @@ class TestConsolidation:
         a = fund("A Flexi Cap Fund", C.FLEXI_CAP, growing(60), None)
         b = fund("B Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.60")
         found = rule.judge_all([held(a, value="900000"), held(b, value="10000")], [a, b], {})
-        # A missing TER sorts last, so b stays; but it was not shown to be cheaper.
-        assert found[0].verdict is FundVerdict.CONSOLIDATE and found[0].peer is b
-        assert found[0].reason is FundReason.SAME_CATEGORY_LARGER
-
-
-def lot(
-    units: str = "100",
-    gain: str = "1000",
-    *,
-    short_until: date | None = None,
-    in_allowance: bool = True,
-    locked_until: date | None = None,
-) -> SaleLot:
-    return SaleLot(
-        units=D(units),
-        gain=D(gain),
-        long_term_on=short_until,
-        in_allowance=in_allowance and short_until is None,
-        locked_until=locked_until,
-    )
+        # A's TER is missing, so TERs are not compared and the larger holding stays.
+        assert found[0].verdict is FundVerdict.KEEP
+        assert found[1].verdict is FundVerdict.CONSOLIDATE and found[1].peer is a
+        assert found[1].reason is FundReason.SAME_CATEGORY_LARGER
+        # Two known TERs in a group where a third is missing do not decide either.
+        c = fund("C Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.40")
+        three = [held(a, value="10000"), held(b, value="900000"), held(c, value="20000")]
+        found = rule.judge_all(three, [a, b, c], {})
+        assert [j.verdict for j in found] == [
+            FundVerdict.CONSOLIDATE,
+            FundVerdict.KEEP,
+            FundVerdict.CONSOLIDATE,
+        ]
+        assert {j.reason for j in found if j.peer is b} == {FundReason.SAME_CATEGORY_LARGER}
 
 
 APRIL = date(2027, 4, 1)
 
 
-def facts(
-    tax: str | None = "1000",
+def leg(
+    on: date,
+    tax: str | None,
     load: str | None = "0",
+    units: str = "100",
     *,
-    later: Sequence[SaleOption] = (),
-    lots: Sequence[SaleLot] = (),
-    allowance: str | None = "0",
-) -> SaleFacts:
-    return SaleFacts(
-        now=SaleOption(TODAY, None if tax is None else D(tax), None if load is None else D(load)),
-        later=tuple(later),
-        lots=tuple(lots) or (lot(),),
-        allowance_left=None if allowance is None else D(allowance),
-        next_allowance_on=APRIL,
+    turned: bool = False,
+    allowance: bool = False,
+) -> Leg:
+    return Leg(
+        on,
+        D(units),
+        None if tax is None else D(tax),
+        None if load is None else D(load),
+        turned,
+        allowance,
     )
 
 
-def option(on: date, tax: str, *waits: WaitFor, load: str | None = "0") -> SaleOption:
-    return SaleOption(on, D(tax), None if load is None else D(load), waits)
+def sale(*legs: Leg) -> SalePlan:
+    return SalePlan(legs)
+
+
+def today(tax: str | None = "1000", load: str | None = "0") -> SalePlan:
+    return sale(leg(TODAY, tax, load))
 
 
 class TestWhen:
@@ -663,122 +663,133 @@ class TestWhen:
     def test_only_a_sale_has_a_when(self) -> None:
         keep = Judged(FundVerdict.KEEP, FundReason.ACTIVE_EQUITY)
         consolidate = Judged(FundVerdict.CONSOLIDATE, FundReason.SAME_CATEGORY)
-        assert rule.when(keep, held(self.f), facts(), TODAY, D(10)).kind is WhenKind.NOTHING
-        stop = rule.when(consolidate, held(self.f), facts(), TODAY, D(10))
+        assert rule.when(keep, held(self.f), [today()], TODAY, D(10)).kind is WhenKind.NOTHING
+        stop = rule.when(consolidate, held(self.f), [today()], TODAY, D(10))
         assert stop.kind is WhenKind.STOP_NEW_MONEY
 
     def test_unknown_tax_is_said(self) -> None:
-        found = rule.when(self.switch, held(self.f), facts(tax=None), TODAY, D(10))
+        found = rule.when(self.switch, held(self.f), [today(tax=None)], TODAY, D(10))
         assert found.kind is WhenKind.TAX_UNKNOWN
         assert rule.when(self.switch, held(self.f), None, TODAY, D(10)).kind is WhenKind.TAX_UNKNOWN
 
     def test_no_wait_when_todays_sale_adds_no_tax(self) -> None:
-        # Even though the lots turn long-term later, nothing is saved by waiting.
+        now = today("0")
+        later = sale(leg(date(2027, 2, 1), "0", turned=True))
+        found = rule.when(self.dearer, held(self.f), [now, later], TODAY, D(10))
+        assert (found.kind, found.plan) == (WhenKind.NOW, now)
+
+    def test_ties_go_to_the_earliest_day(self) -> None:
         found = rule.when(
-            self.dearer,
-            held(self.f),
-            facts(tax="0", later=[option(date(2027, 2, 1), "0", WaitFor.LONG_TERM)]),
-            TODAY,
-            D(10),
+            self.misfit, held(self.f), [today(), sale(leg(APRIL, "1000"))], TODAY, D(10)
         )
         assert found.kind is WhenKind.NOW
 
-    def test_no_wait_when_waiting_does_not_lower_the_cost(self) -> None:
-        later = [option(date(2027, 2, 1), "1000", WaitFor.LONG_TERM), option(APRIL, "1200")]
-        found = rule.when(self.dearer, held(self.f), facts(later=later), TODAY, D(10))
-        # A dearer index fund moves only when the move costs nothing; here it keeps its units.
-        assert found.kind is WhenKind.STOP_NEW_MONEY
-
-    def test_the_cheapest_previewed_day_is_the_one_to_wait_for(self) -> None:
-        later = [
-            option(date(2027, 1, 10), "1000", WaitFor.EXIT_LOAD, load="0"),
-            option(date(2027, 2, 1), "200", WaitFor.LONG_TERM, WaitFor.EXIT_LOAD),
+    def test_the_cheapest_plan_wins_and_says_what_fell(self) -> None:
+        plans = [
+            today("1000", load="500"),
+            sale(leg(date(2027, 1, 10), "1000")),
+            sale(leg(date(2027, 2, 1), "200", turned=True)),
         ]
-        found = rule.when(self.dearer, held(self.f), facts(load="500", later=later), TODAY, D(10))
+        found = rule.when(self.misfit, held(self.f), plans, TODAY, D(10))
         assert (found.kind, found.on) == (WhenKind.AFTER, date(2027, 2, 1))
         assert found.wait_for == (WaitFor.LONG_TERM, WaitFor.EXIT_LOAD)
         assert found.saving == D(1300)
 
+    def test_a_cheaper_january_beats_a_dearer_april(self) -> None:
+        # No allowance is left this year and April's is already spent by an earlier sale.
+        plans = [
+            today("1500"),
+            sale(leg(date(2027, 1, 20), "1000", turned=True)),
+            sale(leg(APRIL, "3000", turned=True, allowance=True)),
+        ]
+        found = rule.when(self.misfit, held(self.f), plans, TODAY, D(10))
+        assert (found.kind, found.on, found.wait_for) == (
+            WhenKind.AFTER,
+            date(2027, 1, 20),
+            (WaitFor.LONG_TERM,),
+        )
+        assert found.saving == D(500)
+
+    def test_a_load_saving_alone_never_reads_as_next_years_allowance(self) -> None:
+        # The same tax in April, under next year's allowance, but only the load falls.
+        plans = [today("1000", load="500"), sale(leg(APRIL, "1000", allowance=True))]
+        found = rule.when(self.dearer, held(self.f), plans, TODAY, D(10))
+        assert (found.kind, found.on, found.wait_for) == (
+            WhenKind.AFTER,
+            APRIL,
+            (WaitFor.EXIT_LOAD,),
+        )
+
+    def test_an_exit_load_ending_in_the_next_year_waits_for_the_load_alone(self) -> None:
+        # On 15 Mar the gain fits this year's allowance; the load ends on 15 May.
+        march, may = date(2027, 3, 15), date(2027, 5, 15)
+        plans = [sale(leg(march, "0", load="500")), sale(leg(may, "0", allowance=True))]
+        found = rule.when(self.switch, held(self.f), plans, march, D(10))
+        assert (found.kind, found.on, found.wait_for) == (
+            WhenKind.AFTER,
+            may,
+            (WaitFor.EXIT_LOAD,),
+        )
+
+    def test_a_gain_above_both_allowances_splits_across_them(self) -> None:
+        # 2,00,000 of long-term gain with this year's 1,25,000 unused: all today or all in April
+        # pays tax on 75,000; the oldest units that fit today and the rest in April pay none.
+        plans = [
+            today("9375"),
+            sale(leg(APRIL, "9375", allowance=True)),
+            sale(leg(TODAY, "0", units="62.5"), leg(APRIL, "0", units="37.5", allowance=True)),
+        ]
+        found = rule.when(self.misfit, held(self.f), plans, TODAY, D(10))
+        assert (found.kind, found.on, found.wait_for) == (
+            WhenKind.SPLIT,
+            APRIL,
+            (WaitFor.ALLOWANCE,),
+        )
+        assert found.plan is plans[2]
+        assert found.saving == D(9375)
+
     def test_a_switch_goes_now_when_waiting_costs_more_than_it_saves(self) -> None:
         # 1,00,000 x 0.50% a year: about 342 over 250 days, against 300 saved.
-        later = [option(date(2027, 8, 14), "700", WaitFor.LONG_TERM)]
-        found = rule.when(self.switch, held(self.f), facts(later=later), TODAY, D(10))
+        plans = [today(), sale(leg(date(2027, 8, 14), "700", turned=True))]
+        found = rule.when(self.switch, held(self.f), plans, TODAY, D(10))
         assert found.kind is WhenKind.NOW
         # Staying 10 years costs 5,000 against 1,000 of tax.
         assert found.cost_of_staying == D(5000)
 
     def test_a_switch_that_costs_more_in_tax_than_staying_keeps_its_units(self) -> None:
-        found = rule.when(self.switch, held(self.f), facts(tax="9000"), TODAY, D(10))
-        assert found.kind is WhenKind.STOP_NEW_MONEY
+        found = rule.when(self.switch, held(self.f), [today("9000")], TODAY, D(10))
+        assert (found.kind, found.cost_of_staying) == (WhenKind.STOP_NEW_MONEY, D(5000))
 
-    def test_next_years_allowance_only_when_this_years_is_spent(self) -> None:
-        later = [option(APRIL, "0", WaitFor.ALLOWANCE)]
-        found = rule.when(self.dearer, held(self.f), facts(later=later), TODAY, D(10))
-        assert (found.kind, found.on) == (WhenKind.NEXT_ALLOWANCE, APRIL)
+    def test_a_dearer_index_fund_weighs_staying_against_the_tax(self) -> None:
+        dearer = replace(self.dearer, ter_gap_pct=D("0.30"))
+        # 10,00,000 at 0.30% for 15 years costs 45,000 against 10,000 of tax.
+        big = rule.when(dearer, held(self.f, value="1000000"), [today("10000")], TODAY, D(15))
+        assert (big.kind, big.cost_of_staying) == (WhenKind.NOW, D(45000))
+        # 1,00,000 costs 4,500: the tax is more, so the units stay.
+        small = rule.when(dearer, held(self.f), [today("10000")], TODAY, D(15))
+        assert (small.kind, small.cost_of_staying) == (WhenKind.STOP_NEW_MONEY, D(4500))
 
-    def test_a_later_day_in_the_next_year_is_a_plain_wait(self) -> None:
-        later = [option(date(2027, 9, 1), "0", WaitFor.LONG_TERM, WaitFor.ALLOWANCE)]
-        found = rule.when(self.dearer, held(self.f), facts(later=later), TODAY, D(10))
-        assert (found.kind, found.on) == (WhenKind.AFTER, date(2027, 9, 1))
-
-    def test_an_unused_allowance_is_spent_now_and_the_rest_waits_for_april(self) -> None:
-        later = [option(APRIL, "0", WaitFor.ALLOWANCE)]
-        lots = [lot("100", "60000"), lot("100", "60000")]
-        found = rule.when(
-            self.dearer,
-            held(self.f),
-            facts(later=later, lots=lots, allowance="90000"),
-            TODAY,
-            D(10),
-        )
-        assert (found.kind, found.on) == (WhenKind.SPLIT, APRIL)
-        # 60,000 of the first lot and 30,000 of the second: 100 + 50 units.
-        assert found.units_now == D(150)
-
-    def test_slab_taxed_debt_goes_now(self) -> None:
-        cheap = fund("Top Liquid Fund", C.LIQUID, growing(40))
-        bottom = Judged(FundVerdict.REPLACE_CHEAPER, FundReason.DEBT_BOTTOM_QUARTILE, peer=cheap)
-        found = rule.when(bottom, held(self.f), facts(), TODAY, D(2))
+    def test_slab_taxed_debt_goes_at_its_cheapest_day(self) -> None:
+        top = fund("Top Liquid Fund", C.LIQUID, growing(40))
+        bottom = Judged(FundVerdict.REPLACE_CHEAPER, FundReason.DEBT_BOTTOM_QUARTILE, peer=top)
+        found = rule.when(bottom, held(self.f), [today()], TODAY, D(2))
         assert found.kind is WhenKind.NOW
 
-    def test_an_exit_does_not_wait_for_one_recent_lot(self) -> None:
-        lots = [lot("1000", "50000"), lot("10", "50", short_until=date(2027, 11, 5))]
-        later = [option(date(2027, 11, 5), "0", WaitFor.LONG_TERM)]
-        found = rule.when(
-            self.misfit,
-            held(self.f),
-            facts(tax="10", later=later, lots=lots, allowance="125000"),
-            TODAY,
-            D(10),
-        )
-        assert (found.kind, found.units_now, found.on) == (
-            WhenKind.SPLIT,
-            D(1000),
-            date(2027, 11, 5),
-        )
-        assert found.wait_for == (WaitFor.LONG_TERM,)
-
-    def test_an_exit_goes_now_when_waiting_saves_nothing(self) -> None:
-        lots = [lot("10", "50", short_until=date(2027, 11, 5))]
-        free = rule.when(self.misfit, held(self.f), facts(tax="0", lots=lots), TODAY, D(10))
-        assert free.kind is WhenKind.NOW
-        same = [option(date(2027, 11, 5), "10", WaitFor.LONG_TERM)]
-        found = rule.when(
-            self.misfit, held(self.f), facts(tax="10", later=same, lots=lots), TODAY, D(10)
-        )
-        assert found.kind is WhenKind.NOW
-
-    def test_an_exit_waits_for_locked_units_and_sells_the_rest(self) -> None:
-        lots = [lot("100", "1000"), lot("50", "500", locked_until=date(2028, 6, 1))]
-        found = rule.when(
-            self.misfit, held(self.f), facts(tax="0", lots=lots, allowance="125000"), TODAY, D(1)
-        )
-        assert (found.kind, found.units_now, found.on) == (
-            WhenKind.SPLIT,
-            D(100),
+    def test_an_exit_with_every_unit_locked_waits_for_the_first_unlock(self) -> None:
+        found = rule.when(self.misfit, held(self.f), [], TODAY, D(1), locked_until=date(2028, 6, 1))
+        assert (found.kind, found.on, found.wait_for) == (
+            WhenKind.AFTER,
             date(2028, 6, 1),
+            (WaitFor.LOCK,),
         )
-        assert found.wait_for == (WaitFor.LOCK,)
+
+    def test_the_first_leg_is_the_oldest_units_whose_gain_fits_the_allowance(self) -> None:
+        lots = [SaleLot(D(100), D(60000), True), SaleLot(D(100), D(60000), True)]
+        # 60,000 of the first lot and 30,000 of the second: 100 + 50 units.
+        assert rule.allowance_units(lots, D(90000)) == D(150)
+        # A loss goes too; a gain taxed outside the allowance stops it.
+        stopped = [SaleLot(D(10), D(-50), False), SaleLot(D(10), D(500), False)]
+        assert rule.allowance_units(stopped, D(90000)) == D(10)
 
     def test_the_next_allowance_is_the_next_first_of_april(self) -> None:
         assert rule.next_allowance(date(2027, 3, 31)) == date(2027, 4, 1)

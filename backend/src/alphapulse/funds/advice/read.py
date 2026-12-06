@@ -32,13 +32,11 @@ from alphapulse.funds.advice.rule import (
     Held,
     History,
     Judged,
+    Leg,
     RoleList,
-    SaleFacts,
     SaleLot,
-    SaleOption,
-    WaitFor,
+    SalePlan,
     When,
-    WhenKind,
 )
 from alphapulse.funds.categories import SebiCategory, sebi_category
 from alphapulse.funds.explorer import scheme_ter
@@ -422,10 +420,8 @@ class HeldAdvice:
     when: When
     # Selling every unit free to sell today.
     now: Cost | None
-    # For a split, selling the units it sells now.
-    part: Cost | None
-    # Selling every unit on the day `when` names.
-    then: Cost | None
+    # The sales `when` plans, in date order.
+    legs: tuple[Cost, ...]
     locks: tuple[Lock, ...]
     gaps: tuple[str, ...]
     # What the latest CAS import says of it; None when no statement has touched it.
@@ -441,6 +437,9 @@ class Advice:
     holdings: tuple[HeldAdvice, ...]
     # The last day of the statement the latest CAS import read.
     cas_statement_date: date | None = None
+    # The latest statement blocked a scheme and reaches into this financial year, so its sales
+    # this year may be missing from the realised gains every tax figure counts.
+    cas_sales_may_be_missing: bool = False
 
 
 NO_LOAD = (
@@ -466,22 +465,16 @@ def _cost(found: Preview) -> Cost:
     )
 
 
-def _option(found: Preview, wait_for: tuple[WaitFor, ...] = ()) -> SaleOption:
-    worked = found.worked
-    return SaleOption(
-        on=worked.on,
-        tax=worked.year.sale_tax,
-        load=worked.exit_load if found.exit_load is not None else None,
-        wait_for=wait_for,
-    )
-
-
 def _short_at_gain(lot: PreviewLot, today: date) -> date | None:
     item = lot.item
     turns = item.term.long_term_from
     if item.term.term is TaxTerm.SHORT and item.gain > 0 and turns is not None and turns > today:
         return turns
     return None
+
+
+def _in_allowance(lot: PreviewLot) -> bool:
+    return lot.item.rule is not None and lot.item.rule.exemption is not None
 
 
 def _load_nil_on(found: Preview, lot: PreviewLot) -> date | None:
@@ -493,10 +486,9 @@ def _load_nil_on(found: Preview, lot: PreviewLot) -> date | None:
     return period_end(lot.item.match.acquired_on, last.within, schedule.unit) + timedelta(days=1)
 
 
-def _later_days(found: Preview, today: date) -> dict[date, tuple[WaitFor, ...]]:
-    """The days that might cost less than today: when every short-term lot at a gain has turned
-    long-term, when the exit load reaches nil, both, and the next financial year's start. Each
-    with what has happened by then.
+def _later_days(found: Preview, today: date) -> list[date]:
+    """The days the cost of selling every unit can change: when the last short-term lot at a gain
+    turns long-term, when the exit load reaches nil, and the next financial year's start.
     """
     sellable = found.worked.sellable
     long_term = max(
@@ -505,36 +497,50 @@ def _later_days(found: Preview, today: date) -> dict[date, tuple[WaitFor, ...]]:
     nil = max(
         (day for lot in sellable if (day := _load_nil_on(found, lot)) is not None), default=None
     )
-    april = rule.next_allowance(today)
-    days = {day for day in (long_term, nil, april) if day is not None}
-    if long_term is not None and nil is not None:
-        days.add(max(long_term, nil))
     last = today + timedelta(days=HORIZON_DAYS)
-    found_days = {}
-    for day in sorted(d for d in days if today < d <= last):
-        waits = []
-        if long_term is not None and day >= long_term:
-            waits.append(WaitFor.LONG_TERM)
-        if nil is not None and day >= nil:
-            waits.append(WaitFor.EXIT_LOAD)
-        if financial_year(day) > financial_year(today):
-            waits.append(WaitFor.ALLOWANCE)
-        found_days[day] = tuple(waits)
-    return found_days
+    days = {long_term, nil, rule.next_allowance(today)}
+    return sorted(day for day in days if day is not None and today < day <= last)
 
 
-def _facts(found: Preview, later: Sequence[SaleOption], today: date) -> SaleFacts:
-    worked = found.worked
-    lots = tuple(
-        SaleLot(
-            units=lot.item.match.quantity,
-            gain=lot.item.gain,
-            long_term_on=_short_at_gain(lot, today),
-            in_allowance=lot.item.rule is not None and lot.item.rule.exemption is not None,
-            locked_until=lot.locked_until if lot.locked else None,
-        )
-        for lot in worked.lots
+def _allowance_gain(found: Preview) -> Decimal:
+    return sum(
+        (
+            lot.item.gain
+            for lot in found.worked.sellable
+            if lot.item.gain > 0 and _in_allowance(lot)
+        ),
+        Decimal(0),
     )
+
+
+def _leg(found: Preview, today: date, room: Decimal | None) -> Leg:
+    """`room` is what this year's allowance has left for the leg; next year's counts only for a
+    gain beyond it, which this year's could not have taken.
+    """
+    worked = found.worked
+    sellable = worked.sellable
+    return Leg(
+        on=worked.on,
+        units=sum((lot.item.match.quantity for lot in sellable), Decimal(0)),
+        tax=worked.year.sale_tax,
+        load=worked.exit_load if found.exit_load is not None else None,
+        turned_long_term=any(
+            lot.item.term.term is TaxTerm.LONG
+            and lot.item.gain > 0
+            and lot.item.term.long_term_from is not None
+            and lot.item.term.long_term_from > today
+            for lot in sellable
+        ),
+        next_allowance=financial_year(worked.on) > financial_year(today)
+        and room is not None
+        and _allowance_gain(found) > room,
+    )
+
+
+def _allowance_left(found: Preview) -> Decimal | None:
+    """What is left of this financial year's allowance; None when none applies or it is
+    unknown."""
+    worked = found.worked
     exemption = next(
         (
             lot.item.rule.exemption
@@ -543,16 +549,9 @@ def _facts(found: Preview, later: Sequence[SaleOption], today: date) -> SaleFact
         ),
         None,
     )
-    left = None
-    if exemption is not None and worked.exemption.unknown is None:
-        left = max(Decimal(0), exemption - worked.exemption.used)
-    return SaleFacts(
-        now=_option(found),
-        later=tuple(later),
-        lots=lots,
-        allowance_left=left,
-        next_allowance_on=rule.next_allowance(today),
-    )
+    if exemption is None or worked.exemption.unknown is not None:
+        return None
+    return max(Decimal(0), exemption - worked.exemption.used)
 
 
 def _spend(realised: dict[int, list[RealisedItem]], found: Preview) -> None:
@@ -619,6 +618,7 @@ def _preview(
     on: date | None,
     now: datetime,
     realised: dict[int, list[RealisedItem]],
+    after: Decimal = Decimal(0),
 ) -> Preview:
     return preview(
         session,
@@ -629,6 +629,7 @@ def _preview(
         price=None,
         now=now,
         realised=realised,
+        after=after,
     )
 
 
@@ -647,8 +648,54 @@ class _Row:
 class _Plan:
     when: When
     now: Cost | None = None
-    part: Cost | None = None
-    then: Cost | None = None
+    legs: tuple[Cost, ...] = ()
+
+
+def _candidates(
+    session: Session,
+    row: _Row,
+    scheme: Scheme,
+    full: Preview,
+    free: Decimal,
+    now: datetime,
+    realised: dict[int, list[RealisedItem]],
+) -> list[tuple[SalePlan, tuple[Preview, ...]]]:
+    """The sales to choose among, each priced by the tax preview: every unit free to sell today;
+    the same units on each day their cost can change; and the oldest units whose gain fits what
+    is left of this year's allowance today with the rest on 1 April.
+    """
+    today = now.astimezone(IST).date()
+    left = _allowance_left(full)
+    found: list[tuple[SalePlan, tuple[Preview, ...]]] = [
+        (SalePlan((_leg(full, today, left),)), (full,))
+    ]
+
+    def priced(*legs: tuple[Decimal, date | None, Decimal]) -> None:
+        try:
+            previews = tuple(
+                _preview(session, row.holding, scheme, units, on, now, realised, after)
+                for units, on, after in legs
+            )
+        except (PreviewRefusedError, PreviewNotFoundError):
+            return
+        room, priced_legs = left, []
+        for p in previews:
+            priced_legs.append(_leg(p, today, room))
+            if room is not None and financial_year(p.worked.on) == financial_year(today):
+                room = max(Decimal(0), room - _allowance_gain(p))
+        found.append((SalePlan(tuple(priced_legs)), previews))
+
+    for day in _later_days(full, today):
+        priced((free, day, Decimal(0)))
+    if left is not None and left > 0:
+        lots = [
+            SaleLot(lot.item.match.quantity, lot.item.gain, _in_allowance(lot))
+            for lot in full.worked.sellable
+        ]
+        first = rule.allowance_units(lots, left)
+        if 0 < first < free:
+            priced((first, None, Decimal(0)), (free - first, rule.next_allowance(today), first))
+    return found
 
 
 def _plan(
@@ -660,8 +707,8 @@ def _plan(
     realised: dict[int, list[RealisedItem]],
     gaps: list[str],
 ) -> _Plan:
-    """When to act on a verdict and what it costs, from the tax previews of selling today and on
-    the days that might cost less. The sale it plans is counted in `realised`.
+    """When to act on a verdict and what it costs, choosing among candidate sales priced by the
+    tax preview. Each sale the plan makes is counted in its year in `realised`.
     """
     today = now.astimezone(IST).date()
     held = row.held
@@ -672,37 +719,19 @@ def _plan(
     except (PreviewRefusedError, PreviewNotFoundError) as error:
         gaps.append(str(error))
         return _Plan(rule.when(verdict, held, None, today, held.years_left))
-    previews: dict[date, Preview] = {}
-    later = []
-    for day, waits in _later_days(full, today).items():
-        try:
-            previews[day] = _preview(session, row.holding, scheme, row.units, day, now, realised)
-        except (PreviewRefusedError, PreviewNotFoundError):
-            continue
-        later.append(_option(previews[day], waits))
-    timing = rule.when(verdict, held, _facts(full, later, today), today, held.years_left)
-    plan = _Plan(timing, now=_cost(full))
-    if timing.kind is WhenKind.NOW:
-        _spend(realised, full)
-    elif timing.kind is WhenKind.SPLIT and timing.units_now is not None:
-        try:
-            part = _preview(session, row.holding, scheme, timing.units_now, None, now, realised)
-        except (PreviewRefusedError, PreviewNotFoundError) as error:
-            gaps.append(str(error))
-        else:
-            plan = _Plan(timing, now=plan.now, part=_cost(part))
-            _spend(realised, part)
-    elif timing.kind in (WhenKind.AFTER, WhenKind.NEXT_ALLOWANCE) and timing.on is not None:
-        then = previews.get(timing.on)
-        if then is None and timing.on <= today + timedelta(days=HORIZON_DAYS):
-            try:
-                then = _preview(session, row.holding, scheme, row.units, timing.on, now, realised)
-            except (PreviewRefusedError, PreviewNotFoundError) as error:
-                gaps.append(str(error))
-        if then is not None:
-            plan = _Plan(timing, now=plan.now, then=_cost(then))
-            _spend(realised, then)
-    return plan
+    # Locked ELSS units are the newest, so the units free today are the oldest; every candidate
+    # sells only those, and the locked units keep their unlock dates.
+    free = sum((lot.item.match.quantity for lot in full.worked.sellable), Decimal(0))
+    if free <= 0:
+        unlock = min(lot.locked_until for lot in full.worked.lots if lot.locked_until)
+        timing = rule.when(verdict, held, [], today, held.years_left, locked_until=unlock)
+        return _Plan(timing, now=_cost(full))
+    candidates = _candidates(session, row, scheme, full, free, now, realised)
+    timing = rule.when(verdict, held, [plan for plan, _ in candidates], today, held.years_left)
+    chosen = next((previews for plan, previews in candidates if plan is timing.plan), ())
+    for found in chosen:
+        _spend(realised, found)
+    return _Plan(timing, now=_cost(full), legs=tuple(_cost(found) for found in chosen))
 
 
 def _locks(book: LotBook, today: date) -> tuple[Lock, ...]:
@@ -790,8 +819,7 @@ def advice(session: Session, now: datetime) -> Advice:
                 judged=verdict,
                 when=plan.when,
                 now=plan.now,
-                part=plan.part,
-                then=plan.then,
+                legs=plan.legs,
                 locks=_locks(row.book, today),
                 gaps=tuple(gaps),
                 cas=row.cas,
@@ -804,4 +832,7 @@ def advice(session: Session, now: datetime) -> Advice:
         goals=the_goals,
         holdings=tuple(found),
         cas_statement_date=statements.statement_date,
+        cas_sales_may_be_missing=statements.blocked
+        and statements.statement_date is not None
+        and financial_year(statements.statement_date) >= financial_year(today),
     )

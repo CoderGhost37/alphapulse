@@ -92,6 +92,8 @@ from alphapulse.tax.setoff import Charge, YearItem, YearTax, year_tax
 
 # Transaction ids start at 1, so the previewed sale cannot collide with a stored one.
 PREVIEW_SALE = TransactionId(0)
+# A sale today of the oldest units, ahead of the previewed one.
+EARLIER_SALE = TransactionId(-1)
 WAIT_WINDOW_DAYS = 60
 HORIZON_DAYS = 365
 TERM_ORDER = (TaxTerm.SHORT, TaxTerm.LONG, None)
@@ -684,9 +686,12 @@ def preview(
     price: Decimal | None,
     now: datetime,
     realised: dict[int, list[RealisedItem]] | None = None,
+    after: Decimal = Decimal(0),
 ) -> Preview:
     """`realised` caches each financial year's stored sells, so a caller previewing several
-    sales against the same ledger reads them once.
+    sales against the same ledger reads them once. With `after`, the oldest `after` units are
+    sold today first, at the same price, and the preview prices the sale of the lots left; that
+    earlier sale is not part of the figures.
     """
     today = now.astimezone(IST).date()
     on = sale_date or today
@@ -707,9 +712,14 @@ def preview(
     check_book(book)
     check_broker(session, account, target, book)
     held = available(book, on)
-    check_quantity(target, quantity, held)
+    if after < 0 or not _fits(after, QUANTITY_PLACES):
+        raise PreviewRefusedError("The units sold before the sale must be a valid quantity.")
+    check_quantity(target, quantity, held - after)
     picked = _price(session, target, price, today)
     proceeds = money(quantity * picked.value)
+    earlier = (
+        [Disposal(EARLIER_SALE, today, after, money(after * picked.value))] if after > 0 else []
+    )
 
     rules = stored_rules(session)
     profile, updated_at = tax_profile(session)
@@ -726,7 +736,7 @@ def preview(
 
     def work(day: date) -> Worked:
         sale = Disposal(PREVIEW_SALE, day, quantity, proceeds)
-        replayed = book_of(session, holding, extra=[sale])
+        replayed = book_of(session, holding, extra=[*earlier, sale])
         return _work(
             replayed, day, names, stt, tax_class, rules, profile, sells_in, schedule, _name(target)
         )
