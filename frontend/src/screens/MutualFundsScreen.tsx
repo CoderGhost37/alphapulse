@@ -32,7 +32,7 @@ import {
   BUCKET_LABEL,
   VERDICT_LABEL,
   WORDS,
-  alsoSentence,
+  alsoSentences,
   awaitingTaxClass,
   bucketChoiceLabel,
   bucketPurpose,
@@ -43,12 +43,18 @@ import {
   heldLine,
   horizonLine,
   leftOutLine,
+  lockLine,
+  lockedSentence,
   navLine,
+  newMoneySentence,
+  optionalNote,
   partLabel,
+  partNote,
   reasonSentence,
   roleLabel,
   roleTest,
   ruleLine,
+  savingSentence,
   stayingSentence,
   verdictEvidence,
   whenSentence,
@@ -73,6 +79,7 @@ export function MutualFundsScreen() {
       <Card title={WORDS.yourFunds} description={WORDS.yourFundsLead}>
         {advice.isPending && <LoadingSkeleton shapes={['table']}>{WORDS.loadingAdvice}</LoadingSkeleton>}
         {advice.isError && <LoadFailed message={advice.error.message} onRetry={() => void advice.refetch()} retrying={advice.isFetching} />}
+        {advice.data && advice.data.holdings.length > 1 && <p className={styles.muted}>{WORDS.salesOrder}</p>}
         {advice.data && <Holdings advice={advice.data} />}
       </Card>
       <Card title={WORDS.goals} description={WORDS.goalsLead}>
@@ -132,7 +139,11 @@ function Holdings({ advice }: { advice: Advice }) {
             {VERDICT_LABEL[held.verdict]}
           </span>
           <p>{reasonSentence(held)}</p>
-          {alsoSentence(held) && <p className={styles.muted}>{alsoSentence(held)}</p>}
+          {alsoSentences(held).map((line) => (
+            <p key={line} className={styles.muted}>
+              {line}
+            </p>
+          ))}
           <p className={styles.muted}>{verdictEvidence(advice.as_of, advice.ter_month)}</p>
         </div>
       ),
@@ -143,9 +154,20 @@ function Holdings({ advice }: { advice: Advice }) {
       cell: (held) => (
         <div className={styles.verdict}>
           <p>{whenSentence(held)}</p>
+          {newMoneySentence(held) && <p>{newMoneySentence(held)}</p>}
+          {savingSentence(held) && <p className={styles.muted}>{savingSentence(held)}</p>}
           {stayingSentence(held) && <p className={styles.muted}>{stayingSentence(held)}</p>}
+          {held.part && <p>{costSentence(held.part, 'part')}</p>}
           {held.now && <p>{costSentence(held.now)}</p>}
           {held.then && <p>{costSentence(held.then)}</p>}
+          {held.now && lockedSentence(held.now) && <p className={styles.muted}>{lockedSentence(held.now)}</p>}
+          {held.locks.length > 0 && (
+            <ul className={styles.gaps} aria-label="Locked units">
+              {held.locks.map((lock) => (
+                <li key={lock.until}>{lockLine(lock)}</li>
+              ))}
+            </ul>
+          )}
           <Gaps held={held} />
         </div>
       ),
@@ -170,7 +192,8 @@ function Holdings({ advice }: { advice: Advice }) {
 }
 
 function Gaps({ held }: { held: HeldFund }) {
-  const gaps = [...held.gaps, ...(held.now ? costGaps(held.now) : []), ...(held.then ? costGaps(held.then) : [])]
+  const costs = [held.now, held.part, held.then].filter((cost) => cost !== null)
+  const gaps = [...held.gaps, ...costs.flatMap(costGaps)]
   const unique = [...new Set(gaps)]
   if (unique.length === 0) return null
   return (
@@ -214,8 +237,7 @@ function GoalForm({ goal }: { goal: FundGoal }) {
   const save = useSetGoal()
   const [horizon, setHorizon] = useState(goal.horizon_assumed ? '' : (goal.horizon_years ?? ''))
   const [amount, setAmount] = useState(goal.amount ?? '')
-  const [equity, setEquity] = useState(goal.equity_share_pct ?? '')
-  const ids = { horizon: useId(), amount: useId(), equity: useId(), error: useId() }
+  const ids = { horizon: useId(), amount: useId(), error: useId() }
   const emergency = goal.bucket === 'emergency'
 
   function submit(event: FormEvent) {
@@ -225,7 +247,6 @@ function GoalForm({ goal }: { goal: FundGoal }) {
       body: {
         horizon_years: emergency || horizon.trim() === '' ? null : horizon.trim(),
         amount: amount.trim() === '' ? null : amount.trim(),
-        equity_share_pct: equity.trim() === '' ? null : equity.trim(),
       },
     })
   }
@@ -253,10 +274,6 @@ function GoalForm({ goal }: { goal: FundGoal }) {
       <label htmlFor={ids.amount}>
         {WORDS.amount}
         <Input id={ids.amount} inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} aria-invalid={invalid} />
-      </label>
-      <label htmlFor={ids.equity}>
-        {WORDS.equityShare}
-        <Input id={ids.equity} inputMode="decimal" value={equity} onChange={(event) => setEquity(event.target.value)} aria-invalid={invalid} />
       </label>
       {save.isError && (
         <p id={ids.error} role="alert" className={styles.error}>
@@ -314,6 +331,7 @@ function BucketLists({ bucket, rule }: { bucket: ShortlistBucket; rule: FundRule
       {bucket.parts.map((part) => (
         <div key={part.part} className={styles.part}>
           {partLabel(part.part) && <h3>{partLabel(part.part)}</h3>}
+          {partNote(part) && <p className={styles.note}>{partNote(part)}</p>}
           {part.roles.map((role) => (
             <RoleList key={role.key} role={role} />
           ))}
@@ -350,6 +368,7 @@ function RoleList({ role }: { role: ShortlistRole }) {
     <section className={styles.role} aria-labelledby={heading}>
       <h4 id={heading}>{roleLabel(role)}</h4>
       <p className={styles.muted}>{roleTest(role)}</p>
+      {optionalNote(role) && <p className={styles.note}>{optionalNote(role)}</p>}
       {role.ranking === 'cost' && <p className={styles.note}>{WORDS.pastReturns}</p>}
       <DataTable
         caption={roleLabel(role)}

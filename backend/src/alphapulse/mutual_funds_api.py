@@ -127,6 +127,7 @@ class MfBucketOut(BaseModel):
     default_horizon_years: str | None
     horizon_from: str | None
     horizon_below: str | None
+    horizon_most: str | None = Field(description="The highest horizon, for a goal with no bound.")
     parts: list[MfPartOut]
 
 
@@ -208,6 +209,7 @@ def _buckets(lists: Mapping[str, RoleList]) -> list[MfBucketOut]:
                 default_horizon_years=_exact(rule.DEFAULT_HORIZON_YEARS[bucket]),
                 horizon_from=_exact(span[0]) if span else None,
                 horizon_below=_exact(span[1]) if span else None,
+                horizon_most=_exact(rule.MAX_HORIZON_YEARS) if span and span[1] is None else None,
                 parts=[
                     MfPartOut(part=part, roles=[_role(lists[key]) for key in keys])
                     for part, keys in parts
@@ -235,10 +237,11 @@ class MfGoalOut(BaseModel):
     bucket: FundBucket
     horizon_years: str | None = Field(description="None for the emergency goal.")
     horizon_assumed: bool = Field(description="The rule's default, since none is set.")
+    horizon_set_on: date | None = Field(description="The day he set it; it counts down from then.")
+    years_left: str | None = Field(description="The horizon less the years since it was set.")
     amount: str | None
-    equity_share_pct: str | None = Field(description="Set by him, or None.")
     equity_band_low_pct: str | None = Field(
-        description="The medium goal's equity share by years left, judgment, when none is set."
+        description="The medium goal's equity share by years left: judgment."
     )
     equity_band_high_pct: str | None
     updated_at: IstDatetime | None
@@ -249,7 +252,6 @@ class MfGoalIn(BaseModel):
 
     horizon_years: DecimalText | None = Field(default=None, description="Years, one place.")
     amount: DecimalText | None = Field(default=None, description="Rupees, two places.")
-    equity_share_pct: DecimalText | None = Field(default=None, description="0 to 100.")
 
 
 class MfBucketIn(BaseModel):
@@ -260,19 +262,29 @@ class MfBucketIn(BaseModel):
 
 class MfCostOut(BaseModel):
     on: date
-    tax: str | None = Field(description="What selling every unit adds to the year's tax.")
+    units: str = Field(description="The units the figures sell.")
+    locked_units: str = Field(description="Locked ELSS units left out of the sale.")
+    tax: str | None = Field(description="What the sale adds to the year's tax, after set-off.")
     tax_gap: str | None = Field(description="Why the tax is not worked out.")
     load: str | None
-    load_gap: str | None = Field(description="Why the exit load is not counted.")
+    load_gap: str | None = Field(description="Why the exit load is not known.")
+    profile_note: str | None = Field(description="Why the tax profile's figures are left out.")
 
 
 class MfWhenOut(BaseModel):
     kind: WhenKind
-    on: date | None
+    on: date | None = Field(description="The day to sell, or for a split the day the rest can go.")
     wait_for: list[WaitFor]
+    units_now: str | None = Field(description="For a split, the oldest units to sell now.")
     cost_of_staying: str | None = Field(
         description="The TER gap over the years left on today's value, against the tax now."
     )
+    saving: str | None = Field(description="What waiting saves against selling all today.")
+
+
+class MfLockOut(BaseModel):
+    until: date
+    units: str
 
 
 class MfHoldingOut(BaseModel):
@@ -292,7 +304,7 @@ class MfHoldingOut(BaseModel):
     years_left: str | None
     verdict: FundVerdict
     reason: FundReason
-    also: FundReason | None = Field(description="What else the verdict could not judge.")
+    also: list[FundReason] = Field(description="What else the verdict could not judge or says.")
     peer: MfFundOut | None = Field(
         description="The direct plan, the cheaper same-index fund or the fund it duplicates."
     )
@@ -300,9 +312,10 @@ class MfHoldingOut(BaseModel):
     ter_gap_pct: str | None
     figures: dict[str, str] = Field(description="Returns as percent, counts as numbers.")
     when: MfWhenOut
-    now: MfCostOut | None
-    then: MfCostOut | None
-    unlocks_on: date | None = Field(description="The day its last locked ELSS lot unlocks.")
+    now: MfCostOut | None = Field(description="Selling every unit free to sell today.")
+    part: MfCostOut | None = Field(description="For a split, selling the units it sells now.")
+    then: MfCostOut | None = Field(description="Selling every unit on the day `when` names.")
+    locks: list[MfLockOut] = Field(description="Locked ELSS units by the day they unlock.")
     gaps: list[str]
 
 
@@ -320,8 +333,9 @@ def _goal(goal: read.Goal) -> MfGoalOut:
         bucket=goal.bucket,
         horizon_years=_exact(goal.horizon_years),
         horizon_assumed=goal.horizon_assumed,
+        horizon_set_on=goal.horizon_set_on,
+        years_left=_exact(goal.years_left),
         amount=_money(goal.amount),
-        equity_share_pct=_exact(goal.equity_share_pct),
         equity_band_low_pct=_exact(band[0]) if band else None,
         equity_band_high_pct=_exact(band[1]) if band else None,
         updated_at=goal.updated_at,
@@ -333,14 +347,17 @@ def _cost(cost: read.Cost | None) -> MfCostOut | None:
         return None
     return MfCostOut(
         on=cost.on,
+        units=_exact(cost.units) or "0",
+        locked_units=_exact(cost.locked_units) or "0",
         tax=_money(cost.tax),
         tax_gap=cost.tax_gap,
         load=_money(cost.load),
         load_gap=cost.load_gap,
+        profile_note=cost.profile_note,
     )
 
 
-_RETURN_FIGURES = frozenset({"cut_1y", "cut_3y", "return_1y", "return_3y"})
+_RETURN_FIGURES = frozenset({"cut_1y", "cut_3y", "return_1y", "return_3y", "peer_return_1y"})
 
 
 def _figures(figures: Mapping[str, Decimal]) -> dict[str, str]:
@@ -370,7 +387,7 @@ def _holding(row: read.HeldAdvice) -> MfHoldingOut:
         years_left=_exact(row.years_left),
         verdict=judged.verdict,
         reason=judged.reason,
-        also=judged.also,
+        also=list(judged.also),
         peer=_fund(judged.peer) if judged.peer is not None else None,
         peer_ter_pct=_ter(judged.peer.ter_pct) if judged.peer is not None else None,
         ter_gap_pct=_ter(judged.ter_gap_pct),
@@ -379,11 +396,14 @@ def _holding(row: read.HeldAdvice) -> MfHoldingOut:
             kind=timing.kind,
             on=timing.on,
             wait_for=list(timing.wait_for),
+            units_now=_exact(timing.units_now),
             cost_of_staying=_money(timing.cost_of_staying),
+            saving=_money(timing.saving),
         ),
         now=_cost(row.now),
+        part=_cost(row.part),
         then=_cost(row.then),
-        unlocks_on=row.unlocks_on,
+        locks=[MfLockOut(until=lock.until, units=_exact(lock.units) or "0") for lock in row.locks],
         gaps=list(row.gaps),
     )
 
@@ -422,14 +442,15 @@ def _decimal(text: str | None, places: int, what: str) -> Decimal | None:
 
 @advice_router.put("/goals/{bucket}", responses=problems(422))
 def put_goal(bucket: FundBucket, body: MfGoalIn, db: Db, now: Now) -> MfGoalOut:
-    """Set a goal's horizon, amount and equity share. An empty field takes the default again."""
+    """Set a goal's horizon and amount. An empty field takes the default again. A changed
+    horizon counts down from today.
+    """
     try:
         goal = read.set_goal(
             db,
             bucket,
             horizon_years=_decimal(body.horizon_years, 1, "The horizon"),
             amount=_decimal(body.amount, 2, "The amount"),
-            equity_share_pct=_decimal(body.equity_share_pct, 2, "The equity share"),
             now=now,
         )
     except read.GoalRefusedError as error:

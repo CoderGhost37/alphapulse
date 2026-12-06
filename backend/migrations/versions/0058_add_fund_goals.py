@@ -33,13 +33,13 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("horizon_years", sa.Numeric(precision=4, scale=1), nullable=True),
+        sa.Column("horizon_set_on", sa.Date(), nullable=True),
         sa.Column("amount", sa.Numeric(precision=18, scale=4), nullable=True),
-        sa.Column("equity_share_pct", sa.Numeric(precision=5, scale=2), nullable=True),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint("amount > 0", name=op.f("ck_fund_goal_amount_positive")),
         sa.CheckConstraint(
-            "equity_share_pct >= 0 AND equity_share_pct <= 100",
-            name=op.f("ck_fund_goal_equity_share_in_range"),
+            "(horizon_years IS NULL) = (horizon_set_on IS NULL)",
+            name=op.f("ck_fund_goal_horizon_set_on_with_horizon"),
         ),
         sa.CheckConstraint(
             "horizon_years > 0 AND horizon_years <= 60", name=op.f("ck_fund_goal_horizon_in_range")

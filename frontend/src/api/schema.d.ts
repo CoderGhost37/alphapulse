@@ -1439,7 +1439,8 @@ export interface paths {
         get?: never;
         /**
          * Put Goal
-         * @description Set a goal's horizon, amount and equity share. An empty field takes the default again.
+         * @description Set a goal's horizon and amount. An empty field takes the default again. A changed
+         *     horizon counts down from today.
          */
         put: operations["put_goal_api_mutual_funds_goals__bucket__put"];
         post?: never;
@@ -5543,7 +5544,7 @@ export interface components {
          * FundReason
          * @enum {string}
          */
-        FundReason: "unmapped_category" | "no_nav" | "lots_do_not_add_up" | "junk" | "sectoral_thematic" | "credit_risk" | "equity_too_soon" | "regular_plan" | "credit_not_stored" | "not_judged" | "index_unknown" | "no_ter" | "no_peer" | "index_dearer" | "index_cheap_enough" | "short_history" | "few_peers" | "debt_bottom_quartile" | "debt_rank_fine" | "arbitrage_fits" | "active_equity" | "elss_no_new_money" | "same_category";
+        FundReason: "unmapped_category" | "no_nav" | "lots_do_not_add_up" | "junk" | "flat_nav" | "sectoral_thematic" | "credit_risk" | "equity_too_soon" | "regular_plan" | "no_direct_twin" | "twin_is_growth" | "credit_not_stored" | "not_judged" | "index_unknown" | "no_ter" | "no_peer" | "index_dearer" | "index_cheap_enough" | "short_history" | "not_growth" | "few_peers" | "debt_bottom_quartile" | "destination_pending" | "debt_rank_fine" | "arbitrage_fits" | "active_equity" | "elss_no_new_money" | "same_category" | "same_category_return" | "same_category_larger";
         /** FundSelectionResult */
         FundSelectionResult: {
             /** Imported At */
@@ -7056,6 +7057,11 @@ export interface components {
             horizon_below: string | null;
             /** Horizon From */
             horizon_from: string | null;
+            /**
+             * Horizon Most
+             * @description The highest horizon, for a goal with no bound.
+             */
+            horizon_most: string | null;
             /** Parts */
             parts: components["schemas"]["MfPartOut"][];
         };
@@ -7065,17 +7071,27 @@ export interface components {
             load: string | null;
             /**
              * Load Gap
-             * @description Why the exit load is not counted.
+             * @description Why the exit load is not known.
              */
             load_gap: string | null;
+            /**
+             * Locked Units
+             * @description Locked ELSS units left out of the sale.
+             */
+            locked_units: string;
             /**
              * On
              * Format: date
              */
             on: string;
             /**
+             * Profile Note
+             * @description Why the tax profile's figures are left out.
+             */
+            profile_note: string | null;
+            /**
              * Tax
-             * @description What selling every unit adds to the year's tax.
+             * @description What the sale adds to the year's tax, after set-off.
              */
             tax: string | null;
             /**
@@ -7083,6 +7099,11 @@ export interface components {
              * @description Why the tax is not worked out.
              */
             tax_gap: string | null;
+            /**
+             * Units
+             * @description The units the figures sell.
+             */
+            units: string;
         };
         /** MfFundOut */
         MfFundOut: {
@@ -7105,11 +7126,6 @@ export interface components {
              */
             amount?: string | null;
             /**
-             * Equity Share Pct
-             * @description 0 to 100.
-             */
-            equity_share_pct?: string | null;
-            /**
              * Horizon Years
              * @description Years, one place.
              */
@@ -7124,19 +7140,19 @@ export interface components {
             equity_band_high_pct: string | null;
             /**
              * Equity Band Low Pct
-             * @description The medium goal's equity share by years left, judgment, when none is set.
+             * @description The medium goal's equity share by years left: judgment.
              */
             equity_band_low_pct: string | null;
-            /**
-             * Equity Share Pct
-             * @description Set by him, or None.
-             */
-            equity_share_pct: string | null;
             /**
              * Horizon Assumed
              * @description The rule's default, since none is set.
              */
             horizon_assumed: boolean;
+            /**
+             * Horizon Set On
+             * @description The day he set it; it counts down from then.
+             */
+            horizon_set_on: string | null;
             /**
              * Horizon Years
              * @description None for the emergency goal.
@@ -7144,13 +7160,21 @@ export interface components {
             horizon_years: string | null;
             /** Updated At */
             updated_at: string | null;
+            /**
+             * Years Left
+             * @description The horizon less the years since it was set.
+             */
+            years_left: string | null;
         };
         /** MfHoldingOut */
         MfHoldingOut: {
             /** Account Id */
             account_id: number;
-            /** @description What else the verdict could not judge. */
-            also: components["schemas"]["FundReason"] | null;
+            /**
+             * Also
+             * @description What else the verdict could not judge or says.
+             */
+            also: components["schemas"]["FundReason"][];
             /** Amc */
             amc: string;
             bucket: components["schemas"]["FundBucket"];
@@ -7171,13 +7195,21 @@ export interface components {
             fund: components["schemas"]["MfFundOut"];
             /** Gaps */
             gaps: string[];
+            /**
+             * Locks
+             * @description Locked ELSS units by the day they unlock.
+             */
+            locks: components["schemas"]["MfLockOut"][];
             /** Nav */
             nav: string | null;
             /** Nav Date */
             nav_date: string | null;
+            /** @description Selling every unit free to sell today. */
             now: components["schemas"]["MfCostOut"] | null;
             /** Option */
             option: string | null;
+            /** @description For a split, selling the units it sells now. */
+            part: components["schemas"]["MfCostOut"] | null;
             /** @description The direct plan, the cheaper same-index fund or the fund it duplicates. */
             peer: components["schemas"]["MfFundOut"] | null;
             /** Peer Ter Pct */
@@ -7188,14 +7220,10 @@ export interface components {
             ter_gap_pct: string | null;
             /** Ter Pct */
             ter_pct: string | null;
+            /** @description Selling every unit on the day `when` names. */
             then: components["schemas"]["MfCostOut"] | null;
             /** Units */
             units: string;
-            /**
-             * Unlocks On
-             * @description The day its last locked ELSS lot unlocks.
-             */
-            unlocks_on: string | null;
             /** Value */
             value: string | null;
             verdict: components["schemas"]["FundVerdict"];
@@ -7244,6 +7272,16 @@ export interface components {
              * @description The lowest 12-month return over its unbroken run of month ends.
              */
             worst_12_months_pct: string | null;
+        };
+        /** MfLockOut */
+        MfLockOut: {
+            /** Units */
+            units: string;
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
         };
         /** MfPartOut */
         MfPartOut: {
@@ -7335,8 +7373,21 @@ export interface components {
              */
             cost_of_staying: string | null;
             kind: components["schemas"]["WhenKind"];
-            /** On */
+            /**
+             * On
+             * @description The day to sell, or for a split the day the rest can go.
+             */
             on: string | null;
+            /**
+             * Saving
+             * @description What waiting saves against selling all today.
+             */
+            saving: string | null;
+            /**
+             * Units Now
+             * @description For a split, the oldest units to sell now.
+             */
+            units_now: string | null;
             /** Wait For */
             wait_for: components["schemas"]["WaitFor"][];
         };
@@ -14604,7 +14655,7 @@ export interface components {
          * WaitFor
          * @enum {string}
          */
-        WaitFor: "lock" | "long_term" | "exit_load";
+        WaitFor: "lock" | "long_term" | "exit_load" | "allowance";
         /** WaitOut */
         WaitOut: {
             /**
@@ -14785,13 +14836,13 @@ export interface components {
          * WhenKind
          * @enum {string}
          */
-        WhenKind: "now" | "after" | "next_allowance" | "stop_new_money" | "nothing" | "tax_unknown";
+        WhenKind: "now" | "split" | "after" | "next_allowance" | "stop_new_money" | "nothing" | "tax_unknown";
         /**
          * Why
          * @description Why a fund in a role's categories is not on its list. The first that applies wins.
          * @enum {string}
          */
-        Why: "junk_name" | "flat_nav" | "nav_holes" | "short_history" | "no_ter" | "lost_a_month" | "ter_above_median" | "tax_class";
+        Why: "junk_name" | "flat_nav" | "no_recent_nav" | "nav_holes" | "short_history" | "no_ter" | "lost_a_month" | "ter_above_median" | "tax_class";
         /** WindowOut */
         WindowOut: {
             /** Bottom */

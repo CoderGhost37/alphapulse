@@ -8,8 +8,9 @@ has roles, each a SEBI category or an index, and each role a short list of funds
   of NAVs, no month that lost money, and a TER at or below their category's median. Debt rank
   persisted from one year to the next in the council's test, because cost and portfolio policy
   persist.
-- Index roles take funds tracking the same index with a year of NAVs, cheapest TER first: the
-  same index earns the same return before costs.
+- Index roles take funds tracking the same index with a year of NAVs, cheapest TER first: funds
+  tracking one index hold the same shares, so cost explains most of the gap between them, though
+  each tracks it a little differently.
 - Active small cap and flexi cap take funds with 60 whole months and a TER at or below their
   category's median, cheapest first. Their past returns are shown and never ranked on, since past
   returns did not predict the next period's rank in the test.
@@ -27,7 +28,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
 from itertools import pairwise
 
@@ -45,12 +46,15 @@ DEFAULT_HORIZON_YEARS: Mapping[FundBucket, Decimal | None] = {
     B.MEDIUM: Decimal(5),
     B.LONG: Decimal(10),
 }
-# The years a goal's horizon may take, lowest inclusive and highest exclusive.
-HORIZON_RANGE: Mapping[FundBucket, tuple[Decimal, Decimal]] = {
+# The years a goal's horizon may take, lowest inclusive and highest exclusive. The long goal has
+# no upper bound of its own, only the stored column's 60 years.
+HORIZON_RANGE: Mapping[FundBucket, tuple[Decimal, Decimal | None]] = {
     B.SHORT: (Decimal("0.5"), Decimal(3)),
     B.MEDIUM: (Decimal(3), Decimal(7)),
-    B.LONG: (Decimal(7), Decimal(61)),
+    B.LONG: (Decimal(7), None),
 }
+MAX_HORIZON_YEARS = Decimal(60)
+DAYS_A_YEAR = Decimal("365.25")
 # Equity in a goal with fewer years left than this is a misfit.
 EQUITY_FLOOR_YEARS = Decimal(3)
 # The medium goal's equity share by years left, in percent: judgment, not evidence, and the
@@ -74,7 +78,20 @@ INDEX_TER_GAP_PCT = Decimal("0.20")
 MIN_QUARTILE_PEERS = 8
 QUARTILE = Decimal("0.25")
 
-JUNK_NAME = re.compile(r"unclaimed|\bi\.?e\.?f\b|segregated portfolio\s*-?\s*\d", re.IGNORECASE)
+JUNK_NAME = re.compile(r"unclaimed|\bi\.?e\.?f\b|\bsegregated\b", re.IGNORECASE)
+# Positive evidence of a growth option. "Cumulative" is an older name for it.
+_GROWTH_WORD = re.compile(r"\b(growth|cumulative)\b", re.IGNORECASE)
+# "Dividend Yield" names a category, not a payout.
+_DIVIDEND_YIELD = re.compile(r"dividend\s+yield", re.IGNORECASE)
+
+
+def growth_option(option: str | None, name: str) -> bool:
+    """True only on positive evidence of a growth option: the option says growth and nothing of a
+    payout, or, when AMFI states no option, the name does.
+    """
+    text = option if option is not None and option.strip() else _DIVIDEND_YIELD.sub("", name)
+    return bool(_GROWTH_WORD.search(text)) and not pays_out(text)
+
 
 ACTIVE_EQUITY = frozenset(
     {
@@ -91,9 +108,11 @@ ACTIVE_EQUITY = frozenset(
         C.ELSS,
     }
 )
-# Debt with credit exposure, which waits until credit quality is stored.
+# Debt with credit exposure, which waits until credit quality is stored. Ultra short has no
+# credit floor either: its tail losses in the council's data came from credit events.
 CREDIT_EXPOSED = frozenset(
     {
+        C.ULTRA_SHORT,
         C.CORPORATE_BOND,
         C.BANKING_PSU,
         C.SHORT_DURATION,
@@ -106,7 +125,7 @@ CREDIT_EXPOSED = frozenset(
     }
 )
 # Debt categories whose rank persisted a year ahead (rank correlation +0.45 to +0.76).
-PERSISTENT_DEBT = frozenset({C.OVERNIGHT, C.LIQUID, C.MONEY_MARKET, C.ULTRA_SHORT})
+PERSISTENT_DEBT = frozenset({C.OVERNIGHT, C.LIQUID, C.MONEY_MARKET})
 # The goal a held scheme serves until he picks one.
 DEFAULT_BUCKET: Mapping[SebiCategory, FundBucket] = {
     C.OVERNIGHT: B.EMERGENCY,
@@ -145,9 +164,24 @@ def horizon_problem(bucket: FundBucket, years: Decimal | None) -> str | None:
     if bucket is B.EMERGENCY:
         return "The emergency goal has no horizon: its money may be needed any day."
     low, high = HORIZON_RANGE[bucket]
-    if not low <= years < high:
+    if high is None:
+        if not low <= years <= MAX_HORIZON_YEARS:
+            return f"The {bucket.value} goal's horizon is from {low} to {MAX_HORIZON_YEARS} years."
+    elif not low <= years < high:
         return f"The {bucket.value} goal's horizon is from {low} years and under {high} years."
     return None
+
+
+def years_left(horizon: Decimal | None, set_on: date | None, today: date) -> Decimal | None:
+    """The years left of a horizon set on `set_on`, to one place and never below zero. An assumed
+    horizon, with no day set, does not count down.
+    """
+    if horizon is None:
+        return None
+    if set_on is None:
+        return horizon
+    gone = Decimal((today - set_on).days) / DAYS_A_YEAR
+    return max(Decimal(0), horizon - gone).quantize(Decimal("0.1"))
 
 
 def medium_equity_band(years: Decimal) -> tuple[Decimal, Decimal] | None:
@@ -215,6 +249,13 @@ class History:
     @property
     def live(self) -> bool:
         return self.navs[-1] is not None
+
+    @property
+    def recent(self) -> bool:
+        """A NAV at one of the last few month ends: a fund that is still running, though its
+        latest NAV may be missing.
+        """
+        return any(nav is not None for nav in self.navs[-1 - FLAT_MONTHS :])
 
     def whole_months(self) -> int:
         """Monthly returns in the unbroken run of month ends that ends at the latest."""
@@ -293,11 +334,16 @@ class Fund:
 
     @property
     def growth(self) -> bool:
-        return not pays_out(self.option)
+        return growth_option(self.option, self.name)
+
+    @property
+    def junk_name(self) -> bool:
+        """Unclaimed, IEF or segregated, in the name or in AMFI's option text."""
+        return bool(JUNK_NAME.search(f"{self.name} {self.option or ''}"))
 
     @property
     def junk(self) -> bool:
-        return bool(JUNK_NAME.search(self.name)) or self.history.flat()
+        return self.junk_name or self.history.flat()
 
 
 class Why(StrEnum):
@@ -305,6 +351,7 @@ class Why(StrEnum):
 
     JUNK_NAME = "junk_name"
     FLAT_NAV = "flat_nav"
+    NO_RECENT_NAV = "no_recent_nav"
     NAV_HOLES = "nav_holes"
     SHORT_HISTORY = "short_history"
     NO_TER = "no_ter"
@@ -314,7 +361,9 @@ class Why(StrEnum):
 
 
 # Missing data, rather than a failed test: the fund may pass once the data is stored.
-WITHHELD = frozenset({Why.NAV_HOLES, Why.SHORT_HISTORY, Why.NO_TER, Why.TAX_CLASS})
+WITHHELD = frozenset(
+    {Why.NO_RECENT_NAV, Why.NAV_HOLES, Why.SHORT_HISTORY, Why.NO_TER, Why.TAX_CLASS}
+)
 
 
 class Ranking(StrEnum):
@@ -407,14 +456,16 @@ BUCKET_ROLES: Mapping[FundBucket, tuple[tuple[Part, tuple[str, ...]], ...]] = {
 
 
 def candidates(role: Role, funds: Iterable[Fund]) -> list[Fund]:
-    """The live direct growth plans in the role's categories, and of its index."""
+    """The running direct growth plans in the role's categories, and of its index. One whose
+    latest NAV is missing is a candidate, so the list counts it as waiting for data.
+    """
     return [
         f
         for f in funds
         if f.category in role.categories
         and f.plan is SchemePlan.DIRECT
         and f.growth
-        and f.history.live
+        and f.history.recent
         and (role.index is None or f.index is role.index)
     ]
 
@@ -436,10 +487,12 @@ def median_ter(category: SebiCategory, funds: Iterable[Fund]) -> Decimal | None:
 
 def why_not(role: Role, fund: Fund, median: Decimal | None) -> Why | None:
     history = fund.history
-    if JUNK_NAME.search(fund.name):
+    if fund.junk_name:
         return Why.JUNK_NAME
     if history.flat():
         return Why.FLAT_NAV
+    if not history.live:
+        return Why.NO_RECENT_NAV
     if (gap := history.gap(role.months)) is not None:
         return gap
     if fund.ter_pct is None:
@@ -548,6 +601,16 @@ class FundVerdict(StrEnum):
 SELLS = frozenset(
     {FundVerdict.SWITCH_TO_DIRECT, FundVerdict.REPLACE_CHEAPER, FundVerdict.EXIT_MISFIT}
 )
+# The order verdicts are listed and their sales planned in, so each sale's tax counts the
+# allowance the sales before it use.
+VERDICT_ORDER: tuple[FundVerdict, ...] = (
+    FundVerdict.EXIT_MISFIT,
+    FundVerdict.REPLACE_CHEAPER,
+    FundVerdict.SWITCH_TO_DIRECT,
+    FundVerdict.CONSOLIDATE,
+    FundVerdict.KEEP,
+    FundVerdict.WITHHELD,
+)
 
 
 class FundReason(StrEnum):
@@ -555,10 +618,13 @@ class FundReason(StrEnum):
     NO_NAV = "no_nav"
     LOTS_DO_NOT_ADD_UP = "lots_do_not_add_up"
     JUNK = "junk"
+    FLAT_NAV = "flat_nav"
     SECTORAL_THEMATIC = "sectoral_thematic"
     CREDIT_RISK = "credit_risk"
     EQUITY_TOO_SOON = "equity_too_soon"
     REGULAR_PLAN = "regular_plan"
+    NO_DIRECT_TWIN = "no_direct_twin"
+    TWIN_IS_GROWTH = "twin_is_growth"
     CREDIT_NOT_STORED = "credit_not_stored"
     NOT_JUDGED = "not_judged"
     INDEX_UNKNOWN = "index_unknown"
@@ -567,13 +633,19 @@ class FundReason(StrEnum):
     INDEX_DEARER = "index_dearer"
     INDEX_CHEAP_ENOUGH = "index_cheap_enough"
     SHORT_HISTORY = "short_history"
+    NOT_GROWTH = "not_growth"
     FEW_PEERS = "few_peers"
     DEBT_BOTTOM_QUARTILE = "debt_bottom_quartile"
+    DESTINATION_PENDING = "destination_pending"
     DEBT_RANK_FINE = "debt_rank_fine"
     ARBITRAGE_FITS = "arbitrage_fits"
     ACTIVE_EQUITY = "active_equity"
     ELSS_NO_NEW_MONEY = "elss_no_new_money"
+    # Consolidation: the kept fund had the lower TER, the higher 12-month return in a debt
+    # category whose rank persists, or, with TERs tied or unknown, the larger holding.
     SAME_CATEGORY = "same_category"
+    SAME_CATEGORY_RETURN = "same_category_return"
+    SAME_CATEGORY_LARGER = "same_category_larger"
 
 
 @dataclass(frozen=True)
@@ -585,9 +657,12 @@ class Held:
     bucket: FundBucket
     years_left: Decimal | None
     value: Decimal
-    # The direct plan of the same scheme and option, and its TER month's gap, for a regular plan.
+    # The direct plan of the same scheme on AMFI's TER line, and its TER month's gap, for a
+    # regular plan.
     direct_twin: Fund | None = None
     regular_less_direct_pct: Decimal | None = None
+    # False when its transactions do not add up, so its units and tax are not known.
+    lots_ok: bool = True
 
 
 @dataclass(frozen=True)
@@ -596,13 +671,17 @@ class Judged:
     reason: FundReason
     peer: Fund | None = None
     ter_gap_pct: Decimal | None = None
-    # A further thing the verdict could not judge, such as the fund's credit quality.
-    also: FundReason | None = None
+    # Further things the verdict could not judge or must say, such as the fund's credit quality.
+    also: tuple[FundReason, ...] = ()
     figures: Mapping[str, Decimal] = field(default_factory=dict)
 
 
 def _equity(fund: Fund) -> bool:
     if fund.category in ACTIVE_EQUITY or fund.category is C.SECTORAL_THEMATIC:
+        return True
+    # Every index the registry recognises is an Indian equity index, whatever tax class AMFI's
+    # heading gives the fund.
+    if fund.index is not None:
         return True
     return (
         fund.category in (C.INDEX_FUND, C.ETF)
@@ -626,12 +705,48 @@ def _unjudged(fund: Fund) -> FundReason | None:
 
 def _cheapest(lists: Mapping[str, RoleList], index: TrackedIndex) -> Listed | None:
     role = next(r for r in ROLES.values() if r.index is index)
-    passed = lists[role.key].passed
-    return passed[0] if passed else None
+    found = lists.get(role.key)
+    return found.passed[0] if found is not None and found.passed else None
 
 
-def _debt_quartile(fund: Fund, funds: Sequence[Fund]) -> Judged:
+def _twin(held: Held) -> Fund | None:
+    """The held regular plan's direct twin when it can take the money: a live direct plan of the
+    same scheme and AMC, not junk, and a growth plan when the held plan is one.
+    """
+    twin = held.direct_twin
+    if (
+        twin is None
+        or twin.plan is not SchemePlan.DIRECT
+        or twin.amc != held.fund.amc
+        or not twin.history.live
+        or twin.junk
+    ):
+        return None
+    if held.fund.growth and not twin.growth:
+        return None
+    return twin
+
+
+def _destination(held: Held, lists: Mapping[str, RoleList]) -> Fund | None:
+    """The top fund of the goal's list for the held fund's category, other than itself."""
+    for _, keys in BUCKET_ROLES[held.bucket]:
+        for key in keys:
+            if held.fund.category not in ROLES[key].categories:
+                continue
+            found = lists.get(key)
+            passed = found.passed if found is not None else ()
+            return next(
+                (row.fund for row in passed if row.fund.scheme_id != held.fund.scheme_id), None
+            )
+    return None
+
+
+def _debt_quartile(held: Held, funds: Sequence[Fund], lists: Mapping[str, RoleList]) -> Judged:
+    fund = held.fund
     history = fund.history
+    # A payout plan's NAV drops at each payout, so its return is not the fund's return.
+    if not fund.growth:
+        return Judged(FundVerdict.WITHHELD, FundReason.NOT_GROWTH)
     if history.gap(SAFE_MONTHS) is not None:
         return Judged(FundVerdict.WITHHELD, FundReason.SHORT_HISTORY)
     peers = [
@@ -657,8 +772,13 @@ def _debt_quartile(fund: Fund, funds: Sequence[Fund]) -> Judged:
     if mine_one is not None and mine_three is not None:
         figures |= {"return_1y": mine_one, "return_3y": mine_three}
         if mine_one <= cut_one and mine_three <= cut_three:
+            destination = _destination(held, lists)
             return Judged(
-                FundVerdict.REPLACE_CHEAPER, FundReason.DEBT_BOTTOM_QUARTILE, figures=figures
+                FundVerdict.REPLACE_CHEAPER,
+                FundReason.DEBT_BOTTOM_QUARTILE,
+                peer=destination,
+                also=() if destination is not None else (FundReason.DESTINATION_PENDING,),
+                figures=figures,
             )
     return Judged(FundVerdict.KEEP, FundReason.DEBT_RANK_FINE, figures=figures)
 
@@ -669,10 +789,14 @@ def judge(held: Held, funds: Sequence[Fund], lists: Mapping[str, RoleList]) -> J
     category = fund.category
     if category is None:
         return Judged(FundVerdict.WITHHELD, FundReason.UNMAPPED_CATEGORY)
-    if fund.history.navs[-1] is None:
+    if not held.lots_ok:
+        return Judged(FundVerdict.WITHHELD, FundReason.LOTS_DO_NOT_ADD_UP)
+    if not fund.history.live:
         return Judged(FundVerdict.WITHHELD, FundReason.NO_NAV)
-    if JUNK_NAME.search(fund.name):
+    if fund.junk_name:
         return Judged(FundVerdict.WITHHELD, FundReason.JUNK)
+    if fund.history.flat():
+        return Judged(FundVerdict.WITHHELD, FundReason.FLAT_NAV)
     if category is C.SECTORAL_THEMATIC:
         return Judged(FundVerdict.EXIT_MISFIT, FundReason.SECTORAL_THEMATIC)
     if category is C.CREDIT_RISK:
@@ -682,14 +806,23 @@ def judge(held: Held, funds: Sequence[Fund], lists: Mapping[str, RoleList]) -> J
         return Judged(
             FundVerdict.EXIT_MISFIT, FundReason.EQUITY_TOO_SOON, figures={"years_left": years}
         )
+    # He is on the new tax regime, so no new money goes into any ELSS plan, regular or direct.
+    if category is C.ELSS:
+        return Judged(FundVerdict.KEEP, FundReason.ELSS_NO_NEW_MONEY)
     unjudged = _unjudged(fund)
+    also = () if unjudged is None else (unjudged,)
     if fund.plan is SchemePlan.REGULAR:
+        twin = _twin(held)
+        if twin is None:
+            return Judged(FundVerdict.WITHHELD, FundReason.NO_DIRECT_TWIN, also=also)
+        if not fund.growth and twin.growth:
+            also = (*also, FundReason.TWIN_IS_GROWTH)
         return Judged(
             FundVerdict.SWITCH_TO_DIRECT,
             FundReason.REGULAR_PLAN,
-            peer=held.direct_twin,
+            peer=twin,
             ter_gap_pct=held.regular_less_direct_pct,
-            also=unjudged,
+            also=also,
         )
     if unjudged is not None:
         return Judged(FundVerdict.WITHHELD, unjudged)
@@ -711,11 +844,9 @@ def judge(held: Held, funds: Sequence[Fund], lists: Mapping[str, RoleList]) -> J
             FundVerdict.KEEP, FundReason.INDEX_CHEAP_ENOUGH, peer=cheapest.fund, ter_gap_pct=gap
         )
     if category in PERSISTENT_DEBT:
-        return _debt_quartile(fund, funds)
+        return _debt_quartile(held, funds, lists)
     if category is C.ARBITRAGE:
         return Judged(FundVerdict.KEEP, FundReason.ARBITRAGE_FITS)
-    if category is C.ELSS:
-        return Judged(FundVerdict.KEEP, FundReason.ELSS_NO_NEW_MONEY)
     return Judged(FundVerdict.KEEP, FundReason.ACTIVE_EQUITY)
 
 
@@ -723,38 +854,64 @@ def _peer_key(fund: Fund) -> object:
     return fund.index if fund.category is C.INDEX_FUND else fund.category
 
 
+_LOWEST = Decimal("-Infinity")
+_HIGHEST = Decimal("Infinity")
+
+
+def _consolidation(keeper: Fund, other: Fund) -> tuple[FundReason, dict[str, Decimal]]:
+    """Why `keeper` stays rather than `other`, and the figures that say so."""
+    if keeper.category in PERSISTENT_DEBT:
+        mine, theirs = other.history.change(12), keeper.history.change(12)
+        if mine is not None and theirs is not None and theirs > mine:
+            return FundReason.SAME_CATEGORY_RETURN, {"return_1y": mine, "peer_return_1y": theirs}
+    if keeper.ter_pct is not None and other.ter_pct is not None and keeper.ter_pct < other.ter_pct:
+        return FundReason.SAME_CATEGORY, {}
+    return FundReason.SAME_CATEGORY_LARGER, {}
+
+
+def _strength(holdings: Sequence[Held], members: Sequence[int]) -> tuple[Decimal, ...]:
+    """A scheme's place among kept schemes of one group, strongest lowest."""
+    fund = holdings[members[0]].fund
+    value = sum((holdings[i].value for i in members), Decimal(0))
+    ter = fund.ter_pct if fund.ter_pct is not None else _HIGHEST
+    one_year = fund.history.change(12) if fund.category in PERSISTENT_DEBT else None
+    return (-(one_year if one_year is not None else _LOWEST), ter, -value)
+
+
 def judge_all(
     holdings: Sequence[Held], funds: Sequence[Fund], lists: Mapping[str, RoleList]
 ) -> list[Judged]:
-    """Each holding's verdict. Of two kept funds of one category (one index for index funds) in
-    one goal, the dearer stops taking new money; nothing is sold for it. The cheaper TER stays,
-    then the larger holding.
+    """Each holding's verdict. Of two kept schemes of one category (one index for index funds) in
+    one goal, the weaker stops taking new money; nothing is sold for it. Two folios of one scheme
+    are one fund. In a debt category whose rank persists the higher 12-month return stays;
+    elsewhere the cheaper TER; then the larger holding. No ELSS takes new money, so ELSS is never
+    a keeper.
     """
     judged = [judge(held, funds, lists) for held in holdings]
-    groups: dict[tuple[FundBucket, object], list[int]] = {}
+    groups: dict[tuple[FundBucket, object], dict[int, list[int]]] = {}
     for i, (held, verdict) in enumerate(zip(holdings, judged, strict=True)):
-        if verdict.verdict is FundVerdict.KEEP:
-            groups.setdefault((held.bucket, _peer_key(held.fund)), []).append(i)
-    for members in groups.values():
-        if len(members) < 2:
+        if verdict.verdict is FundVerdict.KEEP and held.fund.category is not C.ELSS:
+            key = (held.bucket, _peer_key(held.fund))
+            groups.setdefault(key, {}).setdefault(held.fund.scheme_id, []).append(i)
+    for schemes in groups.values():
+        if len(schemes) < 2:
             continue
-
-        def strength(i: int) -> tuple[Decimal, Decimal]:
-            ter = holdings[i].fund.ter_pct
-            return (ter if ter is not None else Decimal("Infinity"), -holdings[i].value)
-
-        keeper = min(members, key=strength)
-        for i in members:
-            if i != keeper:
-                judged[i] = Judged(
-                    FundVerdict.CONSOLIDATE, FundReason.SAME_CATEGORY, peer=holdings[keeper].fund
-                )
+        keeper_id = min(schemes, key=lambda scheme_id: _strength(holdings, schemes[scheme_id]))
+        keeper = holdings[schemes[keeper_id][0]].fund
+        for scheme_id, members in schemes.items():
+            if scheme_id == keeper_id:
+                continue
+            reason, figures = _consolidation(keeper, holdings[members[0]].fund)
+            for i in members:
+                judged[i] = Judged(FundVerdict.CONSOLIDATE, reason, peer=keeper, figures=figures)
     return judged
 
 
 # When to act on a verdict that sells.
 class WhenKind(StrEnum):
     NOW = "now"
+    # Sell `units_now` now, the oldest units, and the rest from `on`.
+    SPLIT = "split"
     AFTER = "after"
     NEXT_ALLOWANCE = "next_allowance"
     STOP_NEW_MONEY = "stop_new_money"
@@ -766,71 +923,210 @@ class WaitFor(StrEnum):
     LOCK = "lock"
     LONG_TERM = "long_term"
     EXIT_LOAD = "exit_load"
+    ALLOWANCE = "allowance"
+
+
+# Fund units are stated to 3 places; a part sale is rounded down to them.
+UNIT_PLACES = Decimal("0.001")
+
+
+@dataclass(frozen=True)
+class SaleOption:
+    """Selling every unit free to sell on one day, as the tax preview works it."""
+
+    on: date
+    # What the sale adds to the year's tax, after set-off; None when it cannot be worked out.
+    tax: Decimal | None
+    # None when no exit load schedule is entered: the load is unknown and counts as nothing.
+    load: Decimal | None
+    # What has happened by this day that selling today would miss.
+    wait_for: tuple[WaitFor, ...] = ()
+
+    @property
+    def cost(self) -> Decimal | None:
+        if self.tax is None:
+            return None
+        return self.tax + (self.load if self.load is not None else Decimal(0))
+
+
+@dataclass(frozen=True)
+class SaleLot:
+    """One lot's part of selling every unit today, oldest first, as a redemption takes them."""
+
+    units: Decimal
+    # After the exit load.
+    gain: Decimal
+    # For a short-term lot at a gain, the day it turns long-term.
+    long_term_on: date | None
+    # Its gain falls under the yearly allowance (a long-term equity fund gain).
+    in_allowance: bool
+    locked_until: date | None
 
 
 @dataclass(frozen=True)
 class SaleFacts:
-    """What selling every unit today would cost, from the tax preview."""
+    """Selling every unit today and on the days that might cost less, from the tax preview."""
 
-    # What the sale adds to the year's tax, after set-off; None when it cannot be worked out.
-    tax_now: Decimal | None
-    # The exit load today; None when no schedule is entered.
-    load_now: Decimal | None
-    # The day the last locked ELSS lot unlocks.
-    unlocks_on: date | None
-    # The day the last short-term lot at a gain turns long-term, when waiting lowers its rate.
-    long_term_on: date | None
-    # The day the last lot paying an exit load reaches its next tier.
-    load_changes_on: date | None
-    equity_taxed: bool
+    now: SaleOption
+    later: tuple[SaleOption, ...]
+    lots: tuple[SaleLot, ...]
+    # What is left of this financial year's allowance; None when none applies or it is unknown.
+    allowance_left: Decimal | None
+    next_allowance_on: date
 
 
 @dataclass(frozen=True)
 class When:
     kind: WhenKind
+    # The day to sell on, or for a split the day the rest can go.
     on: date | None = None
     wait_for: tuple[WaitFor, ...] = ()
+    # For a split, the oldest units to sell now.
+    units_now: Decimal | None = None
     # What staying in the costlier plan or fund costs over the years left, against the tax.
     cost_of_staying: Decimal | None = None
+    # What waiting saves against selling every unit today.
+    saving: Decimal | None = None
 
 
 def next_allowance(today: date) -> date:
-    """1 April after today: the next financial year's tax-free allowance."""
+    """1 April after today: the start of the next financial year and its allowance."""
     return date(today.year if today.month < 4 else today.year + 1, 4, 1)
+
+
+def _cheapest_later(facts: SaleFacts, now: Decimal) -> SaleOption | None:
+    """The day that costs least, the earliest of equals, when it costs less than today."""
+    found = [o for o in facts.later if o.cost is not None and o.cost < now]
+    return min(found, key=lambda o: (o.cost, o.on)) if found else None
+
+
+def _part(lot: SaleLot, gain: Decimal) -> Decimal:
+    """The units of `lot` whose gain comes to `gain`, rounded down."""
+    return (lot.units * gain / lot.gain).quantize(UNIT_PLACES, ROUND_DOWN)
+
+
+def allowance_units(lots: Sequence[SaleLot], allowance: Decimal) -> Decimal:
+    """The oldest units whose long-term gain fits `allowance`, stopping at the first lot that is
+    locked, short-term at a gain, or taxed outside the allowance.
+    """
+    units, left = Decimal(0), allowance
+    for lot in lots:
+        if lot.locked_until is not None:
+            break
+        if lot.gain <= 0:
+            units += lot.units
+            continue
+        if lot.long_term_on is not None or not lot.in_allowance:
+            break
+        if lot.gain <= left:
+            units += lot.units
+            left -= lot.gain
+            continue
+        units += _part(lot, left)
+        break
+    return units
+
+
+def free_now(
+    lots: Sequence[SaleLot], allowance: Decimal | None, next_allowance_on: date
+) -> tuple[Decimal, date | None, tuple[WaitFor, ...]]:
+    """The oldest units that can go now with no more tax than waiting would bring (at a loss,
+    long-term inside the allowance, or taxed the same whenever sold), the day the rest can go,
+    and what they wait for. A redemption takes the oldest units first, so the first lot that
+    must wait holds back every lot after it.
+    """
+    units = Decimal(0)
+    left = allowance
+    rest: list[tuple[date, WaitFor]] = []
+    blocked = False
+    for lot in lots:
+        if not blocked:
+            if lot.locked_until is not None or lot.long_term_on is not None:
+                blocked = True
+            elif lot.gain <= 0 or not lot.in_allowance:
+                units += lot.units
+                continue
+            elif left is not None and lot.gain <= left:
+                units += lot.units
+                left -= lot.gain
+                continue
+            else:
+                if left is not None and left > 0:
+                    units += _part(lot, left)
+                blocked = True
+        if lot.locked_until is not None:
+            rest.append((lot.locked_until, WaitFor.LOCK))
+        elif lot.long_term_on is not None:
+            rest.append((lot.long_term_on, WaitFor.LONG_TERM))
+        elif lot.gain > 0 and lot.in_allowance:
+            rest.append((next_allowance_on, WaitFor.ALLOWANCE))
+    on = max((day for day, _ in rest), default=None)
+    return units, on, tuple(dict.fromkeys(why for _, why in rest))
+
+
+def _exit(facts: SaleFacts, now: Decimal) -> When:
+    """An exit sells what can go now and says when the rest can go: one recent lot does not hold
+    back the whole holding.
+    """
+    total = sum((lot.units for lot in facts.lots), Decimal(0))
+    locked = any(lot.locked_until is not None for lot in facts.lots)
+    if not locked and (now <= 0 or _cheapest_later(facts, now) is None):
+        return When(WhenKind.NOW)
+    units, on, waits = free_now(facts.lots, facts.allowance_left, facts.next_allowance_on)
+    if units >= total or on is None:
+        return When(WhenKind.NOW)
+    if units <= 0:
+        return When(WhenKind.AFTER, on, waits)
+    return When(WhenKind.SPLIT, on, waits, units_now=units)
 
 
 def when(
     judged: Judged, held: Held, facts: SaleFacts | None, today: date, years_left: Decimal | None
 ) -> When:
-    if judged.verdict is FundVerdict.CONSOLIDATE:
+    if judged.verdict is FundVerdict.CONSOLIDATE or judged.reason is FundReason.ELSS_NO_NEW_MONEY:
         return When(WhenKind.STOP_NEW_MONEY)
-    if judged.verdict not in SELLS or facts is None:
+    if judged.verdict not in SELLS:
         return When(WhenKind.NOTHING)
-    waits: dict[WaitFor, date] = {}
-    if facts.unlocks_on is not None and facts.unlocks_on > today:
-        waits[WaitFor.LOCK] = facts.unlocks_on
-    if facts.long_term_on is not None and facts.long_term_on > today:
-        waits[WaitFor.LONG_TERM] = facts.long_term_on
-    if facts.load_changes_on is not None and facts.load_changes_on > today:
-        waits[WaitFor.EXIT_LOAD] = facts.load_changes_on
-    if waits:
-        return When(WhenKind.AFTER, max(waits.values()), tuple(waits))
-    if judged.verdict is FundVerdict.EXIT_MISFIT:
-        return When(WhenKind.NOW)
-    if facts.tax_now is None:
+    if judged.verdict is FundVerdict.REPLACE_CHEAPER and judged.peer is None:
+        # Nowhere to move the money to yet.
+        return When(WhenKind.STOP_NEW_MONEY)
+    now = facts.now.cost if facts is not None else None
+    if facts is None or now is None:
         return When(WhenKind.TAX_UNKNOWN)
-    if facts.tax_now <= 0:
+    if judged.verdict is FundVerdict.EXIT_MISFIT:
+        return _exit(facts, now)
+    if now <= 0:
         return When(WhenKind.NOW)
+    yearly = None
+    if judged.ter_gap_pct is not None:
+        yearly = held.value * judged.ter_gap_pct / 100
+    best = _cheapest_later(facts, now)
+    if best is not None and best.cost is not None:
+        saving = now - best.cost
+        waiting = Decimal(0)
+        if yearly is not None:
+            # What the costlier plan or fund costs while he waits.
+            waiting = yearly * Decimal((best.on - today).days) / DAYS_A_YEAR
+        allowance = facts.allowance_left
+        if saving > waiting and WaitFor.ALLOWANCE in best.wait_for:
+            # Waiting for next year's allowance must not waste what is left of this year's: the
+            # oldest units that fit it go now, the rest from 1 April.
+            units = Decimal(0)
+            if allowance is not None and allowance > 0:
+                units = allowance_units(facts.lots, allowance)
+            if units > 0:
+                return When(WhenKind.SPLIT, best.on, best.wait_for, units_now=units)
+            if best.on == facts.next_allowance_on:
+                return When(WhenKind.NEXT_ALLOWANCE, best.on, best.wait_for, saving=saving)
+        if saving > waiting:
+            return When(WhenKind.AFTER, best.on, best.wait_for, saving=saving)
     if judged.reason is FundReason.DEBT_BOTTOM_QUARTILE:
         # Debt bought from April 2023 is taxed at the slab whenever sold.
         return When(WhenKind.NOW)
     staying = None
-    if judged.ter_gap_pct is not None and years_left is not None:
-        staying = held.value * judged.ter_gap_pct / 100 * years_left
-    # A dearer index fund moves only when the move is tax-free.
-    worth_it = staying is not None and staying > facts.tax_now
-    if worth_it and judged.verdict is FundVerdict.SWITCH_TO_DIRECT:
+    if yearly is not None and years_left is not None:
+        staying = yearly * years_left
+    if judged.verdict is FundVerdict.SWITCH_TO_DIRECT and staying is not None and staying > now:
         return When(WhenKind.NOW, cost_of_staying=staying)
-    if facts.equity_taxed:
-        return When(WhenKind.NEXT_ALLOWANCE, next_allowance(today), cost_of_staying=staying)
+    # Selling costs more than it saves: keep the units and send no new money.
     return When(WhenKind.STOP_NEW_MONEY, cost_of_staying=staying)

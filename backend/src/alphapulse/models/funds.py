@@ -173,15 +173,16 @@ class FundGoal(Base):
         CheckConstraint("horizon_years > 0 AND horizon_years <= 60", name="horizon_in_range"),
         CheckConstraint("amount > 0", name="amount_positive"),
         CheckConstraint(
-            "equity_share_pct >= 0 AND equity_share_pct <= 100", name="equity_share_in_range"
+            "(horizon_years IS NULL) = (horizon_set_on IS NULL)", name="horizon_set_on_with_horizon"
         ),
     )
 
     bucket: Mapped[FundBucket] = mapped_column(primary_key=True)
-    # Years until the money is needed. The emergency goal has none: it is needed any day.
+    # Years until the money is needed, counted from `horizon_set_on`. The emergency goal has
+    # none: it is needed any day.
     horizon_years: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    horizon_set_on: Mapped[date | None]
     amount: Mapped[Money | None]
-    equity_share_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     updated_at: Mapped[datetime]
 
 

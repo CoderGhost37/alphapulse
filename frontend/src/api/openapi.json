@@ -6243,10 +6243,13 @@
           "no_nav",
           "lots_do_not_add_up",
           "junk",
+          "flat_nav",
           "sectoral_thematic",
           "credit_risk",
           "equity_too_soon",
           "regular_plan",
+          "no_direct_twin",
+          "twin_is_growth",
           "credit_not_stored",
           "not_judged",
           "index_unknown",
@@ -6255,13 +6258,17 @@
           "index_dearer",
           "index_cheap_enough",
           "short_history",
+          "not_growth",
           "few_peers",
           "debt_bottom_quartile",
+          "destination_pending",
           "debt_rank_fine",
           "arbitrage_fits",
           "active_equity",
           "elss_no_new_money",
-          "same_category"
+          "same_category",
+          "same_category_return",
+          "same_category_larger"
         ],
         "title": "FundReason",
         "type": "string"
@@ -9900,6 +9907,18 @@
             ],
             "title": "Horizon From"
           },
+          "horizon_most": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The highest horizon, for a goal with no bound.",
+            "title": "Horizon Most"
+          },
           "parts": {
             "items": {
               "$ref": "#/components/schemas/MfPartOut"
@@ -9913,6 +9932,7 @@
           "default_horizon_years",
           "horizon_from",
           "horizon_below",
+          "horizon_most",
           "parts"
         ],
         "title": "MfBucketOut",
@@ -9940,13 +9960,30 @@
                 "type": "null"
               }
             ],
-            "description": "Why the exit load is not counted.",
+            "description": "Why the exit load is not known.",
             "title": "Load Gap"
+          },
+          "locked_units": {
+            "description": "Locked ELSS units left out of the sale.",
+            "title": "Locked Units",
+            "type": "string"
           },
           "on": {
             "format": "date",
             "title": "On",
             "type": "string"
+          },
+          "profile_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the tax profile's figures are left out.",
+            "title": "Profile Note"
           },
           "tax": {
             "anyOf": [
@@ -9957,7 +9994,7 @@
                 "type": "null"
               }
             ],
-            "description": "What selling every unit adds to the year's tax.",
+            "description": "What the sale adds to the year's tax, after set-off.",
             "title": "Tax"
           },
           "tax_gap": {
@@ -9971,14 +10008,22 @@
             ],
             "description": "Why the tax is not worked out.",
             "title": "Tax Gap"
+          },
+          "units": {
+            "description": "The units the figures sell.",
+            "title": "Units",
+            "type": "string"
           }
         },
         "required": [
           "on",
+          "units",
+          "locked_units",
           "tax",
           "tax_gap",
           "load",
-          "load_gap"
+          "load_gap",
+          "profile_note"
         ],
         "title": "MfCostOut",
         "type": "object"
@@ -10057,20 +10102,6 @@
             "description": "Rupees, two places.",
             "title": "Amount"
           },
-          "equity_share_pct": {
-            "anyOf": [
-              {
-                "maxLength": 20,
-                "pattern": "^\\d+(\\.\\d+)?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "0 to 100.",
-            "title": "Equity Share Pct"
-          },
           "horizon_years": {
             "anyOf": [
               {
@@ -10125,25 +10156,26 @@
                 "type": "null"
               }
             ],
-            "description": "The medium goal's equity share by years left, judgment, when none is set.",
+            "description": "The medium goal's equity share by years left: judgment.",
             "title": "Equity Band Low Pct"
           },
-          "equity_share_pct": {
+          "horizon_assumed": {
+            "description": "The rule's default, since none is set.",
+            "title": "Horizon Assumed",
+            "type": "boolean"
+          },
+          "horizon_set_on": {
             "anyOf": [
               {
+                "format": "date",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Set by him, or None.",
-            "title": "Equity Share Pct"
-          },
-          "horizon_assumed": {
-            "description": "The rule's default, since none is set.",
-            "title": "Horizon Assumed",
-            "type": "boolean"
+            "description": "The day he set it; it counts down from then.",
+            "title": "Horizon Set On"
           },
           "horizon_years": {
             "anyOf": [
@@ -10168,14 +10200,27 @@
               }
             ],
             "title": "Updated At"
+          },
+          "years_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The horizon less the years since it was set.",
+            "title": "Years Left"
           }
         },
         "required": [
           "bucket",
           "horizon_years",
           "horizon_assumed",
+          "horizon_set_on",
+          "years_left",
           "amount",
-          "equity_share_pct",
           "equity_band_low_pct",
           "equity_band_high_pct",
           "updated_at"
@@ -10190,15 +10235,12 @@
             "type": "integer"
           },
           "also": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FundReason"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What else the verdict could not judge."
+            "description": "What else the verdict could not judge or says.",
+            "items": {
+              "$ref": "#/components/schemas/FundReason"
+            },
+            "title": "Also",
+            "type": "array"
           },
           "amc": {
             "title": "Amc",
@@ -10234,6 +10276,14 @@
             "title": "Gaps",
             "type": "array"
           },
+          "locks": {
+            "description": "Locked ELSS units by the day they unlock.",
+            "items": {
+              "$ref": "#/components/schemas/MfLockOut"
+            },
+            "title": "Locks",
+            "type": "array"
+          },
           "nav": {
             "anyOf": [
               {
@@ -10265,7 +10315,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Selling every unit free to sell today."
           },
           "option": {
             "anyOf": [
@@ -10277,6 +10328,17 @@
               }
             ],
             "title": "Option"
+          },
+          "part": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MfCostOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a split, selling the units it sells now."
           },
           "peer": {
             "anyOf": [
@@ -10343,24 +10405,12 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Selling every unit on the day `when` names."
           },
           "units": {
             "title": "Units",
             "type": "string"
-          },
-          "unlocks_on": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The day its last locked ELSS lot unlocks.",
-            "title": "Unlocks On"
           },
           "value": {
             "anyOf": [
@@ -10415,8 +10465,9 @@
           "figures",
           "when",
           "now",
+          "part",
           "then",
-          "unlocks_on",
+          "locks",
           "gaps"
         ],
         "title": "MfHoldingOut",
@@ -10560,6 +10611,25 @@
           "whole_months"
         ],
         "title": "MfListedOut",
+        "type": "object"
+      },
+      "MfLockOut": {
+        "properties": {
+          "units": {
+            "title": "Units",
+            "type": "string"
+          },
+          "until": {
+            "format": "date",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "until",
+          "units"
+        ],
+        "title": "MfLockOut",
         "type": "object"
       },
       "MfPartOut": {
@@ -10808,7 +10878,32 @@
                 "type": "null"
               }
             ],
+            "description": "The day to sell, or for a split the day the rest can go.",
             "title": "On"
+          },
+          "saving": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What waiting saves against selling all today.",
+            "title": "Saving"
+          },
+          "units_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a split, the oldest units to sell now.",
+            "title": "Units Now"
           },
           "wait_for": {
             "items": {
@@ -10822,7 +10917,9 @@
           "kind",
           "on",
           "wait_for",
-          "cost_of_staying"
+          "units_now",
+          "cost_of_staying",
+          "saving"
         ],
         "title": "MfWhenOut",
         "type": "object"
@@ -28123,7 +28220,8 @@
         "enum": [
           "lock",
           "long_term",
-          "exit_load"
+          "exit_load",
+          "allowance"
         ],
         "title": "WaitFor",
         "type": "string"
@@ -28634,6 +28732,7 @@
       "WhenKind": {
         "enum": [
           "now",
+          "split",
           "after",
           "next_allowance",
           "stop_new_money",
@@ -28648,6 +28747,7 @@
         "enum": [
           "junk_name",
           "flat_nav",
+          "no_recent_nav",
           "nav_holes",
           "short_history",
           "no_ter",
@@ -34068,7 +34168,7 @@
     },
     "/api/mutual-funds/goals/{bucket}": {
       "put": {
-        "description": "Set a goal's horizon, amount and equity share. An empty field takes the default again.",
+        "description": "Set a goal's horizon and amount. An empty field takes the default again. A changed\nhorizon counts down from today.",
         "operationId": "put_goal_api_mutual_funds_goals__bucket__put",
         "parameters": [
           {

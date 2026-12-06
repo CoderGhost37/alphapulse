@@ -17,6 +17,8 @@ from alphapulse.funds.advice.rule import (
     History,
     Judged,
     SaleFacts,
+    SaleLot,
+    SaleOption,
     TrackedIndex,
     WaitFor,
     WhenKind,
@@ -234,6 +236,61 @@ class TestShortlists:
         assert [row.fund.name for row in found.passed] == [cheap.name, dear.name]
         assert found.left_out == {Why.SHORT_HISTORY: 1}
 
+    def test_a_fund_missing_its_latest_nav_is_counted_as_waiting_for_data(self) -> None:
+        live = fund("Live Liquid Fund", C.LIQUID, growing(60), "0.10")
+        late = fund("Late Liquid Fund", C.LIQUID, [*growing(59), None], "0.10")
+        dead = fund("Dead Liquid Fund", C.LIQUID, [*growing(50), *[None] * 10], "0.10")
+        found = rule.role_list(rule.ROLES["liquid"], [live, late, dead])
+        assert [row.fund.name for row in found.passed] == ["Live Liquid Fund"]
+        # A fund wound up long ago is no candidate; one whose latest NAV is late waits for data.
+        assert found.candidates == 2
+        assert found.left_out == {Why.NO_RECENT_NAV: 1}
+        assert found.withheld == 1
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Franklin India Low Duration Fund (No. of Segregated Portfolios-2)",
+            "UTI - Bond Fund ( Segregated - 17022020 )",
+            "Some Fund - Segregated Portfolio",
+            "Some Fund Segregated Portfolio 1",
+        ],
+    )
+    def test_any_segregated_name_is_junk(self, name: str) -> None:
+        assert rule.JUNK_NAME.search(name)
+        assert fund(name, C.LIQUID, growing(60)).junk
+
+    def test_an_unclaimed_plan_named_only_in_its_option_is_junk(self) -> None:
+        f = fund("Some Overnight Fund", C.OVERNIGHT, growing(60), option="Unclaimed Redemption")
+        assert f.junk
+        assert rule.why_not(rule.ROLES["overnight"], f, D("0.20")) is Why.JUNK_NAME
+
+    @pytest.mark.parametrize(
+        ("option", "name", "growth"),
+        [
+            ("Growth", "Some Fund", True),
+            ("Growth Option", "Some Fund", True),
+            ("Cumulative", "Some Fund", True),
+            ("IDCW", "Some Fund - Growth", False),
+            ("Bonus Option", "Some Fund", False),
+            ("Unclaimed IDCW - Growth Plan", "Some Fund", False),
+            ("Quarterly Option", "Some Fund", False),
+            (None, "Tata Nifty 50 Index Fund", False),
+            (None, "Some Fund - Direct Plan - Growth", True),
+            (None, "Some Fund - Direct Plan - IDCW", False),
+            (None, "Some Dividend Yield Fund - Growth", True),
+            ("", "Some Fund - Growth", True),
+        ],
+    )
+    def test_a_growth_plan_needs_positive_evidence(
+        self, option: str | None, name: str, growth: bool
+    ) -> None:
+        assert rule.growth_option(option, name) is growth
+
+    def test_a_plan_with_no_stated_option_is_no_candidate(self) -> None:
+        unknown = fund("Mystery Liquid Fund", C.LIQUID, growing(60), option=None)
+        assert rule.candidates(rule.ROLES["liquid"], [unknown]) == []
+
     def test_active_equity_needs_five_years_and_ranks_by_cost(self) -> None:
         a = fund("A Small Cap Fund", C.SMALL_CAP, growing(60, "0.001"), "0.50")
         b = fund("B Small Cap Fund", C.SMALL_CAP, growing(60, "0.020"), "0.70")
@@ -253,6 +310,18 @@ class TestGoals:
         assert rule.horizon_problem(B.LONG, D(6)) is not None
         assert rule.horizon_problem(B.EMERGENCY, D(1)) is not None
         assert rule.horizon_problem(B.EMERGENCY, None) is None
+
+    def test_a_long_horizon_stops_at_the_columns_sixty_years(self) -> None:
+        assert rule.horizon_problem(B.LONG, D(60)) is None
+        assert rule.horizon_problem(B.LONG, D("60.5")) is not None
+
+    def test_years_left_count_down_from_the_day_the_horizon_was_set(self) -> None:
+        assert rule.years_left(D(5), date(2026, 12, 7), TODAY) == D("5.0")
+        assert rule.years_left(D(5), date(2024, 12, 7), TODAY) == D("3.0")
+        assert rule.years_left(D(2), date(2020, 1, 1), TODAY) == D(0)
+        # An assumed horizon has no day set, so it does not count down.
+        assert rule.years_left(D(10), None, TODAY) == D(10)
+        assert rule.years_left(None, None, TODAY) is None
 
     def test_the_medium_equity_band_follows_years_left(self) -> None:
         assert rule.medium_equity_band(D(4)) == (D(30), D(40))
@@ -278,6 +347,29 @@ class TestVerdicts:
         assert rule.judge(held(unmapped), [], {}).reason is FundReason.UNMAPPED_CATEGORY
         assert rule.judge(held(dead), [], {}).reason is FundReason.NO_NAV
 
+    def test_junk_and_flat_held_funds_are_withheld_before_any_switch(self) -> None:
+        segregated = fund(
+            "Some Fund - Segregated Portfolio",
+            C.CORPORATE_BOND,
+            growing(60),
+            plan=SchemePlan.REGULAR,
+        )
+        flat = fund(
+            "Flat Flexi Cap Fund",
+            C.FLEXI_CAP,
+            [*growing(57), D(20), D(20), D(20)],
+            plan=SchemePlan.REGULAR,
+        )
+        twin = fund("Flat Flexi Cap Fund", C.FLEXI_CAP, growing(60))
+        assert rule.judge(held(segregated, B.MEDIUM, "5"), [], {}).reason is FundReason.JUNK
+        found = rule.judge(held(flat, direct_twin=twin), [], {})
+        assert (found.verdict, found.reason) == (FundVerdict.WITHHELD, FundReason.FLAT_NAV)
+
+    def test_broken_lots_are_withheld_first(self) -> None:
+        f = fund("Some Flexi Cap Fund", C.FLEXI_CAP, growing(60))
+        found = rule.judge(held(f, lots_ok=False), [f], {})
+        assert found == Judged(FundVerdict.WITHHELD, FundReason.LOTS_DO_NOT_ADD_UP)
+
     def test_sectoral_and_credit_risk_are_misfits(self) -> None:
         sector = fund("Banking Fund", C.SECTORAL_THEMATIC, growing(60))
         credit = fund("Credit Risk Fund", C.CREDIT_RISK, growing(60))
@@ -293,7 +385,24 @@ class TestVerdicts:
         assert found.reason is FundReason.EQUITY_TOO_SOON
         assert rule.judge(held(f, B.EMERGENCY, None), [], {}).verdict is FundVerdict.EXIT_MISFIT
 
-    def test_a_regular_plan_switches_to_its_direct_twin(self) -> None:
+    def test_a_recognised_index_fund_is_equity_whatever_its_tax_class(self) -> None:
+        # AMFI's old heading "Other Scheme - Index Funds" leaves the tax class to review.
+        f = fund(
+            "UTI Nifty 50 Index Fund",
+            C.INDEX_FUND,
+            growing(20),
+            tax_class=SchemeTaxClass.NEEDS_REVIEW,
+        )
+        lists = _lists([f])
+        for bucket, years in ((B.SHORT, "2"), (B.EMERGENCY, None)):
+            found = rule.judge(held(f, bucket, years), [f], lists)
+            assert (found.verdict, found.reason) == (
+                FundVerdict.EXIT_MISFIT,
+                FundReason.EQUITY_TOO_SOON,
+            )
+        assert rule.judge(held(f), [f], lists).verdict is FundVerdict.KEEP
+
+    def test_a_regular_plan_switches_to_its_live_direct_growth_twin(self) -> None:
         reg = fund(
             "Some Corporate Bond Fund", C.CORPORATE_BOND, growing(60), plan=SchemePlan.REGULAR
         )
@@ -304,12 +413,44 @@ class TestVerdicts:
         assert found.verdict is FundVerdict.SWITCH_TO_DIRECT
         assert found.peer is twin
         assert found.ter_gap_pct == D("0.45")
-        # Credit quality is not stored, so the switch says the fund itself is not judged.
-        assert found.also is FundReason.CREDIT_NOT_STORED
+        # A cost switch of the same portfolio; credit quality is still not judged, and it says so.
+        assert found.also == (FundReason.CREDIT_NOT_STORED,)
 
-    def test_credit_exposed_debt_is_withheld(self) -> None:
-        f = fund("Some Corporate Bond Fund", C.CORPORATE_BOND, growing(60))
-        assert rule.judge(held(f, B.MEDIUM, "5"), [], {}).reason is FundReason.CREDIT_NOT_STORED
+    def test_a_switch_without_a_fit_twin_is_withheld(self) -> None:
+        reg = fund("Some Flexi Cap Fund", C.FLEXI_CAP, growing(60), plan=SchemePlan.REGULAR)
+        dead = fund("Some Flexi Cap Fund", C.FLEXI_CAP, [*growing(40), None])
+        payout = fund("Some Flexi Cap Fund", C.FLEXI_CAP, growing(60), option="IDCW")
+        other_amc = replace(fund("Some Flexi Cap Fund", C.FLEXI_CAP, growing(60)), amc="Other AMC")
+        for twin in (None, dead, payout, other_amc):
+            found = rule.judge(held(reg, direct_twin=twin), [], {})
+            assert (found.verdict, found.reason) == (
+                FundVerdict.WITHHELD,
+                FundReason.NO_DIRECT_TWIN,
+            ), twin
+
+    def test_a_payout_plan_switch_says_the_twin_is_the_growth_option(self) -> None:
+        reg = fund(
+            "Some Flexi Cap Fund",
+            C.FLEXI_CAP,
+            growing(60),
+            plan=SchemePlan.REGULAR,
+            option="IDCW",
+        )
+        twin = fund("Some Flexi Cap Fund", C.FLEXI_CAP, growing(60))
+        found = rule.judge(held(reg, direct_twin=twin), [], {})
+        assert found.verdict is FundVerdict.SWITCH_TO_DIRECT
+        assert found.also == (FundReason.TWIN_IS_GROWTH,)
+
+    def test_credit_exposed_debt_and_ultra_short_are_withheld(self) -> None:
+        bond = fund("Some Corporate Bond Fund", C.CORPORATE_BOND, growing(60))
+        ultra = fund("Some Ultra Short Duration Fund", C.ULTRA_SHORT, growing(60))
+        peers = [fund(f"P{i} Ultra Short Fund", C.ULTRA_SHORT, growing(60)) for i in range(9)]
+        assert rule.judge(held(bond, B.MEDIUM, "5"), [], {}).reason is FundReason.CREDIT_NOT_STORED
+        found = rule.judge(held(ultra, B.SHORT, "2"), [ultra, *peers], {})
+        assert (found.verdict, found.reason) == (
+            FundVerdict.WITHHELD,
+            FundReason.CREDIT_NOT_STORED,
+        )
 
     def test_an_index_fund_dearer_than_its_cheapest_peer_is_replaced(self) -> None:
         cheap = fund("Cheap Nifty 50 Index Fund", C.INDEX_FUND, growing(14), "0.10")
@@ -328,18 +469,45 @@ class TestVerdicts:
         f = fund("Nifty 50 Equal Weight Index Fund", C.INDEX_FUND, growing(14))
         assert rule.judge(held(f), [f], _lists([f])).reason is FundReason.INDEX_UNKNOWN
 
-    def test_debt_in_the_bottom_quartile_on_both_years_is_replaced(self) -> None:
+    def test_debt_in_the_bottom_quartile_moves_to_the_top_of_the_goals_list(self) -> None:
         peers = [
             fund(f"Peer {i} Money Market Fund", C.MONEY_MARKET, growing(40, f"0.00{50 + i}"))
             for i in range(8)
         ]
         laggard = fund("Laggard Money Market Fund", C.MONEY_MARKET, growing(40, "0.0040"))
         pool = [*peers, laggard]
-        found = rule.judge(held(laggard, B.SHORT, "2"), pool, {})
+        found = rule.judge(held(laggard, B.SHORT, "2"), pool, _lists(pool))
         assert found.verdict is FundVerdict.REPLACE_CHEAPER
         assert found.reason is FundReason.DEBT_BOTTOM_QUARTILE
-        top = rule.judge(held(peers[-1], B.SHORT, "2"), pool, {})
+        assert found.peer is peers[-1]
+        assert found.also == ()
+        top = rule.judge(held(peers[-1], B.SHORT, "2"), pool, _lists(pool))
         assert top.reason is FundReason.DEBT_RANK_FINE
+
+    def test_a_debt_replacement_with_no_listed_destination_says_it_is_pending(self) -> None:
+        peers = [
+            fund(f"Peer {i} Money Market Fund", C.MONEY_MARKET, growing(40, f"0.00{50 + i}"))
+            for i in range(8)
+        ]
+        laggard = fund("Laggard Money Market Fund", C.MONEY_MARKET, growing(40, "0.0040"))
+        pool = [*peers, laggard]
+        # Money market is on the short goal's list, not the emergency goal's.
+        found = rule.judge(held(laggard, B.EMERGENCY, None), pool, _lists(pool))
+        assert found.verdict is FundVerdict.REPLACE_CHEAPER
+        assert found.peer is None
+        assert found.also == (FundReason.DESTINATION_PENDING,)
+        timing = rule.when(found, held(laggard, B.EMERGENCY, None), facts(), TODAY, None)
+        assert timing.kind is WhenKind.STOP_NEW_MONEY
+
+    def test_a_payout_debt_plan_is_never_ranked_on_its_nav(self) -> None:
+        peers = [
+            fund(f"Peer {i} Liquid Fund", C.LIQUID, growing(40, f"0.00{50 + i}")) for i in range(8)
+        ]
+        idcw = fund("Some Liquid Fund", C.LIQUID, growing(40, "0.0030"), option="Daily IDCW")
+        unknown = fund("Other Liquid Fund", C.LIQUID, growing(40, "0.0030"), option=None)
+        for f in (idcw, unknown):
+            found = rule.judge(held(f, B.EMERGENCY, None), [*peers, f], {})
+            assert found == Judged(FundVerdict.WITHHELD, FundReason.NOT_GROWTH)
 
     def test_debt_quartiles_need_eight_peers_and_three_years(self) -> None:
         few = [fund(f"P{i} Liquid Fund", C.LIQUID, growing(40)) for i in range(4)]
@@ -350,9 +518,18 @@ class TestVerdicts:
     def test_active_equity_is_never_sold_for_lagging(self) -> None:
         f = fund("Lagging Flexi Cap Fund", C.FLEXI_CAP, growing(60, "-0.01"))
         assert rule.judge(held(f), [f], {}) == Judged(FundVerdict.KEEP, FundReason.ACTIVE_EQUITY)
-        elss = fund("Tax Saver Fund", C.ELSS, growing(60))
-        assert rule.judge(held(elss), [], {}).reason is FundReason.ELSS_NO_NEW_MONEY
 
+    def test_no_elss_plan_takes_new_money_or_switches(self) -> None:
+        direct = fund("Tax Saver Fund", C.ELSS, growing(60))
+        regular = fund("Tax Saver Fund", C.ELSS, growing(60), plan=SchemePlan.REGULAR)
+        twin = fund("Tax Saver Fund", C.ELSS, growing(60))
+        for one in (held(direct), held(regular, direct_twin=twin)):
+            found = rule.judge(one, [], {})
+            assert found == Judged(FundVerdict.KEEP, FundReason.ELSS_NO_NEW_MONEY)
+            assert rule.when(found, one, None, TODAY, D(10)).kind is WhenKind.STOP_NEW_MONEY
+
+
+class TestConsolidation:
     def test_the_dearer_of_two_kept_funds_in_a_goal_stops_new_money(self) -> None:
         a = fund("A Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.60")
         b = fund("B Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.80")
@@ -361,25 +538,114 @@ class TestVerdicts:
             [held(b), held(a), held(other_goal, B.MEDIUM, "5")], [a, b, other_goal], {}
         )
         assert found[0].verdict is FundVerdict.CONSOLIDATE and found[0].peer is a
+        assert found[0].reason is FundReason.SAME_CATEGORY
         assert found[1].verdict is FundVerdict.KEEP
         assert found[2].verdict is FundVerdict.KEEP
 
+    def test_two_folios_of_one_scheme_are_one_fund(self) -> None:
+        a = fund("A Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.60")
+        b = fund("B Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.60")
+        one = held(a, value="50000")
+        two = replace(held(a, value="70000"), account_id=2)
+        found = rule.judge_all([one, two], [a], {})
+        assert [j.verdict for j in found] == [FundVerdict.KEEP, FundVerdict.KEEP]
+        # Against another scheme with the same TER, both folios count together: 1,20,000 stays.
+        found = rule.judge_all([one, two, held(b, value="100000")], [a, b], {})
+        assert [j.verdict for j in found] == [
+            FundVerdict.KEEP,
+            FundVerdict.KEEP,
+            FundVerdict.CONSOLIDATE,
+        ]
+        assert found[2].peer is a
+        assert found[2].reason is FundReason.SAME_CATEGORY_LARGER
 
-def facts(**changes: object) -> SaleFacts:
-    base = SaleFacts(
-        tax_now=D(1000),
-        load_now=D(0),
-        unlocks_on=None,
-        long_term_on=None,
-        load_changes_on=None,
-        equity_taxed=True,
+    def test_a_withheld_holding_is_never_the_keeper(self) -> None:
+        cheap = fund("A Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.40")
+        dear = fund("B Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.80")
+        found = rule.judge_all([held(cheap, lots_ok=False), held(dear)], [cheap, dear], {})
+        assert found[0].reason is FundReason.LOTS_DO_NOT_ADD_UP
+        assert found[1] == Judged(FundVerdict.KEEP, FundReason.ACTIVE_EQUITY)
+
+    def test_elss_is_never_consolidated(self) -> None:
+        a = fund("A Tax Saver Fund", C.ELSS, growing(60), "0.40")
+        b = fund("B Tax Saver Fund", C.ELSS, growing(60), "0.90")
+        found = rule.judge_all([held(a), held(b)], [a, b], {})
+        assert [j.reason for j in found] == [FundReason.ELSS_NO_NEW_MONEY] * 2
+
+    def test_persistent_debt_keeps_the_higher_twelve_month_return(self) -> None:
+        peers = [
+            fund(f"Peer {i} Liquid Fund", C.LIQUID, growing(40, f"0.00{50 + i}"), "0.10")
+            for i in range(8)
+        ]
+        better = fund("Better Liquid Fund", C.LIQUID, growing(40, "0.0062"), "0.30")
+        cheaper = fund("Cheaper Liquid Fund", C.LIQUID, growing(40, "0.0060"), "0.10")
+        pool = [*peers, better, cheaper]
+        found = rule.judge_all(
+            [held(cheaper, B.EMERGENCY, None), held(better, B.EMERGENCY, None)], pool, {}
+        )
+        assert found[1].verdict is FundVerdict.KEEP
+        assert found[0].verdict is FundVerdict.CONSOLIDATE and found[0].peer is better
+        assert found[0].reason is FundReason.SAME_CATEGORY_RETURN
+        assert found[0].figures["peer_return_1y"] > found[0].figures["return_1y"]
+
+    def test_a_tied_or_missing_ter_keeps_the_larger_holding_and_says_so(self) -> None:
+        a = fund("A Flexi Cap Fund", C.FLEXI_CAP, growing(60), None)
+        b = fund("B Flexi Cap Fund", C.FLEXI_CAP, growing(60), "0.60")
+        found = rule.judge_all([held(a, value="900000"), held(b, value="10000")], [a, b], {})
+        # A missing TER sorts last, so b stays; but it was not shown to be cheaper.
+        assert found[0].verdict is FundVerdict.CONSOLIDATE and found[0].peer is b
+        assert found[0].reason is FundReason.SAME_CATEGORY_LARGER
+
+
+def lot(
+    units: str = "100",
+    gain: str = "1000",
+    *,
+    short_until: date | None = None,
+    in_allowance: bool = True,
+    locked_until: date | None = None,
+) -> SaleLot:
+    return SaleLot(
+        units=D(units),
+        gain=D(gain),
+        long_term_on=short_until,
+        in_allowance=in_allowance and short_until is None,
+        locked_until=locked_until,
     )
-    return replace(base, **changes)  # type: ignore[arg-type]
+
+
+APRIL = date(2027, 4, 1)
+
+
+def facts(
+    tax: str | None = "1000",
+    load: str | None = "0",
+    *,
+    later: Sequence[SaleOption] = (),
+    lots: Sequence[SaleLot] = (),
+    allowance: str | None = "0",
+) -> SaleFacts:
+    return SaleFacts(
+        now=SaleOption(TODAY, None if tax is None else D(tax), None if load is None else D(load)),
+        later=tuple(later),
+        lots=tuple(lots) or (lot(),),
+        allowance_left=None if allowance is None else D(allowance),
+        next_allowance_on=APRIL,
+    )
+
+
+def option(on: date, tax: str, *waits: WaitFor, load: str | None = "0") -> SaleOption:
+    return SaleOption(on, D(tax), None if load is None else D(load), waits)
 
 
 class TestWhen:
     f = fund("Some Fund", C.FLEXI_CAP, growing(60))
     switch = Judged(FundVerdict.SWITCH_TO_DIRECT, FundReason.REGULAR_PLAN, ter_gap_pct=D("0.50"))
+    cheap = fund("Cheap Nifty 50 Index Fund", C.INDEX_FUND, growing(14), "0.10")
+    dearer = Judged(
+        FundVerdict.REPLACE_CHEAPER, FundReason.INDEX_DEARER, peer=cheap, ter_gap_pct=D("0.25")
+    )
+    misfit = Judged(FundVerdict.EXIT_MISFIT, FundReason.SECTORAL_THEMATIC)
 
     def test_only_a_sale_has_a_when(self) -> None:
         keep = Judged(FundVerdict.KEEP, FundReason.ACTIVE_EQUITY)
@@ -388,52 +654,118 @@ class TestWhen:
         stop = rule.when(consolidate, held(self.f), facts(), TODAY, D(10))
         assert stop.kind is WhenKind.STOP_NEW_MONEY
 
-    def test_a_lock_or_a_tier_waits_for_the_latest_day(self) -> None:
+    def test_unknown_tax_is_said(self) -> None:
+        found = rule.when(self.switch, held(self.f), facts(tax=None), TODAY, D(10))
+        assert found.kind is WhenKind.TAX_UNKNOWN
+        assert rule.when(self.switch, held(self.f), None, TODAY, D(10)).kind is WhenKind.TAX_UNKNOWN
+
+    def test_no_wait_when_todays_sale_adds_no_tax(self) -> None:
+        # Even though the lots turn long-term later, nothing is saved by waiting.
         found = rule.when(
-            self.switch,
+            self.dearer,
             held(self.f),
-            facts(unlocks_on=date(2027, 3, 1), load_changes_on=date(2027, 1, 10)),
+            facts(tax="0", later=[option(date(2027, 2, 1), "0", WaitFor.LONG_TERM)]),
             TODAY,
             D(10),
         )
-        assert found.kind is WhenKind.AFTER
-        assert found.on == date(2027, 3, 1)
-        assert found.wait_for == (WaitFor.LOCK, WaitFor.EXIT_LOAD)
-
-    def test_a_misfit_goes_now_and_a_tax_free_sale_goes_now(self) -> None:
-        misfit = Judged(FundVerdict.EXIT_MISFIT, FundReason.SECTORAL_THEMATIC)
-        assert rule.when(misfit, held(self.f), facts(), TODAY, D(10)).kind is WhenKind.NOW
-        free = rule.when(self.switch, held(self.f), facts(tax_now=D(0)), TODAY, D(10))
-        assert free.kind is WhenKind.NOW
-
-    def test_unknown_tax_is_said(self) -> None:
-        found = rule.when(self.switch, held(self.f), facts(tax_now=None), TODAY, D(10))
-        assert found.kind is WhenKind.TAX_UNKNOWN
-
-    def test_a_switch_goes_now_when_staying_costs_more_than_the_tax(self) -> None:
-        # 1,00,000 x 0.50% x 10 years = 5,000 against 1,000 of tax.
-        found = rule.when(self.switch, held(self.f), facts(), TODAY, D(10))
         assert found.kind is WhenKind.NOW
+
+    def test_no_wait_when_waiting_does_not_lower_the_cost(self) -> None:
+        later = [option(date(2027, 2, 1), "1000", WaitFor.LONG_TERM), option(APRIL, "1200")]
+        found = rule.when(self.dearer, held(self.f), facts(later=later), TODAY, D(10))
+        # A dearer index fund moves only when the move costs nothing; here it keeps its units.
+        assert found.kind is WhenKind.STOP_NEW_MONEY
+
+    def test_the_cheapest_previewed_day_is_the_one_to_wait_for(self) -> None:
+        later = [
+            option(date(2027, 1, 10), "1000", WaitFor.EXIT_LOAD, load="0"),
+            option(date(2027, 2, 1), "200", WaitFor.LONG_TERM, WaitFor.EXIT_LOAD),
+        ]
+        found = rule.when(self.dearer, held(self.f), facts(load="500", later=later), TODAY, D(10))
+        assert (found.kind, found.on) == (WhenKind.AFTER, date(2027, 2, 1))
+        assert found.wait_for == (WaitFor.LONG_TERM, WaitFor.EXIT_LOAD)
+        assert found.saving == D(1300)
+
+    def test_a_switch_goes_now_when_waiting_costs_more_than_it_saves(self) -> None:
+        # 1,00,000 x 0.50% a year: about 342 over 250 days, against 300 saved.
+        later = [option(date(2027, 8, 14), "700", WaitFor.LONG_TERM)]
+        found = rule.when(self.switch, held(self.f), facts(later=later), TODAY, D(10))
+        assert found.kind is WhenKind.NOW
+        # Staying 10 years costs 5,000 against 1,000 of tax.
         assert found.cost_of_staying == D(5000)
 
-    def test_otherwise_equity_waits_for_next_years_allowance(self) -> None:
-        found = rule.when(self.switch, held(self.f), facts(tax_now=D(9000)), TODAY, D(10))
-        assert found.kind is WhenKind.NEXT_ALLOWANCE
-        assert found.on == date(2027, 4, 1)
-        dearer = Judged(FundVerdict.REPLACE_CHEAPER, FundReason.INDEX_DEARER, ter_gap_pct=D("0.50"))
-        index_move = rule.when(dearer, held(self.f), facts(), TODAY, D(10))
-        assert index_move.kind is WhenKind.NEXT_ALLOWANCE
+    def test_a_switch_that_costs_more_in_tax_than_staying_keeps_its_units(self) -> None:
+        found = rule.when(self.switch, held(self.f), facts(tax="9000"), TODAY, D(10))
+        assert found.kind is WhenKind.STOP_NEW_MONEY
+
+    def test_next_years_allowance_only_when_this_years_is_spent(self) -> None:
+        later = [option(APRIL, "0", WaitFor.ALLOWANCE)]
+        found = rule.when(self.dearer, held(self.f), facts(later=later), TODAY, D(10))
+        assert (found.kind, found.on) == (WhenKind.NEXT_ALLOWANCE, APRIL)
+
+    def test_a_later_day_in_the_next_year_is_a_plain_wait(self) -> None:
+        later = [option(date(2027, 9, 1), "0", WaitFor.LONG_TERM, WaitFor.ALLOWANCE)]
+        found = rule.when(self.dearer, held(self.f), facts(later=later), TODAY, D(10))
+        assert (found.kind, found.on) == (WhenKind.AFTER, date(2027, 9, 1))
+
+    def test_an_unused_allowance_is_spent_now_and_the_rest_waits_for_april(self) -> None:
+        later = [option(APRIL, "0", WaitFor.ALLOWANCE)]
+        lots = [lot("100", "60000"), lot("100", "60000")]
+        found = rule.when(
+            self.dearer,
+            held(self.f),
+            facts(later=later, lots=lots, allowance="90000"),
+            TODAY,
+            D(10),
+        )
+        assert (found.kind, found.on) == (WhenKind.SPLIT, APRIL)
+        # 60,000 of the first lot and 30,000 of the second: 100 + 50 units.
+        assert found.units_now == D(150)
 
     def test_slab_taxed_debt_goes_now(self) -> None:
-        bottom = Judged(FundVerdict.REPLACE_CHEAPER, FundReason.DEBT_BOTTOM_QUARTILE)
-        found = rule.when(bottom, held(self.f), facts(equity_taxed=False), TODAY, D(2))
+        cheap = fund("Top Liquid Fund", C.LIQUID, growing(40))
+        bottom = Judged(FundVerdict.REPLACE_CHEAPER, FundReason.DEBT_BOTTOM_QUARTILE, peer=cheap)
+        found = rule.when(bottom, held(self.f), facts(), TODAY, D(2))
         assert found.kind is WhenKind.NOW
 
-    def test_other_debt_stops_new_money(self) -> None:
+    def test_an_exit_does_not_wait_for_one_recent_lot(self) -> None:
+        lots = [lot("1000", "50000"), lot("10", "50", short_until=date(2027, 11, 5))]
+        later = [option(date(2027, 11, 5), "0", WaitFor.LONG_TERM)]
         found = rule.when(
-            self.switch, held(self.f), facts(tax_now=D(9000), equity_taxed=False), TODAY, D(10)
+            self.misfit,
+            held(self.f),
+            facts(tax="10", later=later, lots=lots, allowance="125000"),
+            TODAY,
+            D(10),
         )
-        assert found.kind is WhenKind.STOP_NEW_MONEY
+        assert (found.kind, found.units_now, found.on) == (
+            WhenKind.SPLIT,
+            D(1000),
+            date(2027, 11, 5),
+        )
+        assert found.wait_for == (WaitFor.LONG_TERM,)
+
+    def test_an_exit_goes_now_when_waiting_saves_nothing(self) -> None:
+        lots = [lot("10", "50", short_until=date(2027, 11, 5))]
+        free = rule.when(self.misfit, held(self.f), facts(tax="0", lots=lots), TODAY, D(10))
+        assert free.kind is WhenKind.NOW
+        same = [option(date(2027, 11, 5), "10", WaitFor.LONG_TERM)]
+        found = rule.when(
+            self.misfit, held(self.f), facts(tax="10", later=same, lots=lots), TODAY, D(10)
+        )
+        assert found.kind is WhenKind.NOW
+
+    def test_an_exit_waits_for_locked_units_and_sells_the_rest(self) -> None:
+        lots = [lot("100", "1000"), lot("50", "500", locked_until=date(2028, 6, 1))]
+        found = rule.when(
+            self.misfit, held(self.f), facts(tax="0", lots=lots, allowance="125000"), TODAY, D(1)
+        )
+        assert (found.kind, found.units_now, found.on) == (
+            WhenKind.SPLIT,
+            D(100),
+            date(2028, 6, 1),
+        )
+        assert found.wait_for == (WaitFor.LOCK,)
 
     def test_the_next_allowance_is_the_next_first_of_april(self) -> None:
         assert rule.next_allowance(date(2027, 3, 31)) == date(2027, 4, 1)

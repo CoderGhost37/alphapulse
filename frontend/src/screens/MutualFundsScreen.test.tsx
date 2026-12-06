@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { Advice, HeldFund, ListedFund, ShortlistRole, Shortlists } from '../api/mutualFunds'
+import type { Advice, HeldFund, ListedFund, SaleCost, ShortlistRole, Shortlists } from '../api/mutualFunds'
 import { renderApp } from '../test/renderApp'
 
 function json(body: unknown, status = 200): Response {
@@ -67,6 +67,7 @@ const SHORTLISTS: Shortlists = {
       default_horizon_years: null,
       horizon_from: null,
       horizon_below: null,
+      horizon_most: null,
       parts: [
         {
           part: 'all',
@@ -81,6 +82,7 @@ const SHORTLISTS: Shortlists = {
       default_horizon_years: '2',
       horizon_from: '0.5',
       horizon_below: '3',
+      horizon_most: null,
       parts: [
         {
           part: 'all',
@@ -100,23 +102,30 @@ const SHORTLISTS: Shortlists = {
         },
       ],
     },
-    { bucket: 'medium', default_horizon_years: '5', horizon_from: '3', horizon_below: '7', parts: [] },
+    { bucket: 'medium', default_horizon_years: '5', horizon_from: '3', horizon_below: '7', horizon_most: null, parts: [] },
     {
       bucket: 'long',
       default_horizon_years: '10',
       horizon_from: '7',
-      horizon_below: '61',
+      horizon_below: null,
+      horizon_most: '60',
       parts: [
         {
           part: 'all',
           roles: [
             role({}),
+            role({ key: 'nifty_100', index: 'nifty_100', funds: [] }),
+            role({ key: 'flexi_cap', ranking: 'cost', categories: ['flexi_cap'], index: null, months: 60, optional: true, funds: [] }),
             role({ key: 'small_cap', ranking: 'cost', categories: ['small_cap'], index: null, months: 60, ter_at_or_below_median: true, median_ter_pct: '0.92' }),
           ],
         },
       ],
     },
   ],
+}
+
+function cost(overrides: Partial<SaleCost>): SaleCost {
+  return { on: '2026-12-07', units: '100', locked_units: '0', tax: '0.00', tax_gap: null, load: '0.00', load_gap: null, profile_note: null, ...overrides }
 }
 
 function held(overrides: Partial<HeldFund>): HeldFund {
@@ -137,15 +146,16 @@ function held(overrides: Partial<HeldFund>): HeldFund {
     years_left: '10',
     verdict: 'switch_to_direct',
     reason: 'regular_plan',
-    also: null,
+    also: [],
     peer: { amfi_code: 3002, name: 'Some Flexi Cap Fund Direct', amc: 'Test AMC', category: 'flexi_cap', category_label: 'Flexi Cap', index: null },
     peer_ter_pct: '0.6',
     ter_gap_pct: '1',
     figures: {},
-    when: { kind: 'now', on: null, wait_for: [], cost_of_staying: '161.00' },
-    now: { on: '2026-12-07', tax: '0.00', tax_gap: null, load: null, load_gap: 'No exit load is entered for this scheme, so its load is not counted.' },
+    when: { kind: 'now', on: null, wait_for: [], units_now: null, cost_of_staying: '161.00', saving: null },
+    now: cost({ load: null, load_gap: 'No exit load is entered for this scheme, so its load is not known and is not counted.' }),
+    part: null,
     then: null,
-    unlocks_on: null,
+    locks: [],
     gaps: [],
     ...overrides,
   }
@@ -156,10 +166,10 @@ const ADVICE: Advice = {
   as_of: '2026-11-30',
   ter_month: '2026-11-01',
   goals: [
-    { bucket: 'emergency', horizon_years: null, horizon_assumed: false, amount: null, equity_share_pct: null, equity_band_low_pct: null, equity_band_high_pct: null, updated_at: null },
-    { bucket: 'short', horizon_years: '2', horizon_assumed: true, amount: null, equity_share_pct: null, equity_band_low_pct: null, equity_band_high_pct: null, updated_at: null },
-    { bucket: 'medium', horizon_years: '5', horizon_assumed: true, amount: null, equity_share_pct: null, equity_band_low_pct: '50', equity_band_high_pct: '60', updated_at: null },
-    { bucket: 'long', horizon_years: '10', horizon_assumed: true, amount: null, equity_share_pct: null, equity_band_low_pct: null, equity_band_high_pct: null, updated_at: null },
+    { bucket: 'emergency', horizon_years: null, horizon_assumed: false, horizon_set_on: null, years_left: null, amount: null, equity_band_low_pct: null, equity_band_high_pct: null, updated_at: null },
+    { bucket: 'short', horizon_years: '2', horizon_assumed: true, horizon_set_on: null, years_left: '2', amount: null, equity_band_low_pct: null, equity_band_high_pct: null, updated_at: null },
+    { bucket: 'medium', horizon_years: '5', horizon_assumed: false, horizon_set_on: '2025-12-07', years_left: '4', amount: null, equity_band_low_pct: '30', equity_band_high_pct: '40', updated_at: '2025-12-07T10:00:00+05:30' },
+    { bucket: 'long', horizon_years: '10', horizon_assumed: true, horizon_set_on: null, years_left: '10', amount: null, equity_band_low_pct: null, equity_band_high_pct: null, updated_at: null },
   ],
   holdings: [
     held({}),
@@ -171,14 +181,15 @@ const ADVICE: Advice = {
       peer: null,
       peer_ter_pct: null,
       ter_gap_pct: null,
-      when: { kind: 'after', on: '2027-09-16', wait_for: ['long_term'], cost_of_staying: null },
-      now: { on: '2026-12-07', tax: '22.00', tax_gap: null, load: '0.00', load_gap: null },
+      when: { kind: 'split', on: '2027-09-16', wait_for: ['long_term'], units_now: '90', cost_of_staying: null, saving: null },
+      now: cost({ tax: '22.00' }),
+      part: cost({ units: '90' }),
     }),
     held({
       fund: { amfi_code: 3031, name: 'Some Balanced Advantage Fund', amc: 'Test AMC', category: 'balanced_advantage', category_label: 'Balanced Advantage', index: null },
-      also: 'not_judged',
-      when: { kind: 'tax_unknown', on: null, wait_for: [], cost_of_staying: null },
-      now: { on: '2026-12-07', tax: null, tax_gap: 'This scheme’s tax class needs review.', load: null, load_gap: null },
+      also: ['not_judged'],
+      when: { kind: 'tax_unknown', on: null, wait_for: [], units_now: null, cost_of_staying: null, saving: null },
+      now: cost({ tax: null, tax_gap: 'This scheme’s tax class needs review.', load: null, load_gap: null }),
     }),
   ],
 }
@@ -239,16 +250,23 @@ describe('Mutual funds', () => {
 
     const flexi = within(rows[0]!)
     expect(flexi.getByText('Switch to direct')).toBeInTheDocument()
-    expect(flexi.getByText('The regular plan pays a distributor 1.00% a year more than Some Flexi Cap Fund Direct, the same fund.')).toBeInTheDocument()
+    expect(
+      flexi.getByText('The regular plan pays a distributor 1.00% a year more than Some Flexi Cap Fund Direct, the direct plan of the same scheme on AMFI’s TER list.'),
+    ).toBeInTheDocument()
     expect(flexi.getByText('Act now.')).toBeInTheDocument()
-    expect(flexi.getByText('Selling all on 7 Dec 2026: ₹0 tax, exit load not counted.')).toBeInTheDocument()
+    expect(flexi.getByText('Stop any SIP or new money into this fund now.')).toBeInTheDocument()
+    expect(flexi.getByText('Selling all 100 units free to sell on 7 Dec 2026: ₹0 tax, exit load not known.')).toBeInTheDocument()
     expect(flexi.getByText('Judged on NAVs to 30 Nov 2026 and TERs for Nov 2026.')).toBeInTheDocument()
     expect(within(flexi.getByRole('list', { name: 'What is missing' })).getByText(/No exit load is entered/)).toBeInTheDocument()
     expect(flexi.getByLabelText('Long term (assumed from its category)')).toHaveValue('')
 
     const sector = within(rows[1]!)
     expect(sector.getByText('Exit')).toBeInTheDocument()
-    expect(sector.getByText('Wait until 16 Sep 2027, when the last units turn long-term and are taxed less.')).toBeInTheDocument()
+    // One recent lot does not hold back the whole exit.
+    expect(sector.getByText('Sell the oldest 90 units now, and the rest from 16 Sep 2027, when the last units at a gain turn long-term and are taxed less.')).toBeInTheDocument()
+    expect(sector.getByText('Selling the oldest 90 units on 7 Dec 2026: ₹0 tax, ₹0 exit load.')).toBeInTheDocument()
+    expect(sector.getByText('Selling all 100 units free to sell on 7 Dec 2026: ₹22 tax, ₹0 exit load.')).toBeInTheDocument()
+    expect(screen.getByText(/Each sale’s tax counts the sales listed above it/)).toBeInTheDocument()
 
     const hybrid = within(rows[2]!)
     expect(hybrid.getByText('Whether the fund itself suits the goal is not judged yet.')).toBeInTheDocument()
@@ -285,15 +303,92 @@ describe('Mutual funds', () => {
     await userEvent.type(form.getByLabelText('Years until needed'), '4')
     await userEvent.click(form.getByRole('button', { name: 'Save' }))
     expect(await form.findByRole('alert')).toHaveTextContent('The short goal’s horizon is from 0.5 years and under 3 years.')
-    expect(calls.puts[0]).toEqual({ path: '/api/mutual-funds/goals/short', body: { horizon_years: '4', amount: null, equity_share_pct: null } })
+    expect(calls.puts[0]).toEqual({ path: '/api/mutual-funds/goals/short', body: { horizon_years: '4', amount: null } })
+    expect(form.queryByLabelText(/Equity share/)).not.toBeInTheDocument()
     expect(form.getByLabelText('Years until needed')).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('names the medium goal’s equity band as judgment', async () => {
+  it('names the medium goal’s equity band as judgment and counts its years down', async () => {
     stub()
     renderApp('/mutual-funds')
     const form = within(await screen.findByRole('form', { name: 'Medium term goal' }))
-    expect(form.getByText(/50 to 60% for 5 years left.*judgment, not evidence/)).toBeInTheDocument()
+    expect(form.getByText('5 years, set on 7 Dec 2025: 4 years left. Revisit it once a year.')).toBeInTheDocument()
+    expect(form.getByText(/30% to 40% for 4 years left.*judgment, not evidence/)).toBeInTheDocument()
+  })
+
+  it('words the new verdicts: no twin, a growth twin, a pending destination, locks and the consolidation reasons', async () => {
+    const elss = { amfi_code: 3071, name: 'Some Tax Saver Fund', amc: 'Test AMC', category: 'elss' as const, category_label: 'ELSS - Tax Saver', index: null }
+    const top = { amfi_code: 3099, name: 'Top Liquid Fund', amc: 'Test AMC', category: 'liquid' as const, category_label: 'Liquid', index: null }
+    stub({
+      ...ADVICE,
+      holdings: [
+        held({ verdict: 'withheld', reason: 'no_direct_twin', peer: null, peer_ter_pct: null, when: { ...ADVICE.holdings[0]!.when, kind: 'nothing', cost_of_staying: null }, now: null }),
+        held({ option: 'IDCW', also: ['twin_is_growth'] }),
+        held({
+          fund: { ...top, amfi_code: 3041, name: 'Laggard Liquid Fund' },
+          plan: 'direct',
+          verdict: 'replace_cheaper',
+          reason: 'debt_bottom_quartile',
+          peer: null,
+          also: ['destination_pending'],
+          figures: { return_1y: '6.10', return_3y: '6.00' },
+          when: { ...ADVICE.holdings[0]!.when, kind: 'stop_new_money', cost_of_staying: null },
+          now: null,
+        }),
+        held({
+          fund: elss,
+          plan: 'regular',
+          verdict: 'keep',
+          reason: 'elss_no_new_money',
+          peer: null,
+          when: { ...ADVICE.holdings[0]!.when, kind: 'stop_new_money', cost_of_staying: null },
+          now: null,
+          locks: [{ until: '2028-01-10', units: '100' }],
+        }),
+        held({
+          fund: { ...top, amfi_code: 3042, name: 'Other Liquid Fund' },
+          plan: 'direct',
+          verdict: 'consolidate',
+          reason: 'same_category_return',
+          peer: top,
+          figures: { return_1y: '6.50', peer_return_1y: '7.10' },
+          when: { ...ADVICE.holdings[0]!.when, kind: 'stop_new_money', cost_of_staying: null },
+          now: null,
+        }),
+      ],
+    })
+    renderApp('/mutual-funds')
+    const table = within(await screen.findByRole('table', { name: 'Your funds' }))
+    const [noTwin, payout, pending, tax, other] = table.getAllByRole('row').slice(1).map((row) => within(row))
+    expect(noTwin!.getByText(/no live direct plan of the same scheme and option is found/)).toBeInTheDocument()
+    expect(noTwin!.queryByText('Stop any SIP or new money into this fund now.')).not.toBeInTheDocument()
+    expect(payout!.getByText(/Your plan pays out \(IDCW\). The direct plan named is the growth option/)).toBeInTheDocument()
+    expect(pending!.getByText(/where to move it is pending/)).toBeInTheDocument()
+    expect(pending!.getByText('Put no new money in, and sell once this goal’s list has a fund to move it to.')).toBeInTheDocument()
+    expect(tax!.getByText(/you are on the new tax regime/)).toBeInTheDocument()
+    expect(within(tax!.getByRole('list', { name: 'Locked units' })).getByText('100 units locked until 10 Jan 2028')).toBeInTheDocument()
+    expect(other!.getByText(/Top Liquid Fund does the same job in this goal and earned more over 12 months \(7\.10% against 6\.50%\)/)).toBeInTheDocument()
+  })
+
+  it('says waiting for next year’s allowance without calling it tax-free', async () => {
+    stub({
+      ...ADVICE,
+      holdings: [
+        held({
+          verdict: 'replace_cheaper',
+          reason: 'index_dearer',
+          when: { kind: 'next_allowance', on: '2027-04-01', wait_for: ['allowance'], units_now: null, cost_of_staying: null, saving: '9000.00' },
+          now: cost({ tax: '9000.00', locked_units: '40' }),
+          then: cost({ on: '2027-04-01', tax: '0.00' }),
+        }),
+      ],
+    })
+    renderApp('/mutual-funds')
+    const table = within(await screen.findByRole('table', { name: 'Your funds' }))
+    expect(table.getByText('Sell from 1 Apr 2027, using next financial year’s allowance, and put no new money in until then.')).toBeInTheDocument()
+    expect(table.getByText('Waiting saves about ₹9,000 against selling every unit today.')).toBeInTheDocument()
+    expect(table.getByText('40 locked units are left out: they cannot be sold yet.')).toBeInTheDocument()
+    expect(table.queryByText(/tax-free/)).not.toBeInTheDocument()
   })
 
   it('lists funds per goal with why they passed and what was left out', async () => {
@@ -307,7 +402,9 @@ describe('Mutual funds', () => {
     const nifty = roleSection('Nifty 50 index funds')
     const rows = nifty.getAllByRole('row').slice(1)
     expect(rows.map((row) => within(row).getAllByRole('cell')[0]!.textContent)).toEqual(['Navi Nifty 50 Index FundAMFI 1', 'Kotak Nifty 50 Index FundAMFI 2'])
-    expect(nifty.getByText(/Cheapest TER first: the same index earns the same return before costs/)).toBeInTheDocument()
+    expect(nifty.getByText(/cost explains most of the gap between them, though each tracks the index a little differently/)).toBeInTheDocument()
+    expect(screen.getByText(/lists are alternatives for one core index fund/)).toBeInTheDocument()
+    expect(roleSection('Flexi cap funds (optional)').getByText(/At most one fund of this kind/)).toBeInTheDocument()
     expect(nifty.getByText('26 candidates, 19 passed. Left out: 7 too young, or their history is not stored yet. 7 of them wait for data rather than failing a test.')).toBeInTheDocument()
 
     const small = roleSection('Small cap funds')

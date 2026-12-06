@@ -12,7 +12,7 @@ import pytest
 from api_client import api_client
 from conftest import FakeClock
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, insert
+from sqlalchemy import Engine, insert, update
 from sqlalchemy.orm import Session
 
 from alphapulse.api import create_app
@@ -23,6 +23,7 @@ from alphapulse.models import (
     AmfiTerFile,
     AmfiTerLine,
     AmfiTerLink,
+    FundGoal,
     JobRun,
     NavSnapshot,
     Scheme,
@@ -50,6 +51,7 @@ LIQUID = "Debt Scheme - Liquid Fund"
 FLEXI = "Equity Scheme - Flexi Cap Fund"
 SECTORAL = "Equity Scheme - Sectoral/ Thematic"
 ARBITRAGE = "Hybrid Scheme - Arbitrage Fund"
+ELSS = "Equity Scheme - ELSS"
 BAF = "Hybrid Scheme - Dynamic Asset Allocation or Balanced Advantage"
 
 EQUITY = SchemeTaxClass.EQUITY_ORIENTED_FUND
@@ -60,8 +62,13 @@ DEAR_NIFTY = 3011
 SECTOR = 3021
 BAF_REGULAR, BAF_DIRECT = 3031, 3032
 HELD_LIQUID = 3041
+DEAR_N100 = 3012
+TAX_SAVER = 3071
+IDCW_REGULAR, IDCW_DIRECT, IDCW_GROWTH_DIRECT = 3081, 3082, 3083
+GROWTH_REGULAR_NO_TWIN, PAYOUT_ONLY_DIRECT = 3091, 3092
 # Not held.
 CHEAP_NIFTY, EQUAL_WEIGHT, ARB_OPEN, ARB_EQUITY = 3051, 3052, 3061, 3062
+CHEAP_N100 = 3053
 
 
 def add_scheme(
@@ -74,10 +81,12 @@ def add_scheme(
     rate: str = "0.008",
     plan: SchemePlan = SchemePlan.DIRECT,
     months: int = 60,
+    option: str = "Growth",
+    lock_in_months: int | None = None,
 ) -> Scheme:
-    """A growth plan with a NAV at each of the last `months` + 1 month ends and one in December."""
+    """A plan with a NAV at each of the last `months` + 1 month ends and one in December."""
     row = Scheme(
-        amfi_code=code, name=name, plan=plan, option="Growth", amc="Test AMC", category=category
+        amfi_code=code, name=name, plan=plan, option=option, amc="Test AMC", category=category
     )
     session.add(row)
     session.flush()
@@ -87,7 +96,7 @@ def add_scheme(
             derived_class=tax_class,
             basis=category,
             derived_reason="Seeded for a test.",
-            lock_in_months=None,
+            lock_in_months=lock_in_months,
             classified_at=NOW,
         )
     )
@@ -205,6 +214,37 @@ def client(clean_ops: Engine, tmp_path: Path) -> Iterator[TestClient]:
             session, DEAR_NIFTY, "Dear Nifty 50 Index Fund", INDEX, EQUITY, rate="0.0085"
         )
         add_ter(session, store, [dear], "0.35", "0.35")
+        cheap_100 = add_scheme(session, CHEAP_N100, "Cheap Nifty 100 Index Fund", INDEX, EQUITY)
+        add_ter(session, store, [cheap_100], "0.10", "0.10")
+        dear_100 = add_scheme(session, DEAR_N100, "Dear Nifty 100 Index Fund", INDEX, EQUITY)
+        add_ter(session, store, [dear_100], "0.40", "0.40")
+        tax_saver = add_scheme(
+            session, TAX_SAVER, "Some Tax Saver Fund", ELSS, EQUITY, lock_in_months=36
+        )
+        add_ter(session, store, [tax_saver], "0.70", "0.70")
+        # A payout plan whose AMFI TER line also links its direct payout and growth plans.
+        idcw_plans = [
+            add_scheme(
+                session, code, "Payout Flexi Cap Fund", FLEXI, EQUITY, plan=plan, option=option
+            )
+            for code, plan, option in (
+                (IDCW_REGULAR, SchemePlan.REGULAR, "IDCW"),
+                (IDCW_DIRECT, SchemePlan.DIRECT, "IDCW"),
+                (IDCW_GROWTH_DIRECT, SchemePlan.DIRECT, "Growth"),
+            )
+        ]
+        add_ter(session, store, idcw_plans, "1.50", "0.50")
+        # A growth plan whose only direct plan on the line pays out.
+        lone = [
+            add_scheme(
+                session, code, "Lone Flexi Cap Fund", FLEXI, EQUITY, plan=plan, option=option
+            )
+            for code, plan, option in (
+                (GROWTH_REGULAR_NO_TWIN, SchemePlan.REGULAR, "Growth"),
+                (PAYOUT_ONLY_DIRECT, SchemePlan.DIRECT, "IDCW"),
+            )
+        ]
+        add_ter(session, store, lone, "1.50", "0.50")
         equal = add_scheme(session, EQUAL_WEIGHT, "Nifty 50 Equal Weight Index Fund", INDEX, EQUITY)
         add_ter(session, store, [equal], "0.05", "0.05")
         sector = add_scheme(session, SECTOR, "Banking Opportunities Fund", SECTORAL, EQUITY)
@@ -264,13 +304,15 @@ def folio(client: TestClient, number: str = "1234567/89") -> int:
     return int(ok(client.post("/api/accounts", json=body))["id"])
 
 
-def buy(client: TestClient, account_id: int, code: int, on: str, price: str) -> None:
+def buy(
+    client: TestClient, account_id: int, code: int, on: str, price: str, quantity: str = "100"
+) -> None:
     body = {
         "account_id": account_id,
         "amfi_code": code,
         "type": "buy",
         "trade_date": on,
-        "quantity": "100",
+        "quantity": quantity,
         "price": price,
         "fees": "0",
         "stt_paid": False,
@@ -317,9 +359,18 @@ def test_shortlists_are_worked_out_from_stored_navs_and_ters(client: TestClient)
     arbitrage = role(body, "short", "arbitrage")
     assert [f["amfi_code"] for f in arbitrage["funds"]] == [ARB_EQUITY]
     assert [f["amfi_code"] for f in arbitrage["awaiting_tax_class"]] == [ARB_OPEN]
-    # A regular plan is never a candidate.
+    # Regular and payout plans are never candidates.
     flexi = role(body, "long", "flexi_cap")
-    assert flexi["candidates"] == 1 and flexi["optional"]
+    assert flexi["candidates"] == 2 and flexi["optional"]
+    assert [f["amfi_code"] for f in flexi["funds"]] == [IDCW_GROWTH_DIRECT]
+    assert flexi["left_out"] == [{"why": "ter_above_median", "count": 1, "withheld": False}]
+
+    long_goal = next(b for b in body["buckets"] if b["bucket"] == "long")
+    assert (long_goal["horizon_from"], long_goal["horizon_below"], long_goal["horizon_most"]) == (
+        "7",
+        None,
+        "60",
+    )
 
 
 def held(body: dict[str, Any], code: int) -> dict[str, Any]:
@@ -347,8 +398,10 @@ def test_each_held_fund_gets_a_verdict_its_reason_and_the_cost_of_acting(
     assert flexi["ter_gap_pct"] == "1"
     assert (flexi["bucket"], flexi["bucket_assumed"], flexi["years_left"]) == ("long", True, "10")
     assert flexi["now"]["on"] == "2026-12-07"
+    assert (flexi["now"]["units"], flexi["now"]["locked_units"]) == ("100", "0")
     # A long-term equity gain inside the year's allowance adds no tax, so the switch is now.
     assert flexi["now"]["tax"] == "0.00"
+    # No exit load is entered: the load is unknown, and the tax figure stays.
     assert flexi["now"]["load"] is None and flexi["now"]["load_gap"] == NO_LOAD
     assert flexi["when"]["kind"] == "now"
 
@@ -359,14 +412,31 @@ def test_each_held_fund_gets_a_verdict_its_reason_and_the_cost_of_acting(
 
     sector = held(body, SECTOR)
     assert (sector["verdict"], sector["reason"]) == ("exit_misfit", "sectoral_thematic")
-    # A short-term gain waits for the day it turns long-term, when the rate falls.
+    # Its one lot is a short-term gain, and the preview of that day costs less: it waits.
     assert sector["when"]["kind"] == "after"
+    assert sector["when"]["on"] == "2027-09-16"
     assert sector["when"]["wait_for"] == ["long_term"]
     assert sector["now"]["tax"] not in (None, "0.00")
+    assert sector["then"]["on"] == "2027-09-16"
+    assert D(sector["then"]["tax"]) < D(sector["now"]["tax"])
+
+    # The sales are listed in verdict order: exits, replacements, switches, then the rest.
+    order = [h["verdict"] for h in body["holdings"]]
+    assert order == sorted(
+        order,
+        key=[
+            "exit_misfit",
+            "replace_cheaper",
+            "switch_to_direct",
+            "consolidate",
+            "keep",
+            "withheld",
+        ].index,
+    )
 
     # A hybrid whose tax class is not settled: the switch stands, the tax figure is withheld.
     baf = held(body, BAF_REGULAR)
-    assert (baf["verdict"], baf["also"]) == ("switch_to_direct", "not_judged")
+    assert (baf["verdict"], baf["also"]) == ("switch_to_direct", ["not_judged"])
     assert baf["now"]["tax"] is None and baf["now"]["tax_gap"]
     assert baf["when"]["kind"] == "tax_unknown"
 
@@ -393,6 +463,7 @@ def test_a_goal_and_a_bucket_change_the_verdict(client: TestClient) -> None:
 
     goal = ok(client.put("/api/mutual-funds/goals/short", json={"horizon_years": "2.5"}))
     assert (goal["horizon_years"], goal["horizon_assumed"]) == ("2.5", False)
+    assert (goal["horizon_set_on"], goal["years_left"]) == ("2026-12-07", "2.5")
     assert held(ok(client.get("/api/mutual-funds/advice")), FLEXI_DIRECT)["years_left"] == "2.5"
 
     back = client.put(
@@ -419,30 +490,132 @@ def test_goals_default_and_refuse_what_does_not_fit(client: TestClient) -> None:
         "50",
         "60",
     )
+    assert "equity_share_pct" not in goals["medium"]
 
     for bucket, body in [
         ("short", {"horizon_years": "4"}),
         ("emergency", {"horizon_years": "1"}),
         ("long", {"horizon_years": "10.25"}),
+        ("long", {"horizon_years": "60.5"}),
         ("long", {"amount": "0"}),
-        ("medium", {"equity_share_pct": "101"}),
+        ("long", {"amount": "100000000000000"}),
+        ("medium", {"equity_share_pct": "35"}),
         ("medium", {"horizon_years": "five"}),
     ]:
         response = client.put(f"/api/mutual-funds/goals/{bucket}", json=body)
         assert response.status_code == 422, (bucket, body, response.text)
 
+    assert (
+        ok(client.put("/api/mutual-funds/goals/long", json={"horizon_years": "60"}))[
+            "horizon_years"
+        ]
+        == "60"
+    )
     set_ = ok(
         client.put(
             "/api/mutual-funds/goals/medium",
-            json={"horizon_years": "4", "amount": "500000", "equity_share_pct": "35"},
+            json={"horizon_years": "4", "amount": "99999999999999.99"},
         )
     )
-    assert (set_["horizon_years"], set_["amount"], set_["equity_share_pct"]) == (
-        "4",
-        "500000.00",
-        "35",
-    )
-    assert set_["equity_band_low_pct"] is None
+    assert (set_["horizon_years"], set_["amount"]) == ("4", "99999999999999.99")
+    assert (set_["equity_band_low_pct"], set_["equity_band_high_pct"]) == ("30", "40")
 
     cleared = ok(client.put("/api/mutual-funds/goals/medium", json={}))
     assert (cleared["horizon_years"], cleared["horizon_assumed"]) == ("5", True)
+    assert cleared["horizon_set_on"] is None
+
+
+def test_years_left_count_down_until_equity_no_longer_fits(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    account_id = folio(client)
+    buy(client, account_id, FLEXI_DIRECT, "2025-01-10", "14")
+    put = client.put(
+        f"/api/mutual-funds/holdings/{account_id}/{FLEXI_DIRECT}/bucket", json={"bucket": "medium"}
+    )
+    assert put.status_code == 204
+    ok(client.put("/api/mutual-funds/goals/medium", json={"horizon_years": "4"}))
+    assert held(ok(client.get("/api/mutual-funds/advice")), FLEXI_DIRECT)["verdict"] == "keep"
+
+    # Set a year and a half ago: 2.5 years are left, too few for equity.
+    with Session(clean_ops) as session, session.begin():
+        session.execute(update(FundGoal).values(horizon_set_on=date(2025, 6, 7)))
+    body = ok(client.get("/api/mutual-funds/advice"))
+    medium = next(g for g in body["goals"] if g["bucket"] == "medium")
+    assert (medium["horizon_years"], medium["years_left"]) == ("4", "2.5")
+    assert medium["equity_band_low_pct"] is None
+    flexi = held(body, FLEXI_DIRECT)
+    assert (flexi["years_left"], flexi["verdict"], flexi["reason"]) == (
+        "2.5",
+        "exit_misfit",
+        "equity_too_soon",
+    )
+
+
+def test_two_sales_share_one_allowance_and_the_second_splits(client: TestClient) -> None:
+    account_id = folio(client)
+    # About 1,04,000 and 85,000 of long-term gain: each fits a 1,25,000 allowance, both do not.
+    buy(client, account_id, DEAR_NIFTY, "2024-06-10", "14", quantity="40000")
+    buy(client, account_id, DEAR_N100, "2024-06-10", "14", quantity="40000")
+
+    body = ok(client.get("/api/mutual-funds/advice"))
+    first, second = body["holdings"]
+    assert [first["verdict"], second["verdict"]] == ["replace_cheaper", "replace_cheaper"]
+    # The first sale fits the allowance whole.
+    assert first["now"]["tax"] == "0.00" and first["when"]["kind"] == "now"
+    # The second counts the first: selling all today is taxed, so the part that fits what is
+    # left of this year's allowance goes now and the rest from 1 April.
+    assert D(second["now"]["tax"]) > 0
+    assert (second["when"]["kind"], second["when"]["on"]) == ("split", "2027-04-01")
+    assert "allowance" in second["when"]["wait_for"]
+    part = D(second["when"]["units_now"])
+    assert 0 < part < 40000
+    assert second["part"]["units"] == second["when"]["units_now"]
+    assert second["part"]["tax"] == "0.00"
+
+
+def test_a_payout_plan_switches_to_the_growth_twin_and_says_so(client: TestClient) -> None:
+    account_id = folio(client)
+    buy(client, account_id, IDCW_REGULAR, "2025-01-10", "14")
+    buy(client, account_id, GROWTH_REGULAR_NO_TWIN, "2025-01-10", "14")
+
+    body = ok(client.get("/api/mutual-funds/advice"))
+    payout = held(body, IDCW_REGULAR)
+    assert (payout["verdict"], payout["peer"]["amfi_code"]) == (
+        "switch_to_direct",
+        IDCW_GROWTH_DIRECT,
+    )
+    assert payout["also"] == ["twin_is_growth"]
+    # A growth plan is never sent to a payout plan: with no direct growth twin it is withheld.
+    lone = held(body, GROWTH_REGULAR_NO_TWIN)
+    assert (lone["verdict"], lone["reason"], lone["peer"]) == (
+        "withheld",
+        "no_direct_twin",
+        None,
+    )
+    assert lone["now"] is None
+
+
+def test_an_elss_exit_sells_unlocked_units_and_lists_each_lock(client: TestClient) -> None:
+    account_id = folio(client)
+    buy(client, account_id, TAX_SAVER, "2022-01-10", "12")
+    buy(client, account_id, TAX_SAVER, "2025-01-10", "14")
+    first = held(ok(client.get("/api/mutual-funds/advice")), TAX_SAVER)
+    assert (first["verdict"], first["reason"]) == ("keep", "elss_no_new_money")
+    assert first["when"]["kind"] == "stop_new_money"
+    assert first["locks"] == [{"until": "2028-01-10", "units": "100"}]
+
+    put = client.put(
+        f"/api/mutual-funds/holdings/{account_id}/{TAX_SAVER}/bucket", json={"bucket": "short"}
+    )
+    assert put.status_code == 204
+    found = held(ok(client.get("/api/mutual-funds/advice")), TAX_SAVER)
+    assert (found["verdict"], found["reason"]) == ("exit_misfit", "equity_too_soon")
+    # The preview leaves the locked units out, and the screen is told how many.
+    assert (found["now"]["units"], found["now"]["locked_units"]) == ("100", "100")
+    assert (found["when"]["kind"], found["when"]["units_now"], found["when"]["on"]) == (
+        "split",
+        "100",
+        "2028-01-10",
+    )
+    assert found["when"]["wait_for"] == ["lock"]

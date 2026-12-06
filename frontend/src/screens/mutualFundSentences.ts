@@ -7,20 +7,23 @@ import type {
   FundRule,
   FundVerdict,
   HeldFund,
+  HeldLock,
   LeftOut,
+  RolePart,
   SaleCost,
   ShortlistBucket,
   ShortlistRole,
   WaitFor,
   Why,
 } from '../api/mutualFunds'
-import { formatIstDate, formatIstMonth, formatPercent, formatRupees } from '../lib/format'
+import { formatIstDate, formatIstMonth, formatPercent, formatQuantity, formatRupees, signOfDecimal } from '../lib/format'
 
 export const WORDS = {
   title: 'Mutual funds',
   lead: 'What the fund rule says about each fund you hold, and the funds it would pick for each goal. You place every order yourself.',
   yourFunds: 'Your funds',
   yourFundsLead: 'Each fund in a folio, the goal it serves, its verdict and why, and what selling it would cost now or later.',
+  salesOrder: 'Sales are listed first. Each sale’s tax counts the sales listed above it, since they share the year’s tax-free allowance with your shares.',
   goals: 'Your goals',
   goalsLead: 'When you need the money decides which funds suit it. Leave a field empty to use the rule’s default.',
   shortlists: 'Funds for each goal',
@@ -38,10 +41,9 @@ export const WORDS = {
   goal: 'Goal',
   horizon: 'Years until needed',
   amount: 'Amount, ₹',
-  equityShare: 'Equity share, %',
   notConsideredTitle: 'Not judged yet',
   notConsidered: [
-    'Debt funds with credit exposure (corporate bond, banking and PSU, and the duration funds), until each fund’s credit quality is stored.',
+    'Debt funds with credit exposure (ultra short, corporate bond, banking and PSU, and the duration funds), until each fund’s credit quality is stored.',
     'Hybrid funds other than arbitrage, gold, overseas and other categories the rule does not name.',
     'Overlap between funds, SIP amounts, glide-path dates, AUM and fund managers.',
   ],
@@ -76,6 +78,15 @@ export function partLabel(part: keyof typeof PART_LABEL): string | null {
   return PART_LABEL[part]
 }
 
+const CORE_ROLES: readonly string[] = ['nifty_50', 'nifty_100', 'nifty_500']
+
+/** How the lists in a part add up: the core index lists are alternatives for one fund. */
+export function partNote(part: { part: RolePart; roles: readonly ShortlistRole[] }): string | null {
+  const core = part.roles.filter((role) => CORE_ROLES.includes(role.key)).length
+  if (core < 2) return null
+  return 'The Nifty 50, Nifty 100 and Nifty 500 lists are alternatives for one core index fund: pick one fund from one of them, not one from each.'
+}
+
 const ROLE_LABEL: Record<string, string> = {
   overnight: 'Overnight funds',
   liquid: 'Liquid funds',
@@ -94,6 +105,12 @@ export function roleLabel(role: ShortlistRole): string {
   return role.optional ? `${label} (optional)` : label
 }
 
+/** What an optional list offers: alternatives for at most one fund. */
+export function optionalNote(role: ShortlistRole): string | null {
+  if (!role.optional) return null
+  return 'At most one fund of this kind, and only if you want one. The list shows alternatives for that one fund.'
+}
+
 function median(role: ShortlistRole): string {
   return role.median_ter_pct === null ? 'its category’s median' : `its category’s median of ${formatPercent(role.median_ter_pct)}`
 }
@@ -107,7 +124,7 @@ export function roleTest(role: ShortlistRole): string {
         'Ordered by the last 12 months’ return: debt rank held from one year to the next in the council’s test, because cost and portfolio policy persist.'
       )
     case 'index_cost':
-      return `Passed: tracks the index itself, not a variant of it, with ${role.months} months of NAVs. Cheapest TER first: the same index earns the same return before costs.`
+      return `Passed: tracks the index itself, not a variant of it, with ${role.months} months of NAVs. Cheapest TER first: funds tracking one index hold the same shares, so cost explains most of the gap between them, though each tracks the index a little differently.`
     case 'cost':
       return `Passed: ${role.months} whole months of NAVs and a TER at or below ${median(role)}. Cheapest TER first; past returns are never ranked on.`
   }
@@ -121,6 +138,7 @@ export function awaitingTaxClass(role: ShortlistRole): string | null {
 const WHY: Record<Why, string> = {
   junk_name: 'unclaimed, IEF or segregated portfolios',
   flat_nav: 'NAV unchanged for months',
+  no_recent_nav: 'no NAV at the latest month end yet',
   nav_holes: 'months of NAVs missing',
   short_history: 'too young, or their history is not stored yet',
   no_ter: 'no TER for the month',
@@ -156,13 +174,13 @@ export function ruleLine(rule: FundRule): string {
 export function horizonLine(goal: FundGoal): string {
   if (goal.horizon_years === null) return WORDS.emergencyHorizon
   const years = `${goal.horizon_years} years`
-  return goal.horizon_assumed ? `${years} (${WORDS.assumed})` : years
+  if (goal.horizon_assumed || goal.horizon_set_on === null) return `${years} (${WORDS.assumed})`
+  return `${years}, set on ${formatIstDate(goal.horizon_set_on)}: ${goal.years_left ?? goal.horizon_years} years left. Revisit it once a year.`
 }
 
 export function equityLine(goal: FundGoal): string | null {
-  if (goal.equity_share_pct !== null) return `Equity share: ${goal.equity_share_pct}%, as you set it.`
   if (goal.equity_band_low_pct === null || goal.equity_band_high_pct === null) return null
-  return `Equity share: ${goal.equity_band_low_pct} to ${goal.equity_band_high_pct}% for ${goal.horizon_years} years left, from the long goal’s index funds. This band is judgment, not evidence.`
+  return `Equity share: ${formatPercent(goal.equity_band_low_pct, { decimals: 0 })} to ${formatPercent(goal.equity_band_high_pct, { decimals: 0 })} for ${goal.years_left} years left, from the long goal’s index funds. This band is judgment, not evidence.`
 }
 
 export const VERDICT_LABEL: Record<FundVerdict, string> = {
@@ -175,7 +193,7 @@ export const VERDICT_LABEL: Record<FundVerdict, string> = {
 }
 
 function peerName(held: HeldFund): string {
-  return held.peer?.name ?? 'its direct plan'
+  return held.peer?.name ?? 'the fund it is compared with'
 }
 
 function gap(held: HeldFund): string {
@@ -187,16 +205,24 @@ function figure(held: HeldFund, key: string): string {
   return value === undefined ? '—' : formatPercent(value)
 }
 
+const TWIN_IS_GROWTH =
+  'Your plan pays out (IDCW). The direct plan named is the growth option, which keeps its gains in the fund instead of paying them out.'
+const DESTINATION_PENDING = 'No fund of its category on this goal’s list passes every test yet, so where to move it is pending.'
+
 const REASON: Record<FundReason, (held: HeldFund) => string> = {
   unmapped_category: () => 'Its category is not one SEBI names today, so the rule cannot judge it.',
   no_nav: () => 'It has no NAV at the latest month end, so it cannot be judged.',
   lots_do_not_add_up: () => 'Its transactions do not add up, so its units and tax cannot be worked out. Put them right on Portfolio.',
   junk: () => 'It is an unclaimed, IEF or segregated portfolio, not a fund to judge.',
+  flat_nav: () => 'Its NAV has not moved for three month ends, so it is a placeholder, not a fund to judge.',
   sectoral_thematic: () => 'A sector or theme fund bets on one part of the market, which no goal needs.',
   credit_risk: () => 'A credit risk fund lends to weaker borrowers for a little more return, which no goal needs.',
   equity_too_soon: (held) =>
     `It holds shares, and its goal has ${held.years_left ?? 'no'} years left: too short to wait out a fall.`,
-  regular_plan: (held) => `The regular plan pays a distributor${gap(held)} more than ${peerName(held)}, the same fund.`,
+  regular_plan: (held) => `The regular plan pays a distributor${gap(held)} more than ${peerName(held)}, the direct plan of the same scheme on AMFI’s TER list.`,
+  no_direct_twin: () =>
+    'It is a regular plan, but no live direct plan of the same scheme and option is found on AMFI’s TER list, so no switch is given.',
+  twin_is_growth: () => TWIN_IS_GROWTH,
   credit_not_stored: () => 'It lends to companies, and each fund’s credit quality is not stored yet, so it is not judged.',
   not_judged: () => 'The rule does not judge funds of this category yet.',
   index_unknown: () => 'It tracks an index the rule does not compare, such as an equal-weight or factor index.',
@@ -204,19 +230,28 @@ const REASON: Record<FundReason, (held: HeldFund) => string> = {
   no_peer: () => 'No fund tracking its index passes the tests yet, so there is nothing to compare it with.',
   index_dearer: (held) => `It costs${gap(held)} more than ${peerName(held)}, which tracks the same index.`,
   index_cheap_enough: (held) =>
-    held.ter_gap_pct === null || Number(held.ter_gap_pct) <= 0
+    held.ter_gap_pct === null || signOfDecimal(held.ter_gap_pct, 4) !== 'up'
       ? 'It is the cheapest fund tracking its index.'
       : `It costs${gap(held)} more than ${peerName(held)}, too little to be worth a switch.`,
   short_history: () => 'It has too few whole months of NAVs to rank it among its peers.',
+  not_growth: () =>
+    'It is not a growth plan, or its option is not stated. A payout plan’s NAV drops at each payout, so its return cannot be ranked against growth plans.',
   few_peers: (held) => `Only ${held.figures.peers ?? 'a few'} funds of its category have enough months of NAVs, too few for a fair rank.`,
   debt_bottom_quartile: (held) =>
-    `Its return is in the bottom quarter of its category both over 12 months (${figure(held, 'return_1y')}) and 36 months (${figure(held, 'return_3y')}). In this category, rank has carried from one year to the next.`,
+    `Its return is in the bottom quarter of its category both over 12 months (${figure(held, 'return_1y')}) and 36 months (${figure(held, 'return_3y')}). In this category, rank has carried from one year to the next.` +
+    (held.peer === null ? '' : ` Move it to ${held.peer.name}, the top of this goal’s list.`),
+  destination_pending: () => DESTINATION_PENDING,
   debt_rank_fine: (held) =>
     `Its return is not in the bottom quarter of its category on both 12 months (${figure(held, 'return_1y')}) and 36 months (${figure(held, 'return_3y')}).`,
   arbitrage_fits: () => 'An arbitrage fund suits money needed within a few years.',
   active_equity: () => 'An active equity fund is never sold for lagging: past returns did not predict the next period’s rank.',
-  elss_no_new_money: () => 'Keep it, but put no new money in: an index fund does the same job for less.',
-  same_category: (held) => `${peerName(held)} does the same job in this goal for less, so new money goes there. Nothing is sold.`,
+  elss_no_new_money: () =>
+    'Keep its units, but put no new money in: you are on the new tax regime, so an ELSS’s tax deduction is worth nothing to you, and each lot is locked for three years.',
+  same_category: (held) => `${peerName(held)} does the same job in this goal at a lower TER, so new money goes there. Nothing is sold.`,
+  same_category_return: (held) =>
+    `${peerName(held)} does the same job in this goal and earned more over 12 months (${figure(held, 'peer_return_1y')} against ${figure(held, 'return_1y')}), and in this category rank has carried from one year to the next. New money goes there. Nothing is sold.`,
+  same_category_larger: (held) =>
+    `${peerName(held)} does the same job in this goal and is the larger holding; their TERs are equal or one is unknown. New money goes there. Nothing is sold.`,
 }
 
 export function reasonSentence(held: HeldFund): string {
@@ -224,19 +259,26 @@ export function reasonSentence(held: HeldFund): string {
 }
 
 const ALSO: Partial<Record<FundReason, string>> = {
-  credit_not_stored: 'Whether the fund itself suits the goal waits for its credit quality.',
+  credit_not_stored: 'A cost switch of the same portfolio. Whether the fund itself suits the goal waits for its credit quality, which is not judged.',
   not_judged: 'Whether the fund itself suits the goal is not judged yet.',
   index_unknown: 'Whether its index suits the goal is not judged.',
+  twin_is_growth: TWIN_IS_GROWTH,
+  destination_pending: DESTINATION_PENDING,
 }
 
-export function alsoSentence(held: HeldFund): string | null {
-  return held.also === null ? null : (ALSO[held.also] ?? null)
+export function alsoSentences(held: HeldFund): string[] {
+  return held.also.map((reason) => ALSO[reason]).filter((line): line is string => line !== undefined)
 }
 
 const WAIT: Record<WaitFor, string> = {
-  lock: 'the last locked units unlock',
-  long_term: 'the last units turn long-term and are taxed less',
-  exit_load: 'the exit load falls',
+  lock: 'the locked units unlock',
+  long_term: 'the last units at a gain turn long-term and are taxed less',
+  exit_load: 'the exit load reaches nil',
+  allowance: 'next financial year’s allowance starts',
+}
+
+function waits(held: HeldFund): string {
+  return held.when.wait_for.map((item) => WAIT[item]).join(' and ')
 }
 
 /** When to act on the verdict. */
@@ -245,17 +287,35 @@ export function whenSentence(held: HeldFund): string {
   switch (when.kind) {
     case 'now':
       return 'Act now.'
+    case 'split':
+      return `Sell the oldest ${formatQuantity(when.units_now)} units now, and the rest from ${formatIstDate(when.on)}, when ${waits(held)}.`
     case 'after':
-      return `Wait until ${formatIstDate(when.on)}, when ${when.wait_for.map((item) => WAIT[item]).join(' and ')}.`
+      return `Sell from ${formatIstDate(when.on)}, when ${waits(held)}, and put no new money in until then.`
     case 'next_allowance':
-      return `Sell from ${formatIstDate(when.on)}, inside next year’s tax-free allowance, and put no new money in until then.`
+      return `Sell from ${formatIstDate(when.on)}, using next financial year’s allowance, and put no new money in until then.`
     case 'stop_new_money':
-      return 'Put no new money in. Nothing needs selling.'
+      return held.reason === 'debt_bottom_quartile'
+        ? 'Put no new money in, and sell once this goal’s list has a fund to move it to.'
+        : 'Put no new money in. Nothing needs selling.'
     case 'nothing':
       return held.verdict === 'withheld' ? 'Nothing to do until it can be judged.' : 'Nothing to do.'
     case 'tax_unknown':
       return 'The tax of selling could not be worked out, so no day is given.'
   }
+}
+
+const SELLING: readonly FundVerdict[] = ['switch_to_direct', 'replace_cheaper', 'exit_misfit']
+
+/** A verdict that sells stops new money at once, whenever the units are sold. */
+export function newMoneySentence(held: HeldFund): string | null {
+  if (!SELLING.includes(held.verdict)) return null
+  return 'Stop any SIP or new money into this fund now.'
+}
+
+export function savingSentence(held: HeldFund): string | null {
+  const saving = held.when.saving
+  if (saving === null) return null
+  return `Waiting saves about ${formatRupees(saving)} against selling every unit today.`
 }
 
 export function stayingSentence(held: HeldFund): string | null {
@@ -264,15 +324,30 @@ export function stayingSentence(held: HeldFund): string | null {
   return `Staying costs about ${formatRupees(cost)} over ${held.years_left} years at today’s value.`
 }
 
-/** Selling every unit on one day: what it adds to the year's tax, and the exit load. */
-export function costSentence(cost: SaleCost): string {
+function units(cost: SaleCost): string {
+  return `${formatQuantity(cost.units)} ${cost.units === '1' ? 'unit' : 'units'}`
+}
+
+/** A sale on one day: the units it sells, what it adds to the year's tax, and the exit load. */
+export function costSentence(cost: SaleCost, what: 'all' | 'part' = 'all'): string {
   const tax = cost.tax === null ? 'tax not worked out' : `${formatRupees(cost.tax)} tax`
-  const load = cost.load === null ? 'exit load not counted' : `${formatRupees(cost.load)} exit load`
-  return `Selling all on ${formatIstDate(cost.on)}: ${tax}, ${load}.`
+  const load = cost.load === null ? 'exit load not known' : `${formatRupees(cost.load)} exit load`
+  const sold = what === 'part' ? `Selling the oldest ${units(cost)}` : `Selling all ${units(cost)} free to sell`
+  return `${sold} on ${formatIstDate(cost.on)}: ${tax}, ${load}.`
+}
+
+/** Locked ELSS units the preview leaves out of a sale. */
+export function lockedSentence(cost: SaleCost): string | null {
+  if (signOfDecimal(cost.locked_units, 6) !== 'up') return null
+  return `${formatQuantity(cost.locked_units)} locked units are left out: they cannot be sold yet.`
+}
+
+export function lockLine(lock: HeldLock): string {
+  return `${formatQuantity(lock.units)} units locked until ${formatIstDate(lock.until)}`
 }
 
 export function costGaps(cost: SaleCost): string[] {
-  return [cost.tax_gap, cost.load_gap].filter((gap): gap is string => gap !== null)
+  return [cost.tax_gap, cost.load_gap, cost.profile_note].filter((gap): gap is string => gap !== null)
 }
 
 export function bucketChoiceLabel(held: HeldFund): string {
