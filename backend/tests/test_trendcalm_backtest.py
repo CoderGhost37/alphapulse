@@ -208,7 +208,7 @@ def test_the_midcap_rules_caveats_carry_what_the_research_found_about_it() -> No
         "timing). The record leaves out 2008: the same rule fell about 72% then, and the real "
         "Midcap 150 fell 73%.",
         "The record starts in May 2012, when this pool first held nearly 200 stocks (179 then, "
-        "200 from November 2015).",
+        "200 from May 2016).",
         "The record assumes this rule has your whole ₹1.25 lakh long-term allowance; you have "
         "one allowance across your Groww book.",
     ):

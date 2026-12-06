@@ -67,7 +67,9 @@ FINDINGS: Mapping[str, Findings] = {
             "your whole Groww book as its own.",
             record="Research replay from May 2012, May and November reviews, sold and taxed: "
             "30.6% a year. A random 20 of the same stocks: 23.1%. The real Nifty Midcap 150: "
-            "17.7% (before tax). Trend 20 over the same years: 24.8%.",
+            "17.7% (before tax). Trend 20 over the same years: 24.8%. The record on this page "
+            "runs about 2 points higher, because it ranks what each stock traded on the prices "
+            "of the day, where the research used today's adjusted prices.",
             fall=_MIDCAP_FALLS,
         ),
         survivors=(
@@ -80,7 +82,7 @@ FINDINGS: Mapping[str, Findings] = {
             "midcap momentum index trailed its parent (13.9% against 14.4%). Trend 20 shows "
             "the same gap. Trust the recent replay least.",
             "The record starts in May 2012, when this pool first held nearly 200 stocks (179 "
-            "then, 200 from November 2015).",
+            "then, 200 from May 2016).",
         ),
         tax=(
             "The record assumes this rule has your whole ₹1.25 lakh long-term allowance; you "
