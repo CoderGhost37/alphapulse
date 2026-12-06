@@ -1,7 +1,7 @@
-import type { TrendCalmLeft, TrendCalmLeaver, TrendCalmOwn, TrendCalmReason } from '../api/trendcalm'
-import { formatAboutInr, formatIstDate, formatPercent, formatRupees, formatShares } from '../lib/format'
+import type { TrendCalmLeft, TrendCalmLeaver, TrendCalmOil, TrendCalmOwn, TrendCalmPool, TrendCalmReason } from '../api/trendcalm'
+import { formatAboutInr, formatIstDate, formatMonthName, formatPercent, formatRatio, formatRupees, formatShares } from '../lib/format'
 
-/** Every sentence of the Trend 20 screen. Fund picks words its own in `pickSentences.ts`. */
+/** Every sentence of the Trend 20 screen, which shows each trend rule. Fund picks words its own in `pickSentences.ts`. */
 
 export function ordinal(n: number): string {
   const tens = n % 100
@@ -15,16 +15,43 @@ export function trendBefore(reason: TrendCalmReason): string {
   return `12 months to ${formatIstDate(reason.signal_date)}: `
 }
 
-/** The words after a member's 12-month return. */
-export function trendAfter(reason: TrendCalmReason): string {
-  if (reason.rank === null) return ` (no longer among the ${reason.universe_size} most traded)`
+/** The words after a member's 12-month return. `pool` is the stocks its rule picks from. */
+export function trendAfter(reason: TrendCalmReason, pool: TrendCalmPool): string {
+  if (reason.rank === null) return ` (no longer among the ${pool.words})`
   return ` (${ordinal(reason.rank)} strongest trend of ${reason.universe_size})`
 }
 
-/** Why a stock left the list. */
-export function leftWhy(leaver: Pick<TrendCalmLeaver, 'why' | 'rank' | 'keep_rank'>): string {
-  if (leaver.why === 'universe' || leaver.rank === null) return 'It is no longer among the most traded stocks the rule picks from.'
+/** Why a stock left the list. `pool` is the stocks its rule picks from. */
+export function leftWhy(leaver: Pick<TrendCalmLeaver, 'why' | 'rank' | 'keep_rank'>, pool: TrendCalmPool): string {
+  if (leaver.why === 'above' && pool.above !== null) return `It rose into the ${pool.above}, above the stocks the rule picks from.`
+  if (leaver.rank === null) return `It is no longer among the ${pool.words} stocks the rule picks from.`
   return `It fell to ${ordinal(leaver.rank)}, and stays only at ${ordinal(leaver.keep_rank)} or better.`
+}
+
+/** The mark on a stock that the other trend rule holds too. It changes no advice. */
+export function alsoIn(name: string): string {
+  return `Also in ${name}`
+}
+
+// ---------------------------------------------------------------- the oil note
+
+/** The ratio from which the research's cap applied. No rule reads it. */
+const OIL_CAP = 1.2
+
+export const OIL_TITLE = 'Oil against a year earlier'
+
+const OIL_AT_CAP =
+  "The research looked at a cap at 1.20 or above: at such reviews Trend 20 bought only until it held 10 stocks, sold nothing for it, and left the open slots in cash. In the research replay that cut the 2008 fall from about 69% to about 55%, all of it from November 2007 and May 2008. It gave no protection in 2020, and outside 2007-08 it cost about 0.6 points a year. This changes nothing in Trend 20's rule."
+const OIL_BELOW_CAP = "The research looked at a cap at 1.20 or above. This changes nothing in Trend 20's rule."
+const OIL_MISSING = 'Oil comparison unavailable: FRED has not published both series for a month and the year before.'
+
+/** A barrel of Brent in rupees against a year earlier, and what the research found. A fact beside the rule, never advice. */
+export function oilLines(oil: TrendCalmOil | null): string[] {
+  if (oil === null) return [OIL_MISSING]
+  return [
+    `Brent in rupees, ${formatMonthName(oil.month)} average: ${formatRatio(String(oil.ratio), 2)} times ${formatMonthName(oil.year_before)} (FRED).`,
+    oil.ratio >= OIL_CAP ? OIL_AT_CAP : OIL_BELOW_CAP,
+  ]
 }
 
 export function leavingOn(line: TrendCalmLeft): string {

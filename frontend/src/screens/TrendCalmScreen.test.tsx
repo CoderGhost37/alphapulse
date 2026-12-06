@@ -2,11 +2,11 @@ import { focusManager } from '@tanstack/react-query'
 import { act, configure, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { TrendCalm, TrendCalmAdvice } from '../api/trendcalm'
+import type { RuleKey, TrendCalm, TrendCalmAdvice } from '../api/trendcalm'
 import { istDateOf } from '../lib/format'
 import { renderApp } from '../test/renderApp'
-import { advice, buy, page } from '../test/trendcalm'
-import { growwWaiting } from './trendCalmSentences'
+import { MEMBERS, advice, buy, midcapPage, page } from '../test/trendcalm'
+import { growwWaiting, leftWhy, oilLines, trendAfter } from './trendCalmSentences'
 
 // This screen makes two requests before it settles, so on a loaded machine its waits need
 // longer than the defaults.
@@ -39,6 +39,122 @@ function stub(reading: TrendCalm | Response, answer: TrendCalmAdvice = advice(),
   )
   return seen
 }
+
+/** Each rule's page, answered by the rule the request names, and the rule every request named. */
+function stubRules(pages: Record<RuleKey, TrendCalm>, answer: TrendCalmAdvice = advice()): { pages: string[]; advices: string[] } {
+  const asked: { pages: string[]; advices: string[] } = { pages: [], advices: [] }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/trendcalm') {
+        const rule = url.searchParams.get('rule') as RuleKey
+        asked.pages.push(rule)
+        return json(pages[rule])
+      }
+      if (url.pathname === '/api/trendcalm/advice') {
+        const body = (await request.json()) as { rule: string }
+        asked.advices.push(body.rule)
+        return json(answer)
+      }
+      if (url.pathname === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null })
+      return json({})
+    }),
+  )
+  return asked
+}
+
+const MIDCAP_POOL = { words: '101st to 300th most traded', above: '100 most traded' }
+const TREND_POOL = { words: '200 most traded', above: null }
+const OIL_TITLE = 'Oil against a year earlier'
+
+describe('Midcap Trend 20', () => {
+  it('opens under its own name, and each page asks for its own rule and money', async () => {
+    const asked = stubRules({ trend20: page(), midcap20: midcapPage() })
+    renderApp('/trend-20')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Trend 20' })).toBeInTheDocument()
+    await screen.findByRole('region', { name: 'What to do' })
+    await waitFor(() => expect(asked).toEqual({ pages: ['trend20'], advices: ['trend20'] }))
+
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Midcap Trend 20' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Midcap Trend 20' })).toBeInTheDocument()
+    expect(document.title).toBe('Midcap Trend 20 · AlphaPulse')
+    // A reading kept under one key for both rules would show Trend 20's page here.
+    expect(await screen.findByRole('region', { name: 'The 20' })).toHaveTextContent('out of the 101st to 300th most traded.')
+    await waitFor(() => expect(asked).toEqual({ pages: ['trend20', 'midcap20'], advices: ['trend20', 'midcap20'] }))
+  })
+
+  it('puts what the research found beside the rule, the members, the record and the fall', async () => {
+    const found = midcapPage()
+    stubRules({ trend20: page(), midcap20: found })
+    renderApp('/midcap-trend-20')
+    expect(await screen.findByRole('region', { name: 'The exact rule' })).toHaveTextContent(found.notes.pool!)
+    expect(screen.getByRole('region', { name: 'The 20' })).toHaveTextContent(found.notes.members!)
+    expect(screen.getByRole('region', { name: 'How the rule has done' })).toHaveTextContent(found.notes.record!)
+    expect(screen.getByRole('region', { name: 'Your money for this rule' })).toHaveTextContent(found.notes.fall!)
+  })
+
+  it('marks a stock the other rule holds, among the 20 and in what to do', async () => {
+    const both = MEMBERS[0]!.isin
+    stubRules({ trend20: page({ shared: [both] }), midcap20: midcapPage({ shared: [both] }) }, advice({ shared: [both, 'INEMARUTI01'] }))
+    const { unmount } = renderApp('/trend-20')
+    const members = within(await screen.findByRole('region', { name: 'The 20' }))
+    expect(members.getAllByText('Also in Midcap Trend 20')).toHaveLength(1)
+    expect(members.getByText('Also in Midcap Trend 20').closest('tr')).toHaveTextContent('Multi Commodity')
+    const todo = within(await screen.findByRole('region', { name: 'What to do' }))
+    expect((await todo.findAllByText('Also in Midcap Trend 20')).map((mark) => mark.closest('li')?.textContent?.slice(0, 13))).toEqual(['Maruti Suzuki', 'Multi Commodi'])
+    unmount()
+
+    renderApp('/midcap-trend-20')
+    expect(await within(await screen.findByRole('region', { name: 'The 20' })).findAllByText('Also in Trend 20')).toHaveLength(1)
+  })
+
+  it('words a stock outside the pool by the pool its rule picks from', () => {
+    expect(leftWhy({ why: 'above', rank: null, keep_rank: 50 }, MIDCAP_POOL)).toBe('It rose into the 100 most traded, above the stocks the rule picks from.')
+    expect(leftWhy({ why: 'universe', rank: null, keep_rank: 50 }, MIDCAP_POOL)).toBe('It is no longer among the 101st to 300th most traded stocks the rule picks from.')
+    expect(leftWhy({ why: 'universe', rank: null, keep_rank: 50 }, TREND_POOL)).toBe('It is no longer among the 200 most traded stocks the rule picks from.')
+    expect(leftWhy({ why: 'rank', rank: 57, keep_rank: 50 }, MIDCAP_POOL)).toBe('It fell to 57th, and stays only at 50th or better.')
+    const outside = { signal_date: '2026-11-30', kept_young: true, rank: null, r12_pct: '12.0', universe_size: 200 }
+    expect(trendAfter(outside, MIDCAP_POOL)).toBe(' (no longer among the 101st to 300th most traded)')
+    expect(trendAfter(outside, TREND_POOL)).toBe(' (no longer among the 200 most traded)')
+  })
+})
+
+describe('The oil note', () => {
+  it('says on Trend 20 how Brent in rupees stands against a year earlier, and what the research found at 1.20 or above', async () => {
+    stubRules({ trend20: page(), midcap20: midcapPage() })
+    renderApp('/trend-20')
+    const note = within(await screen.findByRole('region', { name: OIL_TITLE }))
+    expect(note.getByText('Brent in rupees, October 2026 average: 2.08 times October 2025 (FRED).')).toBeInTheDocument()
+    expect(note.getByText(/^The research looked at a cap at 1\.20 or above: at such reviews Trend 20 bought only until it held 10 stocks/)).toHaveTextContent(
+      "The research looked at a cap at 1.20 or above: at such reviews Trend 20 bought only until it held 10 stocks, sold nothing for it, and left the open slots in cash. In the research replay that cut the 2008 fall from about 69% to about 55%, all of it from November 2007 and May 2008. It gave no protection in 2020, and outside 2007-08 it cost about 0.6 points a year. This changes nothing in Trend 20's rule.",
+    )
+    expect(note.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('is not on the midcap page', async () => {
+    stubRules({ trend20: page(), midcap20: midcapPage() })
+    renderApp('/midcap-trend-20')
+    await screen.findByRole('region', { name: 'The 20' })
+    expect(screen.queryByRole('region', { name: OIL_TITLE })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Brent in rupees/)).not.toBeInTheDocument()
+  })
+
+  it('says less below 1.20, and says so when FRED has no month with its year before', async () => {
+    expect(oilLines({ month: '2026-09', year_before: '2025-09', ratio: 1.1949 })).toEqual([
+      'Brent in rupees, September 2026 average: 1.19 times September 2025 (FRED).',
+      "The research looked at a cap at 1.20 or above. This changes nothing in Trend 20's rule.",
+    ])
+    expect(oilLines({ month: '2026-09', year_before: '2025-09', ratio: 1.2 })[1]).toMatch(/^The research looked at a cap at 1\.20 or above: at such reviews/)
+
+    stubRules({ trend20: page({ oil: null }), midcap20: midcapPage() })
+    renderApp('/trend-20')
+    const note = await screen.findByRole('region', { name: OIL_TITLE })
+    expect(note).toHaveTextContent('Oil comparison unavailable: FRED has not published both series for a month and the year before.')
+    expect(note).not.toHaveTextContent('The research looked')
+  })
+})
 
 describe('Trend 20, round 4', () => {
   it('keeps the sizes lead when the review waiting for prices is the one the advice is for', async () => {

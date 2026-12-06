@@ -2,7 +2,7 @@ import { ChevronDown, Waves } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { usePicksToday, type PickAction, type PicksToday } from '../api/picks'
-import { useTrendCalm, useTrendCalmAdvice, type TrendCalm, type TrendCalmAdvice, type TrendCalmBuy, type TrendCalmLeft } from '../api/trendcalm'
+import { TREND20, useTrendCalm, useTrendCalmAdvice, type TrendCalm, type TrendCalmAdvice, type TrendCalmBuy, type TrendCalmLeft, type TrendCalmPool } from '../api/trendcalm'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -76,7 +76,7 @@ import styles from './TrendTodayScreen.module.css'
  * reads what the Trend 20 page reads and stores nothing, so it can be set aside or become Today.
  */
 export function TrendTodayScreen() {
-  const reading = useTrendCalm()
+  const reading = useTrendCalm(TREND20)
   const page = reading.data?.kind === 'page' ? reading.data.page : null
   useNewDayReadsAgain()
   return (
@@ -97,7 +97,7 @@ export function TrendTodayScreen() {
 function Body({ page }: { page: TrendCalm }) {
   // Read once a visit: the Trend 20 page saves the amount, and this page only shows it.
   const [budget] = useState(savedBudget)
-  const advice = useTrendCalmAdvice(budget)
+  const advice = useTrendCalmAdvice(budget, TREND20)
   const picks = usePicksToday()
   const day = useToday()
   return (
@@ -148,13 +148,13 @@ function Checklist({ page, advice, refreshFailed, day, picks, picksState, retryP
     steps.push({
       key: 'sell',
       ...TODAY_STEPS.sell,
-      rows: sales.map((line) => <SellRow key={line.isin} line={stale ? { ...line, own: null } : line} today={todayOf(line.isin)} />),
+      rows: sales.map((line) => <SellRow key={line.isin} line={stale ? { ...line, own: null } : line} pool={advice.pool} today={todayOf(line.isin)} />),
     })
   if (advice.buys.length > 0)
     steps.push({
       key: sizing ? 'buy' : 'later',
       ...(sizing ? TODAY_STEPS.buy : TODAY_STEPS.later),
-      rows: advice.buys.map((buy) => <BuyRow key={buy.isin} buy={buy} sizing={sizing} today={todayOf(buy.isin)} />),
+      rows: advice.buys.map((buy) => <BuyRow key={buy.isin} buy={buy} pool={advice.pool} sizing={sizing} today={todayOf(buy.isin)} />),
       after: sizing && sized.length > 0 ? <p className={today.quietLine}>{totalLine(advice.buy_amount, advice.buy_charges)}</p> : undefined,
     })
 
@@ -339,13 +339,13 @@ function TodayLine({ text }: { text: string | undefined }) {
   return text === undefined ? null : <span className={styles.today}>{text}</span>
 }
 
-function SellRow({ line, today: said }: { line: TrendCalmLeft; today: string | undefined }) {
+function SellRow({ line, pool, today: said }: { line: TrendCalmLeft; pool: TrendCalmPool; today: string | undefined }) {
   const lines = line.own !== null ? ownLines(line.own) : [SELL_ALL, SHORT_TERM]
   // His own lots can say to keep every share until it is long-term: then nothing is sold now.
   return (
     <Row tag={waitsWhole(line) ? WAIT_TAG : 'Sell'} name={line.name} symbol={line.symbol} size={<strong>{youHold(line.quantity ?? '0')}</strong>}>
       <span className={today.reason}>
-        {leftWhen(line)} {leftWhy(line)}
+        {leftWhen(line)} {leftWhy(line, pool)}
       </span>
       <ul className={styles.lines}>
         {lines.map((text) => (
@@ -357,7 +357,7 @@ function SellRow({ line, today: said }: { line: TrendCalmLeft; today: string | u
   )
 }
 
-function BuyRow({ buy, sizing, today: said }: { buy: TrendCalmBuy; sizing: boolean; today: string | undefined }) {
+function BuyRow({ buy, pool, sizing, today: said }: { buy: TrendCalmBuy; pool: TrendCalmPool; sizing: boolean; today: string | undefined }) {
   let size: ReactNode
   if (!sizing) size = <span>{NOT_SIZED}</span>
   else
@@ -384,7 +384,7 @@ function BuyRow({ buy, sizing, today: said }: { buy: TrendCalmBuy; sizing: boole
   return (
     <Row tag="Buy" name={buy.name} symbol={buy.symbol} size={size}>
       <span className={today.reason}>
-        <Reason reason={buy.reason} />
+        <Reason reason={buy.reason} pool={pool} />
       </span>
       <TodayLine text={said} />
     </Row>
