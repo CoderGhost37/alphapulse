@@ -570,6 +570,45 @@ def test_a_blocked_scheme_leaves_what_an_earlier_statement_imported_untouched(
     assert lots(session) == lots_before
 
 
+@pytest.mark.parametrize("changed_first", [False, True], ids=["changed-second", "changed-first"])
+def test_two_sections_of_one_holding_that_differ_block_it_whatever_their_order(
+    session: Session, stored: dict[int, Scheme], changed_first: bool
+) -> None:
+    # One section prints the February stamp duty as 0.05 and the other as 0.07.
+    sections = [
+        CasSchemeSpec(rows=SIPS),
+        CasSchemeSpec(rows=[*SIPS[:3], stamp("2026-02-05", "0.07")]),
+    ]
+    if changed_first:
+        sections.reverse()
+
+    result = load(session, statement({ALPHA: sections}))
+
+    assert [(o.verdict, o.reasons) for o in result.outcomes] == [
+        (
+            Verdict.BLOCKED,
+            (
+                "The statement lists this scheme 2 times in folio 1234567/89, and the lists "
+                "differ, so which one is right cannot be told. Nothing of it is written.",
+            ),
+        )
+    ] * 2
+    assert rows(session) == []
+    assert lots(session) == []
+
+
+def test_two_identical_sections_of_one_holding_import_it_once(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    result = load(session, statement({ALPHA: [CasSchemeSpec(rows=SIPS), CasSchemeSpec(rows=SIPS)]}))
+
+    assert sorted((o.verdict, o.added) for o in result.outcomes) == [
+        (Verdict.ALREADY_IMPORTED, 0),
+        (Verdict.IMPORTED, 2),
+    ]
+    assert len(rows(session)) == 2
+
+
 def test_a_statement_with_no_readable_period_or_one_ending_after_today_writes_nothing(
     session: Session, stored: dict[int, Scheme]
 ) -> None:

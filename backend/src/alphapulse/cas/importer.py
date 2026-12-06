@@ -37,11 +37,12 @@ costs per unit, listed in another order than the ledger would hold them; a row d
 statement's period; casparser's own check that the rows add up to the printed running balance
 failed; the statement opens with units and the CAS rows stored before its start do not end at
 exactly that balance; no ISIN was printed, or it names no stored scheme, more than one, or one
-whose plan, option or AMC differs; an existing folio of that number is under an AMC name that
-may or may not be the same fund house; the holding has transactions entered by hand; a row an
-earlier import stored now reads differently or is missing from the statement; or, after the rows
-are added, the lots oversell or do not hold exactly the statement's closing units on its last
-day.
+whose plan, option or AMC differs; another section of the statement names the same folio and
+scheme and reads differently (every such section is blocked, whatever their order); an
+existing folio of that number is under an AMC name that may or may not be the same fund house;
+the holding has transactions entered by hand; a row an earlier import stored now reads
+differently or is missing from the statement; or, after the rows are added, the lots oversell or
+do not hold exactly the statement's closing units on its last day.
 
 The whole import runs in one savepoint and each scheme in one inside it, so a failure leaves
 the earlier book as it was, and a check rolls everything back.
@@ -679,6 +680,48 @@ def _reordered(rows: list[Planned], stored: dict[str, Transaction]) -> str | Non
     return None
 
 
+def _content(folio: CasFolio, cas: CasScheme, amfi_code: int) -> tuple[Any, ...]:
+    """What a section would write and check, so two sections of one holding can be compared."""
+    plan = plan_rows(cas)
+    return (
+        cas.opening,
+        cas.closing,
+        cas.closing_calculated,
+        cas.warnings,
+        tuple(plan.reasons),
+        tuple(
+            (row.key, row.type, row.on, row.quantity, row.price, row.amount, row.fees, row.stt_paid)
+            for row in keyed(plan, folio.number, amfi_code)
+        ),
+    )
+
+
+def _repeated(session: Session, statement: CasStatement) -> dict[tuple[int, int], str]:
+    """Why a section is blocked because another section of the statement names the same folio
+    and scheme and reads differently, keyed by the folio's and the scheme's place. Every such
+    section is blocked, so which one the import meets first does not matter. Identical sections
+    are left alone: the second finds the first one's rows stored.
+    """
+    groups: dict[tuple[str, int], list[tuple[int, int, tuple[Any, ...]]]] = {}
+    for f, folio in enumerate(statement.folios):
+        for s, cas in enumerate(folio.schemes):
+            found = resolve(session, cas, folio.amc)
+            if isinstance(found, Scheme):
+                key = ("".join(folio.number.split()), found.id)
+                content = _content(folio, cas, found.amfi_code)
+                groups.setdefault(key, []).append((f, s, content))
+    refused = {}
+    for (number, _), sections in groups.items():
+        if len({content for _, _, content in sections}) > 1:
+            for f, s, _ in sections:
+                refused[(f, s)] = (
+                    f"The statement lists this scheme {len(sections)} times in folio {number}, "
+                    "and the lists differ, so which one is right cannot be told. Nothing of it "
+                    "is written."
+                )
+    return refused
+
+
 def _settle(
     session: Session,
     statement: CasStatement,
@@ -686,6 +729,7 @@ def _settle(
     cas: CasScheme,
     period_to: date,
     now: datetime,
+    repeated: str | None = None,
 ) -> Outcome:
     """Import the scheme's rows or leave it untouched, in one savepoint."""
     plan = plan_rows(cas)
@@ -731,6 +775,8 @@ def _settle(
             f"{since}to {day_text(period_to)}."
         )
     reasons += list(cas.warnings)
+    if repeated is not None:
+        reasons.append(repeated)
     if cas.closing_calculated != cas.closing:
         reasons.append(
             f"Its rows add up to {_plain(cas.closing_calculated)} units but the statement closes "
@@ -969,10 +1015,11 @@ def import_statement(
     session.execute(select(func.pg_advisory_xact_lock(_LOCK_KEY)))
     whole = session.begin_nested()
     try:
+        refused = _repeated(session, statement)
         settled = [
-            _settle(session, statement, folio, scheme, period_to, now)
-            for folio in statement.folios
-            for scheme in folio.schemes
+            _settle(session, statement, folio, scheme, period_to, now, refused.get((f, s)))
+            for f, folio in enumerate(statement.folios)
+            for s, scheme in enumerate(folio.schemes)
         ]
     except BaseException:
         whole.rollback()
