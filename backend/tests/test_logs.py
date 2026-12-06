@@ -124,6 +124,14 @@ CASES: list[tuple[str, str, str, Callable[[], None]]] = [
         lambda: log.info("sent %s=%s; Path=/; HttpOnly", COOKIE_NAME, SECRET),
     ),
     (
+        "pan in a message and an extra",
+        "ABCPE1234F",
+        "folio 12345678 INF209K01VA2",
+        lambda: log.info(
+            "folio %s INF209K01VA2 holder ABCPE1234F", "12345678", extra={"pan": "ABCPE1234F"}
+        ),
+    ),
+    (
         "session cookie extra",
         SECRET,
         "login",
