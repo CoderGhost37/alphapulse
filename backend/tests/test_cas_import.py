@@ -1027,6 +1027,64 @@ def test_an_isin_two_fund_houses_list_does_not_tie_their_folios_through_an_uncle
     assert [row.quantity for row in rows(session, 900007)] == [D(1)]
 
 
+@pytest.mark.parametrize("failed_first", [False, True], ids=["failed-second", "failed-first"])
+@pytest.mark.parametrize("amfi", [None, "900006"], ids=["no-code", "code"])
+def test_a_fund_house_the_heading_rules_out_does_not_untie_an_isin(
+    session: Session, stored: dict[int, Scheme], failed_first: bool, amfi: str | None
+) -> None:
+    # The scheme's reinvestment ISIN is also listed under Beta Savings, which "Alpha Mutual
+    # Fund" cannot be, so the ISIN still ties the failed heading to its Alpha Equity sibling,
+    # and the disputed February stamp duty blocks both.
+    stored_scheme(
+        session,
+        900006,
+        "INF000D01DA1",
+        "Alpha Equity Fund - Direct Plan - Growth",
+        "Alpha Equity",
+        reinvestment="INF000F01FA1",
+    )
+    stored_scheme(
+        session,
+        900008,
+        "INF000G01GA1",
+        "Beta Savings Fund - Direct Plan - Growth",
+        "Beta Savings",
+        reinvestment="INF000F01FA1",
+    )
+    folios = {
+        ("Alpha Equity Mutual Fund", ALPHA[1]): [
+            CasSchemeSpec(
+                name="Alpha Equity Fund - Direct Plan - Growth",
+                isin="INF000D01DA1",
+                amfi="900006",
+                rows=SIPS,
+                rta_code="D751",
+            )
+        ],
+        ("Alpha Mutual Fund", ALPHA[1]): [
+            CasSchemeSpec(
+                name="Alpha Equity Fund - Regular Plan - IDCW Reinvestment",
+                isin="INF000F01FA1",
+                amfi=amfi,
+                rows=[*SIPS[:3], stamp("2026-02-05", "0.07")],
+                rta_code="D751",
+            )
+        ],
+    }
+    if failed_first:
+        folios = dict(reversed(folios.items()))
+
+    result = load(session, statement(folios))
+
+    assert {o.verdict for o in result.outcomes} == {Verdict.BLOCKED}
+    assert all(
+        any("lists this scheme 2 times in folio 1234567/89" in r for r in o.reasons)
+        for o in result.outcomes
+    )
+    assert rows(session, 900006) == []
+    assert lots(session, 900006) == []
+
+
 def test_sections_that_name_one_stored_scheme_are_one_holding_under_two_amc_headings(
     session: Session, stored: dict[int, Scheme]
 ) -> None:

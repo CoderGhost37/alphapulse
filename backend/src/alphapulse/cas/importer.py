@@ -710,7 +710,7 @@ class _Section:
     number: str
     isin: str | None
     # The fund houses of every stored scheme that lists the printed ISIN, since AMFI may list one
-    # ISIN under more than one scheme.
+    # ISIN under more than one scheme, leaving out those the section's own AMC rules out.
     isin_houses: frozenset[str]
     amfi_codes: frozenset[int]
     registrar: tuple[str, str] | None
@@ -724,10 +724,10 @@ def _same_holding(one: _Section, two: _Section) -> bool:
     """Whether two sections identify one holding: one folio, naming one stored scheme, or one
     printed ISIN or a printed ISIN that is either ISIN of the scheme the other names, or, under
     one AMC, one AMFI code or registrar code. The ISIN tie holds for a heading that failed its
-    checks too, so it still blocks the holding it prints, and under an AMC that may or may not be
-    the same when every stored scheme listing that ISIN is one fund house's. A registrar code
-    alone does not tie two headings that print different ISINs, since a registrar may give a
-    scheme's plans or options one code.
+    checks too, so it still blocks the holding it prints. Under an AMC that may or may not be the
+    same, it holds only when, for each heading that prints it, the fund houses listing it that the
+    heading may be are at most one. A registrar code alone does not tie two headings that print
+    different ISINs, since a registrar may give a scheme's plans or options one code.
     """
     if one.number != two.number:
         return False
@@ -736,17 +736,15 @@ def _same_holding(one: _Section, two: _Section) -> bool:
     amc = amcs.same(one.amc, two.amc)
     if amc is False:
         return False
-    if (
-        one.isin is not None
-        and (one.isin == two.isin or one.isin in two.scheme_isins)
-        and (amc is True or len(one.isin_houses) <= 1)
-    ):
+    # Under such an AMC an ISIN ties only when each heading that prints it may be just one of
+    # the fund houses listing it, so one side's confirmed house does not narrow the other's.
+    one_clear = amc is True or len(one.isin_houses) <= 1
+    two_clear = amc is True or len(two.isin_houses) <= 1
+    if one.isin is not None and one.isin == two.isin and one_clear and two_clear:
         return True
-    if (
-        two.isin is not None
-        and two.isin in one.scheme_isins
-        and (amc is True or len(two.isin_houses) <= 1)
-    ):
+    if one.isin is not None and one.isin in two.scheme_isins and one_clear:
+        return True
+    if two.isin is not None and two.isin in one.scheme_isins and two_clear:
         return True
     # A code alone under an AMC that may or may not be the same could join two fund houses.
     if amc is not True:
@@ -787,6 +785,7 @@ def _repeated(session: Session, statement: CasStatement) -> dict[tuple[int, int]
                                 )
                             )
                         )
+                        if amcs.same(folio.amc, house) is not False
                     )
                     if cas.isin is not None
                     else frozenset(),
