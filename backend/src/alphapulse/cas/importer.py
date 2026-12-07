@@ -29,22 +29,24 @@ reinvested amount is already net of it, so the new units cost what was reinveste
 
 Blocked. A scheme is left untouched, with nothing of it written, and listed with every reason
 when any of these hold: a row the ledger cannot treat safely (a segregated portfolio, a gift, a
-merger, a transmission, a transfer, a bonus, a consolidation, units that arrive with no cost, an
-amount whose sign disagrees with its units, a reversal that matches no purchase or SIP
+merger, a transmission, a transfer, a bonus, a consolidation, units that arrive with no cost,
+an amount whose sign disagrees with its units, a reversal that matches no purchase or SIP
 instalment or more than one, a row casparser could not classify); a reversal whose purchase may
-be one an earlier statement stored before this one starts; units bought on one day, at different
-costs per unit, listed in another order than the ledger would hold them; a row dated outside the
-statement's period; casparser's own check that the rows add up to the printed running balance
-failed; the statement opens with units and the CAS rows stored before its start do not end at
-exactly that balance; no ISIN was printed, or it names no stored scheme, more than one, or one
-whose plan, option or AMC differs; other sections of the statement identify the same holding
-and do not all name one stored scheme and read the same (sections of one folio, under one AMC
-or naming one stored scheme, are one holding when they share a printed ISIN, an AMFI code, or a
-registrar's code unless both print different ISINs, or when one prints an ISIN of the scheme the
-other names, directly or through another section; every such section is blocked, whatever their
-order); an existing folio of that number is under an AMC name that may or may not be the same
-fund house; the holding has transactions entered by hand; a row an earlier import stored now
-reads differently or is missing from the statement; or, after the rows are added, the lots
+be one an earlier statement stored before this one starts; units bought on one day, at
+different costs per unit, listed in another order than the ledger would hold them; a row dated
+outside the statement's period; casparser's own check that the rows add up to the printed
+running balance failed; the statement opens with units and the CAS rows stored before its start
+do not end at exactly that balance; no ISIN was printed, or it names no stored scheme, more
+than one, or one whose plan, option or AMC differs; other sections of the statement identify
+the same holding and do not all name one stored scheme and read the same (sections of one folio
+are one holding when they name one stored scheme; when they share a printed ISIN or one prints
+an ISIN of the scheme the other names, under AMCs not told apart, and under an AMC that may or
+may not be the same only when each printing heading may be just one fund house listing that
+ISIN; or, under one AMC, when they share an AMFI code, or a registrar's code unless both print
+different ISINs; directly or through another section; every such section is blocked, whatever
+their order); an existing folio of that number is under an AMC name that may or may not be the
+same fund house; the holding has transactions entered by hand; a row an earlier import stored
+now reads differently or is missing from the statement; or, after the rows are added, the lots
 oversell or do not hold exactly the statement's closing units on its last day.
 
 The whole import runs in one savepoint and each scheme in one inside it, so a failure leaves
