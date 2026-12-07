@@ -1,4 +1,4 @@
-import { ChartNoAxesColumnIncreasing, Bell, Briefcase, CalendarCheck, CalendarDays, ChartLine, LayoutDashboard, Layers, PiggyBank, Settings, Waves } from 'lucide-react'
+import { Bell, Briefcase, CalendarCheck, CalendarDays, ChartLine, ChartNoAxesColumnIncreasing, LayoutDashboard, Layers, PiggyBank, Settings, TrendingUp, Waves } from 'lucide-react'
 import { AdvancedListScreen } from './AdvancedListScreen'
 import { BacktestingScreen } from './BacktestingScreen'
 import { CandidatesScreen } from './CandidatesScreen'
@@ -18,7 +18,7 @@ import { SuggestionsScreen } from './SuggestionsScreen'
 import { SystemScreen } from './SystemScreen'
 import { TaxDeskScreen } from './TaxDeskScreen'
 import { TodayScreen } from './TodayScreen'
-import { TrendCalmScreen } from './TrendCalmScreen'
+import { MidcapTrendScreen, TrendCalmScreen } from './TrendCalmScreen'
 import { TrendTodayScreen } from './TrendTodayScreen'
 import { UniverseScreen } from './UniverseScreen'
 import { WatchlistScreen } from './WatchlistScreen'
@@ -71,6 +71,14 @@ export const ENTRIES: readonly Entry[] = [
     label: 'Trend 20',
     icon: Waves,
     component: TrendCalmScreen,
+  },
+  {
+    kind: 'screen',
+    id: 'midcaptrend',
+    path: '/midcap-trend-20',
+    label: 'Midcap Trend 20',
+    icon: TrendingUp,
+    component: MidcapTrendScreen,
   },
   {
     kind: 'screen',

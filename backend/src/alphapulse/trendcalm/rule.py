@@ -8,6 +8,9 @@ holds the 20 with the strongest steady trend. A member over a year old stays whi
 so a gain is never sold short-term. One under a year old and below its entry price stays only
 at 30th or better, so a loss is taken while it still sets off other gains.
 
+`RULES` holds every rule the engine runs. They differ only in the pool they pick from and the
+first review of their record: Midcap Trend 20 picks from the next 200 by traded value.
+
 Prices are floats here: they only rank stocks and are adjusted by ratios. Anything that becomes
 money, an entry price or an order, is turned into a `Decimal` first.
 """
@@ -39,7 +42,6 @@ SESSION_INDEX = "NIFTY 50"
 UNIVERSE_INDEX = "NIFTY 500"
 # A review's signal session is the last session of these months; it trades the next session.
 SIGNAL_MONTHS = (5, 11)
-FIRST_REVIEW_FROM = date(2006, 4, 3)
 
 SLOTS = 20
 # The rank a member over a year old stays at.
@@ -49,8 +51,6 @@ KEEP_RANK = 50
 # is no longer in `UNIVERSE_INDEX` has no stored closes, so it has no price and leaves.
 YOUNG_LOSER_KEEP_RANK = 30
 SECTOR_CAP = 5
-UNIVERSE_SIZE = 200
-UNIVERSE_SHARE_PCT = 60
 
 YEAR_SESSIONS = 252
 HALF_SESSIONS = 126
@@ -90,19 +90,68 @@ PRICE_PLACES = Decimal("0.0001")
 PAISA = Decimal("0.01")
 
 
-def _constants() -> dict[str, object]:
+@dataclass(frozen=True)
+class RuleSpec:
+    """One rule the engine runs. Everything a rule does not name here it shares with the
+    others, as the constants above and below.
+    """
+
+    # Stored with each review and run, and what the API asks for.
+    key: str
+    name: str
+    # The pool: the eligible stocks in order of traded value, without the first `skip`, then
+    # the next `size`.
+    skip: int
+    size: int
+    # The most of the eligible that `skip + size` may reach, percent. None for no ceiling.
+    share_pct: int | None
+    # The record and the walk start at the first review that trades on or after this day.
+    first_review: date
+
+
+TREND20 = RuleSpec(
+    "trend20", "Trend 20", skip=0, size=200, share_pct=60, first_review=date(2006, 4, 3)
+)
+# From 2012, when the pool first held nearly 200 stocks: 179 at the review of May 2012.
+MIDCAP20 = RuleSpec(
+    "midcap20", "Midcap Trend 20", skip=100, size=200, share_pct=None, first_review=date(2012, 4, 2)
+)
+RULES: dict[str, RuleSpec] = {spec.key: spec for spec in (TREND20, MIDCAP20)}
+
+
+def other(spec: RuleSpec) -> RuleSpec:
+    """The rule whose stocks a page sets beside `spec`'s. There are two rules, so one other."""
+    (found,) = (x for x in RULES.values() if x != spec)
+    return found
+
+
+def _constants(spec: RuleSpec) -> dict[str, object]:
+    if spec == TREND20:
+        # Trend 20's reviews and runs were stored under these names before a second rule
+        # existed. Any other name would change its fingerprint and restate them.
+        pool: dict[str, object] = {
+            "FIRST_REVIEW_FROM": spec.first_review.isoformat(),
+            "UNIVERSE_SIZE": spec.size,
+            "UNIVERSE_SHARE_PCT": spec.share_pct,
+        }
+    else:
+        pool = {
+            "RULE": spec.key,
+            "SKIP": spec.skip,
+            "SIZE": spec.size,
+            "SHARE_PCT": spec.share_pct,
+            "FIRST_REVIEW_FROM": spec.first_review.isoformat(),
+        }
     return {
+        **pool,
         "RULE_VERSION": RULE_VERSION,
         "SESSION_INDEX": SESSION_INDEX,
         "UNIVERSE_INDEX": UNIVERSE_INDEX,
         "SIGNAL_MONTHS": list(SIGNAL_MONTHS),
-        "FIRST_REVIEW_FROM": FIRST_REVIEW_FROM.isoformat(),
         "SLOTS": SLOTS,
         "KEEP_RANK": KEEP_RANK,
         "YOUNG_LOSER_KEEP_RANK": YOUNG_LOSER_KEEP_RANK,
         "SECTOR_CAP": SECTOR_CAP,
-        "UNIVERSE_SIZE": UNIVERSE_SIZE,
-        "UNIVERSE_SHARE_PCT": UNIVERSE_SHARE_PCT,
         "YEAR_SESSIONS": YEAR_SESSIONS,
         "HALF_SESSIONS": HALF_SESSIONS,
         "MIN_CLOSES": MIN_CLOSES,
@@ -121,18 +170,38 @@ def _constants() -> dict[str, object]:
     }
 
 
-def fingerprint() -> str:
+def fingerprint(spec: RuleSpec) -> str:
     """The hash of the rule's constants and version."""
-    text = json.dumps(_constants(), sort_keys=True, separators=(",", ":"))
+    text = json.dumps(_constants(spec), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def rule_text() -> list[str]:
+def _ordinal(n: int) -> str:
+    teen = 11 <= n % 100 <= 13
+    return f"{n}{'th' if teen else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def pool_words(spec: RuleSpec, size: int | None = None) -> str:
+    """The pool, to follow "the": "200 most traded", or "101st to 300th most traded". `size`
+    is how many stocks a review's pool held, where that may be fewer than the rule allows.
+    """
+    held = spec.size if size is None else size
+    if spec.skip == 0:
+        return f"{held} most traded"
+    return f"{_ordinal(spec.skip + 1)} to {_ordinal(spec.skip + held)} most traded"
+
+
+def above_words(spec: RuleSpec) -> str | None:
+    """The stocks the pool skips, to follow "the": "100 most traded". None when it skips none."""
+    return f"{spec.skip} most traded" if spec.skip else None
+
+
+def rule_text(spec: RuleSpec) -> list[str]:
     """The rule in plain words, built from the constants."""
     months = " and ".join(_MONTH_NAMES[m] for m in SIGNAL_MONTHS)
     return [
         f"Twice a year, after the last session of {months}, the rule looks at the "
-        f"{UNIVERSE_SIZE} most traded stocks of today's Nifty 500 that have a clean year of "
+        f"{pool_words(spec)} stocks of today's Nifty 500 that have a clean year of "
         "prices.",
         f"It holds the {SLOTS} with the strongest steady rise over the last year and six months.",
         f"A stock held over a year stays while it ranks {KEEP_RANK}th or better. One under a "
@@ -142,16 +211,21 @@ def rule_text() -> list[str]:
     ]
 
 
-def constants_text() -> list[tuple[str, str]]:
+def constants_text(spec: RuleSpec) -> list[tuple[str, str]]:
     """The constants as label and value, for the page's exact rule."""
     months = " and ".join(_MONTH_NAMES[m] for m in SIGNAL_MONTHS)
+    ceiling = (
+        "fewer when fewer are eligible"
+        if spec.share_pct is None
+        else f"at most {spec.share_pct}% of those eligible"
+    )
     return [
         ("Reviews", f"Signal at the last session of {months}; trade at the next session"),
         ("Pool", f"Today's {UNIVERSE_INDEX} members with a clean year of prices"),
         (
             "Universe",
-            f"The {UNIVERSE_SIZE} most traded by median daily value over {HALF_SESSIONS} "
-            f"sessions, at most {UNIVERSE_SHARE_PCT}% of those eligible",
+            f"The {pool_words(spec)} by median daily value over {HALF_SESSIONS} "
+            f"sessions, {ceiling}",
         ),
         (
             "Eligible",
@@ -431,6 +505,8 @@ class Board:
 
     eligible: int
     standings: tuple[Standing, ...]
+    # The eligible stocks the pool skips: each is traded more than every stock in it.
+    above: frozenset[str] = frozenset()
 
     @cached_property
     def by_isin(self) -> dict[str, Standing]:
@@ -545,10 +621,13 @@ def _z(values: Sequence[float]) -> list[float]:
     return [(v - mean) / sd if sd > 0 else 0.0 for v in values]
 
 
-def board(eligible: Sequence[Measure]) -> Board:
-    """The universe of `eligible` and its ranking by trend. Ties break by ISIN."""
-    size = min(UNIVERSE_SIZE, len(eligible) * UNIVERSE_SHARE_PCT // 100)
-    universe = sorted(eligible, key=lambda m: (-m.traded, m.isin))[:size]
+def board(eligible: Sequence[Measure], spec: RuleSpec) -> Board:
+    """The universe of `eligible` for `spec` and its ranking by trend. Ties break by ISIN."""
+    by_traded = sorted(eligible, key=lambda m: (-m.traded, m.isin))
+    end = spec.skip + spec.size
+    if spec.share_pct is not None:
+        end = min(end, len(eligible) * spec.share_pct // 100)
+    universe = by_traded[spec.skip : end]
     scores = [
         0.5 * a + 0.5 * b
         for a, b in zip(
@@ -560,12 +639,14 @@ def board(eligible: Sequence[Measure]) -> Board:
     by_trend = sorted(range(len(universe)), key=lambda k: (-scores[k], universe[k].isin))
     rank = {k: r for r, k in enumerate(by_trend, 1)}
     return Board(
-        len(eligible), tuple(Standing(m, scores[k], rank[k]) for k, m in enumerate(universe))
+        len(eligible),
+        tuple(Standing(m, scores[k], rank[k]) for k, m in enumerate(universe)),
+        frozenset(m.isin for m in by_traded[: spec.skip]),
     )
 
 
-def boards(history: History, positions: Iterable[int]) -> dict[int, Board]:
-    return {i: board(found) for i, found in measures(history, positions).items()}
+def boards(history: History, positions: Iterable[int], spec: RuleSpec) -> dict[int, Board]:
+    return {i: board(found, spec) for i, found in measures(history, positions).items()}
 
 
 # ---------------------------------------------------------------- reviews
@@ -576,6 +657,8 @@ class LeftWhy(StrEnum):
     RANK = "rank"
     # It was not among the most traded eligible stocks the rule picks from.
     UNIVERSE = "universe"
+    # It was traded more than every stock the rule picks from.
+    ABOVE = "above"
 
 
 @dataclass(frozen=True)
@@ -657,7 +740,12 @@ def review(
         if rank is not None and rank <= keep:
             kept.append(replace(m, kept_young=False))
         else:
-            why = LeftWhy.UNIVERSE if rank is None else LeftWhy.RANK
+            if rank is not None:
+                why = LeftWhy.RANK
+            elif m.isin in found.above:
+                why = LeftWhy.ABOVE
+            else:
+                why = LeftWhy.UNIVERSE
             leavers.append(Leaver(m.isin, m.entered, m.entry_price, why, rank, keep))
     members = list(kept)
     taken = {m.isin for m in members} | {leaver.isin for leaver in leavers}
@@ -741,18 +829,18 @@ def walk(
     found: History,
     standings: Mapping[int, Board],
     sectors: Mapping[str, str],
+    spec: RuleSpec,
     months: Sequence[int] = SIGNAL_MONTHS,
-    start: date = FIRST_REVIEW_FROM,
 ) -> list[Review]:
-    """Every review over the stored history, from the first that trades on or after `start`.
-    `standings` holds a board for each signal position.
+    """Every review over the stored history, from the first that trades on or after
+    `spec.first_review`. `standings` holds `spec`'s board for each signal position.
     """
     out: list[Review] = []
     members: tuple[Member, ...] = ()
     for i in signal_positions(found.days, months):
         t = i + 1
         # Too little history before it for a board.
-        if found.days[t] < start or i not in standings:
+        if found.days[t] < spec.first_review or i not in standings:
             continue
         done = review(
             members,

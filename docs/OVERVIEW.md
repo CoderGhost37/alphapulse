@@ -60,6 +60,18 @@ Since 30 Nov 2026 a Trend 20 Today page, next to Today in the sidebar, shows the
 
 The constants are in `backend/src/alphapulse/trendcalm/rule.py`. Change the rule only there. The page states the record's caveats in plain words, and makes no forecast.
 
+## Midcap Trend 20 and the oil note
+
+Since 7 Dec 2026 the Trend 20 engine runs a second rule, Midcap Trend 20, on a page of its own right after Trend 20 in the sidebar. A council of three models tested about twenty ways to pick stocks (`.data/council-2026-12-07/` in the main checkout). One new rule passed, and one macro fact was worth a note. Nothing was removed: Fund picks, Trend 20, Today, Trend 20 Today, the Overview card and the Telegram digest are as they were.
+
+- **The rule is Trend 20's, on other stocks.** It picks from the 101st to the 300th most traded of the eligible stocks of today's Nifty 500, fewer when fewer are eligible, where Trend 20 picks from the 200 most traded. The score, the May and November reviews, the 20 slots, the keep ranks, the sector cap, the record and the advice are shared. Its record starts at the review of May 2012, when its pool first held nearly 200 stocks.
+- **It picks by liquidity, not by NSE's midcap list**, so it can hold a large company that trades little. A member that rises into the 100 most traded has left the pool, and the page says so.
+- **Each rule stands alone.** Each has its own reviews, runs and record, and each counts his whole Groww book as its own. About 8 of the 20 are usually in Trend 20 too, and each page marks a stock the other rule's latest review holds. The mark changes no advice. Both pages use the one amount saved in the browser.
+- **What the research found is on the page**, beside what it qualifies: the pool beside the exact rule, the overlap beside the members, the research replay's figures beside the record, and its falls beside the money. Today's survivors flatter this slice by about 5 to 6 points a year, and the record leaves out 2008.
+- **The oil note is on the Trend 20 page only.** It says how a barrel of Brent in rupees, the latest month's average, stands against the same month a year earlier, from FRED's two monthly series, and what the research found about a cap at 1.20 or above. It is a fact beside the rule. No rule reads it, and it has no alarm and no button.
+
+Each rule is one row of `RULES` in `backend/src/alphapulse/trendcalm/rule.py`, and what the research found is in `backend/src/alphapulse/trendcalm/research.py`.
+
 ## Comparing methods and sharing the evidence
 
 Open **Backtesting** to compare Fund picks, Bought more, Trend 20 and the sector model. **Print / Save PDF** produces a stand-alone report for someone without a login. The page uses research data only, even when the portfolio is unlocked.
@@ -92,7 +104,7 @@ Funds came back in scope on 7 Dec 2026, after a council of three models (`.data/
 
 ## What he sees
 
-The sidebar has eleven entries.
+The sidebar has twelve entries.
 
 | Entry | What it shows |
 |---|---|
@@ -100,7 +112,8 @@ The sidebar has eleven entries.
 | Trend 20 Today | A preview, beside Today, of what Today would ask under the Trend 20 rule: the stocks that left to sell, the members to buy, what he already holds, and where Today and Trend 20 part ways. It stores nothing and has no ticks. |
 | Overview | The cockpit: the plan's next steps, the holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings, the two rules side by side and how fresh the data is. |
 | Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
-| Trend 20 | The long-term stock rule: its 20 stocks, what to do with the money he gives it in the 30 days after a review, and its record against the Nifty 50 with every caveat. |
+| Trend 20 | The long-term stock rule: its 20 stocks, what to do with the money he gives it in the 30 days after a review, and its record against the Nifty 50 with every caveat. A note says how Brent in rupees stands against a year earlier. |
+| Midcap Trend 20 | The same rule on the 101st to 300th most traded stocks, laid out as the Trend 20 page is, with what the research found about it. |
 | Backtesting | A printable comparison of stock selections, the Trend 20 portfolio replay, and historical and forward sector rankings. |
 | Mutual funds | A verdict on each fund he holds in a folio, with why and when, his four goals, and the funds the rule picks for each goal. |
 | Portfolio | Holdings, with the Groww trade export and the mutual fund statement (CAS) uploads, and the Tax tab with tax lots, the sell preview and realised gains. |
@@ -147,8 +160,9 @@ Since 7 Dec 2026 his mutual funds are in scope again: he wants the app to judge 
 | The book | Kushagra's holdings, their quantities and values, his trades, gains and tax, and what to do about a holding. |
 | Fund month | One month of AMC portfolio disclosures, stored whole from one file. |
 | Pick | One of the 25 stocks on the fund picks list. |
-| Review | One of the Trend 20 rule's twice-yearly changes of its 20 stocks, named by its trade session. |
-| Trend | A stock's rank by steady rise among the 200 the Trend 20 rule picks from. |
+| Review | One of a trend rule's twice-yearly changes of its 20 stocks, named by its trade session. |
+| Trend | A stock's rank by steady rise among the stocks its rule picks from: the 200 most traded for Trend 20, the 101st to 300th for Midcap Trend 20. |
+| Pool | The stocks a trend rule picks from at a review, by their place in traded value. |
 | Suggestion | One item in the Alerts inbox. A rule event, a reminder, a job failure or the monthly digest becomes one. |
 | Rule event | One time a rule fired on a session, stored with every input. |
 | Raw artifact | A file a job downloaded or Kushagra uploaded, kept on disk by its content hash. |

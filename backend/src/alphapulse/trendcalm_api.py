@@ -1,14 +1,14 @@
-"""What the Trend 20 screen reads: the rule, its latest published review, its 20 members
-and its record, which name no holding; and, behind the portfolio lock, what the rule means for
-his Groww holdings and a budget he states. Money and percents are strings. Nothing here places
-an order.
+"""What the Trend 20 screen reads for a rule in `rule.RULES`: the rule, its latest published
+review, its 20 members and its record, which name no holding; and, behind the portfolio lock,
+what the rule means for his Groww holdings and a budget he states. Money and percents are
+strings. Nothing here places an order.
 """
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -25,14 +25,27 @@ from alphapulse.picks.plan import PlanWaiting
 from alphapulse.picks.plan_store import CASH_PATTERN
 from alphapulse.system_api import Db, IstDatetime, Now
 from alphapulse.trendcalm import rule, store
-from alphapulse.trendcalm.rule import AboveSlot, LeftWhy, NoPrice, Shares, StalePrice
+from alphapulse.trendcalm.research import FINDINGS
+from alphapulse.trendcalm.rule import AboveSlot, LeftWhy, NoPrice, RuleSpec, Shares, StalePrice
 
 router = APIRouter(prefix="/api/trendcalm", tags=["trendcalm"])
 # What the rule means for his own holdings, which api.py puts behind the portfolio lock.
 advice_router = APIRouter(prefix="/api/trendcalm", tags=["trendcalm"])
 
-NO_RUN = "The Trend 20 job has not stored a run yet."
 MONEY = Decimal("0.01")
+
+
+def _spec(key: str) -> RuleSpec:
+    found = rule.RULES.get(key)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No rule is named {key}.")
+    return found
+
+
+def _no_run(spec: RuleSpec) -> HTTPException:
+    return HTTPException(
+        status.HTTP_404_NOT_FOUND, f"The {spec.name} job has not stored a run yet."
+    )
 
 
 def _money(value: Decimal) -> str:
@@ -212,7 +225,46 @@ class TrendCalmFirstOut(BaseModel):
     review_date: date = Field(description="The trade session of the first review stored.")
 
 
+class TrendCalmPoolOut(BaseModel):
+    words: str = Field(
+        description='The stocks the latest review picked from, to follow "the": "200 most traded".'
+    )
+    above: str | None = Field(
+        description='The more traded stocks the pool skips, to follow "the". None when it '
+        "skips none."
+    )
+
+
+class TrendCalmNotesOut(BaseModel):
+    """What the research found about this rule, each shown beside what it qualifies."""
+
+    pool: str | None = Field(description="Beside the exact rule.")
+    members: str | None = Field(description="Beside the members.")
+    record: str | None = Field(description="Beside the record's headline figures.")
+    fall: str | None = Field(description="Beside the record's worst fall.")
+
+
+class TrendCalmOilOut(BaseModel):
+    month: str = Field(description="The latest month FRED has both series for, as YYYY-MM.")
+    year_before: str = Field(description="The month a year before it, as YYYY-MM.")
+    ratio: float = Field(
+        description="A barrel of Brent in rupees, the month's average over the year before's."
+    )
+
+
 class TrendCalmOut(BaseModel):
+    rule: str = Field(description="The rule's key.")
+    name: str
+    pool: TrendCalmPoolOut
+    notes: TrendCalmNotesOut
+    shared: list[str] = Field(
+        description="The ISINs of the members that the other rule's latest review holds too."
+    )
+    shared_with: str = Field(description="The other rule's name.")
+    oil: TrendCalmOilOut | None = Field(
+        description="Brent in rupees against a year earlier. None when FRED has no month with "
+        "both series and the year before."
+    )
     rule_version: int = Field(description="The rule's version today.")
     rule_text: list[str]
     constants: list[TrendCalmConstantOut]
@@ -255,26 +307,57 @@ def _record(record: dict[str, Any]) -> TrendCalmRecordOut:
     return TrendCalmRecordOut.model_validate(found)
 
 
+def _pool(spec: RuleSpec, size: int) -> TrendCalmPoolOut:
+    """The pool of a review that picked from `size` stocks."""
+    return TrendCalmPoolOut(words=rule.pool_words(spec, size), above=rule.above_words(spec))
+
+
+def _oil(db: Db) -> TrendCalmOilOut | None:
+    found = store.oil_reading(db)
+    if found is None:
+        return None
+    return TrendCalmOilOut(
+        month=f"{found.month:%Y-%m}", year_before=f"{found.year_before:%Y-%m}", ratio=found.ratio
+    )
+
+
+RuleKey = Annotated[str, Query(alias="rule", description="A rule's key: `trend20` or `midcap20`.")]
+
+
 @router.get("", responses=problems(404))
-def trendcalm(db: Db, now: Now) -> TrendCalmOut:
-    """The rule, its latest published review with its 20 members, the stocks that came and
-    went, and the record. Names no holding.
+def trendcalm(db: Db, now: Now, key: RuleKey = rule.TREND20.key) -> TrendCalmOut:
+    """A rule, its latest published review with its 20 members, the stocks that came and
+    went, and the record. Names no holding. 404 for a key that names no rule, and before the
+    rule's first run.
     """
-    run = store.latest_run(db)
-    row = store.latest_review(db)
+    spec = _spec(key)
+    run = store.latest_run(db, spec)
+    row = store.latest_review(db, spec)
     if run is None or row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, NO_RUN)
+        raise _no_run(spec)
     latest = store.as_review(row)
+    other = rule.other(spec)
+    theirs = store.latest_members(db, other)
+    notes = FINDINGS[spec.key].notes
     isins = sorted(
         {m.isin for m in latest.members} | {x.isin for x in latest.leavers} | set(latest.entrants)
     )
     found = store.named(db, isins)
     prices = store.closes(db, [m.isin for m in latest.members], now)
     signal, trade = rule.next_review(latest.signal, load_calendar(db))
-    start = store.starting_point(db)
+    start = store.starting_point(db, spec)
     return TrendCalmOut(
-        rule_text=rule.rule_text(),
-        constants=[TrendCalmConstantOut(label=a, value=b) for a, b in rule.constants_text()],
+        rule=spec.key,
+        name=spec.name,
+        pool=_pool(spec, latest.universe),
+        notes=TrendCalmNotesOut(
+            pool=notes.pool, members=notes.members, record=notes.record, fall=notes.fall
+        ),
+        shared=[m.isin for m in latest.members if m.isin in theirs],
+        shared_with=other.name,
+        oil=_oil(db),
+        rule_text=rule.rule_text(spec),
+        constants=[TrendCalmConstantOut(label=a, value=b) for a, b in rule.constants_text(spec)],
         rule_version=rule.RULE_VERSION,
         review=TrendCalmReviewOut(
             rule_version=row.members.get("rule_version", rule.RULE_VERSION),
@@ -321,11 +404,12 @@ def trendcalm(db: Db, now: Now) -> TrendCalmOut:
         else TrendCalmFirstOut(
             published_on=start.published_at.astimezone(IST).date(), review_date=start.trade_date
         ),
-        waiting=_waiting(db),
+        waiting=_waiting(db, spec),
     )
 
 
 class TrendCalmAdviceIn(BaseModel):
+    rule: str = Field(default=rule.TREND20.key, description="A rule's key.")
     budget: str = Field(
         pattern=CASH_PATTERN,
         description="The rupees he gives this rule, above 0, with at most twelve whole digits "
@@ -399,6 +483,11 @@ class TrendCalmLeftOut(TrendCalmStockOut):
 
 
 class TrendCalmAdviceOut(BaseModel):
+    pool: TrendCalmPoolOut
+    shared: list[str] = Field(
+        description="The ISINs among the buys, the held and the left that the other rule's "
+        "latest review holds."
+    )
     budget: str
     slot: str = Field(description="The budget over 20.")
     sizing: bool = Field(
@@ -465,8 +554,8 @@ def _sizes_until(advice: rule.Advice, synced_on: date | None, calendar: Calendar
     return min(advice.window_ends, calendar.next_trading_day(synced_on))
 
 
-def _waiting(db: Db) -> TrendCalmWaitingOut | None:
-    run = store.latest_run(db)
+def _waiting(db: Db, spec: RuleSpec) -> TrendCalmWaitingOut | None:
+    run = store.latest_run(db, spec)
     found = None if run is None else run.record.get("waiting")
     return None if found is None else TrendCalmWaitingOut.model_validate(found)
 
@@ -507,22 +596,24 @@ def _fund_ranks(db: Db) -> dict[str, int]:
 
 @advice_router.post("/advice", responses=problems(404, 422))
 def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdviceOut:
-    """What the latest review means for his Groww holdings and the budget he states: what to
-    buy in the 30 days from a review, what he already holds, and every stock that left which
-    he still holds, read from his own buy dates where his imported trades give them. A read
-    that takes a body, so the amount stays out of URLs and logs.
+    """What a rule's latest review means for his Groww holdings and the budget he states: what
+    to buy in the 30 days from a review, what he already holds, and every stock that left which
+    he still holds, read from his own buy dates where his imported trades give them. Each rule
+    counts his whole Groww book as its own. A read that takes a body, so the amount stays out
+    of URLs and logs.
     """
+    spec = _spec(body.rule)
     budget = Decimal(body.budget)
     if budget <= 0:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The budget is above 0.")
-    row = store.latest_review(db)
+    row = store.latest_review(db, spec)
     if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, NO_RUN)
+        raise _no_run(spec)
     latest = store.as_review(row)
     broker = broker_book(db)
     book = picks_read.stock_book(db, broker)
     holdings = {h.isin: h.quantity for h in book.stocks}
-    leavers = store.stored_leavers(db)
+    leavers = store.stored_leavers(db, spec)
     isins = sorted({m.isin for m in latest.members} | {x.leaver.isin for x in leavers})
     prices = store.closes(db, isins, now)
     today = now.astimezone(IST).date()
@@ -572,7 +663,14 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
                 charges=None if sized is None else _money(sized.charges),
             )
         )
+    listed = (
+        {line.member.isin for line in advice.buys}
+        | {line.member.isin for line in advice.held}
+        | {line.leaver.isin for line in advice.left}
+    )
     return TrendCalmAdviceOut(
+        pool=_pool(spec, latest.universe),
+        shared=sorted(listed & store.latest_members(db, rule.other(spec))),
         budget=_money(advice.budget),
         slot=_money(advice.slot),
         sizing=advice.sizing,
@@ -580,7 +678,7 @@ def trendcalm_advice(body: TrendCalmAdviceIn, db: Db, now: Now) -> TrendCalmAdvi
         in_window=advice.in_window,
         groww_waiting=waiting,
         upcoming_trade=latest.trade if today < latest.trade else None,
-        waiting=_waiting(db),
+        waiting=_waiting(db, spec),
         review_date=advice.review_trade,
         window_ends=advice.window_ends,
         next_review=trade,

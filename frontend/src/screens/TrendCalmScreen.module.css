@@ -117,6 +117,12 @@
   display: grid;
 }
 
+/* The mark on a stock the other trend rule holds too. */
+.also {
+  color: var(--ap-text-secondary);
+  font-size: 12px;
+}
+
 .size {
   display: grid;
   gap: 2px;

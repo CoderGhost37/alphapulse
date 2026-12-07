@@ -8,11 +8,12 @@ from alphapulse.db import Base
 
 
 class TrendCalmReview(Base):
-    """One published review of the Trend 20 rule, worked out once from the members of the
-    review before and never recomputed. Only `alphapulse.trendcalm.store` writes it, and the
-    one change it makes to a stored row is to fill the entry prices of an open review and close
-    it. `members`, `leavers` and `entrants` hold `{"rows": [...]}`. The tables keep the name of
-    the rule this one replaced, Trend and Calm.
+    """One published review of a rule in `alphapulse.trendcalm.rule.RULES`, worked out once
+    from the members of that rule's review before and never recomputed. Only
+    `alphapulse.trendcalm.store` writes it, and the one change it makes to a stored row is to
+    fill the entry prices of an open review and close it. `members`, `leavers` and `entrants`
+    hold `{"rows": [...]}`. The tables keep the name of the rule Trend 20 replaced, Trend and
+    Calm.
     """
 
     __tablename__ = "trendcalm_review"
@@ -20,10 +21,13 @@ class TrendCalmReview(Base):
         CheckConstraint("fingerprint ~ '^[0-9a-f]{64}$'", name="fingerprint_hex"),
         CheckConstraint("trade_date > signal_date", name="trades_after_signal"),
         CheckConstraint("universe_size >= 0", name="universe_size_not_negative"),
+        UniqueConstraint("rule", "trade_date", name="uq_trendcalm_review_rule_trade_date"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    trade_date: Mapped[date] = mapped_column(unique=True)
+    # The rule's key in `RULES`. Rows stored before a second rule existed are Trend 20's.
+    rule: Mapped[str] = mapped_column(String(32), server_default="trend20")
+    trade_date: Mapped[date]
     signal_date: Mapped[date]
     published_at: Mapped[datetime]
     # The hash of the rule's constants and `RULE_VERSION` it was worked out under.
@@ -40,18 +44,22 @@ class TrendCalmReview(Base):
 
 
 class TrendCalmRun(Base):
-    """One run of the Trend 20 job: the record, a fresh walk over all stored history, as
-    it came out on `last_session` under the rule `fingerprint`. Only the newest few are kept.
+    """One run of one rule by the Trend 20 job: the record, a fresh walk over all stored
+    history, as it came out on `last_session` under the rule `fingerprint`. Only the newest few
+    of each rule are kept.
     """
 
     __tablename__ = "trendcalm_run"
     __table_args__ = (
         CheckConstraint("fingerprint ~ '^[0-9a-f]{64}$'", name="fingerprint_hex"),
-        UniqueConstraint("fingerprint", "last_session", name="uq_trendcalm_run_rule_session"),
+        UniqueConstraint(
+            "rule", "fingerprint", "last_session", name="uq_trendcalm_run_rule_session"
+        ),
         Index("ix_trendcalm_run_taken_at", "taken_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    rule: Mapped[str] = mapped_column(String(32), server_default="trend20")
     taken_at: Mapped[datetime]
     fingerprint: Mapped[str] = mapped_column(String(64))
     last_session: Mapped[date]

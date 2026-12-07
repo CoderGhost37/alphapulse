@@ -54,7 +54,7 @@ from alphapulse.picks import plan_store
 from alphapulse.settings import Settings
 from alphapulse.tax.profile import set_tax_profile, tax_profile
 from alphapulse.tax.rules import sync_tax_rules
-from alphapulse.trendcalm import store
+from alphapulse.trendcalm import rule, store
 
 D = Decimal
 
@@ -691,7 +691,7 @@ def test_the_trend_and_calm_card_reads_the_stored_review_and_record(clean_ops: E
     with Session(clean_ops) as session:
         market(session)
         session.commit()
-    store.take(clean_ops, TRADE)
+    store.take(clean_ops, TRADE, [rule.TREND20])
 
     card = overview(clean_ops, TRADE)["trend_calm"]
 
@@ -710,9 +710,9 @@ def test_the_trend_and_calm_card_names_a_review_waiting_for_its_closes(clean_ops
     with Session(clean_ops) as session:
         market(session)
         session.commit()
-    store.take(clean_ops, TRADE)
+    store.take(clean_ops, TRADE, [rule.TREND20])
     with Session(clean_ops) as session:
-        run = store.latest_run(session)
+        run = store.latest_run(session, rule.TREND20)
         assert run is not None
         waiting = {
             "signal_date": "2025-11-28",

@@ -1,14 +1,18 @@
 import { Waves } from 'lucide-react'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import {
+  RULE_NAMES,
+  TREND20,
   useTrendCalm,
   useTrendCalmAdvice,
+  type RuleKey,
   type TrendCalm,
   type TrendCalmAdvice,
   type TrendCalmBuy,
   type TrendCalmHeld,
   type TrendCalmLeft,
   type TrendCalmMember,
+  type TrendCalmPool,
   type TrendCalmRecord,
 } from '../api/trendcalm'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
@@ -29,9 +33,11 @@ import { Reason } from './TrendCalmReason'
 import { adviceState, savedBudget, useNewDayReadsAgain, useToday, validBudget, BUDGET_KEY } from './trendCalmShared'
 import {
   CHART_NOTE,
+  OIL_TITLE,
   SELL_ALL,
   SHORT_TERM,
   TRACKING_NOTE,
+  alsoIn,
   fallNote,
   fellTo,
   leavingOn,
@@ -41,6 +47,7 @@ import {
   leftWhen,
   leftWhy,
   monthPair,
+  oilLines,
   openLine,
   ownLines,
   restatedLine,
@@ -50,14 +57,15 @@ import {
   youHold,
 } from './trendCalmSentences'
 
-export function TrendCalmScreen() {
-  const reading = useTrendCalm()
+/** The page of one trend rule: Trend 20, or a rule that shares its engine. */
+export function TrendCalmScreen({ rule = TREND20 }: { rule?: RuleKey }) {
+  const reading = useTrendCalm(rule)
   const page = reading.data?.kind === 'page' ? reading.data.page : null
   useNewDayReadsAgain()
   return (
     <Page>
       <PageHeader
-        title="Trend 20"
+        title={page?.name ?? RULE_NAMES[rule]}
         description={page ? page.rule_text.join(' ') : 'A long-term stock rule: the twenty stocks with the steadiest rise, reviewed twice a year.'}
         meta={page ? <Dates page={page} /> : undefined}
       />
@@ -68,9 +76,13 @@ export function TrendCalmScreen() {
           <p>The rule is worked out once the day's closes are stored. Its members and record appear here after the first run.</p>
         </EmptyState>
       )}
-      {page && <Body page={page} />}
+      {page && <Body page={page} rule={rule} />}
     </Page>
   )
+}
+
+export function MidcapTrendScreen() {
+  return <TrendCalmScreen rule="midcap20" />
 }
 
 function Dates({ page }: { page: TrendCalm }) {
@@ -89,15 +101,18 @@ function Dates({ page }: { page: TrendCalm }) {
   )
 }
 
-function Body({ page }: { page: TrendCalm }) {
+function Body({ page, rule }: { page: TrendCalm; rule: RuleKey }) {
+  const fall = <Fall fall={page.record.worst_fall.rule} note={page.notes.fall} />
   return (
     <>
-      <PortfolioOnly fallback={<LockedMoney fall={page.record.worst_fall.rule} />}>
-        <MoneyAndAdvice fall={page.record.worst_fall.rule} />
+      <PortfolioOnly fallback={<LockedMoney fall={fall} />}>
+        <MoneyAndAdvice rule={rule} other={page.shared_with} fall={fall} />
       </PortfolioOnly>
       <Members page={page} />
+      {rule === TREND20 && <Oil lines={oilLines(page.oil)} />}
       <Record page={page} />
       <Card title="The exact rule">
+        {page.notes.pool && <p className={styles.note}>{page.notes.pool}</p>}
         <dl className={styles.constants}>
           {page.constants.map((constant) => (
             <div key={constant.label}>
@@ -111,22 +126,43 @@ function Body({ page }: { page: TrendCalm }) {
   )
 }
 
-function LockedMoney({ fall }: { fall: string }) {
+/** How far the replay's book fell, with what the research adds about this rule's falls. */
+function Fall({ fall, note }: { fall: string; note: string | null }) {
+  return (
+    <>
+      <p className={styles.note}>{fallNote(fall)}</p>
+      {note && <p className={styles.note}>{note}</p>}
+    </>
+  )
+}
+
+/** Brent in rupees against a year earlier. A note beside Trend 20: no rule reads it. */
+function Oil({ lines }: { lines: readonly string[] }) {
+  return (
+    <Card title={OIL_TITLE}>
+      {lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </Card>
+  )
+}
+
+function LockedMoney({ fall }: { fall: ReactNode }) {
   return (
     <Card title="Your money for this rule">
-      <p className={styles.note}>{fallNote(fall)}</p>
+      {fall}
       <p className={styles.note}>What to do with your own money shows once the portfolio is open on this browser.</p>
       <UnlockForm />
     </Card>
   )
 }
 
-function MoneyAndAdvice({ fall }: { fall: string }) {
+function MoneyAndAdvice({ rule, other, fall }: { rule: RuleKey; other: string; fall: ReactNode }) {
   const [budget, setBudget] = useState(savedBudget)
   const [draft, setDraft] = useState(budget)
   const fieldId = useId()
   const problemId = useId()
-  const advice = useTrendCalmAdvice(budget)
+  const advice = useTrendCalmAdvice(budget, rule)
   const today = useToday()
   const invalid = !validBudget(draft.trim())
 
@@ -170,28 +206,31 @@ function MoneyAndAdvice({ fall }: { fall: string }) {
           )}
           <p className={styles.note}>Each stock gets a twentieth: {formatRupees(advice.data?.slot ?? null)} a stock.</p>
         </form>
-        <p className={styles.note}>{fallNote(fall)}</p>
+        {fall}
       </Card>
       <Card title="What to do">
         {advice.isPending && <LoadingSkeleton shapes={['checklist']}>Working out what to do.</LoadingSkeleton>}
         {advice.isError && <LoadFailed message={advice.error.message} onRetry={() => void advice.refetch()} retrying={advice.isFetching} />}
-        {advice.data && <Advice advice={advice.data} refreshFailed={advice.isError} today={today} />}
+        {advice.data && <Advice advice={advice.data} other={other} refreshFailed={advice.isError} today={today} />}
         <p className={styles.note}>{TRACKING_NOTE}</p>
       </Card>
     </>
   )
 }
 
-function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; refreshFailed: boolean; today: string }) {
+function Advice({ advice, other, refreshFailed, today }: { advice: TrendCalmAdvice; other: string; refreshFailed: boolean; today: string }) {
   const { sizing, stale, lead } = adviceState(advice, refreshFailed, today)
   const sized = advice.buys.filter((buy) => buy.sizing === 'shares')
+  const pool = advice.pool
+  // The mark of a stock the other rule holds too.
+  const also = (isin: string) => (advice.shared.includes(isin) ? alsoIn(other) : undefined)
   return (
     <div className={styles.advice}>
       <p className={sizing ? undefined : styles.lead}>{lead}</p>
       {advice.left.length > 0 && (
         <Group title="Left the list">
           {advice.left.map((line) => (
-            <LeftRow key={line.isin} line={stale ? { ...line, own: null } : line} known={advice.groww_waiting === null && !stale} />
+            <LeftRow key={line.isin} line={stale ? { ...line, own: null } : line} pool={pool} also={also(line.isin)} known={advice.groww_waiting === null && !stale} />
           ))}
         </Group>
       )}
@@ -200,7 +239,7 @@ function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; ref
           {advice.buys.length > 0 && (
             <Group title="Buy">
               {advice.buys.map((buy) => (
-                <BuyRow key={buy.isin} buy={buy} />
+                <BuyRow key={buy.isin} buy={buy} pool={pool} also={also(buy.isin)} />
               ))}
             </Group>
           )}
@@ -208,7 +247,7 @@ function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; ref
           {advice.held.length > 0 && (
             <Group title="Already held">
               {advice.held.map((held) => (
-                <HeldRow key={held.isin} held={held} />
+                <HeldRow key={held.isin} held={held} pool={pool} also={also(held.isin)} />
               ))}
             </Group>
           )}
@@ -216,10 +255,10 @@ function Advice({ advice, refreshFailed, today }: { advice: TrendCalmAdvice; ref
       ) : (
         <Group title="The 20 for now">
           {advice.buys.map((buy) => (
-            <Row key={buy.isin} name={buy.name} symbol={buy.symbol} reason={<Reason reason={buy.reason} />} />
+            <Row key={buy.isin} name={buy.name} symbol={buy.symbol} also={also(buy.isin)} reason={<Reason reason={buy.reason} pool={pool} />} />
           ))}
           {advice.held.map((held) => (
-            <Row key={held.isin} name={held.name} symbol={held.symbol} reason={<Reason reason={held.reason} />} size={youHold(held.quantity)} />
+            <Row key={held.isin} name={held.name} symbol={held.symbol} also={also(held.isin)} reason={<Reason reason={held.reason} pool={pool} />} size={youHold(held.quantity)} />
           ))}
         </Group>
       )}
@@ -239,12 +278,23 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Row({ name, symbol, size, reason, extra }: { name: string; symbol: string | null; size?: ReactNode; reason: ReactNode; extra?: ReactNode }) {
+interface RowProps {
+  name: string
+  symbol: string | null
+  /** "Also in" the other rule, for a stock both hold. */
+  also?: string
+  size?: ReactNode
+  reason: ReactNode
+  extra?: ReactNode
+}
+
+function Row({ name, symbol, also, size, reason, extra }: RowProps) {
   return (
     <li className={styles.row}>
       <div className={styles.stock}>
         <span className={styles.name}>{name}</span>
         <span className={styles.symbol}>{symbol}</span>
+        {also && <span className={styles.also}>{also}</span>}
       </div>
       {size && <div className={styles.size}>{size}</div>}
       <div className={styles.reason}>
@@ -255,7 +305,7 @@ function Row({ name, symbol, size, reason, extra }: { name: string; symbol: stri
   )
 }
 
-function BuyRow({ buy }: { buy: TrendCalmBuy }) {
+function BuyRow({ buy, pool, also }: { buy: TrendCalmBuy; pool: TrendCalmPool; also: string | undefined }) {
   let size: ReactNode
   switch (buy.sizing) {
     case 'shares':
@@ -280,22 +330,23 @@ function BuyRow({ buy }: { buy: TrendCalmBuy }) {
     case 'not_sized':
       size = null
   }
-  return <Row name={buy.name} symbol={buy.symbol} size={size} reason={<Reason reason={buy.reason} />} />
+  return <Row name={buy.name} symbol={buy.symbol} also={also} size={size} reason={<Reason reason={buy.reason} pool={pool} />} />
 }
 
-function HeldRow({ held }: { held: TrendCalmHeld }) {
-  return <Row name={held.name} symbol={held.symbol} size={<strong>{youHold(held.quantity)}</strong>} reason={<Reason reason={held.reason} />} />
+function HeldRow({ held, pool, also }: { held: TrendCalmHeld; pool: TrendCalmPool; also: string | undefined }) {
+  return <Row name={held.name} symbol={held.symbol} also={also} size={<strong>{youHold(held.quantity)}</strong>} reason={<Reason reason={held.reason} pool={pool} />} />
 }
 
-function LeftRow({ line, known }: { line: TrendCalmLeft; known: boolean }) {
+function LeftRow({ line, pool, also, known }: { line: TrendCalmLeft; pool: TrendCalmPool; also: string | undefined; known: boolean }) {
   return (
     <Row
       name={line.name}
       symbol={line.symbol}
+      also={also}
       size={line.quantity !== null ? <strong>{youHold(line.quantity)}</strong> : known ? <span>You hold none.</span> : undefined}
       reason={
         <>
-          {line.pending ? leavingOn(line) : leftWhen(line)} {leftWhy(line)}
+          {line.pending ? leavingOn(line) : leftWhen(line)} {leftWhy(line, pool)}
         </>
       }
       extra={
@@ -324,6 +375,7 @@ function Members({ page }: { page: TrendCalm }) {
         <span className={styles.stockCell}>
           <span>{row.name}</span>
           <span className={styles.symbol}>{row.symbol}</span>
+          {page.shared.includes(row.isin) && <span className={styles.also}>{alsoIn(page.shared_with)}</span>}
         </span>
       ),
     },
@@ -341,9 +393,10 @@ function Members({ page }: { page: TrendCalm }) {
   ]
   const ordered = [...page.members].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || a.since.localeCompare(b.since))
   return (
-    <Card title="The 20" description={`From the review of ${formatIstDate(page.review.trade_date)}, out of the ${page.review.universe_size} most traded.`}>
+    <Card title="The 20" description={`From the review of ${formatIstDate(page.review.trade_date)}, out of the ${page.pool.words}.`}>
       <SectorBar members={page.members} />
       <DataTable caption="The rule's 20 stocks" columns={labelled(columns)} rows={ordered} rowKey={(row) => row.isin} stacked />
+      {page.notes.members && <p className={styles.note}>{page.notes.members}</p>}
       {(page.entrants.length > 0 || page.leavers.length > 0) && (
         <div className={styles.changes}>
           {page.entrants.length > 0 && (
@@ -446,6 +499,7 @@ function Record({ page }: { page: TrendCalm }) {
             ))}
           </ul>
         </div>
+        {page.notes.record && <p>{page.notes.record}</p>}
         <p>{fellTo(record.small.worst_fall, record.small.amount, record.small.fell_to)}</p>
         <p>
           Sold and taxed on the last day, {formatRupees(record.start_amount)} became {formatRupees(record.sold.rule)} (<Pct value={record.sold.rule_pct} /> a year), against{' '}

@@ -18,7 +18,8 @@ from typing import Any
 
 from alphapulse.picks.charges import Side, charges
 from alphapulse.trendcalm import rule
-from alphapulse.trendcalm.rule import Board, History, Review
+from alphapulse.trendcalm.research import FINDINGS
+from alphapulse.trendcalm.rule import Board, History, Review, RuleSpec
 
 START_AMOUNT = Decimal(600000)
 SMALL_AMOUNT = Decimal(150000)
@@ -384,10 +385,13 @@ def _growth(sold: Decimal, cash: Decimal, years: float) -> float:
 
 @dataclass(frozen=True)
 class Inputs:
+    """One rule and what its record is worked from."""
+
+    spec: RuleSpec
     history: History
     # The Nifty 50's close on each session, carried forward over a missing one.
     nifty: Sequence[float]
-    # A board at every month-end session.
+    # The rule's board at every month-end session.
     standings: Mapping[int, Board]
     sectors: Mapping[str, str]
 
@@ -486,7 +490,7 @@ def record(found: Inputs, reviews: Sequence[Review]) -> dict[str, object]:
         )
     pairs = []
     for months in MONTH_PAIRS:
-        walked_reviews = rule.walk(h, found.standings, found.sectors, months=months)
+        walked_reviews = rule.walk(h, found.standings, found.sectors, found.spec, months=months)
         if not walked_reviews:
             continue
         walked = money(h, walked_reviews)
@@ -549,8 +553,11 @@ def record(found: Inputs, reviews: Sequence[Review]) -> dict[str, object]:
     }
 
 
-def caveats(figures: Mapping[str, Any]) -> list[str]:
-    """What the record cannot show, in plain words, with its own figures."""
+def caveats(figures: Mapping[str, Any], spec: RuleSpec) -> list[str]:
+    """What the record cannot show, in plain words, with its own figures and what the research
+    found about `spec`.
+    """
+    found = FINDINGS[spec.key]
     pairs = figures["month_pairs"]
     low = min((p["marked"] for p in pairs), key=float, default=None)
     high = max((p["marked"] for p in pairs), key=float, default=None)
@@ -564,14 +571,12 @@ def caveats(figures: Mapping[str, Any]) -> list[str]:
         "so real falls would have been deeper and real returns lower. The gap grows with the "
         "number of stocks the rule picks from, and it is larger for a rule that buys what has "
         "risen.",
-        "Measured on 27 Nov 2026: a copy of NSE's Nifty200 Momentum 30 index built on the 200 "
-        "most traded of today's members made about 25% a year from August 2020, where the real "
-        "index made about 15%, no more than the Nifty 500. Read every figure here with that "
-        "gap in mind.",
+        *found.survivors,
         "Prices leave out dividends, for the rule and for the Nifty 50 alike.",
         "Today's tax law is applied to every year, with the whole ₹1.25 lakh allowance for "
         "long-term gains given to this rule. The rule uses the allowance every year, while the "
         "index holding uses it once at the end, which flatters the sold-and-taxed comparison.",
+        *found.tax,
         "There is one history, and the rule was chosen after seeing it.",
     ]
     if five is not None and five["count"]:
@@ -585,8 +590,7 @@ def caveats(figures: Mapping[str, Any]) -> list[str]:
             f"{float(high):.1f}% a year, depending on which two months the reviews fall in."
         )
     lines += [
-        "Nothing in the rule limits how far the book can fall. Selling when the market broke "
-        "its trend, and stop-losses, were tested on 27 Nov 2026 and cost more than they saved.",
+        *found.falls,
         "The rule has no live record. Every figure here is a replay.",
         f"Today a ₹{_indian(Decimal(small['amount']))} book skips any share that costs more "
         f"than a ₹{_indian(slot)} slot, and fixed charges are a larger share of each order. The "

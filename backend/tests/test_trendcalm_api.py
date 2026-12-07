@@ -1,5 +1,6 @@
 """The Trend 20 routes: 404 before a run, the open page that names no holding, and the
-advice behind the portfolio lock with its budget checks."""
+advice behind the portfolio lock with its budget checks. Each answers for the rule it is
+asked for."""
 
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
@@ -15,7 +16,7 @@ from ledger_seed import listed_action
 from picks_seed import groww
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
-from trendcalm_seed import isin, market
+from trendcalm_seed import fred, isin, market
 
 from alphapulse import trendcalm_api
 from alphapulse.api import create_app
@@ -36,7 +37,8 @@ from alphapulse.models.enums import (
     TransactionType,
 )
 from alphapulse.settings import Settings
-from alphapulse.trendcalm import rule, store
+from alphapulse.trendcalm import oil, rule, store
+from alphapulse.trendcalm.research import FINDINGS
 
 # The trade session of the review the seed makes due.
 TRADE = datetime(2025, 6, 2, 9, 0, tzinfo=UTC)
@@ -51,7 +53,7 @@ def seeded(clean_ops: Engine) -> Iterator[dict[int, int]]:
     with Session(clean_ops) as session:
         ids = market(session)
         session.commit()
-    store.take(clean_ops, TRADE)
+    store.take(clean_ops, TRADE, [rule.TREND20])
     yield ids
 
 
@@ -206,8 +208,8 @@ def test_the_starting_points_leavers_are_never_listed(
     clean_ops: Engine, seeded: dict[int, int]
 ) -> None:
     with Session(clean_ops) as session:
-        start = store.starting_point(session)
-        latest = store.latest_review(session)
+        start = store.starting_point(session, rule.TREND20)
+        latest = store.latest_review(session, rule.TREND20)
         assert start is not None and latest is not None
         named = {m["isin"] for m in latest.members["rows"]} | {
             x["isin"] for x in latest.leavers["rows"]
@@ -249,7 +251,7 @@ def test_a_held_leaver_says_when_fund_picks_lists_it(
 ) -> None:
     with Session(clean_ops) as session:
         gone = leave(session, seeded)
-        start = store.starting_point(session)
+        start = store.starting_point(session, rule.TREND20)
         assert start is not None
         start.published_at = datetime(2024, 12, 2, 10, 0, tzinfo=UTC)
         session.commit()
@@ -262,8 +264,8 @@ def test_a_held_leaver_says_when_fund_picks_lists_it(
 
 def leave(session: Session, ids: dict[int, int]) -> str:
     """Make the first stock of the starting review a leaver of the latest one, and hold it."""
-    start = store.starting_point(session)
-    latest = store.latest_review(session)
+    start = store.starting_point(session, rule.TREND20)
+    latest = store.latest_review(session, rule.TREND20)
     assert start is not None and latest is not None
     gone = start.members["rows"][0]
     latest.members = {
@@ -295,7 +297,7 @@ def test_a_leaver_is_his_to_sell_only_if_he_could_have_bought_it(
     with client_at(clean_ops, TRADE) as client:
         late = advice(client).json()
         with Session(clean_ops) as session:
-            start = store.starting_point(session)
+            start = store.starting_point(session, rule.TREND20)
             assert start is not None
             start.published_at = datetime(2024, 12, 2, 10, 0, tzinfo=UTC)
             session.commit()
@@ -312,7 +314,7 @@ def test_a_leaver_of_a_review_still_to_trade_has_not_left_yet(
 ) -> None:
     with Session(clean_ops) as session:
         gone = leave(session, seeded)
-        start = store.starting_point(session)
+        start = store.starting_point(session, rule.TREND20)
         assert start is not None
         start.published_at = datetime(2024, 12, 2, 10, 0, tzinfo=UTC)
         session.commit()
@@ -350,7 +352,7 @@ def test_a_member_with_no_recent_close_waits_for_its_price(
     clean_ops: Engine, seeded: dict[int, int]
 ) -> None:
     with Session(clean_ops) as session:
-        latest = store.latest_review(session)
+        latest = store.latest_review(session, rule.TREND20)
         assert latest is not None
         quiet = latest.members["rows"][0]["isin"]
         session.execute(
@@ -373,7 +375,7 @@ def test_the_advice_names_a_review_waiting_for_prices(
     clean_ops: Engine, seeded: dict[int, int]
 ) -> None:
     with Session(clean_ops) as session:
-        run = store.latest_run(session)
+        run = store.latest_run(session, rule.TREND20)
         assert run is not None
         run.record = {
             **run.record,
@@ -443,7 +445,7 @@ def bought(session: Session, stock: str, on: date, quantity: str, price: str) ->
 
 def his_to_sell(session: Session, ids: dict[int, int]) -> str:
     gone = leave(session, ids)
-    start = store.starting_point(session)
+    start = store.starting_point(session, rule.TREND20)
     assert start is not None
     start.published_at = datetime(2024, 12, 2, 10, 0, tzinfo=UTC)
     return gone
@@ -565,3 +567,145 @@ def test_a_held_leaver_bought_after_groww_synced_has_no_dates(
         body = advice(client).json()
 
     assert [x["own"] for x in body["left"]] == [None]
+
+
+@pytest.fixture
+def both(clean_ops: Engine) -> Iterator[dict[int, int]]:
+    """A market wide enough for the midcap rule's pool, with a run of each rule."""
+    with Session(clean_ops) as session:
+        ids = market(session, stocks=130)
+        session.commit()
+    store.take(clean_ops, TRADE, rule.RULES.values())
+    yield ids
+
+
+def members(engine: Engine, spec: rule.RuleSpec) -> list[str]:
+    with Session(engine) as session:
+        latest = store.latest_review(session, spec)
+        assert latest is not None
+        return [m["isin"] for m in latest.members["rows"]]
+
+
+def test_the_page_answers_for_the_rule_it_is_asked_for(
+    clean_ops: Engine, both: dict[int, int]
+) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        plain = client.get("/api/trendcalm").json()
+        trend = client.get("/api/trendcalm", params={"rule": "trend20"}).json()
+        midcap = client.get("/api/trendcalm", params={"rule": "midcap20"}).json()
+
+    assert plain == trend
+    assert (trend["rule"], trend["name"], trend["shared_with"]) == (
+        "trend20",
+        "Trend 20",
+        "Midcap Trend 20",
+    )
+    # The seed has 130 eligible stocks: Trend 20 picks from 60% of them, the midcap rule
+    # from those below the hundred most traded.
+    assert trend["pool"] == {"words": "78 most traded", "above": None}
+    assert trend["notes"] == {"pool": None, "members": None, "record": None, "fall": None}
+    assert sorted(m["isin"] for m in trend["members"]) == sorted(members(clean_ops, rule.TREND20))
+
+    assert (midcap["rule"], midcap["name"], midcap["shared_with"]) == (
+        "midcap20",
+        "Midcap Trend 20",
+        "Trend 20",
+    )
+    assert midcap["pool"] == {"words": "101st to 130th most traded", "above": "100 most traded"}
+    notes = FINDINGS["midcap20"].notes
+    assert midcap["notes"] == {
+        "pool": notes.pool,
+        "members": notes.members,
+        "record": notes.record,
+        "fall": notes.fall,
+    }
+    assert None not in midcap["notes"].values()
+    assert sorted(m["isin"] for m in midcap["members"]) == sorted(members(clean_ops, rule.MIDCAP20))
+    assert midcap["rule_text"] == rule.rule_text(rule.MIDCAP20)
+    assert any("since 2012" in line for line in midcap["caveats"])
+    assert not any("since 2012" in line for line in trend["caveats"])
+    assert midcap["record"] != trend["record"]
+
+
+def test_a_key_that_names_no_rule_is_404(clean_ops: Engine, seeded: dict[int, int]) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        page = client.get("/api/trendcalm", params={"rule": "smallcap"})
+        sized = client.post("/api/trendcalm/advice", json={"budget": "150000", "rule": "smallcap"})
+
+    assert (page.status_code, sized.status_code) == (404, 404)
+    assert page.json() == sized.json() == {"detail": "No rule is named smallcap."}
+
+
+def test_a_rule_with_no_run_is_404_while_the_other_answers(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        page = client.get("/api/trendcalm", params={"rule": "midcap20"})
+        sized = client.post("/api/trendcalm/advice", json={"budget": "150000", "rule": "midcap20"})
+        trend = client.get("/api/trendcalm")
+
+    assert (page.status_code, sized.status_code, trend.status_code) == (404, 404, 200)
+    assert page.json() == sized.json()
+    assert page.json() == {"detail": "The Midcap Trend 20 job has not stored a run yet."}
+
+
+def test_the_advice_is_for_the_rule_named_in_its_body(
+    clean_ops: Engine, both: dict[int, int]
+) -> None:
+    with client_at(clean_ops, TRADE) as client:
+        plain = advice(client).json()
+        midcap = client.post(
+            "/api/trendcalm/advice", json={"budget": "150000", "rule": "midcap20"}
+        ).json()
+
+    assert sorted(b["isin"] for b in plain["buys"]) == sorted(members(clean_ops, rule.TREND20))
+    assert plain["pool"] == {"words": "78 most traded", "above": None}
+    assert sorted(b["isin"] for b in midcap["buys"]) == sorted(members(clean_ops, rule.MIDCAP20))
+    assert midcap["pool"] == {"words": "101st to 130th most traded", "above": "100 most traded"}
+    assert (plain["shared"], midcap["shared"]) == ([], [])
+
+
+def test_a_stock_both_rules_hold_is_named_on_each_page_and_in_each_advice(
+    clean_ops: Engine, both: dict[int, int]
+) -> None:
+    held = members(clean_ops, rule.TREND20)[0]
+    with Session(clean_ops) as session:
+        latest = store.latest_review(session, rule.MIDCAP20)
+        assert latest is not None
+        first, *rest = latest.members["rows"]
+        latest.members = {**latest.members, "rows": [{**first, "isin": held}, *rest]}
+        session.commit()
+    with client_at(clean_ops, TRADE) as client:
+        pages = [client.get("/api/trendcalm", params={"rule": key}).json() for key in rule.RULES]
+        sized = [
+            client.post("/api/trendcalm/advice", json={"budget": "150000", "rule": key}).json()
+            for key in rule.RULES
+        ]
+
+    assert [page["shared"] for page in pages] == [[held], [held]]
+    assert [found["shared"] for found in sized] == [[held], [held]]
+
+
+def test_the_page_carries_the_oil_reading_once_fred_has_both_months(
+    clean_ops: Engine, seeded: dict[int, int]
+) -> None:
+    known = datetime(2026, 11, 20, tzinfo=UTC)
+    months = (date(2025, 10, 1), date(2026, 10, 1))
+    with client_at(clean_ops, TRADE) as client:
+        before = client.get("/api/trendcalm").json()
+        with Session(clean_ops) as session:
+            fred(session, oil.BRENT, list(zip(months, ("64", "120"), (known, known), strict=True)))
+            fred(
+                session,
+                oil.RUPEES_PER_DOLLAR,
+                list(zip(months, ("88", "97.6"), (known, known), strict=True)),
+            )
+            session.commit()
+        after = client.get("/api/trendcalm").json()
+
+    assert before["oil"] is None
+    assert after["oil"] == {
+        "month": "2026-10",
+        "year_before": "2025-10",
+        "ratio": (120 * 97.6) / (64 * 88),
+    }
