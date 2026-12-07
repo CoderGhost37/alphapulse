@@ -597,6 +597,41 @@ def test_two_sections_of_one_holding_that_differ_block_it_whatever_their_order(
     assert lots(session) == []
 
 
+@pytest.mark.parametrize("unnamed_first", [False, True], ids=["unnamed-second", "unnamed-first"])
+def test_a_section_that_cannot_be_checked_blocks_its_siblings_of_one_holding(
+    session: Session, stored: dict[int, Scheme], unnamed_first: bool
+) -> None:
+    # The second heading calls the direct plan regular and prints another February stamp duty,
+    # with the same ISIN and AMFI code.
+    sections = [
+        CasSchemeSpec(rows=SIPS),
+        CasSchemeSpec(
+            name="Alpha Nifty 50 Index Fund - Regular Plan - Growth",
+            rows=[*SIPS[:3], stamp("2026-02-05", "0.07")],
+        ),
+    ]
+    if unnamed_first:
+        sections.reverse()
+    repeated = (
+        "The statement lists this scheme 2 times in folio 1234567/89, and one of them cannot be "
+        "checked, so which one is right cannot be told. Nothing of it is written."
+    )
+
+    result = load(session, statement({ALPHA: sections}))
+
+    assert sorted(o.reasons for o in result.outcomes) == [
+        (
+            f"The statement calls it a regular plan but AMFI scheme {INDEX_CODE} is the direct "
+            "plan.",
+            repeated,
+        ),
+        (repeated,),
+    ]
+    assert {o.verdict for o in result.outcomes} == {Verdict.BLOCKED}
+    assert rows(session) == []
+    assert lots(session) == []
+
+
 def test_two_identical_sections_of_one_holding_import_it_once(
     session: Session, stored: dict[int, Scheme]
 ) -> None:

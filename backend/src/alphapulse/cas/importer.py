@@ -698,18 +698,26 @@ def _content(folio: CasFolio, cas: CasScheme, amfi_code: int) -> tuple[Any, ...]
 
 def _repeated(session: Session, statement: CasStatement) -> dict[tuple[int, int], str]:
     """Why a section is blocked because another section of the statement names the same folio
-    and scheme and reads differently, keyed by the folio's and the scheme's place. Every such
-    section is blocked, so which one the import meets first does not matter. Identical sections
-    are left alone: the second finds the first one's rows stored.
+    and scheme and reads differently, or cannot be checked, keyed by the folio's and the scheme's
+    place. Every such section is blocked, so which one the import meets first does not matter.
+    Identical sections are left alone: the second finds the first one's rows stored.
     """
     groups: dict[tuple[str, int], list[tuple[int, int, tuple[Any, ...]]]] = {}
+    named: dict[tuple[int, int], tuple[str, set[str | int]]] = {}
+    unnamed: list[tuple[int, int, str, set[str | int]]] = []
     for f, folio in enumerate(statement.folios):
+        number = "".join(folio.number.split())
         for s, cas in enumerate(folio.schemes):
+            printed = {code for code in (cas.isin, cas.amfi_code) if code is not None}
             found = resolve(session, cas, folio.amc)
             if isinstance(found, Scheme):
-                key = ("".join(folio.number.split()), found.id)
+                key = (number, found.id)
                 content = _content(folio, cas, found.amfi_code)
                 groups.setdefault(key, []).append((f, s, content))
+                stored = (found.isin_payout_or_growth, found.isin_reinvestment, found.amfi_code)
+                named[(f, s)] = (number, printed | {code for code in stored if code is not None})
+            else:
+                unnamed.append((f, s, number, printed))
     refused = {}
     for (number, _), sections in groups.items():
         if len({content for _, _, content in sections}) > 1:
@@ -719,6 +727,20 @@ def _repeated(session: Session, statement: CasStatement) -> dict[tuple[int, int]
                     "and the lists differ, so which one is right cannot be told. Nothing of it "
                     "is written."
                 )
+    # A section whose scheme cannot be named is never compared above, yet its codes can show it
+    # is the same holding, read differently. Then neither section's rows can be trusted.
+    for f, s, number, printed in unnamed:
+        siblings = [
+            place for place, (other, codes) in named.items() if other == number and printed & codes
+        ]
+        if not siblings:
+            continue
+        for place in [*siblings, (f, s)]:
+            refused[place] = (
+                f"The statement lists this scheme {len(siblings) + 1} times in folio {number}, "
+                "and one of them cannot be checked, so which one is right cannot be told. "
+                "Nothing of it is written."
+            )
     return refused
 
 
