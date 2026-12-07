@@ -151,6 +151,27 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     trades_import.add_argument("file", type=Path)
 
+    cas = subcommands.add_parser("cas", help="Work with a mutual fund CAS.")
+    cas_import = cas.add_subparsers(dest="action", required=True).add_parser(
+        "import",
+        help="Load a CAMS and KFintech Detailed CAS PDF, as it arrived by email. Asks for the "
+        "password you chose at a hidden prompt. A scheme's rows are stored only when its lots "
+        "then end at the statement's closing units; the rest are listed with every reason. "
+        "Rerunning, or loading a statement that overlaps an earlier one, adds nothing twice.",
+    )
+    cas_import.add_argument(
+        "--check",
+        action="store_true",
+        help="Print what would be imported and blocked, and write nothing.",
+    )
+    cas_import.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="For scripts: read the password as one line of piped standard input. Refused at a "
+        "terminal.",
+    )
+    cas_import.add_argument("file", type=Path)
+
     market = subcommands.add_parser("market", help="Work with market-wide data.")
     nifty_pe = market.add_subparsers(dest="dataset", required=True).add_parser(
         "nifty-pe", help="Work with an index's P/E, P/B and dividend yield history."
@@ -308,6 +329,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     elif args.command == "trades":
         try:
             sys.exit(commands.import_trade_export(settings, args.file, check_only=args.check))
+        except (OSError, ValueError) as error:
+            parser.error(f"{args.file}: {error}")
+    elif args.command == "cas":
+        try:
+            sys.exit(
+                commands.import_cas(
+                    settings, args.file, check_only=args.check, password_stdin=args.password_stdin
+                )
+            )
         except (OSError, ValueError) as error:
             parser.error(f"{args.file}: {error}")
     elif args.command == "market":

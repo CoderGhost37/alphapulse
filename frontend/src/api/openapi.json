@@ -1936,6 +1936,348 @@
         "title": "CaptureOutcome",
         "type": "string"
       },
+      "CasBlockedOut": {
+        "properties": {
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "amc",
+          "name",
+          "reasons"
+        ],
+        "title": "CasBlockedOut",
+        "type": "object"
+      },
+      "CasImportOut": {
+        "properties": {
+          "already_imported": {
+            "title": "Already Imported",
+            "type": "integer"
+          },
+          "blocked": {
+            "title": "Blocked",
+            "type": "integer"
+          },
+          "checked_only": {
+            "description": "True when nothing was written.",
+            "title": "Checked Only",
+            "type": "boolean"
+          },
+          "digest": {
+            "description": "A digest of the statement and of what the import writes and blocks against the book as it is. Send it back with the import to be sure it does what was checked.",
+            "title": "Digest",
+            "type": "string"
+          },
+          "file_type": {
+            "description": "CAMS or KFINTECH.",
+            "title": "File Type",
+            "type": "string"
+          },
+          "folios": {
+            "title": "Folios",
+            "type": "integer"
+          },
+          "import_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Id"
+          },
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          },
+          "parser": {
+            "title": "Parser",
+            "type": "string"
+          },
+          "period_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period From"
+          },
+          "period_to": {
+            "format": "date",
+            "title": "Period To",
+            "type": "string"
+          },
+          "schemes": {
+            "items": {
+              "$ref": "#/components/schemas/CasSchemeOut"
+            },
+            "title": "Schemes",
+            "type": "array"
+          },
+          "transactions_added": {
+            "title": "Transactions Added",
+            "type": "integer"
+          },
+          "transactions_on_file": {
+            "title": "Transactions On File",
+            "type": "integer"
+          },
+          "warnings": {
+            "description": "casparser's warnings that name no scheme.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checked_only",
+          "import_id",
+          "parser",
+          "file_type",
+          "period_from",
+          "period_to",
+          "digest",
+          "folios",
+          "imported",
+          "already_imported",
+          "blocked",
+          "transactions_added",
+          "transactions_on_file",
+          "warnings",
+          "schemes"
+        ],
+        "title": "CasImportOut",
+        "type": "object"
+      },
+      "CasImportRecordOut": {
+        "properties": {
+          "already_imported": {
+            "title": "Already Imported",
+            "type": "integer"
+          },
+          "blocked": {
+            "title": "Blocked",
+            "type": "integer"
+          },
+          "blocked_schemes": {
+            "items": {
+              "$ref": "#/components/schemas/CasBlockedOut"
+            },
+            "title": "Blocked Schemes",
+            "type": "array"
+          },
+          "file_type": {
+            "title": "File Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          },
+          "imported_at": {
+            "format": "date-time",
+            "title": "Imported At",
+            "type": "string"
+          },
+          "parser": {
+            "title": "Parser",
+            "type": "string"
+          },
+          "period_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period From"
+          },
+          "period_to": {
+            "format": "date",
+            "title": "Period To",
+            "type": "string"
+          },
+          "schemes": {
+            "title": "Schemes",
+            "type": "integer"
+          },
+          "transactions_added": {
+            "title": "Transactions Added",
+            "type": "integer"
+          },
+          "transactions_on_file": {
+            "title": "Transactions On File",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "imported_at",
+          "file_type",
+          "period_from",
+          "period_to",
+          "parser",
+          "schemes",
+          "imported",
+          "already_imported",
+          "blocked",
+          "transactions_added",
+          "transactions_on_file",
+          "blocked_schemes"
+        ],
+        "title": "CasImportRecordOut",
+        "type": "object"
+      },
+      "CasSchemeOut": {
+        "properties": {
+          "added": {
+            "description": "Transactions written, or that an import would write.",
+            "title": "Added",
+            "type": "integer"
+          },
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "amfi_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored AMFI scheme it was matched to.",
+            "title": "Amfi Code"
+          },
+          "closing_units": {
+            "description": "The statement's closing units.",
+            "title": "Closing Units",
+            "type": "string"
+          },
+          "folio": {
+            "title": "Folio",
+            "type": "string"
+          },
+          "held_units": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the lots hold on the statement's last day. Null when blocked.",
+            "title": "Held Units"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "name": {
+            "description": "The scheme's name as the statement prints it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "description": "What was left out without harm, such as a cash IDCW.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "on_file": {
+            "description": "Rows an earlier statement had stored already.",
+            "title": "On File",
+            "type": "integer"
+          },
+          "reasons": {
+            "description": "Every reason it was blocked.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "rows": {
+            "description": "Rows that move units, after fees and reversals are folded.",
+            "title": "Rows",
+            "type": "integer"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/alphapulse__cas__importer__Verdict",
+            "description": "imported: its rows are in the ledger now (or would be, when only checking). already_imported: every row was stored before. blocked: nothing of it was written."
+          }
+        },
+        "required": [
+          "amc",
+          "folio",
+          "name",
+          "isin",
+          "amfi_code",
+          "verdict",
+          "rows",
+          "added",
+          "on_file",
+          "closing_units",
+          "held_units",
+          "reasons",
+          "notes"
+        ],
+        "title": "CasSchemeOut",
+        "type": "object"
+      },
+      "CasState": {
+        "enum": [
+          "reconciled",
+          "blocked",
+          "unnamed",
+          "unlisted",
+          "changed",
+          "not_recorded"
+        ],
+        "title": "CasState",
+        "type": "string"
+      },
       "CategoryOut": {
         "properties": {
           "count": {
@@ -5437,6 +5779,17 @@
         "title": "FundBacktestMonth",
         "type": "object"
       },
+      "FundBucket": {
+        "description": "What money in a mutual fund is for, by when it is needed: the fund rule's four goals.",
+        "enum": [
+          "emergency",
+          "short",
+          "medium",
+          "long"
+        ],
+        "title": "FundBucket",
+        "type": "string"
+      },
       "FundConvictionOut": {
         "properties": {
           "month": {
@@ -5896,6 +6249,45 @@
         "title": "FundPicksOut",
         "type": "object"
       },
+      "FundReason": {
+        "enum": [
+          "unmapped_category",
+          "cas_not_reconciled",
+          "no_nav",
+          "lots_do_not_add_up",
+          "junk",
+          "flat_nav",
+          "sectoral_thematic",
+          "credit_risk",
+          "equity_too_soon",
+          "regular_plan",
+          "no_direct_twin",
+          "twin_is_growth",
+          "credit_not_stored",
+          "not_judged",
+          "index_unknown",
+          "no_ter",
+          "no_peer",
+          "index_dearer",
+          "index_cheap_enough",
+          "short_history",
+          "not_growth",
+          "few_peers",
+          "debt_bottom_quartile",
+          "destination_pending",
+          "debt_rank_fine",
+          "arbitrage_fits",
+          "active_equity",
+          "elss_no_new_money",
+          "same_category",
+          "same_category_return",
+          "same_category_larger",
+          "same_category_no_ter",
+          "same_category_tie"
+        ],
+        "title": "FundReason",
+        "type": "string"
+      },
       "FundSelectionResult": {
         "properties": {
           "imported_at": {
@@ -5985,6 +6377,18 @@
           "consistency"
         ],
         "title": "FundSort",
+        "type": "string"
+      },
+      "FundVerdict": {
+        "enum": [
+          "keep",
+          "switch_to_direct",
+          "replace_cheaper",
+          "exit_misfit",
+          "consolidate",
+          "withheld"
+        ],
+        "title": "FundVerdict",
         "type": "string"
       },
       "FundsBacktestOut": {
@@ -9411,6 +9815,1165 @@
         "title": "MetricUnit",
         "type": "string"
       },
+      "MfAdviceOut": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "cas_sales_may_be_missing": {
+            "description": "The latest CAS blocked a scheme and reaches into this financial year, so its sales this year may be missing from the tax figures.",
+            "title": "Cas Sales May Be Missing",
+            "type": "boolean"
+          },
+          "cas_statement_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day of the latest imported CAS; null before the first import.",
+            "title": "Cas Statement Date"
+          },
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/MfGoalOut"
+            },
+            "title": "Goals",
+            "type": "array"
+          },
+          "holdings": {
+            "items": {
+              "$ref": "#/components/schemas/MfHoldingOut"
+            },
+            "title": "Holdings",
+            "type": "array"
+          },
+          "ter_month": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ter Month"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today",
+          "as_of",
+          "ter_month",
+          "goals",
+          "holdings",
+          "cas_statement_date",
+          "cas_sales_may_be_missing"
+        ],
+        "title": "MfAdviceOut",
+        "type": "object"
+      },
+      "MfBucketIn": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FundBucket"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None goes back to the assumed goal."
+          }
+        },
+        "required": [
+          "bucket"
+        ],
+        "title": "MfBucketIn",
+        "type": "object"
+      },
+      "MfBucketOut": {
+        "properties": {
+          "bucket": {
+            "$ref": "#/components/schemas/FundBucket"
+          },
+          "default_horizon_years": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Horizon Years"
+          },
+          "horizon_below": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon Below"
+          },
+          "horizon_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon From"
+          },
+          "horizon_most": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The highest horizon, for a goal with no bound.",
+            "title": "Horizon Most"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/MfPartOut"
+            },
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bucket",
+          "default_horizon_years",
+          "horizon_from",
+          "horizon_below",
+          "horizon_most",
+          "parts"
+        ],
+        "title": "MfBucketOut",
+        "type": "object"
+      },
+      "MfCasOut": {
+        "properties": {
+          "reasons": {
+            "description": "Why the import blocked it, as the import said.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CasState",
+            "description": "Reconciled, or why the latest CAS import left its units unconfirmed."
+          },
+          "statement_date": {
+            "description": "The last day of the latest imported statement.",
+            "format": "date",
+            "title": "Statement Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "statement_date",
+          "reasons"
+        ],
+        "title": "MfCasOut",
+        "type": "object"
+      },
+      "MfCostOut": {
+        "properties": {
+          "load": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Load"
+          },
+          "load_gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the exit load is not known.",
+            "title": "Load Gap"
+          },
+          "locked_units": {
+            "description": "Locked ELSS units left out of the sale.",
+            "title": "Locked Units",
+            "type": "string"
+          },
+          "on": {
+            "format": "date",
+            "title": "On",
+            "type": "string"
+          },
+          "profile_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the tax profile's figures are left out.",
+            "title": "Profile Note"
+          },
+          "tax": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the sale adds to the year's tax, after set-off.",
+            "title": "Tax"
+          },
+          "tax_gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the tax is not worked out.",
+            "title": "Tax Gap"
+          },
+          "units": {
+            "description": "The units the figures sell.",
+            "title": "Units",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "units",
+          "locked_units",
+          "tax",
+          "tax_gap",
+          "load",
+          "load_gap",
+          "profile_note"
+        ],
+        "title": "MfCostOut",
+        "type": "object"
+      },
+      "MfFundOut": {
+        "properties": {
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "amfi_code": {
+            "title": "Amfi Code",
+            "type": "integer"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SebiCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Label"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackedIndex"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amfi_code",
+          "name",
+          "amc",
+          "category",
+          "category_label",
+          "index"
+        ],
+        "title": "MfFundOut",
+        "type": "object"
+      },
+      "MfGoalIn": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "pattern": "^\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rupees, two places.",
+            "title": "Amount"
+          },
+          "horizon_years": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "pattern": "^\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Years, one place.",
+            "title": "Horizon Years"
+          }
+        },
+        "title": "MfGoalIn",
+        "type": "object"
+      },
+      "MfGoalOut": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/FundBucket"
+          },
+          "equity_band_high_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Band High Pct"
+          },
+          "equity_band_low_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The medium goal's equity share by years left: judgment.",
+            "title": "Equity Band Low Pct"
+          },
+          "horizon_assumed": {
+            "description": "The rule's default, since none is set.",
+            "title": "Horizon Assumed",
+            "type": "boolean"
+          },
+          "horizon_set_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day he set it; it counts down from then.",
+            "title": "Horizon Set On"
+          },
+          "horizon_years": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None for the emergency goal.",
+            "title": "Horizon Years"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "years_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The horizon less the years since it was set.",
+            "title": "Years Left"
+          }
+        },
+        "required": [
+          "bucket",
+          "horizon_years",
+          "horizon_assumed",
+          "horizon_set_on",
+          "years_left",
+          "amount",
+          "equity_band_low_pct",
+          "equity_band_high_pct",
+          "updated_at"
+        ],
+        "title": "MfGoalOut",
+        "type": "object"
+      },
+      "MfHoldingOut": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "integer"
+          },
+          "also": {
+            "description": "What else the verdict could not judge or says.",
+            "items": {
+              "$ref": "#/components/schemas/FundReason"
+            },
+            "title": "Also",
+            "type": "array"
+          },
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/FundBucket"
+          },
+          "bucket_assumed": {
+            "description": "Assumed from its category until he picks one.",
+            "title": "Bucket Assumed",
+            "type": "boolean"
+          },
+          "cas": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MfCasOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the latest CAS import says of it; null when no statement touched it."
+          },
+          "figures": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Returns as percent, counts as numbers.",
+            "title": "Figures",
+            "type": "object"
+          },
+          "folio": {
+            "title": "Folio",
+            "type": "string"
+          },
+          "fund": {
+            "$ref": "#/components/schemas/MfFundOut"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "legs": {
+            "description": "The sales `when` plans, in date order, the oldest units first.",
+            "items": {
+              "$ref": "#/components/schemas/MfCostOut"
+            },
+            "title": "Legs",
+            "type": "array"
+          },
+          "locks": {
+            "description": "Locked ELSS units by the day they unlock.",
+            "items": {
+              "$ref": "#/components/schemas/MfLockOut"
+            },
+            "title": "Locks",
+            "type": "array"
+          },
+          "nav": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nav"
+          },
+          "nav_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nav Date"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MfCostOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Selling every unit free to sell today."
+          },
+          "option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option"
+          },
+          "peer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MfFundOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The direct plan, the cheaper same-index fund or the fund it duplicates."
+          },
+          "peer_ter_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Ter Pct"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchemePlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/FundReason"
+          },
+          "ter_gap_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ter Gap Pct"
+          },
+          "ter_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ter Pct"
+          },
+          "units": {
+            "title": "Units",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/FundVerdict"
+          },
+          "when": {
+            "$ref": "#/components/schemas/MfWhenOut"
+          },
+          "years_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Years Left"
+          }
+        },
+        "required": [
+          "account_id",
+          "folio",
+          "amc",
+          "fund",
+          "plan",
+          "option",
+          "ter_pct",
+          "units",
+          "nav",
+          "nav_date",
+          "value",
+          "bucket",
+          "bucket_assumed",
+          "years_left",
+          "verdict",
+          "reason",
+          "also",
+          "peer",
+          "peer_ter_pct",
+          "ter_gap_pct",
+          "figures",
+          "when",
+          "now",
+          "legs",
+          "locks",
+          "gaps",
+          "cas"
+        ],
+        "title": "MfHoldingOut",
+        "type": "object"
+      },
+      "MfLeftOutOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "why": {
+            "$ref": "#/components/schemas/Why"
+          },
+          "withheld": {
+            "description": "Missing data, rather than a failed test.",
+            "title": "Withheld",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "why",
+          "count",
+          "withheld"
+        ],
+        "title": "MfLeftOutOut",
+        "type": "object"
+      },
+      "MfListedOut": {
+        "properties": {
+          "amc": {
+            "title": "Amc",
+            "type": "string"
+          },
+          "amfi_code": {
+            "title": "Amfi Code",
+            "type": "integer"
+          },
+          "cagr_3y_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cagr 3Y Pct"
+          },
+          "cagr_5y_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cagr 5Y Pct"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SebiCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Label"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackedIndex"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "return_1y_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 1Y Pct"
+          },
+          "ter_pct": {
+            "description": "The direct plan's TER for the TER month, percent a year.",
+            "title": "Ter Pct",
+            "type": "string"
+          },
+          "whole_months": {
+            "title": "Whole Months",
+            "type": "integer"
+          },
+          "worst_12_months_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lowest 12-month return over its unbroken run of month ends.",
+            "title": "Worst 12 Months Pct"
+          }
+        },
+        "required": [
+          "amfi_code",
+          "name",
+          "amc",
+          "category",
+          "category_label",
+          "index",
+          "ter_pct",
+          "return_1y_pct",
+          "cagr_3y_pct",
+          "cagr_5y_pct",
+          "worst_12_months_pct",
+          "whole_months"
+        ],
+        "title": "MfListedOut",
+        "type": "object"
+      },
+      "MfLockOut": {
+        "properties": {
+          "units": {
+            "title": "Units",
+            "type": "string"
+          },
+          "until": {
+            "format": "date",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "until",
+          "units"
+        ],
+        "title": "MfLockOut",
+        "type": "object"
+      },
+      "MfPartOut": {
+        "properties": {
+          "part": {
+            "$ref": "#/components/schemas/Part"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/MfRoleOut"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "part",
+          "roles"
+        ],
+        "title": "MfPartOut",
+        "type": "object"
+      },
+      "MfRoleOut": {
+        "properties": {
+          "awaiting_tax_class": {
+            "description": "The first `show` that pass every test but wait for his tax class.",
+            "items": {
+              "$ref": "#/components/schemas/MfListedOut"
+            },
+            "title": "Awaiting Tax Class",
+            "type": "array"
+          },
+          "candidates": {
+            "description": "Live direct growth plans in its categories or index.",
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/SebiCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "funds": {
+            "description": "The first `show` that passed, in order.",
+            "items": {
+              "$ref": "#/components/schemas/MfListedOut"
+            },
+            "title": "Funds",
+            "type": "array"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackedIndex"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/MfLeftOutOut"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
+          "median_ter_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Ter Pct"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "needs_equity_class": {
+            "title": "Needs Equity Class",
+            "type": "boolean"
+          },
+          "no_losing_month": {
+            "title": "No Losing Month",
+            "type": "boolean"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "ranking": {
+            "$ref": "#/components/schemas/Ranking"
+          },
+          "ter_at_or_below_median": {
+            "title": "Ter At Or Below Median",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "ranking",
+          "categories",
+          "index",
+          "months",
+          "no_losing_month",
+          "ter_at_or_below_median",
+          "needs_equity_class",
+          "optional",
+          "candidates",
+          "passed",
+          "median_ter_pct",
+          "funds",
+          "awaiting_tax_class",
+          "left_out"
+        ],
+        "title": "MfRoleOut",
+        "type": "object"
+      },
+      "MfRuleOut": {
+        "properties": {
+          "active_months": {
+            "title": "Active Months",
+            "type": "integer"
+          },
+          "equity_floor_years": {
+            "title": "Equity Floor Years",
+            "type": "string"
+          },
+          "flat_months": {
+            "title": "Flat Months",
+            "type": "integer"
+          },
+          "index_months": {
+            "title": "Index Months",
+            "type": "integer"
+          },
+          "index_ter_gap_pct": {
+            "title": "Index Ter Gap Pct",
+            "type": "string"
+          },
+          "min_quartile_peers": {
+            "title": "Min Quartile Peers",
+            "type": "integer"
+          },
+          "safe_months": {
+            "title": "Safe Months",
+            "type": "integer"
+          },
+          "show": {
+            "title": "Show",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "safe_months",
+          "index_months",
+          "active_months",
+          "show",
+          "index_ter_gap_pct",
+          "equity_floor_years",
+          "flat_months",
+          "min_quartile_peers"
+        ],
+        "title": "MfRuleOut",
+        "type": "object"
+      },
+      "MfShortlistsOut": {
+        "properties": {
+          "as_of": {
+            "description": "The month end the NAV figures are measured to.",
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/MfBucketOut"
+            },
+            "title": "Buckets",
+            "type": "array"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/MfRuleOut"
+          },
+          "ter_month": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The month of AMFI's TER every fund is shown at.",
+            "title": "Ter Month"
+          }
+        },
+        "required": [
+          "as_of",
+          "ter_month",
+          "rule",
+          "buckets"
+        ],
+        "title": "MfShortlistsOut",
+        "type": "object"
+      },
+      "MfWhenOut": {
+        "properties": {
+          "cost_of_staying": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The TER gap over the years left on today's value, against the tax now.",
+            "title": "Cost Of Staying"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WhenKind"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day the last units are sold, or for locked units the first day any can go.",
+            "title": "On"
+          },
+          "saving": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the plan saves against selling all today.",
+            "title": "Saving"
+          },
+          "wait_for": {
+            "description": "What makes the plan cost less than selling every unit today.",
+            "items": {
+              "$ref": "#/components/schemas/WaitFor"
+            },
+            "title": "Wait For",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "on",
+          "wait_for",
+          "cost_of_staying",
+          "saving"
+        ],
+        "title": "MfWhenOut",
+        "type": "object"
+      },
       "MixRowOut": {
         "properties": {
           "bucket": {
@@ -12068,6 +13631,15 @@
         ],
         "title": "ParseOut",
         "type": "object"
+      },
+      "Part": {
+        "enum": [
+          "all",
+          "equity",
+          "safe"
+        ],
+        "title": "Part",
+        "type": "string"
       },
       "PayoutFields": {
         "additionalProperties": false,
@@ -16522,6 +18094,15 @@
         "title": "RangeOut",
         "type": "object"
       },
+      "Ranking": {
+        "enum": [
+          "return",
+          "index_cost",
+          "cost"
+        ],
+        "title": "Ranking",
+        "type": "string"
+      },
       "RatingCountOut": {
         "properties": {
           "count": {
@@ -20383,6 +21964,56 @@
         "title": "ScreenStepOut",
         "type": "object"
       },
+      "SebiCategory": {
+        "enum": [
+          "large_cap",
+          "large_mid_cap",
+          "mid_cap",
+          "small_cap",
+          "multi_cap",
+          "flexi_cap",
+          "focused",
+          "value",
+          "contra",
+          "dividend_yield",
+          "elss",
+          "sectoral_thematic",
+          "overnight",
+          "liquid",
+          "ultra_short",
+          "low_duration",
+          "money_market",
+          "short_duration",
+          "medium_duration",
+          "medium_long_duration",
+          "long_duration",
+          "dynamic_bond",
+          "corporate_bond",
+          "credit_risk",
+          "banking_psu",
+          "gilt",
+          "gilt_10y",
+          "floater",
+          "debt_sectoral",
+          "fixed_term",
+          "conservative_hybrid",
+          "balanced_hybrid",
+          "aggressive_hybrid",
+          "balanced_advantage",
+          "multi_asset",
+          "arbitrage",
+          "equity_savings",
+          "retirement",
+          "childrens",
+          "life_cycle",
+          "index_fund",
+          "etf",
+          "fof_domestic",
+          "fof_overseas"
+        ],
+        "title": "SebiCategory",
+        "type": "string"
+      },
       "SectorActivityOut": {
         "properties": {
           "acceleration": {
@@ -23804,6 +25435,16 @@
         "title": "TrackIn",
         "type": "object"
       },
+      "TrackedIndex": {
+        "enum": [
+          "nifty_50",
+          "nifty_100",
+          "nifty_500",
+          "nifty_midcap_150"
+        ],
+        "title": "TrackedIndex",
+        "type": "string"
+      },
       "TradeImportOut": {
         "properties": {
           "already_imported": {
@@ -23966,7 +25607,7 @@
             "type": "integer"
           },
           "verdict": {
-            "$ref": "#/components/schemas/Verdict",
+            "$ref": "#/components/schemas/alphapulse__groww__trade_import__Verdict",
             "description": "imported: its trades are in the ledger now (or would be, when only checking). already_imported: every trade on file was stored before. skipped: nothing of it was written."
           }
         },
@@ -26767,15 +28408,6 @@
         "title": "ValueStatus",
         "type": "string"
       },
-      "Verdict": {
-        "enum": [
-          "imported",
-          "already_imported",
-          "skipped"
-        ],
-        "title": "Verdict",
-        "type": "string"
-      },
       "VolumeSpike": {
         "additionalProperties": false,
         "description": "The session's volume is at least a multiple of the average of the `window` sessions\nbefore it. Re-arms when a session's volume is below the multiple.",
@@ -26812,6 +28444,17 @@
         ],
         "title": "VolumeSpike",
         "type": "object"
+      },
+      "WaitFor": {
+        "description": "What makes the plan cost less than selling every unit today.",
+        "enum": [
+          "lock",
+          "long_term",
+          "exit_load",
+          "allowance"
+        ],
+        "title": "WaitFor",
+        "type": "string"
       },
       "WaitOut": {
         "properties": {
@@ -27315,6 +28958,34 @@
         ],
         "title": "WeighedFactorOut",
         "type": "object"
+      },
+      "WhenKind": {
+        "enum": [
+          "now",
+          "split",
+          "after",
+          "stop_new_money",
+          "nothing",
+          "tax_unknown"
+        ],
+        "title": "WhenKind",
+        "type": "string"
+      },
+      "Why": {
+        "description": "Why a fund in a role's categories is not on its list. The first that applies wins.",
+        "enum": [
+          "junk_name",
+          "flat_nav",
+          "no_recent_nav",
+          "nav_holes",
+          "short_history",
+          "no_ter",
+          "lost_a_month",
+          "ter_above_median",
+          "tax_class"
+        ],
+        "title": "Why",
+        "type": "string"
       },
       "WindowOut": {
         "properties": {
@@ -28029,6 +29700,15 @@
         "title": "ZKind",
         "type": "string"
       },
+      "alphapulse__cas__importer__Verdict": {
+        "enum": [
+          "imported",
+          "already_imported",
+          "blocked"
+        ],
+        "title": "Verdict",
+        "type": "string"
+      },
       "alphapulse__dossier_api__CloseOut": {
         "properties": {
           "close": {
@@ -28049,6 +29729,15 @@
         ],
         "title": "CloseOut",
         "type": "object"
+      },
+      "alphapulse__groww__trade_import__Verdict": {
+        "enum": [
+          "imported",
+          "already_imported",
+          "skipped"
+        ],
+        "title": "Verdict",
+        "type": "string"
       },
       "alphapulse__reports_api__CloseOut": {
         "properties": {
@@ -29163,6 +30852,178 @@
         "summary": "Set Thesis",
         "tags": [
           "candidates"
+        ]
+      }
+    },
+    "/api/cas/imports": {
+      "get": {
+        "description": "The latest imports, newest first, each with the schemes it blocked.",
+        "operationId": "list_cas_imports_api_cas_imports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CasImportRecordOut"
+                  },
+                  "title": "Response List Cas Imports Api Cas Imports Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Cas Imports",
+        "tags": [
+          "cas"
+        ]
+      },
+      "post": {
+        "description": "Read a CAMS and KFintech Detailed CAS as it arrived by email, with the password chosen\nwhen it was requested, in a child process. A scheme's rows are stored, with\n`source = cas` and audited as `transaction_import`, only when they account for its whole\nholding: its lots, rebuilt FIFO, end at exactly the statement's closing units. Any other\nscheme is left untouched and listed with every reason. A row already stored is never stored\nagain. With `digest`, the import is refused unless it would write and block exactly what\nthe check said, so a changed statement or a book changed since the check is caught. The PDF\nand the password are never stored or logged.",
+        "operationId": "import_cas_api_cas_imports_post",
+        "parameters": [
+          {
+            "description": "Only say what an import would do, and write nothing.",
+            "in": "query",
+            "name": "check",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only say what an import would do, and write nothing.",
+              "title": "Check",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "digest": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "password": {
+                    "format": "password",
+                    "maxLength": 128,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CasImportOut"
+                }
+              }
+            },
+            "description": "The statement was only checked. Nothing was written."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CasImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Import Cas",
+        "tags": [
+          "cas"
         ]
       }
     },
@@ -32509,6 +34370,167 @@
         "summary": "Upload Valuations",
         "tags": [
           "market"
+        ]
+      }
+    },
+    "/api/mutual-funds/advice": {
+      "get": {
+        "description": "His four goals and a verdict on each fund he holds in a folio, with its reason, when to\nact and the tax and exit load of acting now or waiting. Worked out when read, from one\nsnapshot, so an import committed meanwhile cannot mix the statement it checks against with\nthe lots it sizes.",
+        "operationId": "get_advice_api_mutual_funds_advice_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfAdviceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Advice",
+        "tags": [
+          "mutual funds"
+        ]
+      }
+    },
+    "/api/mutual-funds/goals/{bucket}": {
+      "put": {
+        "description": "Set a goal's horizon and amount. An empty field takes the default again. A changed\nhorizon counts down from today.",
+        "operationId": "put_goal_api_mutual_funds_goals__bucket__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bucket",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FundBucket"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfGoalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfGoalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Put Goal",
+        "tags": [
+          "mutual funds"
+        ]
+      }
+    },
+    "/api/mutual-funds/holdings/{account_id}/{amfi_code}/bucket": {
+      "put": {
+        "description": "Pick the goal a held fund serves, or None to go back to the one assumed from its\ncategory.",
+        "operationId": "put_bucket_api_mutual_funds_holdings__account_id___amfi_code__bucket_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "amfi_code",
+            "required": true,
+            "schema": {
+              "title": "Amfi Code",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfBucketIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Bucket",
+        "tags": [
+          "mutual funds"
+        ]
+      }
+    },
+    "/api/mutual-funds/shortlists": {
+      "get": {
+        "description": "The fund rule's shortlist for each goal, worked out from the stored NAVs and TERs when\nread. It names no holding.",
+        "operationId": "get_shortlists_api_mutual_funds_shortlists_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfShortlistsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Shortlists",
+        "tags": [
+          "mutual funds"
         ]
       }
     },

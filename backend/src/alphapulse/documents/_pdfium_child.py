@@ -7,42 +7,24 @@ object, `{"parser": ..., "pages": [...]}` or `{"refused": reason}`, and exits 0.
 is a failure the parent reports.
 """
 
-import ctypes
 import json
-import math
-import os
-import resource
-import signal
 import sys
 from collections.abc import Sequence
 from typing import Any
 
+from alphapulse.documents import sandbox
 from alphapulse.documents.pdf_text import POLICY, PdfLimits, Refusal
-
-_PR_SET_PDEATHSIG = 1
 
 
 def contain(argv: Sequence[str]) -> PdfLimits:
-    """Bounds this process before it reads the file or loads PDFium, and ties its life to the
-    parent's. CPU time alone cannot end a child that sleeps or waits, so a parent's death and
-    a wall-clock alarm end it too.
-    """
+    """Bounds this process before it reads the file or loads PDFium."""
     limits = PdfLimits(**json.loads(argv[0]))
-    parent = int(argv[1])
-    if sys.platform == "linux":
-        libc = ctypes.CDLL(None, use_errno=True)
-        if libc.prctl(_PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0) != 0:
-            raise OSError(ctypes.get_errno(), "prctl(PR_SET_PDEATHSIG) failed")
-    # A parent that died before the signal was set sends none, and this process has been
-    # handed to another.
-    if os.getppid() != parent:
-        raise SystemExit("the parent is gone")
-    seconds = math.ceil(limits.seconds)
-    signal.alarm(seconds + 1)
-    resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 1))
-    resource.setrlimit(resource.RLIMIT_AS, (limits.address_space_bytes,) * 2)
-    resource.setrlimit(resource.RLIMIT_FSIZE, (limits.max_output_bytes,) * 2)
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    sandbox.contain(
+        parent=int(argv[1]),
+        seconds=limits.seconds,
+        address_space_bytes=limits.address_space_bytes,
+        max_output_bytes=limits.max_output_bytes,
+    )
     return limits
 
 

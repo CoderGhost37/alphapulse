@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+from alphapulse.cas_api import MAX_FORM_BYTES
 from alphapulse.documents_api import MAX_FILE_BYTES
 
 NGINX = Path(__file__).resolve().parents[2] / "frontend" / "nginx.conf"
@@ -27,7 +28,15 @@ def test_pdf_uploads_pass_nginx_up_to_the_api_limit_and_no_further() -> None:
     assert re.search(r"proxy_pass\s+\$api\s*;", upload)
 
 
+def test_a_cas_upload_passes_nginx_up_to_the_api_limit_and_is_never_buffered_to_disk() -> None:
+    upload = locations()["= /api/cas/imports"]
+
+    assert body_limit(upload) == MAX_FORM_BYTES
+    assert re.search(r"proxy_request_buffering\s+off\s*;", upload)
+    assert re.search(r"proxy_pass\s+\$api\s*;", upload)
+
+
 def test_every_other_route_keeps_the_default_body_limit() -> None:
     raised = [match for match, body in locations().items() if body_limit(body) is not None]
 
-    assert raised == ["= /api/documents"]
+    assert raised == ["= /api/documents", "= /api/cas/imports"]

@@ -373,6 +373,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cas/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Cas Imports
+         * @description The latest imports, newest first, each with the schemes it blocked.
+         */
+        get: operations["list_cas_imports_api_cas_imports_get"];
+        put?: never;
+        /**
+         * Import Cas
+         * @description Read a CAMS and KFintech Detailed CAS as it arrived by email, with the password chosen
+         *     when it was requested, in a child process. A scheme's rows are stored, with
+         *     `source = cas` and audited as `transaction_import`, only when they account for its whole
+         *     holding: its lots, rebuilt FIFO, end at exactly the statement's closing units. Any other
+         *     scheme is left untouched and listed with every reason. A row already stored is never stored
+         *     again. With `digest`, the import is refused unless it would write and block exactly what
+         *     the check said, so a changed statement or a book changed since the check is caught. The PDF
+         *     and the password are never stored or logged.
+         */
+        post: operations["import_cas_api_cas_imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/companies/{isin}/reports": {
         parameters: {
             query?: never;
@@ -1371,6 +1402,92 @@ export interface paths {
          *     nothing.
          */
         post: operations["upload_valuations_api_market_valuation_uploads_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mutual-funds/advice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Advice
+         * @description His four goals and a verdict on each fund he holds in a folio, with its reason, when to
+         *     act and the tax and exit load of acting now or waiting. Worked out when read, from one
+         *     snapshot, so an import committed meanwhile cannot mix the statement it checks against with
+         *     the lots it sizes.
+         */
+        get: operations["get_advice_api_mutual_funds_advice_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mutual-funds/goals/{bucket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Goal
+         * @description Set a goal's horizon and amount. An empty field takes the default again. A changed
+         *     horizon counts down from today.
+         */
+        put: operations["put_goal_api_mutual_funds_goals__bucket__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mutual-funds/holdings/{account_id}/{amfi_code}/bucket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Bucket
+         * @description Pick the goal a held fund serves, or None to go back to the one assumed from its
+         *     category.
+         */
+        put: operations["put_bucket_api_mutual_funds_holdings__account_id___amfi_code__bucket_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mutual-funds/shortlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Shortlists
+         * @description The fund rule's shortlist for each goal, worked out from the stored NAVs and TERs when
+         *     read. It names no holding.
+         */
+        get: operations["get_shortlists_api_mutual_funds_shortlists_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3682,6 +3799,159 @@ export interface components {
          * @enum {string}
          */
         CaptureOutcome: "unchanged" | "in_use" | "history";
+        /** CasBlockedOut */
+        CasBlockedOut: {
+            /** Amc */
+            amc: string;
+            /** Name */
+            name: string;
+            /** Reasons */
+            reasons: string[];
+        };
+        /** CasImportOut */
+        CasImportOut: {
+            /** Already Imported */
+            already_imported: number;
+            /** Blocked */
+            blocked: number;
+            /**
+             * Checked Only
+             * @description True when nothing was written.
+             */
+            checked_only: boolean;
+            /**
+             * Digest
+             * @description A digest of the statement and of what the import writes and blocks against the book as it is. Send it back with the import to be sure it does what was checked.
+             */
+            digest: string;
+            /**
+             * File Type
+             * @description CAMS or KFINTECH.
+             */
+            file_type: string;
+            /** Folios */
+            folios: number;
+            /** Import Id */
+            import_id: number | null;
+            /** Imported */
+            imported: number;
+            /** Parser */
+            parser: string;
+            /** Period From */
+            period_from: string | null;
+            /**
+             * Period To
+             * Format: date
+             */
+            period_to: string;
+            /** Schemes */
+            schemes: components["schemas"]["CasSchemeOut"][];
+            /** Transactions Added */
+            transactions_added: number;
+            /** Transactions On File */
+            transactions_on_file: number;
+            /**
+             * Warnings
+             * @description casparser's warnings that name no scheme.
+             */
+            warnings: string[];
+        };
+        /** CasImportRecordOut */
+        CasImportRecordOut: {
+            /** Already Imported */
+            already_imported: number;
+            /** Blocked */
+            blocked: number;
+            /** Blocked Schemes */
+            blocked_schemes: components["schemas"]["CasBlockedOut"][];
+            /** File Type */
+            file_type: string;
+            /** Id */
+            id: number;
+            /** Imported */
+            imported: number;
+            /**
+             * Imported At
+             * Format: date-time
+             */
+            imported_at: string;
+            /** Parser */
+            parser: string;
+            /** Period From */
+            period_from: string | null;
+            /**
+             * Period To
+             * Format: date
+             */
+            period_to: string;
+            /** Schemes */
+            schemes: number;
+            /** Transactions Added */
+            transactions_added: number;
+            /** Transactions On File */
+            transactions_on_file: number;
+        };
+        /** CasSchemeOut */
+        CasSchemeOut: {
+            /**
+             * Added
+             * @description Transactions written, or that an import would write.
+             */
+            added: number;
+            /** Amc */
+            amc: string;
+            /**
+             * Amfi Code
+             * @description The stored AMFI scheme it was matched to.
+             */
+            amfi_code: number | null;
+            /**
+             * Closing Units
+             * @description The statement's closing units.
+             */
+            closing_units: string;
+            /** Folio */
+            folio: string;
+            /**
+             * Held Units
+             * @description What the lots hold on the statement's last day. Null when blocked.
+             */
+            held_units: string | null;
+            /** Isin */
+            isin: string | null;
+            /**
+             * Name
+             * @description The scheme's name as the statement prints it.
+             */
+            name: string;
+            /**
+             * Notes
+             * @description What was left out without harm, such as a cash IDCW.
+             */
+            notes: string[];
+            /**
+             * On File
+             * @description Rows an earlier statement had stored already.
+             */
+            on_file: number;
+            /**
+             * Reasons
+             * @description Every reason it was blocked.
+             */
+            reasons: string[];
+            /**
+             * Rows
+             * @description Rows that move units, after fees and reversals are folded.
+             */
+            rows: number;
+            /** @description imported: its rows are in the ledger now (or would be, when only checking). already_imported: every row was stored before. blocked: nothing of it was written. */
+            verdict: components["schemas"]["alphapulse__cas__importer__Verdict"];
+        };
+        /**
+         * CasState
+         * @enum {string}
+         */
+        CasState: "reconciled" | "blocked" | "unnamed" | "unlisted" | "changed" | "not_recorded";
         /** CategoryOut */
         CategoryOut: {
             /** Count */
@@ -5139,6 +5409,12 @@ export interface components {
             /** Window Reason */
             window_reason: string | null;
         };
+        /**
+         * FundBucket
+         * @description What money in a mutual fund is for, by when it is needed: the fund rule's four goals.
+         * @enum {string}
+         */
+        FundBucket: "emergency" | "short" | "medium" | "long";
         /** FundConvictionOut */
         FundConvictionOut: {
             month: components["schemas"]["ConvictionMonthOut"];
@@ -5273,6 +5549,11 @@ export interface components {
             /** Picks */
             picks: components["schemas"]["PicksPickOut"][];
         };
+        /**
+         * FundReason
+         * @enum {string}
+         */
+        FundReason: "unmapped_category" | "cas_not_reconciled" | "no_nav" | "lots_do_not_add_up" | "junk" | "flat_nav" | "sectoral_thematic" | "credit_risk" | "equity_too_soon" | "regular_plan" | "no_direct_twin" | "twin_is_growth" | "credit_not_stored" | "not_judged" | "index_unknown" | "no_ter" | "no_peer" | "index_dearer" | "index_cheap_enough" | "short_history" | "not_growth" | "few_peers" | "debt_bottom_quartile" | "destination_pending" | "debt_rank_fine" | "arbitrage_fits" | "active_equity" | "elss_no_new_money" | "same_category" | "same_category_return" | "same_category_larger" | "same_category_no_ter" | "same_category_tie";
         /** FundSelectionResult */
         FundSelectionResult: {
             /** Imported At */
@@ -5301,6 +5582,11 @@ export interface components {
          * @enum {string}
          */
         FundSort: "name" | "ter" | "median_3y" | "consistency";
+        /**
+         * FundVerdict
+         * @enum {string}
+         */
+        FundVerdict: "keep" | "switch_to_direct" | "replace_cheaper" | "exit_misfit" | "consolidate" | "withheld";
         /** FundsBacktestOut */
         FundsBacktestOut: {
             /** Caveats */
@@ -6747,6 +7033,400 @@ export interface components {
          * @enum {string}
          */
         MetricUnit: "percent" | "percentage_points" | "ratio";
+        /** MfAdviceOut */
+        MfAdviceOut: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Cas Sales May Be Missing
+             * @description The latest CAS blocked a scheme and reaches into this financial year, so its sales this year may be missing from the tax figures.
+             */
+            cas_sales_may_be_missing: boolean;
+            /**
+             * Cas Statement Date
+             * @description The last day of the latest imported CAS; null before the first import.
+             */
+            cas_statement_date: string | null;
+            /** Goals */
+            goals: components["schemas"]["MfGoalOut"][];
+            /** Holdings */
+            holdings: components["schemas"]["MfHoldingOut"][];
+            /** Ter Month */
+            ter_month: string | null;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
+        /** MfBucketIn */
+        MfBucketIn: {
+            /** @description None goes back to the assumed goal. */
+            bucket: components["schemas"]["FundBucket"] | null;
+        };
+        /** MfBucketOut */
+        MfBucketOut: {
+            bucket: components["schemas"]["FundBucket"];
+            /** Default Horizon Years */
+            default_horizon_years: string | null;
+            /** Horizon Below */
+            horizon_below: string | null;
+            /** Horizon From */
+            horizon_from: string | null;
+            /**
+             * Horizon Most
+             * @description The highest horizon, for a goal with no bound.
+             */
+            horizon_most: string | null;
+            /** Parts */
+            parts: components["schemas"]["MfPartOut"][];
+        };
+        /** MfCasOut */
+        MfCasOut: {
+            /**
+             * Reasons
+             * @description Why the import blocked it, as the import said.
+             */
+            reasons: string[];
+            /** @description Reconciled, or why the latest CAS import left its units unconfirmed. */
+            state: components["schemas"]["CasState"];
+            /**
+             * Statement Date
+             * Format: date
+             * @description The last day of the latest imported statement.
+             */
+            statement_date: string;
+        };
+        /** MfCostOut */
+        MfCostOut: {
+            /** Load */
+            load: string | null;
+            /**
+             * Load Gap
+             * @description Why the exit load is not known.
+             */
+            load_gap: string | null;
+            /**
+             * Locked Units
+             * @description Locked ELSS units left out of the sale.
+             */
+            locked_units: string;
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /**
+             * Profile Note
+             * @description Why the tax profile's figures are left out.
+             */
+            profile_note: string | null;
+            /**
+             * Tax
+             * @description What the sale adds to the year's tax, after set-off.
+             */
+            tax: string | null;
+            /**
+             * Tax Gap
+             * @description Why the tax is not worked out.
+             */
+            tax_gap: string | null;
+            /**
+             * Units
+             * @description The units the figures sell.
+             */
+            units: string;
+        };
+        /** MfFundOut */
+        MfFundOut: {
+            /** Amc */
+            amc: string;
+            /** Amfi Code */
+            amfi_code: number;
+            category: components["schemas"]["SebiCategory"] | null;
+            /** Category Label */
+            category_label: string | null;
+            index: components["schemas"]["TrackedIndex"] | null;
+            /** Name */
+            name: string;
+        };
+        /** MfGoalIn */
+        MfGoalIn: {
+            /**
+             * Amount
+             * @description Rupees, two places.
+             */
+            amount?: string | null;
+            /**
+             * Horizon Years
+             * @description Years, one place.
+             */
+            horizon_years?: string | null;
+        };
+        /** MfGoalOut */
+        MfGoalOut: {
+            /** Amount */
+            amount: string | null;
+            bucket: components["schemas"]["FundBucket"];
+            /** Equity Band High Pct */
+            equity_band_high_pct: string | null;
+            /**
+             * Equity Band Low Pct
+             * @description The medium goal's equity share by years left: judgment.
+             */
+            equity_band_low_pct: string | null;
+            /**
+             * Horizon Assumed
+             * @description The rule's default, since none is set.
+             */
+            horizon_assumed: boolean;
+            /**
+             * Horizon Set On
+             * @description The day he set it; it counts down from then.
+             */
+            horizon_set_on: string | null;
+            /**
+             * Horizon Years
+             * @description None for the emergency goal.
+             */
+            horizon_years: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /**
+             * Years Left
+             * @description The horizon less the years since it was set.
+             */
+            years_left: string | null;
+        };
+        /** MfHoldingOut */
+        MfHoldingOut: {
+            /** Account Id */
+            account_id: number;
+            /**
+             * Also
+             * @description What else the verdict could not judge or says.
+             */
+            also: components["schemas"]["FundReason"][];
+            /** Amc */
+            amc: string;
+            bucket: components["schemas"]["FundBucket"];
+            /**
+             * Bucket Assumed
+             * @description Assumed from its category until he picks one.
+             */
+            bucket_assumed: boolean;
+            /** @description What the latest CAS import says of it; null when no statement touched it. */
+            cas: components["schemas"]["MfCasOut"] | null;
+            /**
+             * Figures
+             * @description Returns as percent, counts as numbers.
+             */
+            figures: {
+                [key: string]: string;
+            };
+            /** Folio */
+            folio: string;
+            fund: components["schemas"]["MfFundOut"];
+            /** Gaps */
+            gaps: string[];
+            /**
+             * Legs
+             * @description The sales `when` plans, in date order, the oldest units first.
+             */
+            legs: components["schemas"]["MfCostOut"][];
+            /**
+             * Locks
+             * @description Locked ELSS units by the day they unlock.
+             */
+            locks: components["schemas"]["MfLockOut"][];
+            /** Nav */
+            nav: string | null;
+            /** Nav Date */
+            nav_date: string | null;
+            /** @description Selling every unit free to sell today. */
+            now: components["schemas"]["MfCostOut"] | null;
+            /** Option */
+            option: string | null;
+            /** @description The direct plan, the cheaper same-index fund or the fund it duplicates. */
+            peer: components["schemas"]["MfFundOut"] | null;
+            /** Peer Ter Pct */
+            peer_ter_pct: string | null;
+            plan: components["schemas"]["SchemePlan"] | null;
+            reason: components["schemas"]["FundReason"];
+            /** Ter Gap Pct */
+            ter_gap_pct: string | null;
+            /** Ter Pct */
+            ter_pct: string | null;
+            /** Units */
+            units: string;
+            /** Value */
+            value: string | null;
+            verdict: components["schemas"]["FundVerdict"];
+            when: components["schemas"]["MfWhenOut"];
+            /** Years Left */
+            years_left: string | null;
+        };
+        /** MfLeftOutOut */
+        MfLeftOutOut: {
+            /** Count */
+            count: number;
+            why: components["schemas"]["Why"];
+            /**
+             * Withheld
+             * @description Missing data, rather than a failed test.
+             */
+            withheld: boolean;
+        };
+        /** MfListedOut */
+        MfListedOut: {
+            /** Amc */
+            amc: string;
+            /** Amfi Code */
+            amfi_code: number;
+            /** Cagr 3Y Pct */
+            cagr_3y_pct: string | null;
+            /** Cagr 5Y Pct */
+            cagr_5y_pct: string | null;
+            category: components["schemas"]["SebiCategory"] | null;
+            /** Category Label */
+            category_label: string | null;
+            index: components["schemas"]["TrackedIndex"] | null;
+            /** Name */
+            name: string;
+            /** Return 1Y Pct */
+            return_1y_pct: string | null;
+            /**
+             * Ter Pct
+             * @description The direct plan's TER for the TER month, percent a year.
+             */
+            ter_pct: string;
+            /** Whole Months */
+            whole_months: number;
+            /**
+             * Worst 12 Months Pct
+             * @description The lowest 12-month return over its unbroken run of month ends.
+             */
+            worst_12_months_pct: string | null;
+        };
+        /** MfLockOut */
+        MfLockOut: {
+            /** Units */
+            units: string;
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+        };
+        /** MfPartOut */
+        MfPartOut: {
+            part: components["schemas"]["Part"];
+            /** Roles */
+            roles: components["schemas"]["MfRoleOut"][];
+        };
+        /** MfRoleOut */
+        MfRoleOut: {
+            /**
+             * Awaiting Tax Class
+             * @description The first `show` that pass every test but wait for his tax class.
+             */
+            awaiting_tax_class: components["schemas"]["MfListedOut"][];
+            /**
+             * Candidates
+             * @description Live direct growth plans in its categories or index.
+             */
+            candidates: number;
+            /** Categories */
+            categories: components["schemas"]["SebiCategory"][];
+            /**
+             * Funds
+             * @description The first `show` that passed, in order.
+             */
+            funds: components["schemas"]["MfListedOut"][];
+            index: components["schemas"]["TrackedIndex"] | null;
+            /** Key */
+            key: string;
+            /** Left Out */
+            left_out: components["schemas"]["MfLeftOutOut"][];
+            /** Median Ter Pct */
+            median_ter_pct: string | null;
+            /** Months */
+            months: number;
+            /** Needs Equity Class */
+            needs_equity_class: boolean;
+            /** No Losing Month */
+            no_losing_month: boolean;
+            /** Optional */
+            optional: boolean;
+            /** Passed */
+            passed: number;
+            ranking: components["schemas"]["Ranking"];
+            /** Ter At Or Below Median */
+            ter_at_or_below_median: boolean;
+        };
+        /** MfRuleOut */
+        MfRuleOut: {
+            /** Active Months */
+            active_months: number;
+            /** Equity Floor Years */
+            equity_floor_years: string;
+            /** Flat Months */
+            flat_months: number;
+            /** Index Months */
+            index_months: number;
+            /** Index Ter Gap Pct */
+            index_ter_gap_pct: string;
+            /** Min Quartile Peers */
+            min_quartile_peers: number;
+            /** Safe Months */
+            safe_months: number;
+            /** Show */
+            show: number;
+        };
+        /** MfShortlistsOut */
+        MfShortlistsOut: {
+            /**
+             * As Of
+             * Format: date
+             * @description The month end the NAV figures are measured to.
+             */
+            as_of: string;
+            /** Buckets */
+            buckets: components["schemas"]["MfBucketOut"][];
+            rule: components["schemas"]["MfRuleOut"];
+            /**
+             * Ter Month
+             * @description The month of AMFI's TER every fund is shown at.
+             */
+            ter_month: string | null;
+        };
+        /** MfWhenOut */
+        MfWhenOut: {
+            /**
+             * Cost Of Staying
+             * @description The TER gap over the years left on today's value, against the tax now.
+             */
+            cost_of_staying: string | null;
+            kind: components["schemas"]["WhenKind"];
+            /**
+             * On
+             * @description The day the last units are sold, or for locked units the first day any can go.
+             */
+            on: string | null;
+            /**
+             * Saving
+             * @description What the plan saves against selling all today.
+             */
+            saving: string | null;
+            /**
+             * Wait For
+             * @description What makes the plan cost less than selling every unit today.
+             */
+            wait_for: components["schemas"]["WaitFor"][];
+        };
         /** MixRowOut */
         MixRowOut: {
             bucket: components["schemas"]["Bucket"];
@@ -7833,6 +8513,11 @@ export interface components {
              */
             parser: string;
         };
+        /**
+         * Part
+         * @enum {string}
+         */
+        Part: "all" | "equity" | "safe";
         /** PayoutFields */
         PayoutFields: {
             /**
@@ -9723,6 +10408,11 @@ export interface components {
              */
             since: string;
         };
+        /**
+         * Ranking
+         * @enum {string}
+         */
+        Ranking: "return" | "index_cost" | "cost";
         /** RatingCountOut */
         RatingCountOut: {
             /** Count */
@@ -11351,6 +12041,11 @@ export interface components {
             passed: number;
             step: components["schemas"]["ScreenStep"];
         };
+        /**
+         * SebiCategory
+         * @enum {string}
+         */
+        SebiCategory: "large_cap" | "large_mid_cap" | "mid_cap" | "small_cap" | "multi_cap" | "flexi_cap" | "focused" | "value" | "contra" | "dividend_yield" | "elss" | "sectoral_thematic" | "overnight" | "liquid" | "ultra_short" | "low_duration" | "money_market" | "short_duration" | "medium_duration" | "medium_long_duration" | "long_duration" | "dynamic_bond" | "corporate_bond" | "credit_risk" | "banking_psu" | "gilt" | "gilt_10y" | "floater" | "debt_sectoral" | "fixed_term" | "conservative_hybrid" | "balanced_hybrid" | "aggressive_hybrid" | "balanced_advantage" | "multi_asset" | "arbitrage" | "equity_savings" | "retirement" | "childrens" | "life_cycle" | "index_fund" | "etf" | "fof_domestic" | "fof_overseas";
         /** SectorActivityOut */
         SectorActivityOut: {
             /**
@@ -12811,6 +13506,11 @@ export interface components {
              */
             asset_class: "gold" | "silver";
         };
+        /**
+         * TrackedIndex
+         * @enum {string}
+         */
+        TrackedIndex: "nifty_50" | "nifty_100" | "nifty_500" | "nifty_midcap_150";
         /** TradeImportOut */
         TradeImportOut: {
             /** Already Imported */
@@ -12909,7 +13609,7 @@ export interface components {
              */
             trades: number;
             /** @description imported: its trades are in the ledger now (or would be, when only checking). already_imported: every trade on file was stored before. skipped: nothing of it was written. */
-            verdict: components["schemas"]["Verdict"];
+            verdict: components["schemas"]["alphapulse__groww__trade_import__Verdict"];
         };
         /**
          * TransactionType
@@ -14059,11 +14759,6 @@ export interface components {
          */
         ValueStatus: "scored" | "unscored" | "skipped" | "missing";
         /**
-         * Verdict
-         * @enum {string}
-         */
-        Verdict: "imported" | "already_imported" | "skipped";
-        /**
          * VolumeSpike
          * @description The session's volume is at least a multiple of the average of the `window` sessions
          *     before it. Re-arms when a session's volume is below the multiple.
@@ -14082,6 +14777,12 @@ export interface components {
              */
             window: number;
         };
+        /**
+         * WaitFor
+         * @description What makes the plan cost less than selling every unit today.
+         * @enum {string}
+         */
+        WaitFor: "lock" | "long_term" | "exit_load" | "allowance";
         /** WaitOut */
         WaitOut: {
             /**
@@ -14258,6 +14959,17 @@ export interface components {
             /** Weight */
             weight: string;
         };
+        /**
+         * WhenKind
+         * @enum {string}
+         */
+        WhenKind: "now" | "split" | "after" | "stop_new_money" | "nothing" | "tax_unknown";
+        /**
+         * Why
+         * @description Why a fund in a role's categories is not on its list. The first that applies wins.
+         * @enum {string}
+         */
+        Why: "junk_name" | "flat_nav" | "no_recent_nav" | "nav_holes" | "short_history" | "no_ter" | "lost_a_month" | "ter_above_median" | "tax_class";
         /** WindowOut */
         WindowOut: {
             /** Bottom */
@@ -14572,6 +15284,11 @@ export interface components {
          * @enum {string}
          */
         ZKind: "across_sectors" | "own_history";
+        /**
+         * Verdict
+         * @enum {string}
+         */
+        alphapulse__cas__importer__Verdict: "imported" | "already_imported" | "blocked";
         /** CloseOut */
         alphapulse__dossier_api__CloseOut: {
             /**
@@ -14586,6 +15303,11 @@ export interface components {
              */
             day: string;
         };
+        /**
+         * Verdict
+         * @enum {string}
+         */
+        alphapulse__groww__trade_import__Verdict: "imported" | "already_imported" | "skipped";
         /** CloseOut */
         alphapulse__reports_api__CloseOut: {
             /**
@@ -15425,6 +16147,124 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_cas_imports_api_cas_imports_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CasImportRecordOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_cas_api_cas_imports_post: {
+        parameters: {
+            query?: {
+                /** @description Only say what an import would do, and write nothing. */
+                check?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    digest?: string;
+                    /** Format: binary */
+                    file: string;
+                    /** Format: password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The statement was only checked. Nothing was written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CasImportOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CasImportOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17650,6 +18490,124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_advice_api_mutual_funds_advice_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfAdviceOut"];
+                };
+            };
+        };
+    };
+    put_goal_api_mutual_funds_goals__bucket__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bucket: components["schemas"]["FundBucket"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfGoalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfGoalOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    put_bucket_api_mutual_funds_holdings__account_id___amfi_code__bucket_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: number;
+                amfi_code: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfBucketIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_shortlists_api_mutual_funds_shortlists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfShortlistsOut"];
                 };
             };
         };

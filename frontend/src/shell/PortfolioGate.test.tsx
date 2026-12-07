@@ -106,7 +106,7 @@ describe('a locked portfolio', () => {
         .getAllByRole('link')
         .map((link) => link.textContent)
     await waitFor(() =>
-      expect(names()).toEqual(['Today, locked', 'Trend 20 Today, locked', 'Overview, locked', 'Fund picks', 'Trend 20', 'Midcap Trend 20', 'Backtesting', 'Portfolio, locked', 'Market', 'Alerts, locked', 'Settings']),
+      expect(names()).toEqual(['Today, locked', 'Trend 20 Today, locked', 'Overview, locked', 'Fund picks', 'Trend 20', 'Midcap Trend 20', 'Backtesting', 'Mutual funds, locked', 'Portfolio, locked', 'Market', 'Alerts, locked', 'Settings']),
     )
   })
 
