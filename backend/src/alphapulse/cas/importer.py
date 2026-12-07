@@ -709,6 +709,9 @@ class _Section:
     amc: str
     number: str
     isin: str | None
+    # The fund houses of every stored scheme that lists the printed ISIN, since AMFI may list one
+    # ISIN under more than one scheme.
+    isin_houses: frozenset[str]
     amfi_codes: frozenset[int]
     registrar: tuple[str, str] | None
     # The stored scheme the section names, and both its ISINs.
@@ -722,8 +725,9 @@ def _same_holding(one: _Section, two: _Section) -> bool:
     printed ISIN or a printed ISIN that is either ISIN of the scheme the other names, or, under
     one AMC, one AMFI code or registrar code. The ISIN tie holds for a heading that failed its
     checks too, so it still blocks the holding it prints, and under an AMC that may or may not be
-    the same, since an ISIN names one scheme. A registrar code alone does not tie two headings
-    that print different ISINs, since a registrar may give a scheme's plans or options one code.
+    the same when every stored scheme listing that ISIN is one fund house's. A registrar code
+    alone does not tie two headings that print different ISINs, since a registrar may give a
+    scheme's plans or options one code.
     """
     if one.number != two.number:
         return False
@@ -732,9 +736,17 @@ def _same_holding(one: _Section, two: _Section) -> bool:
     amc = amcs.same(one.amc, two.amc)
     if amc is False:
         return False
-    if one.isin is not None and (one.isin == two.isin or one.isin in two.scheme_isins):
+    if (
+        one.isin is not None
+        and (one.isin == two.isin or one.isin in two.scheme_isins)
+        and (amc is True or len(one.isin_houses) <= 1)
+    ):
         return True
-    if two.isin is not None and two.isin in one.scheme_isins:
+    if (
+        two.isin is not None
+        and two.isin in one.scheme_isins
+        and (amc is True or len(two.isin_houses) <= 1)
+    ):
         return True
     # A code alone under an AMC that may or may not be the same could join two fund houses.
     if amc is not True:
@@ -765,6 +777,19 @@ def _repeated(session: Session, statement: CasStatement) -> dict[tuple[int, int]
                     amc=folio.amc,
                     number="".join(folio.number.split()),
                     isin=cas.isin,
+                    isin_houses=frozenset(
+                        amcs.key(house)
+                        for house in session.scalars(
+                            select(Scheme.amc).where(
+                                or_(
+                                    Scheme.isin_payout_or_growth == cas.isin,
+                                    Scheme.isin_reinvestment == cas.isin,
+                                )
+                            )
+                        )
+                    )
+                    if cas.isin is not None
+                    else frozenset(),
                     # The stored scheme's code too, since two sections that name one scheme
                     # write one holding.
                     amfi_codes=frozenset(

@@ -960,6 +960,73 @@ def test_an_amc_that_may_be_either_of_two_does_not_tie_their_folios(
     assert [row.quantity for row in rows(session, 900007)] == [D(1)]
 
 
+@pytest.mark.parametrize(
+    "ambiguous_first", [False, True], ids=["ambiguous-last", "ambiguous-first"]
+)
+@pytest.mark.parametrize("shared", ["payout", "reinvestment"])
+def test_an_isin_two_fund_houses_list_does_not_tie_their_folios_through_an_unclear_amc(
+    session: Session, stored: dict[int, Scheme], shared: str, ambiguous_first: bool
+) -> None:
+    # As above, but AMFI lists one ISIN under a scheme of each fund house, as it lists
+    # INF204KB1XN0 under two codes, and the heading that may be either prints it.
+    both = "INF000F01FA1"
+    if shared == "payout":
+        own = {900006: both, 900007: both}
+        reinvestment = None
+    else:
+        own = {900006: "INF000D01DA1", 900007: "INF000E01EA1"}
+        reinvestment = both
+    stored_scheme(
+        session,
+        900006,
+        own[900006],
+        "Alpha Equity Fund - Direct Plan - Growth",
+        "Alpha Equity",
+        reinvestment=reinvestment,
+    )
+    stored_scheme(
+        session,
+        900007,
+        own[900007],
+        "Alpha Savings Fund - Direct Plan - Growth",
+        "Alpha Savings",
+        reinvestment=reinvestment,
+    )
+    folios = {
+        ("Alpha Equity Mutual Fund", ALPHA[1]): [
+            CasSchemeSpec(
+                name="Alpha Equity Fund - Direct Plan - Growth",
+                isin=own[900006],
+                amfi="900006",
+                rows=SIPS,
+            )
+        ],
+        ("Alpha Savings Mutual Fund", ALPHA[1]): [
+            CasSchemeSpec(
+                name="Alpha Savings Fund - Direct Plan - Growth",
+                isin=own[900007],
+                amfi="900007",
+                rows=[buy("2026-01-10", "1000.00", "1.000", "1000.00", "PURCHASE")],
+            )
+        ],
+        ("Alpha Mutual Fund", ALPHA[1]): [
+            CasSchemeSpec(name="Alpha Fund - Direct Plan - Growth", isin=both, amfi=None, rows=SIPS)
+        ],
+    }
+    if ambiguous_first:
+        folios = dict(reversed(folios.items()))
+
+    result = load(session, statement(folios))
+
+    assert {o.name: (o.verdict, o.held) for o in result.outcomes} == {
+        "Alpha Equity Fund - Direct Plan - Growth": (Verdict.IMPORTED, D("19.5")),
+        "Alpha Savings Fund - Direct Plan - Growth": (Verdict.IMPORTED, D("1.000")),
+        "Alpha Fund - Direct Plan - Growth": (Verdict.BLOCKED, None),
+    }
+    assert sum(row.quantity for row in rows(session, 900006)) == D("19.5")
+    assert [row.quantity for row in rows(session, 900007)] == [D(1)]
+
+
 def test_sections_that_name_one_stored_scheme_are_one_holding_under_two_amc_headings(
     session: Session, stored: dict[int, Scheme]
 ) -> None:
