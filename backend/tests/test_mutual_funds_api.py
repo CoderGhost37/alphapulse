@@ -817,6 +817,30 @@ def test_a_losing_lot_goes_alone_when_this_years_long_term_gains_are_past_the_al
     assert D(part["tax"]) < 0
 
 
+def test_an_exit_split_that_costs_the_same_either_way_sells_the_larger_first_leg_today(
+    client: TestClient,
+) -> None:
+    profile = ok(client.get("/api/tax/profile"))
+    profile.pop("updated_at")
+    ok(client.put("/api/tax/profile", json=profile | {"realised_ltcg_equity": "75000"}))
+    account_id = folio(client)
+    # At the sector fund's NAV of 16.1299, with 50,000 of this year's allowance left: a 40,000
+    # long-term loss, 90,000 of long-term gain and one recent SIP lot.
+    buy(client, account_id, SECTOR, "2024-05-10", "17.1299", quantity="40000")
+    buy(client, account_id, SECTOR, "2024-06-10", "15.1299", quantity="90000")
+    buy(client, account_id, SECTOR, "2026-11-20", "14.1299", quantity="10")
+
+    found = held(ok(client.get("/api/mutual-funds/advice")), SECTOR)
+
+    # Both old lots today net 50,000 of gain inside the allowance. Without the loss counted,
+    # 90,000 units went today and 40,000 waited a year for next year's allowance, at the same
+    # tax of nothing.
+    assert found["when"]["kind"] == "split"
+    part, rest = found["legs"]
+    assert (part["on"], part["units"], part["tax"]) == ("2026-12-07", "130000", "0.00")
+    assert (rest["units"], rest["tax"]) == ("10", "0.00")
+
+
 def test_a_split_is_sized_from_the_allowance_left_after_loss_set_off(client: TestClient) -> None:
     profile = ok(client.get("/api/tax/profile"))
     profile.pop("updated_at")

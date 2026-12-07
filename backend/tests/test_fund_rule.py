@@ -863,11 +863,12 @@ class TestWhen:
         ]
         assert rule.first_legs(debt, D(0), D(0)) == [D(10), D(20)]
 
-    def test_equal_splits_on_one_day_go_to_the_smaller_first_leg(self) -> None:
+    def test_equal_splits_on_one_day_go_to_the_larger_first_leg(self) -> None:
         small = sale(leg(TODAY, "0", units="20"), leg(APRIL, "0", units="80"))
         large = sale(leg(TODAY, "0", units="60"), leg(APRIL, "0", units="40"))
-        found = rule.when(self.misfit, held(self.f), [today("500"), large, small], TODAY, D(1))
-        assert (found.kind, found.plan) == (WhenKind.SPLIT, small)
+        for plans in ([today("500"), small, large], [today("500"), large, small]):
+            found = rule.when(self.misfit, held(self.f), plans, TODAY, D(1))
+            assert (found.kind, found.plan) == (WhenKind.SPLIT, large)
 
     def test_the_next_allowance_is_the_next_first_of_april(self) -> None:
         assert rule.next_allowance(date(2027, 3, 31)) == date(2027, 4, 1)

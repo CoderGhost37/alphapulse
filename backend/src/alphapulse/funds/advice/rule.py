@@ -1165,7 +1165,7 @@ def when(
 ) -> When:
     """When to act on a verdict. `plans` are the candidate sales, priced by the tax preview, the
     first selling every unit free to sell today. The cheapest wins, ties to the earliest day and
-    then the smaller first leg.
+    then the larger first leg, so an exit is not held back for no saving.
     For a switch or a dearer index fund the cost of staying in the costlier plan until each
     leg's day counts too, on the units the plans sell (`held_units` is the whole holding, so
     locked units no plan sells are left out), and the winning plan, waiting included, must cost
@@ -1200,7 +1200,7 @@ def when(
     ]
     best, cost, total = min(
         priced,
-        key=lambda found: (found[2], found[0].on, found[0].legs[0].on, found[0].legs[0].units),
+        key=lambda found: (found[2], found[0].on, found[0].legs[0].on, -found[0].legs[0].units),
     )
     weighs = (
         judged.verdict is FundVerdict.SWITCH_TO_DIRECT or judged.reason is FundReason.INDEX_DEARER
