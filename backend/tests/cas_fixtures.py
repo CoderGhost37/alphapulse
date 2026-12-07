@@ -73,6 +73,7 @@ class CasSchemeSpec:
     # The registrar's code for the scheme. None makes one from the name, so two schemes of one
     # folio carry two codes.
     rta_code: str | None = None
+    rta: str = "CAMS"
 
     def as_json(self, valued_on: str) -> dict[str, Any]:
         balance = Decimal(self.opening)
@@ -96,7 +97,7 @@ class CasSchemeSpec:
             "name": self.name,
             "isin": self.isin,
             "amfi": self.amfi,
-            "rta": "CAMS",
+            "rta": self.rta,
             "rta_code": self.rta_code
             or "X" + hashlib.sha256(self.name.encode()).hexdigest()[:6].upper(),
             "advisor": "DIRECT",

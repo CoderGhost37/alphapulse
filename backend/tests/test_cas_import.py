@@ -670,6 +670,103 @@ def test_a_section_with_no_isin_blocks_a_sibling_with_its_registrar_code(
     assert lots(session) == []
 
 
+def test_plans_that_share_a_registrar_code_and_print_their_own_isins_both_import(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    # A registrar may give a scheme's options one code, as CAMS gives INFRA to ICICI Prudential
+    # Infrastructure Fund's growth and IDCW reinvestment options.
+    growth = CasSchemeSpec(
+        name=LIQUID_NAME,
+        isin=LIQUID_ISIN,
+        amfi=str(LIQUID_CODE),
+        rows=[buy("2026-01-10", "1000.00", "1.000", "1000.00", "PURCHASE")],
+        rta_code="INFRA",
+    )
+    idcw = CasSchemeSpec(
+        name="Beta Liquid Fund - Direct Plan - IDCW",
+        isin=LIQUID_IDCW_ISIN,
+        amfi=str(LIQUID_IDCW_CODE),
+        rows=[buy("2026-01-10", "2000.00", "2.000", "1000.00", "PURCHASE")],
+        rta_code="INFRA",
+    )
+
+    result = load(session, statement({BETA: [growth, idcw]}))
+
+    assert {(o.verdict, o.held) for o in result.outcomes} == {
+        (Verdict.IMPORTED, D("1.000")),
+        (Verdict.IMPORTED, D("2.000")),
+    }
+    assert lots(session, LIQUID_CODE) == [(date(2026, 1, 10), D("1.000"), D(1000))]
+    assert lots(session, LIQUID_IDCW_CODE) == [(date(2026, 1, 10), D("2.000"), D(1000))]
+
+
+@pytest.mark.parametrize(
+    ("amcs", "registrars"),
+    [
+        (("Alpha Mutual Fund", "Alpha MF"), ("CAMS", "CAMS")),
+        (("Alpha Mutual Fund", "Alpha Mutual Fund"), ("KFINTECH", "KARVY")),
+    ],
+    ids=["amc-alias", "registrar-alias"],
+)
+def test_a_section_with_no_isin_blocks_a_sibling_under_another_name_for_its_amc_or_registrar(
+    session: Session,
+    stored: dict[int, Scheme],
+    amcs: tuple[str, str],
+    registrars: tuple[str, str],
+) -> None:
+    named = CasSchemeSpec(rows=SIPS, rta_code="X1", rta=registrars[0])
+    unnamed = CasSchemeSpec(
+        isin=None,
+        amfi=None,
+        rows=[*SIPS[:3], stamp("2026-02-05", "0.07")],
+        rta_code="X1",
+        rta=registrars[1],
+    )
+    if amcs[0] == amcs[1]:
+        folios = {(amcs[0], ALPHA[1]): [named, unnamed]}
+    else:
+        folios = {(amcs[0], ALPHA[1]): [named], (amcs[1], ALPHA[1]): [unnamed]}
+
+    result = load(session, statement(folios))
+
+    assert [o.verdict for o in result.outcomes] == [Verdict.BLOCKED] * 2
+    assert all(
+        "The statement lists this scheme 2 times in folio 1234567/89, and one of them cannot be "
+        "checked, so which one is right cannot be told. Nothing of it is written." in o.reasons
+        for o in result.outcomes
+    )
+    assert rows(session) == []
+    assert lots(session) == []
+
+
+@pytest.mark.parametrize("third_first", [False, True], ids=["third-last", "third-first"])
+def test_a_section_tied_through_a_third_is_blocked_with_the_rest_of_its_holding(
+    session: Session, stored: dict[int, Scheme], third_first: bool
+) -> None:
+    # The first two carry code X1 and the second prints no ISIN and other stamp duty. The third
+    # repeats the first exactly under code X2, so only its ISIN ties it to the other two.
+    sections = [
+        CasSchemeSpec(rows=SIPS, rta_code="X1"),
+        CasSchemeSpec(
+            isin=None, amfi=None, rows=[*SIPS[:3], stamp("2026-02-05", "0.07")], rta_code="X1"
+        ),
+        CasSchemeSpec(rows=SIPS, rta_code="X2"),
+    ]
+    if third_first:
+        sections.reverse()
+
+    result = load(session, statement({ALPHA: sections}))
+
+    assert [o.verdict for o in result.outcomes] == [Verdict.BLOCKED] * 3
+    assert all(
+        "The statement lists this scheme 3 times in folio 1234567/89, and one of them cannot be "
+        "checked, so which one is right cannot be told. Nothing of it is written." in o.reasons
+        for o in result.outcomes
+    )
+    assert rows(session) == []
+    assert lots(session) == []
+
+
 def test_two_identical_sections_of_one_holding_import_it_once(
     session: Session, stored: dict[int, Scheme]
 ) -> None:

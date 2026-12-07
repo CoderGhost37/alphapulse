@@ -37,8 +37,11 @@ costs per unit, listed in another order than the ledger would hold them; a row d
 statement's period; casparser's own check that the rows add up to the printed running balance
 failed; the statement opens with units and the CAS rows stored before its start do not end at
 exactly that balance; no ISIN was printed, or it names no stored scheme, more than one, or one
-whose plan, option or AMC differs; another section of the statement names the same folio and
-scheme and reads differently (every such section is blocked, whatever their order); an
+whose plan, option or AMC differs; other sections of the statement identify the same holding
+and do not all name one stored scheme and read the same (sections of one folio are one holding
+when they share a printed ISIN, an AMFI code, or a registrar's code unless both print different
+ISINs, directly or through another section; every such section is blocked, whatever their
+order); an
 existing folio of that number is under an AMC name that may or may not be the same fund house;
 the holding has transactions entered by hand; a row an earlier import stored now reads
 differently or is missing from the statement; or, after the rows are added, the lots oversell or
@@ -696,78 +699,99 @@ def _content(folio: CasFolio, cas: CasScheme, amfi_code: int) -> tuple[Any, ...]
     )
 
 
-def _repeated(session: Session, statement: CasStatement) -> dict[tuple[int, int], str]:
-    """Why a section is blocked because another section of the statement names the same folio
-    and scheme and reads differently, or cannot be checked, keyed by the folio's and the scheme's
-    place. Every such section is blocked, so which one the import meets first does not matter.
-    Identical sections are left alone: the second finds the first one's rows stored.
+# Registrar labels as casparser's scheme lookup maps them, so KFintech is Karvy.
+_REGISTRARS = {"FTAMIL": "FRANKLIN", "KFINTECH": "KARVY"}
+
+
+@dataclass(frozen=True)
+class _Section:
+    place: tuple[int, int]
+    amc: str
+    number: str
+    isin: str | None
+    amfi_codes: frozenset[int]
+    registrar: tuple[str, str] | None
+    read: tuple[int, tuple[Any, ...]] | None
+
+
+def _same_holding(one: _Section, two: _Section) -> bool:
+    """Whether two sections identify one holding: one folio and one printed ISIN, AMFI code or
+    registrar code. A registrar code alone does not tie two headings that print different ISINs,
+    since a registrar may give a scheme's plans or options one code.
     """
-    groups: dict[tuple[str, int], list[tuple[int, int, tuple[Any, ...]]]] = {}
-    named: dict[tuple[int, int], tuple[str, set[str | int]]] = {}
-    unnamed: list[tuple[int, int, str, set[str | int]]] = []
-    # Sections by the AMC, the folio and the registrar's own code for the scheme, which a
-    # heading prints whether or not it prints an ISIN.
-    registrar: dict[tuple[str, str, str, str], list[tuple[int, int]]] = {}
-    read: dict[tuple[int, int], tuple[int, tuple[Any, ...]]] = {}
+    if one.number != two.number or amcs.same(one.amc, two.amc) is False:
+        return False
+    if one.isin is not None and one.isin == two.isin:
+        return True
+    if one.amfi_codes & two.amfi_codes:
+        return True
+    differ = one.isin is not None and two.isin is not None and one.isin != two.isin
+    return one.registrar is not None and one.registrar == two.registrar and not differ
+
+
+def _repeated(session: Session, statement: CasStatement) -> dict[tuple[int, int], str]:
+    """Why a section is blocked because other sections of the statement identify the same
+    holding, keyed by the folio's and the scheme's place. Sections tied directly or through a
+    third are one holding. It imports once only when every section names the same stored scheme
+    and reads the same: the second finds the first one's rows stored. Otherwise every section is
+    blocked, so which one the import meets first does not matter.
+    """
+    sections = []
     for f, folio in enumerate(statement.folios):
-        number = "".join(folio.number.split())
         for s, cas in enumerate(folio.schemes):
-            printed = {code for code in (cas.isin, cas.amfi_code) if code is not None}
-            code = "".join(cas.rta_code.split()).casefold()
-            if code:
-                amc = " ".join(folio.amc.split()).casefold()
-                rta = " ".join(cas.rta.split()).casefold()
-                registrar.setdefault((amc, number, rta, code), []).append((f, s))
             found = resolve(session, cas, folio.amc)
-            if isinstance(found, Scheme):
-                key = (number, found.id)
-                content = _content(folio, cas, found.amfi_code)
-                groups.setdefault(key, []).append((f, s, content))
-                read[(f, s)] = (found.id, content)
-                stored = (found.isin_payout_or_growth, found.isin_reinvestment, found.amfi_code)
-                named[(f, s)] = (number, printed | {code for code in stored if code is not None})
-            else:
-                unnamed.append((f, s, number, printed))
-    refused = {}
-    for (number, _), sections in groups.items():
-        if len({content for _, _, content in sections}) > 1:
-            for f, s, _ in sections:
-                refused[(f, s)] = (
-                    f"The statement lists this scheme {len(sections)} times in folio {number}, "
-                    "and the lists differ, so which one is right cannot be told. Nothing of it "
-                    "is written."
+            scheme = found if isinstance(found, Scheme) else None
+            code = "".join(cas.rta_code.split()).upper()
+            rta = "".join(cas.rta.split()).upper()
+            sections.append(
+                _Section(
+                    place=(f, s),
+                    amc=folio.amc,
+                    number="".join(folio.number.split()),
+                    isin=cas.isin,
+                    # The stored scheme's code too, since two sections that name one scheme
+                    # write one holding.
+                    amfi_codes=frozenset(
+                        number
+                        for number in (cas.amfi_code, scheme.amfi_code if scheme else None)
+                        if number is not None
+                    ),
+                    registrar=(_REGISTRARS.get(rta, rta), code) if code else None,
+                    read=(scheme.id, _content(folio, cas, scheme.amfi_code)) if scheme else None,
                 )
-    # A section whose scheme cannot be named is never compared above, yet its codes can show it
-    # is the same holding, read differently. Then neither section's rows can be trusted.
-    for f, s, number, printed in unnamed:
-        siblings = [
-            place for place, (other, codes) in named.items() if other == number and printed & codes
-        ]
-        if not siblings:
-            continue
-        for place in [*siblings, (f, s)]:
-            refused[place] = (
-                f"The statement lists this scheme {len(siblings) + 1} times in folio {number}, "
-                "and one of them cannot be checked, so which one is right cannot be told. "
-                "Nothing of it is written."
             )
-    # Two sections that carry one registrar code in one folio are one holding even when a
-    # heading prints no ISIN or names another plan. Unless both name the same stored scheme
-    # and read the same, neither section's rows can be trusted.
-    for (_, number, _, _), places in registrar.items():
-        if len(places) < 2:
+    parent = list(range(len(sections)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, one in enumerate(sections):
+        for j in range(i + 1, len(sections)):
+            if _same_holding(one, sections[j]):
+                parent[root(j)] = root(i)
+    holdings: dict[int, list[_Section]] = {}
+    for i, section in enumerate(sections):
+        holdings.setdefault(root(i), []).append(section)
+    refused = {}
+    for tied in holdings.values():
+        if len(tied) < 2:
             continue
-        if any(place not in read for place in places):
+        reads = [section.read for section in tied]
+        if any(read is None for read in reads):
             why = "one of them cannot be checked"
-        elif len({read[place] for place in places}) > 1:
+        elif len({read[0] for read in reads if read is not None}) > 1:
+            why = "they name different schemes"
+        elif len(set(reads)) > 1:
             why = "the lists differ"
         else:
             continue
-        for place in places:
-            refused.setdefault(
-                place,
-                f"The statement lists this scheme {len(places)} times in folio {number}, and "
-                f"{why}, so which one is right cannot be told. Nothing of it is written.",
+        for section in tied:
+            refused[section.place] = (
+                f"The statement lists this scheme {len(tied)} times in folio {section.number}, "
+                f"and {why}, so which one is right cannot be told. Nothing of it is written."
             )
     return refused
 
