@@ -632,6 +632,44 @@ def test_a_section_that_cannot_be_checked_blocks_its_siblings_of_one_holding(
     assert lots(session) == []
 
 
+@pytest.mark.parametrize("unnamed_first", [False, True], ids=["unnamed-second", "unnamed-first"])
+def test_a_section_with_no_isin_blocks_a_sibling_with_its_registrar_code(
+    session: Session, stored: dict[int, Scheme], unnamed_first: bool
+) -> None:
+    # Both headings carry CAMS code X1. The second prints no ISIN, spells "direct" in lower
+    # case and prints another February stamp duty.
+    sections = [
+        CasSchemeSpec(rows=SIPS, rta_code="X1"),
+        CasSchemeSpec(
+            name="Alpha Nifty 50 Index Fund - direct Plan - Growth",
+            isin=None,
+            amfi=None,
+            rows=[*SIPS[:3], stamp("2026-02-05", "0.07")],
+            rta_code="X1",
+        ),
+    ]
+    if unnamed_first:
+        sections.reverse()
+    repeated = (
+        "The statement lists this scheme 2 times in folio 1234567/89, and one of them cannot be "
+        "checked, so which one is right cannot be told. Nothing of it is written."
+    )
+
+    result = load(session, statement({ALPHA: sections}))
+
+    assert sorted(o.reasons for o in result.outcomes) == [
+        (repeated,),
+        (
+            "The statement prints no ISIN for it, so which scheme it is cannot be told; "
+            "casparser's guess from its name is not used.",
+            repeated,
+        ),
+    ]
+    assert {o.verdict for o in result.outcomes} == {Verdict.BLOCKED}
+    assert rows(session) == []
+    assert lots(session) == []
+
+
 def test_two_identical_sections_of_one_holding_import_it_once(
     session: Session, stored: dict[int, Scheme]
 ) -> None:

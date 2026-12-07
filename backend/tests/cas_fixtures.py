@@ -70,6 +70,9 @@ class CasSchemeSpec:
     closing_calculated: str | None = None
     # Warning codes as the child writes them.
     warnings: list[dict[str, Any]] = field(default_factory=list)
+    # The registrar's code for the scheme. None makes one from the name, so two schemes of one
+    # folio carry two codes.
+    rta_code: str | None = None
 
     def as_json(self, valued_on: str) -> dict[str, Any]:
         balance = Decimal(self.opening)
@@ -94,7 +97,8 @@ class CasSchemeSpec:
             "isin": self.isin,
             "amfi": self.amfi,
             "rta": "CAMS",
-            "rta_code": "X1",
+            "rta_code": self.rta_code
+            or "X" + hashlib.sha256(self.name.encode()).hexdigest()[:6].upper(),
             "advisor": "DIRECT",
             "open": self.opening,
             "close": self.closing if self.closing is not None else str(balance),

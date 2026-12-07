@@ -705,15 +705,25 @@ def _repeated(session: Session, statement: CasStatement) -> dict[tuple[int, int]
     groups: dict[tuple[str, int], list[tuple[int, int, tuple[Any, ...]]]] = {}
     named: dict[tuple[int, int], tuple[str, set[str | int]]] = {}
     unnamed: list[tuple[int, int, str, set[str | int]]] = []
+    # Sections by the AMC, the folio and the registrar's own code for the scheme, which a
+    # heading prints whether or not it prints an ISIN.
+    registrar: dict[tuple[str, str, str, str], list[tuple[int, int]]] = {}
+    read: dict[tuple[int, int], tuple[int, tuple[Any, ...]]] = {}
     for f, folio in enumerate(statement.folios):
         number = "".join(folio.number.split())
         for s, cas in enumerate(folio.schemes):
             printed = {code for code in (cas.isin, cas.amfi_code) if code is not None}
+            code = "".join(cas.rta_code.split()).casefold()
+            if code:
+                amc = " ".join(folio.amc.split()).casefold()
+                rta = " ".join(cas.rta.split()).casefold()
+                registrar.setdefault((amc, number, rta, code), []).append((f, s))
             found = resolve(session, cas, folio.amc)
             if isinstance(found, Scheme):
                 key = (number, found.id)
                 content = _content(folio, cas, found.amfi_code)
                 groups.setdefault(key, []).append((f, s, content))
+                read[(f, s)] = (found.id, content)
                 stored = (found.isin_payout_or_growth, found.isin_reinvestment, found.amfi_code)
                 named[(f, s)] = (number, printed | {code for code in stored if code is not None})
             else:
@@ -740,6 +750,24 @@ def _repeated(session: Session, statement: CasStatement) -> dict[tuple[int, int]
                 f"The statement lists this scheme {len(siblings) + 1} times in folio {number}, "
                 "and one of them cannot be checked, so which one is right cannot be told. "
                 "Nothing of it is written."
+            )
+    # Two sections that carry one registrar code in one folio are one holding even when a
+    # heading prints no ISIN or names another plan. Unless both name the same stored scheme
+    # and read the same, neither section's rows can be trusted.
+    for (_, number, _, _), places in registrar.items():
+        if len(places) < 2:
+            continue
+        if any(place not in read for place in places):
+            why = "one of them cannot be checked"
+        elif len({read[place] for place in places}) > 1:
+            why = "the lists differ"
+        else:
+            continue
+        for place in places:
+            refused.setdefault(
+                place,
+                f"The statement lists this scheme {len(places)} times in folio {number}, and "
+                f"{why}, so which one is right cannot be told. Nothing of it is written.",
             )
     return refused
 
