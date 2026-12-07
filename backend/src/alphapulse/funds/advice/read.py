@@ -682,7 +682,7 @@ def _candidates(
     the same units on each day their cost can change; and for each such day, the oldest units
     that add no tax or load today beyond selling them then (units at a loss, long-term units
     whose gain fits what is left of this year's allowance and of the losses, and units taxed the
-    same on both days) with the rest on that day.
+    same on both days) with the rest on that day, at each size the sizing rules give.
     """
     today = now.astimezone(IST).date()
     left = _allowance_left(full)
@@ -744,9 +744,9 @@ def _candidates(
                     and (not _in_allowance(lot) or no_new_allowance),
                 )
             )
-        first = rule.allowance_units(lots, (left or Decimal(0)) + _unabsorbed(full))
-        if 0 < first < free:
-            priced((first, None, Decimal(0)), (free - first, day, first))
+        for first in rule.first_legs(lots, left or Decimal(0), _unabsorbed(full)):
+            if 0 < first < free:
+                priced((first, None, Decimal(0)), (free - first, day, first))
     return found
 
 

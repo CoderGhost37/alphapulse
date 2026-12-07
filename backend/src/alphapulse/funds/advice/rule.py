@@ -1066,11 +1066,18 @@ def _part(lot: SaleLot, gain: Decimal) -> Decimal:
     return (lot.units * gain / lot.gain).quantize(UNIT_PLACES, ROUND_DOWN)
 
 
-def allowance_units(lots: Sequence[SaleLot], allowance: Decimal) -> Decimal:
+def allowance_units(
+    lots: Sequence[SaleLot],
+    allowance: Decimal,
+    *,
+    losses: bool = True,
+    same_later: bool = True,
+) -> Decimal:
     """The oldest units that add no tax or load today beyond selling them later: units at a loss,
-    whose loss shelters as much gain again, long-term units whose gain fits `allowance`, and
-    units that cost the same tax today as then. They are the first leg of a plan that sells the
-    rest on a later day. It stops at the first other lot, or one whose exit load falls by then.
+    whose loss shelters as much gain again when `losses`, long-term units whose gain fits
+    `allowance`, and units that cost the same tax today as then when `same_later`. They are the
+    first leg of a plan that sells the rest on a later day. It stops at the first other lot, or
+    one whose exit load falls by then.
     """
     units, left = Decimal(0), allowance
     for lot in lots:
@@ -1078,13 +1085,14 @@ def allowance_units(lots: Sequence[SaleLot], allowance: Decimal) -> Decimal:
             break
         if lot.gain <= 0:
             units += lot.units
-            left -= lot.gain
+            if losses:
+                left -= lot.gain
             continue
         if lot.in_allowance and lot.gain <= left:
             units += lot.units
             left -= lot.gain
             continue
-        if lot.same_later:
+        if same_later and lot.same_later:
             units += lot.units
             if lot.in_allowance:
                 left = Decimal(0)
@@ -1093,6 +1101,26 @@ def allowance_units(lots: Sequence[SaleLot], allowance: Decimal) -> Decimal:
             units += _part(lot, left)
         break
     return units
+
+
+def first_legs(lots: Sequence[SaleLot], allowance: Decimal, unabsorbed: Decimal) -> list[Decimal]:
+    """Every size the sizing rules give a split's first leg, smallest first: with and without
+    the losses counted (a loss in the first leg, and `unabsorbed`, the year's losses no other
+    gain takes), and with and without the lots that cost the same later. Which is cheapest turns
+    on the gains and losses of both years, so each is priced.
+    """
+    return sorted(
+        {
+            allowance_units(
+                lots,
+                allowance + (unabsorbed if losses else Decimal(0)),
+                losses=losses,
+                same_later=same_later,
+            )
+            for losses in (False, True)
+            for same_later in (False, True)
+        }
+    )
 
 
 def _waiting(plan: SalePlan, yearly: Decimal | None, today: date) -> Decimal:
@@ -1136,7 +1164,8 @@ def when(
     held_units: Decimal | None = None,
 ) -> When:
     """When to act on a verdict. `plans` are the candidate sales, priced by the tax preview, the
-    first selling every unit free to sell today. The cheapest wins, ties to the earliest day.
+    first selling every unit free to sell today. The cheapest wins, ties to the earliest day and
+    then the smaller first leg.
     For a switch or a dearer index fund the cost of staying in the costlier plan until each
     leg's day counts too, on the units the plans sell (`held_units` is the whole holding, so
     locked units no plan sells are left out), and the winning plan, waiting included, must cost
@@ -1169,7 +1198,10 @@ def when(
         for plan in plans
         if (cost := plan.cost) is not None
     ]
-    best, cost, total = min(priced, key=lambda found: (found[2], found[0].on, found[0].legs[0].on))
+    best, cost, total = min(
+        priced,
+        key=lambda found: (found[2], found[0].on, found[0].legs[0].on, found[0].legs[0].units),
+    )
     weighs = (
         judged.verdict is FundVerdict.SWITCH_TO_DIRECT or judged.reason is FundReason.INDEX_DEARER
     )

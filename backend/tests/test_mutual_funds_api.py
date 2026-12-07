@@ -740,6 +740,83 @@ def test_a_credit_risk_exit_does_not_wait_behind_one_recent_lot_with_an_exit_loa
     assert rest["units"] == "370" and rest["on"] > "2027-11-19"
 
 
+def test_a_split_prices_its_first_leg_with_and_without_the_lots_that_cost_the_same_later(
+    client: TestClient, clean_ops: Engine, tmp_path: Path
+) -> None:
+    with Session(clean_ops) as session, session.begin():
+        credit = add_scheme(
+            session,
+            3101,
+            "Some Credit Risk Fund",
+            "Debt Scheme - Credit Risk Fund",
+            SchemeTaxClass.SPECIFIED_DEBT_FUND,
+            rate="0.005",
+        )
+        add_ter(session, RawStore(tmp_path), [credit], "1.00", "1.00")
+        set_schedule(
+            session,
+            3101,
+            Schedule(
+                unit=ExitLoadUnit.MONTHS,
+                tiers=(Tier(12, D(1)),),
+                document_url="https://example.com/sid.pdf",
+                checked_on=date(2026, 12, 1),
+                note=None,
+            ),
+            now=NOW,
+        )
+    profile = ok(client.get("/api/tax/profile"))
+    profile.pop("updated_at")
+    ok(client.put("/api/tax/profile", json=profile | {"realised_stcg_equity": "10000"}))
+    account_id = folio(client)
+    # At the NAV of 13.4885: a 10,000 loss, a 10,000 gain, and a 10,000 loss on a recent lot
+    # whose 1% exit load ends in November 2027, all taxed at the slab rate.
+    buy(client, account_id, 3101, "2024-05-10", "14.4885", quantity="10000")
+    buy(client, account_id, 3101, "2024-06-10", "12.4885", quantity="10000")
+    buy(client, account_id, 3101, "2026-11-20", "14.4885", quantity="10000")
+
+    found = held(ok(client.get("/api/mutual-funds/advice")), 3101)
+
+    # The first loss offsets this year's 10,000 of gains and the recent loss the middle lot's
+    # gain next year, with no exit load. Sized only with the middle lot, the first leg was
+    # every unit, and the plan paid 1,348.85 of exit load for the same tax.
+    assert (found["verdict"], found["reason"]) == ("exit_misfit", "credit_risk")
+    assert found["when"]["kind"] == "split"
+    part, rest = found["legs"]
+    assert (part["on"], part["units"], part["load"]) == ("2026-12-07", "10000", "0.00")
+    assert (rest["units"], rest["load"]) == ("20000", "0.00")
+    assert rest["on"] > "2027-11-19"
+    assert D(part["tax"]) + D(rest["tax"]) == D(found["now"]["tax"]) < 0
+
+
+def test_a_losing_lot_goes_alone_when_this_years_long_term_gains_are_past_the_allowance(
+    client: TestClient,
+) -> None:
+    profile = ok(client.get("/api/tax/profile"))
+    profile.pop("updated_at")
+    ok(client.put("/api/tax/profile", json=profile | {"realised_ltcg_equity": "200000"}))
+    account_id = folio(client)
+    # At the sector fund's NAV of 16.1299: a 40,000 long-term loss, 1,00,000 of long-term gain
+    # and 50 on one recent SIP lot.
+    buy(client, account_id, SECTOR, "2024-05-10", "18.1299", quantity="20000")
+    buy(client, account_id, SECTOR, "2024-06-10", "14.1299", quantity="50000")
+    buy(client, account_id, SECTOR, "2026-11-20", "14.1299", quantity="25")
+
+    found = held(ok(client.get("/api/mutual-funds/advice")), SECTOR)
+
+    # The loss alone today lowers the tax on this year's gains; the gain fits next year's
+    # allowance. Counting the loss against 40,000 of gain today, the plan saved nothing.
+    assert found["when"]["kind"] == "split"
+    part, rest = found["legs"]
+    assert (part["on"], part["units"], rest["units"], rest["tax"]) == (
+        "2026-12-07",
+        "20000",
+        "50025",
+        "0.00",
+    )
+    assert D(part["tax"]) < 0
+
+
 def test_a_split_is_sized_from_the_allowance_left_after_loss_set_off(client: TestClient) -> None:
     profile = ok(client.get("/api/tax/profile"))
     profile.pop("updated_at")

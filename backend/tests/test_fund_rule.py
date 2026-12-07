@@ -845,6 +845,30 @@ class TestWhen:
         ]
         assert rule.allowance_units(spent, D(0)) == D(100)
 
+    def test_the_first_leg_is_offered_at_every_size_the_sizing_rules_give(self) -> None:
+        # A long-term loss, a long-term gain this year's spent allowance cannot take, and a
+        # recent lot whose exit load ends by the later day.
+        lots = [
+            SaleLot(D(20), D(-40000), False),
+            SaleLot(D(100), D(100000), True),
+            SaleLot(D(1), D(50), False, load_falls=True),
+        ]
+        # Without the loss counted the losing lot goes alone; counting it, 40,000 of gain too.
+        assert rule.first_legs(lots, D(0), D(0)) == [D(20), D(60)]
+        # A slab-rate lot that costs the same later goes too, or waits.
+        debt = [
+            SaleLot(D(10), D(-100), False),
+            SaleLot(D(10), D(100), False, same_later=True),
+            SaleLot(D(10), D(-100), False, load_falls=True),
+        ]
+        assert rule.first_legs(debt, D(0), D(0)) == [D(10), D(20)]
+
+    def test_equal_splits_on_one_day_go_to_the_smaller_first_leg(self) -> None:
+        small = sale(leg(TODAY, "0", units="20"), leg(APRIL, "0", units="80"))
+        large = sale(leg(TODAY, "0", units="60"), leg(APRIL, "0", units="40"))
+        found = rule.when(self.misfit, held(self.f), [today("500"), large, small], TODAY, D(1))
+        assert (found.kind, found.plan) == (WhenKind.SPLIT, small)
+
     def test_the_next_allowance_is_the_next_first_of_april(self) -> None:
         assert rule.next_allowance(date(2027, 3, 31)) == date(2027, 4, 1)
         assert rule.next_allowance(date(2027, 4, 1)) == date(2028, 4, 1)
