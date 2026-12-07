@@ -718,23 +718,27 @@ class _Section:
 
 
 def _same_holding(one: _Section, two: _Section) -> bool:
-    """Whether two sections identify one holding: one folio, under one AMC or naming one stored
-    scheme, and one printed ISIN, AMFI code or registrar code, or a printed ISIN that is either
-    ISIN of the scheme the other names. That last holds for a heading that failed its checks too,
-    so it still blocks the holding it prints. A registrar code alone does not tie two headings
+    """Whether two sections identify one holding: one folio, naming one stored scheme, or one
+    printed ISIN or a printed ISIN that is either ISIN of the scheme the other names, or, under
+    one AMC, one AMFI code or registrar code. The ISIN tie holds for a heading that failed its
+    checks too, so it still blocks the holding it prints, and under an AMC that may or may not be
+    the same, since an ISIN names one scheme. A registrar code alone does not tie two headings
     that print different ISINs, since a registrar may give a scheme's plans or options one code.
     """
     if one.number != two.number:
         return False
     if one.scheme is not None and one.scheme == two.scheme:
         return True
-    # An AMC that may or may not be the same could join two fund houses' folios.
-    if amcs.same(one.amc, two.amc) is not True:
+    amc = amcs.same(one.amc, two.amc)
+    if amc is False:
         return False
     if one.isin is not None and (one.isin == two.isin or one.isin in two.scheme_isins):
         return True
     if two.isin is not None and two.isin in one.scheme_isins:
         return True
+    # A code alone under an AMC that may or may not be the same could join two fund houses.
+    if amc is not True:
+        return False
     if one.amfi_codes & two.amfi_codes:
         return True
     differ = one.isin is not None and two.isin is not None and one.isin != two.isin

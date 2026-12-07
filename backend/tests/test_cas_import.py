@@ -846,6 +846,57 @@ def test_a_heading_that_fails_its_checks_still_ties_by_the_other_isin_of_its_sib
     assert lots(session, 900005) == []
 
 
+@pytest.mark.parametrize("failed_first", [False, True], ids=["failed-second", "failed-first"])
+@pytest.mark.parametrize("printed", ["INF000C01CA1", "INF000C01CB9"], ids=["same", "other"])
+def test_a_failed_heading_under_an_amc_that_may_be_the_same_ties_by_either_isin_of_the_scheme(
+    session: Session, stored: dict[int, Scheme], failed_first: bool, printed: str
+) -> None:
+    # As above, but the failed heading sits under a name that may or may not be the stored
+    # scheme's fund house, as "DSP Investment Managers" may be "DSP". It prints the valid
+    # section's ISIN or the scheme's other ISIN, and no AMFI code.
+    stored_scheme(
+        session,
+        900005,
+        "INF000C01CA1",
+        "Alpha Credit Risk Fund - Direct Plan - Weekly IDCW",
+        "Alpha Mutual Fund",
+        reinvestment="INF000C01CB9",
+        option="IDCW",
+    )
+    folios = {
+        ALPHA: [
+            CasSchemeSpec(
+                name="Alpha Credit Risk Fund - Direct Plan - Weekly IDCW",
+                isin="INF000C01CA1",
+                amfi="900005",
+                rows=SIPS,
+                rta_code="D751",
+            )
+        ],
+        ("Alpha Investment", ALPHA[1]): [
+            CasSchemeSpec(
+                name="Alpha Credit Risk Fund - Regular Plan - Weekly IDCW Reinvestment",
+                isin=printed,
+                amfi=None,
+                rows=[*SIPS[:3], stamp("2026-02-05", "0.07")],
+                rta_code="D751",
+            )
+        ],
+    }
+    if failed_first:
+        folios = dict(reversed(folios.items()))
+
+    result = load(session, statement(folios))
+
+    assert {o.verdict for o in result.outcomes} == {Verdict.BLOCKED}
+    assert all(
+        any("lists this scheme 2 times in folio 1234567/89" in r for r in o.reasons)
+        for o in result.outcomes
+    )
+    assert rows(session, 900005) == []
+    assert lots(session, 900005) == []
+
+
 def test_an_amc_that_may_be_either_of_two_does_not_tie_their_folios(
     session: Session, stored: dict[int, Scheme]
 ) -> None:
