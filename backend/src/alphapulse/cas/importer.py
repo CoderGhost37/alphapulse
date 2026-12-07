@@ -38,14 +38,14 @@ statement's period; casparser's own check that the rows add up to the printed ru
 failed; the statement opens with units and the CAS rows stored before its start do not end at
 exactly that balance; no ISIN was printed, or it names no stored scheme, more than one, or one
 whose plan, option or AMC differs; other sections of the statement identify the same holding
-and do not all name one stored scheme and read the same (sections of one folio are one holding
-when they share a printed ISIN, an AMFI code, or a registrar's code unless both print different
-ISINs, directly or through another section; every such section is blocked, whatever their
-order); an
-existing folio of that number is under an AMC name that may or may not be the same fund house;
-the holding has transactions entered by hand; a row an earlier import stored now reads
-differently or is missing from the statement; or, after the rows are added, the lots oversell or
-do not hold exactly the statement's closing units on its last day.
+and do not all name one stored scheme and read the same (sections of one folio, under one AMC
+or naming one stored scheme, are one holding when they share a printed ISIN, an AMFI code, or a
+registrar's code unless both print different ISINs, or when one prints an ISIN of the scheme the
+other names, directly or through another section; every such section is blocked, whatever their
+order); an existing folio of that number is under an AMC name that may or may not be the same
+fund house; the holding has transactions entered by hand; a row an earlier import stored now
+reads differently or is missing from the statement; or, after the rows are added, the lots
+oversell or do not hold exactly the statement's closing units on its last day.
 
 The whole import runs in one savepoint and each scheme in one inside it, so a failure leaves
 the earlier book as it was, and a check rolls everything back.
@@ -711,17 +711,29 @@ class _Section:
     isin: str | None
     amfi_codes: frozenset[int]
     registrar: tuple[str, str] | None
+    # The stored scheme the section names, and both its ISINs.
+    scheme: int | None
+    scheme_isins: frozenset[str]
     read: tuple[int, tuple[Any, ...]] | None
 
 
 def _same_holding(one: _Section, two: _Section) -> bool:
-    """Whether two sections identify one holding: one folio and one printed ISIN, AMFI code or
-    registrar code. A registrar code alone does not tie two headings that print different ISINs,
-    since a registrar may give a scheme's plans or options one code.
+    """Whether two sections identify one holding: one folio, under one AMC or naming one stored
+    scheme, and one printed ISIN, AMFI code or registrar code, or a printed ISIN that is either
+    ISIN of the scheme the other names. That last holds for a heading that failed its checks too,
+    so it still blocks the holding it prints. A registrar code alone does not tie two headings
+    that print different ISINs, since a registrar may give a scheme's plans or options one code.
     """
-    if one.number != two.number or amcs.same(one.amc, two.amc) is False:
+    if one.number != two.number:
         return False
-    if one.isin is not None and one.isin == two.isin:
+    if one.scheme is not None and one.scheme == two.scheme:
+        return True
+    # An AMC that may or may not be the same could join two fund houses' folios.
+    if amcs.same(one.amc, two.amc) is not True:
+        return False
+    if one.isin is not None and (one.isin == two.isin or one.isin in two.scheme_isins):
+        return True
+    if two.isin is not None and two.isin in one.scheme_isins:
         return True
     if one.amfi_codes & two.amfi_codes:
         return True
@@ -757,6 +769,16 @@ def _repeated(session: Session, statement: CasStatement) -> dict[tuple[int, int]
                         if number is not None
                     ),
                     registrar=(_REGISTRARS.get(rta, rta), code) if code else None,
+                    scheme=scheme.id if scheme else None,
+                    scheme_isins=frozenset(
+                        isin
+                        for isin in (
+                            (scheme.isin_payout_or_growth, scheme.isin_reinvestment)
+                            if scheme
+                            else ()
+                        )
+                        if isin is not None
+                    ),
                     read=(scheme.id, _content(folio, cas, scheme.amfi_code)) if scheme else None,
                 )
             )

@@ -43,7 +43,7 @@ from alphapulse.ledger import accounts
 from alphapulse.ledger import transactions as ledger
 from alphapulse.ledger.transactions import Entry, SchemeRef
 from alphapulse.models import Account, AuditLog, CasImport, Lot, Scheme, Transaction
-from alphapulse.models.enums import AccountKind, Source, TransactionType
+from alphapulse.models.enums import AccountKind, SchemePlan, Source, TransactionType
 
 D = Decimal
 NOW = datetime(2026, 12, 7, 10, 0, tzinfo=IST)
@@ -765,6 +765,176 @@ def test_a_section_tied_through_a_third_is_blocked_with_the_rest_of_its_holding(
     )
     assert rows(session) == []
     assert lots(session) == []
+
+
+def stored_scheme(
+    session: Session,
+    amfi_code: int,
+    isin: str,
+    name: str,
+    amc: str,
+    *,
+    reinvestment: str | None = None,
+    option: str = "Growth",
+) -> Scheme:
+    row = Scheme(
+        amfi_code=amfi_code,
+        isin_payout_or_growth=isin,
+        isin_reinvestment=reinvestment,
+        name=name,
+        plan=SchemePlan.DIRECT,
+        option=option,
+        amc=amc,
+        category="Debt Scheme - Credit Risk Fund",
+    )
+    session.add(row)
+    session.flush()
+    return row
+
+
+@pytest.mark.parametrize("failed_first", [False, True], ids=["failed-second", "failed-first"])
+def test_a_heading_that_fails_its_checks_still_ties_by_the_other_isin_of_its_siblings_scheme(
+    session: Session, stored: dict[int, Scheme], failed_first: bool
+) -> None:
+    # One AMFI scheme lists a payout and a reinvestment ISIN, as AMFI 119086 does. casparser's
+    # table knows only the payout ISIN, so the reinvestment heading carries no AMFI code, and
+    # both carry CAMS code D751. The reinvestment heading calls the direct plan regular and
+    # prints another February stamp duty.
+    stored_scheme(
+        session,
+        900005,
+        "INF000C01CA1",
+        "Alpha Credit Risk Fund - Direct Plan - Weekly IDCW",
+        "Alpha Mutual Fund",
+        reinvestment="INF000C01CB9",
+        option="IDCW",
+    )
+    sections = [
+        CasSchemeSpec(
+            name="Alpha Credit Risk Fund - Direct Plan - Weekly IDCW",
+            isin="INF000C01CA1",
+            amfi="900005",
+            rows=SIPS,
+            rta_code="D751",
+        ),
+        CasSchemeSpec(
+            name="Alpha Credit Risk Fund - Regular Plan - Weekly IDCW Reinvestment",
+            isin="INF000C01CB9",
+            amfi=None,
+            rows=[*SIPS[:3], stamp("2026-02-05", "0.07")],
+            rta_code="D751",
+        ),
+    ]
+    if failed_first:
+        sections.reverse()
+    repeated = (
+        "The statement lists this scheme 2 times in folio 1234567/89, and one of them cannot be "
+        "checked, so which one is right cannot be told. Nothing of it is written."
+    )
+
+    result = load(session, statement({ALPHA: sections}))
+
+    assert sorted(o.reasons for o in result.outcomes) == [
+        (
+            "The statement calls it a regular plan but AMFI scheme 900005 is the direct plan.",
+            repeated,
+        ),
+        (repeated,),
+    ]
+    assert {o.verdict for o in result.outcomes} == {Verdict.BLOCKED}
+    assert rows(session, 900005) == []
+    assert lots(session, 900005) == []
+
+
+def test_an_amc_that_may_be_either_of_two_does_not_tie_their_folios(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    # Two fund houses' folios share a number and a registrar code. A third heading, under a name
+    # that may be either fund house, prints no ISIN.
+    stored_scheme(
+        session, 900006, "INF000D01DA1", "Alpha Equity Fund - Direct Plan - Growth", "Alpha Equity"
+    )
+    stored_scheme(
+        session,
+        900007,
+        "INF000E01EA1",
+        "Alpha Savings Fund - Direct Plan - Growth",
+        "Alpha Savings",
+    )
+    folios = {
+        ("Alpha Equity Mutual Fund", ALPHA[1]): [
+            CasSchemeSpec(
+                name="Alpha Equity Fund - Direct Plan - Growth",
+                isin="INF000D01DA1",
+                amfi="900006",
+                rows=SIPS,
+                rta_code="X1",
+            )
+        ],
+        ("Alpha Savings Mutual Fund", ALPHA[1]): [
+            CasSchemeSpec(
+                name="Alpha Savings Fund - Direct Plan - Growth",
+                isin="INF000E01EA1",
+                amfi="900007",
+                rows=[buy("2026-01-10", "1000.00", "1.000", "1000.00", "PURCHASE")],
+                rta_code="X1",
+            )
+        ],
+        ("Alpha Mutual Fund", ALPHA[1]): [
+            CasSchemeSpec(
+                name="Alpha Fund - Direct Plan - Growth",
+                isin=None,
+                amfi=None,
+                rows=SIPS,
+                rta_code="X1",
+            )
+        ],
+    }
+
+    result = load(session, statement(folios))
+
+    assert {o.name: (o.verdict, o.held, o.reasons) for o in result.outcomes} == {
+        "Alpha Equity Fund - Direct Plan - Growth": (Verdict.IMPORTED, D("19.5"), ()),
+        "Alpha Savings Fund - Direct Plan - Growth": (Verdict.IMPORTED, D("1.000"), ()),
+        "Alpha Fund - Direct Plan - Growth": (
+            Verdict.BLOCKED,
+            None,
+            (
+                "The statement prints no ISIN for it, so which scheme it is cannot be told; "
+                "casparser's guess from its name is not used.",
+            ),
+        ),
+    }
+    assert sum(row.quantity for row in rows(session, 900006)) == D("19.5")
+    assert [row.quantity for row in rows(session, 900007)] == [D(1)]
+
+
+def test_sections_that_name_one_stored_scheme_are_one_holding_under_two_amc_headings(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    # Each heading may be the stored scheme's Alpha Mutual Fund, but the two are told apart, as
+    # Mirae Asset Global and Mirae Asset Investment are. The second prints another February
+    # stamp duty.
+    folios = {
+        ("Alpha Global", ALPHA[1]): [CasSchemeSpec(rows=SIPS)],
+        ("Alpha Investment", ALPHA[1]): [
+            CasSchemeSpec(rows=[*SIPS[:3], stamp("2026-02-05", "0.07")])
+        ],
+    }
+
+    result = load(session, statement(folios))
+
+    assert [o.verdict for o in result.outcomes] == [Verdict.BLOCKED] * 2
+    assert all(
+        o.reasons
+        == (
+            "The statement lists this scheme 2 times in folio 1234567/89, and the lists differ, "
+            "so which one is right cannot be told. Nothing of it is written.",
+        )
+        for o in result.outcomes
+    )
+    assert rows(session) == []
+    assert count(session, Account) == 0
 
 
 def test_two_identical_sections_of_one_holding_import_it_once(
