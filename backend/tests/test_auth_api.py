@@ -93,6 +93,9 @@ PORTFOLIO_ROUTES = {
     ("GET", "/api/audit-log"),
     ("POST", "/api/trendcalm/advice"),
     ("GET", "/api/overview"),
+    ("GET", "/api/mutual-funds/advice"),
+    ("PUT", "/api/mutual-funds/goals/{bucket}"),
+    ("PUT", "/api/mutual-funds/holdings/{account_id}/{amfi_code}/bucket"),
 }
 # Routes anyone logged in may read that could name a holding, so they read the lock and leave
 # it out. Each has a test of what it leaves out.

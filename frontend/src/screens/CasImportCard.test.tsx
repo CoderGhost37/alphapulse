@@ -162,7 +162,10 @@ describe('CAS upload on Portfolio', () => {
     await user.upload(form.getByLabelText('Detailed CAS (PDF)'), statementFile())
     await user.type(form.getByLabelText('Statement password'), 'Tulip-Orbit-7319')
     expect(form.getByRole('button', { name: 'Import' })).toBeDisabled()
+    // Advice read before the import, as a visit to Mutual funds leaves it.
+    queryClient.setQueryData(['mutual-funds', 'advice'], { holdings: [] })
     await user.click(form.getByRole('button', { name: 'Check' }))
+    expect(queryClient.getQueryState(['mutual-funds', 'advice'])?.isInvalidated).toBe(false)
 
     expect(await screen.findByText(/Checked, nothing written: 1 scheme would be imported with 24 transactions, 0 already imported, 1 blocked\./)).toBeInTheDocument()
     const table = within(screen.getByRole('table', { name: 'Schemes in the statement' }))
@@ -182,6 +185,8 @@ describe('CAS upload on Portfolio', () => {
         { check: 'false', fields: { file: 'file:cas.pdf', password: 'Tulip-Orbit-7319', digest: 'abc123' } },
       ]),
     )
+    // A confirmed import, one that blocked a scheme included, makes the fund advice read again.
+    expect(queryClient.getQueryState(['mutual-funds', 'advice'])?.isInvalidated).toBe(true)
     // The mutations the cache keeps cannot send the statement again: they hold neither it nor the password.
     const kept = queryClient.getMutationCache().getAll()
     expect(kept.length).toBeGreaterThan(0)

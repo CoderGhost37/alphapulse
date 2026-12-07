@@ -474,6 +474,7 @@ CLEAN_OPS_TABLES = (
     "amfi_nav_fetch",
     "amfi_history_window",
     "fund_metric_snapshot",
+    "fund_goal",
     "amfi_ter",
     "amfi_ter_link",
     "amfi_ter_line",

@@ -1,4 +1,4 @@
-import { ChartNoAxesColumnIncreasing, Bell, Briefcase, CalendarCheck, CalendarDays, ChartLine, LayoutDashboard, Layers, Settings, Waves } from 'lucide-react'
+import { ChartNoAxesColumnIncreasing, Bell, Briefcase, CalendarCheck, CalendarDays, ChartLine, LayoutDashboard, Layers, PiggyBank, Settings, Waves } from 'lucide-react'
 import { AdvancedListScreen } from './AdvancedListScreen'
 import { BacktestingScreen } from './BacktestingScreen'
 import { CandidatesScreen } from './CandidatesScreen'
@@ -8,6 +8,7 @@ import { FundsScreen } from './FundsScreen'
 import { HoldingsScreen } from './HoldingsScreen'
 import { JournalScreen } from './JournalScreen'
 import { MarketScreen } from './MarketScreen'
+import { MutualFundsScreen } from './MutualFundsScreen'
 import { NewsScreen } from './NewsScreen'
 import { OverviewScreen } from './OverviewScreen'
 import { RulesScreen } from './RulesScreen'
@@ -78,6 +79,15 @@ export const ENTRIES: readonly Entry[] = [
     label: 'Backtesting',
     icon: ChartNoAxesColumnIncreasing,
     component: BacktestingScreen,
+  },
+  {
+    kind: 'screen',
+    id: 'mutualfunds',
+    path: '/mutual-funds',
+    label: 'Mutual funds',
+    icon: PiggyBank,
+    component: MutualFundsScreen,
+    locked: true,
   },
   {
     kind: 'tabs',

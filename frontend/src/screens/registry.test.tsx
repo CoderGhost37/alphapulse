@@ -13,6 +13,7 @@ const SIDEBAR = [
   ['Fund picks', '/picks'],
   ['Trend 20', '/trend-20'],
   ['Backtesting', '/backtesting'],
+  ['Mutual funds', '/mutual-funds'],
   ['Portfolio', '/portfolio'],
   ['Market', '/market'],
   ['Alerts', '/alerts'],
@@ -48,6 +49,7 @@ const PAGES: readonly (readonly [string, string])[] = [
   ['Fund picks', '/picks'],
   ['Trend 20', '/trend-20'],
   ['Backtesting', '/backtesting'],
+  ['Mutual funds', '/mutual-funds'],
   ['Alerts', '/alerts'],
   ...SECTIONS.flatMap((section): (readonly [string, string])[] => [...section.tabs]),
   ...OFF_SIDEBAR,
@@ -82,7 +84,7 @@ describe('registry', () => {
 })
 
 describe('sidebar', () => {
-  it('shows eight entries in order and nothing else', () => {
+  it('shows eleven entries in order and nothing else', () => {
     renderApp('/')
     const links = mainNav().getAllByRole('link')
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual(SIDEBAR)

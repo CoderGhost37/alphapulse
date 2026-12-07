@@ -58,9 +58,11 @@ export function useUploadCas(holder: CasHolder) {
     },
     onSuccess: async (result) => {
       if (result.checked_only) return
+      // A confirmed import changes what the fund advice withholds, even when it only blocked.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['holdings'] }),
         queryClient.invalidateQueries({ queryKey: ['cas'] }),
+        queryClient.invalidateQueries({ queryKey: ['mutual-funds', 'advice'] }),
       ])
     },
   })
