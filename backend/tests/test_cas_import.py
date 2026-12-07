@@ -1555,6 +1555,24 @@ def test_a_folio_listed_with_only_an_empty_scheme_is_still_covered(
     assert found.check(alpha, stored[LIQUID_CODE].id).state is CasState.UNLISTED  # type: ignore[union-attr]
 
 
+def test_a_covered_folio_whose_account_is_made_after_the_import_is_still_covered(
+    session: Session, stored: dict[int, Scheme]
+) -> None:
+    # The statement lists the folio with only an empty scheme, and no account is on file yet.
+    load(session, statement({ALPHA: [CasSchemeSpec(rows=[])]}))
+    assert session.scalars(select(Account.id)).all() == []
+    # He then makes the folio by hand, spaced and named another way, and enters a purchase from
+    # before the statement's last day.
+    alpha = accounts.create_account(session, AccountKind.FOLIO, "Alpha", "1234567 / 89", now=NOW).id
+    entry = Entry(TransactionType.BUY, date(2026, 3, 2), D(100), D(25), D(0), False, None)
+    ledger.add_transaction(session, alpha, SchemeRef(LIQUID_CODE), entry, now=NOW)
+
+    found = cas_book(session, [(alpha, stored[LIQUID_CODE].id)])
+
+    # The registrar showed no units of it in that folio on the statement's last day.
+    assert found.check(alpha, stored[LIQUID_CODE].id).state is CasState.UNLISTED  # type: ignore[union-attr]
+
+
 def test_a_fund_entered_by_hand_after_the_statements_last_day_is_not_withheld(
     session: Session, stored: dict[int, Scheme]
 ) -> None:

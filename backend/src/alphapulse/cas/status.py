@@ -9,7 +9,8 @@ statement's last day have changed since, one with CAS rows it did not list, and 
 hand in a folio it covers but does not list (the registrar shows no units of it there) keep their
 verdict and every sale withheld until a statement confirms them. A Detailed CAS lists every
 scheme with units in each folio it covers, and a folio counts as covered when the statement
-lists it at all, even with only an empty scheme. A holding entered by hand in a folio no
+lists it at all, even with only an empty scheme, and also when its folio account, matched by
+AMC and folio number, was made after the import. A holding entered by hand in a folio no
 statement covers is not affected, nor is one entered by hand that held no units on the
 statement's last day, such as a fund bought after it. An import recorded before the import
 named the holdings it confirmed withholds every holding with CAS rows until the statement is
@@ -24,8 +25,9 @@ from enum import StrEnum
 from sqlalchemy import case, func, select, tuple_
 from sqlalchemy.orm import Session
 
-from alphapulse.models import CasImport, Scheme, Transaction
-from alphapulse.models.enums import Source, TransactionType
+from alphapulse.cas import amcs
+from alphapulse.models import Account, CasImport, Scheme, Transaction
+from alphapulse.models.enums import AccountKind, Source, TransactionType
 
 
 class CasState(StrEnum):
@@ -136,6 +138,21 @@ def cas_book(session: Session, held: list[tuple[int, int]]) -> CasBook:
     covered = {account_id for account_id, _ in [*confirmed, *blocked]} | set(
         details.get("folios", [])
     )
+    numbers = details.get("folio_numbers", [])
+    covered |= {
+        account.id
+        for account in session.scalars(
+            select(Account).where(
+                Account.id.in_({account_id for account_id, _ in held}),
+                Account.kind == AccountKind.FOLIO,
+            )
+        )
+        if any(
+            "".join(account.number.split()) == number
+            and amcs.same(account.institution, amc) is not False
+            for amc, number in numbers
+        )
+    }
     units = _units_on(session, held, on)
     checks = {}
     for account_id, scheme_id in held:

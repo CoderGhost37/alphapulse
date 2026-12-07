@@ -1101,7 +1101,8 @@ def _details(
     it confirmed, or blocked, by account id and AMFI code, which the fund advice reads
     (`cas/status.py`). A blocked scheme names every folio account it may be, and its AMFI code
     only when the scheme could be named. `folios` is every folio account the statement covers,
-    read from the statement itself, so a folio whose only scheme is empty still counts.
+    read from the statement itself, so a folio whose only scheme is empty still counts, and
+    `folio_numbers` names each by AMC and number, for a folio account made after the import.
     """
     return {
         "folios": sorted(
@@ -1111,6 +1112,7 @@ def _details(
                 for account_id in _folio_accounts(session, folio.number, folio.amc)
             }
         ),
+        "folio_numbers": sorted({(folio.amc, folio.number) for folio in statement.folios}),
         "blocked": [
             {
                 "amc": o.amc,
