@@ -16,6 +16,7 @@ from alphapulse.models.funds import (
 )
 from alphapulse.models.ledger import (
     CashFlow,
+    CasImport,
     CorporateAction,
     HoldingSnapshot,
     Lot,
@@ -137,6 +138,7 @@ __all__ = [
     "CapList",
     "CapListCapture",
     "CapListEntry",
+    "CasImport",
     "CashFlow",
     "CorporateAction",
     "DocumentPage",

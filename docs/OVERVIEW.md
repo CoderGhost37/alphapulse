@@ -45,7 +45,7 @@ The Bought more list is a second, separate rule in `backend/src/alphapulse/picks
 
 ## The Trend 20 rule
 
-Since 28 Nov 2026 the app's long-term stock rule is Trend 20, on a page of its own. It replaced Trend and Calm, the rule of 26 Nov 2026, after a council of three models and a second round of about 60 backtests (`.data/council-2026-11-27/` in the main checkout). Kushagra holds mutual funds outside the app and wants the app to recommend stocks only. It does not change Fund picks, Today, the monthly plan or the Telegram digest.
+Since 28 Nov 2026 the app's long-term stock rule is Trend 20, on a page of its own. It replaced Trend and Calm, the rule of 26 Nov 2026, after a council of three models and a second round of about 60 backtests (`.data/council-2026-11-27/` in the main checkout). At the time Kushagra wanted the app to recommend stocks only; since 7 Dec 2026 his mutual funds are in scope again (see Mutual funds from a CAS). Trend 20 does not change Fund picks, Today, the monthly plan or the Telegram digest.
 
 - Twice a year, after the last session of May and of November, the rule takes the stocks of today's Nifty 500 with a clean year of prices, and the 200 most traded of them by median daily value.
 - It holds the 20 with the steadiest rise: half the 12-month and half the 6-month return, each divided by the year's volatility, as z-scores.
@@ -92,7 +92,7 @@ The sidebar has ten entries.
 | Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
 | Trend 20 | The long-term stock rule: its 20 stocks, what to do with the money he gives it in the 30 days after a review, and its record against the Nifty 50 with every caveat. |
 | Backtesting | A printable comparison of stock selections, the Trend 20 portfolio replay, and historical and forward sector rankings. |
-| Portfolio | Holdings, and the Tax tab with tax lots, the sell preview and realised gains. |
+| Portfolio | Holdings, with the Groww trade export and the mutual fund statement (CAS) uploads, and the Tax tab with tax lots, the sell preview and realised gains. |
 | Market | The Nifty 50 strip, FII and DII flows, and the News tab. |
 | Alerts | The inbox of suggestions and reminders. |
 | Settings | Settings, the System tab with jobs and connections, and the Advanced tab. |
@@ -123,6 +123,10 @@ The two plans are the design record. Both predate fund picks, and each opens wit
 - [The build plan](plan-fable.md) is the design of the dashboard, with the numbered build-order items that `PROGRESS.md` refers to.
 - [The research funnel plan](plan-research-funnel.md) is the design of the funnel, with phases R0 to R8.
 
+## Mutual funds from a CAS
+
+Since 7 Dec 2026 his mutual funds are in scope again: he wants the app to judge them and say what to buy, switch or sell. Groww's API has no mutual fund endpoint, so his fund units come from a CAMS and KFintech Detailed CAS, a PDF he requests from CAMS with a password he chooses. He uploads it on Portfolio, Holdings, or runs `alphapulse cas import`. Check shows what an import would do and writes nothing; Import then stores exactly what was checked. Each folio becomes a folio account and each scheme's transactions become ledger rows with FIFO lots, but only when they account for the whole holding: the lots must end at exactly the units the statement closes with. A scheme the import cannot treat safely, such as one with a gift, a merger, a transmission or transfer, bonus units, a segregated portfolio, a statement that starts after the first purchase, a statement that corrects or reverses a row stored before, a scheme the statement lists twice in one folio with different rows or under a heading that fails its checks or prints no ISIN, or a closed or merged scheme no longer in AMFI's file, is left untouched and listed with the reason. Nothing repairs a blocked scheme yet, and a blocked scheme's realised gains are missing from the tax figures. The PDF and the password stay in memory and are never kept. The fund recommendations themselves are a later piece of work.
+
 `PROGRESS.md` at the repo root says what is built, what was decided and when, and what is next.
 
 ## Words this repo uses
@@ -138,6 +142,8 @@ The two plans are the design record. Both predate fund picks, and each opens wit
 | Rule event | One time a rule fired on a session, stored with every input. |
 | Raw artifact | A file a job downloaded or Kushagra uploaded, kept on disk by its content hash. |
 | Ledger | His transactions as entered or imported. |
+| CAS | A Consolidated Account Statement of mutual fund folios. The app reads the Detailed one from CAMS and KFintech, which lists every transaction. |
+| Folio | His account with one AMC, which holds his units of its schemes. |
 | Lot | One purchase, tracked until it is sold. The lots give the tax figures. |
 | Session | A trading day on NSE, in IST. |
 | Tier A metric | A company metric that is worked out from stored statements. Tier B metrics come only from uploaded documents. |

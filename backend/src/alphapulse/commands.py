@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 from alphapulse import auth
 from alphapulse.amfi.backfill import BackfillBusyError, Scope, WindowOutcome, backfill
 from alphapulse.amfi.http import amfi_client
+from alphapulse.cas import importer as cas_importer
+from alphapulse.cas.statement import CasReadError, read_cas
 from alphapulse.clock import IST, Clock, utc_now
 from alphapulse.corporate_actions.importer import import_nse_file
 from alphapulse.db import create_db_engine
@@ -337,6 +339,84 @@ def import_trade_export(settings: Settings, path: Path, *, check_only: bool) -> 
     finally:
         engine.dispose()
     for line in _trade_sentences(path.name, result):
+        print(line)
+    return 0
+
+
+def _read_cas_password(from_stdin: bool) -> str:
+    """The statement's password from a hidden prompt or one piped line. Never an argument or an
+    environment variable, so it stays out of shell history and process listings.
+    """
+    if from_stdin:
+        if sys.stdin.isatty():
+            raise ValueError(
+                "--password-stdin reads piped input only. At a terminal, leave it off to be "
+                "prompted."
+            )
+        return sys.stdin.readline().removesuffix("\n").removesuffix("\r")
+    if not sys.stdin.isatty():
+        raise ValueError("Run this at a terminal, or pipe the password with --password-stdin.")
+    return getpass.getpass("Statement password: ")
+
+
+def _cas_sentences(name: str, result: cas_importer.CasImportResult) -> list[str]:
+    verdicts = cas_importer.Verdict
+    would = "would be " if result.checked_only else ""
+    start = f"{result.period_from:%d %b %Y}" if result.period_from else "an unread date"
+    lines = [
+        f"{name}: {result.file_type} statement from {start} to {result.period_to:%d %b %Y}, "
+        f"{result.folios} folio(s), {len(result.outcomes)} scheme(s). Read by {result.parser}.",
+        f"{result.count(verdicts.IMPORTED)} scheme(s) {would}imported with {result.added} "
+        f"transaction(s), {result.count(verdicts.ALREADY_IMPORTED)} already imported, "
+        f"{result.count(verdicts.BLOCKED)} blocked.",
+    ]
+    lines += [f"Warning: {warning}" for warning in result.warnings]
+    for outcome in result.outcomes:
+        title = f"  {outcome.amc} {outcome.folio} {outcome.name}"
+        match outcome.verdict:
+            case verdicts.IMPORTED:
+                lines.append(f"{title}: {would}imported, {outcome.added} new row(s).")
+            case verdicts.ALREADY_IMPORTED:
+                lines.append(f"{title}: already imported.")
+            case verdicts.BLOCKED:
+                lines.append(f"{title}: blocked.")
+                lines += [f"    {reason}" for reason in outcome.reasons]
+        lines += [f"    Note: {note}" for note in outcome.notes]
+    if result.checked_only:
+        lines.append("Only checked: nothing was written.")
+    return lines
+
+
+def import_cas(settings: Settings, path: Path, *, check_only: bool, password_stdin: bool) -> int:
+    """Read a CAMS and KFintech Detailed CAS and import it, or only check it. The password is
+    read here and passed to the reader's child process on a pipe.
+    """
+    content = path.read_bytes()
+    password = _read_cas_password(password_stdin)
+    try:
+        statement = read_cas(content, password)
+    except CasReadError as refused:
+        print(f"{path.name}: not read. {refused}", file=sys.stderr)
+        return 1
+    finally:
+        del password
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            try:
+                result = cas_importer.import_statement(
+                    session, statement, now=utc_now(), check_only=check_only
+                )
+            except cas_importer.CasImportRefusedError as refused:
+                print(f"{path.name}: not imported. {refused}", file=sys.stderr)
+                return 1
+            if check_only:
+                session.rollback()
+            else:
+                session.commit()
+    finally:
+        engine.dispose()
+    for line in _cas_sentences(path.name, result):
         print(line)
     return 0
 

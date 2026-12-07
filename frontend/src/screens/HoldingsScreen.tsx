@@ -28,6 +28,7 @@ import { formatInr, formatIstDate, formatPercent, formatQuantity, signOfDecimal 
 import styles from './Ledger.module.css'
 import { accountName } from './ledgerLabels'
 import { ASSET_CLASS_LABELS, SCHEME_CLASS_LABELS } from './taxLabels'
+import { CasImportCard } from './CasImportCard'
 import { TradeFileCard } from './TradeFileCard'
 
 const LEDGER = 'Ledger, replayed into FIFO lots'
@@ -692,6 +693,7 @@ export function HoldingsScreen() {
           )}
         </>
       )}
+      {data && <CasImportCard />}
       {calculation && <CalculationDrawer calculation={calculation} open onClose={() => setCalculation(null)} />}
       {lots && <LotSheet holding={lots.holding} accountId={lots.accountId} onClose={() => setLots(null)} />}
     </Page>

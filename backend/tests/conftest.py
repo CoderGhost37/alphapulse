@@ -526,6 +526,7 @@ CLEAN_OPS_TABLES = (
     "lot_match",
     "corporate_action",
     "cash_flow",
+    "cas_import",
     "index_valuation",
     "valuation_upload",
     "picks_plan_line",

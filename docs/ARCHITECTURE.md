@@ -44,6 +44,8 @@ The same file also defines the one-shot commands, such as `alphapulse job run` a
 
 **Fund picks.** The monthly build in `spikes/mf-consensus/` writes one month file per month into `out/` under the directory that `MF_CONSENSUS_DIR` names. The hourly `fund_holdings` job stores each file. `backend/src/alphapulse/picks/read.py` runs every query, and `backend/src/alphapulse/picks/method.py` applies the rule as pure functions. `GET /api/picks` serves the list and `GET /api/picks/today` serves the actions for his holdings. The `picks_plan` job stores the month's actions as a plan once Groww has synced since the last session and every stock has a price. `backend/src/alphapulse/picks/plan.py` assembles the plan as pure functions, `backend/src/alphapulse/picks/plan_store.py` builds it, reads it and ticks its steps, `backend/src/alphapulse/tax/plan.py` estimates the tax of its sales together, and `backend/src/alphapulse/picks/charges.py` estimates the charges. `GET /api/picks/today` then serves the stored plan, and the live actions only until a plan exists. `PUT /api/picks/plan/{plan_id}/lines/{isin}/placed` ticks a step as placed. `POST /api/picks/plan/rebuild` builds a new plan from today's holdings and the money he says is waiting in Groww, which the job never replaces within its month.
 
+**Mutual fund folios.** `POST /api/cas/imports`, behind the portfolio lock, takes a CAMS and KFintech Detailed CAS and its password as a form that `http_body.memory_form` reads in memory, because Starlette's own form parser spools a large file to disk. `backend/src/alphapulse/cas/statement.py` hands both to `backend/src/alphapulse/cas/_casparser_child.py` on a pipe and takes its answer from a memory file. The child runs casparser under the same limits as the PDFium child and answers the statement with the PAN, names, contact details, nominees and row descriptions dropped; a description survives only as an event code, a casparser warning only as a warning code with numbers, and a scheme keeps an ISIN only when its heading printed one. `backend/src/alphapulse/cas/importer.py` then works a scheme at a time in a savepoint: it reuses a folio account whose AMC names the same fund house (`cas/amcs.py`), matches the stored AMFI scheme by the printed ISIN and checks its plan, option and AMC, blocks a scheme whose stored rows inside the statement's period are missing from it, turns the unit rows into `transaction` rows with `source = cas` and a hash of each row as `source_ref`, rebuilds the lots, and keeps the scheme only when the lots end at the statement's closing units. Each import is a `cas_import` row. `?check=true` rolls everything back and returns a digest of the plan; an import sent with it is refused with 409 when the plan computed against the book now differs. `alphapulse cas import` does the same from the command line.
+
 **Fund conviction.** The same build writes a second file per month, with what each scheme did with each stock against the month before. The hourly `fund_scheme_changes` job in `backend/src/alphapulse/picks/scheme_changes.py` stores it. `backend/src/alphapulse/picks/conviction.py` holds the rule for which stocks fund managers kept buying, as pure functions. Neither module imports the other, so conviction never changes a pick or an action. `GET /api/picks/conviction` serves the list.
 
 **Trend 20.** The package, the tables, the job and the routes keep the name of the rule this one replaced on 28 Nov 2026, Trend and Calm. The hourly `trendcalm` job in `backend/src/alphapulse/trendcalm/store.py` waits until a session's closes are stored for 95% of today's Nifty 500 members. It reads their day bars as a stream into one array per stock, cleans the closes, and runs the rule in `backend/src/alphapulse/trendcalm/rule.py` as pure functions. It fills an open review's entry prices once its trade session is whole, publishes a due review to `trendcalm_review` from a whole signal session and the stored members of the review before, and commits them on its own sessions on `context.engine` before it stores the record from `backend/src/alphapulse/trendcalm/backtest.py` as one `trendcalm_run` per rule fingerprint and session. `GET /api/trendcalm` serves the rule, the latest review and the record, and names no holding. `POST /api/trendcalm/advice`, behind the portfolio lock, reads his Groww holdings and the budget he states and returns what to do. For a stock that left the list and that he holds, `store.own_lots` reads his open lots from the ledger when they account for exactly the shares Groww shows, and `rule.own_view` says which shares to sell now and which to keep until they are long-term, oldest first as a demat sells them.
@@ -105,7 +107,7 @@ Models subclass `Base` from `backend/src/alphapulse/db.py` and live in `backend/
 |---|---|
 | `reference.py` | Instruments, schemes, accounts and the market calendar. |
 | `prices.py` | Price bars, index bars and NAVs. |
-| `ledger.py` | Transactions, lots, cash flows, holding snapshots and corporate actions. |
+| `ledger.py` | Transactions, lots, cash flows, holding snapshots, corporate actions and CAS imports. |
 | `tax.py` | Tax rules, the tax profile, scheme tax classes and exit loads. |
 | `rules.py` | The watchlist, rules, rule events, suggestions and notifications. |
 | `picks.py` | Fund months and the stocks in each, what each scheme did with each stock month on month, and the monthly plan with its lines. |
@@ -140,6 +142,7 @@ Each package under `backend/src/alphapulse/` owns one area. A package's `*_api.p
 | `ledger/`, `lots/` | Transactions and corporate actions as entered, and the FIFO tax lots folded from them. |
 | `tax/` | The tax rules with their sources, the sell preview, the tax of a plan's sales together, loss set-off and exit loads. |
 | `groww/` | `client.py` and `sync.py` are the holdings sync. `trade_file.py` and `trade_import.py` import the trade export that Kushagra uploads. |
+| `cas/` | The CAS reader's child process, the parent that checks its answer, and the import of mutual fund folios into the ledger. |
 | `upstox/` | Every Upstox read: instruments, bars, holidays, statements, corporate actions, flows, news and the market feed. |
 | `amfi/` | NAVs, the NAV history backfill and TER files. |
 | `funds/` | The fund explorer: categories, rolling returns and metrics. |
@@ -151,11 +154,12 @@ Each package under `backend/src/alphapulse/` owns one area. A package's `*_api.p
 | `documents/`, `extraction/`, `themes/`, `reports/` | The Sources library, the OpenAI extraction, themes and research reports. |
 | `universe/`, `scoring/`, `screen/`, `companies/`, `candidates/`, `dossier/`, `valuation/` | The research funnel: the Nifty 500, sector scoring, the screen, company comparison, the candidate board, the Dossier and index valuation. |
 
-Three packages have a hard edge:
+Four parts of the backend have a hard edge:
 
 - `backend/src/alphapulse/groww/client.py` is the only way to Groww. Its transport sends the login and the holdings read and refuses every other URL.
 - `backend/src/alphapulse/extraction/` is the only code that calls OpenAI.
 - `backend/src/alphapulse/documents/_pdfium_child.py` is the only module that imports pypdfium2. PDFium parses untrusted files in native code, so it runs in a child process with limits. Read a PDF with `pdf_text.read_pdf`.
+- `backend/src/alphapulse/cas/_casparser_child.py` is the only module that imports casparser, which loads PDFium too. It runs under the same limits, set by `backend/src/alphapulse/documents/sandbox.py`. Read a CAS with `cas.statement.read_cas`.
 
 ## Time
 

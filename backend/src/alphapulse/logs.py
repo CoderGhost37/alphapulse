@@ -47,6 +47,8 @@ REDACTION_RULES: tuple[RedactionRule, ...] = (
     # A Telegram bot token sits in the URL of every request, after "bot", which httpx2 logs.
     RedactionRule("telegram_bot_token", re.compile(r"(?<!\d)\d{6,12}:[\w-]{30,}"), REDACTED),
     RedactionRule("otpauth_uri", re.compile(r"(?i)\botpauth://\S+"), REDACTED),
+    # A PAN, which a CAS prints on every folio. The CAS reader drops it, so this is a backstop.
+    RedactionRule("pan", re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b"), REDACTED),
     RedactionRule(
         "secret_key_value",
         re.compile(

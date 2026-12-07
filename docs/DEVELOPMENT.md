@@ -63,6 +63,7 @@ Know these facts about the suites before you run them:
 | `uv run alphapulse auth status` | Says whether a password and a portfolio lock are set. |
 | `uv run alphapulse calendar import --year 2027 holidays.csv` | Loads a year's holiday list from a CSV. |
 | `uv run alphapulse trades import --check export.xlsx` | Says what an import of Groww's trade export would do. Without `--check`, the command imports. |
+| `uv run alphapulse cas import --check statement.pdf` | Asks for the CAS password at a hidden prompt and says what an import of the statement would do. Without `--check`, the command imports. `--password-stdin` reads the password from a pipe. The PDF has to be on the VPS's disk for this, so delete it from the server once it is imported, or use the upload card on Portfolio, which never writes it. |
 | `uv run alphapulse upstox check` | Proves the Upstox login with one read. |
 | `uv run alphapulse telegram test` | Sends one test message to Kushagra's chat. |
 | `uv run alphapulse tax seed-rules` | Writes the tax rules in `alphapulse.tax.rules` to the database. |
