@@ -1029,6 +1029,9 @@ class SaleLot:
     in_allowance: bool
     # Its exit load today is more than on the later day the rest is sold.
     load_falls: bool = False
+    # Selling it today costs no more tax than on that day: the same rate and term, and no
+    # allowance that day that today lacks.
+    same_later: bool = False
 
 
 @dataclass(frozen=True)
@@ -1056,10 +1059,10 @@ def _part(lot: SaleLot, gain: Decimal) -> Decimal:
 
 
 def allowance_units(lots: Sequence[SaleLot], allowance: Decimal) -> Decimal:
-    """The oldest units that add no tax or load today beyond selling them later: units at a loss
-    and long-term units whose gain fits `allowance`. They are the first leg of a plan that sells
-    the rest on a later day. It stops at the first lot whose gain falls outside the allowance or
-    whose exit load falls by then.
+    """The oldest units that add no tax or load today beyond selling them later: units at a loss,
+    whose loss shelters as much gain again, long-term units whose gain fits `allowance`, and
+    units that cost the same tax today as then. They are the first leg of a plan that sells the
+    rest on a later day. It stops at the first other lot, or one whose exit load falls by then.
     """
     units, left = Decimal(0), allowance
     for lot in lots:
@@ -1067,14 +1070,19 @@ def allowance_units(lots: Sequence[SaleLot], allowance: Decimal) -> Decimal:
             break
         if lot.gain <= 0:
             units += lot.units
+            left -= lot.gain
             continue
-        if not lot.in_allowance:
-            break
-        if lot.gain <= left:
+        if lot.in_allowance and lot.gain <= left:
             units += lot.units
             left -= lot.gain
             continue
-        units += _part(lot, left)
+        if lot.same_later:
+            units += lot.units
+            if lot.in_allowance:
+                left = Decimal(0)
+            continue
+        if lot.in_allowance:
+            units += _part(lot, left)
         break
     return units
 

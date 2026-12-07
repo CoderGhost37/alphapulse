@@ -823,6 +823,25 @@ class TestWhen:
         lots = [SaleLot(D(10), D(-50), False), SaleLot(D(10), D(500), True, load_falls=True)]
         assert rule.allowance_units(lots, D(90000)) == D(10)
 
+    def test_a_loss_in_the_first_leg_makes_room_for_as_much_gain_again(self) -> None:
+        lots = [SaleLot(D(10), D(-40000), False), SaleLot(D(100), D(200000), True)]
+        # The 1,25,000 allowance and the 40,000 loss take 1,65,000 of gain: 82.5 units.
+        assert rule.allowance_units(lots, D(125000)) == D("92.5")
+
+    def test_the_first_leg_takes_lots_that_cost_the_same_tax_on_the_later_day(self) -> None:
+        # A slab-rate lot, then a recent lot whose exit load ends by the later day.
+        debt = [
+            SaleLot(D(100), D(5000), False, same_later=True),
+            SaleLot(D(10), D(50), False, load_falls=True),
+        ]
+        assert rule.allowance_units(debt, D(0)) == D(100)
+        # A long-term lot past a spent allowance that the later day does not renew.
+        spent = [
+            SaleLot(D(100), D(5000), True, same_later=True),
+            SaleLot(D(10), D(50), True, load_falls=True),
+        ]
+        assert rule.allowance_units(spent, D(0)) == D(100)
+
     def test_the_next_allowance_is_the_next_first_of_april(self) -> None:
         assert rule.next_allowance(date(2027, 3, 31)) == date(2027, 4, 1)
         assert rule.next_allowance(date(2027, 4, 1)) == date(2028, 4, 1)

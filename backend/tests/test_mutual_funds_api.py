@@ -35,6 +35,7 @@ from alphapulse.models import (
     Transaction,
 )
 from alphapulse.models.enums import (
+    ExitLoadUnit,
     JobStatus,
     JobTrigger,
     SchemePlan,
@@ -44,6 +45,7 @@ from alphapulse.models.enums import (
 )
 from alphapulse.raw_store import XLSX_MEDIA_TYPE, RawStore
 from alphapulse.settings import Settings
+from alphapulse.tax.exit_loads import Schedule, Tier, set_schedule
 from alphapulse.tax.rules import sync_tax_rules
 
 D = Decimal
@@ -630,6 +632,87 @@ def test_an_exit_does_not_wait_for_one_recent_lot(client: TestClient) -> None:
     assert rest["on"] == found["when"]["on"] > "2027-11-19"
 
 
+def test_a_losing_lot_in_the_first_leg_shelters_as_much_gain_again(client: TestClient) -> None:
+    account_id = folio(client)
+    # The sector fund's NAV is 16.1299: a 40,000 loss on the oldest lot, 2,88,000 of long-term
+    # gain on the next and 50 on one recent SIP lot.
+    buy(client, account_id, SECTOR, "2024-05-10", "18.1299", quantity="20000")
+    buy(client, account_id, SECTOR, "2024-06-10", "14.1299", quantity="144000")
+    buy(client, account_id, SECTOR, "2026-11-20", "14.1299", quantity="25")
+
+    found = held(ok(client.get("/api/mutual-funds/advice")), SECTOR)
+
+    # The loss and 1,65,000 of gain go today at no tax; the rest fits next year's allowance.
+    # Sized without the loss, 82,500 units went today and the plan cost 4,946.50.
+    assert (found["when"]["kind"], found["when"]["wait_for"]) == (
+        "split",
+        ["long_term", "allowance"],
+    )
+    assert [(leg["on"], leg["units"], leg["tax"]) for leg in found["legs"]] == [
+        ("2026-12-07", "102500", "0.00"),
+        ("2027-11-21", "61525", "0.00"),
+    ]
+
+
+def test_a_split_counts_losses_carried_in_that_no_gain_absorbs(client: TestClient) -> None:
+    profile = ok(client.get("/api/tax/profile"))
+    profile.pop("updated_at")
+    profile |= {"financial_year": 2026, "long_term_loss_carried": "100000"}
+    ok(client.put("/api/tax/profile", json=profile))
+    # About 3,00,000 of long-term gain: 1,00,000 of carried loss and the 1,25,000 allowance
+    # shelter 2,25,000 of it today, and the rest fits next year's allowance.
+    buy(client, folio(client), DEAR_NIFTY, "2024-06-10", "14", quantity="115000")
+
+    found = held(ok(client.get("/api/mutual-funds/advice")), DEAR_NIFTY)
+
+    assert found["when"]["kind"] == "split"
+    part, rest = found["legs"]
+    assert (part["tax"], rest["tax"], rest["on"]) == ("0.00", "0.00", "2027-04-01")
+    # About 2,25,000 of gain goes today, not 1,25,000.
+    assert D(part["units"]) > 80000
+
+
+def test_a_credit_risk_exit_does_not_wait_behind_one_recent_lot_with_an_exit_load(
+    client: TestClient, clean_ops: Engine, tmp_path: Path
+) -> None:
+    with Session(clean_ops) as session, session.begin():
+        credit = add_scheme(
+            session,
+            3101,
+            "Some Credit Risk Fund",
+            "Debt Scheme - Credit Risk Fund",
+            SchemeTaxClass.SPECIFIED_DEBT_FUND,
+            rate="0.005",
+        )
+        add_ter(session, RawStore(tmp_path), [credit], "1.00", "1.00")
+        set_schedule(
+            session,
+            3101,
+            Schedule(
+                unit=ExitLoadUnit.MONTHS,
+                tiers=(Tier(12, D(1)),),
+                document_url="https://example.com/sid.pdf",
+                checked_on=date(2026, 12, 1),
+                note=None,
+            ),
+            now=NOW,
+        )
+    account_id = folio(client)
+    # About 5,00,000 of old units, taxed at the slab rate whenever they are sold, and one SIP lot
+    # of about 5,000 whose 1% exit load ends in November 2027.
+    buy(client, account_id, 3101, "2024-06-10", "12.1", quantity="37000")
+    buy(client, account_id, 3101, "2026-11-20", "13.4", quantity="370")
+
+    found = held(ok(client.get("/api/mutual-funds/advice")), 3101)
+
+    assert (found["verdict"], found["reason"]) == ("exit_misfit", "credit_risk")
+    # The old units go today, at the tax they would pay in a year; only the SIP lot waits.
+    assert found["when"]["kind"] == "split"
+    part, rest = found["legs"]
+    assert (part["on"], part["units"], part["load"]) == ("2026-12-07", "37000", "0.00")
+    assert rest["units"] == "370" and rest["on"] > "2027-11-19"
+
+
 def test_a_split_is_sized_from_the_allowance_left_after_loss_set_off(client: TestClient) -> None:
     profile = ok(client.get("/api/tax/profile"))
     profile.pop("updated_at")
@@ -673,11 +756,14 @@ def test_next_years_allowance_is_credited_only_when_it_lowers_the_tax(
 
     assert (mine[first]["when"]["kind"], mine[first]["when"]["on"]) == ("after", "2027-04-01")
     assert mine[first]["when"]["wait_for"] == ["allowance"]
-    # Waiting lowers the tax only because a lot turns long-term: next year's allowance is gone.
+    # Waiting lowers the tax only because a lot turns long-term: next year's allowance is gone,
+    # so the lot already long-term costs the same today and goes now.
     later = mine[second]["when"]
-    assert (later["kind"], later["wait_for"]) == ("after", ["long_term"])
-    assert later["on"] > "2027-04-01"
-    assert D(mine[second]["legs"][0]["tax"]) < D(mine[second]["now"]["tax"])
+    assert (later["kind"], later["wait_for"]) == ("split", ["long_term"])
+    part, rest = mine[second]["legs"]
+    assert (part["on"], part["units"]) == ("2026-12-07", "1000")
+    assert rest["on"] > "2027-04-01"
+    assert D(part["tax"]) + D(rest["tax"]) < D(mine[second]["now"]["tax"])
 
 
 def test_a_payout_plan_switches_to_the_growth_twin_and_says_so(client: TestClient) -> None:

@@ -563,6 +563,15 @@ def _allowance_left(found: Preview) -> Decimal | None:
     return max(Decimal(0), exemption - _exempt(year))
 
 
+def _unabsorbed(found: Preview) -> Decimal:
+    """The losses of the sale's year, carried in or realised, that its gains without the sale
+    leave unabsorbed: a first leg's gain can take that much more at no tax."""
+    year = found.worked.year
+    if year.cannot_estimate:
+        return Decimal(0)
+    return sum((line.carried_forward for line in year.without_sale.losses), Decimal(0))
+
+
 def _spend(realised: dict[int, list[RealisedItem]], found: Preview) -> None:
     """Count a planned sale in its financial year, so the sales planned after it share what is
     left of the allowance.
@@ -671,8 +680,9 @@ def _candidates(
 ) -> list[tuple[SalePlan, tuple[Preview, ...]]]:
     """The sales to choose among, each priced by the tax preview: every unit free to sell today;
     the same units on each day their cost can change; and for each such day, the oldest units
-    that add no tax or load today beyond selling them then (units at a loss, and long-term units
-    whose gain fits what is left of this year's allowance) with the rest on that day.
+    that add no tax or load today beyond selling them then (units at a loss, long-term units
+    whose gain fits what is left of this year's allowance and of the losses, and units taxed the
+    same on both days) with the rest on that day.
     """
     today = now.astimezone(IST).date()
     left = _allowance_left(full)
@@ -711,17 +721,30 @@ def _candidates(
         later = priced((free, day, Decimal(0)))
         if later is None:
             continue
-        then = {lot.item.match.lot: lot.item.exit_load for lot in later[0].worked.sellable}
-        lots = [
-            SaleLot(
-                lot.item.match.quantity,
-                lot.item.gain,
-                _in_allowance(lot),
-                load_falls=lot.item.exit_load > then.get(lot.item.match.lot, Decimal(0)),
+        then = {lot.item.match.lot: lot.item for lot in later[0].worked.sellable}
+        # On a day in this financial year, or in one whose allowance is spent, a long-term gain
+        # finds no allowance it lacks today.
+        no_new_allowance = financial_year(day) == financial_year(today) or (
+            _allowance_left(later[0]) == 0
+        )
+        lots = []
+        for lot in full.worked.sellable:
+            on_day = then.get(lot.item.match.lot)
+            lots.append(
+                SaleLot(
+                    lot.item.match.quantity,
+                    lot.item.gain,
+                    _in_allowance(lot),
+                    load_falls=lot.item.exit_load
+                    > (on_day.exit_load if on_day is not None else Decimal(0)),
+                    same_later=on_day is not None
+                    and on_day.rule is not None
+                    and on_day.rule == lot.item.rule
+                    and on_day.term.term is lot.item.term.term
+                    and (not _in_allowance(lot) or no_new_allowance),
+                )
             )
-            for lot in full.worked.sellable
-        ]
-        first = rule.allowance_units(lots, left or Decimal(0))
+        first = rule.allowance_units(lots, (left or Decimal(0)) + _unabsorbed(full))
         if 0 < first < free:
             priced((first, None, Decimal(0)), (free - first, day, first))
     return found
