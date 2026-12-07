@@ -317,7 +317,10 @@ class TestGoals:
 
     def test_years_left_count_down_from_the_day_the_horizon_was_set(self) -> None:
         assert rule.years_left(D(5), date(2026, 12, 7), TODAY) == D("5.0")
-        assert rule.years_left(D(5), date(2024, 12, 7), TODAY) == D("3.0")
+        # 730 days of 365.25: unrounded, and shown to one place rounded down.
+        assert rule.years_left(D(5), date(2024, 12, 7), TODAY) == D(5) - D(730) / D("365.25")
+        assert rule.years_left(D(3), date(2026, 11, 27), TODAY) == D(3) - D(10) / D("365.25")
+        assert rule.shown_years(D("2.97")) == D("2.9")
         assert rule.years_left(D(2), date(2020, 1, 1), TODAY) == D(0)
         # An assumed horizon has no day set, so it does not count down.
         assert rule.years_left(D(10), None, TODAY) == D(10)

@@ -547,19 +547,46 @@ def test_years_left_count_down_until_equity_no_longer_fits(
     ok(client.put("/api/mutual-funds/goals/medium", json={"horizon_years": "4"}))
     assert held(ok(client.get("/api/mutual-funds/advice")), FLEXI_DIRECT)["verdict"] == "keep"
 
-    # Set a year and a half ago: 2.5 years are left, too few for equity.
+    # Set a year and a half ago: 2.4997 years are left, too few for equity, shown rounded down.
     with Session(clean_ops) as session, session.begin():
         session.execute(update(FundGoal).values(horizon_set_on=date(2025, 6, 7)))
     body = ok(client.get("/api/mutual-funds/advice"))
     medium = next(g for g in body["goals"] if g["bucket"] == "medium")
-    assert (medium["horizon_years"], medium["years_left"]) == ("4", "2.5")
+    assert (medium["horizon_years"], medium["years_left"]) == ("4", "2.4")
     assert medium["equity_band_low_pct"] is None
     flexi = held(body, FLEXI_DIRECT)
     assert (flexi["years_left"], flexi["verdict"], flexi["reason"]) == (
-        "2.5",
+        "2.4",
         "exit_misfit",
         "equity_too_soon",
     )
+
+
+def test_equity_is_a_misfit_with_fewer_than_three_years_left_before_rounding(
+    client: TestClient, clean_ops: Engine
+) -> None:
+    account_id = folio(client)
+    buy(client, account_id, FLEXI_DIRECT, "2025-01-10", "14")
+    put = client.put(
+        f"/api/mutual-funds/holdings/{account_id}/{FLEXI_DIRECT}/bucket", json={"bucket": "medium"}
+    )
+    assert put.status_code == 204
+    ok(client.put("/api/mutual-funds/goals/medium", json={"horizon_years": "3"}))
+    # Set ten days ago: about 2.97 years are left, under three.
+    with Session(clean_ops) as session, session.begin():
+        session.execute(update(FundGoal).values(horizon_set_on=date(2026, 11, 27)))
+
+    body = ok(client.get("/api/mutual-funds/advice"))
+
+    medium = next(g for g in body["goals"] if g["bucket"] == "medium")
+    assert (medium["years_left"], medium["equity_band_low_pct"]) == ("2.9", None)
+    flexi = held(body, FLEXI_DIRECT)
+    assert (flexi["years_left"], flexi["verdict"], flexi["reason"]) == (
+        "2.9",
+        "exit_misfit",
+        "equity_too_soon",
+    )
+    assert flexi["figures"]["years_left"] == "2.9"
 
 
 def test_three_sales_share_each_years_allowance_and_a_split_counts_both_parts(

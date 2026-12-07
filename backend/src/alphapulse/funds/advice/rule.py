@@ -173,15 +173,21 @@ def horizon_problem(bucket: FundBucket, years: Decimal | None) -> str | None:
 
 
 def years_left(horizon: Decimal | None, set_on: date | None, today: date) -> Decimal | None:
-    """The years left of a horizon set on `set_on`, to one place and never below zero. An assumed
-    horizon, with no day set, does not count down.
+    """The years left of a horizon set on `set_on`, never below zero and unrounded, so 2.97 years
+    is under three. An assumed horizon, with no day set, does not count down.
     """
     if horizon is None:
         return None
     if set_on is None:
         return horizon
     gone = Decimal((today - set_on).days) / DAYS_A_YEAR
-    return max(Decimal(0), horizon - gone).quantize(Decimal("0.1"))
+    return max(Decimal(0), horizon - gone)
+
+
+def shown_years(years: Decimal) -> Decimal:
+    """Years left to one place for the screen, rounded down, so a figure under a band's whole
+    years never shows as that year."""
+    return years.quantize(Decimal("0.1"), ROUND_DOWN)
 
 
 def medium_equity_band(years: Decimal) -> tuple[Decimal, Decimal] | None:
@@ -814,7 +820,9 @@ def judge(held: Held, funds: Sequence[Fund], lists: Mapping[str, RoleList]) -> J
     years = held.years_left if held.years_left is not None else Decimal(0)
     if _equity(fund) and years < EQUITY_FLOOR_YEARS:
         return Judged(
-            FundVerdict.EXIT_MISFIT, FundReason.EQUITY_TOO_SOON, figures={"years_left": years}
+            FundVerdict.EXIT_MISFIT,
+            FundReason.EQUITY_TOO_SOON,
+            figures={"years_left": shown_years(years)},
         )
     # He is on the new tax regime, so no new money goes into any ELSS plan, regular or direct.
     if category is C.ELSS:

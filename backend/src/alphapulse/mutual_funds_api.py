@@ -61,6 +61,10 @@ def _exact(value: Decimal | None) -> str | None:
     return None if value is None else f"{value.normalize():f}"
 
 
+def _years(value: Decimal | None) -> str | None:
+    return None if value is None else _exact(rule.shown_years(value))
+
+
 class MfRuleOut(BaseModel):
     safe_months: int
     index_months: int
@@ -357,7 +361,7 @@ def _goal(goal: read.Goal) -> MfGoalOut:
         horizon_years=_exact(goal.horizon_years),
         horizon_assumed=goal.horizon_assumed,
         horizon_set_on=goal.horizon_set_on,
-        years_left=_exact(goal.years_left),
+        years_left=_years(goal.years_left),
         amount=_money(goal.amount),
         equity_band_low_pct=_exact(band[0]) if band else None,
         equity_band_high_pct=_exact(band[1]) if band else None,
@@ -407,7 +411,7 @@ def _holding(row: read.HeldAdvice) -> MfHoldingOut:
         value=_money(row.value),
         bucket=row.bucket,
         bucket_assumed=row.bucket_assumed,
-        years_left=_exact(row.years_left),
+        years_left=_years(row.years_left),
         verdict=judged.verdict,
         reason=judged.reason,
         also=list(judged.also),
