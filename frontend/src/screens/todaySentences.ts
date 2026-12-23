@@ -168,10 +168,19 @@ function waitingReason(call: TodaySale, waiting: Big): string {
   return `The other ${formatShares(waiting.toString())} ${waiting.eq(1) ? 'waits' : 'wait'} until young gains turn long-term${when}.`
 }
 
+/**
+ * Why a buy adds to a holding: the day before's buy of it filled only in part, or he holds
+ * under half a slot of it. `You hold ₹6,040 of it, under half a slot; this buys up to one slot.`
+ */
+function topUp(call: TodayBuy, day: TodayDay): string {
+  if (day.since?.partly.includes(call.stock.symbol)) return 'An earlier buy filled only in part; this buys the rest of the slot.'
+  return `You hold ${formatRupees(new Big(call.held).times(call.facts.close).toString())} of it, under half a slot; this buys up to one slot.`
+}
+
 /** The one reason a row shows. */
 export function rowReason(call: TodaySale | TodayBuy, day: TodayDay): string {
   const lead = `${momentumPhrase(call.facts, day.pool)}, ${trendPhrase(call.facts.trend)}.`
-  if (call.verb === 'buy') return new Big(call.held).gt(0) ? `${lead} An earlier buy filled only in part; this buys the rest of the slot.` : lead
+  if (call.verb === 'buy') return new Big(call.held).gt(0) ? `${lead} ${topUp(call, day)}` : lead
   const { left, waiting } = remainder(call)
   const rest = waiting.gt(0) ? ` ${waitingReason(call, waiting)}` : left.gt(0) ? ` One order sells at most ${slots(day.order_slots)}, so the rest goes on later days.` : ''
   if (call.verb === 'trim') {

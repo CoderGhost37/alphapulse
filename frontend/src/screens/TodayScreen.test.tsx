@@ -90,16 +90,25 @@ describe('Today with calls', () => {
     expect(row.getByText('Why')).toBeInTheDocument()
   })
 
-  it('buys only the rest of a buy that filled in part, and counts what he holds', async () => {
+  it('tops up a small holding to a slot, and counts what he holds', async () => {
     stub(today({ day: day({ calls: [buy({ held: '10', order: { shares: 26, limit: '336.35', amount: '8745.10' } })] }) }))
     renderApp('/')
     await headline('Today, Wed 23 Dec 2026: 1 buy')
     const row = order('BUY ETERNAL')
     expect(row.getByText('26 more to your 10')).toBeInTheDocument()
-    expect(row.getByText(/this buys the rest of the slot/)).toBeInTheDocument()
+    expect(row.getByText(/You hold ₹3,330 of it, under half a slot; this buys up to one slot\.$/)).toBeInTheDocument()
+    expect(row.queryByText(/filled only in part/)).not.toBeInTheDocument()
     const holdings = within(screen.getByRole('region', { name: 'Your holdings' }))
     expect(holdings.getByText('1 stock: ETERNAL')).toBeInTheDocument()
     expect(holdings.getByText('₹3,330')).toBeInTheDocument()
+  })
+
+  it('says a buy that filled in part the day before buys the rest', async () => {
+    const since = { previous: '2026-12-22', done: [], partly: ['ETERNAL'], new: [] }
+    stub(today({ day: day({ since, calls: [buy({ held: '10', order: { shares: 26, limit: '336.35', amount: '8745.10' } })] }) }))
+    renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 1 buy')
+    expect(order('BUY ETERNAL').getByText(/An earlier buy filled only in part; this buys the rest of the slot\.$/)).toBeInTheDocument()
   })
 
   it('says why a stock the board cannot rank has no call', async () => {
