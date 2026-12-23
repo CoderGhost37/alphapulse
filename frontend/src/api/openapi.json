@@ -25785,6 +25785,19 @@
             "title": "Closed",
             "type": "boolean"
           },
+          "closes_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When today's session closes, null on a day with no session. From then on `closed` is true, so a page left open words nothing as today's after it.",
+            "title": "Closes At"
+          },
           "day": {
             "anyOf": [
               {
@@ -25823,6 +25836,7 @@
           "waiting",
           "groww_synced_at",
           "closed",
+          "closes_at",
           "day"
         ],
         "title": "TodayOut",

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useCallback, useSyncExternalStore } from 'react'
 import { api } from './client'
 import type { components } from './schema'
 
@@ -39,4 +40,44 @@ export function useToday() {
       return data
     },
   })
+}
+
+/** The screens waiting for each closing time, and the one timer they share. */
+const closings = new Map<string, { timer: ReturnType<typeof setTimeout>; listeners: Set<() => void> }>()
+
+function onClose(at: string, listener: () => void): () => void {
+  let closing = closings.get(at)
+  if (closing === undefined) {
+    const listeners = new Set<() => void>()
+    const timer = setTimeout(
+      () => {
+        closings.delete(at)
+        for (const heard of listeners) heard()
+      },
+      Math.max(0, Date.parse(at) - Date.now()),
+    )
+    closing = { timer, listeners }
+    closings.set(at, closing)
+  }
+  const { timer, listeners } = closing
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0 && closings.get(at)?.timer === timer) {
+      clearTimeout(timer)
+      closings.delete(at)
+    }
+  }
+}
+
+/**
+ * The read with `closed` true from its session's closing time on. A timer shared by every
+ * screen that reads Today re-renders them at that instant, so a page left open across the
+ * close words nothing as today's after it.
+ */
+export function useClosing(read: Today | undefined): Today | undefined {
+  const at = read?.closes_at ?? null
+  const subscribe = useCallback((listener: () => void) => (at === null ? () => {} : onClose(at, listener)), [at])
+  const passed = useSyncExternalStore(subscribe, () => at !== null && Date.now() >= Date.parse(at))
+  return read === undefined || read.closed || !passed ? read : { ...read, closed: true }
 }

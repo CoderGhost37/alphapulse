@@ -272,9 +272,21 @@ describe('Overview', () => {
     expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
   })
 
+  it('drops the orders at the instant the session closes, on a page left open', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-12-23T09:59:00Z'))
+    stub(overview())
+    renderApp('/overview')
+    await ready()
+    expect(await card('Next steps').findByText('2 of 2 orders left', {}, { timeout: 10_000 })).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(await card('Next steps').findByText('The session of Wed 23 Dec 2026 has closed. What is not done is worked out again the next trading morning.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
+  })
+
   it('shows no orders from a read that is not of today’s date', async () => {
     vi.setSystemTime(new Date('2026-12-24T05:00:00Z'))
-    stub(overview())
+    stub(overview(), {}, today({ closes_at: null }))
     renderApp('/overview')
     await ready()
     expect(await card('Next steps').findByText('Today’s calls could not be read yet.', {}, { timeout: 10_000 })).toBeInTheDocument()

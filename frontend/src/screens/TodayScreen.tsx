@@ -1,5 +1,5 @@
 import { CalendarDays } from 'lucide-react'
-import { useToday, type DayWaiting, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
+import { useClosing, useToday, type DayWaiting, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
 import { Change } from '../components/Change'
 import { EmptyState } from '../components/EmptyState'
 import { LoadFailed } from '../components/LoadFailed'
@@ -40,7 +40,7 @@ import styles from './TodayScreen.module.css'
 
 export function TodayScreen() {
   const today = useToday()
-  const data = today.data
+  const data = useClosing(today.data)
   return (
     <Page>
       {today.isPending && <LoadingSkeleton shapes={['summary', 'checklist']}>{WORDS.loading}</LoadingSkeleton>}

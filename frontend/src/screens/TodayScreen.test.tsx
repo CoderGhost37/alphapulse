@@ -277,9 +277,23 @@ describe('Today with nothing to place', () => {
     expect(screen.queryByText(/today only/)).not.toBeInTheDocument()
   })
 
+  it('words nothing as today’s once its session closes, on a page left open, with no new read', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-12-23T09:59:00Z'))
+    stub(today())
+    renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 2 sells')
+    expect(screen.getByRole('region', { name: 'Do today' })).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(await headline('Wed 23 Dec 2026: 2 sells')).toBeInTheDocument()
+    expect(screen.getByText('The session of Wed 23 Dec 2026 has closed. What is not done is worked out again the next trading morning.')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Do today' })).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.filter(([request]) => new URL((request as Request).url).pathname === '/api/today')).toHaveLength(1)
+  })
+
   it('words nothing as today’s when the day read is not today’s date', async () => {
     vi.setSystemTime(new Date('2026-12-24T05:00:00Z'))
-    stub(today({ day: day({ calls: [...day().calls, buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))
+    stub(today({ closes_at: null, day: day({ calls: [...day().calls, buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))
     renderApp('/')
     await headline('Wed 23 Dec 2026: 2 sells and 1 buy')
     expect(screen.getByText('Today’s calls could not be read yet. These are the calls of Wed 23 Dec 2026.')).toBeInTheDocument()

@@ -48,6 +48,7 @@ def test_before_any_day_it_says_what_it_waits_for(clean_ops: Engine, ids: dict[i
         "waiting": "no_groww_sync",
         "groww_synced_at": None,
         "closed": False,
+        "closes_at": "2025-06-02T15:30:00+05:30",
         "day": None,
     }
 
@@ -86,16 +87,18 @@ def test_a_built_day_lists_its_calls_with_orders_and_progress(
     assert again["state"] == "done"
 
 
-def test_after_the_session_closes_the_day_is_not_todays_to_place(
+def test_from_the_instant_the_session_closes_the_day_is_not_todays_to_place(
     clean_ops: Engine, ids: dict[int, int]
 ) -> None:
     sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
     run(clean_ops, at(MONDAY, 9))
 
-    assert get(clean_ops, at(MONDAY, 15, 29))["closed"] is False
-    body = get(clean_ops, at(MONDAY, 15, 31))
+    before = get(clean_ops, at(MONDAY, 15, 29))
+    assert (before["closed"], before["closes_at"]) == (False, "2025-06-02T15:30:00+05:30")
+    body = get(clean_ops, at(MONDAY, 15, 30))
     assert (body["closed"], body["waiting"]) == (True, None)
     assert body["day"]["trade_date"] == MONDAY.isoformat()
+    assert get(clean_ops, at(date(2025, 6, 7), 12))["closes_at"] is None
 
 
 def test_next_morning_before_groww_syncs_the_last_day_shows_and_says_why(

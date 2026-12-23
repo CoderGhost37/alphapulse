@@ -14,7 +14,7 @@ import {
   type OverviewUnvouched,
   type OverviewWhere,
 } from '../api/overview'
-import { useToday, type TodayBuy, type TodaySale } from '../api/today'
+import { useClosing, useToday, type TodayBuy, type TodaySale } from '../api/today'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { BarList } from '../components/BarList'
 import { Card } from '../components/Card'
@@ -155,7 +155,7 @@ function Reason({ text }: { text: string }) {
 /** Today's open orders, from the same read as Today, so the two pages cannot disagree. */
 function NextStepsCard() {
   const today = useToday()
-  const data = today.data
+  const data = useClosing(today.data)
   let body: ReactNode
   if (today.isError) body = <Reason text={today.error.message} />
   else if (data === undefined) body = <p role="status" className={styles.text}>{WORDS.loadingSteps}</p>

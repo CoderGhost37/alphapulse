@@ -238,6 +238,10 @@ class TodayOut(BaseModel):
     closed: bool = Field(
         description="Today's session has closed, so none of the day's orders is today's to place."
     )
+    closes_at: IstDatetime | None = Field(
+        description="When today's session closes, null on a day with no session. From then on "
+        "`closed` is true, so a page left open words nothing as today's after it."
+    )
     day: TodayDayOut | None
 
 
@@ -342,6 +346,11 @@ def _day(found: store.Today) -> TodayDayOut | None:
 def today(db: Db, now: Now) -> TodayOut:
     found = store.today(db, now)
     synced: datetime | None = found.groww_synced_at
+    closes_at: datetime | None = found.closes_at
     return TodayOut(
-        waiting=found.waiting, groww_synced_at=synced, closed=found.closed, day=_day(found)
+        waiting=found.waiting,
+        groww_synced_at=synced,
+        closed=found.closed,
+        closes_at=closes_at,
+        day=_day(found),
     )

@@ -131,10 +131,16 @@ def _ready(
     return broker
 
 
-def _closed(calendar: Calendar, now: datetime, grace: timedelta = timedelta(0)) -> bool:
-    """Whether today's session closed more than `grace` before `now`."""
+def _closes_at(calendar: Calendar, now: datetime) -> datetime | None:
+    """When the session of `now`'s IST day closes, None on a day with no session."""
     found = calendar.session(now.astimezone(IST).date())
-    return found is not None and now > found.closes_at + grace
+    return None if found is None else found.closes_at
+
+
+def _missed(calendar: Calendar, now: datetime) -> bool:
+    """Whether today's session closed more than `BUILD_GRACE` before `now`."""
+    closes_at = _closes_at(calendar, now)
+    return closes_at is not None and now > closes_at + BUILD_GRACE
 
 
 def _counts(broker: BrokerBook) -> dict[int, Decimal]:
@@ -451,7 +457,7 @@ def build(session: Session, now: datetime) -> Built | DayWaiting:
     if stored is not None:
         return Built(stored, new=False)
     calendar = load_calendar(session)
-    if _closed(calendar, now, BUILD_GRACE):
+    if _missed(calendar, now):
         return DayWaiting.MISSED
     ready = _ready(session, calendar, today, broker_book(session))
     if isinstance(ready, DayWaiting):
@@ -562,6 +568,8 @@ class Today:
     groww_synced_at: datetime | None
     # Today's session has closed, so no order of the day can go in now.
     closed: bool
+    # When today's session closes, None on a day with no session.
+    closes_at: datetime | None
     # Each of the day's orders, by ISIN.
     states: Mapping[str, CallState] = field(default_factory=dict)
     since: Since | None = None
@@ -579,15 +587,16 @@ def today(session: Session, now: datetime) -> Today:
         .limit(1)
     ).first()
     stored = None if row is None else _stored(row)
-    closed = _closed(calendar, now)
+    closes_at = _closes_at(calendar, now)
+    closed = closes_at is not None and now >= closes_at
     waiting = None
     if stored is None or stored.day.trade_date < on:
         ready = _ready(session, calendar, on, broker)
         waiting = ready if isinstance(ready, DayWaiting) else DayWaiting.NOT_BUILT
-        if _closed(calendar, now, BUILD_GRACE):
+        if _missed(calendar, now):
             waiting = DayWaiting.MISSED
     if stored is None:
-        return Today(None, waiting, synced, closed)
+        return Today(None, waiting, synced, closed, closes_at)
     states = {c.stock.isin: CallState.OPEN for c in _orders(stored.day)}
     # A sync that left a holding unsaved, or one older than the day's, cannot say what was done.
     if (
@@ -609,4 +618,4 @@ def today(session: Session, now: datetime) -> Today:
         )
         states = _states(stored, counts, moved)
     since = _since(session, calendar, stored, _previous(session, stored.day.trade_date))
-    return Today(stored, waiting, synced, closed, states, since)
+    return Today(stored, waiting, synced, closed, closes_at, states, since)

@@ -13671,6 +13671,11 @@ export interface components {
              * @description Today's session has closed, so none of the day's orders is today's to place.
              */
             closed: boolean;
+            /**
+             * Closes At
+             * @description When today's session closes, null on a day with no session. From then on `closed` is true, so a page left open words nothing as today's after it.
+             */
+            closes_at: string | null;
             day: components["schemas"]["TodayDayOut"] | null;
             /** Groww Synced At */
             groww_synced_at: string | null;
