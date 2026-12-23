@@ -439,7 +439,10 @@ def _buys(
         limit = limit_price(scored.close.price)
         wanted = _fit(slot - scored.value, limit)
         order: LimitOrder | BuyLater
-        if wanted < 1:
+        # With no stocks and no money freed, a slot is nothing: that is no money, not a price.
+        if slot <= 0:
+            order = BuyLater.NO_CASH
+        elif wanted < 1:
             order = BuyLater.ABOVE_SLOT
         elif new and sector is not None and sectors[sector] >= SECTOR_CAP:
             order = BuyLater.SECTOR_CAP

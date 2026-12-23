@@ -363,6 +363,13 @@ def test_no_buy_without_freed_cash_or_when_a_share_costs_more_than_a_slot() -> N
     assert isinstance(found["S2"], Buy) and found["S2"].order is BuyLater.ABOVE_SLOT
 
 
+def test_with_no_stocks_and_no_money_freed_a_buy_waits_for_money() -> None:
+    day = rule.day(TODAY, SESSION, [candidate(1)], ZERO)
+    assert day.slot == ZERO
+    found = by_symbol(day)["S1"]
+    assert isinstance(found, Buy) and found.order is BuyLater.NO_CASH
+
+
 def test_buys_rank_by_score_then_fund_rank_then_momentum_rank() -> None:
     a = replace(candidate(1, rank=3), fund_rank=None)
     b = replace(candidate(2, rank=9), fund_rank=4)
