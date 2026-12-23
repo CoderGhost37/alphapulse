@@ -198,10 +198,10 @@ export function monthPair(months: readonly number[]): string {
 export const TODAY_TITLE = 'Trend 20 Today'
 
 export const TODAY_DESCRIPTION =
-  'What Today would ask of you if it acted on the Trend 20 rule, to set beside Today. Today still acts on Fund picks.'
+  'What the monthly Fund picks plan would ask of you if it acted on the Trend 20 rule, set beside that plan. On this page, Today means that plan, not the daily calls Today now shows.'
 
 export const PREVIEW_ONLY =
-  'A preview to compare with Today. Nothing here is stored or ticked: Today, its monthly plan and the Telegram digest still follow Fund picks.'
+  'A preview to compare with the Fund picks plan. Nothing here is stored or ticked: the plan and the Telegram digest still follow Fund picks.'
 
 export function reviewTitle(review: string, sizing: boolean): string {
   return sizing ? `Orders for the review of ${formatIstDate(review)}` : `The review of ${formatIstDate(review)}`
@@ -344,5 +344,5 @@ export const TODAY_WORDS = [
   { word: 'Review', meaning: 'One of the rule’s twice-yearly changes of its 20 stocks, named by the session its orders are placed on.' },
   { word: 'Slot', meaning: 'A twentieth of the money you give the rule. Each member you do not hold gets one.' },
   { word: 'Left the list', meaning: 'A stock that fell out of the 20 at a review. Sell the shares you bought for this rule.' },
-  { word: 'Today', meaning: 'The first page of the app, which acts on Fund picks. This page shows what it would say under Trend 20.' },
+  { word: 'Today', meaning: 'On this page, the monthly Fund picks plan that Today showed until December 2026. The first page now shows the daily calls instead.' },
 ] as const

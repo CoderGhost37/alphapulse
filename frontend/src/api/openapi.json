@@ -25577,6 +25577,16 @@
             "title": "Hedge",
             "type": "array"
           },
+          "most_buys": {
+            "description": "The most buys the rule places in a day.",
+            "title": "Most Buys",
+            "type": "integer"
+          },
+          "most_sales": {
+            "description": "The most sales and trims the rule places in a day.",
+            "title": "Most Sales",
+            "type": "integer"
+          },
           "pool": {
             "title": "Pool",
             "type": "integer"
@@ -25619,6 +25629,8 @@
           "freed_cash",
           "slot",
           "pool",
+          "most_sales",
+          "most_buys",
           "calls",
           "hedge",
           "since"

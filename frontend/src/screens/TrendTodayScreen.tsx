@@ -12,7 +12,7 @@ import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { formatRupees } from '../lib/format'
 import { holdsNow, onFundList, todaySays, todayStance, type TodayStance } from './pickSentences'
-import today from './TodayScreen.module.css'
+import today from './TrendTodayBase.module.css'
 import { Reason } from './TrendCalmReason'
 import { adviceState, savedBudget, useNewDayReadsAgain, useToday, waitsPart, waitsWhole } from './trendCalmShared'
 import {

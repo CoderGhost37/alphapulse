@@ -13572,6 +13572,16 @@ export interface components {
             groww_synced_at: string;
             /** Hedge */
             hedge: components["schemas"]["TodayHedgeOut"][];
+            /**
+             * Most Buys
+             * @description The most buys the rule places in a day.
+             */
+            most_buys: number;
+            /**
+             * Most Sales
+             * @description The most sales and trims the rule places in a day.
+             */
+            most_sales: number;
             /** Pool */
             pool: number;
             /**

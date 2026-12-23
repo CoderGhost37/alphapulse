@@ -189,6 +189,8 @@ class TodayDayOut(BaseModel):
     freed_cash: str
     slot: str
     pool: int
+    most_sales: int = Field(description="The most sales and trims the rule places in a day.")
+    most_buys: int = Field(description="The most buys the rule places in a day.")
     calls: list[TodayCallOut]
     hedge: list[TodayHedgeOut]
     since: TodaySinceOut | None
@@ -293,6 +295,8 @@ def _day(found: store.Today) -> TodayDayOut | None:
         freed_cash=_money(day.freed_cash),
         slot=_money(day.slot),
         pool=stored.body.pool,
+        most_sales=rule.MOST_SALES,
+        most_buys=rule.MOST_BUYS,
         calls=[_call(c, states) for c in day.calls],
         hedge=[
             TodayHedgeOut(

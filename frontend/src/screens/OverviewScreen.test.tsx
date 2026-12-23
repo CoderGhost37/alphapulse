@@ -2,6 +2,7 @@ import { act, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Overview } from '../api/overview'
 import { renderApp } from '../test/renderApp'
+import { today } from '../test/today'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -162,7 +163,7 @@ describe('Overview', () => {
       vi.fn(async (request: Request) => {
         const url = new URL(request.url)
         if (url.pathname === '/api/overview') return json(readings[Math.min(reads++, 1)])
-        if (url.pathname === '/api/picks/today') return json({ status: 'no_fund_data', month: null, portfolio: null, actions: [], counts: {}, plan: null })
+        if (url.pathname === '/api/today') return json(today())
         if (url.pathname === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null })
         return json({})
       }),
@@ -172,7 +173,7 @@ describe('Overview', () => {
     expect(screen.getByText('Sell 14 shares')).toBeInTheDocument()
 
     await act(() => router.navigate('/'))
-    await screen.findByRole('heading', { level: 1, name: 'Today' }, { timeout: 10_000 })
+    await screen.findByRole('heading', { level: 1, name: 'Today, Wed 23 Dec 2026: 2 sells' }, { timeout: 10_000 })
     await act(() => router.navigate('/overview'))
 
     expect(await screen.findByText('3 of 6 steps left', {}, { timeout: 10_000 })).toBeInTheDocument()
