@@ -1,6 +1,6 @@
 """The monthly fund picks message: what a `fund_picks` suggestion froze when it was built, and
-its Telegram wording. The inbox and Telegram show what was said that day, while Today moves
-with prices and his holdings.
+its Telegram wording. The inbox and Telegram show what was said that day, while Fund picks
+moves with prices and his holdings.
 """
 
 import calendar

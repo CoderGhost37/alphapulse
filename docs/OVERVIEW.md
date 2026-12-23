@@ -138,7 +138,7 @@ The sidebar has twelve entries.
 
 The Advanced tab lists the screens that stay outside the sidebar: Dossier, Funds, Watchlist, Rules, Sectors, Screen, Candidates and Journal.
 
-The app also copies some suggestions to Telegram. Those are the monthly fund picks digest, rule events, an expiring Upstox token, the reminder for AMC files, and a failure of a job that the picks depend on.
+The app also copies some suggestions to Telegram. Those are the monthly fund picks digest (which since 23 Dec 2026 points to Fund picks, not Today), rule events, an expiring Upstox token, the reminder for AMC files, and a failure of a job that the picks depend on.
 
 ## What the app never does
 

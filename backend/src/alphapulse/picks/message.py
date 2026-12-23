@@ -15,11 +15,12 @@ PICKS_ACTION = (
     "Consider these changes to follow what India's fund managers hold. Every order is at the "
     "market, about the last close, and you place each one yourself."
 )
-PICKS_WHERE = "Open Today in AlphaPulse for why."
+PICKS_WHERE = "Open Fund picks in AlphaPulse for why."
 # Raise it when the digest's words change: the next `suggestions` run then sends the current
 # month again under a new key, and closes the copy in the old words. 2 since 25 Nov 2026, when
-# the October digest still told him to wait on 17 of 22 buys and adds.
-DIGEST_WORDING = 2
+# the October digest still told him to wait on 17 of 22 buys and adds; 3 since 23 Dec 2026,
+# when Today stopped showing the fund picks plan and the digest points to Fund picks.
+DIGEST_WORDING = 3
 
 
 class _PriceAlert(BaseModel):
