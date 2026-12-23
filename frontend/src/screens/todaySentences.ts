@@ -158,20 +158,31 @@ function slots(count: number | string): string {
   return `${formatQuantity(String(count))} ${new Big(count).eq(1) ? 'slot' : 'slots'}`
 }
 
-/** The shares today's sale leaves of what it wants to sell, and whether young gains are why. */
-function remainder(call: TodaySale): { left: Big; waiting: Big } {
+/** The shares today's sale leaves of what it wants to sell: those the order cap leaves for later days, and those waiting for young gains to turn long-term. */
+function remainder(call: TodaySale): { later: Big; waiting: Big } {
   const wanted = new Big(call.held).minus(call.verb === 'trim' ? call.keep : 0)
   const left = wanted.minus(call.order?.shares ?? 0)
-  if (call.tax === null) return { left, waiting: new Big(0) }
-  const waiting = call.tax.waits.reduce((total, w) => total.plus(w.quantity), new Big(call.tax.behind))
-  return { left, waiting: waiting.gt(0) && left.eq(waiting) ? waiting : new Big(0) }
+  const held = call.tax === null ? new Big(0) : call.tax.waits.reduce((total, w) => total.plus(w.quantity), new Big(call.tax.behind))
+  const waiting = held.gt(left) ? left : held
+  return { later: left.minus(waiting), waiting }
 }
 
-/** `The other 12 shares wait until young gains turn long-term, the first on 8 Oct 2027.` */
-function waitingReason(call: TodaySale, waiting: Big): string {
+/** `12 shares wait until young gains turn long-term, the first on 8 Oct 2027.` */
+function waitingReason(call: TodaySale, waiting: Big, lead: string): string {
   const first = call.tax?.waits[0]
   const when = first === undefined ? '' : `, the first on ${formatIstDate(first.long_term_from)}`
-  return `The other ${formatShares(waiting.toString())} ${waiting.eq(1) ? 'waits' : 'wait'} until young gains turn long-term${when}.`
+  return `${lead} ${formatShares(waiting.toString())} ${waiting.eq(1) ? 'waits' : 'wait'} until young gains turn long-term${when}.`
+}
+
+/** Why a sale leaves shares: the order cap, young gains, or both, each with its shares. */
+function restReason(call: TodaySale, day: TodayDay): string {
+  const { later, waiting } = remainder(call)
+  const cap = `One order sells at most ${slots(day.order_slots)}`
+  if (later.gt(0) && waiting.gt(0)) {
+    return ` ${cap}, so ${formatShares(later.toString())} ${later.eq(1) ? 'goes' : 'go'} on later days. ${waitingReason(call, waiting, 'After them,')}`
+  }
+  if (waiting.gt(0)) return ` ${waitingReason(call, waiting, 'The other')}`
+  return later.gt(0) ? ` ${cap}, so the rest goes on later days.` : ''
 }
 
 /**
@@ -187,8 +198,7 @@ function topUp(call: TodayBuy, day: TodayDay): string {
 export function rowReason(call: TodaySale | TodayBuy, day: TodayDay): string {
   const lead = `${momentumPhrase(call.facts, day.pool)}, ${trendPhrase(call.facts.trend)}.`
   if (call.verb === 'buy') return new Big(call.held).gt(0) ? `${lead} ${topUp(call, day)}` : lead
-  const { left, waiting } = remainder(call)
-  const rest = waiting.gt(0) ? ` ${waitingReason(call, waiting)}` : left.gt(0) ? ` One order sells at most ${slots(day.order_slots)}, so the rest goes on later days.` : ''
+  const rest = restReason(call, day)
   if (call.verb === 'trim') {
     return `Worth more than ${slots(day.trim_slots)} of ${formatAboutInr(day.slot)}, so it is trimmed to ${formatShares(call.keep)}; it still scores too low to keep it larger.${rest}`
   }

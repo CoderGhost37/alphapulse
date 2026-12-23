@@ -140,6 +140,15 @@ describe('Today with calls', () => {
     expect(row.queryByText(/One order sells at most/)).not.toBeInTheDocument()
   })
 
+  it('names both the shares that go on later days and those that wait for long-term', async () => {
+    const both = sell({ held: '130', order: { shares: 49, amount: '60515.00' }, tax: { short_gain: '0.00', long_gain: '-3000.00', waits: [{ quantity: '10', long_term_from: '2027-09-02' }], behind: '2' } })
+    stub(today({ day: day({ calls: [both] }) }))
+    renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 1 sell')
+    const row = order('SELL RELIANCE')
+    expect(row.getByText(/One order sells at most 2 slots, so 69 shares go on later days\. After them, 12 shares wait until young gains turn long-term, the first on 2 Sep 2027\./)).toBeInTheDocument()
+  })
+
   it('states the trend’s real comparisons and a high it is at', async () => {
     const at = buy({ facts: { ...buy().facts, close: '95.00', ema50: '90.00', ema200: '100.00', trend: 0, from_high: '-0.4' } })
     stub(today({ day: day({ calls: [at] }) }))
