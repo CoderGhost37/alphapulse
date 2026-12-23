@@ -29,8 +29,8 @@ from alphapulse.jobs.job import JobContext
 from alphapulse.ledger.actions import pending
 from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
-from alphapulse.models import DailyDay, Instrument
-from alphapulse.models.enums import AssetClass, CorporateActionType
+from alphapulse.models import CorporateAction, DailyDay, HoldingSnapshot, Instrument
+from alphapulse.models.enums import AssetClass, CorporateActionType, Source
 from alphapulse.picks import plan_store
 from alphapulse.picks import read as picks
 from alphapulse.trendcalm import rule as trend
@@ -40,6 +40,9 @@ from alphapulse.watchlist.readings import Reading, readings
 PAISA = Decimal("0.01")
 # A count that moves for one of these is not a trade.
 COUNT_ACTIONS = tuple(CorporateActionType)
+# Groww credits a demerged company's shares some time after the ex-date: its count is not
+# trusted for this many sessions from it.
+DEMERGER_CREDIT_SESSIONS = 30
 _LOCK_KEY = int.from_bytes(
     hashlib.blake2b(b"alphapulse.daily_calls", digest_size=8).digest(), "big", signed=True
 )
@@ -191,12 +194,30 @@ def _fund_ranks(session: Session) -> tuple[dict[str, int], dict[str, int]]:
 
 
 def _moved(
-    session: Session, ids: Collection[int], after: date, through: date, account: int | None
+    session: Session,
+    calendar: Calendar,
+    ids: Collection[int],
+    after: date,
+    through: date,
+    account: int | None,
 ) -> set[int]:
     """The instruments whose price or count may not be on one basis: a split, bonus or demerger
-    ex after `after` and by `through`, or, with `account`, one that waits to be entered.
+    ex after `after` and by `through`; a company demerged into one whose shares may be credited
+    in that window; or, with `account`, one that waits to be entered.
     """
     found = set(plan_store.split_days(session, ids, after, through, COUNT_ACTIONS))
+    credited = after
+    for _ in range(DEMERGER_CREDIT_SESSIONS):
+        credited = calendar.previous_trading_day(credited)
+    children = session.scalars(
+        select(CorporateAction.child_instrument_id).where(
+            CorporateAction.type == CorporateActionType.DEMERGER,
+            CorporateAction.child_instrument_id.in_(ids),
+            CorporateAction.ex_date > credited,
+            CorporateAction.ex_date <= through,
+        )
+    )
+    found |= {i for i in children if i is not None}
     if account is not None:
         found |= {i for i in ids if pending(session, i, accounts=[account], today=through)}
     return found
@@ -217,7 +238,7 @@ def _inputs(
     read: Mapping[int, Reading | None] = readings(session, ids, prices_session)
     consensus, conviction = _fund_ranks(session)
     basis = plan_store.basis_day(calendar, prices_session, broker.as_of)
-    moved = _moved(session, ids, basis, today, broker.account.id)
+    moved = _moved(session, calendar, ids, basis, today, broker.account.id)
     lots = trends.own_lots(
         session, broker, {s.isin: s.instrument_id for s, held in stocks if held > 0}, today
     )
@@ -261,11 +282,48 @@ def _hedge(session: Session, broker: BrokerBook, prices_session: date) -> tuple[
     )
 
 
-def _prices(session: Session, ids: Collection[int], prices_session: date) -> dict[int, Decimal]:
+def _closes(session: Session, ids: Collection[int], on: date) -> dict[int, trend.Close]:
+    """Each instrument's latest close by the end of `on`, with its own day."""
     rows = session.execute(select(Instrument.id, Instrument.isin).where(Instrument.id.in_(ids)))
     by_isin = {isin: i for i, isin in rows}
-    closes = trends.closes(session, list(by_isin), _closing(prices_session))
-    return {by_isin[isin]: close.price for isin, close in closes.items()}
+    closes = trends.closes(session, list(by_isin), _closing(on))
+    return {by_isin[isin]: close for isin, close in closes.items()}
+
+
+def _session_of(calendar: Calendar, synced_at: datetime) -> date:
+    """The last session whose close a Groww sync at `synced_at` shows the trades of."""
+    local = synced_at.astimezone(IST)
+    found = calendar.session(local.date())
+    if found is not None and local >= found.closes_at:
+        return found.day
+    return calendar.previous_trading_day(local.date())
+
+
+def _syncs(
+    session: Session, broker: BrokerBook, since: date
+) -> list[tuple[datetime, dict[int, Decimal]]]:
+    """Groww's last sync of each IST day from `since` to before the book's, with its counts."""
+    rows = session.execute(
+        select(
+            HoldingSnapshot.as_of,
+            HoldingSnapshot.instrument_id,
+            HoldingSnapshot.quantity,
+            HoldingSnapshot.fetched_at,
+        ).where(
+            HoldingSnapshot.source == Source.GROWW,
+            HoldingSnapshot.account_id == broker.account.id,
+            HoldingSnapshot.as_of >= since,
+            HoldingSnapshot.as_of < broker.as_of,
+            HoldingSnapshot.instrument_id.is_not(None),
+        )
+    ).all()
+    days: dict[date, tuple[datetime, dict[int, Decimal]]] = {}
+    for as_of, instrument_id, quantity, fetched_at in rows:
+        at, counts = days.setdefault(as_of, (fetched_at, {}))
+        if quantity > 0 and instrument_id is not None:
+            counts[instrument_id] = quantity
+        days[as_of] = (max(at, fetched_at), counts)
+    return [days[d] for d in sorted(days)]
 
 
 def _previous(session: Session, before: date) -> Stored | None:
@@ -279,24 +337,29 @@ def _previous(session: Session, before: date) -> Stored | None:
 
 
 def _freed_cash(
-    session: Session,
-    calendar: Calendar,
-    previous: Stored | None,
-    broker: BrokerBook,
-    prices_session: date,
+    session: Session, calendar: Calendar, previous: Stored | None, broker: BrokerBook
 ) -> Decimal:
+    """The previous day's balance carried through each of Groww's daily syncs since, so a sale
+    and a buy-back on different sessions each count, at their own session's close.
+    """
     if previous is None:
         return Decimal(0)
-    counts = _counts(broker)
-    ids = set(previous.body.counts) | set(counts)
     then = previous.groww_synced_at.astimezone(IST).date()
+    synced = [*_syncs(session, broker, then), (broker.synced_at, _counts(broker))]
+    ids = set(previous.body.counts).union(*(counts for _, counts in synced))
+    priced: dict[date, dict[int, trend.Close]] = {}
+    steps = []
+    for at, counts in synced:
+        on = _session_of(calendar, at)
+        if on not in priced:
+            priced[on] = _closes(session, ids, on)
+        steps.append(rule.Count(on, counts, priced[on]))
     after = plan_store.basis_day(calendar, previous.day.prices_session, then)
     found = rule.freed_cash(
         previous.day.freed_cash,
         previous.body.counts,
-        counts,
-        _prices(session, ids, prices_session),
-        _moved(session, ids, after, broker.as_of, None),
+        steps,
+        _moved(session, calendar, ids, after, broker.as_of, None),
     )
     return found.quantize(PAISA, ROUND_HALF_EVEN)
 
@@ -323,7 +386,7 @@ def build(session: Session, now: datetime) -> Built | DayWaiting:
         return ready
     broker = ready
     prices_session = calendar.previous_trading_day(today)
-    freed = _freed_cash(session, calendar, _previous(session, today), broker, prices_session)
+    freed = _freed_cash(session, calendar, _previous(session, today), broker)
     ranked = _board(session, prices_session)
     inputs = _inputs(session, calendar, broker, ranked, prices_session, today)
     day = rule.day(today, prices_session, inputs, freed)
@@ -395,7 +458,9 @@ def _since(
     ids = {c.stock.instrument_id for c in _orders(previous.day)}
     then = previous.groww_synced_at.astimezone(IST).date()
     after = plan_store.basis_day(calendar, previous.day.prices_session, then)
-    moved = _moved(session, ids, after, stored.groww_synced_at.astimezone(IST).date(), None)
+    moved = _moved(
+        session, calendar, ids, after, stored.groww_synced_at.astimezone(IST).date(), None
+    )
     states = _states(previous, stored.body.counts, moved)
     calls = {c.stock.isin: c for c in _orders(previous.day)}
     before = {(c.stock.isin, c.verb) for c in _orders(previous.day)}
@@ -443,7 +508,7 @@ def today(session: Session, now: datetime) -> Today:
         ids = [c.stock.instrument_id for c in _orders(stored.day)]
         then = stored.groww_synced_at.astimezone(IST).date()
         after = plan_store.basis_day(calendar, stored.day.prices_session, then)
-        moved = _moved(session, ids, after, broker.as_of, None)
+        moved = _moved(session, calendar, ids, after, broker.as_of, None)
         states = _states(stored, _counts(broker), moved)
     since = _since(session, calendar, stored, _previous(session, stored.day.trade_date))
     return Today(stored, waiting, synced, states, since)

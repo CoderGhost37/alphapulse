@@ -75,6 +75,11 @@ def holds(count: int, value: int = 10_000, start: int = 900) -> list[Input]:
     return [held(start + k, value // 100) for k in range(count)]
 
 
+def after_session(counts: dict[int, Decimal], price: str) -> rule.Count:
+    """Groww's counts after the session, each priced at its close."""
+    return rule.Count(SESSION, counts, {i: Close(SESSION, Decimal(price)) for i in counts})
+
+
 def by_symbol(day: rule.Day) -> dict[str, rule.Call]:
     return {call.stock.symbol: call for call in day.calls}
 
@@ -293,13 +298,8 @@ def test_a_five_slot_holding_sells_over_three_sessions() -> None:
         assert isinstance(sale.order, MarketOrder)
         assert sale.order.amount <= rule.ORDER_SLOTS * day.slot
         sessions += 1
-        cash = rule.freed_cash(
-            cash,
-            {1: Decimal(shares)},
-            {1: Decimal(shares - sale.order.shares)},
-            {1: Decimal(100)},
-            (),
-        )
+        left = {1: Decimal(shares - sale.order.shares)}
+        cash = rule.freed_cash(cash, {1: Decimal(shares)}, [after_session(left, "100")], ())
         shares -= sale.order.shares
     assert sessions == 3
 
@@ -359,7 +359,7 @@ def test_day_two_after_a_sale_buys_with_the_money_it_freed() -> None:
     sale = calls["S1"]
     assert isinstance(sale, Sell) and isinstance(sale.order, MarketOrder)
     left = 400 - sale.order.shares
-    cash = rule.freed_cash(ZERO, {1: Decimal(400)}, {1: Decimal(left)}, {1: Decimal(100)}, ())
+    cash = rule.freed_cash(ZERO, {1: Decimal(400)}, [after_session({1: Decimal(left)}, "100")], ())
     second = by_symbol(
         rule.day(
             date(2026, 12, 24), SESSION, [replace(selling, held=Decimal(left)), *book[1:]], cash
@@ -409,8 +409,35 @@ def test_a_sale_without_reconciled_lots_has_no_tax_line() -> None:
 def test_freed_cash_adds_sales_spends_buys_and_skips_a_bonus() -> None:
     before = {1: Decimal(100), 2: Decimal(10), 3: Decimal(50)}
     after = {2: Decimal(20), 3: Decimal(100)}
-    prices = {1: Decimal(100), 2: Decimal(100), 3: Decimal(10)}
-    found = rule.freed_cash(Decimal(500), before, after, prices, moved=[3])
+    closes = {1: Close(SESSION, Decimal(100)), 2: Close(SESSION, Decimal(100))}
+    closes[3] = Close(SESSION, Decimal(10))
+    step = rule.Count(SESSION, after, closes)
+    found = rule.freed_cash(Decimal(500), before, [step], moved=[3])
     # 10,000 sold less 45.78 of charges, 1,000 bought and 7.09; holding 3 had a bonus.
     assert found == Decimal("9447.13")
-    assert rule.freed_cash(ZERO, {}, {1: Decimal(5)}, prices, ()) == ZERO
+    nothing = rule.Count(SESSION, {1: Decimal(5)}, closes)
+    assert rule.freed_cash(ZERO, {}, [nothing], ()) == ZERO
+
+
+def test_freed_cash_replays_a_sale_and_a_buy_back_at_their_own_closes() -> None:
+    monday, tuesday = date(2026, 12, 21), date(2026, 12, 22)
+    sold = rule.Count(monday, {1: ZERO}, {1: Close(monday, Decimal(100))})
+    bought = rule.Count(tuesday, {1: Decimal(100)}, {1: Close(tuesday, Decimal(120))})
+    found = rule.freed_cash(Decimal(5_000), {1: Decimal(100)}, [sold, bought], ())
+    sale, buy = Decimal(10_000), Decimal(12_000)
+    expected = 5_000 + sale - charges(Side.SELL, sale).total - buy - charges(Side.BUY, buy).total
+    assert found == expected
+
+
+def test_freed_cash_floors_at_zero_after_each_session() -> None:
+    monday, tuesday = date(2026, 12, 21), date(2026, 12, 22)
+    bought = rule.Count(monday, {1: Decimal(10)}, {1: Close(monday, Decimal(100))})
+    sold = rule.Count(tuesday, {1: ZERO}, {1: Close(tuesday, Decimal(100))})
+    found = rule.freed_cash(ZERO, {}, [bought, sold], ())
+    assert found == Decimal(1_000) - charges(Side.SELL, Decimal(1_000)).total
+
+
+def test_a_sale_is_not_credited_at_an_older_close() -> None:
+    monday, tuesday = date(2026, 12, 21), date(2026, 12, 22)
+    stale = rule.Count(tuesday, {1: ZERO}, {1: Close(monday, Decimal(100))})
+    assert rule.freed_cash(Decimal(500), {1: Decimal(100)}, [stale], ()) == Decimal(500)

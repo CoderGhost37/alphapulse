@@ -13,7 +13,7 @@ import pytest
 from conftest import FakeClock
 from ledger_seed import listed_action
 from picks_seed import groww
-from sqlalchemy import Engine, delete, select
+from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session
 from trendcalm_seed import SIGNAL, closes, market, sessions, weekdays
 
@@ -22,12 +22,28 @@ from alphapulse.daily import rule, store
 from alphapulse.daily.rule import Buy, CallState, LimitOrder, MarketOrder, NoCall, NoCallWhy, Sell
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
-from alphapulse.models import DailyDay, HoldingSnapshot, Instrument, PriceBar, ProviderStatus
-from alphapulse.models.enums import AssetClass, JobStatus, ListedAction, Provider, Timeframe
+from alphapulse.models import (
+    CorporateAction,
+    DailyDay,
+    HoldingSnapshot,
+    Instrument,
+    PriceBar,
+    ProviderStatus,
+)
+from alphapulse.models.enums import (
+    AssetClass,
+    CorporateActionType,
+    JobStatus,
+    ListedAction,
+    Provider,
+    Source,
+    Timeframe,
+)
 from alphapulse.picks.charges import Side, charges
 
 MONDAY = date(2025, 6, 2)
 TUESDAY = date(2025, 6, 3)
+WEDNESDAY = date(2025, 6, 4)
 SHARES = "10"
 
 
@@ -50,6 +66,11 @@ def sync(engine: Engine, when: datetime, holdings: dict[int, str]) -> None:
     with Session(engine) as session:
         session.execute(delete(HoldingSnapshot).where(HoldingSnapshot.as_of == when.date()))
         groww(session, when.date(), [(i, q, None) for i, q in holdings.items()])
+        session.execute(
+            update(HoldingSnapshot)
+            .where(HoldingSnapshot.as_of == when.date())
+            .values(fetched_at=when)
+        )
         status = session.get_one(ProviderStatus, Provider.GROWW)
         status.synced_at = when
         session.commit()
@@ -79,10 +100,19 @@ def everything(ids: dict[int, int]) -> dict[int, str]:
     return {i: SHARES for k, i in ids.items() if k <= 20}
 
 
-def placed_sale(today: store.Today) -> Sell:
+def close_of(ids: dict[int, int], instrument_id: int, day: date) -> Decimal:
+    k = next(k for k, i in ids.items() if i == instrument_id)
+    return closes(k, weekdays(date(2023, 10, 2), day))[-1]
+
+
+def placed_sales(today: store.Today) -> list[Sell]:
     assert today.stored is not None
     sales = [c for c in today.stored.day.calls if isinstance(c, Sell)]
-    return next(c for c in sales if isinstance(c.order, MarketOrder))
+    return [c for c in sales if isinstance(c.order, MarketOrder)]
+
+
+def placed_sale(today: store.Today) -> Sell:
+    return placed_sales(today)[0]
 
 
 def next_session(engine: Engine, ids: dict[int, int], day: date) -> None:
@@ -281,3 +311,70 @@ def test_a_held_stock_with_under_a_year_of_closes_is_unranked_not_sold(
     assert today.stored is not None
     call = next(c for c in today.stored.day.calls if c.stock.instrument_id == ids[1])
     assert isinstance(call, NoCall) and call.why is NoCallWhy.UNRANKED
+
+
+def test_a_sale_and_a_buy_back_with_no_build_between_both_count(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+    first, second = [c.stock.instrument_id for c in placed_sales(read(clean_ops, at(MONDAY, 9)))][
+        :2
+    ]
+    sold = {i: q for i, q in everything(ids).items() if i not in (first, second)}
+
+    next_session(clean_ops, ids, MONDAY)
+    sync(clean_ops, at(MONDAY, 16, 30), sold)
+    # Tuesday: no build, and he buys the first back at Tuesday's close.
+    next_session(clean_ops, ids, TUESDAY)
+    sync(clean_ops, at(TUESDAY, 16, 30), sold | {first: SHARES})
+    sync(clean_ops, at(WEDNESDAY, 8, 52), sold | {first: SHARES})
+    assert run(clean_ops, at(WEDNESDAY, 9)) == 1
+
+    balance = Decimal(0)
+    for i in (first, second):
+        amount = Decimal(SHARES) * close_of(ids, i, MONDAY)
+        balance += amount - charges(Side.SELL, amount).total
+    bought = Decimal(SHARES) * close_of(ids, first, TUESDAY)
+    balance -= bought + charges(Side.BUY, bought).total
+    (wednesday,) = (d for d in days(clean_ops) if d.trade_date == WEDNESDAY)
+    assert wednesday.freed_cash == balance.quantize(Decimal("0.01"))
+
+
+def test_shares_of_a_demerged_company_free_no_money_and_get_no_call(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    child = ids[3]
+    with Session(clean_ops) as session:
+        session.add(
+            CorporateAction(
+                instrument_id=ids[30],
+                type=CorporateActionType.DEMERGER,
+                ex_date=date(2025, 5, 12),
+                ratio_from=1,
+                ratio_to=1,
+                source=Source.MANUAL,
+                child_instrument_id=child,
+                cost_share_percent=Decimal(30),
+            )
+        )
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+    sale = placed_sale(read(clean_ops, at(MONDAY, 9)))
+    assert sale.stock.instrument_id != child
+    later = {i: q for i, q in everything(ids).items() if i != sale.stock.instrument_id}
+
+    next_session(clean_ops, ids, MONDAY)
+    # Groww credits the demerged shares on Monday.
+    sync(clean_ops, at(MONDAY, 16, 30), later | {child: "30"})
+    sync(clean_ops, at(TUESDAY, 8, 52), later | {child: "30"})
+    run(clean_ops, at(TUESDAY, 9))
+
+    amount = Decimal(SHARES) * close_of(ids, sale.stock.instrument_id, MONDAY)
+    (tuesday,) = (d for d in days(clean_ops) if d.trade_date == TUESDAY)
+    assert tuesday.freed_cash == amount - charges(Side.SELL, amount).total
+    today = read(clean_ops, at(TUESDAY, 9))
+    assert today.stored is not None
+    call = next(c for c in today.stored.day.calls if c.stock.instrument_id == child)
+    assert isinstance(call, NoCall) and call.why is NoCallWhy.CORPORATE_ACTION

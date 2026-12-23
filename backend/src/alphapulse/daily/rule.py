@@ -500,31 +500,43 @@ def day(
     )
 
 
+@dataclass(frozen=True)
+class Count:
+    """Groww's count of each holding after `session`, by instrument id, and the closes it is
+    priced at, each with its own day.
+    """
+
+    session: date
+    counts: Mapping[int, Decimal]
+    closes: Mapping[int, Close]
+
+
 def freed_cash(
-    before: Decimal,
-    held_then: Mapping[int, Decimal],
-    held_now: Mapping[int, Decimal],
-    prices: Mapping[int, Decimal],
-    moved: Iterable[int],
+    before: Decimal, counts: Mapping[int, Decimal], steps: Iterable[Count], moved: Iterable[int]
 ) -> Decimal:
-    """The money freed by sales, carried from `before`: each holding's change in Groww's count
-    since the last stored day, priced at the latest close less estimated charges. A fall adds
-    and a rise spends. A holding with a split, bonus or demerger between the two counts, or with
-    no price, is left out. Never below zero.
+    """The money freed by sales, carried from `before` through each of Groww's counts since
+    `counts`, in order: each holding's fall adds what it sold for at that session's close, less
+    estimated charges, and each rise spends what it cost and its charges. A sale is credited
+    only at a close of its own session. A holding with a split, bonus or demerger in the window,
+    or with no price, is left out. The balance never goes below zero after a step.
     """
     skipped = set(moved)
     total = before
-    for instrument_id in sorted(set(held_then) | set(held_now)):
-        change = held_then.get(instrument_id, ZERO) - held_now.get(instrument_id, ZERO)
-        price = prices.get(instrument_id)
-        if change == 0 or price is None or instrument_id in skipped:
-            continue
-        amount = abs(change) * price
-        if change > 0:
-            total += amount - charges(Side.SELL, amount).total
-        else:
-            total -= amount + charges(Side.BUY, amount).total
-    return max(total, ZERO)
+    then = counts
+    for step in steps:
+        for instrument_id in sorted(set(then) | set(step.counts)):
+            change = then.get(instrument_id, ZERO) - step.counts.get(instrument_id, ZERO)
+            close = step.closes.get(instrument_id)
+            if change == 0 or close is None or instrument_id in skipped:
+                continue
+            amount = abs(change) * close.price
+            if change < 0:
+                total -= amount + charges(Side.BUY, amount).total
+            elif close.day == step.session:
+                total += amount - charges(Side.SELL, amount).total
+        total = max(total, ZERO)
+        then = step.counts
+    return total
 
 
 class CallState(StrEnum):
