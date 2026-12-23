@@ -145,7 +145,8 @@ class SaleLater(StrEnum):
 class BuyLater(StrEnum):
     # The sector already has `SECTOR_CAP` stocks held or bought.
     SECTOR_CAP = "sector_cap"
-    # One share costs more than a slot.
+    # The whole shares a slot buys come to under half a slot: one share costs more than a slot,
+    # or two cost more than a slot with charges and one is under half of it.
     ABOVE_SLOT = "above_slot"
     # Today's buys are already at `MOST_BUYS`.
     PACED = "paced"
@@ -417,7 +418,8 @@ def _buys(
     cash: Decimal,
 ) -> list[Buy]:
     """Buys in order, each up to a slot less what he holds, sized at its limit with charges.
-    A buy the money left cuts under half a slot waits, as does every buy after it.
+    A buy the money left cuts under half a slot waits, as does every buy after it. A new buy
+    whose whole shares come to under half a slot waits too, whatever cut it.
     """
     done: list[Buy] = []
     placed = 0
@@ -453,6 +455,10 @@ def _buys(
             elif ran_out or shares < 1 or (shares < wanted and shares * limit < slot / 2):
                 ran_out = True
                 order = BuyLater.NO_CASH
+            elif new and shares * limit < slot / 2:
+                # Whole shares that fit a slot come to under half of it. A top-up buys what
+                # it can: the holding is already part of the slot.
+                order = BuyLater.ABOVE_SLOT
             else:
                 order = LimitOrder(shares, limit, shares * limit)
                 cash -= _cost(shares, limit)

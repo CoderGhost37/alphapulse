@@ -265,6 +265,16 @@ def test_a_buy_the_money_cuts_under_half_a_slot_waits() -> None:
     assert buy.order.amount + charges(Side.BUY, buy.order.amount).total <= Decimal(6_000)
 
 
+def test_a_new_buy_the_slot_cuts_under_half_a_slot_waits() -> None:
+    # A slot of 10,000. The limit is 4,999.50: two shares and their charges are over a slot,
+    # and one is under half of it, though the money would pay for it.
+    found = by_symbol(
+        rule.day(TODAY, SESSION, [*holds(19), candidate(1, price="4950")], Decimal(10_000))
+    )["S1"]
+    assert rule.limit_price(Decimal(4_950)) == Decimal("4999.50")
+    assert isinstance(found, Buy) and found.order is BuyLater.ABOVE_SLOT
+
+
 def test_a_holding_between_two_and_two_and_a_half_slots_is_held() -> None:
     # 23,000 of 213,000: a slot of 10,650, so over two slots and under two and a half.
     found = by_symbol(rule.day(TODAY, SESSION, [held(1, 230), *holds(19)], ZERO))
