@@ -325,9 +325,13 @@ def _facts(found: Input, session: date) -> tuple[Close, Facts] | NoCallWhy:
     return close, facts
 
 
-def _tax(lots: Sequence[OwnLot] | None, close: Close, shares: int, today: date) -> Tax | None:
-    """The gain or loss of selling `shares` today, oldest first. The shares a young winner holds
-    back are not sold, so the order is cut to `own_view`'s `sell_now` before this is called.
+def _tax(
+    lots: Sequence[OwnLot] | None, close: Close, selling: Decimal, shares: int, today: date
+) -> Tax | None:
+    """The gain or loss of selling `shares` today, oldest first, and which of the `selling`
+    shares the sale wants must wait. `own_view` reads all his lots, so a day's lots stay
+    together: the order of two buys on one day is not known. The waits shown are only as many
+    as the sale wants beyond what goes today, young winners first, then the shares behind them.
     """
     if lots is None:
         return None
@@ -346,21 +350,14 @@ def _tax(lots: Sequence[OwnLot] | None, close: Close, shares: int, today: date) 
         else:
             short += gain
         left -= taken
-    return Tax(short, long, own.waits, own.behind)
-
-
-def _oldest(lots: Sequence[OwnLot] | None, shares: Decimal) -> tuple[OwnLot, ...] | None:
-    """The oldest `shares` of his lots, which a sale of that many sells as a demat does."""
-    if lots is None:
-        return None
-    found = []
-    left = shares
-    for lot in sorted(lots, key=lambda x: x.bought):
-        if left <= 0:
+    held_back = max(ZERO, selling - own.sell_now)
+    waits = []
+    for wait in own.waits:
+        if held_back <= 0:
             break
-        found.append(replace(lot, quantity=min(left, lot.quantity)))
-        left -= lot.quantity
-    return tuple(found)
+        waits.append(replace(wait, quantity=min(held_back, wait.quantity)))
+        held_back -= waits[-1].quantity
+    return Tax(short, long, tuple(waits), min(held_back, own.behind))
 
 
 def _sellable(lots: Sequence[OwnLot] | None, close: Close, today: date) -> Decimal | None:
@@ -393,9 +390,7 @@ def _sales(wanted: Sequence[tuple[_Scored, int | None]], slot: Decimal, today: d
         # At least one share, so a share worth more than the cap is still sold.
         cap = max(1, _shares(ORDER_SLOTS * slot, close.price))
         shares = int(min(selling, Decimal(cap)))
-        # A trim's tax and waits are those of the shares it sells, not the whole holding's.
-        lots = found.lots if keep is None else _oldest(found.lots, selling)
-        sellable = _sellable(lots, close, today)
+        sellable = _sellable(found.lots, close, today)
         if sellable is not None:
             shares = int(min(Decimal(shares), sellable))
         order: MarketOrder | SaleLater
@@ -406,7 +401,8 @@ def _sales(wanted: Sequence[tuple[_Scored, int | None]], slot: Decimal, today: d
         else:
             order = MarketOrder(shares, shares * close.price)
             placed += 1
-        tax = _tax(lots, close, shares if isinstance(order, MarketOrder) else 0, today)
+        sold = shares if isinstance(order, MarketOrder) else 0
+        tax = _tax(found.lots, close, selling, sold, today)
         if keep is None:
             done.append(Sell(found.stock, found.held, scored.facts, order, tax))
         else:

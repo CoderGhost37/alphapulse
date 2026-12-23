@@ -418,6 +418,26 @@ def test_a_trim_shows_only_the_waits_among_the_shares_it_sells() -> None:
     assert [w.quantity for w in sale.tax.waits] == [Decimal(100)]
 
 
+def test_a_trim_never_sells_into_a_day_that_holds_young_winners() -> None:
+    # A slot of 25,000: the trim keeps 500 and wants 400. The loser bought on 1 Sep 2026 is
+    # listed first, but a demat may sell that day's winners first, so only the 350 bought in
+    # 2024 go today, and 50 of the trim's own shares wait.
+    lots = (
+        OwnLot(date(2024, 1, 10), Decimal(350), Decimal(150)),
+        OwnLot(date(2026, 9, 1), Decimal(100), Decimal(150)),
+        OwnLot(date(2026, 9, 1), Decimal(450), Decimal(80)),
+    )
+    found = by_symbol(rule.day(TODAY, SESSION, [held(1, 900, lots=lots), *holds(41)], ZERO))
+    trim = found["S1"]
+    assert isinstance(trim, Trim) and trim.keep == 500
+    assert trim.order == MarketOrder(350, Decimal(35_000))
+    assert trim.tax is not None
+    assert [(w.quantity, w.long_term_from) for w in trim.tax.waits] == [
+        (Decimal(50), date(2027, 9, 2))
+    ]
+    assert trim.tax.behind == ZERO
+
+
 def test_a_sale_whose_every_share_waits_is_not_placed_today() -> None:
     lots = (OwnLot(date(2026, 9, 1), Decimal(100), Decimal(80)),)
     found = by_symbol(
