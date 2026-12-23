@@ -332,8 +332,10 @@ def _tax(
 ) -> Tax | None:
     """The gain or loss of selling `shares` today, oldest first, and which of the `selling`
     shares the sale wants must wait. `own_view` reads all his lots, so a day's lots stay
-    together: the order of two buys on one day is not known. The waits shown are only as many
-    as the sale wants beyond what goes today, young winners first, then the shares behind them.
+    together: the order of two buys on one day is not known. The shares that cannot go today
+    are taken a purchase day at a time, oldest first, from the first day that waits: each
+    day's young winners wait until their date, its other shares wait behind them, until the
+    sale's shares are covered.
     """
     if lots is None:
         return None
@@ -353,13 +355,23 @@ def _tax(
             short += gain
         left -= taken
     held_back = max(ZERO, selling - own.sell_now)
-    waits = []
-    for wait in own.waits:
+    young = {w.bought: w for w in own.waits}
+    days: dict[date, Decimal] = {}
+    for lot in lots:
+        days[lot.bought] = days.get(lot.bought, ZERO) + lot.quantity
+    waits: list[Wait] = []
+    behind = ZERO
+    for day in sorted(d for d in days if own.waits and d >= own.waits[0].bought):
         if held_back <= 0:
             break
-        waits.append(replace(wait, quantity=min(held_back, wait.quantity)))
-        held_back -= waits[-1].quantity
-    return Tax(short, long, tuple(waits), min(held_back, own.behind))
+        winners = young[day].quantity if day in young else ZERO
+        if winners > 0:
+            waits.append(replace(young[day], quantity=min(held_back, winners)))
+            held_back -= waits[-1].quantity
+        others = min(held_back, days[day] - winners)
+        behind += others
+        held_back -= others
+    return Tax(short, long, tuple(waits), behind)
 
 
 def _sellable(lots: Sequence[OwnLot] | None, close: Close, today: date) -> Decimal | None:

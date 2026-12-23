@@ -464,6 +464,45 @@ def test_a_trim_never_sells_into_a_day_that_holds_young_winners() -> None:
     assert trim.tax.behind == ZERO
 
 
+def test_a_trims_waits_are_its_oldest_purchase_days_and_no_later() -> None:
+    # A slot of 25,000: the trim keeps 500 and wants 400. The 350 of 2024 go today; the 50 left
+    # are January's young winners and March's losers behind them, not September's winners.
+    lots = (
+        OwnLot(date(2024, 1, 10), Decimal(350), Decimal(150)),
+        OwnLot(date(2026, 1, 10), Decimal(10), Decimal(80)),
+        OwnLot(date(2026, 3, 10), Decimal(40), Decimal(150)),
+        OwnLot(date(2026, 9, 1), Decimal(500), Decimal(80)),
+    )
+    found = by_symbol(rule.day(TODAY, SESSION, [held(1, 900, lots=lots), *holds(41)], ZERO))
+    trim = found["S1"]
+    assert isinstance(trim, Trim) and trim.keep == 500
+    assert trim.order == MarketOrder(350, Decimal(35_000))
+    assert trim.tax is not None
+    assert [(w.quantity, w.long_term_from) for w in trim.tax.waits] == [
+        (Decimal(10), date(2027, 1, 11))
+    ]
+    assert trim.tax.behind == Decimal(40)
+
+
+def test_a_trim_that_waits_whole_takes_one_purchase_day_with_its_losers() -> None:
+    # A slot of 3,000: the trim keeps 60 and wants 40. August's 10 winners and the 30 losers of
+    # the same day are those 40; December's winners are not among them.
+    lots = (
+        OwnLot(date(2026, 8, 1), Decimal(10), Decimal(80)),
+        OwnLot(date(2026, 8, 1), Decimal(30), Decimal(150)),
+        OwnLot(date(2026, 12, 1), Decimal(60), Decimal(80)),
+    )
+    found = by_symbol(rule.day(TODAY, SESSION, [held(1, 100, lots=lots), *holds(5)], ZERO))
+    trim = found["S1"]
+    assert isinstance(trim, Trim) and trim.keep == 60
+    assert trim.order is SaleLater.LONG_TERM
+    assert trim.tax is not None
+    assert [(w.quantity, w.long_term_from) for w in trim.tax.waits] == [
+        (Decimal(10), date(2027, 8, 2))
+    ]
+    assert trim.tax.behind == Decimal(30)
+
+
 def test_a_sale_whose_every_share_waits_is_not_placed_today() -> None:
     lots = (OwnLot(date(2026, 9, 1), Decimal(100), Decimal(80)),)
     found = by_symbol(
