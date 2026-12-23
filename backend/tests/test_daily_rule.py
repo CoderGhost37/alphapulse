@@ -183,6 +183,15 @@ def test_a_sector_at_its_cap_makes_a_buy_wait() -> None:
     assert isinstance(bought, Buy) and isinstance(bought.order, LimitOrder)
 
 
+def test_a_buy_that_waits_takes_no_place_in_its_sector() -> None:
+    # IT has four: the first IT buy waits for money, so the second is not capped by it.
+    it = [held(30 + k, 100, sector="IT") for k in range(4)]
+    first, second = candidate(1, rank=2, sector="IT"), candidate(2, rank=3, sector="IT")
+    found = by_symbol(rule.day(TODAY, SESSION, [*it, *holds(16), first, second], Decimal(1_000)))
+    assert isinstance(found["S1"], Buy) and found["S1"].order is BuyLater.NO_CASH
+    assert isinstance(found["S2"], Buy) and found["S2"].order is BuyLater.NO_CASH
+
+
 def test_a_sale_that_sells_only_part_today_keeps_its_place_in_the_sector() -> None:
     it = [held(30 + k, 100, sector="IT") for k in range(4)]
     # 50,000 of a 290,000 book with 100,000 freed: one order sells two slots, 290 of 500.

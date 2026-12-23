@@ -444,8 +444,6 @@ def _buys(
         elif new and sector is not None and sectors[sector] >= SECTOR_CAP:
             order = BuyLater.SECTOR_CAP
         else:
-            if new and sector is not None:
-                sectors[sector] += 1
             shares = min(wanted, _fit(cash, limit))
             if placed >= MOST_BUYS:
                 order = BuyLater.PACED
@@ -456,6 +454,9 @@ def _buys(
                 order = LimitOrder(shares, limit, shares * limit)
                 cash -= _cost(shares, limit)
                 placed += 1
+                # Only a buy placed today takes a place in its sector.
+                if new and sector is not None:
+                    sectors[sector] += 1
         done.append(Buy(found.stock, found.held, scored.facts, order))
     return done
 
