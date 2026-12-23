@@ -516,3 +516,15 @@ def test_a_sale_is_not_credited_at_an_older_close() -> None:
     monday, tuesday = date(2026, 12, 21), date(2026, 12, 22)
     stale = rule.Count(tuesday, {1: ZERO}, {1: Close(monday, Decimal(100))})
     assert rule.freed_cash(Decimal(500), {1: Decimal(100)}, [stale]) == Decimal(500)
+
+
+def test_a_purchase_with_no_close_of_its_session_leaves_no_money_freed() -> None:
+    monday, tuesday = date(2026, 12, 21), date(2026, 12, 22)
+    unpriced = rule.Count(tuesday, {1: Decimal(10)}, {})
+    assert rule.freed_cash(Decimal(5_000), {}, [unpriced]) == ZERO
+    stale = rule.Count(tuesday, {1: Decimal(10)}, {1: Close(monday, Decimal(100))})
+    assert rule.freed_cash(Decimal(5_000), {}, [stale]) == ZERO
+    # A later step's sale is credited again.
+    sold = rule.Count(tuesday, {}, {1: Close(tuesday, Decimal(100))})
+    after = rule.freed_cash(Decimal(5_000), {}, [unpriced, sold])
+    assert after == Decimal(1_000) - charges(Side.SELL, Decimal(1_000)).total

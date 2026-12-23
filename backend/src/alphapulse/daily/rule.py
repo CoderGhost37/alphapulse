@@ -555,23 +555,28 @@ def freed_cash(before: Decimal, counts: Mapping[int, Decimal], steps: Iterable[C
     """The money freed by sales, carried from `before` through each of Groww's counts since
     `counts`, in order: each holding's fall adds what it sold for at that session's close, less
     estimated charges, and each rise spends what it cost and its charges. A sale is credited
-    only at a close of its own session. A holding is left out of a step that it `moved` in, or
-    with no price. The balance never goes below zero after a step.
+    only at a close of its own session. A rise with no close of its session spent an unknown
+    sum, so the balance is zero after that step. A holding is left out of a step that it
+    `moved` in. The balance never goes below zero after a step.
     """
     total = before
     then = counts
     for step in steps:
+        unpriced = False
         for instrument_id in sorted(set(then) | set(step.counts)):
             change = then.get(instrument_id, ZERO) - step.counts.get(instrument_id, ZERO)
             close = step.closes.get(instrument_id)
-            if change == 0 or close is None or instrument_id in step.moved:
+            if change == 0 or instrument_id in step.moved:
+                continue
+            if close is None or close.day != step.session:
+                unpriced = unpriced or change < 0
                 continue
             amount = abs(change) * close.price
             if change < 0:
                 total -= amount + charges(Side.BUY, amount).total
-            elif close.day == step.session:
+            else:
                 total += amount - charges(Side.SELL, amount).total
-        total = max(total, ZERO)
+        total = ZERO if unpriced else max(total, ZERO)
         then = step.counts
     return total
 
