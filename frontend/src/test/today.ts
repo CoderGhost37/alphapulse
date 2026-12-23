@@ -93,6 +93,12 @@ export function day(overrides: Partial<TodayDay> = {}): TodayDay {
     pool: 200,
     most_sales: 3,
     most_buys: 2,
+    slots: 20,
+    order_slots: 2,
+    most_slots: 2,
+    trim_slots: '2.5',
+    sector_cap: 5,
+    buy_rank: 20,
     calls: [
       sell(),
       sell({ stock: { isin: 'INE155A01022', symbol: 'TMPV', name: 'Tata Motors PV', sector: 'Consumer Discretionary' }, held: '104', order: { shares: 104, amount: '41600.00' }, tax: null }),

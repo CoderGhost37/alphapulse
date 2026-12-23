@@ -13495,6 +13495,11 @@ export interface components {
              * Format: date-time
              */
             built_at: string;
+            /**
+             * Buy Rank
+             * @description The worst Trend 20 rank a stock is bought at.
+             */
+            buy_rank: number;
             /** Calls */
             calls: (components["schemas"]["TodaySellOut"] | components["schemas"]["TodayTrimOut"] | components["schemas"]["TodayBuyOut"] | components["schemas"]["TodayHoldOut"] | components["schemas"]["TodayNoCallOut"])[];
             /** Freed Cash */
@@ -13516,6 +13521,16 @@ export interface components {
              * @description The most sales and trims the rule places in a day.
              */
             most_sales: number;
+            /**
+             * Most Slots
+             * @description The slots a trim keeps.
+             */
+            most_slots: number;
+            /**
+             * Order Slots
+             * @description The most slots one sale order sells.
+             */
+            order_slots: number;
             /** Pool */
             pool: number;
             /**
@@ -13523,9 +13538,19 @@ export interface components {
              * Format: date
              */
             prices_session: string;
+            /**
+             * Sector Cap
+             * @description The most stocks one sector holds.
+             */
+            sector_cap: number;
             since: components["schemas"]["TodaySinceOut"] | null;
             /** Slot */
             slot: string;
+            /**
+             * Slots
+             * @description A slot is the stocks and freed money over this.
+             */
+            slots: number;
             /** Stock Value */
             stock_value: string;
             /**
@@ -13533,6 +13558,11 @@ export interface components {
              * Format: date
              */
             trade_date: string;
+            /**
+             * Trim Slots
+             * @description A holding over this many slots is trimmed.
+             */
+            trim_slots: string;
         };
         /** TodayFactsOut */
         TodayFactsOut: {

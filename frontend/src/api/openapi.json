@@ -25372,6 +25372,11 @@
             "title": "Built At",
             "type": "string"
           },
+          "buy_rank": {
+            "description": "The worst Trend 20 rank a stock is bought at.",
+            "title": "Buy Rank",
+            "type": "integer"
+          },
           "calls": {
             "items": {
               "discriminator": {
@@ -25431,6 +25436,16 @@
             "title": "Most Sales",
             "type": "integer"
           },
+          "most_slots": {
+            "description": "The slots a trim keeps.",
+            "title": "Most Slots",
+            "type": "integer"
+          },
+          "order_slots": {
+            "description": "The most slots one sale order sells.",
+            "title": "Order Slots",
+            "type": "integer"
+          },
           "pool": {
             "title": "Pool",
             "type": "integer"
@@ -25439,6 +25454,11 @@
             "format": "date",
             "title": "Prices Session",
             "type": "string"
+          },
+          "sector_cap": {
+            "description": "The most stocks one sector holds.",
+            "title": "Sector Cap",
+            "type": "integer"
           },
           "since": {
             "anyOf": [
@@ -25454,6 +25474,11 @@
             "title": "Slot",
             "type": "string"
           },
+          "slots": {
+            "description": "A slot is the stocks and freed money over this.",
+            "title": "Slots",
+            "type": "integer"
+          },
           "stock_value": {
             "title": "Stock Value",
             "type": "string"
@@ -25461,6 +25486,11 @@
           "trade_date": {
             "format": "date",
             "title": "Trade Date",
+            "type": "string"
+          },
+          "trim_slots": {
+            "description": "A holding over this many slots is trimmed.",
+            "title": "Trim Slots",
             "type": "string"
           }
         },
@@ -25475,6 +25505,12 @@
           "pool",
           "most_sales",
           "most_buys",
+          "slots",
+          "order_slots",
+          "most_slots",
+          "trim_slots",
+          "sector_cap",
+          "buy_rank",
           "calls",
           "hedge",
           "since"

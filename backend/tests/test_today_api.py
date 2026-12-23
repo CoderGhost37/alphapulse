@@ -54,6 +54,8 @@ def test_a_built_day_lists_its_calls_with_orders_and_progress(
     assert (day["trade_date"], day["prices_session"]) == ("2025-06-02", "2025-05-30")
     assert day["groww_synced_at"] == "2025-06-02T08:52:00+05:30"
     assert (day["freed_cash"], day["pool"]) == ("0.00", 24)
+    rule_numbers = ("slots", "order_slots", "most_slots", "trim_slots", "sector_cap", "buy_rank")
+    assert tuple(day[k] for k in rule_numbers) == (20, 2, 2, "2.5", 5, 20)
     verbs = {c["verb"] for c in day["calls"]}
     assert {"sell", "buy", "hold"} <= verbs
     sale = next(c for c in day["calls"] if c["verb"] == "sell" and c["order"] is not None)

@@ -192,6 +192,12 @@ class TodayDayOut(BaseModel):
     pool: int
     most_sales: int = Field(description="The most sales and trims the rule places in a day.")
     most_buys: int = Field(description="The most buys the rule places in a day.")
+    slots: int = Field(description="A slot is the stocks and freed money over this.")
+    order_slots: int = Field(description="The most slots one sale order sells.")
+    most_slots: int = Field(description="The slots a trim keeps.")
+    trim_slots: str = Field(description="A holding over this many slots is trimmed.")
+    sector_cap: int = Field(description="The most stocks one sector holds.")
+    buy_rank: int = Field(description="The worst Trend 20 rank a stock is bought at.")
     calls: list[TodayCallOut]
     hedge: list[TodayHedgeOut]
     since: TodaySinceOut | None
@@ -300,6 +306,12 @@ def _day(found: store.Today) -> TodayDayOut | None:
         pool=stored.body.pool,
         most_sales=rule.MOST_SALES,
         most_buys=rule.MOST_BUYS,
+        slots=rule.SLOTS,
+        order_slots=rule.ORDER_SLOTS,
+        most_slots=rule.MOST_SLOTS,
+        trim_slots=str(rule.TRIM_SLOTS),
+        sector_cap=rule.SECTOR_CAP,
+        buy_rank=max(last for last, _ in rule.MOMENTUM_BANDS if rule.could_buy(last)),
         calls=[_call(c, states) for c in day.calls],
         hedge=[
             TodayHedgeOut(

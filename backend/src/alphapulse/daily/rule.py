@@ -16,7 +16,7 @@ has nine months of history and cannot be tested, so it only breaks a tie between
 
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from enum import StrEnum
@@ -335,6 +335,20 @@ def _tax(lots: Sequence[OwnLot] | None, close: Close, shares: int, today: date) 
     return Tax(short, long, own.waits, own.behind)
 
 
+def _oldest(lots: Sequence[OwnLot] | None, shares: Decimal) -> tuple[OwnLot, ...] | None:
+    """The oldest `shares` of his lots, which a sale of that many sells as a demat does."""
+    if lots is None:
+        return None
+    found = []
+    left = shares
+    for lot in sorted(lots, key=lambda x: x.bought):
+        if left <= 0:
+            break
+        found.append(replace(lot, quantity=min(left, lot.quantity)))
+        left -= lot.quantity
+    return tuple(found)
+
+
 def _sellable(lots: Sequence[OwnLot] | None, close: Close, today: date) -> Decimal | None:
     """The shares his own lots let go today, None when the lots are not known."""
     if lots is None:
@@ -365,7 +379,9 @@ def _sales(wanted: Sequence[tuple[_Scored, int | None]], slot: Decimal, today: d
         # At least one share, so a share worth more than the cap is still sold.
         cap = max(1, _shares(ORDER_SLOTS * slot, close.price))
         shares = int(min(selling, Decimal(cap)))
-        sellable = _sellable(found.lots, close, today)
+        # A trim's tax and waits are those of the shares it sells, not the whole holding's.
+        lots = found.lots if keep is None else _oldest(found.lots, selling)
+        sellable = _sellable(lots, close, today)
         if sellable is not None:
             shares = int(min(Decimal(shares), sellable))
         order: MarketOrder | SaleLater
@@ -376,7 +392,7 @@ def _sales(wanted: Sequence[tuple[_Scored, int | None]], slot: Decimal, today: d
         else:
             order = MarketOrder(shares, shares * close.price)
             placed += 1
-        tax = _tax(found.lots, close, shares if isinstance(order, MarketOrder) else 0, today)
+        tax = _tax(lots, close, shares if isinstance(order, MarketOrder) else 0, today)
         if keep is None:
             done.append(Sell(found.stock, found.held, scored.facts, order, tax))
         else:

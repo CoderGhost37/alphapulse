@@ -389,6 +389,23 @@ def test_a_sale_with_reconciled_lots_shows_gain_and_keeps_young_winners() -> Non
     ]
 
 
+def test_a_trim_shows_only_the_waits_among_the_shares_it_sells() -> None:
+    lots = (
+        OwnLot(date(2024, 1, 10), Decimal(800), Decimal(150)),  # long-term loss, sold first
+        OwnLot(date(2026, 9, 1), Decimal(100), Decimal(80)),  # young winner, the newest
+    )
+    found = by_symbol(rule.day(TODAY, SESSION, [held(1, 900, lots=lots), *holds(10)], ZERO))
+    trim = found["S1"]
+    assert isinstance(trim, Trim) and trim.order == MarketOrder(190, Decimal(19_000))
+    assert trim.tax is not None
+    assert (trim.tax.waits, trim.tax.behind) == ((), ZERO)
+    sale = by_symbol(
+        rule.day(TODAY, SESSION, [held(1, 900, rank=150, up=False, lots=lots), *holds(10)], ZERO)
+    )["S1"]
+    assert isinstance(sale, Sell) and sale.tax is not None
+    assert [w.quantity for w in sale.tax.waits] == [Decimal(100)]
+
+
 def test_a_sale_whose_every_share_waits_is_not_placed_today() -> None:
     lots = (OwnLot(date(2026, 9, 1), Decimal(100), Decimal(80)),)
     found = by_symbol(
