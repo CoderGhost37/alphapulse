@@ -181,6 +181,16 @@ describe('Today with calls', () => {
     expect(coming.getByText('ACUTAAS: waits: its sector already has 5 stocks.')).toBeInTheDocument()
   })
 
+  it('says why a buy a slot cannot size waits', async () => {
+    const lone = (symbol: string, close: string) => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, facts: { ...buy().facts, close }, order: null, later: 'above_slot', state: null })
+    stub(today({ day: day({ calls: [lone('BOSCHLTD', '35000.00'), lone('MARUTI', '15300.00'), hold()] }) }))
+    renderApp('/')
+    await headline('Nothing to do today')
+    const coming = within(screen.getByRole('region', { name: 'Coming up' }))
+    expect(coming.getByText('BOSCHLTD: one share costs more than a slot.')).toBeInTheDocument()
+    expect(coming.getByText('MARUTI: the whole shares a slot buys come to under half a slot.')).toBeInTheDocument()
+  })
+
   it('counts sales that wait their turn as more only when a sale goes today', async () => {
     const paced = (symbol: string) => sell({ stock: { isin: symbol, symbol, name: symbol, sector: null }, order: null, later: 'paced', state: null, tax: null })
     stub(today({ day: day({ calls: [paced('LT'), paced('TCS'), buy()] }) }))
@@ -292,10 +302,10 @@ describe('Today with nothing to place', () => {
     }
   })
 
-  it('says a day not built by the last build is missed', async () => {
+  it('says a day not built before the session closed is missed', async () => {
     stub(today({ waiting: 'missed', day: null }))
     renderApp('/')
-    expect(await screen.findByText('Today’s calls were not built before the last build of the day at 15:30, so there are none today.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(await screen.findByText('Today’s session closed before its calls were built, so there are none today.', {}, { timeout: 10_000 })).toBeInTheDocument()
   })
 
   it('keeps the page when the read fails and reads again on request', async () => {

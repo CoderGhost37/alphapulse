@@ -44,7 +44,7 @@ const WAITING: Record<DayWaiting, string> = {
   incomplete_groww_sync: 'Groww’s latest sync left a holding unsaved, so it is not your whole book.',
   no_prices: 'The previous session’s closing prices are not all stored yet.',
   not_built: 'Everything is in. Today’s calls are built within ten minutes.',
-  missed: 'Today’s calls were not built before the last build of the day at 15:30, so there are none today.',
+  missed: 'Today’s session closed before its calls were built, so there are none today.',
 }
 
 /** `The market is closed today. These are the calls of Fri 19 Dec 2026.` With no reason, the read that would say is not in. */
@@ -264,17 +264,17 @@ function saleLater(call: TodaySale): string {
   return `every share that could go is a young gain that waits to turn long-term${when.length === 0 ? '' : `: ${listed(when, 6)}`}`
 }
 
-function buyLater(later: BuyLater, day: TodayDay): string {
+function buyLater(call: TodayBuy, later: BuyLater, day: TodayDay): string {
   if (later === 'no_cash') return 'waits for money from a sale'
   if (later === 'paced') return 'waits its turn'
   if (later === 'sector_cap') return `waits: its sector already has ${formatQuantity(String(day.sector_cap))} stocks`
-  return 'one share costs more than a slot'
+  return new Big(call.facts.close).gt(day.slot) ? 'one share costs more than a slot' : 'the whole shares a slot buys come to under half a slot'
 }
 
 /** `HINDCOPPER: waits its turn.` */
 export function laterLine(call: TodaySale | TodayBuy, day: TodayDay): string {
   if (call.later === null) return `${call.stock.symbol}.`
-  return `${call.stock.symbol}: ${call.verb === 'buy' ? buyLater(call.later, day) : saleLater(call)}.`
+  return `${call.stock.symbol}: ${call.verb === 'buy' ? buyLater(call, call.later, day) : saleLater(call)}.`
 }
 
 /** `2 more sales over the next sessions: LT and TCS`, for sales that wait their turn; `2 sales` when none is placed today. */
