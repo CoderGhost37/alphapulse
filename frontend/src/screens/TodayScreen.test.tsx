@@ -173,6 +173,20 @@ describe('Today with calls', () => {
     expect(holdings.getByText('₹85,418')).toBeInTheDocument()
   })
 
+  it('shows a value it cannot know as a dash, never ₹0', async () => {
+    const split = { verb: 'no_call', stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null }, held: '100', value: null, why: 'corporate_action' } as const
+    const hedge = [{ symbol: 'GOLDBEES', name: 'Nippon India ETF Gold BeES', quantity: '440', value: null }]
+    stub(today({ day: day({ calls: [hold(), split], hedge }) }))
+    renderApp('/')
+    await headline('Nothing to do today')
+    const holdings = within(screen.getByRole('region', { name: 'Your holdings' }))
+    for (const label of ['No call', 'Gold and silver']) {
+      const row = holdings.getByText(label).closest('tr')!
+      expect(within(row).getByText('–')).toBeInTheDocument()
+      expect(within(row).queryByText('₹0')).not.toBeInTheDocument()
+    }
+  })
+
   it('says what changed since the day before', async () => {
     stub(today({ day: day({ since: { previous: '2026-12-22', done: ['TATASTEEL'], partly: [], new: [{ verb: 'sell', symbol: 'RELIANCE' }] } }) }))
     renderApp('/')

@@ -2,16 +2,19 @@
 what changed since the day before, and why today's calls are not built yet."""
 
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from api_client import api_client, lock_portfolio
 from conftest import FakeClock
+from ledger_seed import listed_action
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_daily_store import MONDAY, TUESDAY, at, everything, ids, next_session, run, sync
 
 from alphapulse.api import create_app
 from alphapulse.models import Instrument
+from alphapulse.models.enums import ListedAction
 from alphapulse.settings import Settings
 
 __all__ = ["ids"]
@@ -92,3 +95,19 @@ def test_next_morning_before_groww_syncs_the_last_day_shows_and_says_why(
     assert body["waiting"] is None
     assert body["day"]["since"]["previous"] == MONDAY.isoformat()
     assert body["day"]["trade_date"] == date(2025, 6, 3).isoformat()
+
+
+def test_a_no_call_for_a_corporate_action_has_no_value(
+    clean_ops: Engine, ids: dict[int, int], tmp_path: Path
+) -> None:
+    with Session(clean_ops) as session:
+        stock = session.get_one(Instrument, ids[1])
+        listed_action(session, tmp_path, stock, ListedAction.BONUS, MONDAY, (1, 1))
+        isin = stock.isin
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+
+    calls = get(clean_ops, at(MONDAY, 9, 5))["day"]["calls"]
+    (call,) = (c for c in calls if c["stock"]["isin"] == isin)
+    assert (call["verb"], call["why"], call["value"]) == ("no_call", "corporate_action", None)

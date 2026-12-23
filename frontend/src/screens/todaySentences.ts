@@ -84,8 +84,14 @@ export function headline(day: TodayDay, stale: boolean): string {
   return `${stale ? '' : 'Today, '}${formatIstWeekdayDate(day.trade_date)}: ${what}`
 }
 
-function hedgeValue(hedge: readonly TodayHedge[]): string {
-  return hedge.reduce((total, h) => total.plus(h.value ?? '0'), new Big(0)).toString()
+/** The sum of `values`, or null when any is unknown, so an unknown value never reads as ₹0. */
+function sum(values: readonly (string | null)[]): string | null {
+  if (values.some((v) => v === null)) return null
+  return values.reduce((total, v) => total.plus(v ?? '0'), new Big(0)).toString()
+}
+
+function hedgeValue(hedge: readonly TodayHedge[]): string | null {
+  return sum(hedge.map((h) => h.value))
 }
 
 /** `From Groww at 08:52:00 IST and the close of Tue 22 Dec 2026. Stocks ₹6,13,749, gold and silver ₹85,418. Money freed by sales so far, an estimate: ₹0.` */
@@ -278,11 +284,8 @@ const NO_CALL: Record<NoCallWhy, string> = {
 export interface HoldingsLine {
   label: string
   detail: string
-  value: string
-}
-
-function sum(values: readonly string[]): string {
-  return values.reduce((total, v) => total.plus(v), new Big(0)).toString()
+  /** Null when a value in it is unknown, shown as a dash. */
+  value: string | null
 }
 
 /** The four summary lines of Your holdings, each left out when empty. */
@@ -303,7 +306,7 @@ export function holdingsLines(day: TodayDay, stale = false): HoldingsLine[] {
   const none = day.calls.filter((c) => c.verb === 'no_call')
   if (none.length > 0) {
     const why = none.map((n) => `${n.stock.symbol}: ${NO_CALL[n.why]}`).join('; ')
-    lines.push({ label: WORDS.noCall, detail: why, value: sum(none.map((n) => n.value ?? '0')) })
+    lines.push({ label: WORDS.noCall, detail: why, value: sum(none.map((n) => n.value)) })
   }
   if (day.hedge.length > 0) {
     lines.push({ label: WORDS.hedge, detail: `${listed(day.hedge.map((h) => h.symbol))}: your hedge, no call`, value: hedgeValue(day.hedge) })

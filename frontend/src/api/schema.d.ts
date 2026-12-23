@@ -13647,7 +13647,10 @@ export interface components {
             /** Held */
             held: string;
             stock: components["schemas"]["TodayStockOut"];
-            /** Value */
+            /**
+             * Value
+             * @description Null without a close, or after a split, bonus or demerger, when the close and the count may be on different bases.
+             */
             value: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript

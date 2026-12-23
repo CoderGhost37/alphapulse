@@ -152,7 +152,10 @@ class TodayNoCallOut(BaseModel):
     verb: Literal["no_call"] = "no_call"
     stock: TodayStockOut
     held: str
-    value: str | None
+    value: str | None = Field(
+        description="Null without a close, or after a split, bonus or demerger, when the close "
+        "and the count may be on different bases."
+    )
     why: NoCallWhy
 
 
@@ -269,10 +272,12 @@ def _call(call: rule.Call, states: dict[str, CallState]) -> TodayCallOut:
                 facts=TodayFactsOut.of(call.facts),
             )
         case rule.NoCall():
+            # After a split, bonus or demerger the close and the count may be on different bases.
+            close = None if call.why is NoCallWhy.CORPORATE_ACTION else call.close
             return TodayNoCallOut(
                 stock=TodayStockOut.of(call.stock),
                 held=_count(call.held),
-                value=None if call.close is None else _money(call.held * call.close.price),
+                value=None if close is None else _money(call.held * close.price),
                 why=call.why,
             )
     raise AssertionError(call)
