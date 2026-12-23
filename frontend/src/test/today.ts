@@ -1,4 +1,4 @@
-import type { Today, TodayBuy, TodayDay, TodayFacts, TodayHold, TodayNoCall, TodaySell, TodayTrim } from '../api/today'
+import type { Today, TodayBuy, TodayDay, TodayFacts, TodayHold, TodayNoCall, TodayProgress, TodaySell, TodayTrim } from '../api/today'
 
 /** Today's calls for tests: one day with every verb, from the mockup of 23 Dec 2026. */
 
@@ -17,6 +17,11 @@ export function facts(overrides: Partial<TodayFacts> = {}): TodayFacts {
   }
 }
 
+/** Nothing done yet of `order`, or no progress when the order waits. */
+function untold(order: { shares: number } | null): TodayProgress | null {
+  return order === null ? null : { state: 'open', filled: 0, left: order.shares }
+}
+
 export function sell(overrides: Partial<TodaySell> = {}): TodaySell {
   return {
     verb: 'sell',
@@ -25,9 +30,9 @@ export function sell(overrides: Partial<TodaySell> = {}): TodaySell {
     facts: facts(),
     order: { shares: 49, amount: '60515.00' },
     later: null,
-    state: 'open',
     tax: { short_gain: '-600.00', long_gain: '-3000.00', waits: [], behind: '0.00' },
     ...overrides,
+    progress: overrides.progress ?? untold(overrides.order === undefined ? { shares: 49 } : overrides.order),
   }
 }
 
@@ -40,9 +45,9 @@ export function trim(overrides: Partial<TodayTrim> = {}): TodayTrim {
     facts: facts({ rank: 60, momentum: 0, trend: 1, close: '1750.00' }),
     order: { shares: 25, amount: '43750.00' },
     later: null,
-    state: 'open',
     tax: null,
     ...overrides,
+    progress: overrides.progress ?? untold(overrides.order === undefined ? { shares: 25 } : overrides.order),
   }
 }
 
@@ -55,8 +60,8 @@ export function buy(overrides: Partial<TodayBuy> = {}): TodayBuy {
     share_cost: '336.75',
     order: { shares: 36, limit: '336.35', amount: '12108.60' },
     later: null,
-    state: 'open',
     ...overrides,
+    progress: overrides.progress ?? untold(overrides.order === undefined ? { shares: 36 } : overrides.order),
   }
 }
 
@@ -103,11 +108,11 @@ export function day(overrides: Partial<TodayDay> = {}): TodayDay {
     calls: [
       sell(),
       sell({ stock: { isin: 'INE155A01022', symbol: 'TMPV', name: 'Tata Motors PV', sector: 'Consumer Discretionary' }, held: '104', order: { shares: 104, amount: '41600.00' }, tax: null }),
-      sell({ stock: { isin: 'INE021A01026', symbol: 'ASIANPAINT', name: 'Asian Paints', sector: 'Materials' }, held: '12', order: null, later: 'long_term', state: null, tax: { short_gain: '-800.00', long_gain: '0.00', waits: [{ quantity: '12', long_term_from: '2027-10-08' }], behind: '-800.00' } }),
-      sell({ stock: { isin: 'INE018A01030', symbol: 'LT', name: 'Larsen & Toubro', sector: 'Industrials' }, held: '8', order: null, later: 'paced', state: null, tax: null }),
-      buy({ order: null, later: 'no_cash', state: null }),
-      buy({ stock: { isin: 'INE361B01024', symbol: 'DIVISLAB', name: "Divi's Laboratories", sector: 'Health Care' }, order: null, later: 'no_cash', state: null }),
-      buy({ stock: { isin: 'INE0Q9301021', symbol: 'ACUTAAS', name: 'Acutaas Chemicals', sector: 'Health Care' }, order: null, later: 'sector_cap', state: null }),
+      sell({ stock: { isin: 'INE021A01026', symbol: 'ASIANPAINT', name: 'Asian Paints', sector: 'Materials' }, held: '12', order: null, later: 'long_term', tax: { short_gain: '-800.00', long_gain: '0.00', waits: [{ quantity: '12', long_term_from: '2027-10-08' }], behind: '-800.00' } }),
+      sell({ stock: { isin: 'INE018A01030', symbol: 'LT', name: 'Larsen & Toubro', sector: 'Industrials' }, held: '8', order: null, later: 'paced', tax: null }),
+      buy({ order: null, later: 'no_cash' }),
+      buy({ stock: { isin: 'INE361B01024', symbol: 'DIVISLAB', name: "Divi's Laboratories", sector: 'Health Care' }, order: null, later: 'no_cash' }),
+      buy({ stock: { isin: 'INE0Q9301021', symbol: 'ACUTAAS', name: 'Acutaas Chemicals', sector: 'Health Care' }, order: null, later: 'sector_cap' }),
       hold(),
       noCall(),
     ],

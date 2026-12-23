@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.daily import rule
-from alphapulse.daily.rule import Buy, CallState, Input, Sell, Stock, Trim
+from alphapulse.daily.rule import Buy, CallState, Input, Progress, Sell, Stock, Trim
 from alphapulse.holdings.broker import BrokerBook, broker_book
 from alphapulse.jobs.job import JobContext
 from alphapulse.ledger.actions import pending
@@ -505,16 +505,16 @@ def _orders(day: rule.Day) -> list[Order]:
     return [c for c in day.calls if isinstance(c, Sell | Trim | Buy)]
 
 
-def _states(
+def _progress(
     stored: Stored, counts: Mapping[int, Decimal], moved: Collection[int]
-) -> dict[str, CallState]:
+) -> dict[str, Progress]:
     """Each of the day's orders by ISIN, against Groww's `counts`. One whose count moved for a
     split, bonus or demerger since stays open: the count no longer says what was traded.
     """
     return {
-        c.stock.isin: CallState.OPEN
+        c.stock.isin: rule.UNTOLD
         if c.stock.instrument_id in moved
-        else rule.state(c, counts.get(c.stock.instrument_id, Decimal(0)))
+        else rule.progress(c, counts.get(c.stock.instrument_id, Decimal(0)))
         for c in _orders(stored.day)
     }
 
@@ -547,13 +547,13 @@ def _since(
         plan_store.basis_day(calendar, previous.day.prices_session, then),
         stored.groww_synced_at.astimezone(IST).date(),
     )
-    states = _states(previous, stored.body.counts, moved)
+    done = _progress(previous, stored.body.counts, moved)
     calls = {c.stock.isin: c for c in _orders(previous.day)}
     before = {(c.stock.isin, c.verb) for c in _orders(previous.day)}
     return Since(
         previous.day.trade_date,
-        tuple(calls[i].stock for i, s in states.items() if s is CallState.DONE),
-        tuple(calls[i].stock for i, s in states.items() if s is CallState.PARTLY),
+        tuple(calls[i].stock for i, p in done.items() if p.state is CallState.DONE),
+        tuple(calls[i].stock for i, p in done.items() if p.state is CallState.PARTLY),
         tuple(c for c in _orders(stored.day) if (c.stock.isin, c.verb) not in before),
     )
 
@@ -571,7 +571,7 @@ class Today:
     # When today's session closes, None on a day with no session.
     closes_at: datetime | None
     # Each of the day's orders, by ISIN.
-    states: Mapping[str, CallState] = field(default_factory=dict)
+    progress: Mapping[str, Progress] = field(default_factory=dict)
     since: Since | None = None
 
 
@@ -597,7 +597,7 @@ def today(session: Session, now: datetime) -> Today:
             waiting = DayWaiting.MISSED
     if stored is None:
         return Today(None, waiting, synced, closed, closes_at)
-    states = {c.stock.isin: CallState.OPEN for c in _orders(stored.day)}
+    progress = {c.stock.isin: rule.UNTOLD for c in _orders(stored.day)}
     # A sync that left a holding unsaved, or one older than the day's, cannot say what was done.
     if (
         broker is not None
@@ -616,6 +616,6 @@ def today(session: Session, now: datetime) -> Today:
             plan_store.basis_day(calendar, stored.day.prices_session, then),
             broker.as_of,
         )
-        states = _states(stored, counts, moved)
+        progress = _progress(stored, counts, moved)
     since = _since(session, calendar, stored, _previous(session, stored.day.trade_date))
-    return Today(stored, waiting, synced, closed, closes_at, states, since)
+    return Today(stored, waiting, synced, closed, closes_at, progress, since)

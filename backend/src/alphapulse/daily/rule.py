@@ -610,18 +610,29 @@ class CallState(StrEnum):
     DONE = "done"
 
 
-def state(call: Sale | Buy, count: Decimal) -> CallState:
+@dataclass(frozen=True)
+class Progress:
+    state: CallState
+    # The order's shares Groww's count shows done, 0 for an order the rule did not place today.
+    filled: int
+
+
+UNTOLD = Progress(CallState.OPEN, 0)
+
+
+def progress(call: Sale | Buy, count: Decimal) -> Progress:
     """How far Groww's `count` of the stock has moved the way today's order asked. An order
     the rule did not place today is open.
     """
     if isinstance(call, Buy):
         if not isinstance(call.order, LimitOrder):
-            return CallState.OPEN
-        moved, wanted = count - call.held, Decimal(call.order.shares)
+            return UNTOLD
+        moved, shares = count - call.held, call.order.shares
     else:
         if not isinstance(call.order, MarketOrder):
-            return CallState.OPEN
-        moved, wanted = call.held - count, Decimal(call.order.shares)
-    if moved >= wanted:
-        return CallState.DONE
-    return CallState.PARTLY if moved > 0 else CallState.OPEN
+            return UNTOLD
+        moved, shares = call.held - count, call.order.shares
+    filled = int(min(max(moved, ZERO), Decimal(shares)))
+    if filled >= shares:
+        return Progress(CallState.DONE, shares)
+    return Progress(CallState.PARTLY if filled > 0 else CallState.OPEN, filled)

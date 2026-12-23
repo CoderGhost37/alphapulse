@@ -208,7 +208,7 @@ def test_a_partial_fill_is_partly_done_and_the_rest_stays_a_sale(
     left = everything(ids) | {sale.stock.instrument_id: "4"}
 
     sync(clean_ops, at(MONDAY, 16, 30), left)
-    assert read(clean_ops, at(MONDAY, 17)).states[sale.stock.isin] is CallState.PARTLY
+    assert read(clean_ops, at(MONDAY, 17)).progress[sale.stock.isin].state is CallState.PARTLY
 
     next_session(clean_ops, ids, MONDAY)
     sync(clean_ops, at(TUESDAY, 8, 52), left)
@@ -217,7 +217,7 @@ def test_a_partial_fill_is_partly_done_and_the_rest_stays_a_sale(
     assert today.stored is not None
     again = next(c for c in today.stored.day.calls if c.stock.isin == sale.stock.isin)
     assert isinstance(again, Sell) and again.held == 4
-    assert today.states[sale.stock.isin] is CallState.OPEN
+    assert today.progress[sale.stock.isin].state is CallState.OPEN
     assert today.since is not None
     assert today.since.partly == (sale.stock,)
     assert today.since.done == ()
@@ -232,7 +232,7 @@ def test_day_two_carries_the_money_a_sale_freed(clean_ops: Engine, ids: dict[int
     del sold[sale.stock.instrument_id]
 
     sync(clean_ops, at(MONDAY, 16, 30), sold)
-    assert read(clean_ops, at(MONDAY, 17)).states[sale.stock.isin] is CallState.DONE
+    assert read(clean_ops, at(MONDAY, 17)).progress[sale.stock.isin].state is CallState.DONE
     next_session(clean_ops, ids, MONDAY)
     sync(clean_ops, at(TUESDAY, 8, 52), sold)
     run(clean_ops, at(TUESDAY, 9))
@@ -493,7 +493,7 @@ def test_a_split_that_reissues_the_isin_frees_no_money_and_completes_no_sale(
     after = {i: q for i, q in everything(ids).items() if i != old} | {new_id: "20"}
     next_session(clean_ops, ids, MONDAY)
     sync(clean_ops, at(TUESDAY, 8, 52), after)
-    assert read(clean_ops, at(TUESDAY, 8, 53)).states[sale.stock.isin] is CallState.OPEN
+    assert read(clean_ops, at(TUESDAY, 8, 53)).progress[sale.stock.isin].state is CallState.OPEN
     assert run(clean_ops, at(TUESDAY, 9)) == 1
 
     (tuesday,) = (d for d in days(clean_ops) if d.trade_date == TUESDAY)
@@ -551,12 +551,12 @@ def test_a_sync_that_left_a_holding_unsaved_marks_nothing_done(
     sale = placed_sale(read(clean_ops, at(MONDAY, 9)))
     sold = {i: q for i, q in everything(ids).items() if i != sale.stock.instrument_id}
     sync(clean_ops, at(MONDAY, 16, 30), sold)
-    assert read(clean_ops, at(MONDAY, 17)).states[sale.stock.isin] is CallState.DONE
+    assert read(clean_ops, at(MONDAY, 17)).progress[sale.stock.isin].state is CallState.DONE
 
     with Session(clean_ops) as session:
         session.get_one(ProviderStatus, Provider.GROWW).holdings = len(sold) + 5
         session.commit()
-    assert read(clean_ops, at(MONDAY, 17)).states[sale.stock.isin] is CallState.OPEN
+    assert read(clean_ops, at(MONDAY, 17)).progress[sale.stock.isin].state is CallState.OPEN
 
 
 def test_a_sync_older_than_the_days_marks_nothing_done(
@@ -567,7 +567,7 @@ def test_a_sync_older_than_the_days_marks_nothing_done(
     sale = placed_sale(read(clean_ops, at(MONDAY, 9)))
     sold = {i: q for i, q in everything(ids).items() if i != sale.stock.instrument_id}
     sync(clean_ops, at(MONDAY, 8, 0), sold)
-    assert read(clean_ops, at(MONDAY, 9)).states[sale.stock.isin] is CallState.OPEN
+    assert read(clean_ops, at(MONDAY, 9)).progress[sale.stock.isin].state is CallState.OPEN
 
 
 def test_after_the_close_and_its_grace_a_day_not_built_is_missed(

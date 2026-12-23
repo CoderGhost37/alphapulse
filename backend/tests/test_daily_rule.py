@@ -262,9 +262,10 @@ def test_a_part_filled_buy_buys_the_rest_up_to_a_slot() -> None:
     more = (buy.order.shares + 1) * buy.order.limit
     assert cost <= room < more + charges(Side.BUY, more).total
     # The shares he held before the order do not count towards it.
-    assert rule.state(buy, Decimal(10)) is rule.CallState.OPEN
-    assert rule.state(buy, Decimal(12)) is rule.CallState.PARTLY
-    assert rule.state(buy, 10 + Decimal(buy.order.shares)) is rule.CallState.DONE
+    assert rule.progress(buy, Decimal(10)) == rule.Progress(rule.CallState.OPEN, 0)
+    assert rule.progress(buy, Decimal(12)) == rule.Progress(rule.CallState.PARTLY, 2)
+    shares = buy.order.shares
+    assert rule.progress(buy, 10 + Decimal(shares)) == rule.Progress(rule.CallState.DONE, shares)
 
 
 def test_a_holding_over_half_a_slot_that_scores_enter_is_held_not_topped_up() -> None:

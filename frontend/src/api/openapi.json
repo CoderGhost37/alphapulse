@@ -25334,20 +25334,20 @@
               }
             ]
           },
-          "share_cost": {
-            "description": "One share at today's limit, with its charges.",
-            "title": "Share Cost",
-            "type": "string"
-          },
-          "state": {
+          "progress": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CallState"
+                "$ref": "#/components/schemas/TodayProgressOut"
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "share_cost": {
+            "description": "One share at today's limit, with its charges.",
+            "title": "Share Cost",
+            "type": "string"
           },
           "stock": {
             "$ref": "#/components/schemas/TodayStockOut"
@@ -25366,7 +25366,7 @@
           "share_cost",
           "order",
           "later",
-          "state"
+          "progress"
         ],
         "title": "TodayBuyOut",
         "type": "object"
@@ -25842,6 +25842,31 @@
         "title": "TodayOut",
         "type": "object"
       },
+      "TodayProgressOut": {
+        "description": "How far Groww shows today's order done, worked out on read. The order stays as built.",
+        "properties": {
+          "filled": {
+            "description": "The order's shares Groww shows done.",
+            "title": "Filled",
+            "type": "integer"
+          },
+          "left": {
+            "description": "The order's shares still to place.",
+            "title": "Left",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CallState"
+          }
+        },
+        "required": [
+          "state",
+          "filled",
+          "left"
+        ],
+        "title": "TodayProgressOut",
+        "type": "object"
+      },
       "TodaySellOut": {
         "properties": {
           "facts": {
@@ -25872,16 +25897,16 @@
             ],
             "description": "Today's order, null when it waits."
           },
-          "state": {
+          "progress": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CallState"
+                "$ref": "#/components/schemas/TodayProgressOut"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "How far Groww shows today's order done."
+            "description": "Null when the order waits."
           },
           "stock": {
             "$ref": "#/components/schemas/TodayStockOut"
@@ -25910,7 +25935,7 @@
           "facts",
           "order",
           "later",
-          "state",
+          "progress",
           "tax"
         ],
         "title": "TodaySellOut",
@@ -26053,10 +26078,10 @@
               }
             ]
           },
-          "state": {
+          "progress": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CallState"
+                "$ref": "#/components/schemas/TodayProgressOut"
               },
               {
                 "type": "null"
@@ -26090,7 +26115,7 @@
           "facts",
           "order",
           "later",
-          "state",
+          "progress",
           "tax"
         ],
         "title": "TodayTrimOut",

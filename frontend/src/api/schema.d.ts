@@ -13480,12 +13480,12 @@ export interface components {
             held: string;
             later: components["schemas"]["BuyLater"] | null;
             order: components["schemas"]["TodayLimitOrderOut"] | null;
+            progress: components["schemas"]["TodayProgressOut"] | null;
             /**
              * Share Cost
              * @description One share at today's limit, with its charges.
              */
             share_cost: string;
-            state: components["schemas"]["CallState"] | null;
             stock: components["schemas"]["TodayStockOut"];
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -13682,6 +13682,23 @@ export interface components {
             /** @description Why today's calls are not built; null when `day` is today's. */
             waiting: components["schemas"]["DayWaiting"] | null;
         };
+        /**
+         * TodayProgressOut
+         * @description How far Groww shows today's order done, worked out on read. The order stays as built.
+         */
+        TodayProgressOut: {
+            /**
+             * Filled
+             * @description The order's shares Groww shows done.
+             */
+            filled: number;
+            /**
+             * Left
+             * @description The order's shares still to place.
+             */
+            left: number;
+            state: components["schemas"]["CallState"];
+        };
         /** TodaySellOut */
         TodaySellOut: {
             facts: components["schemas"]["TodayFactsOut"];
@@ -13690,8 +13707,8 @@ export interface components {
             later: components["schemas"]["SaleLater"] | null;
             /** @description Today's order, null when it waits. */
             order: components["schemas"]["TodayMarketOrderOut"] | null;
-            /** @description How far Groww shows today's order done. */
-            state: components["schemas"]["CallState"] | null;
+            /** @description Null when the order waits. */
+            progress: components["schemas"]["TodayProgressOut"] | null;
             stock: components["schemas"]["TodayStockOut"];
             /** @description Null when his imported trades do not account for Groww's count. */
             tax: components["schemas"]["TodayTaxOut"] | null;
@@ -13746,7 +13763,7 @@ export interface components {
             keep: number;
             later: components["schemas"]["SaleLater"] | null;
             order: components["schemas"]["TodayMarketOrderOut"] | null;
-            state: components["schemas"]["CallState"] | null;
+            progress: components["schemas"]["TodayProgressOut"] | null;
             stock: components["schemas"]["TodayStockOut"];
             tax: components["schemas"]["TodayTaxOut"] | null;
             /**

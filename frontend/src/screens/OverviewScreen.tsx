@@ -175,7 +175,7 @@ function NextStepsCard() {
 
 function Orders({ orders }: { orders: readonly (TodaySale | TodayBuy)[] }) {
   if (orders.length === 0) return <p className={styles.text}>{TODAY_WORDS.quiet}</p>
-  const left = orders.filter((order) => order.state !== 'done')
+  const left = orders.filter((order) => order.progress?.state !== 'done')
   if (left.length === 0) return <p className={styles.text}>{ALL_DONE}</p>
   return (
     <>
@@ -193,7 +193,7 @@ function Orders({ orders }: { orders: readonly (TodaySale | TodayBuy)[] }) {
             </span>
             <span className={styles.stepSize}>
               <strong className="tabular">{amountLine(order)}</strong>
-              <span className={styles.small}>{order.state === 'partly' ? TODAY_WORDS.partly : orderLine(order)}</span>
+              <span className={styles.small}>{order.progress?.state === 'partly' ? TODAY_WORDS.partly : orderLine(order)}</span>
             </span>
           </li>
         ))}

@@ -121,20 +121,32 @@ export function pacingLine(day: TodayDay): string {
   return `At most ${plural(day.most_sales, 'sale')} and ${plural(day.most_buys, 'buy')} a day. Buys are paid only from money that sales have freed, once Groww shows the sale.`
 }
 
-/** `49 of 130`, `all 104`, `36 shares`, or `26 more to your 10` for the rest of a buy. */
+/** The shares of today's order still to place, once Groww shows part of it done; null before. */
+function left(call: TodaySale | TodayBuy): number | null {
+  return call.progress?.state === 'partly' ? call.progress.left : null
+}
+
+/** `49 of 130`, `all 104`, `36 shares`, `26 more to your 10` for the rest of a buy, or `40 more of 100` once Groww shows 60 of an order done. */
 export function sharesLine(call: TodaySale | TodayBuy): string {
   if (call.order === null) return ''
   const shares = formatQuantity(String(call.order.shares))
+  const rest = left(call)
+  if (rest !== null) return `${formatQuantity(String(rest))} more of ${shares}`
   if (call.verb === 'buy') {
     return new Big(call.held).gt(0) ? `${shares} more to your ${formatQuantity(call.held)}` : formatShares(call.order.shares)
   }
   return new Big(call.held).eq(call.order.shares) ? `all ${shares}` : `${shares} of ${formatQuantity(call.held)}`
 }
 
-/** `≈ ₹60,500` for a sale at the last close; `up to ₹12,109 before charges` for a buy, its shares at the limit. */
+/** `≈ ₹60,500` for a sale at the last close; `up to ₹12,109 before charges` for a buy, its shares at the limit. Once part is done, the shares left. */
 export function amountLine(call: TodaySale | TodayBuy): string {
   if (call.order === null) return ''
-  return call.verb === 'buy' ? `up to ${formatRupees(call.order.amount)} before charges` : `≈ ${formatAboutInr(call.order.amount)}`
+  const rest = left(call)
+  if (call.verb === 'buy') {
+    const amount = rest === null ? call.order.amount : new Big(rest).times(call.order.limit).toString()
+    return `up to ${formatRupees(amount)} before charges`
+  }
+  return `≈ ${formatAboutInr(rest === null ? call.order.amount : new Big(rest).times(call.facts.close).toString())}`
 }
 
 /** `market order`, or `limit ₹336.35, today only`; `that day only` for an earlier day's. */

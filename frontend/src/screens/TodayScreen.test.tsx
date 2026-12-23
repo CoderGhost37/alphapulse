@@ -2,6 +2,7 @@ import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TODAY, type Today } from '../api/today'
+import { formatAboutInr } from '../lib/format'
 import { renderApp } from '../test/renderApp'
 import { buy, day, hold, sell, today, trim } from '../test/today'
 
@@ -169,11 +170,26 @@ describe('Today with calls', () => {
   })
 
   it('says what Groww shows done or partly done', async () => {
-    stub(today({ day: day({ calls: [{ ...sell(), state: 'done' }, { ...sell({ stock: { isin: 'X', symbol: 'TMPV', name: 'Tata Motors PV', sector: null } }), state: 'partly' }] }) }))
+    stub(today({ day: day({ calls: [sell({ progress: { state: 'done', filled: 49, left: 0 } }), sell({ stock: { isin: 'X', symbol: 'TMPV', name: 'Tata Motors PV', sector: null }, progress: { state: 'partly', filled: 19, left: 30 } })] }) }))
     renderApp('/')
     await headline(/2 sells/)
     expect(order('SELL RELIANCE').getByText('Groww shows it done')).toBeInTheDocument()
     expect(order('SELL TMPV').getByText('Groww shows part of it done')).toBeInTheDocument()
+  })
+
+  it('shows what is left of a part-filled order as the action, with its rupees', async () => {
+    const part = buy({ order: { shares: 100, limit: '336.35', amount: '33635.00' }, progress: { state: 'partly', filled: 60, left: 40 } })
+    const sale = sell({ progress: { state: 'partly', filled: 19, left: 30 } })
+    stub(today({ day: day({ calls: [sale, part] }) }))
+    renderApp('/')
+    await headline(/1 sell and 1 buy/)
+    const bought = order('BUY ETERNAL')
+    expect(bought.getByText('40 more of 100')).toBeInTheDocument()
+    expect(bought.getByText('up to ₹13,454 before charges')).toBeInTheDocument()
+    expect(bought.getByText('Groww shows part of it done')).toBeInTheDocument()
+    const sold = order('SELL RELIANCE')
+    expect(sold.getByText('30 more of 49')).toBeInTheDocument()
+    expect(sold.getByText(`≈ ${formatAboutInr('37050')}`)).toBeInTheDocument()
   })
 
   it('folds what comes later into lists, with why each waits', async () => {
@@ -191,7 +207,7 @@ describe('Today with calls', () => {
   })
 
   it('says why a buy a slot cannot size waits', async () => {
-    const lone = (symbol: string, close: string, share_cost: string) => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, facts: { ...buy().facts, close }, share_cost, order: null, later: 'above_slot', state: null })
+    const lone = (symbol: string, close: string, share_cost: string) => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, facts: { ...buy().facts, close }, share_cost, order: null, later: 'above_slot' })
     // The slot is ₹30,687.45. PAGEIND closes under it, but one share at its limit with charges is over it.
     stub(today({ day: day({ calls: [lone('BOSCHLTD', '35000.00', '35388.42'), lone('PAGEIND', '30500.00', '30838.61'), lone('MARUTI', '15300.00', '15469.38'), hold()] }) }))
     renderApp('/')
@@ -203,7 +219,7 @@ describe('Today with calls', () => {
   })
 
   it('counts sales that wait their turn as more only when a sale goes today', async () => {
-    const paced = (symbol: string) => sell({ stock: { isin: symbol, symbol, name: symbol, sector: null }, order: null, later: 'paced', state: null, tax: null })
+    const paced = (symbol: string) => sell({ stock: { isin: symbol, symbol, name: symbol, sector: null }, order: null, later: 'paced', tax: null })
     stub(today({ day: day({ calls: [paced('LT'), paced('TCS'), buy()] }) }))
     renderApp('/')
     await headline('Today, Wed 23 Dec 2026: 1 buy')

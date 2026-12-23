@@ -23,6 +23,7 @@ export type SaleLater = Schemas['SaleLater']
 export type BuyLater = Schemas['BuyLater']
 export type NoCallWhy = Schemas['NoCallWhy']
 export type CallState = Schemas['CallState']
+export type TodayProgress = Schemas['TodayProgressOut']
 
 export const TODAY = ['today'] as const
 

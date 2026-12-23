@@ -123,8 +123,8 @@ function Order({ call, day, stale }: { call: TodaySale | TodayBuy; day: TodayDay
         <div className={styles.what}>
           <b className={styles.symbol}>{call.stock.symbol}</b> <span className={styles.small}>{sharesLine(call)}</span>
           <p className={styles.why}>{rowReason(call, day)}</p>
-          {call.state === 'done' && <p className={styles.state}>{WORDS.done}</p>}
-          {call.state === 'partly' && <p className={styles.state}>{WORDS.partly}</p>}
+          {call.progress?.state === 'done' && <p className={styles.state}>{WORDS.done}</p>}
+          {call.progress?.state === 'partly' && <p className={styles.state}>{WORDS.partly}</p>}
         </div>
         <div className={`${styles.amount} tabular`}>
           <b>{amountLine(call)}</b>

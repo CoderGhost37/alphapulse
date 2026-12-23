@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from alphapulse.clock import IST
 from alphapulse.daily import rule, store
-from alphapulse.daily.rule import BuyLater, CallState, NoCallWhy, SaleLater
+from alphapulse.daily.rule import BuyLater, CallState, NoCallWhy, Progress, SaleLater
 from alphapulse.picks.charges import Side, charges
 from alphapulse.system_api import Db, IstDatetime, Now
 
@@ -106,6 +106,19 @@ class TodayLimitOrderOut(BaseModel):
     amount: str
 
 
+class TodayProgressOut(BaseModel):
+    """How far Groww shows today's order done, worked out on read. The order stays as built."""
+
+    state: CallState
+    filled: int = Field(description="The order's shares Groww shows done.")
+    left: int = Field(description="The order's shares still to place.")
+
+    @classmethod
+    def of(cls, shares: int, progress: Progress | None) -> "TodayProgressOut":
+        found = rule.UNTOLD if progress is None else progress
+        return cls(state=found.state, filled=found.filled, left=shares - found.filled)
+
+
 class TodaySellOut(BaseModel):
     verb: Literal["sell"] = "sell"
     stock: TodayStockOut
@@ -113,7 +126,7 @@ class TodaySellOut(BaseModel):
     facts: TodayFactsOut
     order: TodayMarketOrderOut | None = Field(description="Today's order, null when it waits.")
     later: SaleLater | None
-    state: CallState | None = Field(description="How far Groww shows today's order done.")
+    progress: TodayProgressOut | None = Field(description="Null when the order waits.")
     tax: TodayTaxOut | None = Field(
         description="Null when his imported trades do not account for Groww's count."
     )
@@ -127,7 +140,7 @@ class TodayTrimOut(BaseModel):
     facts: TodayFactsOut
     order: TodayMarketOrderOut | None
     later: SaleLater | None
-    state: CallState | None
+    progress: TodayProgressOut | None
     tax: TodayTaxOut | None
 
 
@@ -139,10 +152,10 @@ class TodayBuyOut(BaseModel):
     share_cost: str = Field(description="One share at today's limit, with its charges.")
     order: TodayLimitOrderOut | None
     later: BuyLater | None
-    state: CallState | None
+    progress: TodayProgressOut | None
 
     @classmethod
-    def of(cls, call: rule.Buy, state: CallState | None) -> "TodayBuyOut":
+    def of(cls, call: rule.Buy, progress: Progress | None) -> "TodayBuyOut":
         order, later, shown = None, None, None
         if isinstance(call.order, rule.LimitOrder):
             order = TodayLimitOrderOut(
@@ -150,7 +163,7 @@ class TodayBuyOut(BaseModel):
                 limit=_money(call.order.limit),
                 amount=_money(call.order.amount),
             )
-            shown = state
+            shown = TodayProgressOut.of(call.order.shares, progress)
         else:
             later = call.order
         return cls(
@@ -160,7 +173,7 @@ class TodayBuyOut(BaseModel):
             share_cost=_money(call.limit + charges(Side.BUY, call.limit).total),
             order=order,
             later=later,
-            state=shown,
+            progress=shown,
         )
 
 
@@ -245,11 +258,11 @@ class TodayOut(BaseModel):
     day: TodayDayOut | None
 
 
-def _sale(call: rule.Sell | rule.Trim, state: CallState | None) -> TodaySellOut | TodayTrimOut:
+def _sale(call: rule.Sell | rule.Trim, progress: Progress | None) -> TodaySellOut | TodayTrimOut:
     order, later, shown = None, None, None
     if isinstance(call.order, rule.MarketOrder):
         order = TodayMarketOrderOut(shares=call.order.shares, amount=_money(call.order.amount))
-        shown = state
+        shown = TodayProgressOut.of(call.order.shares, progress)
     else:
         later = call.order
     stock, held = TodayStockOut.of(call.stock), _count(call.held)
@@ -262,21 +275,21 @@ def _sale(call: rule.Sell | rule.Trim, state: CallState | None) -> TodaySellOut 
             facts=facts,
             order=order,
             later=later,
-            state=shown,
+            progress=shown,
             tax=tax,
         )
     return TodaySellOut(
-        stock=stock, held=held, facts=facts, order=order, later=later, state=shown, tax=tax
+        stock=stock, held=held, facts=facts, order=order, later=later, progress=shown, tax=tax
     )
 
 
-def _call(call: rule.Call, states: dict[str, CallState], session: date) -> TodayCallOut:
-    state = states.get(call.stock.isin)
+def _call(call: rule.Call, progress: dict[str, Progress], session: date) -> TodayCallOut:
+    found = progress.get(call.stock.isin)
     match call:
         case rule.Sell() | rule.Trim():
-            return _sale(call, state)
+            return _sale(call, found)
         case rule.Buy():
-            return TodayBuyOut.of(call, state)
+            return TodayBuyOut.of(call, found)
         case rule.Hold():
             return TodayHoldOut(
                 stock=TodayStockOut.of(call.stock),
@@ -310,7 +323,7 @@ def _day(found: store.Today) -> TodayDayOut | None:
     if stored is None:
         return None
     day = stored.day
-    states = dict(found.states)
+    progress = dict(found.progress)
     return TodayDayOut(
         trade_date=day.trade_date,
         prices_session=day.prices_session,
@@ -328,7 +341,7 @@ def _day(found: store.Today) -> TodayDayOut | None:
         trim_slots=str(rule.TRIM_SLOTS),
         sector_cap=rule.SECTOR_CAP,
         buy_rank=max(last for last, _ in rule.MOMENTUM_BANDS if rule.could_buy(last)),
-        calls=[_call(c, states, day.prices_session) for c in day.calls],
+        calls=[_call(c, progress, day.prices_session) for c in day.calls],
         hedge=[
             TodayHedgeOut(
                 symbol=h.symbol,

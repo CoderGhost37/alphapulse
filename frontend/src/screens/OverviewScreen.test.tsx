@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Overview } from '../api/overview'
 import type { Today } from '../api/today'
 import { renderApp } from '../test/renderApp'
-import { day, hold, sell, today } from '../test/today'
+import { buy, day, hold, sell, today } from '../test/today'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -237,15 +237,27 @@ describe('Overview', () => {
 
   it('drops an order Groww shows done and says when every order is done', async () => {
     const calls = day().calls
-    stub(overview(), {}, today({ day: day({ calls: [{ ...sell(), state: 'done' }, ...calls.slice(1)] }) }))
+    stub(overview(), {}, today({ day: day({ calls: [sell({ progress: { state: 'done', filled: 49, left: 0 } }), ...calls.slice(1)] }) }))
     renderApp('/overview')
     await ready()
     expect(await card('Next steps').findByText('1 of 2 orders left', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
   })
 
+  it('shows what is left of a part-filled order beside part of it done', async () => {
+    const part = buy({ order: { shares: 100, limit: '336.35', amount: '33635.00' }, progress: { state: 'partly', filled: 60, left: 40 } })
+    stub(overview(), {}, today({ day: day({ calls: [part, hold()] }) }))
+    renderApp('/overview')
+    await ready()
+    const steps = card('Next steps')
+    expect(await steps.findByText('BUY 40 more of 100', {}, { timeout: 10_000 })).toBeInTheDocument()
+    const row = within(steps.getByText('Eternal').closest('li')!)
+    expect(row.getByText('up to ₹13,454 before charges')).toBeInTheDocument()
+    expect(row.getByText('Groww shows part of it done')).toBeInTheDocument()
+  })
+
   it('says when every order of today is done', async () => {
-    stub(overview(), {}, today({ day: day({ calls: [{ ...sell(), state: 'done' }, hold()] }) }))
+    stub(overview(), {}, today({ day: day({ calls: [sell({ progress: { state: 'done', filled: 49, left: 0 } }), hold()] }) }))
     renderApp('/overview')
     expect(await screen.findByText('Groww shows every order of today done.', {}, { timeout: 10_000 })).toBeInTheDocument()
   })

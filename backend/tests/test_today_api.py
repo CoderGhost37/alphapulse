@@ -11,7 +11,17 @@ from conftest import FakeClock
 from ledger_seed import listed_action
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
-from test_daily_store import MONDAY, TUESDAY, at, everything, ids, next_session, run, sync
+from test_daily_store import (
+    MONDAY,
+    SHARES,
+    TUESDAY,
+    at,
+    everything,
+    ids,
+    next_session,
+    run,
+    sync,
+)
 from trendcalm_seed import SIGNAL
 
 from alphapulse.api import create_app
@@ -70,11 +80,12 @@ def test_a_built_day_lists_its_calls_with_orders_and_progress(
     verbs = {c["verb"] for c in day["calls"]}
     assert {"sell", "buy", "hold"} <= verbs
     sale = next(c for c in day["calls"] if c["verb"] == "sell" and c["order"] is not None)
-    assert sale["state"] == "open"
+    shares = sale["order"]["shares"]
+    assert sale["progress"] == {"state": "open", "filled": 0, "left": shares}
     assert sale["later"] is None
     assert set(sale["facts"]) >= {"rank", "close", "ema50", "ema200", "fund_rank"}
     waiting = next(c for c in day["calls"] if c["verb"] == "buy")
-    assert (waiting["order"], waiting["later"], waiting["state"]) == (None, "no_cash", None)
+    assert (waiting["order"], waiting["later"], waiting["progress"]) == (None, "no_cash", None)
     # One share at the limit with its charges, so the page can say whether a slot buys one.
     assert Decimal(waiting["share_cost"]) > Decimal(waiting["facts"]["close"])
     assert day["since"] is None
@@ -84,7 +95,24 @@ def test_a_built_day_lists_its_calls_with_orders_and_progress(
     sync(clean_ops, at(MONDAY, 16, 30), sold)
     later = get(clean_ops, at(MONDAY, 17))
     again = next(c for c in later["day"]["calls"] if c["stock"] == sale["stock"])
-    assert again["state"] == "done"
+    assert again["progress"] == {"state": "done", "filled": shares, "left": 0}
+
+
+def test_a_part_filled_order_says_what_is_left_and_keeps_its_order(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+    calls = get(clean_ops, at(MONDAY, 9, 5))["day"]["calls"]
+    sale = next(c for c in calls if c["verb"] == "sell" and c["order"] is not None)
+    assert sale["order"]["shares"] == int(SHARES)
+
+    part = everything(ids) | {instrument_id(clean_ops, sale["stock"]["isin"]): "4"}
+    sync(clean_ops, at(MONDAY, 11), part)
+    calls = get(clean_ops, at(MONDAY, 11, 5))["day"]["calls"]
+    again = next(c for c in calls if c["stock"] == sale["stock"])
+    assert again["progress"] == {"state": "partly", "filled": 6, "left": 4}
+    assert again["order"] == sale["order"]
 
 
 def test_from_the_instant_the_session_closes_the_day_is_not_todays_to_place(
