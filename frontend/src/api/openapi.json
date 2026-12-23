@@ -12867,153 +12867,6 @@
         "title": "OverviewLeftOutOut",
         "type": "object"
       },
-      "OverviewNextStepOut": {
-        "properties": {
-          "action": {
-            "$ref": "#/components/schemas/PlanAction"
-          },
-          "amount": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "About how many rupees, at the plan's price.",
-            "title": "Amount"
-          },
-          "check": {
-            "description": "Today warns about the step's share count: no count is given, see Today.",
-            "title": "Check",
-            "type": "boolean"
-          },
-          "isin": {
-            "title": "Isin",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "part_done": {
-            "description": "Groww shows part of the step done.",
-            "title": "Part Done",
-            "type": "boolean"
-          },
-          "shares": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Shares to place; what is left when part is done.",
-            "title": "Shares"
-          },
-          "symbol": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Symbol"
-          }
-        },
-        "required": [
-          "isin",
-          "name",
-          "symbol",
-          "action",
-          "shares",
-          "amount",
-          "part_done",
-          "check"
-        ],
-        "title": "OverviewNextStepOut",
-        "type": "object"
-      },
-      "OverviewNextStepsOut": {
-        "properties": {
-          "has_plan": {
-            "default": false,
-            "title": "Has Plan",
-            "type": "boolean"
-          },
-          "left": {
-            "default": 0,
-            "description": "Steps not done.",
-            "title": "Left",
-            "type": "integer"
-          },
-          "month": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The fund month. Null with no list.",
-            "title": "Month"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "steps": {
-            "description": "The first three steps not done: sales, then buys.",
-            "items": {
-              "$ref": "#/components/schemas/OverviewNextStepOut"
-            },
-            "title": "Steps",
-            "type": "array"
-          },
-          "total": {
-            "default": 0,
-            "description": "Steps that can be placed.",
-            "title": "Total",
-            "type": "integer"
-          },
-          "waiting": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlanWaiting"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why there is no plan yet."
-          }
-        },
-        "required": [
-          "reason",
-          "month",
-          "has_plan",
-          "waiting",
-          "steps",
-          "left",
-          "total"
-        ],
-        "title": "OverviewNextStepsOut",
-        "type": "object"
-      },
       "OverviewOut": {
         "properties": {
           "allowance": {
@@ -13036,9 +12889,6 @@
           "largest": {
             "$ref": "#/components/schemas/OverviewLargestOut"
           },
-          "next_steps": {
-            "$ref": "#/components/schemas/OverviewNextStepsOut"
-          },
           "sectors": {
             "$ref": "#/components/schemas/OverviewSectorsOut"
           },
@@ -13051,7 +12901,6 @@
         },
         "required": [
           "as_of",
-          "next_steps",
           "index",
           "allowance",
           "where",
@@ -16548,19 +16397,6 @@
         ],
         "title": "PicksTrimOut",
         "type": "object"
-      },
-      "PlanAction": {
-        "description": "One line of a stored fund picks plan, as `picks.method` named it on build day.",
-        "enum": [
-          "sell",
-          "trim",
-          "buy",
-          "add",
-          "hold",
-          "keep"
-        ],
-        "title": "PlanAction",
-        "type": "string"
       },
       "PlanTaxRefusal": {
         "description": "Why a planned sale has no tax estimate. `trades`: its trades are missing or do not match\nGroww, so uploading them fixes it. `lot`: a lot or a rule cannot be estimated, or the lots\ndo not add up, and the reason says what to fix.",
@@ -35429,7 +35265,7 @@
     },
     "/api/overview": {
       "get": {
-        "description": "Every Overview card: the next steps of the plan, the holdings against a Nifty 50 index\nfund, the year's tax-free allowance, where the money is, the sectors, the largest holdings,\nthe two rules and how fresh the data is.",
+        "description": "The holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money\nis, the sectors, the largest holdings, the two rules and how fresh the data is. The next steps\ncard reads GET /api/today.",
         "operationId": "overview_api_overview_get",
         "responses": {
           "200": {

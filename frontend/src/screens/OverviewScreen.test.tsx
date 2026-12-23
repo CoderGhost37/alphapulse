@@ -1,8 +1,9 @@
 import { act, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Overview } from '../api/overview'
+import type { Today } from '../api/today'
 import { renderApp } from '../test/renderApp'
-import { today } from '../test/today'
+import { day, hold, sell, today } from '../test/today'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -13,19 +14,6 @@ const FAILED = 'This card could not be worked out. The error is in the api’s l
 function overview(overrides: Partial<Overview> = {}): Overview {
   return {
     as_of: '2026-11-26',
-    next_steps: {
-      reason: null,
-      month: '2026-10-01',
-      has_plan: true,
-      waiting: null,
-      steps: [
-        { isin: 'INE040A01034', name: 'HDFC Bank', symbol: 'HDFCBANK', action: 'trim', shares: '14', amount: '14000.00', part_done: false, check: false },
-        { isin: 'INE044A01036', name: 'Sun Pharma', symbol: 'SUNPHARMA', action: 'buy', shares: '12', amount: '21600.00', part_done: false, check: false },
-        { isin: 'INE090A01021', name: 'ICICI Bank', symbol: 'ICICIBANK', action: 'add', shares: '5', amount: '7000.00', part_done: true, check: false },
-      ],
-      left: 4,
-      total: 6,
-    },
     index: {
       reason: null,
       fix: null,
@@ -132,12 +120,13 @@ function overview(overrides: Partial<Overview> = {}): Overview {
   }
 }
 
-function stub(reading: Overview | Response, auth: Record<string, unknown> = {}) {
+function stub(reading: Overview | Response, auth: Record<string, unknown> = {}, calls: Today = today()) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: Request) => {
       const url = new URL(request.url)
       if (url.pathname === '/api/overview') return reading instanceof Response ? reading : json(reading)
+      if (url.pathname === '/api/today') return json(calls)
       if (url.pathname === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null, ...auth })
       return json({})
     }),
@@ -155,8 +144,7 @@ function card(name: string) {
 
 describe('Overview', () => {
   it('reads the overview afresh when he comes back from Today', async () => {
-    const steps = overview().next_steps
-    const readings = [overview(), overview({ next_steps: { ...steps, steps: steps.steps.slice(1), left: 3 } })]
+    const readings = [overview(), overview({ as_of: '2026-11-27' })]
     let reads = 0
     vi.stubGlobal(
       'fetch',
@@ -170,14 +158,12 @@ describe('Overview', () => {
     )
     const { router } = renderApp('/overview')
     await ready()
-    expect(screen.getByText('Sell 14 shares')).toBeInTheDocument()
 
     await act(() => router.navigate('/'))
     await screen.findByRole('heading', { level: 1, name: 'Today, Wed 23 Dec 2026: 2 sells' }, { timeout: 10_000 })
     await act(() => router.navigate('/overview'))
 
-    expect(await screen.findByText('3 of 6 steps left', {}, { timeout: 10_000 })).toBeInTheDocument()
-    expect(screen.queryByText('Sell 14 shares')).not.toBeInTheDocument()
+    expect(await screen.findByText(/stored up to 27 Nov 2026/, {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(reads).toBe(2)
   })
 
@@ -218,37 +204,59 @@ describe('Overview', () => {
       'Trend 20',
       'Is the data fresh?',
     ])
-    expect(card('Next steps').getByRole('link', { name: 'See the full plan' })).toHaveAttribute('href', '/')
+    expect(card('Next steps').getByRole('link', { name: 'See today’s calls' })).toHaveAttribute('href', '/')
     expect(card('This year’s tax-free allowance').getByRole('link', { name: 'Portfolio, Tax' })).toHaveAttribute('href', '/portfolio/tax')
     expect(card('Is the data fresh?').getByRole('link', { name: 'Settings, System' })).toHaveAttribute('href', '/settings/system')
   })
 
-  it('lists the next steps with their shares and rough rupees', async () => {
+  it('lists today’s orders from the same read as Today', async () => {
     stub(overview())
     renderApp('/overview')
-    const steps = card(await ready().then((heading) => heading.textContent ?? ''))
-    expect(steps.getByText('4 of 6 steps left')).toBeInTheDocument()
-    expect(steps.getByText('Sell 14 shares')).toBeInTheDocument()
-    expect(steps.getByText('₹14,000')).toBeInTheDocument()
-    expect(steps.getByText('Buy 12 shares')).toBeInTheDocument()
-    expect(steps.getByText('Buy the 5 shares left')).toBeInTheDocument()
+    await ready()
+    const steps = card('Next steps')
+    expect(await steps.findByText('2 of 2 orders left', {}, { timeout: 10_000 })).toBeInTheDocument()
+    const first = within(steps.getByText('Reliance Industries').closest('li')!)
+    expect(first.getByText('SELL 49 of 130')).toBeInTheDocument()
+    expect(first.getByText('≈ ₹60,500')).toBeInTheDocument()
+    expect(first.getByText('market order')).toBeInTheDocument()
+    expect(steps.getByText('SELL all 104')).toBeInTheDocument()
+    // A sale that waits its turn and a buy with no money yet are not today's orders.
+    expect(steps.queryByText('Asian Paints')).not.toBeInTheDocument()
+    expect(steps.queryByText('Eternal')).not.toBeInTheDocument()
   })
 
-  it('sends a step Today warns about to Today with no count', async () => {
-    const steps = overview().next_steps
-    stub(overview({ next_steps: { ...steps, steps: [{ ...steps.steps[0]!, shares: null, amount: null, check: true }, ...steps.steps.slice(1)] } }))
+  it('drops an order Groww shows done and says when every order is done', async () => {
+    const calls = day().calls
+    stub(overview(), {}, today({ day: day({ calls: [{ ...sell(), state: 'done' }, ...calls.slice(1)] }) }))
     renderApp('/overview')
-    const card = within(await screen.findByRole('region', { name: 'Next steps' }, { timeout: 10_000 }))
-    const row = within(card.getByText('HDFC Bank').closest('li')!)
-    expect(row.getByRole('link', { name: 'Check this step on Today' })).toHaveAttribute('href', '/')
-    expect(row.queryByText(/shares/)).not.toBeInTheDocument()
-    expect(row.queryByText(/₹/)).not.toBeInTheDocument()
+    await ready()
+    expect(await card('Next steps').findByText('1 of 2 orders left', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
   })
 
-  it('says when nothing is left of the plan', async () => {
-    stub(overview({ next_steps: { ...overview().next_steps, steps: [], left: 0 } }))
+  it('says when every order of today is done', async () => {
+    stub(overview(), {}, today({ day: day({ calls: [{ ...sell(), state: 'done' }, hold()] }) }))
     renderApp('/overview')
-    expect(await screen.findByText('Every step of this month’s plan is done.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(await screen.findByText('Groww shows every order of today done.', {}, { timeout: 10_000 })).toBeInTheDocument()
+  })
+
+  it('says when there is nothing to do today', async () => {
+    stub(overview(), {}, today({ day: day({ calls: [hold()] }) }))
+    renderApp('/overview')
+    expect(await screen.findByText('Nothing to do today', {}, { timeout: 10_000 })).toBeInTheDocument()
+  })
+
+  it('shows no orders from an earlier day, only why today’s are not out', async () => {
+    stub(overview(), {}, today({ waiting: 'not_trading_day' }))
+    renderApp('/overview')
+    expect(await screen.findByText('The market is closed today. These are the calls of Wed 23 Dec 2026.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
+  })
+
+  it('says why there are no calls yet', async () => {
+    stub(overview(), {}, today({ waiting: 'no_groww_sync', groww_synced_at: null, day: null }))
+    renderApp('/overview')
+    expect(await screen.findByText('Groww has not synced your holdings yet.', {}, { timeout: 10_000 })).toBeInTheDocument()
   })
 
   it('compares the holdings with the same rupees in the Nifty 50 index, and says what it compares', async () => {

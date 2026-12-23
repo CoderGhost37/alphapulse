@@ -15,13 +15,11 @@ from sqlalchemy.orm import Session
 from alphapulse.clock import IST
 from alphapulse.holdings.valuation import Portfolio, portfolio
 from alphapulse.models import TrendCalmReview
-from alphapulse.models.enums import PlanAction
 from alphapulse.overview import read
 from alphapulse.overview.figures import MoneyKind, Share
 from alphapulse.overview.read import Doubt, Fix
 from alphapulse.picks import plan_store
 from alphapulse.picks import read as picks_read
-from alphapulse.picks.plan import PlanWaiting
 from alphapulse.picks.plan_store import PlannedToday
 from alphapulse.system_api import Db, Now
 from alphapulse.trendcalm import rule as trendcalm_rule
@@ -52,31 +50,6 @@ class OverviewCardOut(BaseModel):
     """
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
-
-
-class OverviewNextStepOut(BaseModel):
-    isin: str
-    name: str
-    symbol: str | None
-    action: PlanAction
-    shares: str | None = Field(description="Shares to place; what is left when part is done.")
-    amount: str | None = Field(description="About how many rupees, at the plan's price.")
-    part_done: bool = Field(description="Groww shows part of the step done.")
-    check: bool = Field(
-        description="Today warns about the step's share count: no count is given, see Today."
-    )
-
-
-class OverviewNextStepsOut(OverviewCardOut):
-    reason: str | None = None
-    month: date | None = Field(default=None, description="The fund month. Null with no list.")
-    has_plan: bool = False
-    waiting: PlanWaiting | None = Field(default=None, description="Why there is no plan yet.")
-    steps: list[OverviewNextStepOut] = Field(
-        default_factory=list, description="The first three steps not done: sales, then buys."
-    )
-    left: int = Field(default=0, description="Steps not done.")
-    total: int = Field(default=0, description="Steps that can be placed.")
 
 
 class OverviewTwinPointOut(BaseModel):
@@ -312,7 +285,6 @@ class OverviewFreshnessOut(OverviewCardOut):
 
 class OverviewOut(BaseModel):
     as_of: date
-    next_steps: OverviewNextStepsOut
     index: OverviewIndexOut
     allowance: OverviewAllowanceOut
     where: OverviewWhereOut
@@ -342,30 +314,6 @@ def _guarded[T](
 def _share(share: Share) -> OverviewShareOut:
     return OverviewShareOut(
         label=share.label, value=_money(share.value), percent=str(share.percent)
-    )
-
-
-def _next_steps(planned: PlannedToday | None) -> OverviewNextStepsOut:
-    found = read.next_steps(planned)
-    return OverviewNextStepsOut(
-        month=found.month,
-        has_plan=found.has_plan,
-        waiting=found.waiting,
-        steps=[
-            OverviewNextStepOut(
-                isin=s.isin,
-                name=s.name,
-                symbol=s.symbol,
-                action=s.action,
-                shares=None if s.shares is None else _text(s.shares),
-                amount=_maybe_money(s.amount),
-                part_done=s.part_done,
-                check=s.check,
-            )
-            for s in found.steps
-        ],
-        left=found.left,
-        total=found.total,
     )
 
 
@@ -552,9 +500,9 @@ def _freshness(db: Session, book: Portfolio, fund_month: date | None) -> Overvie
 
 @router.get("")
 def overview(db: Db, now: Now) -> OverviewOut:
-    """Every Overview card: the next steps of the plan, the holdings against a Nifty 50 index
-    fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings,
-    the two rules and how fresh the data is.
+    """The holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money
+    is, the sectors, the largest holdings, the two rules and how fresh the data is. The next steps
+    card reads GET /api/today.
     """
     # Neither reader works out what the page does not show: no XIRR, and none of Today's news,
     # price ranges or sectors.
@@ -613,14 +561,6 @@ def overview(db: Db, now: Now) -> OverviewOut:
     plan = None if isinstance(planned, str) else planned
     return OverviewOut(
         as_of=now.astimezone(IST).date() if book is None else book.as_of,
-        next_steps=OverviewNextStepsOut(reason=planned)
-        if isinstance(planned, str)
-        else _guarded(
-            db,
-            lambda: _next_steps(plan),
-            lambda r: OverviewNextStepsOut(reason=r),
-            queries=False,
-        ),
         index=with_book(lambda b, _: _index(db, b), lambda r: OverviewIndexOut(reason=r)),
         allowance=with_book(lambda b, _: allowance(b), lambda r: OverviewAllowanceOut(reason=r)),
         where=with_book(

@@ -34,14 +34,13 @@ from alphapulse.models import (
     Transaction,
     TrendCalmReview,
 )
-from alphapulse.models.enums import AssetClass, PlanAction, TaxAssetClass, TaxTerm
+from alphapulse.models.enums import AssetClass, TaxAssetClass, TaxTerm
 from alphapulse.overview import figures
 from alphapulse.overview.figures import Allowance, Share, SoonLot
 from alphapulse.overview.twin import Close, NoTwin, Twin, index_twin
 from alphapulse.picks import method
 from alphapulse.picks import read as picks_read
-from alphapulse.picks.plan import SALES, PlanWaiting
-from alphapulse.picks.plan_store import PlannedToday, Step
+from alphapulse.picks.plan_store import PlannedToday
 from alphapulse.scoring.sector_index import STALE_DAYS
 from alphapulse.suggestions.build import PICKS_SYNC_DAYS
 from alphapulse.suggestions.inputs import AMC_DUE_DAY
@@ -199,98 +198,6 @@ def unvouched_rows(book: Portfolio) -> tuple[Unvouched, ...]:
                 valued = _groww_count(row, book) is not None
                 seen[row.key] = Unvouched(row.label, refused.fix, refused.doubt, valued)
     return tuple(sorted(seen.values(), key=lambda u: u.label.lower()))
-
-
-# Next steps.
-
-
-@dataclass(frozen=True)
-class NextStep:
-    isin: str
-    name: str
-    symbol: str | None
-    action: PlanAction
-    shares: Decimal | None
-    amount: Decimal | None
-    # Groww shows part of the step done; `shares` are what is left.
-    part_done: bool
-    # Today flags the step's share count, so the card shows no count and sends him to Today.
-    check: bool = False
-
-
-@dataclass(frozen=True)
-class NextSteps:
-    # None when no usable fund list is stored.
-    month: date | None
-    waiting: PlanWaiting | None
-    has_plan: bool
-    steps: tuple[NextStep, ...]
-    left: int
-    total: int
-
-
-def _flagged(step: Step) -> bool:
-    """Today's own conditions for a step whose share count it warns about: a split or bonus
-    since the step was priced, or a count Groww shows that the plan did not expect.
-    """
-    groww, line = step.groww, step.line
-    if step.split_since is not None:
-        return True
-    if groww.differs and groww.left is None:
-        return True
-    return (
-        line.action is PlanAction.SELL
-        and groww.left is None
-        and groww.quantity is not None
-        and groww.quantity != line.shares
-    )
-
-
-def next_steps(planned: PlannedToday | None) -> NextSteps:
-    """The current plan's first steps not done, as Today orders them: sales, then buys."""
-    if planned is None:
-        return NextSteps(None, None, False, (), 0, 0)
-    if planned.plan is None:
-        return NextSteps(planned.month.month, planned.waiting, False, (), 0, 0)
-    open_steps = []
-    late_split = bool(planned.plan.late_split)
-    for step in planned.steps.values():
-        line = step.line
-        if not line.sized or line.placed_at is not None or step.groww.done:
-            continue
-        left = step.groww.left
-        shares = line.shares if left is None else left
-        amount = line.amount
-        if left is not None and line.price is not None:
-            amount = figures.money(left * line.price)
-        check = late_split or _flagged(step)
-        if check:
-            shares = amount = None
-        open_steps.append(
-            (
-                0 if line.action in SALES else 1,
-                line.position,
-                NextStep(
-                    line.isin,
-                    line.name,
-                    line.symbol,
-                    line.action,
-                    shares,
-                    amount,
-                    left is not None and not check,
-                    check,
-                ),
-            )
-        )
-    open_steps.sort(key=lambda item: (item[0], item[1]))
-    return NextSteps(
-        planned.month.month,
-        None,
-        True,
-        tuple(item[2] for item in open_steps[:3]),
-        len(open_steps),
-        planned.plan.total,
-    )
 
 
 # Your money against an index fund.

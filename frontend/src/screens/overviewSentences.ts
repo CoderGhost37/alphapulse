@@ -11,13 +11,11 @@ export const WORDS = {
   noHoldings: 'No holdings yet',
   noHoldingsBody: 'Once Groww syncs your holdings or your trades are uploaded, these cards fill in.',
   rules: 'The two rules',
-  noPlan: 'No plan is built for this month yet.',
   nextSteps: 'Next steps',
-  nextStepsAbout: 'The first steps of this month’s fund picks plan that are not done yet.',
-  fullPlan: 'See the full plan',
+  nextStepsAbout: 'Today’s orders that Groww does not show done yet, sales first.',
+  seeToday: 'See today’s calls',
+  loadingSteps: 'Loading today’s calls.',
   inAll: 'in all',
-  refreshingSteps: 'Refreshing the steps, so none shows that you may have placed already.',
-  stepsUnrefreshed: 'The steps could not be refreshed. Today shows the current plan.',
   index: 'Your money against an index fund',
   putIn: 'Put in, net',
   indexLine: 'Nifty 50, no dividends',
@@ -90,13 +88,11 @@ export function asOfLine(day: string): string {
   return `Your book at a glance, from the data stored up to ${formatIstDate(day)}.`
 }
 
-export function stepsLeftLine(left: number, total: number): string {
-  return `${left} of ${total} ${total === 1 ? 'step' : 'steps'} left`
+export function ordersLeftLine(left: number, total: number): string {
+  return `${left} of ${total} ${total === 1 ? 'order' : 'orders'} left`
 }
 
-export const NO_FUND_LIST = 'No fund list is stored yet, so there is no plan.'
-export const ALL_DONE = 'Every step of this month’s plan is done.'
-export const CHECK_ON_TODAY = 'Check this step on Today'
+export const ALL_DONE = 'Groww shows every order of today done.'
 
 function abs(value: string): string {
   return new Big(value).abs().toString()

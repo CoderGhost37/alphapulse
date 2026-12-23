@@ -30,11 +30,11 @@ from ledger_seed import (
     scheme,
     trade,
 )
-from picks_seed import groww, isin
+from picks_seed import groww
 from sqlalchemy import Engine, event, select, text
 from sqlalchemy.orm import Session
 from test_picks_api import World, october
-from test_picks_plan import HOLDINGS, run, split, tick
+from test_picks_plan import HOLDINGS, run
 from trendcalm_seed import artifact, market
 
 from alphapulse import overview_api
@@ -115,8 +115,6 @@ def test_with_nothing_stored_every_card_says_why(clean_ops: Engine) -> None:
     body = overview(clean_ops)
 
     assert body["as_of"] == "2026-11-20"
-    assert body["next_steps"]["month"] is None
-    assert body["next_steps"]["has_plan"] is False
     assert body["index"]["reason"] == (
         "No trade is in the ledger yet, so there is nothing to compare."
     )
@@ -504,71 +502,6 @@ def world_overview(world: World) -> dict[str, Any]:
     return body
 
 
-def test_without_a_plan_next_steps_says_why(world: World) -> None:
-    steps = world_overview(world)["next_steps"]
-
-    assert (steps["month"], steps["has_plan"], steps["waiting"], steps["steps"]) == (
-        "2026-10-01",
-        False,
-        "not_built",
-        [],
-    )
-
-
-def test_next_steps_are_the_first_three_not_done_sales_first(world: World) -> None:
-    run(world)
-
-    steps = world_overview(world)["next_steps"]
-
-    assert steps["has_plan"] is True
-    first = steps["steps"]
-    # Today's order: the plan's sales, then its buys, each as the plan lists them.
-    assert [s["action"] for s in first] == ["sell", "trim", "buy"]
-    assert first[0] == {
-        "isin": isin(40),
-        "name": "Stock 40 Limited",
-        "symbol": "S40",
-        "action": "sell",
-        "shares": "10",
-        "amount": "1000.00",
-        "part_done": False,
-        "check": False,
-    }
-    assert first[1]["isin"] == isin(1)
-    assert steps["left"] == steps["total"]
-
-    plan_id = world_plan_id(world)
-    assert tick(world, plan_id, 40).status_code == 200
-    after = world_overview(world)["next_steps"]
-    assert isin(40) not in [s["isin"] for s in after["steps"]]
-    assert after["left"] == steps["left"] - 1
-
-
-def test_a_step_whose_count_groww_does_not_expect_shows_no_count(world: World) -> None:
-    run(world)
-    # Groww now shows 60 of stock 1, which the plan sized a trim of from 50.
-    world.holds([(1, "60"), (30, "10"), (40, "10")], on=date(2026, 11, 23))
-
-    steps = {s["isin"]: s for s in world_overview(world)["next_steps"]["steps"]}
-
-    assert (steps[isin(1)]["check"], steps[isin(1)]["shares"], steps[isin(1)]["amount"]) == (
-        True,
-        None,
-        None,
-    )
-    assert (steps[isin(40)]["check"], steps[isin(40)]["shares"]) == (False, "10")
-
-
-def test_a_split_on_the_plan_flags_every_step_as_today_does(world: World) -> None:
-    run(world)
-    # Ex on the build day and recorded after it: Today warns about the whole plan.
-    split(world, 40, date(2026, 11, 23))
-
-    steps = world_overview(world)["next_steps"]["steps"]
-
-    assert [(s["check"], s["shares"], s["amount"]) for s in steps] == [(True, None, None)] * 3
-
-
 def statements(world: World) -> list[str]:
     """Every SQL statement one GET /api/overview sends."""
     sent: list[str] = []
@@ -606,12 +539,6 @@ def test_the_route_reads_each_shared_input_once(world: World) -> None:
     assert sum(1 for sql in sent if "DISTINCT ON (price_bar.instrument_id)" in sql) == 2
     # No news for Today's dialog.
     assert count("news_item") == 0
-
-
-def world_plan_id(world: World) -> int:
-    with world.client() as client:
-        body = client.get("/api/picks/today").json()
-    return int(body["plan"]["id"])
 
 
 def test_the_money_by_kind_counts_groww_holdings_against_the_fund_list(world: World) -> None:
@@ -680,7 +607,6 @@ def test_a_plan_that_cannot_be_read_says_the_stated_cash_is_not_known(
 
     body = world_overview(world)
 
-    assert body["next_steps"]["reason"] == FAILED
     assert (body["where"]["cash_unknown"], body["where"]["cash"]) == (True, None)
 
 

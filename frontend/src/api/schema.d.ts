@@ -1526,9 +1526,9 @@ export interface paths {
         };
         /**
          * Overview
-         * @description Every Overview card: the next steps of the plan, the holdings against a Nifty 50 index
-         *     fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings,
-         *     the two rules and how fresh the data is.
+         * @description The holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money
+         *     is, the sectors, the largest holdings, the two rules and how fresh the data is. The next steps
+         *     card reads GET /api/today.
          */
         get: operations["overview_api_overview_get"];
         put?: never;
@@ -8216,70 +8216,6 @@ export interface components {
              */
             value: string;
         };
-        /** OverviewNextStepOut */
-        OverviewNextStepOut: {
-            action: components["schemas"]["PlanAction"];
-            /**
-             * Amount
-             * @description About how many rupees, at the plan's price.
-             */
-            amount: string | null;
-            /**
-             * Check
-             * @description Today warns about the step's share count: no count is given, see Today.
-             */
-            check: boolean;
-            /** Isin */
-            isin: string;
-            /** Name */
-            name: string;
-            /**
-             * Part Done
-             * @description Groww shows part of the step done.
-             */
-            part_done: boolean;
-            /**
-             * Shares
-             * @description Shares to place; what is left when part is done.
-             */
-            shares: string | null;
-            /** Symbol */
-            symbol: string | null;
-        };
-        /** OverviewNextStepsOut */
-        OverviewNextStepsOut: {
-            /**
-             * Has Plan
-             * @default false
-             */
-            has_plan: boolean;
-            /**
-             * Left
-             * @description Steps not done.
-             * @default 0
-             */
-            left: number;
-            /**
-             * Month
-             * @description The fund month. Null with no list.
-             */
-            month: string | null;
-            /** Reason */
-            reason: string | null;
-            /**
-             * Steps
-             * @description The first three steps not done: sales, then buys.
-             */
-            steps: components["schemas"]["OverviewNextStepOut"][];
-            /**
-             * Total
-             * @description Steps that can be placed.
-             * @default 0
-             */
-            total: number;
-            /** @description Why there is no plan yet. */
-            waiting: components["schemas"]["PlanWaiting"] | null;
-        };
         /** OverviewOut */
         OverviewOut: {
             allowance: components["schemas"]["OverviewAllowanceOut"];
@@ -8292,7 +8228,6 @@ export interface components {
             fund_picks: components["schemas"]["OverviewFundRuleOut"];
             index: components["schemas"]["OverviewIndexOut"];
             largest: components["schemas"]["OverviewLargestOut"];
-            next_steps: components["schemas"]["OverviewNextStepsOut"];
             sectors: components["schemas"]["OverviewSectorsOut"];
             trend_calm: components["schemas"]["OverviewTrendCalmRuleOut"];
             where: components["schemas"]["OverviewWhereOut"];
@@ -9711,12 +9646,6 @@ export interface components {
             /** Uncapped Weight Pct */
             uncapped_weight_pct: string;
         };
-        /**
-         * PlanAction
-         * @description One line of a stored fund picks plan, as `picks.method` named it on build day.
-         * @enum {string}
-         */
-        PlanAction: "sell" | "trim" | "buy" | "add" | "hold" | "keep";
         /**
          * PlanTaxRefusal
          * @description Why a planned sale has no tax estimate. `trades`: its trades are missing or do not match
