@@ -149,12 +149,17 @@ TODAY_WAITING = {
 
 def build_today(settings: Settings, clock: Clock = utc_now) -> int:
     """Build today's calls now under the `daily_calls` job's conditions and lock."""
-    built: list[daily_store.Built | daily_store.DayWaiting] = []
+    # Plain values, read inside the job's session: its row is detached once the job commits.
+    found: list[tuple[date, date, int, bool] | daily_store.DayWaiting] = []
 
     def build(context: JobContext) -> int:
-        built.append(daily_store.build(context.session, context.started_at))
-        found = built[-1]
-        return 1 if isinstance(found, daily_store.Built) and found.new else 0
+        built = daily_store.build(context.session, context.started_at)
+        if isinstance(built, daily_store.DayWaiting):
+            found.append(built)
+            return 0
+        row = built.row
+        found.append((row.trade_date, row.prices_session, len(row.body["day"]["calls"]), built.new))
+        return 1 if built.new else 0
 
     engine = create_db_engine(settings)
     try:
@@ -164,18 +169,17 @@ def build_today(settings: Settings, clock: Clock = utc_now) -> int:
     if result.status is not JobStatus.SUCCEEDED:
         print(f"daily_calls run {result.run_id} {result.status}: {result.error}")
         return 1
-    found = built[-1]
-    if isinstance(found, daily_store.DayWaiting):
-        print(f"No calls were built. {TODAY_WAITING.get(found, found.value)}")
+    (outcome,) = found
+    if isinstance(outcome, daily_store.DayWaiting):
+        print(f"No calls were built. {TODAY_WAITING.get(outcome, outcome.value)}")
         return 1
-    day = found.row
-    if not found.new:
-        print(f"Today's calls for {day.trade_date:%d %b %Y} were already stored; they stay.")
+    trade_date, prices_session, calls, new = outcome
+    if not new:
+        print(f"Today's calls for {trade_date:%d %b %Y} were already stored; they stay.")
         return 0
-    calls = len(day.body["day"]["calls"])
     print(
-        f"Built {calls} calls for {day.trade_date:%d %b %Y} from the closes of "
-        f"{day.prices_session:%d %b %Y}."
+        f"Built {calls} calls for {trade_date:%d %b %Y} from the closes of "
+        f"{prices_session:%d %b %Y}."
     )
     return 0
 

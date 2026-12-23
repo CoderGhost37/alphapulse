@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from trendcalm_seed import SIGNAL, closes, market, sessions, weekdays
 
 from alphapulse.clock import IST
+from alphapulse.commands import build_today
 from alphapulse.daily import rule, store
 from alphapulse.daily.rule import (
     Buy,
@@ -51,6 +52,7 @@ from alphapulse.models.enums import (
     Timeframe,
 )
 from alphapulse.picks.charges import Side, charges
+from alphapulse.settings import Settings
 
 MONDAY = date(2025, 6, 2)
 TUESDAY = date(2025, 6, 3)
@@ -521,3 +523,17 @@ def test_nothing_is_built_once_the_session_has_closed(
     assert days(clean_ops) == []
     # The 15:30 run starts a little after the close and still builds.
     assert run(clean_ops, at(MONDAY, 15, 34)) == 1
+
+
+def test_the_cli_builds_today_and_a_rerun_keeps_it(
+    clean_ops: Engine, ids: dict[int, int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    assert build_today(Settings(), clock=FakeClock(at(MONDAY, 9))) == 0
+    (row,) = days(clean_ops)
+    calls = len(row.body["day"]["calls"])
+    assert capsys.readouterr().out == (
+        f"Built {calls} calls for 02 Jun 2025 from the closes of 30 May 2025.\n"
+    )
+    assert build_today(Settings(), clock=FakeClock(at(MONDAY, 9, 5))) == 0
+    assert "were already stored; they stay" in capsys.readouterr().out
