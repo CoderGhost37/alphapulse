@@ -43,6 +43,8 @@ COUNT_ACTIONS = tuple(CorporateActionType)
 # Groww credits a demerged company's shares some time after the ex-date: its count is not
 # trusted for this many sessions from it.
 DEMERGER_CREDIT_SESSIONS = 30
+# The `daily_calls` job's last run of a day, in its schedule in `jobs/registry.py`.
+LAST_BUILD = time(15, 30)
 _LOCK_KEY = int.from_bytes(
     hashlib.blake2b(b"alphapulse.daily_calls", digest_size=8).digest(), "big", signed=True
 )
@@ -60,6 +62,8 @@ class DayWaiting(StrEnum):
     NO_PRICES = "no_prices"
     # Every condition holds, and the job builds the day on its next run.
     NOT_BUILT = "not_built"
+    # The job's last run of the day is past and the day was not built: no calls today.
+    MISSED = "missed"
 
 
 @dataclass(frozen=True)
@@ -501,10 +505,17 @@ def today(session: Session, now: datetime) -> Today:
     if stored is None or stored.day.trade_date < on:
         ready = _ready(session, calendar, on, broker)
         waiting = ready if isinstance(ready, DayWaiting) else DayWaiting.NOT_BUILT
+        if waiting is not DayWaiting.NOT_TRADING_DAY and now.astimezone(IST).time() > LAST_BUILD:
+            waiting = DayWaiting.MISSED
     if stored is None:
         return Today(None, waiting, synced)
     states = {c.stock.isin: CallState.OPEN for c in _orders(stored.day)}
-    if broker is not None:
+    # A sync that left a holding unsaved, or one older than the day's, cannot say what was done.
+    if (
+        broker is not None
+        and broker.synced_at >= stored.groww_synced_at
+        and not plan_store.unsaved(session, broker)
+    ):
         ids = [c.stock.instrument_id for c in _orders(stored.day)]
         then = stored.groww_synced_at.astimezone(IST).date()
         after = plan_store.basis_day(calendar, stored.day.prices_session, then)

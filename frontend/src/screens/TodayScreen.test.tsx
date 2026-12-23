@@ -171,6 +171,12 @@ describe('Today with nothing to place', () => {
     expect(screen.getByText('Groww has not synced your holdings today yet. It syncs at 08:50.')).toBeInTheDocument()
   })
 
+  it('says a day not built by the last build is missed', async () => {
+    stub(today({ waiting: 'missed', day: null }))
+    renderApp('/')
+    expect(await screen.findByText('Today’s calls were not built before the last build of the day at 15:30, so there are none today.', {}, { timeout: 10_000 })).toBeInTheDocument()
+  })
+
   it('keeps the page when the read fails and reads again on request', async () => {
     stub(json({ detail: 'boom' }, 500))
     renderApp('/')

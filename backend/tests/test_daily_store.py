@@ -378,3 +378,40 @@ def test_shares_of_a_demerged_company_free_no_money_and_get_no_call(
     assert today.stored is not None
     call = next(c for c in today.stored.day.calls if c.stock.instrument_id == child)
     assert isinstance(call, NoCall) and call.why is NoCallWhy.CORPORATE_ACTION
+
+
+def test_a_sync_that_left_a_holding_unsaved_marks_nothing_done(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+    sale = placed_sale(read(clean_ops, at(MONDAY, 9)))
+    sold = {i: q for i, q in everything(ids).items() if i != sale.stock.instrument_id}
+    sync(clean_ops, at(MONDAY, 16, 30), sold)
+    assert read(clean_ops, at(MONDAY, 17)).states[sale.stock.isin] is CallState.DONE
+
+    with Session(clean_ops) as session:
+        session.get_one(ProviderStatus, Provider.GROWW).holdings = len(sold) + 5
+        session.commit()
+    assert read(clean_ops, at(MONDAY, 17)).states[sale.stock.isin] is CallState.OPEN
+
+
+def test_a_sync_older_than_the_days_marks_nothing_done(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+    sale = placed_sale(read(clean_ops, at(MONDAY, 9)))
+    sold = {i: q for i, q in everything(ids).items() if i != sale.stock.instrument_id}
+    sync(clean_ops, at(MONDAY, 8, 0), sold)
+    assert read(clean_ops, at(MONDAY, 9)).states[sale.stock.isin] is CallState.OPEN
+
+
+def test_after_the_last_build_a_day_not_built_is_missed(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    assert read(clean_ops, at(MONDAY, 15, 30)).waiting is store.DayWaiting.NOT_BUILT
+    assert read(clean_ops, at(MONDAY, 15, 31)).waiting is store.DayWaiting.MISSED
+    saturday = date(2025, 6, 7)
+    assert read(clean_ops, at(saturday, 16)).waiting is store.DayWaiting.NOT_TRADING_DAY

@@ -4530,7 +4530,7 @@ export interface components {
          * @description Why today's calls are not built.
          * @enum {string}
          */
-        DayWaiting: "not_trading_day" | "no_groww_sync" | "groww_not_today" | "incomplete_groww_sync" | "no_prices" | "not_built";
+        DayWaiting: "not_trading_day" | "no_groww_sync" | "groww_not_today" | "incomplete_groww_sync" | "no_prices" | "not_built" | "missed";
         /**
          * Decision
          * @enum {string}

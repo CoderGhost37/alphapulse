@@ -3549,7 +3549,8 @@
           "groww_not_today",
           "incomplete_groww_sync",
           "no_prices",
-          "not_built"
+          "not_built",
+          "missed"
         ],
         "title": "DayWaiting",
         "type": "string"

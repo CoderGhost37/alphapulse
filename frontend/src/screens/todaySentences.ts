@@ -33,6 +33,7 @@ export const WAITING: Record<DayWaiting, string> = {
   incomplete_groww_sync: 'Groww’s latest sync left a holding unsaved, so it is not your whole book.',
   no_prices: 'The previous session’s closing prices are not all stored yet.',
   not_built: 'Everything is in. Today’s calls are built within ten minutes.',
+  missed: 'Today’s calls were not built before the last build of the day at 15:30, so there are none today.',
 }
 
 /** `The market is closed today. These are the calls of Fri 19 Dec 2026.` */
