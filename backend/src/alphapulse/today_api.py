@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from alphapulse.clock import IST
 from alphapulse.daily import rule, store
 from alphapulse.daily.rule import BuyLater, CallState, NoCallWhy, SaleLater
+from alphapulse.picks.charges import Side, charges
 from alphapulse.system_api import Db, IstDatetime, Now
 
 router = APIRouter(prefix="/api/today", tags=["today"])
@@ -135,9 +136,32 @@ class TodayBuyOut(BaseModel):
     stock: TodayStockOut
     held: str = Field(description="His shares already; above 0 when this buys the rest.")
     facts: TodayFactsOut
+    share_cost: str = Field(description="One share at today's limit, with its charges.")
     order: TodayLimitOrderOut | None
     later: BuyLater | None
     state: CallState | None
+
+    @classmethod
+    def of(cls, call: rule.Buy, state: CallState | None) -> "TodayBuyOut":
+        order, later, shown = None, None, None
+        if isinstance(call.order, rule.LimitOrder):
+            order = TodayLimitOrderOut(
+                shares=call.order.shares,
+                limit=_money(call.order.limit),
+                amount=_money(call.order.amount),
+            )
+            shown = state
+        else:
+            later = call.order
+        return cls(
+            stock=TodayStockOut.of(call.stock),
+            held=_count(call.held),
+            facts=TodayFactsOut.of(call.facts),
+            share_cost=_money(call.limit + charges(Side.BUY, call.limit).total),
+            order=order,
+            later=later,
+            state=shown,
+        )
 
 
 class TodayHoldOut(BaseModel):
@@ -244,26 +268,8 @@ def _call(call: rule.Call, states: dict[str, CallState]) -> TodayCallOut:
     match call:
         case rule.Sell() | rule.Trim():
             return _sale(call, state)
-        case rule.Buy(order=rule.LimitOrder() as order):
-            return TodayBuyOut(
-                stock=TodayStockOut.of(call.stock),
-                held=_count(call.held),
-                facts=TodayFactsOut.of(call.facts),
-                order=TodayLimitOrderOut(
-                    shares=order.shares, limit=_money(order.limit), amount=_money(order.amount)
-                ),
-                later=None,
-                state=state,
-            )
-        case rule.Buy(order=BuyLater() as later):
-            return TodayBuyOut(
-                stock=TodayStockOut.of(call.stock),
-                held=_count(call.held),
-                facts=TodayFactsOut.of(call.facts),
-                order=None,
-                later=later,
-                state=None,
-            )
+        case rule.Buy():
+            return TodayBuyOut.of(call, state)
         case rule.Hold():
             return TodayHoldOut(
                 stock=TodayStockOut.of(call.stock),

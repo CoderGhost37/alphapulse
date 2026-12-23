@@ -199,6 +199,8 @@ class Buy:
     # His shares already, above 0 when an earlier buy filled only in part and this buys the rest.
     held: Decimal
     facts: Facts
+    # Today's limit, whether or not the buy is placed.
+    limit: Decimal
     order: LimitOrder | BuyLater
     verb: Literal["buy"] = "buy"
 
@@ -436,8 +438,11 @@ def _buys(
     cash: Decimal,
 ) -> list[Buy]:
     """Buys in order, each up to a slot less what he holds, sized at its limit with charges.
-    A buy the money left cuts under half a slot waits, as does every buy after it. A new buy
-    whose whole shares come to under half a slot waits too, whatever cut it.
+    A buy no money could make waits first: one share with charges costs more than the room in
+    the slot, or for a new buy, the whole shares that fit come to under half a slot. Then a
+    new buy the money left cuts under half a slot, or a buy it leaves no share, waits for
+    money, as does every buy after it; a top-up buys what fits, the holding being already part
+    of the slot.
     """
     done: list[Buy] = []
     placed = 0
@@ -462,7 +467,7 @@ def _buys(
         # With no stocks and no money freed, a slot is nothing: that is no money, not a price.
         if slot <= 0:
             order = BuyLater.NO_CASH
-        elif wanted < 1:
+        elif wanted < 1 or (new and wanted * limit < slot / 2):
             order = BuyLater.ABOVE_SLOT
         elif new and sector is not None and sectors[sector] >= SECTOR_CAP:
             order = BuyLater.SECTOR_CAP
@@ -470,13 +475,9 @@ def _buys(
             shares = min(wanted, _fit(cash, limit))
             if placed >= MOST_BUYS:
                 order = BuyLater.PACED
-            elif ran_out or shares < 1 or (shares < wanted and shares * limit < slot / 2):
+            elif ran_out or shares < 1 or (new and shares * limit < slot / 2):
                 ran_out = True
                 order = BuyLater.NO_CASH
-            elif new and shares * limit < slot / 2:
-                # Whole shares that fit a slot come to under half of it. A top-up buys what
-                # it can: the holding is already part of the slot.
-                order = BuyLater.ABOVE_SLOT
             else:
                 order = LimitOrder(shares, limit, shares * limit)
                 cash -= _cost(shares, limit)
@@ -484,7 +485,7 @@ def _buys(
                 # Only a buy placed today takes a place in its sector.
                 if new and sector is not None:
                     sectors[sector] += 1
-        done.append(Buy(found.stock, found.held, scored.facts, order))
+        done.append(Buy(found.stock, found.held, scored.facts, limit, order))
     return done
 
 

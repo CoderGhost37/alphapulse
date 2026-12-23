@@ -13480,6 +13480,11 @@ export interface components {
             held: string;
             later: components["schemas"]["BuyLater"] | null;
             order: components["schemas"]["TodayLimitOrderOut"] | null;
+            /**
+             * Share Cost
+             * @description One share at today's limit, with its charges.
+             */
+            share_cost: string;
             state: components["schemas"]["CallState"] | null;
             stock: components["schemas"]["TodayStockOut"];
             /**

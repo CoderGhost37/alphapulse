@@ -25334,6 +25334,11 @@
               }
             ]
           },
+          "share_cost": {
+            "description": "One share at today's limit, with its charges.",
+            "title": "Share Cost",
+            "type": "string"
+          },
           "state": {
             "anyOf": [
               {
@@ -25358,6 +25363,7 @@
           "stock",
           "held",
           "facts",
+          "share_cost",
           "order",
           "later",
           "state"

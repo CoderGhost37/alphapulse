@@ -2,6 +2,7 @@
 what changed since the day before, and why today's calls are not built yet."""
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +68,8 @@ def test_a_built_day_lists_its_calls_with_orders_and_progress(
     assert set(sale["facts"]) >= {"rank", "close", "ema50", "ema200", "fund_rank"}
     waiting = next(c for c in day["calls"] if c["verb"] == "buy")
     assert (waiting["order"], waiting["later"], waiting["state"]) == (None, "no_cash", None)
+    # One share at the limit with its charges, so the page can say whether a slot buys one.
+    assert Decimal(waiting["share_cost"]) > Decimal(waiting["facts"]["close"])
     assert day["since"] is None
 
     sold = everything(ids)

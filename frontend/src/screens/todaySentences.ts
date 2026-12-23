@@ -268,7 +268,7 @@ function buyLater(call: TodayBuy, later: BuyLater, day: TodayDay): string {
   if (later === 'no_cash') return 'waits for money from a sale'
   if (later === 'paced') return 'waits its turn'
   if (later === 'sector_cap') return `waits: its sector already has ${formatQuantity(String(day.sector_cap))} stocks`
-  return new Big(call.facts.close).gt(day.slot) ? 'one share costs more than a slot' : 'the whole shares a slot buys come to under half a slot'
+  return new Big(call.share_cost).gt(day.slot) ? 'one share costs more than a slot' : 'the whole shares a slot buys come to under half a slot'
 }
 
 /** `HINDCOPPER: waits its turn.` */

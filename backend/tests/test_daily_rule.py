@@ -279,6 +279,29 @@ def test_a_new_buy_the_slot_cuts_under_half_a_slot_waits() -> None:
     assert isinstance(found, Buy) and found.order is BuyLater.ABOVE_SLOT
 
 
+def test_a_top_up_the_money_cuts_buys_what_fits() -> None:
+    # 10 shares of a top-ranked stock, 1,000 of a slot of 10,150: the money buys 19 of the 88
+    # more a slot would take, under half a slot, and still buys them.
+    part = held(1, 10, rank=5)
+    found = by_symbol(rule.day(TODAY, SESSION, [part, *holds(20)], Decimal(2_000)))["S1"]
+    assert isinstance(found, Buy)
+    assert found.order == LimitOrder(19, Decimal(101), Decimal(1_919))
+
+
+def test_a_new_buy_no_money_could_make_waits_above_the_slot_and_keeps_the_money() -> None:
+    # A slot of 10,005. Two shares at the 4,999.50 limit cost 10,022.68 with charges, and one
+    # is under half a slot: above the slot whatever the money, which is too little even for
+    # one share. The top-up after it still buys with that money.
+    above = replace(candidate(2, price="4950", rank=1), fund_rank=1)
+    part = held(1, 10, rank=5)
+    book = [above, part, held(3, 71), *holds(19)]
+    day = rule.day(TODAY, SESSION, book, Decimal(2_000))
+    assert day.slot == Decimal(10_005)
+    found = by_symbol(day)
+    assert isinstance(found["S2"], Buy) and found["S2"].order is BuyLater.ABOVE_SLOT
+    assert isinstance(found["S1"], Buy) and isinstance(found["S1"].order, LimitOrder)
+
+
 def test_a_holding_between_two_and_two_and_a_half_slots_is_held() -> None:
     # 23,000 of 213,000: a slot of 10,650, so over two slots and under two and a half.
     found = by_symbol(rule.day(TODAY, SESSION, [held(1, 230), *holds(19)], ZERO))

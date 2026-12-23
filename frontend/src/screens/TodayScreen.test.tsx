@@ -182,12 +182,14 @@ describe('Today with calls', () => {
   })
 
   it('says why a buy a slot cannot size waits', async () => {
-    const lone = (symbol: string, close: string) => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, facts: { ...buy().facts, close }, order: null, later: 'above_slot', state: null })
-    stub(today({ day: day({ calls: [lone('BOSCHLTD', '35000.00'), lone('MARUTI', '15300.00'), hold()] }) }))
+    const lone = (symbol: string, close: string, share_cost: string) => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, facts: { ...buy().facts, close }, share_cost, order: null, later: 'above_slot', state: null })
+    // The slot is ₹30,687.45. PAGEIND closes under it, but one share at its limit with charges is over it.
+    stub(today({ day: day({ calls: [lone('BOSCHLTD', '35000.00', '35388.42'), lone('PAGEIND', '30500.00', '30838.61'), lone('MARUTI', '15300.00', '15469.38'), hold()] }) }))
     renderApp('/')
     await headline('Nothing to do today')
     const coming = within(screen.getByRole('region', { name: 'Coming up' }))
     expect(coming.getByText('BOSCHLTD: one share costs more than a slot.')).toBeInTheDocument()
+    expect(coming.getByText('PAGEIND: one share costs more than a slot.')).toBeInTheDocument()
     expect(coming.getByText('MARUTI: the whole shares a slot buys come to under half a slot.')).toBeInTheDocument()
   })
 
