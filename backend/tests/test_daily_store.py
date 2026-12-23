@@ -13,19 +13,30 @@ import pytest
 from conftest import FakeClock
 from ledger_seed import listed_action
 from picks_seed import groww
-from sqlalchemy import Engine, delete, select, update
+from sqlalchemy import Engine, delete, func, select, update
 from sqlalchemy.orm import Session
 from trendcalm_seed import SIGNAL, closes, market, sessions, weekdays
 
 from alphapulse.clock import IST
 from alphapulse.daily import rule, store
-from alphapulse.daily.rule import Buy, CallState, LimitOrder, MarketOrder, NoCall, NoCallWhy, Sell
+from alphapulse.daily.rule import (
+    Buy,
+    CallState,
+    Hold,
+    LimitOrder,
+    MarketOrder,
+    NoCall,
+    NoCallWhy,
+    Sell,
+    Trim,
+)
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
 from alphapulse.models import (
     CorporateAction,
     DailyDay,
     HoldingSnapshot,
+    IndexMembership,
     Instrument,
     PriceBar,
     ProviderStatus,
@@ -311,6 +322,61 @@ def test_a_held_stock_with_under_a_year_of_closes_is_unranked_not_sold(
     assert today.stored is not None
     call = next(c for c in today.stored.day.calls if c.stock.instrument_id == ids[1])
     assert isinstance(call, NoCall) and call.why is NoCallWhy.UNRANKED
+
+
+def test_a_held_stock_outside_the_universe_is_outside_only_with_a_full_clean_year(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    # Neither is in the Nifty 500 any more; the second has 230 sessions of bars.
+    first = weekdays(date(2023, 10, 2), SIGNAL)[-230]
+    with Session(clean_ops) as session:
+        session.execute(
+            delete(IndexMembership).where(IndexMembership.instrument_id.in_([ids[1], ids[2]]))
+        )
+        session.execute(
+            delete(PriceBar).where(
+                PriceBar.instrument_id == ids[2], PriceBar.starts_at < at(first, 0)
+            )
+        )
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+
+    today = read(clean_ops, at(MONDAY, 9))
+    assert today.stored is not None
+    calls = {c.stock.instrument_id: c for c in today.stored.day.calls}
+    full = calls[ids[1]]
+    assert isinstance(full, Sell | Trim | Hold)
+    assert (full.facts.rank, full.facts.momentum) == (None, rule.OUTSIDE)
+    young = calls[ids[2]]
+    assert isinstance(young, NoCall) and young.why is NoCallWhy.UNRANKED
+
+
+def test_a_stock_too_cheap_to_rank_with_a_clean_year_is_outside_the_pool(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    # Under the board's lowest price, with every session of a clean year.
+    with Session(clean_ops) as session:
+        session.execute(
+            update(PriceBar)
+            .where(PriceBar.instrument_id == ids[1])
+            .values(
+                open=func.round(PriceBar.open / 50, 2),
+                high=func.round(PriceBar.high / 50, 2),
+                low=func.round(PriceBar.low / 50, 2),
+                close=func.round(PriceBar.close / 50, 2),
+            )
+        )
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+
+    today = read(clean_ops, at(MONDAY, 9))
+    assert today.stored is not None
+    call = next(c for c in today.stored.day.calls if c.stock.instrument_id == ids[1])
+    assert isinstance(call, Sell | Trim | Hold)
+    assert call.facts.close < 5
+    assert (call.facts.rank, call.facts.momentum) == (None, rule.OUTSIDE)
 
 
 def test_a_sale_and_a_buy_back_with_no_build_between_both_count(

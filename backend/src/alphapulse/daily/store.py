@@ -148,21 +148,26 @@ def _closing(day: date) -> datetime:
 @dataclass(frozen=True)
 class Ranked:
     board: trend.Board
-    # The universe's stocks the board cannot rank: too short or unclean a year of closes.
+    # The stocks of the universe, or held, the board could not rank for their history: under a
+    # year of sessions, or an unclean year. Not those too cheap to rank, which are outside it.
     unranked: frozenset[str]
 
 
-def _board(session: Session, prices_session: date) -> Ranked:
-    """Today's Trend 20 board, on the same cleaned closes the Trend 20 job ranks."""
-    stocks = trends.universe(session)
+def _board(session: Session, prices_session: date, held: Collection[trends.Stock]) -> Ranked:
+    """Today's Trend 20 board, on the same cleaned closes the Trend 20 job ranks, read with the
+    held stocks outside its universe so their history is judged the same way.
+    """
+    universe = trends.universe(session)
+    members = {s.isin for s in universe}
+    stocks = [*universe, *(s for s in held if s.isin not in members)]
     days, _ = trends.sessions(session, prices_session)
     history = trend.history(days, trends.bars(session, stocks, days), trends.demergers(session))
     last = len(days) - 1
-    eligible = trend.measures(history, [last]).get(last, [])
-    measured = {m.isin for m in eligible}
+    eligible = [m for m in trend.measures(history, [last]).get(last, []) if m.isin in members]
+    clean = {m.isin for m in trend.measures(history, [last], min_price=0).get(last, [])}
     return Ranked(
         trend.board(eligible, trend.TREND20),
-        frozenset(s.isin for s in stocks if s.isin not in measured),
+        frozenset(s.isin for s in stocks if s.isin not in clean),
     )
 
 
@@ -238,12 +243,12 @@ def _inputs(
     session: Session,
     calendar: Calendar,
     broker: BrokerBook,
+    book: picks.StockBook,
     ranked: Ranked,
     prices_session: date,
     today: date,
 ) -> list[Input]:
     board = ranked.board
-    book = picks.stock_book(session, broker)
     stocks = _stocks(session, book, board)
     ids = [s.instrument_id for s, _ in stocks]
     read: Mapping[int, Reading | None] = readings(session, ids, prices_session)
@@ -398,8 +403,11 @@ def build(session: Session, now: datetime) -> Built | DayWaiting:
     broker = ready
     prices_session = calendar.previous_trading_day(today)
     freed = _freed_cash(session, calendar, _previous(session, today), broker)
-    ranked = _board(session, prices_session)
-    inputs = _inputs(session, calendar, broker, ranked, prices_session, today)
+    book = picks.stock_book(session, broker)
+    ranked = _board(
+        session, prices_session, [trends.Stock(h.instrument_id, h.isin) for h in book.stocks]
+    )
+    inputs = _inputs(session, calendar, broker, book, ranked, prices_session, today)
     day = rule.day(today, prices_session, inputs, freed)
     body = Body(
         day,

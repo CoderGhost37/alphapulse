@@ -93,9 +93,10 @@ class Input:
     conviction_rank: int | None
     # A split, bonus or demerger is pending or too recent to trust the price or the count.
     corporate_action: bool
-    # False when the stock is in the pool's universe but the Trend 20 board cannot rank it: under
-    # a year of sessions, a one-day move past the board's limits, or a corporate action in the
-    # last year. Such a stock is not outside the pool, it is unranked.
+    # False when the Trend 20 board could not rank the stock for its history, whether it is in
+    # the board's universe or held outside it: under a year of sessions, a one-day move past
+    # the board's limits, or a corporate action in the last year. Such a stock is not outside
+    # the pool, it is unranked. A price too low to rank is not history: that stock is outside.
     eligible: bool
     # His open lots, oldest first, when his imported trades account for Groww's count.
     lots: tuple[OwnLot, ...] | None
