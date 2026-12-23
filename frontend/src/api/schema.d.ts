@@ -13654,7 +13654,7 @@ export interface components {
             stock: components["schemas"]["TodayStockOut"];
             /**
              * Value
-             * @description Null without a close, or after a split, bonus or demerger, when the close and the count may be on different bases.
+             * @description Null without a close of the prices session, or after a split, bonus or demerger, when the close and the count may be on different bases.
              */
             value: string | null;
             /**

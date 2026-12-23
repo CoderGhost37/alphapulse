@@ -25756,7 +25756,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null without a close, or after a split, bonus or demerger, when the close and the count may be on different bases.",
+            "description": "Null without a close of the prices session, or after a split, bonus or demerger, when the close and the count may be on different bases.",
             "title": "Value"
           },
           "verb": {

@@ -177,8 +177,8 @@ class TodayNoCallOut(BaseModel):
     stock: TodayStockOut
     held: str
     value: str | None = Field(
-        description="Null without a close, or after a split, bonus or demerger, when the close "
-        "and the count may be on different bases."
+        description="Null without a close of the prices session, or after a split, bonus or "
+        "demerger, when the close and the count may be on different bases."
     )
     why: NoCallWhy
 
@@ -266,7 +266,7 @@ def _sale(call: rule.Sell | rule.Trim, state: CallState | None) -> TodaySellOut 
     )
 
 
-def _call(call: rule.Call, states: dict[str, CallState]) -> TodayCallOut:
+def _call(call: rule.Call, states: dict[str, CallState], session: date) -> TodayCallOut:
     state = states.get(call.stock.isin)
     match call:
         case rule.Sell() | rule.Trim():
@@ -281,12 +281,10 @@ def _call(call: rule.Call, states: dict[str, CallState]) -> TodayCallOut:
                 facts=TodayFactsOut.of(call.facts),
             )
         case rule.NoCall():
-            # After a split, bonus or demerger the close and the count may be on different bases.
-            close = None if call.why is NoCallWhy.CORPORATE_ACTION else call.close
             return TodayNoCallOut(
                 stock=TodayStockOut.of(call.stock),
                 held=_count(call.held),
-                value=None if close is None else _money(call.held * close.price),
+                value=_maybe_money(rule.value(call, session)),
                 why=call.why,
             )
     raise AssertionError(call)
@@ -326,7 +324,7 @@ def _day(found: store.Today) -> TodayDayOut | None:
         trim_slots=str(rule.TRIM_SLOTS),
         sector_cap=rule.SECTOR_CAP,
         buy_rank=max(last for last, _ in rule.MOMENTUM_BANDS if rule.could_buy(last)),
-        calls=[_call(c, states) for c in day.calls],
+        calls=[_call(c, states, day.prices_session) for c in day.calls],
         hedge=[
             TodayHedgeOut(
                 symbol=h.symbol,

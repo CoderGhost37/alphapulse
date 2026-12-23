@@ -232,6 +232,16 @@ class NoCall:
     verb: Literal["no_call"] = "no_call"
 
 
+def value(call: NoCall, session: date) -> Decimal | None:
+    """Its shares at the session's close. None without a close of that session, or after a
+    split, bonus or demerger, when the close and the count may be on different bases.
+    """
+    close = call.close
+    if call.why is NoCallWhy.CORPORATE_ACTION or close is None or close.day != session:
+        return None
+    return call.held * close.price
+
+
 Call = Annotated[Buy | Sell | Trim | Hold | NoCall, Field(discriminator="verb")]
 Sale = Sell | Trim
 
@@ -240,7 +250,7 @@ Sale = Sell | Trim
 class Day:
     trade_date: date
     prices_session: date
-    # His stocks at the session's closes, those with a close.
+    # His stocks with a close of the session, at that close.
     stock_value: Decimal
     # The money freed by earlier sales, an estimate: the buys' budget.
     freed_cash: Decimal
@@ -505,14 +515,8 @@ def day(
             continue
         scored.append(_Scored(found, *read))
 
-    # A count or price a corporate action may have put on different bases does not size a slot.
     stock_value = sum((s.value for s in scored), ZERO) + sum(
-        (
-            x.held * x.close.price
-            for x in missing
-            if x.close is not None and x.why is not NoCallWhy.CORPORATE_ACTION
-        ),
-        ZERO,
+        (v for x in missing if (v := value(x, prices_session)) is not None), ZERO
     )
     slot = (stock_value + freed_cash) / SLOTS
 

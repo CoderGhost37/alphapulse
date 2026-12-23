@@ -9,12 +9,13 @@ from typing import Any
 from api_client import api_client, lock_portfolio
 from conftest import FakeClock
 from ledger_seed import listed_action
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 from test_daily_store import MONDAY, TUESDAY, at, everything, ids, next_session, run, sync
+from trendcalm_seed import SIGNAL
 
 from alphapulse.api import create_app
-from alphapulse.models import Instrument
+from alphapulse.models import Instrument, PriceBar
 from alphapulse.models.enums import ListedAction
 from alphapulse.settings import Settings
 
@@ -131,3 +132,22 @@ def test_a_no_call_for_a_corporate_action_has_no_value(
     calls = get(clean_ops, at(MONDAY, 9, 5))["day"]["calls"]
     (call,) = (c for c in calls if c["stock"]["isin"] == isin)
     assert (call["verb"], call["why"], call["value"]) == ("no_call", "corporate_action", None)
+
+
+def test_a_no_call_without_the_sessions_close_has_no_value(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        session.execute(
+            delete(PriceBar).where(
+                PriceBar.instrument_id == ids[1], PriceBar.starts_at >= at(SIGNAL, 0)
+            )
+        )
+        isin = session.get_one(Instrument, ids[1]).isin
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+
+    calls = get(clean_ops, at(MONDAY, 9, 5))["day"]["calls"]
+    (call,) = (c for c in calls if c["stock"]["isin"] == isin)
+    assert (call["verb"], call["why"], call["value"]) == ("no_call", "no_close", None)

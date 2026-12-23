@@ -234,6 +234,22 @@ def test_a_holding_with_a_corporate_action_does_not_size_the_slot() -> None:
     assert day.slot == Decimal(10_000)
 
 
+def test_a_holding_with_no_close_of_the_session_neither_sizes_the_slot_nor_has_a_value() -> None:
+    # 500 on 16 Dec, then a split on 18 Dec: 1,000 shares after it at the old close would add
+    # 5,00,000 to his stocks and triple the slot.
+    stale = replace(held(1, 1_000, price="500"), close=Close(date(2026, 12, 16), Decimal(500)))
+    day = rule.day(TODAY, SESSION, [stale, *holds(20), candidate(2)], Decimal(50_000))
+    assert day.stock_value == Decimal(200_000)
+    assert day.slot == Decimal(12_500)
+    found = by_symbol(day)
+    call = found["S1"]
+    assert isinstance(call, NoCall) and call.why is NoCallWhy.NO_CLOSE
+    assert rule.value(call, day.prices_session) is None
+    buy = found["S2"]
+    assert isinstance(buy, Buy) and isinstance(buy.order, LimitOrder)
+    assert buy.order.amount <= day.slot
+
+
 def test_a_part_filled_buy_buys_the_rest_up_to_a_slot() -> None:
     # 10 shares of a top-ranked stock: 1,000 of a slot of 12,550.
     part = held(1, 10, rank=5)
