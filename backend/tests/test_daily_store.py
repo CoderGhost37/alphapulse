@@ -465,6 +465,41 @@ def test_a_purchase_the_day_after_a_split_still_spends(
     assert wednesday.freed_cash == balance.quantize(Decimal("0.01"))
 
 
+@pytest.mark.parametrize("filed_under", ["old", "new"])
+def test_a_split_that_reissues_the_isin_frees_and_spends_no_money(
+    clean_ops: Engine, ids: dict[int, int], tmp_path: Path, filed_under: str
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+    sale = placed_sale(read(clean_ops, at(MONDAY, 9))).stock.instrument_id
+    old = next(i for i in everything(ids) if i != sale)
+    with Session(clean_ops) as session:
+        before = session.get_one(Instrument, old)
+        new = Instrument(
+            isin="INE00099B019",
+            symbol=before.symbol,
+            name=before.name,
+            asset_class=AssetClass.EQUITY,
+        )
+        session.add(new)
+        session.flush()
+        sessions(session, [MONDAY], {99: new.id}, index=False)
+        filed = before if filed_under == "old" else new
+        listed_action(session, tmp_path, filed, ListedAction.SPLIT, TUESDAY, (1, 2))
+        new_id = new.id
+        session.commit()
+    # Monday he sells the sale. Tuesday Groww shows the split as the old ISIN gone and twice
+    # its shares under the new one.
+    after = {i: q for i, q in everything(ids).items() if i not in (sale, old)} | {new_id: "20"}
+    next_session(clean_ops, ids, MONDAY)
+    sync(clean_ops, at(TUESDAY, 8, 52), after)
+    assert run(clean_ops, at(TUESDAY, 9)) == 1
+
+    sold = Decimal(SHARES) * close_of(ids, sale, MONDAY)
+    (tuesday,) = (d for d in days(clean_ops) if d.trade_date == TUESDAY)
+    assert tuesday.freed_cash == (sold - charges(Side.SELL, sold).total).quantize(Decimal("0.01"))
+
+
 def test_shares_of_a_demerged_company_free_no_money_and_get_no_call(
     clean_ops: Engine, ids: dict[int, int]
 ) -> None:

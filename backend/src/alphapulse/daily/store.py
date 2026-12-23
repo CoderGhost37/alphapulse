@@ -352,6 +352,28 @@ def _previous(session: Session, before: date) -> Stored | None:
     return None if row is None else _stored(row)
 
 
+def _reissued(
+    before: Collection[int],
+    after: Collection[int],
+    moved: Collection[int],
+    symbols: Mapping[int, str | None],
+) -> set[int]:
+    """A split that gives a stock a new ISIN shows as one holding gone and another of its
+    symbol new in one step. When either has the action, neither count moved for a trade.
+    """
+    gone = [i for i in before if i not in after]
+    new = [i for i in after if i not in before]
+    return {
+        i
+        for old in gone
+        for fresh in new
+        if symbols.get(old) is not None
+        and symbols.get(old) == symbols.get(fresh)
+        and (old in moved or fresh in moved)
+        for i in (old, fresh)
+    }
+
+
 def _freed_cash(
     session: Session, calendar: Calendar, previous: Stored | None, broker: BrokerBook
 ) -> Decimal:
@@ -363,9 +385,11 @@ def _freed_cash(
     then = previous.groww_synced_at.astimezone(IST).date()
     synced = [*_syncs(session, broker, then), (broker.as_of, broker.synced_at, _counts(broker))]
     ids = set(previous.body.counts).union(*(counts for _, _, counts in synced))
+    rows = session.execute(select(Instrument.id, Instrument.symbol).where(Instrument.id.in_(ids)))
+    symbols = {i: symbol for i, symbol in rows}
     priced: dict[date, dict[int, trend.Close]] = {}
     steps = []
-    start = then
+    start, before = then, previous.body.counts
     for as_of, at, counts in synced:
         on = _session_of(calendar, at)
         if on not in priced:
@@ -374,8 +398,9 @@ def _freed_cash(
         # falls between; a step between two syncs of one day, that day's.
         after = start if start < as_of else start - timedelta(days=1)
         moved = _moved(session, calendar, ids, after, as_of, None)
+        moved |= _reissued(before, counts, moved, symbols)
         steps.append(rule.Count(on, counts, priced[on], frozenset(moved)))
-        start = as_of
+        start, before = as_of, counts
     found = rule.freed_cash(previous.day.freed_cash, previous.body.counts, steps)
     return found.quantize(PAISA, ROUND_HALF_EVEN)
 
