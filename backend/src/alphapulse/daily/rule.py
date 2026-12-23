@@ -18,7 +18,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
-from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from decimal import ROUND_FLOOR, Decimal
 from enum import StrEnum
 from typing import Annotated, Literal
 
@@ -48,7 +48,15 @@ SECTOR_CAP = 5
 MOST_SALES = 3
 MOST_BUYS = 2
 BUY_LIMIT_PCT = Decimal(1)
-TICK = Decimal("0.05")
+# NSE's tick by price band since 15 Apr 2025: each band's upper end, exclusive, and its tick.
+TICKS = (
+    (Decimal(250), Decimal("0.01")),
+    (Decimal(1_000), Decimal("0.05")),
+    (Decimal(5_000), Decimal("0.10")),
+    (Decimal(10_000), Decimal("0.50")),
+    (Decimal(20_000), Decimal("1.00")),
+    (None, Decimal("5.00")),
+)
 
 HUNDRED = Decimal(100)
 ZERO = Decimal(0)
@@ -261,9 +269,15 @@ def could_buy(rank: int | None) -> bool:
     return score(momentum(rank), 1) >= ENTER
 
 
+def tick(price: Decimal) -> Decimal:
+    return next(size for upper, size in TICKS if upper is None or price < upper)
+
+
 def limit_price(close: Decimal) -> Decimal:
+    """`BUY_LIMIT_PCT` over the close, down to its price band's tick."""
     raised = close * (HUNDRED + BUY_LIMIT_PCT) / HUNDRED
-    return (raised / TICK).quantize(Decimal(1), ROUND_HALF_UP) * TICK
+    size = tick(raised)
+    return (raised / size).to_integral_value(ROUND_FLOOR) * size
 
 
 def _shares(amount: Decimal, price: Decimal) -> int:

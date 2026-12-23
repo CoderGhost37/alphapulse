@@ -317,12 +317,24 @@ def test_buys_are_one_slot_from_freed_cash_at_most_two() -> None:
     assert day.slot == Decimal(12_000)
     first = found["S1"]
     assert isinstance(first, Buy)
-    # The limit is 1% over the close, on a 5-paisa tick. 35 shares at it and their charges fit
-    # in 12,000; 36 would not.
-    assert first.order == LimitOrder(35, Decimal("336.35"), Decimal("11772.25"))
+    # The limit is 1% over the close, down to a 5-paisa tick. 35 shares at it and their charges
+    # fit in 12,000; 36 would not.
+    assert first.order == LimitOrder(35, Decimal("336.30"), Decimal("11770.50"))
     second, third = found["S2"], found["S3"]
     assert isinstance(second, Buy) and isinstance(second.order, LimitOrder)
     assert isinstance(third, Buy) and third.order is BuyLater.PACED
+
+
+def test_the_limit_rounds_down_to_its_price_bands_tick() -> None:
+    # A DIVISLAB-like close: 1% over is 13,053.24, in the 10,000 to 20,000 band of ₹1 ticks.
+    assert rule.limit_price(Decimal(12_924)) == Decimal(13_053)
+    # Under ₹250 the tick is a paisa: 1% over 123.45 is 124.6845.
+    assert rule.limit_price(Decimal("123.45")) == Decimal("124.68")
+    # 1% over 1,000 is 1,010, on a 10-paisa tick; 1% over 4,990 is 5,039.90, on 50 paise.
+    assert rule.limit_price(Decimal("999.99")) == Decimal("1009.90")
+    assert rule.limit_price(Decimal(4_990)) == Decimal("5039.50")
+    assert rule.limit_price(Decimal(25_000)) == Decimal(25_250)
+    assert rule.limit_price(Decimal(19_990)) == Decimal(20_185)
 
 
 def test_buys_stop_when_freed_cash_runs_out() -> None:
