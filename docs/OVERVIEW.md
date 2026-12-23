@@ -18,13 +18,26 @@ Once a month, each AMC publishes what every scheme holds. The app adds those hol
 
 The constants are in `backend/src/alphapulse/picks/method.py`. If a number here differs from the code, the code is right.
 
-Every order is at the market, as soon as the month's list is out. The app has no target price and no fair value. The Fund picks screen stores nothing derived, so a change to a constant in the rule changes it at once. Two things keep what they said on the day they were built: the monthly digest and the monthly plan.
+Every order is at the market, as soon as the month's list is out. The app has no target price and no fair value. The Fund picks screen stores nothing derived, so a change to a constant in the rule changes it at once. Three things keep what they said on the day they were built: the monthly digest, the monthly plan and Today's calls.
 
 Change the rule only in `backend/src/alphapulse/picks/method.py`.
 
+## Today: the daily calls
+
+Since 23 Dec 2026 Today tells him each trading day what to buy and what to sell, when and why, from the market's own signals. There is no plan to set up and nothing to tick: Today reads his Groww holdings and refreshes by itself. His words were "one Today page that tells me every day what to buy, what to sell, when and why".
+
+- **Score.** Each stock in his book or near the top of the Trend 20 board gets momentum points from its place on that day's board of the 200 most traded stocks (+2 in the top 20, +1 to 50, 0 to 100, -1 below that or outside the 200) and trend points from its 50- and 200-day averages (+1 when the close and the 50-day are both above the 200-day, -1 when both are below, else 0). The score is half of each.
+- **Calls.** A stock he does not hold that scores 1.2 or more is a Buy. A holding that scores -0.5 or less is a Sell. A holding worth more than two slots that scores under 1.2 is a Trim, to two slots. Any other holding is a Hold. A stock with under 200 days of prices, no close on the last session, or a split, bonus or demerger pending or recent gets No call.
+- **Size and pace.** A slot is his stocks plus the money sales have freed, divided by 20. Buys are a slot each, at most five stocks a sector, and are paid only from money sales have freed, as a limit order at the last close plus 1%, for that day only. Sales are market orders of at most two slots each. At most 3 sales and 2 buys a day; the rest wait in Coming up with the reason.
+- **Tax.** A sale takes only the shares his own lots say can go now: a young gain waits until it turns long-term, and Today says until when. Each sale shows its short-term and long-term gain from his imported trades, or says why it cannot.
+- **Once a day.** The `daily_calls` job builds the day once Groww has synced that morning in full and every close of the last session is stored, from 08:50 IST, and never rebuilds it. Whether an order is done comes from Groww's later syncs. On a holiday, or before the morning's build, Today shows the last day's calls under a banner that says why.
+- **Freed money** is an estimate: what Groww's share counts fell by since the last day, at the last close, less charges, minus what they rose by. A split or bonus frees no money.
+
+Change the rule only in `backend/src/alphapulse/daily/rule.py`.
+
 ## The monthly plan
 
-Today shows the month's actions as a stored plan, so he can work through it over several days.
+Until 23 Dec 2026 Today showed the month's Fund picks actions as a stored plan, so he could work through it over several days. The plan is still built and stored, and Trend 20 Today compares with it.
 
 - The `picks_plan` job stores the plan once the month's list is usable, Groww has synced since the last session and saved every holding it listed, and every pick and every stock he holds has a price. It waits while a split or bonus may have reached the prices or Groww's count but not both: one ex after a stock's last close, or within two sessions of the sync, since Groww credits new shares a day or two late.
 - The plan's share counts never change after it is built. A sale does not shrink the buys.
@@ -56,7 +69,7 @@ Since 28 Nov 2026 the app's long-term stock rule is Trend 20, on a page of its o
 - A review is worked out once, from the stored members of the one before, and never recomputed. It is published only once its signal session's closes are stored, and orders are sized only while Groww has synced his whole book since the previous session. The record is a fresh walk over all stored history, labelled as recomputed history, with whole shares, Groww's charges and today's tax law.
 - The record flatters the rule, and the page says so first. Only today's Nifty 500 members have prices, and a copy of NSE's Nifty200 Momentum 30 index on the same 200 stocks made about 25% a year from August 2020 where the real index made about 15%.
 
-Since 30 Nov 2026 a Trend 20 Today page, next to Today in the sidebar, shows the rule laid out as Today lays out a plan, so he can set the two side by side before deciding which rule Today acts on. Today, its monthly plan and the Telegram digest still act on Fund picks. The page reads the same advice as the Trend 20 page, with the amount saved there in that browser, and Today's actions for the comparison. Beside each stock it says what Today says of it, and a card names the stocks the two part on: a member Trend 20 holds that Today sells, trims, tops up or names no action for, a stock that left or leaves at the coming review that Today keeps, tops up, only trims or names no action for, a stock that left whose own lots say to sell some shares now and keep the rest until long-term that Today sells or trims, the buys only Trend 20 makes (or, outside a review, its members not on Today's list), and the holdings Trend 20 says nothing of. What he holds is compared only while Groww's sync is his whole book. Today's stored plan keeps its actions for the month, so a step Groww shows done counts as Today holding the stock, or as no action once Groww shows none. A stock that left whose every share waits to turn long-term is tagged Wait and counted as kept, and the holdings are not compared while the advice needs reading again.
+Since 30 Nov 2026 a Trend 20 Today page, next to Today in the sidebar, shows the rule laid out as Today then laid out a plan, so he could set the two side by side. Since 23 Dec 2026 Today shows the daily calls instead, and on this page Today still means the monthly Fund picks plan, which the Telegram digest also follows. The page reads the same advice as the Trend 20 page, with the amount saved there in that browser, and Today's actions for the comparison. Beside each stock it says what Today says of it, and a card names the stocks the two part on: a member Trend 20 holds that Today sells, trims, tops up or names no action for, a stock that left or leaves at the coming review that Today keeps, tops up, only trims or names no action for, a stock that left whose own lots say to sell some shares now and keep the rest until long-term that Today sells or trims, the buys only Trend 20 makes (or, outside a review, its members not on Today's list), and the holdings Trend 20 says nothing of. What he holds is compared only while Groww's sync is his whole book. Today's stored plan keeps its actions for the month, so a step Groww shows done counts as Today holding the stock, or as no action once Groww shows none. A stock that left whose every share waits to turn long-term is tagged Wait and counted as kept, and the holdings are not compared while the advice needs reading again.
 
 The constants are in `backend/src/alphapulse/trendcalm/rule.py`. Change the rule only there. The page states the record's caveats in plain words, and makes no forecast.
 
@@ -84,7 +97,7 @@ Trend 20 shows the stored portfolio replay, including annualised returns, benchm
 
 Since 26 Nov 2026 the app has an Overview page, the cockpit Kushagra chose from three mockups, with the words "dont overhaul the UI which is currently present". It changes no other screen. One route, `GET /api/overview` behind the portfolio lock, works out every card when the page reads it and stores nothing.
 
-- **Next steps.** The first three steps of the current plan that are not done, as Today orders them, and how many are left. A step Today warns about shows no count and sends him to Today. Today keeps the ticks.
+- **Next steps.** Today's orders that Groww does not show done yet, from the same read as Today, the first three in Today's order, and how many are left. On a day whose calls are not built yet it says why, as Today does.
 - **Your money against an index fund.** Every rupee put into the holdings in the ledger, on the same days, in the Nifty 50 index without its dividends at that day's close, with a sale taking its rupees out the same way, and each flow in the month it happened. The index works a day at a time, a day's money in funding its money out first, and never sells more than it holds: past that it pays out all it has, and the card counts what each side paid out. A flow priced at a close more than 7 days old gives a reason instead of a figure. Portfolio's book and the Holdings XIRR's flows, less cash dividends; a mutual fund's NAV keeps its own. His own value is one point for today, because Upstox restates old prices after a split while past share counts are not. The comparison is withheld while Groww and the trades disagree on a holding or a split waits to be confirmed.
 - **This year's tax-free allowance.** The allowance from the stored rule for today, what the realised report's long-term equity gains after set-off use of it, and equity lots at a gain that turn long-term in the next 60 days, leaving out a holding with a split waiting and a locked ELSS lot. It says when Groww shows a sale the imported trades lack, since the used figure then leaves it out.
 - **Where your money is, by sector, and the largest holdings.** Portfolio's holdings and Groww's holdings with no lots, by kind against the two rules' lists, by the sector map, and the ten largest. A holding Groww and the ledger disagree on is valued at Groww's count with no gain, and each card says so. Cash appears only when he stated it in the current plan.
@@ -108,9 +121,9 @@ The sidebar has twelve entries.
 
 | Entry | What it shows |
 |---|---|
-| Today | The month's plan as a checklist: what it costs, the steps to sell and to buy with a tick for each, the reason for each stock, and a button to rebuild the plan with the money in Groww. |
-| Trend 20 Today | A preview, beside Today, of what Today would ask under the Trend 20 rule: the stocks that left to sell, the members to buy, what he already holds, and where Today and Trend 20 part ways. It stores nothing and has no ticks. |
-| Overview | The cockpit: the plan's next steps, the holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings, the two rules side by side and how fresh the data is. |
+| Today | The day's calls: the orders to place today with the reason and tax for each, the sales and buys that wait and why, his holdings by call, and what changed since the day before. |
+| Trend 20 Today | A preview, beside the monthly Fund picks plan, of what that plan would ask under the Trend 20 rule: the stocks that left to sell, the members to buy, what he already holds, and where the plan and Trend 20 part ways. On this page Today means that plan. It stores nothing and has no ticks. |
+| Overview | The cockpit: today's open orders, the holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings, the two rules side by side and how fresh the data is. |
 | Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
 | Trend 20 | The long-term stock rule: its 20 stocks, what to do with the money he gives it in the 30 days after a review, and its record against the Nifty 50 with every caveat. A note says how Brent in rupees stands against a year earlier. |
 | Midcap Trend 20 | The same rule on the 101st to 300th most traded stocks, laid out as the Trend 20 page is, with what the research found about it. |
@@ -160,6 +173,9 @@ Since 7 Dec 2026 his mutual funds are in scope again: he wants the app to judge 
 | The book | Kushagra's holdings, their quantities and values, his trades, gains and tax, and what to do about a holding. |
 | Fund month | One month of AMC portfolio disclosures, stored whole from one file. |
 | Pick | One of the 25 stocks on the fund picks list. |
+| Call | What Today says of one stock on one day: Buy, Sell, Trim, Hold or No call. |
+| Slot | On Today, a twentieth of his stocks plus the money sales have freed: the size of one buy. On the Trend 20 pages, a twentieth of the money he gives that rule. |
+| Freed money | Today's estimate of the money his sales have left in Groww, from Groww's share counts, which pays for buys. |
 | Review | One of a trend rule's twice-yearly changes of its 20 stocks, named by its trade session. |
 | Trend | A stock's rank by steady rise among the stocks its rule picks from: the 200 most traded for Trend 20, the 101st to 300th for Midcap Trend 20. |
 | Pool | The stocks a trend rule picks from at a review, by their place in traded value. |
