@@ -167,17 +167,27 @@ describe('Today with calls', () => {
     expect(order('SELL TMPV').getByText('Groww shows part of it done')).toBeInTheDocument()
   })
 
-  it('folds what comes later into two lists, with why each waits', async () => {
+  it('folds what comes later into lists, with why each waits', async () => {
     stub(today())
     renderApp('/')
     await headline(/2 sells/)
     const coming = within(screen.getByRole('region', { name: 'Coming up' }))
-    await userEvent.click(coming.getByText('2 more sales over the next sessions: ASIANPAINT and LT'))
-    expect(coming.getByText('ASIANPAINT: every share that could go is a young gain that waits to turn long-term: 12 shares from 8 Oct 2027.')).toBeInTheDocument()
+    await userEvent.click(coming.getByText('1 more sale over the next sessions: LT'))
     expect(coming.getByText('LT: waits its turn.')).toBeInTheDocument()
+    await userEvent.click(coming.getByText('1 sale waits for young gains to turn long-term: ASIANPAINT from 8 Oct 2027'))
+    expect(coming.getByText('ASIANPAINT: every share that could go is a young gain that waits to turn long-term: 12 shares from 8 Oct 2027.')).toBeInTheDocument()
     await userEvent.click(coming.getByText('Buys, first in line: ETERNAL, DIVISLAB and ACUTAAS'))
     expect(coming.getByText('ETERNAL: waits for money from a sale.')).toBeInTheDocument()
     expect(coming.getByText('ACUTAAS: waits: its sector already has 5 stocks.')).toBeInTheDocument()
+  })
+
+  it('counts sales that wait their turn as more only when a sale goes today', async () => {
+    const paced = (symbol: string) => sell({ stock: { isin: symbol, symbol, name: symbol, sector: null }, order: null, later: 'paced', state: null, tax: null })
+    stub(today({ day: day({ calls: [paced('LT'), paced('TCS'), buy()] }) }))
+    renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 1 buy')
+    const coming = within(screen.getByRole('region', { name: 'Coming up' }))
+    expect(coming.getByText('2 sales over the next sessions: LT and TCS')).toBeInTheDocument()
   })
 
   it('sums the holdings by what Today says of them', async () => {

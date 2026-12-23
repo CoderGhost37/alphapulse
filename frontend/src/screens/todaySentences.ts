@@ -277,8 +277,18 @@ export function laterLine(call: TodaySale | TodayBuy, day: TodayDay): string {
   return `${call.stock.symbol}: ${call.verb === 'buy' ? buyLater(call.later, day) : saleLater(call)}.`
 }
 
-export function comingSalesTitle(sales: readonly TodaySale[]): string {
-  return `${plural(sales.length, 'more sale')} over the next sessions: ${listed(sales.map((s) => s.stock.symbol))}`
+/** `2 more sales over the next sessions: LT and TCS`, for sales that wait their turn; `2 sales` when none is placed today. */
+export function comingSalesTitle(paced: readonly TodaySale[], placed: number): string {
+  return `${plural(paced.length, placed > 0 ? 'more sale' : 'sale')} over the next sessions: ${listed(paced.map((s) => s.stock.symbol))}`
+}
+
+/** `1 sale waits for young gains to turn long-term: ASIANPAINT from 8 Oct 2027` */
+export function longTermTitle(sales: readonly TodaySale[]): string {
+  const when = sales.map((s) => {
+    const first = s.tax?.waits[0]
+    return first === undefined ? s.stock.symbol : `${s.stock.symbol} from ${formatIstDate(first.long_term_from)}`
+  })
+  return `${plural(sales.length, 'sale')} ${sales.length === 1 ? 'waits' : 'wait'} for young gains to turn long-term: ${listed(when)}`
 }
 
 export function comingBuysTitle(buys: readonly TodayBuy[]): string {

@@ -20,6 +20,7 @@ import {
   isSaleOrBuy,
   isTodays,
   laterLine,
+  longTermTitle,
   method,
   orderLine,
   ordersHeading,
@@ -185,29 +186,37 @@ function Tax({ call }: { call: TodaySale }) {
 }
 
 function ComingUp({ day }: { day: TodayDay }) {
-  const later = day.calls.filter(isSaleOrBuy).filter((c) => c.order === null)
-  const sales = later.filter((c): c is TodaySale => c.verb !== 'buy')
+  const calls = day.calls.filter(isSaleOrBuy)
+  const later = calls.filter((c) => c.order === null)
+  const placed = calls.filter((c) => c.verb !== 'buy' && c.order !== null).length
+  const paced = later.filter((c): c is TodaySale => c.verb !== 'buy' && c.later === 'paced')
+  const young = later.filter((c): c is TodaySale => c.verb !== 'buy' && c.later === 'long_term')
   const buys = later.filter((c): c is TodayBuy => c.verb === 'buy')
-  if (sales.length === 0 && buys.length === 0) return null
+  if (paced.length === 0 && young.length === 0 && buys.length === 0) return null
   return (
     <section aria-labelledby="coming-up">
       <h2 id="coming-up" className={styles.heading}>
         {WORDS.comingUp}
       </h2>
       <div className={styles.list}>
-        {sales.length > 0 && (
-          <details className={styles.details}>
-            <summary className={styles.summary}>{comingSalesTitle(sales)}</summary>
-            <div className={styles.expanded}>
-              <p>{SALES_ABOUT}</p>
-              <ul className={styles.plain}>
-                {sales.map((s) => (
-                  <li key={s.stock.isin}>{laterLine(s, day)}</li>
-                ))}
-              </ul>
-            </div>
-          </details>
-        )}
+        {[
+          { key: 'paced', sales: paced, title: comingSalesTitle(paced, placed) },
+          { key: 'long_term', sales: young, title: longTermTitle(young) },
+        ]
+          .filter((group) => group.sales.length > 0)
+          .map((group) => (
+            <details key={group.key} className={styles.details}>
+              <summary className={styles.summary}>{group.title}</summary>
+              <div className={styles.expanded}>
+                <p>{SALES_ABOUT}</p>
+                <ul className={styles.plain}>
+                  {group.sales.map((s) => (
+                    <li key={s.stock.isin}>{laterLine(s, day)}</li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          ))}
         {buys.length > 0 && (
           <details className={styles.details}>
             <summary className={styles.summary}>{comingBuysTitle(buys)}</summary>
