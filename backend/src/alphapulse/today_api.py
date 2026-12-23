@@ -133,6 +133,7 @@ class TodayTrimOut(BaseModel):
 class TodayBuyOut(BaseModel):
     verb: Literal["buy"] = "buy"
     stock: TodayStockOut
+    held: str = Field(description="His shares already; above 0 when this buys the rest.")
     facts: TodayFactsOut
     order: TodayLimitOrderOut | None
     later: BuyLater | None
@@ -237,6 +238,7 @@ def _call(call: rule.Call, states: dict[str, CallState]) -> TodayCallOut:
         case rule.Buy(order=rule.LimitOrder() as order):
             return TodayBuyOut(
                 stock=TodayStockOut.of(call.stock),
+                held=_count(call.held),
                 facts=TodayFactsOut.of(call.facts),
                 order=TodayLimitOrderOut(
                     shares=order.shares, limit=_money(order.limit), amount=_money(order.amount)
@@ -247,6 +249,7 @@ def _call(call: rule.Call, states: dict[str, CallState]) -> TodayCallOut:
         case rule.Buy(order=BuyLater() as later):
             return TodayBuyOut(
                 stock=TodayStockOut.of(call.stock),
+                held=_count(call.held),
                 facts=TodayFactsOut.of(call.facts),
                 order=None,
                 later=later,

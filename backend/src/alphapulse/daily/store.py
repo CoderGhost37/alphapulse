@@ -131,13 +131,25 @@ def _closing(day: date) -> datetime:
     return datetime.combine(day, time(23, 59), IST)
 
 
-def _board(session: Session, prices_session: date) -> trend.Board:
+@dataclass(frozen=True)
+class Ranked:
+    board: trend.Board
+    # The universe's stocks the board cannot rank: too short or unclean a year of closes.
+    unranked: frozenset[str]
+
+
+def _board(session: Session, prices_session: date) -> Ranked:
     """Today's Trend 20 board, on the same cleaned closes the Trend 20 job ranks."""
     stocks = trends.universe(session)
     days, _ = trends.sessions(session, prices_session)
     history = trend.history(days, trends.bars(session, stocks, days), trends.demergers(session))
     last = len(days) - 1
-    return trend.board(trend.measures(history, [last]).get(last, []), trend.TREND20)
+    eligible = trend.measures(history, [last]).get(last, [])
+    measured = {m.isin for m in eligible}
+    return Ranked(
+        trend.board(eligible, trend.TREND20),
+        frozenset(s.isin for s in stocks if s.isin not in measured),
+    )
 
 
 def _stocks(
@@ -194,10 +206,11 @@ def _inputs(
     session: Session,
     calendar: Calendar,
     broker: BrokerBook,
-    board: trend.Board,
+    ranked: Ranked,
     prices_session: date,
     today: date,
 ) -> list[Input]:
+    board = ranked.board
     book = picks.stock_book(session, broker)
     stocks = _stocks(session, book, board)
     ids = [s.instrument_id for s, _ in stocks]
@@ -226,6 +239,7 @@ def _inputs(
                 fund_rank=consensus.get(stock.isin),
                 conviction_rank=conviction.get(stock.isin),
                 corporate_action=stock.instrument_id in moved,
+                eligible=stock.isin not in ranked.unranked,
                 lots=lots.get(stock.isin),
             )
         )
@@ -310,10 +324,15 @@ def build(session: Session, now: datetime) -> Built | DayWaiting:
     broker = ready
     prices_session = calendar.previous_trading_day(today)
     freed = _freed_cash(session, calendar, _previous(session, today), broker, prices_session)
-    board = _board(session, prices_session)
-    inputs = _inputs(session, calendar, broker, board, prices_session, today)
+    ranked = _board(session, prices_session)
+    inputs = _inputs(session, calendar, broker, ranked, prices_session, today)
     day = rule.day(today, prices_session, inputs, freed)
-    body = Body(day, len(board.standings), _hedge(session, broker, prices_session), _counts(broker))
+    body = Body(
+        day,
+        len(ranked.board.standings),
+        _hedge(session, broker, prices_session),
+        _counts(broker),
+    )
     row = DailyDay(
         trade_date=today,
         prices_session=prices_session,

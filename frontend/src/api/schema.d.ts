@@ -7787,7 +7787,7 @@ export interface components {
          * NoCallWhy
          * @enum {string}
          */
-        NoCallWhy: "corporate_action" | "no_close" | "short_history";
+        NoCallWhy: "corporate_action" | "no_close" | "short_history" | "unranked";
         /**
          * NoCandidate
          * @description Why a selected sector cannot field a candidate.
@@ -13473,6 +13473,11 @@ export interface components {
         /** TodayBuyOut */
         TodayBuyOut: {
             facts: components["schemas"]["TodayFactsOut"];
+            /**
+             * Held
+             * @description His shares already; above 0 when this buys the rest.
+             */
+            held: string;
             later: components["schemas"]["BuyLater"] | null;
             order: components["schemas"]["TodayLimitOrderOut"] | null;
             state: components["schemas"]["CallState"] | null;

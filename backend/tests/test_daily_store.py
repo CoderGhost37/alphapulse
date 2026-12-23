@@ -260,3 +260,24 @@ def test_gold_and_silver_are_a_hedge_with_no_call(clean_ops: Engine, ids: dict[i
     assert (hedge.symbol, hedge.quantity) == ("GOLDBEES", Decimal(100))
     assert hedge.close is not None and hedge.close.price == Decimal("60.5")
     assert all(c.stock.symbol != "GOLDBEES" for c in today.stored.day.calls)
+
+
+def test_a_held_stock_with_under_a_year_of_closes_is_unranked_not_sold(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    # 230 sessions: enough for a 200-day average, too few for the board to rank it.
+    first = weekdays(date(2023, 10, 2), SIGNAL)[-230]
+    with Session(clean_ops) as session:
+        session.execute(
+            delete(PriceBar).where(
+                PriceBar.instrument_id == ids[1], PriceBar.starts_at < at(first, 0)
+            )
+        )
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+
+    today = read(clean_ops, at(MONDAY, 9))
+    assert today.stored is not None
+    call = next(c for c in today.stored.day.calls if c.stock.instrument_id == ids[1])
+    assert isinstance(call, NoCall) and call.why is NoCallWhy.UNRANKED

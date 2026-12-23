@@ -37,8 +37,10 @@ ENTER = Decimal("1.2")
 EXIT = Decimal("-0.5")
 
 SLOTS = 20
-# A holding worth more than this many slots is trimmed to it.
+# A holding worth more than `TRIM_SLOTS` slots is trimmed to `MOST_SLOTS`, so a trim sells at
+# least half a slot.
 MOST_SLOTS = 2
+TRIM_SLOTS = Decimal("2.5")
 # One sale order sells at most this many slots' worth; the rest is sold on later sessions.
 ORDER_SLOTS = 2
 SECTOR_CAP = 5
@@ -83,6 +85,10 @@ class Input:
     conviction_rank: int | None
     # A split, bonus or demerger is pending or too recent to trust the price or the count.
     corporate_action: bool
+    # False when the stock is in the pool's universe but the Trend 20 board cannot rank it: under
+    # a year of sessions, a one-day move past the board's limits, or a corporate action in the
+    # last year. Such a stock is not outside the pool, it is unranked.
+    eligible: bool
     # His open lots, oldest first, when his imported trades account for Groww's count.
     lots: tuple[OwnLot, ...] | None
 
@@ -177,6 +183,8 @@ class Trim:
 @dataclass(frozen=True)
 class Buy:
     stock: Stock
+    # His shares already, above 0 when an earlier buy filled only in part and this buys the rest.
+    held: Decimal
     facts: Facts
     order: LimitOrder | BuyLater
     verb: Literal["buy"] = "buy"
@@ -195,6 +203,8 @@ class NoCallWhy(StrEnum):
     NO_CLOSE = "no_close"
     # Under 200 sessions of prices, so no 200-day average.
     SHORT_HISTORY = "short_history"
+    # Too little clean history for the Trend 20 board to rank it.
+    UNRANKED = "unranked"
 
 
 @dataclass(frozen=True)
@@ -260,6 +270,19 @@ def _shares(amount: Decimal, price: Decimal) -> int:
     return int((amount / price).to_integral_value(ROUND_FLOOR))
 
 
+def _cost(shares: int, limit: Decimal) -> Decimal:
+    amount = shares * limit
+    return amount + charges(Side.BUY, amount).total
+
+
+def _fit(money: Decimal, limit: Decimal) -> int:
+    """The most whole shares whose cost at `limit`, charges included, fits in `money`."""
+    shares = max(0, _shares(money, limit))
+    while shares > 0 and _cost(shares, limit) > money:
+        shares -= 1
+    return shares
+
+
 def _facts(found: Input, session: date) -> tuple[Close, Facts] | NoCallWhy:
     """The facts a call rests on, or why there can be no call."""
     close, ema50, ema200 = found.close, found.ema50, found.ema200
@@ -269,6 +292,8 @@ def _facts(found: Input, session: date) -> tuple[Close, Facts] | NoCallWhy:
         return NoCallWhy.NO_CLOSE
     if ema50 is None or ema200 is None:
         return NoCallWhy.SHORT_HISTORY
+    if not found.eligible:
+        return NoCallWhy.UNRANKED
     m = momentum(found.rank)
     t = trend(close.price, ema50, ema200)
     facts = Facts(
@@ -337,6 +362,7 @@ def _sales(wanted: Sequence[tuple[_Scored, int | None]], slot: Decimal, today: d
     for scored, keep in ordered:
         found, close = scored.found, scored.close
         selling = found.held - (keep or 0)
+        # At least one share, so a share worth more than the cap is still sold.
         cap = max(1, _shares(ORDER_SLOTS * slot, close.price))
         shares = int(min(selling, Decimal(cap)))
         sellable = _sellable(found.lots, close, today)
@@ -364,6 +390,9 @@ def _buys(
     slot: Decimal,
     cash: Decimal,
 ) -> list[Buy]:
+    """Buys in order, each up to a slot less what he holds, sized at its limit with charges.
+    A buy the money left cuts under half a slot waits, as does every buy after it.
+    """
     done: list[Buy] = []
     placed = 0
     ran_out = False
@@ -378,29 +407,30 @@ def _buys(
         ),
     )
     for scored in ordered:
-        sector = scored.found.stock.sector
+        found = scored.found
+        sector = found.stock.sector
+        new = found.held <= 0
         limit = limit_price(scored.close.price)
-        shares = _shares(slot, scored.close.price)
+        wanted = _fit(slot - scored.value, limit)
         order: LimitOrder | BuyLater
-        if shares < 1:
+        if wanted < 1:
             order = BuyLater.ABOVE_SLOT
-        elif sector is not None and sectors[sector] >= SECTOR_CAP:
+        elif new and sector is not None and sectors[sector] >= SECTOR_CAP:
             order = BuyLater.SECTOR_CAP
         else:
-            if sector is not None:
+            if new and sector is not None:
                 sectors[sector] += 1
-            amount = shares * limit
-            cost = amount + charges(Side.BUY, amount).total
+            shares = min(wanted, _fit(cash, limit))
             if placed >= MOST_BUYS:
                 order = BuyLater.PACED
-            elif ran_out or cost > cash:
+            elif ran_out or shares < 1 or (shares < wanted and shares * limit < slot / 2):
                 ran_out = True
                 order = BuyLater.NO_CASH
             else:
-                order = LimitOrder(shares, limit, amount)
-                cash -= cost
+                order = LimitOrder(shares, limit, shares * limit)
+                cash -= _cost(shares, limit)
                 placed += 1
-        done.append(Buy(scored.found.stock, scored.facts, order))
+        done.append(Buy(found.stock, found.held, scored.facts, order))
     return done
 
 
@@ -420,8 +450,14 @@ def day(
             continue
         scored.append(_Scored(found, *read))
 
+    # A count or price a corporate action may have put on different bases does not size a slot.
     stock_value = sum((s.value for s in scored), ZERO) + sum(
-        (x.held * x.close.price for x in missing if x.close is not None), ZERO
+        (
+            x.held * x.close.price
+            for x in missing
+            if x.close is not None and x.why is not NoCallWhy.CORPORATE_ACTION
+        ),
+        ZERO,
     )
     slot = (stock_value + freed_cash) / SLOTS
 
@@ -430,20 +466,29 @@ def day(
     candidates: list[_Scored] = []
     for s in scored:
         found = s.found
+        limit = limit_price(s.close.price)
+        keep = max(1, _shares(MOST_SLOTS * slot, s.close.price))
         if found.held <= 0:
             if s.facts.score >= ENTER:
                 candidates.append(s)
         elif s.facts.score <= EXIT:
             wanted.append((s, None))
-        elif s.value > MOST_SLOTS * slot and s.facts.score < ENTER:
-            wanted.append((s, _shares(MOST_SLOTS * slot, s.close.price)))
+        elif s.facts.score >= ENTER and s.value < slot / 2 and _fit(slot - s.value, limit) > 0:
+            candidates.append(s)
+        elif s.value > TRIM_SLOTS * slot and s.facts.score < ENTER and found.held > keep:
+            wanted.append((s, keep))
         else:
             holds.append(Hold(found.stock, found.held, s.facts))
 
-    kept = [s.found.stock for s, keep in wanted if keep is not None]
-    kept += [h.stock for h in holds] + [x.stock for x in missing]
-    sectors = Counter(stock.sector for stock in kept if stock.sector is not None)
     sales = _sales(wanted, slot, trade_date)
+    # A sale that waits, or sells only part today, still holds its place in the sector.
+    gone = {
+        x.stock.isin
+        for x in sales
+        if isinstance(x, Sell) and isinstance(x.order, MarketOrder) and x.order.shares >= x.held
+    }
+    kept = [s.found.stock for s in scored if s.found.held > 0] + [x.stock for x in missing]
+    sectors = Counter(x.sector for x in kept if x.sector is not None and x.isin not in gone)
     buys = _buys(candidates, sectors, slot, freed_cash)
     return Day(
         trade_date,
@@ -496,7 +541,7 @@ def state(call: Sale | Buy, count: Decimal) -> CallState:
     if isinstance(call, Buy):
         if not isinstance(call.order, LimitOrder):
             return CallState.OPEN
-        moved, wanted = count, Decimal(call.order.shares)
+        moved, wanted = count - call.held, Decimal(call.order.shares)
     else:
         if not isinstance(call.order, MarketOrder):
             return CallState.OPEN

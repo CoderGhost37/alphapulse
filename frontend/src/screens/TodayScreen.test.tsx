@@ -80,6 +80,25 @@ describe('Today with calls', () => {
     expect(row.getByText('Why')).toBeInTheDocument()
   })
 
+  it('buys only the rest of a buy that filled in part, and counts what he holds', async () => {
+    stub(today({ day: day({ calls: [buy({ held: '10', order: { shares: 26, limit: '336.35', amount: '8745.10' } })] }) }))
+    renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 1 buy')
+    const row = order('BUY ETERNAL')
+    expect(row.getByText('26 more to your 10')).toBeInTheDocument()
+    expect(row.getByText(/this buys the rest of the slot/)).toBeInTheDocument()
+    const holdings = within(screen.getByRole('region', { name: 'Your holdings' }))
+    expect(holdings.getByText('1 stock: ETERNAL')).toBeInTheDocument()
+    expect(holdings.getByText('₹3,330')).toBeInTheDocument()
+  })
+
+  it('says why a stock the board cannot rank has no call', async () => {
+    stub(today({ day: day({ calls: [hold(), { verb: 'no_call', stock: { isin: 'INE0J1Y01017', symbol: 'JPL', name: 'Jaiprakash Power', sector: null }, held: '100', value: '1800.00', why: 'unranked' }] }) }))
+    renderApp('/')
+    await headline('Nothing to do today')
+    expect(screen.getByText('JPL: too little clean history to rank')).toBeInTheDocument()
+  })
+
   it('words a trim by what it keeps', async () => {
     stub(today({ day: day({ calls: [trim()] }) }))
     renderApp('/')

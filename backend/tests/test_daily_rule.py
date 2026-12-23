@@ -21,6 +21,7 @@ from alphapulse.daily.rule import (
     Stock,
     Trim,
 )
+from alphapulse.picks.charges import Side, charges
 from alphapulse.trendcalm.rule import Close, OwnLot
 
 TODAY = date(2026, 12, 23)
@@ -60,6 +61,7 @@ def held(
         fund_rank=None,
         conviction_rank=None,
         corporate_action=False,
+        eligible=True,
         lots=lots,
     )
 
@@ -144,6 +146,14 @@ def test_a_stock_outside_the_pool_scores_the_lowest_momentum() -> None:
     assert call.facts.rank is None
 
 
+def test_a_stock_the_board_cannot_rank_has_no_call_and_is_not_sold() -> None:
+    # Over 200 sessions, so it has a 200-day average, but under a year: the board skips it.
+    young = replace(held(1, 10, rank=None, up=False), eligible=False)
+    found = by_symbol(rule.day(TODAY, SESSION, [young, *holds(10)], ZERO))
+    call = found["S1"]
+    assert isinstance(call, NoCall) and call.why is NoCallWhy.UNRANKED
+
+
 def test_could_buy_reads_only_the_top_band() -> None:
     assert rule.could_buy(20)
     assert not rule.could_buy(21)
@@ -166,6 +176,97 @@ def test_a_sector_at_its_cap_makes_a_buy_wait() -> None:
     assert isinstance(capped, Buy) and capped.order is BuyLater.SECTOR_CAP
     # A stock being sold does not count, so IT has four and room for one.
     assert isinstance(bought, Buy) and isinstance(bought.order, LimitOrder)
+
+
+def test_a_sale_that_sells_only_part_today_keeps_its_place_in_the_sector() -> None:
+    it = [held(30 + k, 100, sector="IT") for k in range(4)]
+    # 50,000 of a 290,000 book with 100,000 freed: one order sells two slots, 290 of 500.
+    selling = held(20, 500, rank=150, up=False, sector="IT")
+    day = rule.day(
+        TODAY, SESSION, [*it, selling, *holds(10), candidate(1, sector="IT")], Decimal(100_000)
+    )
+    found = by_symbol(day)
+    sale = found["S20"]
+    assert isinstance(sale, Sell) and isinstance(sale.order, MarketOrder)
+    assert sale.order.shares < 500
+    capped = found["S1"]
+    assert isinstance(capped, Buy) and capped.order is BuyLater.SECTOR_CAP
+
+
+def test_a_paced_sale_keeps_its_place_in_the_sector() -> None:
+    it = [held(30 + k, 100, sector="IT") for k in range(4)]
+    first = [held(40 + k, 100, rank=150, up=False) for k in range(rule.MOST_SALES)]
+    waiting = held(20, 100, rank=150, up=None, sector="IT")
+    day = rule.day(
+        TODAY,
+        SESSION,
+        [*it, *first, waiting, *holds(10), candidate(1, sector="IT")],
+        Decimal(100_000),
+    )
+    found = by_symbol(day)
+    assert isinstance(found["S20"], Sell) and found["S20"].order is SaleLater.PACED
+    capped = found["S1"]
+    assert isinstance(capped, Buy) and capped.order is BuyLater.SECTOR_CAP
+
+
+def test_a_holding_with_a_corporate_action_does_not_size_the_slot() -> None:
+    split = replace(held(1, 1_000), corporate_action=True)
+    day = rule.day(TODAY, SESSION, [split, *holds(20)], ZERO)
+    assert day.stock_value == Decimal(200_000)
+    assert day.slot == Decimal(10_000)
+
+
+def test_a_part_filled_buy_buys_the_rest_up_to_a_slot() -> None:
+    # 10 shares of a top-ranked stock: 1,000 of a slot of 12,550.
+    part = held(1, 10, rank=5)
+    day = rule.day(TODAY, SESSION, [part, *holds(20)], Decimal(50_000))
+    buy = by_symbol(day)["S1"]
+    assert isinstance(buy, Buy) and isinstance(buy.order, LimitOrder)
+    assert buy.held == 10
+    room = day.slot - 10 * Decimal(100)
+    cost = buy.order.amount + charges(Side.BUY, buy.order.amount).total
+    more = (buy.order.shares + 1) * buy.order.limit
+    assert cost <= room < more + charges(Side.BUY, more).total
+    # The shares he held before the order do not count towards it.
+    assert rule.state(buy, Decimal(10)) is rule.CallState.OPEN
+    assert rule.state(buy, Decimal(12)) is rule.CallState.PARTLY
+    assert rule.state(buy, 10 + Decimal(buy.order.shares)) is rule.CallState.DONE
+
+
+def test_a_holding_over_half_a_slot_that_scores_enter_is_held_not_topped_up() -> None:
+    # 7,000 of a slot of 12,850.
+    found = by_symbol(rule.day(TODAY, SESSION, [held(1, 70, rank=5), *holds(20)], Decimal(50_000)))
+    assert isinstance(found["S1"], Hold)
+
+
+def test_a_buy_the_money_cuts_under_half_a_slot_waits() -> None:
+    # A slot of 10,250: 5,000 buys 49 shares at 101, under half of it.
+    short = by_symbol(rule.day(TODAY, SESSION, [*holds(20), candidate(1)], Decimal(5_000)))
+    assert isinstance(short["S1"], Buy) and short["S1"].order is BuyLater.NO_CASH
+    # A slot of 10,300: 6,000 buys 59 shares, over half of it.
+    enough = by_symbol(rule.day(TODAY, SESSION, [*holds(20), candidate(1)], Decimal(6_000)))
+    buy = enough["S1"]
+    assert isinstance(buy, Buy) and isinstance(buy.order, LimitOrder)
+    assert buy.order.shares == 59
+    assert buy.order.amount + charges(Side.BUY, buy.order.amount).total <= Decimal(6_000)
+
+
+def test_a_holding_between_two_and_two_and_a_half_slots_is_held() -> None:
+    # 23,000 of 213,000: a slot of 10,650, so over two slots and under two and a half.
+    found = by_symbol(rule.day(TODAY, SESSION, [held(1, 230), *holds(19)], ZERO))
+    assert isinstance(found["S1"], Hold)
+
+
+def test_a_single_share_worth_three_slots_is_held_not_trimmed() -> None:
+    found = by_symbol(rule.day(TODAY, SESSION, [held(1, 1, price="40000"), *holds(19)], ZERO))
+    assert isinstance(found["S1"], Hold)
+
+
+def test_a_single_share_worth_more_than_the_order_cap_is_still_sold() -> None:
+    lone = held(1, 1, price="40000", rank=150, up=False)
+    found = by_symbol(rule.day(TODAY, SESSION, [lone, *holds(19)], ZERO))
+    sale = found["S1"]
+    assert isinstance(sale, Sell) and sale.order == MarketOrder(1, Decimal(40_000))
 
 
 def test_at_most_three_sales_a_day_lowest_score_then_largest_first() -> None:
@@ -216,8 +317,9 @@ def test_buys_are_one_slot_from_freed_cash_at_most_two() -> None:
     assert day.slot == Decimal(12_000)
     first = found["S1"]
     assert isinstance(first, Buy)
-    # 36 shares of 333 fit in 12,000; the limit is 1% over the close, on a 5-paisa tick.
-    assert first.order == LimitOrder(36, Decimal("336.35"), Decimal("12108.60"))
+    # The limit is 1% over the close, on a 5-paisa tick. 35 shares at it and their charges fit
+    # in 12,000; 36 would not.
+    assert first.order == LimitOrder(35, Decimal("336.35"), Decimal("11772.25"))
     second, third = found["S2"], found["S3"]
     assert isinstance(second, Buy) and isinstance(second.order, LimitOrder)
     assert isinstance(third, Buy) and third.order is BuyLater.PACED

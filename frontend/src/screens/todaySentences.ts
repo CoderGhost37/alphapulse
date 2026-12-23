@@ -1,6 +1,6 @@
 import Big from 'big.js'
 import type { BuyLater, DayWaiting, NoCallWhy, SaleLater, TodayBuy, TodayCall, TodayDay, TodayFacts, TodayHedge, TodaySale, TodaySince } from '../api/today'
-import { formatAboutInr, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatRupees, formatShares } from '../lib/format'
+import { formatAboutInr, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatShares } from '../lib/format'
 
 /** Every sentence Today shows, one function per sentence. */
 
@@ -83,10 +83,13 @@ export function pacingLine(day: TodayDay): string {
   return `At most ${plural(day.most_sales, 'sale')} and ${plural(day.most_buys, 'buy')} a day. Buys are paid only from money that sales have freed, once Groww shows the sale.`
 }
 
-/** `49 of 130`, `all 104`, `36 shares`. */
+/** `49 of 130`, `all 104`, `36 shares`, or `26 more to your 10` for the rest of a buy. */
 export function sharesLine(call: TodaySale | TodayBuy): string {
   if (call.order === null) return ''
-  if (call.verb === 'buy') return formatShares(call.order.shares)
+  if (call.verb === 'buy') {
+    const held = new Big(call.held)
+    return held.gt(0) ? `${formatQuantity(String(call.order.shares))} more to your ${formatQuantity(call.held)}` : formatShares(call.order.shares)
+  }
   return new Big(call.held).eq(call.order.shares) ? `all ${call.order.shares}` : `${call.order.shares} of ${call.held}`
 }
 
@@ -116,7 +119,7 @@ function trendPhrase(trend: number): string {
 /** The one reason a row shows. */
 export function rowReason(call: TodaySale | TodayBuy, day: TodayDay): string {
   const lead = `${momentumPhrase(call.facts, day.pool)}, ${trendPhrase(call.facts.trend)}.`
-  if (call.verb === 'buy') return lead
+  if (call.verb === 'buy') return new Big(call.held).gt(0) ? `${lead} An earlier buy filled only in part; this buys the rest of the slot.` : lead
   if (call.verb === 'trim') {
     return `Worth more than two slots of ${formatAboutInr(day.slot)}, so it is trimmed to ${formatShares(call.keep)}; it still scores too low to keep it larger.`
   }
@@ -227,6 +230,7 @@ const NO_CALL: Record<NoCallWhy, string> = {
   short_history: 'under 200 days of prices',
   no_close: 'no closing price for the last session',
   corporate_action: 'a split, bonus or demerger is too recent to trust its price or count',
+  unranked: 'too little clean history to rank',
 }
 
 export interface HoldingsLine {
@@ -243,8 +247,10 @@ function sum(values: readonly string[]): string {
 export function holdingsLines(day: TodayDay): HoldingsLine[] {
   const lines: HoldingsLine[] = []
   const holds = day.calls.filter((c) => c.verb === 'hold')
-  if (holds.length > 0) {
-    lines.push({ label: WORDS.hold, detail: `${plural(holds.length, 'stock')}: ${listed(holds.map((h) => h.stock.symbol), 5)}`, value: sum(holds.map((h) => h.value)) })
+  const topped = day.calls.filter((c): c is TodayBuy => c.verb === 'buy' && new Big(c.held).gt(0))
+  const kept = [...holds.map((h) => ({ symbol: h.stock.symbol, value: h.value })), ...topped.map((b) => ({ symbol: b.stock.symbol, value: new Big(b.held).times(b.facts.close).toString() }))]
+  if (kept.length > 0) {
+    lines.push({ label: WORDS.hold, detail: `${plural(kept.length, 'stock')}: ${listed(kept.map((h) => h.symbol), 5)}`, value: sum(kept.map((h) => h.value)) })
   }
   const sales = day.calls.filter((c): c is TodaySale => c.verb === 'sell' || c.verb === 'trim')
   if (sales.length > 0) {
