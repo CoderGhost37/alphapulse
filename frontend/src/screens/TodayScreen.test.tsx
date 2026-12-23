@@ -79,13 +79,13 @@ describe('Today with calls', () => {
     expect(first.getByText('−₹600', { exact: false })).toBeInTheDocument()
   })
 
-  it('sizes a buy at its limit and says it is a limit for today only', async () => {
+  it('sizes a buy at its limit to the rupee, before charges, and says it is a limit for today only', async () => {
     stub(today({ day: day({ calls: [buy(), hold()] }) }))
     renderApp('/')
     await headline('Today, Wed 23 Dec 2026: 1 buy')
     const row = order('BUY ETERNAL')
     expect(row.getByText('36 shares')).toBeInTheDocument()
-    expect(row.getByText('up to ₹12,100')).toBeInTheDocument()
+    expect(row.getByText('up to ₹12,109 before charges')).toBeInTheDocument()
     expect(row.getByText('limit ₹336.35, today only')).toBeInTheDocument()
     expect(row.getByText('Why')).toBeInTheDocument()
   })

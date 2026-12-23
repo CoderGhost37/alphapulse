@@ -125,10 +125,10 @@ export function sharesLine(call: TodaySale | TodayBuy): string {
   return new Big(call.held).eq(call.order.shares) ? `all ${shares}` : `${shares} of ${formatQuantity(call.held)}`
 }
 
-/** `≈ ₹60,500` for a sale; `up to ₹12,109` for a buy at its limit. */
+/** `≈ ₹60,500` for a sale at the last close; `up to ₹12,109 before charges` for a buy, its shares at the limit. */
 export function amountLine(call: TodaySale | TodayBuy): string {
   if (call.order === null) return ''
-  return call.verb === 'buy' ? `up to ${formatAboutInr(call.order.amount)}` : `≈ ${formatAboutInr(call.order.amount)}`
+  return call.verb === 'buy' ? `up to ${formatRupees(call.order.amount)} before charges` : `≈ ${formatAboutInr(call.order.amount)}`
 }
 
 /** `market order`, or `limit ₹336.35, today only`; `that day only` for an earlier day's. */
