@@ -235,6 +235,9 @@ class TodayOut(BaseModel):
         description="Why today's calls are not built; null when `day` is today's."
     )
     groww_synced_at: IstDatetime | None
+    closed: bool = Field(
+        description="Today's session has closed, so none of the day's orders is today's to place."
+    )
     day: TodayDayOut | None
 
 
@@ -341,4 +344,6 @@ def _day(found: store.Today) -> TodayDayOut | None:
 def today(db: Db, now: Now) -> TodayOut:
     found = store.today(db, now)
     synced: datetime | None = found.groww_synced_at
-    return TodayOut(waiting=found.waiting, groww_synced_at=synced, day=_day(found))
+    return TodayOut(
+        waiting=found.waiting, groww_synced_at=synced, closed=found.closed, day=_day(found)
+    )

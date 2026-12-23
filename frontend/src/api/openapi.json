@@ -25780,6 +25780,11 @@
       },
       "TodayOut": {
         "properties": {
+          "closed": {
+            "description": "Today's session has closed, so none of the day's orders is today's to place.",
+            "title": "Closed",
+            "type": "boolean"
+          },
           "day": {
             "anyOf": [
               {
@@ -25817,6 +25822,7 @@
         "required": [
           "waiting",
           "groww_synced_at",
+          "closed",
           "day"
         ],
         "title": "TodayOut",

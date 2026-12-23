@@ -121,5 +121,5 @@ export function day(overrides: Partial<TodayDay> = {}): TodayDay {
 }
 
 export function today(overrides: Partial<Today> = {}): Today {
-  return { waiting: null, groww_synced_at: '2026-12-23T03:20:00Z', day: day(), ...overrides }
+  return { waiting: null, groww_synced_at: '2026-12-23T03:20:00Z', closed: false, day: day(), ...overrides }
 }

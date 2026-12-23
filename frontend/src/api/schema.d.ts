@@ -13666,6 +13666,11 @@ export interface components {
         };
         /** TodayOut */
         TodayOut: {
+            /**
+             * Closed
+             * @description Today's session has closed, so none of the day's orders is today's to place.
+             */
+            closed: boolean;
             day: components["schemas"]["TodayDayOut"] | null;
             /** Groww Synced At */
             groww_synced_at: string | null;

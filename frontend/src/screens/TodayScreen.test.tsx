@@ -257,6 +257,17 @@ describe('Today with nothing to place', () => {
     expect(screen.getByText('4 stocks, 2 on Wed 23 Dec 2026')).toBeInTheDocument()
   })
 
+  it('after the session closes, heads the orders by their day and says they are worked out again', async () => {
+    vi.setSystemTime(new Date('2026-12-23T10:05:00Z'))
+    stub(today({ closed: true, day: day({ calls: [...day().calls, buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))
+    renderApp('/')
+    await headline('Wed 23 Dec 2026: 2 sells and 1 buy')
+    expect(screen.getByText('The session of Wed 23 Dec 2026 has closed. What is not done is worked out again the next trading morning.')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Do today' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Orders of Wed 23 Dec 2026' })).toBeInTheDocument()
+    expect(screen.queryByText(/today only/)).not.toBeInTheDocument()
+  })
+
   it('words nothing as today’s when the day read is not today’s date', async () => {
     vi.setSystemTime(new Date('2026-12-24T05:00:00Z'))
     stub(today({ day: day({ calls: [...day().calls, buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))

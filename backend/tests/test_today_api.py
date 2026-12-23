@@ -43,7 +43,12 @@ def test_today_needs_the_portfolio_unlock(clean_ops: Engine) -> None:
 
 def test_before_any_day_it_says_what_it_waits_for(clean_ops: Engine, ids: dict[int, int]) -> None:
     body = get(clean_ops, at(MONDAY, 9))
-    assert body == {"waiting": "no_groww_sync", "groww_synced_at": None, "day": None}
+    assert body == {
+        "waiting": "no_groww_sync",
+        "groww_synced_at": None,
+        "closed": False,
+        "day": None,
+    }
 
 
 def test_a_built_day_lists_its_calls_with_orders_and_progress(
@@ -78,6 +83,18 @@ def test_a_built_day_lists_its_calls_with_orders_and_progress(
     later = get(clean_ops, at(MONDAY, 17))
     again = next(c for c in later["day"]["calls"] if c["stock"] == sale["stock"])
     assert again["state"] == "done"
+
+
+def test_after_the_session_closes_the_day_is_not_todays_to_place(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+
+    assert get(clean_ops, at(MONDAY, 15, 29))["closed"] is False
+    body = get(clean_ops, at(MONDAY, 15, 31))
+    assert (body["closed"], body["waiting"]) == (True, None)
+    assert body["day"]["trade_date"] == MONDAY.isoformat()
 
 
 def test_next_morning_before_groww_syncs_the_last_day_shows_and_says_why(

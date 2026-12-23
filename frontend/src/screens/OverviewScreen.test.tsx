@@ -264,6 +264,14 @@ describe('Overview', () => {
     expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
   })
 
+  it('shows no orders once the session has closed, only that they are worked out again', async () => {
+    stub(overview(), {}, today({ closed: true }))
+    renderApp('/overview')
+    await ready()
+    expect(await card('Next steps').findByText('The session of Wed 23 Dec 2026 has closed. What is not done is worked out again the next trading morning.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
+  })
+
   it('shows no orders from a read that is not of today’s date', async () => {
     vi.setSystemTime(new Date('2026-12-24T05:00:00Z'))
     stub(overview())

@@ -50,17 +50,17 @@ export function TodayScreen() {
           <p>{waitingText(data.waiting ?? 'not_built')}</p>
         </EmptyState>
       )}
-      {data && data.day !== null && <Day day={data.day} waiting={today.isError ? null : data.waiting} stale={!isTodays(data, today.isError)} />}
+      {data && data.day !== null && <Day day={data.day} waiting={today.isError ? null : data.waiting} closed={data.closed} stale={!isTodays(data, today.isError)} />}
     </Page>
   )
 }
 
-function Day({ day, waiting, stale }: { day: TodayDay; waiting: DayWaiting | null; stale: boolean }) {
+function Day({ day, waiting, closed, stale }: { day: TodayDay; waiting: DayWaiting | null; closed: boolean; stale: boolean }) {
   const orders = todaysOrders(day)
   const since = sinceLine(day.since)
   return (
     <div className={styles.day}>
-      {stale && <p className={styles.banner}>{staleLine(waiting, day.trade_date)}</p>}
+      {stale && <p className={styles.banner}>{staleLine(waiting, day.trade_date, closed)}</p>}
       <header className={styles.hero}>
         <h1 className={styles.headline}>{headline(day, stale)}</h1>
         <p className={styles.sub}>{dataLine(day)}</p>

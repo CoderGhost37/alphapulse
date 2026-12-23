@@ -47,18 +47,24 @@ const WAITING: Record<DayWaiting, string> = {
   missed: 'Today’s session closed before its calls were built, so there are none today.',
 }
 
-/** `The market is closed today. These are the calls of Fri 19 Dec 2026.` With no reason, the read that would say is not in. */
-export function staleLine(waiting: DayWaiting | null, day: string): string {
+/** `The market is closed today. These are the calls of Fri 19 Dec 2026.` With no reason, the session's close, or else that the read that would say is not in. */
+export function staleLine(waiting: DayWaiting | null, day: string, closed: boolean): string {
+  if (waiting === null && closed) return closedLine(day)
   return `${waiting === null ? WORDS.unread : waitingText(waiting)} These are the calls of ${formatIstWeekdayDate(day)}.`
 }
 
+/** `The session of Wed 23 Dec 2026 has closed. What is not done is worked out again the next trading morning.` */
+export function closedLine(day: string): string {
+  return `The session of ${formatIstWeekdayDate(day)} has closed. What is not done is worked out again the next trading morning.`
+}
+
 /**
- * Whether the day shown is surely today's: the read says it is, the read is fresh, and its trade
- * date is today's IST date. A page left open overnight, or one whose refresh failed, keeps an
- * older read, so nothing in it may be worded as today's.
+ * Whether the day shown is surely today's: the read says it is, the read is fresh, its trade
+ * date is today's IST date, and its session has not closed. A page left open overnight, or one
+ * whose refresh failed, keeps an older read, so nothing in it may be worded as today's.
  */
 export function isTodays(read: Today, failed: boolean, now: Date = new Date()): boolean {
-  return !failed && read.waiting === null && read.day !== null && read.day.trade_date === istDateOf(now)
+  return !failed && read.waiting === null && !read.closed && read.day !== null && read.day.trade_date === istDateOf(now)
 }
 
 /** The orders' heading: `Do today`, or `Orders of Tue 22 Dec 2026` for an earlier day. */
