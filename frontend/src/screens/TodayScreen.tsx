@@ -18,6 +18,7 @@ import {
   headline,
   holdingsLines,
   isSaleOrBuy,
+  isTodays,
   laterLine,
   method,
   orderLine,
@@ -48,13 +49,12 @@ export function TodayScreen() {
           <p>{waitingText(data.waiting ?? 'not_built')}</p>
         </EmptyState>
       )}
-      {data && data.day !== null && <Day day={data.day} waiting={data.waiting} />}
+      {data && data.day !== null && <Day day={data.day} waiting={today.isError ? null : data.waiting} stale={!isTodays(data, today.isError)} />}
     </Page>
   )
 }
 
-function Day({ day, waiting }: { day: TodayDay; waiting: DayWaiting | null }) {
-  const stale = waiting !== null
+function Day({ day, waiting, stale }: { day: TodayDay; waiting: DayWaiting | null; stale: boolean }) {
   const orders = todaysOrders(day)
   const since = sinceLine(day.since)
   return (

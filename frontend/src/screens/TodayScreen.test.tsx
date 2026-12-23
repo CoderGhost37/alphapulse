@@ -1,7 +1,7 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
-import type { Today } from '../api/today'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TODAY, type Today } from '../api/today'
 import { renderApp } from '../test/renderApp'
 import { buy, day, hold, sell, today, trim } from '../test/today'
 
@@ -29,6 +29,16 @@ async function headline(name: string | RegExp) {
 function order(name: string) {
   return within(screen.getByRole('article', { name }))
 }
+
+// The test day is Wed 23 Dec 2026, at 10:30 IST.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-23T05:00:00Z'))
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('Today with calls', () => {
   it('heads the page with the day, what to do and where the data is from', async () => {
@@ -214,6 +224,37 @@ describe('Today with nothing to place', () => {
     expect(order('BUY BEL').getByText('limit ₹336.35, that day only')).toBeInTheDocument()
     expect(screen.queryByText(/today only/)).not.toBeInTheDocument()
     expect(screen.getByText('4 stocks, 2 on Wed 23 Dec 2026')).toBeInTheDocument()
+  })
+
+  it('words nothing as today’s when the day read is not today’s date', async () => {
+    vi.setSystemTime(new Date('2026-12-24T05:00:00Z'))
+    stub(today({ day: day({ calls: [...day().calls, buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))
+    renderApp('/')
+    await headline('Wed 23 Dec 2026: 2 sells and 1 buy')
+    expect(screen.getByText('Today’s calls could not be read yet. These are the calls of Wed 23 Dec 2026.')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Do today' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Orders of Wed 23 Dec 2026' })).toBeInTheDocument()
+    expect(screen.queryByText(/today only/)).not.toBeInTheDocument()
+  })
+
+  it('words nothing as today’s once a refresh fails', async () => {
+    let reads = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname
+        if (path === '/api/today') return reads++ === 0 ? json(today()) : json({ detail: 'boom' }, 500)
+        if (path === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null })
+        return json({})
+      }),
+    )
+    const { queryClient } = renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 2 sells')
+    await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
+    expect(await screen.findByText('Today’s calls could not be loaded (HTTP 500).', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(await headline('Wed 23 Dec 2026: 2 sells')).toBeInTheDocument()
+    expect(screen.getByText('Today’s calls could not be read yet. These are the calls of Wed 23 Dec 2026.')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Do today' })).not.toBeInTheDocument()
   })
 
   it('says Groww’s sync time only before it', async () => {

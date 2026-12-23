@@ -79,7 +79,7 @@ import {
   unpricedLine,
   unvouchedLines,
 } from './overviewSentences'
-import { WORDS as TODAY_WORDS, VERB_TAG, amountLine, orderLine, sharesLine, todaysOrders, waitingText } from './todaySentences'
+import { WORDS as TODAY_WORDS, VERB_TAG, amountLine, isTodays, orderLine, sharesLine, todaysOrders, waitingText } from './todaySentences'
 import styles from './OverviewScreen.module.css'
 
 export function OverviewScreen() {
@@ -162,6 +162,7 @@ function NextStepsCard() {
   else if (data.day === null) body = <p className={styles.text}>{waitingText(data.waiting ?? 'not_built')}</p>
   // An earlier day's orders are not today's to place: Today shows them under its banner.
   else if (data.waiting !== null) body = <p className={styles.text}>{waitingText(data.waiting)}</p>
+  else if (!isTodays(data, false)) body = <p className={styles.text}>{TODAY_WORDS.unread}</p>
   else body = <Orders orders={todaysOrders(data.day)} />
   return (
     <Card title={WORDS.nextSteps} description={WORDS.nextStepsAbout} className={styles.card}>

@@ -1,5 +1,5 @@
 import { act, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Overview } from '../api/overview'
 import type { Today } from '../api/today'
 import { renderApp } from '../test/renderApp'
@@ -142,6 +142,16 @@ function card(name: string) {
   return within(screen.getByRole('region', { name }))
 }
 
+// Today's test day is Wed 23 Dec 2026, at 10:30 IST.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-23T05:00:00Z'))
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 describe('Overview', () => {
   it('reads the overview afresh when he comes back from Today', async () => {
     const readings = [overview(), overview({ as_of: '2026-11-27' })]
@@ -251,6 +261,15 @@ describe('Overview', () => {
     renderApp('/overview')
     expect(await screen.findByText('The market is closed today.', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(card('Next steps').queryByText(/These are the calls of/)).not.toBeInTheDocument()
+    expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
+  })
+
+  it('shows no orders from a read that is not of today’s date', async () => {
+    vi.setSystemTime(new Date('2026-12-24T05:00:00Z'))
+    stub(overview())
+    renderApp('/overview')
+    await ready()
+    expect(await card('Next steps').findByText('Today’s calls could not be read yet.', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
   })
 

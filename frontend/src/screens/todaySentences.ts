@@ -1,6 +1,6 @@
 import Big from 'big.js'
-import type { BuyLater, DayWaiting, NoCallWhy, TodayBuy, TodayCall, TodayDay, TodayFacts, TodayHedge, TodaySale, TodaySince } from '../api/today'
-import { formatAboutInr, formatInr, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatShares } from '../lib/format'
+import type { BuyLater, DayWaiting, NoCallWhy, Today, TodayBuy, TodayCall, TodayDay, TodayFacts, TodayHedge, TodaySale, TodaySince } from '../api/today'
+import { formatAboutInr, formatInr, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatShares, istDateOf } from '../lib/format'
 
 /** Every sentence Today shows, one function per sentence. */
 
@@ -21,6 +21,7 @@ export const WORDS = {
   noCall: 'No call',
   done: 'Groww shows it done',
   partly: 'Groww shows part of it done',
+  unread: 'Today’s calls could not be read yet.',
 } as const
 
 export const VERB_TAG = { sell: 'SELL', trim: 'TRIM', buy: 'BUY' } as const
@@ -46,9 +47,18 @@ const WAITING: Record<DayWaiting, string> = {
   missed: 'Today’s calls were not built before the last build of the day at 15:30, so there are none today.',
 }
 
-/** `The market is closed today. These are the calls of Fri 19 Dec 2026.` */
-export function staleLine(waiting: DayWaiting, day: string): string {
-  return `${waitingText(waiting)} These are the calls of ${formatIstWeekdayDate(day)}.`
+/** `The market is closed today. These are the calls of Fri 19 Dec 2026.` With no reason, the read that would say is not in. */
+export function staleLine(waiting: DayWaiting | null, day: string): string {
+  return `${waiting === null ? WORDS.unread : waitingText(waiting)} These are the calls of ${formatIstWeekdayDate(day)}.`
+}
+
+/**
+ * Whether the day shown is surely today's: the read says it is, the read is fresh, and its trade
+ * date is today's IST date. A page left open overnight, or one whose refresh failed, keeps an
+ * older read, so nothing in it may be worded as today's.
+ */
+export function isTodays(read: Today, failed: boolean, now: Date = new Date()): boolean {
+  return !failed && read.waiting === null && read.day !== null && read.day.trade_date === istDateOf(now)
 }
 
 /** The orders' heading: `Do today`, or `Orders of Tue 22 Dec 2026` for an earlier day. */
