@@ -31,6 +31,8 @@ async function readSchema(): Promise<string> {
     cwd: resolve(frontend, '../backend'),
     env: { ...process.env, DATABASE_URL: process.env.DATABASE_URL ?? 'postgresql://unused/unused' },
     encoding: 'utf8',
+    // The schema passed the default 1 MiB in December 2026.
+    maxBuffer: 64 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'inherit'],
   }).trim()
 }

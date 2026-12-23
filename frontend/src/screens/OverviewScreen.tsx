@@ -9,12 +9,12 @@ import {
   type OverviewFundRule,
   type OverviewIndex,
   type OverviewLargest,
-  type OverviewNextSteps,
   type OverviewSectors,
   type OverviewTrendCalmRule,
   type OverviewUnvouched,
   type OverviewWhere,
 } from '../api/overview'
+import { useClosing, useToday, type TodayBuy, type TodaySale } from '../api/today'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { BarList } from '../components/BarList'
 import { Card } from '../components/Card'
@@ -26,12 +26,10 @@ import { Meter } from '../components/Meter'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { RingChart } from '../components/RingChart'
-import { formatAboutInr, formatInr, formatIstDate, formatIstMonth, formatRupees, formatShares } from '../lib/format'
+import { formatInr, formatIstDate, formatIstMonth, formatRupees, formatShares } from '../lib/format'
 import {
   ALL_DONE,
   WORDS,
-  CASH_UNKNOWN,
-  CHECK_ON_TODAY,
   FRESH_SOURCES,
   FUND_RECORD,
   FUND_RULE,
@@ -45,14 +43,12 @@ import {
   NOTHING_SOON,
   NO_STOCKS,
   NOT_AVAILABLE,
-  NO_FUND_LIST,
   ONE_POINT,
   TREND_CALM_RULE,
   aboveLine,
   allowanceAbout,
   allowanceLine,
   asOfLine,
-  cashLine,
   chartShortLine,
   freshDay,
   freshState,
@@ -76,14 +72,14 @@ import {
   shortLine,
   soonLine,
   stalePriceLines,
-  stepsLeftLine,
+  ordersLeftLine,
   trendCalmRecordLine,
   unknownListsLine,
   unreadableListsLine,
   unpricedLine,
   unvouchedLines,
 } from './overviewSentences'
-import { ACTION_TAG, nextStepLine, waitingNote } from './pickSentences'
+import { WORDS as TODAY_WORDS, VERB_TAG, amountLine, closedLine, closedToday, isTodays, orderLine, sharesLine, todaysOrders, waitingText } from './todaySentences'
 import styles from './OverviewScreen.module.css'
 
 export function OverviewScreen() {
@@ -94,12 +90,12 @@ export function OverviewScreen() {
       <PageHeader title={WORDS.page} description={data ? asOfLine(data.as_of) : undefined} />
       {overview.isPending && <LoadingSkeleton shapes={['checklist', 'chart', 'allocation', 'summary', 'list', 'table', 'summary', 'list']} layoutClassName={styles.grid}>{WORDS.loading}</LoadingSkeleton>}
       {overview.isError && <LoadFailed message={overview.error.message} onRetry={() => void overview.refetch()} retrying={overview.isFetching} />}
-      {data && <Cards overview={data} stale={overview.isRefetching ? 'refreshing' : overview.isRefetchError ? 'failed' : null} />}
+      {data && <Cards overview={data} />}
     </Page>
   )
 }
 
-function Cards({ overview, stale }: { overview: Overview; stale: 'refreshing' | 'failed' | null }) {
+function Cards({ overview }: { overview: Overview }) {
   const empty = overview.where.reason === null && overview.where.slices.length === 0 && overview.where.unpriced.length === 0
   return (
     <>
@@ -109,7 +105,7 @@ function Cards({ overview, stale }: { overview: Overview; stale: 'refreshing' | 
         </EmptyState>
       )}
       <div className={styles.grid}>
-        <NextStepsCard steps={overview.next_steps} stale={stale} />
+        <NextStepsCard />
         <IndexCard index={overview.index} />
         <WhereCard where={overview.where} />
         <AllowanceCard allowance={overview.allowance} />
@@ -156,51 +152,53 @@ function Reason({ text }: { text: string }) {
   return <p className={styles.reason}>{text}</p>
 }
 
-function NextStepsCard({ steps, stale }: { steps: OverviewNextSteps; stale: 'refreshing' | 'failed' | null }) {
+/** Today's open orders, from the same read as Today, so the two pages cannot disagree. */
+function NextStepsCard() {
+  const today = useToday()
+  const data = useClosing(today.data)
   let body: ReactNode
-  // A step shown from an earlier read may be one he has since placed, so none shows until a
-  // fresh read arrives.
-  if (stale === 'refreshing') body = <p role="status" className={styles.text}>{WORDS.refreshingSteps}</p>
-  else if (stale === 'failed') body = <Reason text={WORDS.stepsUnrefreshed} />
-  else if (steps.reason !== null) body = <Reason text={steps.reason} />
-  else if (steps.month === null) body = <p className={styles.text}>{NO_FUND_LIST}</p>
-  else if (!steps.has_plan) body = <p className={styles.text}>{waitingNote(steps.waiting) ?? WORDS.noPlan}</p>
-  else if (steps.left === 0) body = <p className={styles.text}>{ALL_DONE}</p>
-  else
-    body = (
-      <>
-        <p className={styles.badgeLine}>
-          <span className={styles.badge}>{stepsLeftLine(steps.left, steps.total)}</span>
-        </p>
-        <ol className={styles.steps}>
-          {steps.steps.map((step) => (
-            <li key={step.isin} className={styles.step}>
-              <span className={styles.stepName}>
-                <strong>{step.name}</strong>
-                <span className={styles.small}>{ACTION_TAG[step.action]}</span>
-              </span>
-              {step.check ? (
-                <span className={styles.stepSize}>
-                  <Link to="/" className={styles.more}>
-                    {CHECK_ON_TODAY}
-                  </Link>
-                </span>
-              ) : (
-                <span className={styles.stepSize}>
-                  <strong className="tabular">{formatAboutInr(step.amount)}</strong>
-                  <span className={styles.small}>{nextStepLine(step.action, step.shares, step.part_done)}</span>
-                </span>
-              )}
-            </li>
-          ))}
-        </ol>
-      </>
-    )
+  if (today.isError) body = <Reason text={today.error.message} />
+  else if (data === undefined) body = <p role="status" className={styles.text}>{WORDS.loadingSteps}</p>
+  else if (data.day === null) body = <p className={styles.text}>{waitingText(data.waiting ?? 'not_built')}</p>
+  // An earlier day's orders are not today's to place: Today shows them under its banner.
+  else if (data.waiting !== null) body = <p className={styles.text}>{waitingText(data.waiting)}</p>
+  else if (closedToday(data)) body = <p className={styles.text}>{closedLine(data.day.trade_date)}</p>
+  else if (!isTodays(data, false)) body = <p className={styles.text}>{TODAY_WORDS.unread}</p>
+  else body = <Orders orders={todaysOrders(data.day)} />
   return (
     <Card title={WORDS.nextSteps} description={WORDS.nextStepsAbout} className={styles.card}>
       {body}
-      <More to="/">{WORDS.fullPlan}</More>
+      <More to="/">{WORDS.seeToday}</More>
     </Card>
+  )
+}
+
+function Orders({ orders }: { orders: readonly (TodaySale | TodayBuy)[] }) {
+  if (orders.length === 0) return <p className={styles.text}>{TODAY_WORDS.quiet}</p>
+  const left = orders.filter((order) => order.progress?.state !== 'done')
+  if (left.length === 0) return <p className={styles.text}>{ALL_DONE}</p>
+  return (
+    <>
+      <p className={styles.badgeLine}>
+        <span className={styles.badge}>{ordersLeftLine(left.length, orders.length)}</span>
+      </p>
+      <ol className={styles.steps}>
+        {left.slice(0, 3).map((order) => (
+          <li key={order.stock.isin} className={styles.step}>
+            <span className={styles.stepName}>
+              <strong>{order.stock.name}</strong>
+              <span className={styles.small}>
+                {VERB_TAG[order.verb]} {sharesLine(order)}
+              </span>
+            </span>
+            <span className={styles.stepSize}>
+              <strong className="tabular">{amountLine(order)}</strong>
+              <span className={styles.small}>{order.progress?.state === 'partly' ? TODAY_WORDS.partly : orderLine(order)}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
   )
 }
 
@@ -329,11 +327,9 @@ function WhereCard({ where }: { where: OverviewWhere }) {
           centre={{ value: formatInr(where.total, { compact: true }), label: WORDS.inAll }}
         />
       )}
-      {where.cash !== null && where.cash_on !== null && <p className={styles.text}>{cashLine(where.cash, where.cash_on)}</p>}
       {unpriced && <p className={styles.small}>{unpriced}</p>}
       {lists && <p className={styles.small}>{lists}</p>}
       {unreadable && <p className={styles.attention}>{unreadable}</p>}
-      {where.cash_unknown && <p className={styles.small}>{CASH_UNKNOWN}</p>}
       <UnvouchedNote items={where.unvouched} />
       <More to="/portfolio">{WORDS.seeHoldings}</More>
     </Card>

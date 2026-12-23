@@ -151,7 +151,7 @@ def test_an_ingested_month_brings_one_fund_picks_suggestion(world: World) -> Non
     built(world)
 
     (found,) = picks(world)
-    assert found.key == f"fund_picks:2026-10:{sha(world, date(2026, 10, 1))[:12]}:v2"
+    assert found.key == f"fund_picks:2026-10:{sha(world, date(2026, 10, 1))[:12]}:v3"
     assert (found.headline, found.action, found.state) == (
         "October 2026 fund picks are ready",
         PICKS_ACTION,
@@ -177,7 +177,7 @@ def test_a_corrected_file_closes_the_old_suggestion_and_brings_one_new_one(world
     old, new = picks(world)
     assert (old.state, old.note) == (SuggestionState.ACTED, "A newer digest replaced this one.")
     assert new.state is SuggestionState.OPEN
-    assert new.key == f"fund_picks:2026-10:{sha(world, date(2026, 10, 1))[:12]}:v2"
+    assert new.key == f"fund_picks:2026-10:{sha(world, date(2026, 10, 1))[:12]}:v3"
 
 
 def test_a_digest_sent_in_the_old_words_is_sent_once_more_in_the_new_ones(
@@ -209,7 +209,7 @@ def test_a_digest_sent_in_the_old_words_is_sent_once_more_in_the_new_ones(
         SuggestionState.ACTED,
         "A newer digest replaced this one.",
     )
-    assert (new.key, new.state) == (f"{old_key}:v2", SuggestionState.OPEN)
+    assert (new.key, new.state) == (f"{old_key}:v3", SuggestionState.OPEN)
     (text,) = telegram.texts
     assert text.startswith("October 2026 fund picks are ready")
     assert "- S30 at the market, about ₹400 (4 shares)." in text.split("\n")
@@ -263,7 +263,7 @@ def test_the_telegram_message_names_coverage_changes_and_at_most_5_orders_of_eac
     assert paragraphs[6:] == [
         "1 holding needs no change.",
         PICKS_ACTION,
-        "Open Today in AlphaPulse for why.",
+        "Open Fund picks in AlphaPulse for why.",
     ]
 
 

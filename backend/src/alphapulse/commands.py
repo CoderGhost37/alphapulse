@@ -21,6 +21,7 @@ from alphapulse.cas import importer as cas_importer
 from alphapulse.cas.statement import CasReadError, read_cas
 from alphapulse.clock import IST, Clock, utc_now
 from alphapulse.corporate_actions.importer import import_nse_file
+from alphapulse.daily import store as daily_store
 from alphapulse.db import create_db_engine
 from alphapulse.groww.trade_import import TradeImport, Verdict, import_trades
 from alphapulse.instruments import tracking
@@ -132,6 +133,53 @@ def rebuild_plan(settings: Settings, clock: Clock = utc_now, cash: Decimal | Non
     print(
         f"Built plan {found.plan_id} with {found.rows - 1} steps{counted}. Ticks on the old plan "
         "stay on it."
+    )
+    return 0
+
+
+TODAY_WAITING = {
+    daily_store.DayWaiting.NOT_TRADING_DAY: "Today is not a trading day.",
+    daily_store.DayWaiting.NO_GROWW_SYNC: "Groww has never synced.",
+    daily_store.DayWaiting.GROWW_NOT_TODAY: "Groww has not synced today.",
+    daily_store.DayWaiting.INCOMPLETE_GROWW_SYNC: "Groww's latest sync left a holding unsaved.",
+    daily_store.DayWaiting.NO_PRICES: "The previous session's closes are not all stored yet.",
+    daily_store.DayWaiting.MISSED: "Today's session has closed, so no order can go in today.",
+}
+
+
+def build_today(settings: Settings, clock: Clock = utc_now) -> int:
+    """Build today's calls now under the `daily_calls` job's conditions and lock."""
+    # Plain values, read inside the job's session: its row is detached once the job commits.
+    found: list[tuple[date, date, int, bool] | daily_store.DayWaiting] = []
+
+    def build(context: JobContext) -> int:
+        built = daily_store.build(context.session, context.started_at)
+        if isinstance(built, daily_store.DayWaiting):
+            found.append(built)
+            return 0
+        row = built.row
+        found.append((row.trade_date, row.prices_session, len(row.body["day"]["calls"]), built.new))
+        return 1 if built.new else 0
+
+    engine = create_db_engine(settings)
+    try:
+        result = Runner(engine, clock=clock).run_now(replace(JOBS["daily_calls"], run=build))
+    finally:
+        engine.dispose()
+    if result.status is not JobStatus.SUCCEEDED:
+        print(f"daily_calls run {result.run_id} {result.status}: {result.error}")
+        return 1
+    (outcome,) = found
+    if isinstance(outcome, daily_store.DayWaiting):
+        print(f"No calls were built. {TODAY_WAITING.get(outcome, outcome.value)}")
+        return 1
+    trade_date, prices_session, calls, new = outcome
+    if not new:
+        print(f"Today's calls for {trade_date:%d %b %Y} were already stored; they stay.")
+        return 0
+    print(
+        f"Built {calls} calls for {trade_date:%d %b %Y} from the closes of "
+        f"{prices_session:%d %b %Y}."
     )
     return 0
 

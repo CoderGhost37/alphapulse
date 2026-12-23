@@ -530,6 +530,7 @@ CLEAN_OPS_TABLES = (
     "cas_import",
     "index_valuation",
     "valuation_upload",
+    "daily_day",
     "picks_plan_line",
     "picks_plan",
     "trendcalm_run",

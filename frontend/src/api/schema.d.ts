@@ -1526,9 +1526,9 @@ export interface paths {
         };
         /**
          * Overview
-         * @description Every Overview card: the next steps of the plan, the holdings against a Nifty 50 index
-         *     fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings,
-         *     the two rules and how fresh the data is.
+         * @description The holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money
+         *     is, the sectors, the largest holdings, the two rules and how fresh the data is. The next steps
+         *     card reads GET /api/today.
          */
         get: operations["overview_api_overview_get"];
         put?: never;
@@ -2643,6 +2643,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Today */
+        get: operations["today_api_today_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/transactions": {
         parameters: {
             query?: never;
@@ -3639,6 +3656,11 @@ export interface components {
              */
             taxable: string;
         };
+        /**
+         * BuyLater
+         * @enum {string}
+         */
+        BuyLater: "sector_cap" | "above_slot" | "paced" | "no_cash";
         /** CalendarStatus */
         CalendarStatus: {
             /**
@@ -3669,6 +3691,11 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /**
+         * CallState
+         * @enum {string}
+         */
+        CallState: "open" | "partly" | "done";
         /** CandidateDetailOut */
         CandidateDetailOut: {
             candidate: components["schemas"]["CandidateOut"] | null;
@@ -4498,6 +4525,12 @@ export interface components {
              */
             previous_day: string;
         };
+        /**
+         * DayWaiting
+         * @description Why today's calls are not built.
+         * @enum {string}
+         */
+        DayWaiting: "not_trading_day" | "no_groww_sync" | "groww_not_today" | "incomplete_groww_sync" | "no_prices" | "not_built" | "missed";
         /**
          * Decision
          * @enum {string}
@@ -7751,6 +7784,11 @@ export interface components {
             url: string | null;
         };
         /**
+         * NoCallWhy
+         * @enum {string}
+         */
+        NoCallWhy: "corporate_action" | "no_close" | "short_history" | "unranked";
+        /**
          * NoCandidate
          * @description Why a selected sector cannot field a candidate.
          * @enum {string}
@@ -8178,70 +8216,6 @@ export interface components {
              */
             value: string;
         };
-        /** OverviewNextStepOut */
-        OverviewNextStepOut: {
-            action: components["schemas"]["PlanAction"];
-            /**
-             * Amount
-             * @description About how many rupees, at the plan's price.
-             */
-            amount: string | null;
-            /**
-             * Check
-             * @description Today warns about the step's share count: no count is given, see Today.
-             */
-            check: boolean;
-            /** Isin */
-            isin: string;
-            /** Name */
-            name: string;
-            /**
-             * Part Done
-             * @description Groww shows part of the step done.
-             */
-            part_done: boolean;
-            /**
-             * Shares
-             * @description Shares to place; what is left when part is done.
-             */
-            shares: string | null;
-            /** Symbol */
-            symbol: string | null;
-        };
-        /** OverviewNextStepsOut */
-        OverviewNextStepsOut: {
-            /**
-             * Has Plan
-             * @default false
-             */
-            has_plan: boolean;
-            /**
-             * Left
-             * @description Steps not done.
-             * @default 0
-             */
-            left: number;
-            /**
-             * Month
-             * @description The fund month. Null with no list.
-             */
-            month: string | null;
-            /** Reason */
-            reason: string | null;
-            /**
-             * Steps
-             * @description The first three steps not done: sales, then buys.
-             */
-            steps: components["schemas"]["OverviewNextStepOut"][];
-            /**
-             * Total
-             * @description Steps that can be placed.
-             * @default 0
-             */
-            total: number;
-            /** @description Why there is no plan yet. */
-            waiting: components["schemas"]["PlanWaiting"] | null;
-        };
         /** OverviewOut */
         OverviewOut: {
             allowance: components["schemas"]["OverviewAllowanceOut"];
@@ -8254,7 +8228,6 @@ export interface components {
             fund_picks: components["schemas"]["OverviewFundRuleOut"];
             index: components["schemas"]["OverviewIndexOut"];
             largest: components["schemas"]["OverviewLargestOut"];
-            next_steps: components["schemas"]["OverviewNextStepsOut"];
             sectors: components["schemas"]["OverviewSectorsOut"];
             trend_calm: components["schemas"]["OverviewTrendCalmRuleOut"];
             where: components["schemas"]["OverviewWhereOut"];
@@ -9673,12 +9646,6 @@ export interface components {
             /** Uncapped Weight Pct */
             uncapped_weight_pct: string;
         };
-        /**
-         * PlanAction
-         * @description One line of a stored fund picks plan, as `picks.method` named it on build day.
-         * @enum {string}
-         */
-        PlanAction: "sell" | "trim" | "buy" | "add" | "hold" | "keep";
         /**
          * PlanTaxRefusal
          * @description Why a planned sale has no tax estimate. `trades`: its trades are missing or do not match
@@ -11593,6 +11560,11 @@ export interface components {
             thirds: string;
         };
         /**
+         * SaleLater
+         * @enum {string}
+         */
+        SaleLater: "paced" | "long_term";
+        /**
          * ScaleRule
          * @description How a scored factor's scale was found.
          * @enum {string}
@@ -13497,6 +13469,323 @@ export interface components {
             load_percent: string;
             /** Within */
             within: number;
+        };
+        /** TodayBuyOut */
+        TodayBuyOut: {
+            /**
+             * By Money
+             * @description The money freed by sales, not the slot, set today's order: it buys fewer shares than a slot would take.
+             */
+            by_money: boolean;
+            facts: components["schemas"]["TodayFactsOut"];
+            /**
+             * Held
+             * @description His shares already; above 0 when this buys the rest.
+             */
+            held: string;
+            later: components["schemas"]["BuyLater"] | null;
+            order: components["schemas"]["TodayLimitOrderOut"] | null;
+            progress: components["schemas"]["TodayProgressOut"] | null;
+            /**
+             * Share Cost
+             * @description One share at today's limit, with its charges.
+             */
+            share_cost: string;
+            stock: components["schemas"]["TodayStockOut"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            verb: "buy";
+        };
+        /** TodayDayOut */
+        TodayDayOut: {
+            /**
+             * Built At
+             * Format: date-time
+             */
+            built_at: string;
+            /**
+             * Buy Rank
+             * @description The worst Trend 20 rank a stock is bought at.
+             */
+            buy_rank: number;
+            /** Calls */
+            calls: (components["schemas"]["TodaySellOut"] | components["schemas"]["TodayTrimOut"] | components["schemas"]["TodayBuyOut"] | components["schemas"]["TodayHoldOut"] | components["schemas"]["TodayNoCallOut"])[];
+            /** Freed Cash */
+            freed_cash: string;
+            /**
+             * Groww Synced At
+             * Format: date-time
+             */
+            groww_synced_at: string;
+            /** Hedge */
+            hedge: components["schemas"]["TodayHedgeOut"][];
+            /**
+             * Most Buys
+             * @description The most buys the rule places in a day.
+             */
+            most_buys: number;
+            /**
+             * Most Sales
+             * @description The most sales and trims the rule places in a day.
+             */
+            most_sales: number;
+            /**
+             * Most Slots
+             * @description The slots a trim keeps.
+             */
+            most_slots: number;
+            /**
+             * Order Slots
+             * @description The most slots one sale order sells.
+             */
+            order_slots: number;
+            /** Pool */
+            pool: number;
+            /**
+             * Prices Session
+             * Format: date
+             */
+            prices_session: string;
+            /**
+             * Sector Cap
+             * @description The most stocks one sector holds.
+             */
+            sector_cap: number;
+            since: components["schemas"]["TodaySinceOut"] | null;
+            /** Slot */
+            slot: string;
+            /**
+             * Slots
+             * @description A slot is the stocks and freed money over this.
+             */
+            slots: number;
+            /** Stock Value */
+            stock_value: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            /**
+             * Trim Slots
+             * @description A holding over this many slots is trimmed.
+             */
+            trim_slots: string;
+        };
+        /** TodayFactsOut */
+        TodayFactsOut: {
+            /** Close */
+            close: string;
+            /** Conviction Rank */
+            conviction_rank: number | null;
+            /** Ema200 */
+            ema200: string;
+            /** Ema50 */
+            ema50: string;
+            /**
+             * From High
+             * @description The close against the 52-week high, percent.
+             */
+            from_high: string | null;
+            /** Fund Rank */
+            fund_rank: number | null;
+            /** Momentum */
+            momentum: number;
+            /**
+             * Rank
+             * @description Today's Trend 20 rank, null outside the pool.
+             */
+            rank: number | null;
+            /** Trend */
+            trend: number;
+        };
+        /** TodayHedgeOut */
+        TodayHedgeOut: {
+            /** Name */
+            name: string;
+            /** Quantity */
+            quantity: string;
+            /** Symbol */
+            symbol: string;
+            /** Value */
+            value: string | null;
+        };
+        /** TodayHoldOut */
+        TodayHoldOut: {
+            facts: components["schemas"]["TodayFactsOut"];
+            /** Held */
+            held: string;
+            stock: components["schemas"]["TodayStockOut"];
+            /** Value */
+            value: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            verb: "hold";
+        };
+        /** TodayLimitOrderOut */
+        TodayLimitOrderOut: {
+            /** Amount */
+            amount: string;
+            /** Limit */
+            limit: string;
+            /** Shares */
+            shares: number;
+        };
+        /** TodayMarketOrderOut */
+        TodayMarketOrderOut: {
+            /** Amount */
+            amount: string;
+            /** Shares */
+            shares: number;
+        };
+        /** TodayNewOut */
+        TodayNewOut: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Verb
+             * @enum {string}
+             */
+            verb: "sell" | "trim" | "buy";
+        };
+        /** TodayNoCallOut */
+        TodayNoCallOut: {
+            /** Held */
+            held: string;
+            stock: components["schemas"]["TodayStockOut"];
+            /**
+             * Value
+             * @description Null without a close of the prices session, or after a split, bonus or demerger, when the close and the count may be on different bases.
+             */
+            value: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            verb: "no_call";
+            why: components["schemas"]["NoCallWhy"];
+        };
+        /** TodayOut */
+        TodayOut: {
+            /**
+             * Closed
+             * @description Today's session has closed, so none of the day's orders is today's to place.
+             */
+            closed: boolean;
+            /**
+             * Closes At
+             * @description When today's session closes, null on a day with no session. From then on `closed` is true, so a page left open words nothing as today's after it.
+             */
+            closes_at: string | null;
+            day: components["schemas"]["TodayDayOut"] | null;
+            /** Groww Synced At */
+            groww_synced_at: string | null;
+            /** @description Why today's calls are not built; null when `day` is today's. */
+            waiting: components["schemas"]["DayWaiting"] | null;
+        };
+        /**
+         * TodayProgressOut
+         * @description How far Groww shows today's order done, worked out on read. The order stays as built.
+         */
+        TodayProgressOut: {
+            /**
+             * Filled
+             * @description The order's shares Groww shows done.
+             */
+            filled: number;
+            /**
+             * Left
+             * @description The order's shares still to place.
+             */
+            left: number;
+            state: components["schemas"]["CallState"];
+        };
+        /** TodaySellOut */
+        TodaySellOut: {
+            facts: components["schemas"]["TodayFactsOut"];
+            /** Held */
+            held: string;
+            later: components["schemas"]["SaleLater"] | null;
+            /** @description Today's order, null when it waits. */
+            order: components["schemas"]["TodayMarketOrderOut"] | null;
+            /** @description Null when the order waits. */
+            progress: components["schemas"]["TodayProgressOut"] | null;
+            stock: components["schemas"]["TodayStockOut"];
+            /** @description Null when his imported trades do not account for Groww's count. */
+            tax: components["schemas"]["TodayTaxOut"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            verb: "sell";
+        };
+        /** TodaySinceOut */
+        TodaySinceOut: {
+            /** Done */
+            done: string[];
+            /** New */
+            new: components["schemas"]["TodayNewOut"][];
+            /** Partly */
+            partly: string[];
+            /**
+             * Previous
+             * Format: date
+             */
+            previous: string;
+        };
+        /** TodayStockOut */
+        TodayStockOut: {
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Sector */
+            sector: string | null;
+            /** Symbol */
+            symbol: string;
+        };
+        /** TodayTaxOut */
+        TodayTaxOut: {
+            /** Behind */
+            behind: string;
+            /** Long Gain */
+            long_gain: string;
+            /** Short Gain */
+            short_gain: string;
+            /** Waits */
+            waits: components["schemas"]["TodayWaitOut"][];
+        };
+        /** TodayTrimOut */
+        TodayTrimOut: {
+            facts: components["schemas"]["TodayFactsOut"];
+            /** Held */
+            held: string;
+            /** Keep */
+            keep: number;
+            later: components["schemas"]["SaleLater"] | null;
+            order: components["schemas"]["TodayMarketOrderOut"] | null;
+            progress: components["schemas"]["TodayProgressOut"] | null;
+            stock: components["schemas"]["TodayStockOut"];
+            tax: components["schemas"]["TodayTaxOut"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            verb: "trim";
+        };
+        /** TodayWaitOut */
+        TodayWaitOut: {
+            /**
+             * Long Term From
+             * Format: date
+             */
+            long_term_from: string;
+            /** Quantity */
+            quantity: string;
         };
         /** TrackIn */
         TrackIn: {
@@ -21133,6 +21422,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    today_api_today_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodayOut"];
                 };
             };
         };

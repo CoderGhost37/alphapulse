@@ -1,4 +1,4 @@
-/* Trend 20 Today borrows Today's look from TodayScreen.module.css; these are its own parts. */
+/* Trend 20 Today takes its base look from TrendTodayBase.module.css; these are its own parts. */
 
 .row {
   display: grid;

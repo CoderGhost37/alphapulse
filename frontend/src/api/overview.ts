@@ -5,8 +5,6 @@ import type { components } from './schema'
 type Schemas = components['schemas']
 
 export type Overview = Schemas['OverviewOut']
-export type OverviewNextSteps = Schemas['OverviewNextStepsOut']
-export type OverviewNextStep = Schemas['OverviewNextStepOut']
 export type OverviewIndex = Schemas['OverviewIndexOut']
 export type OverviewAllowance = Schemas['OverviewAllowanceOut']
 export type OverviewWhere = Schemas['OverviewWhereOut']

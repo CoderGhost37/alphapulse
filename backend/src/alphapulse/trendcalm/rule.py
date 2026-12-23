@@ -526,8 +526,12 @@ def _prefix(flags: Iterable[float]) -> array[float]:
     return out
 
 
-def measures(history: History, positions: Iterable[int]) -> dict[int, list[Measure]]:
-    """The eligible stocks' measures at each session position."""
+def measures(
+    history: History, positions: Iterable[int], min_price: float = MIN_PRICE
+) -> dict[int, list[Measure]]:
+    """The eligible stocks' measures at each session position. A lower `min_price` reads
+    which stocks have a long and clean enough year, whatever their price.
+    """
     wanted = sorted({p for p in positions if p >= YEAR_SESSIONS})
     found: dict[int, list[Measure]] = {p: [] for p in wanted}
     if not wanted:
@@ -579,7 +583,7 @@ def measures(history: History, positions: Iterable[int]) -> dict[int, list[Measu
             if math.isnan(full) or math.isnan(p12) or math.isnan(p6):
                 continue
             price = full / scale
-            if price < MIN_PRICE:
+            if price < min_price:
                 continue
             if bad_sum[i + 1] - bad_sum[first] > 0:
                 continue

@@ -1,7 +1,9 @@
 import { act, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Overview } from '../api/overview'
+import type { Today } from '../api/today'
 import { renderApp } from '../test/renderApp'
+import { buy, day, hold, sell, today } from '../test/today'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -12,19 +14,6 @@ const FAILED = 'This card could not be worked out. The error is in the api’s l
 function overview(overrides: Partial<Overview> = {}): Overview {
   return {
     as_of: '2026-11-26',
-    next_steps: {
-      reason: null,
-      month: '2026-10-01',
-      has_plan: true,
-      waiting: null,
-      steps: [
-        { isin: 'INE040A01034', name: 'HDFC Bank', symbol: 'HDFCBANK', action: 'trim', shares: '14', amount: '14000.00', part_done: false, check: false },
-        { isin: 'INE044A01036', name: 'Sun Pharma', symbol: 'SUNPHARMA', action: 'buy', shares: '12', amount: '21600.00', part_done: false, check: false },
-        { isin: 'INE090A01021', name: 'ICICI Bank', symbol: 'ICICIBANK', action: 'add', shares: '5', amount: '7000.00', part_done: true, check: false },
-      ],
-      left: 4,
-      total: 6,
-    },
     index: {
       reason: null,
       fix: null,
@@ -131,12 +120,13 @@ function overview(overrides: Partial<Overview> = {}): Overview {
   }
 }
 
-function stub(reading: Overview | Response, auth: Record<string, unknown> = {}) {
+function stub(reading: Overview | Response, auth: Record<string, unknown> = {}, calls: Today = today()) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: Request) => {
       const url = new URL(request.url)
       if (url.pathname === '/api/overview') return reading instanceof Response ? reading : json(reading)
+      if (url.pathname === '/api/today') return json(calls)
       if (url.pathname === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null, ...auth })
       return json({})
     }),
@@ -152,31 +142,38 @@ function card(name: string) {
   return within(screen.getByRole('region', { name }))
 }
 
+// Today's test day is Wed 23 Dec 2026, at 10:30 IST.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-23T05:00:00Z'))
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 describe('Overview', () => {
   it('reads the overview afresh when he comes back from Today', async () => {
-    const steps = overview().next_steps
-    const readings = [overview(), overview({ next_steps: { ...steps, steps: steps.steps.slice(1), left: 3 } })]
+    const readings = [overview(), overview({ as_of: '2026-11-27' })]
     let reads = 0
     vi.stubGlobal(
       'fetch',
       vi.fn(async (request: Request) => {
         const url = new URL(request.url)
         if (url.pathname === '/api/overview') return json(readings[Math.min(reads++, 1)])
-        if (url.pathname === '/api/picks/today') return json({ status: 'no_fund_data', month: null, portfolio: null, actions: [], counts: {}, plan: null })
+        if (url.pathname === '/api/today') return json(today())
         if (url.pathname === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: false, portfolio_unlocked: false, unlocked_until: null })
         return json({})
       }),
     )
     const { router } = renderApp('/overview')
     await ready()
-    expect(screen.getByText('Sell 14 shares')).toBeInTheDocument()
 
     await act(() => router.navigate('/'))
-    await screen.findByRole('heading', { level: 1, name: 'Today' }, { timeout: 10_000 })
+    await screen.findByRole('heading', { level: 1, name: 'Today, Wed 23 Dec 2026: 2 sells' }, { timeout: 10_000 })
     await act(() => router.navigate('/overview'))
 
-    expect(await screen.findByText('3 of 6 steps left', {}, { timeout: 10_000 })).toBeInTheDocument()
-    expect(screen.queryByText('Sell 14 shares')).not.toBeInTheDocument()
+    expect(await screen.findByText(/stored up to 27 Nov 2026/, {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(reads).toBe(2)
   })
 
@@ -217,37 +214,101 @@ describe('Overview', () => {
       'Trend 20',
       'Is the data fresh?',
     ])
-    expect(card('Next steps').getByRole('link', { name: 'See the full plan' })).toHaveAttribute('href', '/')
+    expect(card('Next steps').getByRole('link', { name: 'See today’s calls' })).toHaveAttribute('href', '/')
     expect(card('This year’s tax-free allowance').getByRole('link', { name: 'Portfolio, Tax' })).toHaveAttribute('href', '/portfolio/tax')
     expect(card('Is the data fresh?').getByRole('link', { name: 'Settings, System' })).toHaveAttribute('href', '/settings/system')
   })
 
-  it('lists the next steps with their shares and rough rupees', async () => {
+  it('lists today’s orders from the same read as Today', async () => {
     stub(overview())
     renderApp('/overview')
-    const steps = card(await ready().then((heading) => heading.textContent ?? ''))
-    expect(steps.getByText('4 of 6 steps left')).toBeInTheDocument()
-    expect(steps.getByText('Sell 14 shares')).toBeInTheDocument()
-    expect(steps.getByText('₹14,000')).toBeInTheDocument()
-    expect(steps.getByText('Buy 12 shares')).toBeInTheDocument()
-    expect(steps.getByText('Buy the 5 shares left')).toBeInTheDocument()
+    await ready()
+    const steps = card('Next steps')
+    expect(await steps.findByText('2 of 2 orders left', {}, { timeout: 10_000 })).toBeInTheDocument()
+    const first = within(steps.getByText('Reliance Industries').closest('li')!)
+    expect(first.getByText('SELL 49 of 130')).toBeInTheDocument()
+    expect(first.getByText('≈ ₹60,500')).toBeInTheDocument()
+    expect(first.getByText('market order')).toBeInTheDocument()
+    expect(steps.getByText('SELL all 104')).toBeInTheDocument()
+    // A sale that waits its turn and a buy with no money yet are not today's orders.
+    expect(steps.queryByText('Asian Paints')).not.toBeInTheDocument()
+    expect(steps.queryByText('Eternal')).not.toBeInTheDocument()
   })
 
-  it('sends a step Today warns about to Today with no count', async () => {
-    const steps = overview().next_steps
-    stub(overview({ next_steps: { ...steps, steps: [{ ...steps.steps[0]!, shares: null, amount: null, check: true }, ...steps.steps.slice(1)] } }))
+  it('drops an order Groww shows done and says when every order is done', async () => {
+    const calls = day().calls
+    stub(overview(), {}, today({ day: day({ calls: [sell({ progress: { state: 'done', filled: 49, left: 0 } }), ...calls.slice(1)] }) }))
     renderApp('/overview')
-    const card = within(await screen.findByRole('region', { name: 'Next steps' }, { timeout: 10_000 }))
-    const row = within(card.getByText('HDFC Bank').closest('li')!)
-    expect(row.getByRole('link', { name: 'Check this step on Today' })).toHaveAttribute('href', '/')
-    expect(row.queryByText(/shares/)).not.toBeInTheDocument()
-    expect(row.queryByText(/₹/)).not.toBeInTheDocument()
+    await ready()
+    expect(await card('Next steps').findByText('1 of 2 orders left', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
   })
 
-  it('says when nothing is left of the plan', async () => {
-    stub(overview({ next_steps: { ...overview().next_steps, steps: [], left: 0 } }))
+  it('shows what is left of a part-filled order beside part of it done', async () => {
+    const part = buy({ order: { shares: 100, limit: '336.35', amount: '33635.00' }, progress: { state: 'partly', filled: 60, left: 40 } })
+    stub(overview(), {}, today({ day: day({ calls: [part, hold()] }) }))
     renderApp('/overview')
-    expect(await screen.findByText('Every step of this month’s plan is done.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    await ready()
+    const steps = card('Next steps')
+    expect(await steps.findByText('BUY 40 more of 100', {}, { timeout: 10_000 })).toBeInTheDocument()
+    const row = within(steps.getByText('Eternal').closest('li')!)
+    expect(row.getByText('up to ₹13,454 before charges')).toBeInTheDocument()
+    expect(row.getByText('Groww shows part of it done')).toBeInTheDocument()
+  })
+
+  it('says when every order of today is done', async () => {
+    stub(overview(), {}, today({ day: day({ calls: [sell({ progress: { state: 'done', filled: 49, left: 0 } }), hold()] }) }))
+    renderApp('/overview')
+    expect(await screen.findByText('Groww shows every order of today done.', {}, { timeout: 10_000 })).toBeInTheDocument()
+  })
+
+  it('says when there is nothing to do today', async () => {
+    stub(overview(), {}, today({ day: day({ calls: [hold()] }) }))
+    renderApp('/overview')
+    expect(await screen.findByText('Nothing to do today', {}, { timeout: 10_000 })).toBeInTheDocument()
+  })
+
+  it('shows no orders from an earlier day, only why today’s are not out', async () => {
+    stub(overview(), {}, today({ waiting: 'not_trading_day' }))
+    renderApp('/overview')
+    expect(await screen.findByText('The market is closed today.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(card('Next steps').queryByText(/These are the calls of/)).not.toBeInTheDocument()
+    expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
+  })
+
+  it('shows no orders once the session has closed, only that they are worked out again', async () => {
+    stub(overview(), {}, today({ closed: true }))
+    renderApp('/overview')
+    await ready()
+    expect(await card('Next steps').findByText('The session of Wed 23 Dec 2026 has closed. What is not done is worked out again the next trading morning.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
+  })
+
+  it('drops the orders at the instant the session closes, on a page left open', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-12-23T09:59:00Z'))
+    stub(overview())
+    renderApp('/overview')
+    await ready()
+    expect(await card('Next steps').findByText('2 of 2 orders left', {}, { timeout: 10_000 })).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(await card('Next steps').findByText('The session of Wed 23 Dec 2026 has closed. What is not done is worked out again the next trading morning.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
+  })
+
+  it('shows no orders from a read that is not of today’s date', async () => {
+    vi.setSystemTime(new Date('2026-12-24T05:00:00Z'))
+    stub(overview(), {}, today({ closes_at: null }))
+    renderApp('/overview')
+    await ready()
+    expect(await card('Next steps').findByText('Today’s calls could not be read yet.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
+  })
+
+  it('says why there are no calls yet', async () => {
+    stub(overview(), {}, today({ waiting: 'no_groww_sync', groww_synced_at: null, day: null }))
+    renderApp('/overview')
+    expect(await screen.findByText('Groww has not synced your holdings yet.', {}, { timeout: 10_000 })).toBeInTheDocument()
   })
 
   it('compares the holdings with the same rupees in the Nifty 50 index, and says what it compares', async () => {
@@ -372,7 +433,7 @@ describe('Overview', () => {
     expect(card.getAllByText(/Flexi Fund, 12.345 units/)).toHaveLength(2)
   })
 
-  it('names every kind in the ring with rupees and percent, and the cash he stated outside it', async () => {
+  it('names every kind in the ring with rupees and percent, and no cash he can no longer state', async () => {
     stub(overview())
     renderApp('/overview')
     await ready()
@@ -383,7 +444,7 @@ describe('Overview', () => {
       'Stocks on both lists₹24,0003.9%',
       'Mutual funds₹3,00,00048.1%',
     ])
-    expect(where.getByText(/Cash in Groww, as you stated it on 20 Nov 2026: ₹24,000/)).toBeInTheDocument()
+    expect(where.queryByText(/Cash in Groww/)).not.toBeInTheDocument()
     expect(where.getByText('₹6.24 L')).toBeInTheDocument()
     expect(where.getByText(/The Trend 20 list is not stored yet/)).toBeInTheDocument()
   })
@@ -447,7 +508,7 @@ describe('Overview', () => {
     await ready()
     const ring = card('Where your money is')
     expect(ring.getByText('The fund list could not be read, so its stocks count as other stocks.')).toBeInTheDocument()
-    expect(ring.getByText('The plan could not be read, so any cash you stated in Groww is not shown.')).toBeInTheDocument()
+    expect(ring.queryByText(/any cash you stated/)).not.toBeInTheDocument()
     expect(ring.queryByText(/fund list (and the Trend 20 list )?(is|are) not stored yet/)).toBeNull()
   })
 

@@ -11,13 +11,11 @@ export const WORDS = {
   noHoldings: 'No holdings yet',
   noHoldingsBody: 'Once Groww syncs your holdings or your trades are uploaded, these cards fill in.',
   rules: 'The two rules',
-  noPlan: 'No plan is built for this month yet.',
   nextSteps: 'Next steps',
-  nextStepsAbout: 'The first steps of this month’s fund picks plan that are not done yet.',
-  fullPlan: 'See the full plan',
+  nextStepsAbout: 'Today’s orders that Groww does not show done yet, sales first.',
+  seeToday: 'See today’s calls',
+  loadingSteps: 'Loading today’s calls.',
   inAll: 'in all',
-  refreshingSteps: 'Refreshing the steps, so none shows that you may have placed already.',
-  stepsUnrefreshed: 'The steps could not be refreshed. Today shows the current plan.',
   index: 'Your money against an index fund',
   putIn: 'Put in, net',
   indexLine: 'Nifty 50, no dividends',
@@ -90,13 +88,11 @@ export function asOfLine(day: string): string {
   return `Your book at a glance, from the data stored up to ${formatIstDate(day)}.`
 }
 
-export function stepsLeftLine(left: number, total: number): string {
-  return `${left} of ${total} ${total === 1 ? 'step' : 'steps'} left`
+export function ordersLeftLine(left: number, total: number): string {
+  return `${left} of ${total} ${total === 1 ? 'order' : 'orders'} left`
 }
 
-export const NO_FUND_LIST = 'No fund list is stored yet, so there is no plan.'
-export const ALL_DONE = 'Every step of this month’s plan is done.'
-export const CHECK_ON_TODAY = 'Check this step on Today'
+export const ALL_DONE = 'Groww shows every order of today done.'
 
 function abs(value: string): string {
   return new Big(value).abs().toString()
@@ -246,10 +242,6 @@ export function soonLine(name: string, shares: string): string {
   return `${name}, ${shares}`
 }
 
-export function cashLine(cash: string, on: string): string {
-  return `Cash in Groww, as you stated it on ${formatIstDate(on)}: ${formatRupees(cash)}. It sits outside the ring, because Groww’s holdings read has no cash.`
-}
-
 export function unpricedLine(names: readonly string[]): string | null {
   if (names.length === 0) return null
   return `No price is stored yet for ${listed(names)}, so ${names.length === 1 ? 'it is' : 'they are'} left out.`
@@ -260,8 +252,6 @@ export function unknownListsLine(fundList: boolean, trendCalm: boolean): string 
   if (missing.length === 0) return null
   return `The ${missing.join(' and the ')} ${missing.length === 1 ? 'is' : 'are'} not stored yet, so ${missing.length === 1 ? 'its' : 'their'} stocks count as other stocks.`
 }
-
-export const CASH_UNKNOWN = 'The plan could not be read, so any cash you stated in Groww is not shown.'
 
 /** `The fund list could not be read, so its stocks count as other stocks.` Null when both were read. */
 export function unreadableListsLine(fundList: boolean, trendCalm: boolean): string | null {

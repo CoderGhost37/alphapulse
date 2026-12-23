@@ -44,7 +44,7 @@ const METHODS: readonly Method[] = [
     path: '/picks',
     cadence: 'Monthly disclosure',
     selection: 'Rank stocks by their combined weight in diversified equity funds. Select the top 25.',
-    output: 'A portfolio target for each stock, capped at 10%. Today uses these targets for the monthly plan.',
+    output: 'A portfolio target for each stock, capped at 10%.',
     evidence: 'One-month price return at target weights, compared with the Nifty 50.',
   },
   {
