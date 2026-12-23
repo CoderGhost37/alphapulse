@@ -19,7 +19,7 @@ from trendcalm_seed import SIGNAL, closes, market, sessions, weekdays
 
 from alphapulse.clock import IST
 from alphapulse.daily import rule, store
-from alphapulse.daily.rule import Buy, LimitOrder, MarketOrder, Missing, NoCall, Sell, State
+from alphapulse.daily.rule import Buy, CallState, LimitOrder, MarketOrder, NoCall, NoCallWhy, Sell
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
 from alphapulse.models import DailyDay, HoldingSnapshot, Instrument, PriceBar, ProviderStatus
@@ -119,15 +119,15 @@ def test_the_job_builds_the_day_once_and_never_again(
 
 def test_it_waits_for_groww_to_sync_today(clean_ops: Engine, ids: dict[int, int]) -> None:
     assert run(clean_ops, at(MONDAY, 9)) == 0
-    assert read(clean_ops, at(MONDAY, 9)).waiting is store.Waiting.NO_GROWW_SYNC
+    assert read(clean_ops, at(MONDAY, 9)).waiting is store.DayWaiting.NO_GROWW_SYNC
 
     sync(clean_ops, at(SIGNAL, 16, 30), everything(ids))
     assert run(clean_ops, at(MONDAY, 9)) == 0
     today = read(clean_ops, at(MONDAY, 9))
-    assert (today.stored, today.waiting) == (None, store.Waiting.GROWW_NOT_TODAY)
+    assert (today.stored, today.waiting) == (None, store.DayWaiting.GROWW_NOT_TODAY)
 
     sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
-    assert read(clean_ops, at(MONDAY, 8, 55)).waiting is store.Waiting.NOT_BUILT
+    assert read(clean_ops, at(MONDAY, 8, 55)).waiting is store.DayWaiting.NOT_BUILT
     assert run(clean_ops, at(MONDAY, 9)) == 1
 
 
@@ -138,7 +138,7 @@ def test_it_waits_for_the_previous_sessions_closes(clean_ops: Engine) -> None:
     sync(clean_ops, at(MONDAY, 8, 52), everything(found))
 
     assert run(clean_ops, at(MONDAY, 9)) == 0
-    assert read(clean_ops, at(MONDAY, 9)).waiting is store.Waiting.NO_PRICES
+    assert read(clean_ops, at(MONDAY, 9)).waiting is store.DayWaiting.NO_PRICES
 
 
 def test_no_day_is_built_on_a_holiday_and_the_last_day_shows(
@@ -149,9 +149,9 @@ def test_no_day_is_built_on_a_holiday_and_the_last_day_shows(
     saturday = date(2025, 6, 7)
 
     with Session(clean_ops) as session:
-        assert store.build(session, at(saturday, 9)) is store.Waiting.NOT_TRADING_DAY
+        assert store.build(session, at(saturday, 9)) is store.DayWaiting.NOT_TRADING_DAY
     today = read(clean_ops, at(saturday, 9))
-    assert today.waiting is store.Waiting.NOT_TRADING_DAY
+    assert today.waiting is store.DayWaiting.NOT_TRADING_DAY
     assert today.stored is not None and today.stored.day.trade_date == MONDAY
 
 
@@ -165,7 +165,7 @@ def test_a_partial_fill_is_partly_done_and_the_rest_stays_a_sale(
     left = everything(ids) | {sale.stock.instrument_id: "4"}
 
     sync(clean_ops, at(MONDAY, 16, 30), left)
-    assert read(clean_ops, at(MONDAY, 17)).states[sale.stock.isin] is State.PARTLY
+    assert read(clean_ops, at(MONDAY, 17)).states[sale.stock.isin] is CallState.PARTLY
 
     next_session(clean_ops, ids, MONDAY)
     sync(clean_ops, at(TUESDAY, 8, 52), left)
@@ -174,7 +174,7 @@ def test_a_partial_fill_is_partly_done_and_the_rest_stays_a_sale(
     assert today.stored is not None
     again = next(c for c in today.stored.day.calls if c.stock.isin == sale.stock.isin)
     assert isinstance(again, Sell) and again.held == 4
-    assert today.states[sale.stock.isin] is State.OPEN
+    assert today.states[sale.stock.isin] is CallState.OPEN
     assert today.since is not None
     assert today.since.partly == (sale.stock,)
     assert today.since.done == ()
@@ -189,7 +189,7 @@ def test_day_two_carries_the_money_a_sale_freed(clean_ops: Engine, ids: dict[int
     del sold[sale.stock.instrument_id]
 
     sync(clean_ops, at(MONDAY, 16, 30), sold)
-    assert read(clean_ops, at(MONDAY, 17)).states[sale.stock.isin] is State.DONE
+    assert read(clean_ops, at(MONDAY, 17)).states[sale.stock.isin] is CallState.DONE
     next_session(clean_ops, ids, MONDAY)
     sync(clean_ops, at(TUESDAY, 8, 52), sold)
     run(clean_ops, at(TUESDAY, 9))
@@ -227,7 +227,7 @@ def test_a_bonus_between_syncs_frees_no_money_and_marks_nothing_done(
     assert today.since is not None and sale.stock not in today.since.done
     assert today.stored is not None
     call = next(c for c in today.stored.day.calls if c.stock.isin == sale.stock.isin)
-    assert isinstance(call, NoCall) and call.why is Missing.CORPORATE_ACTION
+    assert isinstance(call, NoCall) and call.why is NoCallWhy.CORPORATE_ACTION
 
 
 def test_gold_and_silver_are_a_hedge_with_no_call(clean_ops: Engine, ids: dict[int, int]) -> None:

@@ -190,7 +190,7 @@ class Hold:
     verb: Literal["hold"] = "hold"
 
 
-class Missing(StrEnum):
+class NoCallWhy(StrEnum):
     CORPORATE_ACTION = "corporate_action"
     NO_CLOSE = "no_close"
     # Under 200 sessions of prices, so no 200-day average.
@@ -203,7 +203,7 @@ class NoCall:
     held: Decimal
     # Its latest close, which may be older than the session.
     close: Close | None
-    why: Missing
+    why: NoCallWhy
     verb: Literal["no_call"] = "no_call"
 
 
@@ -260,15 +260,15 @@ def _shares(amount: Decimal, price: Decimal) -> int:
     return int((amount / price).to_integral_value(ROUND_FLOOR))
 
 
-def _facts(found: Input, session: date) -> tuple[Close, Facts] | Missing:
+def _facts(found: Input, session: date) -> tuple[Close, Facts] | NoCallWhy:
     """The facts a call rests on, or why there can be no call."""
     close, ema50, ema200 = found.close, found.ema50, found.ema200
     if found.corporate_action:
-        return Missing.CORPORATE_ACTION
+        return NoCallWhy.CORPORATE_ACTION
     if close is None or close.day != session:
-        return Missing.NO_CLOSE
+        return NoCallWhy.NO_CLOSE
     if ema50 is None or ema200 is None:
-        return Missing.SHORT_HISTORY
+        return NoCallWhy.SHORT_HISTORY
     m = momentum(found.rank)
     t = trend(close.price, ema50, ema200)
     facts = Facts(
@@ -414,7 +414,7 @@ def day(
     missing: list[NoCall] = []
     for found in inputs:
         read = _facts(found, prices_session)
-        if isinstance(read, Missing):
+        if isinstance(read, NoCallWhy):
             if found.held > 0:
                 missing.append(NoCall(found.stock, found.held, found.close, read))
             continue
@@ -482,25 +482,25 @@ def freed_cash(
     return max(total, ZERO)
 
 
-class State(StrEnum):
+class CallState(StrEnum):
     OPEN = "open"
     # Some of the order's shares moved, not all: never shown as done.
     PARTLY = "partly"
     DONE = "done"
 
 
-def state(call: Sale | Buy, count: Decimal) -> State:
+def state(call: Sale | Buy, count: Decimal) -> CallState:
     """How far Groww's `count` of the stock has moved the way today's order asked. An order
     the rule did not place today is open.
     """
     if isinstance(call, Buy):
         if not isinstance(call.order, LimitOrder):
-            return State.OPEN
+            return CallState.OPEN
         moved, wanted = count, Decimal(call.order.shares)
     else:
         if not isinstance(call.order, MarketOrder):
-            return State.OPEN
+            return CallState.OPEN
         moved, wanted = call.held - count, Decimal(call.order.shares)
     if moved >= wanted:
-        return State.DONE
-    return State.PARTLY if moved > 0 else State.OPEN
+        return CallState.DONE
+    return CallState.PARTLY if moved > 0 else CallState.OPEN

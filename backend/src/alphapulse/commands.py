@@ -138,17 +138,17 @@ def rebuild_plan(settings: Settings, clock: Clock = utc_now, cash: Decimal | Non
 
 
 TODAY_WAITING = {
-    daily_store.Waiting.NOT_TRADING_DAY: "Today is not a trading day.",
-    daily_store.Waiting.NO_GROWW_SYNC: "Groww has never synced.",
-    daily_store.Waiting.GROWW_NOT_TODAY: "Groww has not synced today.",
-    daily_store.Waiting.INCOMPLETE_GROWW_SYNC: "Groww's latest sync left a holding unsaved.",
-    daily_store.Waiting.NO_PRICES: "The previous session's closes are not all stored yet.",
+    daily_store.DayWaiting.NOT_TRADING_DAY: "Today is not a trading day.",
+    daily_store.DayWaiting.NO_GROWW_SYNC: "Groww has never synced.",
+    daily_store.DayWaiting.GROWW_NOT_TODAY: "Groww has not synced today.",
+    daily_store.DayWaiting.INCOMPLETE_GROWW_SYNC: "Groww's latest sync left a holding unsaved.",
+    daily_store.DayWaiting.NO_PRICES: "The previous session's closes are not all stored yet.",
 }
 
 
 def build_today(settings: Settings, clock: Clock = utc_now) -> int:
     """Build today's calls now under the `daily_calls` job's conditions and lock."""
-    built: list[daily_store.Built | daily_store.Waiting] = []
+    built: list[daily_store.Built | daily_store.DayWaiting] = []
 
     def build(context: JobContext) -> int:
         built.append(daily_store.build(context.session, context.started_at))
@@ -164,7 +164,7 @@ def build_today(settings: Settings, clock: Clock = utc_now) -> int:
         print(f"daily_calls run {result.run_id} {result.status}: {result.error}")
         return 1
     found = built[-1]
-    if isinstance(found, daily_store.Waiting):
+    if isinstance(found, daily_store.DayWaiting):
         print(f"No calls were built. {TODAY_WAITING.get(found, found.value)}")
         return 1
     day = found.row

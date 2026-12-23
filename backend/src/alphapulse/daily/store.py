@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
 from alphapulse.daily import rule
-from alphapulse.daily.rule import Buy, Input, Sell, State, Stock, Trim
+from alphapulse.daily.rule import Buy, CallState, Input, Sell, Stock, Trim
 from alphapulse.holdings.broker import BrokerBook, broker_book
 from alphapulse.jobs.job import JobContext
 from alphapulse.ledger.actions import pending
@@ -45,7 +45,7 @@ _LOCK_KEY = int.from_bytes(
 )
 
 
-class Waiting(StrEnum):
+class DayWaiting(StrEnum):
     """Why today's calls are not built."""
 
     NOT_TRADING_DAY = "not_trading_day"
@@ -75,6 +75,8 @@ class Body:
     """What `daily_day.body` holds."""
 
     day: rule.Day
+    # How many stocks today's Trend 20 board ranks.
+    pool: int
     hedge: tuple[Hedge, ...]
     # Groww's count of every holding the day was built from, by instrument id.
     counts: dict[int, Decimal]
@@ -105,19 +107,19 @@ def _lock(session: Session) -> None:
 
 def _ready(
     session: Session, calendar: Calendar, today: date, broker: BrokerBook | None
-) -> BrokerBook | Waiting:
+) -> BrokerBook | DayWaiting:
     """Groww's book when today's day can be built from it, else why not."""
     if not calendar.is_trading_day(today):
-        return Waiting.NOT_TRADING_DAY
+        return DayWaiting.NOT_TRADING_DAY
     if broker is None:
-        return Waiting.NO_GROWW_SYNC
+        return DayWaiting.NO_GROWW_SYNC
     if broker.as_of < today:
-        return Waiting.GROWW_NOT_TODAY
+        return DayWaiting.GROWW_NOT_TODAY
     if plan_store.unsaved(session, broker):
-        return Waiting.INCOMPLETE_GROWW_SYNC
+        return DayWaiting.INCOMPLETE_GROWW_SYNC
     last = trends.latest_session(session, trends.universe(session))
     if last is None or last < calendar.previous_trading_day(today):
-        return Waiting.NO_PRICES
+        return DayWaiting.NO_PRICES
     return broker
 
 
@@ -192,10 +194,10 @@ def _inputs(
     session: Session,
     calendar: Calendar,
     broker: BrokerBook,
+    board: trend.Board,
     prices_session: date,
     today: date,
 ) -> list[Input]:
-    board = _board(session, prices_session)
     book = picks.stock_book(session, broker)
     stocks = _stocks(session, book, board)
     ids = [s.instrument_id for s, _ in stocks]
@@ -292,7 +294,7 @@ class Built:
     new: bool
 
 
-def build(session: Session, now: datetime) -> Built | Waiting:
+def build(session: Session, now: datetime) -> Built | DayWaiting:
     """Today's day, built and stored in the caller's transaction when the data allows and it is
     not stored yet.
     """
@@ -303,15 +305,15 @@ def build(session: Session, now: datetime) -> Built | Waiting:
         return Built(stored, new=False)
     calendar = load_calendar(session)
     ready = _ready(session, calendar, today, broker_book(session))
-    if isinstance(ready, Waiting):
+    if isinstance(ready, DayWaiting):
         return ready
     broker = ready
     prices_session = calendar.previous_trading_day(today)
     freed = _freed_cash(session, calendar, _previous(session, today), broker, prices_session)
-    day = rule.day(
-        today, prices_session, _inputs(session, calendar, broker, prices_session, today), freed
-    )
-    body = Body(day, _hedge(session, broker, prices_session), _counts(broker))
+    board = _board(session, prices_session)
+    inputs = _inputs(session, calendar, broker, board, prices_session, today)
+    day = rule.day(today, prices_session, inputs, freed)
+    body = Body(day, len(board.standings), _hedge(session, broker, prices_session), _counts(broker))
     row = DailyDay(
         trade_date=today,
         prices_session=prices_session,
@@ -342,12 +344,12 @@ def _orders(day: rule.Day) -> list[Order]:
 
 def _states(
     stored: Stored, counts: Mapping[int, Decimal], moved: Collection[int]
-) -> dict[str, State]:
+) -> dict[str, CallState]:
     """Each of the day's orders by ISIN, against Groww's `counts`. One whose count moved for a
     split, bonus or demerger since stays open: the count no longer says what was traded.
     """
     return {
-        c.stock.isin: State.OPEN
+        c.stock.isin: CallState.OPEN
         if c.stock.instrument_id in moved
         else rule.state(c, counts.get(c.stock.instrument_id, Decimal(0)))
         for c in _orders(stored.day)
@@ -380,8 +382,8 @@ def _since(
     before = {(c.stock.isin, c.verb) for c in _orders(previous.day)}
     return Since(
         previous.day.trade_date,
-        tuple(calls[i].stock for i, s in states.items() if s is State.DONE),
-        tuple(calls[i].stock for i, s in states.items() if s is State.PARTLY),
+        tuple(calls[i].stock for i, s in states.items() if s is CallState.DONE),
+        tuple(calls[i].stock for i, s in states.items() if s is CallState.PARTLY),
         tuple(c for c in _orders(stored.day) if (c.stock.isin, c.verb) not in before),
     )
 
@@ -391,11 +393,11 @@ class Today:
     # The newest stored day, today's or an older one.
     stored: Stored | None
     # Why today's day is not stored, None when `stored` is today's.
-    waiting: Waiting | None
+    waiting: DayWaiting | None
     # Groww's newest sync.
     groww_synced_at: datetime | None
     # Each of the day's orders, by ISIN.
-    states: Mapping[str, State] = field(default_factory=dict)
+    states: Mapping[str, CallState] = field(default_factory=dict)
     since: Since | None = None
 
 
@@ -414,10 +416,10 @@ def today(session: Session, now: datetime) -> Today:
     waiting = None
     if stored is None or stored.day.trade_date < on:
         ready = _ready(session, calendar, on, broker)
-        waiting = ready if isinstance(ready, Waiting) else Waiting.NOT_BUILT
+        waiting = ready if isinstance(ready, DayWaiting) else DayWaiting.NOT_BUILT
     if stored is None:
         return Today(None, waiting, synced)
-    states = {c.stock.isin: State.OPEN for c in _orders(stored.day)}
+    states = {c.stock.isin: CallState.OPEN for c in _orders(stored.day)}
     if broker is not None:
         ids = [c.stock.instrument_id for c in _orders(stored.day)]
         then = stored.groww_synced_at.astimezone(IST).date()

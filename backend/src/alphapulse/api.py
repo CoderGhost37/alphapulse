@@ -57,6 +57,7 @@ from alphapulse.tax_api import profile_router as tax_profile_router
 from alphapulse.tax_api import router as tax_router
 from alphapulse.tax_desk_api import router as tax_desk_router
 from alphapulse.themes_api import router as themes_router
+from alphapulse.today_api import router as today_router
 from alphapulse.trades_api import router as trades_router
 from alphapulse.trendcalm_api import advice_router as trendcalm_advice_router
 from alphapulse.trendcalm_api import router as trendcalm_router
@@ -120,6 +121,7 @@ PORTFOLIO_ROUTERS = (
     trendcalm_advice_router,
     overview_router,
     mutual_funds_advice_router,
+    today_router,
 )
 
 

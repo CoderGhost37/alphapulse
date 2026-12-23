@@ -1500,6 +1500,16 @@
         "title": "BucketOut",
         "type": "object"
       },
+      "BuyLater": {
+        "enum": [
+          "sector_cap",
+          "above_slot",
+          "paced",
+          "no_cash"
+        ],
+        "title": "BuyLater",
+        "type": "string"
+      },
       "CalendarStatus": {
         "properties": {
           "days": {
@@ -1571,6 +1581,15 @@
         ],
         "title": "CalendarStatus",
         "type": "object"
+      },
+      "CallState": {
+        "enum": [
+          "open",
+          "partly",
+          "done"
+        ],
+        "title": "CallState",
+        "type": "string"
       },
       "CandidateDetailOut": {
         "properties": {
@@ -3521,6 +3540,19 @@
         ],
         "title": "DayChangeOut",
         "type": "object"
+      },
+      "DayWaiting": {
+        "description": "Why today's calls are not built.",
+        "enum": [
+          "not_trading_day",
+          "no_groww_sync",
+          "groww_not_today",
+          "incomplete_groww_sync",
+          "no_prices",
+          "not_built"
+        ],
+        "title": "DayWaiting",
+        "type": "string"
       },
       "Decision": {
         "enum": [
@@ -11733,6 +11765,15 @@
         ],
         "title": "NewsSourceOut",
         "type": "object"
+      },
+      "NoCallWhy": {
+        "enum": [
+          "corporate_action",
+          "no_close",
+          "short_history"
+        ],
+        "title": "NoCallWhy",
+        "type": "string"
       },
       "NoCandidate": {
         "description": "Why a selected sector cannot field a candidate.",
@@ -20870,6 +20911,14 @@
         "title": "RunsForwardOut",
         "type": "object"
       },
+      "SaleLater": {
+        "enum": [
+          "paced",
+          "long_term"
+        ],
+        "title": "SaleLater",
+        "type": "string"
+      },
       "ScaleRule": {
         "description": "How a scored factor's scale was found.",
         "enum": [
@@ -25415,6 +25464,736 @@
           "load_percent"
         ],
         "title": "TierOut",
+        "type": "object"
+      },
+      "TodayBuyOut": {
+        "properties": {
+          "facts": {
+            "$ref": "#/components/schemas/TodayFactsOut"
+          },
+          "later": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuyLater"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodayLimitOrderOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stock": {
+            "$ref": "#/components/schemas/TodayStockOut"
+          },
+          "verb": {
+            "const": "buy",
+            "default": "buy",
+            "title": "Verb",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock",
+          "facts",
+          "order",
+          "later",
+          "state"
+        ],
+        "title": "TodayBuyOut",
+        "type": "object"
+      },
+      "TodayDayOut": {
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "title": "Built At",
+            "type": "string"
+          },
+          "calls": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "buy": "#/components/schemas/TodayBuyOut",
+                  "hold": "#/components/schemas/TodayHoldOut",
+                  "no_call": "#/components/schemas/TodayNoCallOut",
+                  "sell": "#/components/schemas/TodaySellOut",
+                  "trim": "#/components/schemas/TodayTrimOut"
+                },
+                "propertyName": "verb"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TodaySellOut"
+                },
+                {
+                  "$ref": "#/components/schemas/TodayTrimOut"
+                },
+                {
+                  "$ref": "#/components/schemas/TodayBuyOut"
+                },
+                {
+                  "$ref": "#/components/schemas/TodayHoldOut"
+                },
+                {
+                  "$ref": "#/components/schemas/TodayNoCallOut"
+                }
+              ]
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "freed_cash": {
+            "title": "Freed Cash",
+            "type": "string"
+          },
+          "groww_synced_at": {
+            "format": "date-time",
+            "title": "Groww Synced At",
+            "type": "string"
+          },
+          "hedge": {
+            "items": {
+              "$ref": "#/components/schemas/TodayHedgeOut"
+            },
+            "title": "Hedge",
+            "type": "array"
+          },
+          "pool": {
+            "title": "Pool",
+            "type": "integer"
+          },
+          "prices_session": {
+            "format": "date",
+            "title": "Prices Session",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodaySinceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slot": {
+            "title": "Slot",
+            "type": "string"
+          },
+          "stock_value": {
+            "title": "Stock Value",
+            "type": "string"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade_date",
+          "prices_session",
+          "built_at",
+          "groww_synced_at",
+          "stock_value",
+          "freed_cash",
+          "slot",
+          "pool",
+          "calls",
+          "hedge",
+          "since"
+        ],
+        "title": "TodayDayOut",
+        "type": "object"
+      },
+      "TodayFactsOut": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "string"
+          },
+          "conviction_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conviction Rank"
+          },
+          "ema200": {
+            "title": "Ema200",
+            "type": "string"
+          },
+          "ema50": {
+            "title": "Ema50",
+            "type": "string"
+          },
+          "from_high": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The close against the 52-week high, percent.",
+            "title": "From High"
+          },
+          "fund_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fund Rank"
+          },
+          "momentum": {
+            "title": "Momentum",
+            "type": "integer"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Today's Trend 20 rank, null outside the pool.",
+            "title": "Rank"
+          },
+          "trend": {
+            "title": "Trend",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rank",
+          "close",
+          "ema50",
+          "ema200",
+          "from_high",
+          "fund_rank",
+          "conviction_rank",
+          "momentum",
+          "trend"
+        ],
+        "title": "TodayFactsOut",
+        "type": "object"
+      },
+      "TodayHedgeOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "quantity",
+          "value"
+        ],
+        "title": "TodayHedgeOut",
+        "type": "object"
+      },
+      "TodayHoldOut": {
+        "properties": {
+          "facts": {
+            "$ref": "#/components/schemas/TodayFactsOut"
+          },
+          "held": {
+            "title": "Held",
+            "type": "string"
+          },
+          "stock": {
+            "$ref": "#/components/schemas/TodayStockOut"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          },
+          "verb": {
+            "const": "hold",
+            "default": "hold",
+            "title": "Verb",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock",
+          "held",
+          "value",
+          "facts"
+        ],
+        "title": "TodayHoldOut",
+        "type": "object"
+      },
+      "TodayLimitOrderOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "string"
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shares",
+          "limit",
+          "amount"
+        ],
+        "title": "TodayLimitOrderOut",
+        "type": "object"
+      },
+      "TodayMarketOrderOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shares",
+          "amount"
+        ],
+        "title": "TodayMarketOrderOut",
+        "type": "object"
+      },
+      "TodayNewOut": {
+        "properties": {
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "verb": {
+            "enum": [
+              "sell",
+              "trim",
+              "buy"
+            ],
+            "title": "Verb",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verb",
+          "symbol"
+        ],
+        "title": "TodayNewOut",
+        "type": "object"
+      },
+      "TodayNoCallOut": {
+        "properties": {
+          "held": {
+            "title": "Held",
+            "type": "string"
+          },
+          "stock": {
+            "$ref": "#/components/schemas/TodayStockOut"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "verb": {
+            "const": "no_call",
+            "default": "no_call",
+            "title": "Verb",
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/NoCallWhy"
+          }
+        },
+        "required": [
+          "stock",
+          "held",
+          "value",
+          "why"
+        ],
+        "title": "TodayNoCallOut",
+        "type": "object"
+      },
+      "TodayOut": {
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodayDayOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groww_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groww Synced At"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DayWaiting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why today's calls are not built; null when `day` is today's."
+          }
+        },
+        "required": [
+          "waiting",
+          "groww_synced_at",
+          "day"
+        ],
+        "title": "TodayOut",
+        "type": "object"
+      },
+      "TodaySellOut": {
+        "properties": {
+          "facts": {
+            "$ref": "#/components/schemas/TodayFactsOut"
+          },
+          "held": {
+            "title": "Held",
+            "type": "string"
+          },
+          "later": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SaleLater"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodayMarketOrderOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Today's order, null when it waits."
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How far Groww shows today's order done."
+          },
+          "stock": {
+            "$ref": "#/components/schemas/TodayStockOut"
+          },
+          "tax": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodayTaxOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when his imported trades do not account for Groww's count."
+          },
+          "verb": {
+            "const": "sell",
+            "default": "sell",
+            "title": "Verb",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock",
+          "held",
+          "facts",
+          "order",
+          "later",
+          "state",
+          "tax"
+        ],
+        "title": "TodaySellOut",
+        "type": "object"
+      },
+      "TodaySinceOut": {
+        "properties": {
+          "done": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Done",
+            "type": "array"
+          },
+          "new": {
+            "items": {
+              "$ref": "#/components/schemas/TodayNewOut"
+            },
+            "title": "New",
+            "type": "array"
+          },
+          "partly": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Partly",
+            "type": "array"
+          },
+          "previous": {
+            "format": "date",
+            "title": "Previous",
+            "type": "string"
+          }
+        },
+        "required": [
+          "previous",
+          "done",
+          "partly",
+          "new"
+        ],
+        "title": "TodaySinceOut",
+        "type": "object"
+      },
+      "TodayStockOut": {
+        "properties": {
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "sector"
+        ],
+        "title": "TodayStockOut",
+        "type": "object"
+      },
+      "TodayTaxOut": {
+        "properties": {
+          "behind": {
+            "title": "Behind",
+            "type": "string"
+          },
+          "long_gain": {
+            "title": "Long Gain",
+            "type": "string"
+          },
+          "short_gain": {
+            "title": "Short Gain",
+            "type": "string"
+          },
+          "waits": {
+            "items": {
+              "$ref": "#/components/schemas/TodayWaitOut"
+            },
+            "title": "Waits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "short_gain",
+          "long_gain",
+          "waits",
+          "behind"
+        ],
+        "title": "TodayTaxOut",
+        "type": "object"
+      },
+      "TodayTrimOut": {
+        "properties": {
+          "facts": {
+            "$ref": "#/components/schemas/TodayFactsOut"
+          },
+          "held": {
+            "title": "Held",
+            "type": "string"
+          },
+          "keep": {
+            "title": "Keep",
+            "type": "integer"
+          },
+          "later": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SaleLater"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodayMarketOrderOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stock": {
+            "$ref": "#/components/schemas/TodayStockOut"
+          },
+          "tax": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodayTaxOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verb": {
+            "const": "trim",
+            "default": "trim",
+            "title": "Verb",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock",
+          "held",
+          "keep",
+          "facts",
+          "order",
+          "later",
+          "state",
+          "tax"
+        ],
+        "title": "TodayTrimOut",
+        "type": "object"
+      },
+      "TodayWaitOut": {
+        "properties": {
+          "long_term_from": {
+            "format": "date",
+            "title": "Long Term From",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quantity",
+          "long_term_from"
+        ],
+        "title": "TodayWaitOut",
         "type": "object"
       },
       "TrackIn": {
@@ -38182,6 +38961,27 @@
         "summary": "Set Status",
         "tags": [
           "themes"
+        ]
+      }
+    },
+    "/api/today": {
+      "get": {
+        "operationId": "today_api_today_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodayOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Today",
+        "tags": [
+          "today"
         ]
       }
     },

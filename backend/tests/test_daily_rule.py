@@ -14,8 +14,8 @@ from alphapulse.daily.rule import (
     Input,
     LimitOrder,
     MarketOrder,
-    Missing,
     NoCall,
+    NoCallWhy,
     SaleLater,
     Sell,
     Stock,
@@ -128,10 +128,10 @@ def test_no_call_without_a_200_day_average_a_close_or_a_settled_count() -> None:
     not_held = replace(candidate(5), ema200=None)
     found = by_symbol(rule.day(TODAY, SESSION, [short, stale, unpriced, split, not_held], ZERO))
     assert {s: c.why for s, c in found.items() if isinstance(c, NoCall)} == {
-        "S1": Missing.SHORT_HISTORY,
-        "S2": Missing.NO_CLOSE,
-        "S3": Missing.NO_CLOSE,
-        "S4": Missing.CORPORATE_ACTION,
+        "S1": NoCallWhy.SHORT_HISTORY,
+        "S2": NoCallWhy.NO_CLOSE,
+        "S3": NoCallWhy.NO_CLOSE,
+        "S4": NoCallWhy.CORPORATE_ACTION,
     }
     assert "S5" not in found
 

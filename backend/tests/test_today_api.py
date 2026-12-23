@@ -1,0 +1,92 @@
+"""`GET /api/today`: the newest stored day behind the portfolio lock, each order's progress,
+what changed since the day before, and why today's calls are not built yet."""
+
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from api_client import api_client, lock_portfolio
+from conftest import FakeClock
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+from test_daily_store import MONDAY, TUESDAY, at, everything, ids, next_session, run, sync
+
+from alphapulse.api import create_app
+from alphapulse.models import Instrument
+from alphapulse.settings import Settings
+
+__all__ = ["ids"]
+
+
+def instrument_id(engine: Engine, isin: str) -> int:
+    with Session(engine) as session:
+        return session.scalars(select(Instrument.id).where(Instrument.isin == isin)).one()
+
+
+def get(engine: Engine, when: datetime) -> Any:
+    clock = FakeClock(when, step=timedelta(0))
+    with api_client(create_app(Settings(), clock=clock)) as client:
+        response = client.get("/api/today")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+
+def test_today_needs_the_portfolio_unlock(clean_ops: Engine) -> None:
+    lock_portfolio(clean_ops)
+    clock = FakeClock(at(MONDAY, 9), step=timedelta(0))
+    with api_client(create_app(Settings(), clock=clock)) as client:
+        assert client.get("/api/today").status_code == 423
+
+
+def test_before_any_day_it_says_what_it_waits_for(clean_ops: Engine, ids: dict[int, int]) -> None:
+    body = get(clean_ops, at(MONDAY, 9))
+    assert body == {"waiting": "no_groww_sync", "groww_synced_at": None, "day": None}
+
+
+def test_a_built_day_lists_its_calls_with_orders_and_progress(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+
+    body = get(clean_ops, at(MONDAY, 9, 5))
+    assert body["waiting"] is None
+    day = body["day"]
+    assert (day["trade_date"], day["prices_session"]) == ("2025-06-02", "2025-05-30")
+    assert day["groww_synced_at"] == "2025-06-02T08:52:00+05:30"
+    assert (day["freed_cash"], day["pool"]) == ("0.00", 24)
+    verbs = {c["verb"] for c in day["calls"]}
+    assert {"sell", "buy", "hold"} <= verbs
+    sale = next(c for c in day["calls"] if c["verb"] == "sell" and c["order"] is not None)
+    assert sale["state"] == "open"
+    assert sale["later"] is None
+    assert set(sale["facts"]) >= {"rank", "close", "ema50", "ema200", "fund_rank"}
+    waiting = next(c for c in day["calls"] if c["verb"] == "buy")
+    assert (waiting["order"], waiting["later"], waiting["state"]) == (None, "no_cash", None)
+    assert day["since"] is None
+
+    sold = everything(ids)
+    del sold[instrument_id(clean_ops, sale["stock"]["isin"])]
+    sync(clean_ops, at(MONDAY, 16, 30), sold)
+    later = get(clean_ops, at(MONDAY, 17))
+    again = next(c for c in later["day"]["calls"] if c["stock"] == sale["stock"])
+    assert again["state"] == "done"
+
+
+def test_next_morning_before_groww_syncs_the_last_day_shows_and_says_why(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+    next_session(clean_ops, ids, MONDAY)
+
+    body = get(clean_ops, at(TUESDAY, 8, 30))
+    assert body["waiting"] == "groww_not_today"
+    assert body["day"]["trade_date"] == MONDAY.isoformat()
+
+    sync(clean_ops, at(TUESDAY, 8, 52), everything(ids))
+    assert get(clean_ops, at(TUESDAY, 8, 55))["waiting"] == "not_built"
+    run(clean_ops, at(TUESDAY, 9))
+    body = get(clean_ops, at(TUESDAY, 9))
+    assert body["waiting"] is None
+    assert body["day"]["since"]["previous"] == MONDAY.isoformat()
+    assert body["day"]["trade_date"] == date(2025, 6, 3).isoformat()
