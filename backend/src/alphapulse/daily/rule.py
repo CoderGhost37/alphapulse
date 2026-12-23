@@ -49,6 +49,7 @@ MOST_SALES = 3
 MOST_BUYS = 2
 BUY_LIMIT_PCT = Decimal(1)
 # NSE's tick by price band since 15 Apr 2025: each band's upper end, exclusive, and its tick.
+# A stock's band for a month is set by its last close of the month before.
 TICKS = (
     (Decimal(250), Decimal("0.01")),
     (Decimal(1_000), Decimal("0.05")),
@@ -91,6 +92,8 @@ class Input:
     rank: int | None
     fund_rank: int | None
     conviction_rank: int | None
+    # Its last close of the month before the trade date's, which sets its tick for the month.
+    month_close: Decimal | None
     # A split, bonus or demerger is pending or too recent to trust the price or the count.
     corporate_action: bool
     # False when the Trend 20 board could not rank the stock for its history, whether it is in
@@ -275,10 +278,12 @@ def tick(price: Decimal) -> Decimal:
     return next(size for upper, size in TICKS if upper is None or price < upper)
 
 
-def limit_price(close: Decimal) -> Decimal:
-    """`BUY_LIMIT_PCT` over the close, down to its price band's tick."""
+def limit_price(close: Decimal, month_close: Decimal | None) -> Decimal:
+    """`BUY_LIMIT_PCT` over the close, down to the tick of the band last month's close puts the
+    stock in, or without that close, the band of the limit itself.
+    """
     raised = close * (HUNDRED + BUY_LIMIT_PCT) / HUNDRED
-    size = tick(raised)
+    size = tick(raised if month_close is None else month_close)
     return (raised / size).to_integral_value(ROUND_FLOOR) * size
 
 
@@ -451,7 +456,7 @@ def _buys(
         found = scored.found
         sector = found.stock.sector
         new = found.held <= 0
-        limit = limit_price(scored.close.price)
+        limit = limit_price(scored.close.price, found.month_close)
         wanted = _fit(slot - scored.value, limit)
         order: LimitOrder | BuyLater
         # With no stocks and no money freed, a slot is nothing: that is no money, not a price.
@@ -515,7 +520,7 @@ def day(
     candidates: list[_Scored] = []
     for s in scored:
         found = s.found
-        limit = limit_price(s.close.price)
+        limit = limit_price(s.close.price, found.month_close)
         keep = max(1, _shares(MOST_SLOTS * slot, s.close.price))
         if found.held <= 0:
             if s.facts.score >= ENTER:

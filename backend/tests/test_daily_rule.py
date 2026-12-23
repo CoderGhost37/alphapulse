@@ -42,8 +42,11 @@ def held(
     up: bool | None = True,
     sector: str | None = None,
     lots: tuple[OwnLot, ...] | None = None,
+    month_close: str | None = None,
 ) -> Input:
-    """A stock at `price`. `up` True is an uptrend, False a downtrend, None flat."""
+    """A stock at `price`, and at `month_close` at the end of last month, or `price` when
+    None. `up` True is an uptrend, False a downtrend, None flat.
+    """
     close = Decimal(price)
     if up is None:
         ema50, ema200 = close * Decimal("0.9"), close
@@ -60,6 +63,7 @@ def held(
         rank=rank,
         fund_rank=None,
         conviction_rank=None,
+        month_close=Decimal(month_close or price),
         corporate_action=False,
         eligible=True,
         lots=lots,
@@ -271,7 +275,7 @@ def test_a_new_buy_the_slot_cuts_under_half_a_slot_waits() -> None:
     found = by_symbol(
         rule.day(TODAY, SESSION, [*holds(19), candidate(1, price="4950")], Decimal(10_000))
     )["S1"]
-    assert rule.limit_price(Decimal(4_950)) == Decimal("4999.50")
+    assert rule.limit_price(Decimal(4_950), Decimal(4_950)) == Decimal("4999.50")
     assert isinstance(found, Buy) and found.order is BuyLater.ABOVE_SLOT
 
 
@@ -346,14 +350,33 @@ def test_buys_are_one_slot_from_freed_cash_at_most_two() -> None:
 
 def test_the_limit_rounds_down_to_its_price_bands_tick() -> None:
     # A DIVISLAB-like close: 1% over is 13,053.24, in the 10,000 to 20,000 band of ₹1 ticks.
-    assert rule.limit_price(Decimal(12_924)) == Decimal(13_053)
+    assert rule.limit_price(Decimal(12_924), Decimal(12_900)) == Decimal(13_053)
     # Under ₹250 the tick is a paisa: 1% over 123.45 is 124.6845.
-    assert rule.limit_price(Decimal("123.45")) == Decimal("124.68")
-    # 1% over 1,000 is 1,010, on a 10-paisa tick; 1% over 4,990 is 5,039.90, on 50 paise.
-    assert rule.limit_price(Decimal("999.99")) == Decimal("1009.90")
-    assert rule.limit_price(Decimal(4_990)) == Decimal("5039.50")
-    assert rule.limit_price(Decimal(25_000)) == Decimal(25_250)
-    assert rule.limit_price(Decimal(19_990)) == Decimal(20_185)
+    assert rule.limit_price(Decimal("123.45"), Decimal(120)) == Decimal("124.68")
+    # The band is last month's close's: 1% over 999.99 is 1,009.9899, on 5 paise from a month
+    # that ended at 990 and on 10 paise from one that ended at 1,000.
+    assert rule.limit_price(Decimal("999.99"), Decimal(990)) == Decimal("1009.95")
+    assert rule.limit_price(Decimal("999.99"), Decimal(1_000)) == Decimal("1009.90")
+    assert rule.limit_price(Decimal(4_990), Decimal(5_000)) == Decimal("5039.50")
+    assert rule.limit_price(Decimal(25_000), Decimal(25_000)) == Decimal(25_250)
+    # Without last month's close, the band is the limit's own.
+    assert rule.limit_price(Decimal(19_990), None) == Decimal(20_185)
+
+
+def test_a_buys_tick_comes_from_last_months_close() -> None:
+    # It ended last month at 1,010, in the band of 10-paisa ticks, and closed at 985.30: 1% over
+    # is 995.153, which the 5-paisa tick of its own band would round to 995.15.
+    found = by_symbol(
+        rule.day(
+            TODAY,
+            SESSION,
+            [*holds(20), candidate(1, price="985.30", month_close="1010")],
+            Decimal(40_000),
+        )
+    )["S1"]
+    assert isinstance(found, Buy) and isinstance(found.order, LimitOrder)
+    assert found.order.limit == Decimal("995.10")
+    assert found.order.limit % Decimal("0.10") == 0
 
 
 def test_buys_stop_when_freed_cash_runs_out() -> None:

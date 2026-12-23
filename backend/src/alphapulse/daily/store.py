@@ -258,6 +258,10 @@ def _inputs(
     lots = trends.own_lots(
         session, broker, {s.isin: s.instrument_id for s, held in stocks if held > 0}, today
     )
+    # NSE sets a stock's tick for the month from its last close of the month before.
+    month_closes = trends.closes(
+        session, [s.isin for s, _ in stocks], _closing(today.replace(day=1) - timedelta(days=1))
+    )
     inputs = []
     for stock, held in stocks:
         reading = read.get(stock.instrument_id)
@@ -273,6 +277,9 @@ def _inputs(
                 ema200=None if reading is None else reading.ema[200].value,
                 from_high=None if reading is None else reading.range_52w.from_high,
                 rank=None if standing is None else standing.rank,
+                month_close=None
+                if stock.isin not in month_closes
+                else month_closes[stock.isin].price,
                 fund_rank=consensus.get(stock.isin),
                 conviction_rank=conviction.get(stock.isin),
                 corporate_action=stock.instrument_id in moved,
