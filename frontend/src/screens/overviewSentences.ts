@@ -242,10 +242,6 @@ export function soonLine(name: string, shares: string): string {
   return `${name}, ${shares}`
 }
 
-export function cashLine(cash: string, on: string): string {
-  return `Cash in Groww, as you stated it on ${formatIstDate(on)}: ${formatRupees(cash)}. It sits outside the ring, because Groww’s holdings read has no cash.`
-}
-
 export function unpricedLine(names: readonly string[]): string | null {
   if (names.length === 0) return null
   return `No price is stored yet for ${listed(names)}, so ${names.length === 1 ? 'it is' : 'they are'} left out.`
@@ -256,8 +252,6 @@ export function unknownListsLine(fundList: boolean, trendCalm: boolean): string 
   if (missing.length === 0) return null
   return `The ${missing.join(' and the ')} ${missing.length === 1 ? 'is' : 'are'} not stored yet, so ${missing.length === 1 ? 'its' : 'their'} stocks count as other stocks.`
 }
-
-export const CASH_UNKNOWN = 'The plan could not be read, so any cash you stated in Groww is not shown.'
 
 /** `The fund list could not be read, so its stocks count as other stocks.` Null when both were read. */
 export function unreadableListsLine(fundList: boolean, trendCalm: boolean): string | null {

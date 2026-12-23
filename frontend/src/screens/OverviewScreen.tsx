@@ -30,7 +30,6 @@ import { formatInr, formatIstDate, formatIstMonth, formatRupees, formatShares } 
 import {
   ALL_DONE,
   WORDS,
-  CASH_UNKNOWN,
   FRESH_SOURCES,
   FUND_RECORD,
   FUND_RULE,
@@ -50,7 +49,6 @@ import {
   allowanceAbout,
   allowanceLine,
   asOfLine,
-  cashLine,
   chartShortLine,
   freshDay,
   freshState,
@@ -81,7 +79,7 @@ import {
   unpricedLine,
   unvouchedLines,
 } from './overviewSentences'
-import { WAITING, WORDS as TODAY_WORDS, VERB_TAG, amountLine, orderLine, sharesLine, staleLine, todaysOrders } from './todaySentences'
+import { WORDS as TODAY_WORDS, VERB_TAG, amountLine, orderLine, sharesLine, todaysOrders, waitingText } from './todaySentences'
 import styles from './OverviewScreen.module.css'
 
 export function OverviewScreen() {
@@ -161,9 +159,9 @@ function NextStepsCard() {
   let body: ReactNode
   if (today.isError) body = <Reason text={today.error.message} />
   else if (data === undefined) body = <p role="status" className={styles.text}>{WORDS.loadingSteps}</p>
-  else if (data.day === null) body = <p className={styles.text}>{WAITING[data.waiting ?? 'not_built']}</p>
+  else if (data.day === null) body = <p className={styles.text}>{waitingText(data.waiting ?? 'not_built')}</p>
   // An earlier day's orders are not today's to place: Today shows them under its banner.
-  else if (data.waiting !== null) body = <p className={styles.text}>{staleLine(data.waiting, data.day.trade_date)}</p>
+  else if (data.waiting !== null) body = <p className={styles.text}>{waitingText(data.waiting)}</p>
   else body = <Orders orders={todaysOrders(data.day)} />
   return (
     <Card title={WORDS.nextSteps} description={WORDS.nextStepsAbout} className={styles.card}>
@@ -327,11 +325,9 @@ function WhereCard({ where }: { where: OverviewWhere }) {
           centre={{ value: formatInr(where.total, { compact: true }), label: WORDS.inAll }}
         />
       )}
-      {where.cash !== null && where.cash_on !== null && <p className={styles.text}>{cashLine(where.cash, where.cash_on)}</p>}
       {unpriced && <p className={styles.small}>{unpriced}</p>}
       {lists && <p className={styles.small}>{lists}</p>}
       {unreadable && <p className={styles.attention}>{unreadable}</p>}
-      {where.cash_unknown && <p className={styles.small}>{CASH_UNKNOWN}</p>}
       <UnvouchedNote items={where.unvouched} />
       <More to="/portfolio">{WORDS.seeHoldings}</More>
     </Card>

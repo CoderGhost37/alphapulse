@@ -7,10 +7,8 @@ import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Page } from '../components/Page'
 import { formatRupees } from '../lib/format'
 import {
-  METHOD,
   SALES_ABOUT,
   VERB_TAG,
-  WAITING,
   WORDS,
   amountLine,
   buysAbout,
@@ -21,7 +19,9 @@ import {
   holdingsLines,
   isSaleOrBuy,
   laterLine,
+  method,
   orderLine,
+  ordersHeading,
   pacingLine,
   reasons,
   rowReason,
@@ -31,6 +31,7 @@ import {
   taxLead,
   todaysOrders,
   waitLines,
+  waitingText,
   type Mark,
 } from './todaySentences'
 import styles from './TodayScreen.module.css'
@@ -44,7 +45,7 @@ export function TodayScreen() {
       {today.isError && <LoadFailed message={today.error.message} onRetry={() => void today.refetch()} retrying={today.isFetching} />}
       {data && data.day === null && (
         <EmptyState icon={CalendarDays} title={WORDS.noDay}>
-          <p>{WAITING[data.waiting ?? 'not_built']}</p>
+          <p>{waitingText(data.waiting ?? 'not_built')}</p>
         </EmptyState>
       )}
       {data && data.day !== null && <Day day={data.day} waiting={data.waiting} />}
@@ -67,11 +68,11 @@ function Day({ day, waiting }: { day: TodayDay; waiting: DayWaiting | null }) {
       {orders.length > 0 && (
         <section aria-labelledby="do-today">
           <h2 id="do-today" className={styles.heading}>
-            {WORDS.doToday}
+            {ordersHeading(day, stale)}
           </h2>
           <div className={styles.list}>
             {orders.map((call) => (
-              <Order key={call.stock.isin} call={call} day={day} />
+              <Order key={call.stock.isin} call={call} day={day} stale={stale} />
             ))}
           </div>
           <p className={styles.small}>{pacingLine(day)}</p>
@@ -86,7 +87,7 @@ function Day({ day, waiting }: { day: TodayDay; waiting: DayWaiting | null }) {
         </h2>
         <table className={styles.list}>
           <tbody>
-            {holdingsLines(day).map((line) => (
+            {holdingsLines(day, stale).map((line) => (
               <tr key={line.label}>
                 <td className={styles.cell}>
                   <b>{line.label}</b> <span className={styles.muted}>{line.detail}</span>
@@ -107,12 +108,12 @@ function Day({ day, waiting }: { day: TodayDay; waiting: DayWaiting | null }) {
         </section>
       )}
 
-      <p className={styles.note}>{METHOD}</p>
+      <p className={styles.note}>{method(day)}</p>
     </div>
   )
 }
 
-function Order({ call, day }: { call: TodaySale | TodayBuy; day: TodayDay }) {
+function Order({ call, day, stale }: { call: TodaySale | TodayBuy; day: TodayDay; stale: boolean }) {
   const tone = call.verb === 'buy' ? styles.buy : styles.sell
   return (
     <article className={styles.order} aria-label={`${VERB_TAG[call.verb]} ${call.stock.symbol}`}>
@@ -126,7 +127,7 @@ function Order({ call, day }: { call: TodaySale | TodayBuy; day: TodayDay }) {
         </div>
         <div className={`${styles.amount} tabular`}>
           <b>{amountLine(call)}</b>
-          <span className={styles.muted}>{orderLine(call)}</span>
+          <span className={styles.muted}>{orderLine(call, stale)}</span>
         </div>
       </div>
       <details className={styles.details}>
@@ -145,8 +146,8 @@ function Order({ call, day }: { call: TodaySale | TodayBuy; day: TodayDay }) {
 }
 
 const MARKS: Record<Mark, { sign: string; label: string }> = {
-  for: { sign: '+', label: 'For the call:' },
-  against: { sign: '−', label: 'Against holding:' },
+  for: { sign: '+', label: 'In its favour:' },
+  against: { sign: '−', label: 'Against it:' },
   context: { sign: '○', label: 'Context:' },
 }
 
@@ -201,7 +202,7 @@ function ComingUp({ day }: { day: TodayDay }) {
               <p>{SALES_ABOUT}</p>
               <ul className={styles.plain}>
                 {sales.map((s) => (
-                  <li key={s.stock.isin}>{laterLine(s)}</li>
+                  <li key={s.stock.isin}>{laterLine(s, day)}</li>
                 ))}
               </ul>
             </div>
@@ -214,7 +215,7 @@ function ComingUp({ day }: { day: TodayDay }) {
               <p>{buysAbout(day)}</p>
               <ul className={styles.plain}>
                 {buys.map((b) => (
-                  <li key={b.stock.isin}>{laterLine(b)}</li>
+                  <li key={b.stock.isin}>{laterLine(b, day)}</li>
                 ))}
               </ul>
             </div>

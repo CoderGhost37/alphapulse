@@ -249,7 +249,8 @@ describe('Overview', () => {
   it('shows no orders from an earlier day, only why today’s are not out', async () => {
     stub(overview(), {}, today({ waiting: 'not_trading_day' }))
     renderApp('/overview')
-    expect(await screen.findByText('The market is closed today. These are the calls of Wed 23 Dec 2026.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(await screen.findByText('The market is closed today.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    expect(card('Next steps').queryByText(/These are the calls of/)).not.toBeInTheDocument()
     expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
   })
 
@@ -381,7 +382,7 @@ describe('Overview', () => {
     expect(card.getAllByText(/Flexi Fund, 12.345 units/)).toHaveLength(2)
   })
 
-  it('names every kind in the ring with rupees and percent, and the cash he stated outside it', async () => {
+  it('names every kind in the ring with rupees and percent, and no cash he can no longer state', async () => {
     stub(overview())
     renderApp('/overview')
     await ready()
@@ -392,7 +393,7 @@ describe('Overview', () => {
       'Stocks on both lists₹24,0003.9%',
       'Mutual funds₹3,00,00048.1%',
     ])
-    expect(where.getByText(/Cash in Groww, as you stated it on 20 Nov 2026: ₹24,000/)).toBeInTheDocument()
+    expect(where.queryByText(/Cash in Groww/)).not.toBeInTheDocument()
     expect(where.getByText('₹6.24 L')).toBeInTheDocument()
     expect(where.getByText(/The Trend 20 list is not stored yet/)).toBeInTheDocument()
   })
@@ -456,7 +457,7 @@ describe('Overview', () => {
     await ready()
     const ring = card('Where your money is')
     expect(ring.getByText('The fund list could not be read, so its stocks count as other stocks.')).toBeInTheDocument()
-    expect(ring.getByText('The plan could not be read, so any cash you stated in Groww is not shown.')).toBeInTheDocument()
+    expect(ring.queryByText(/any cash you stated/)).not.toBeInTheDocument()
     expect(ring.queryByText(/fund list (and the Trend 20 list )?(is|are) not stored yet/)).toBeNull()
   })
 

@@ -48,7 +48,7 @@ describe('Today with calls', () => {
     expect(first.getByText('49 of 130')).toBeInTheDocument()
     expect(first.getByText('≈ ₹60,500')).toBeInTheDocument()
     expect(first.getByText('market order')).toBeInTheDocument()
-    expect(first.getByText(/One order sells at most two slots/)).toBeInTheDocument()
+    expect(first.getByText(/One order sells at most 2 slots/)).toBeInTheDocument()
     expect(order('SELL TMPV').getByText('all 104')).toBeInTheDocument()
     expect(screen.getByText(/^At most 3 sales and 2 buys a day\./)).toBeInTheDocument()
   })
@@ -64,7 +64,7 @@ describe('Today with calls', () => {
     await userEvent.click(summary)
     expect(details).toHaveAttribute('open')
     expect(first.getByText(/Momentum: rank 150 of the 200 most traded stocks/)).toBeInTheDocument()
-    expect(first.getByText(/Trend: ₹1,235 is under its 200-day average/)).toBeInTheDocument()
+    expect(first.getByText('Trend: ₹1,235 is under its 50-day average of ₹1,300 and under its 200-day average of ₹1,350; the 50-day is under the 200-day.')).toBeInTheDocument()
     expect(first.getByText('Oldest shares first, on these 49:', { exact: false })).toBeInTheDocument()
     expect(first.getByText('−₹600', { exact: false })).toBeInTheDocument()
   })
@@ -99,12 +99,45 @@ describe('Today with calls', () => {
     expect(screen.getByText('JPL: too little clean history to rank')).toBeInTheDocument()
   })
 
-  it('words a trim by what it keeps', async () => {
-    stub(today({ day: day({ calls: [trim()] }) }))
+  it('words a trim by what it keeps, with the rule’s numbers from the API', async () => {
+    stub(today({ day: day({ calls: [trim()], trim_slots: '3', order_slots: 4 }) }))
     renderApp('/')
     await headline('Today, Wed 23 Dec 2026: 1 trim')
-    expect(order('TRIM HDFCBANK').getByText('25 of 60')).toBeInTheDocument()
-    expect(order('TRIM HDFCBANK').getByText(/so it is trimmed to 35 shares/)).toBeInTheDocument()
+    const row = order('TRIM HDFCBANK')
+    expect(row.getByText('25 of 60')).toBeInTheDocument()
+    expect(row.getByText('Worth more than 3 slots of ₹30,700, so it is trimmed to 35 shares; it still scores too low to keep it larger.')).toBeInTheDocument()
+    await userEvent.click(row.getByText('Why, and tax'))
+    expect(row.getAllByText('In its favour:').length).toBeGreaterThan(0)
+    expect(row.queryByText('For the call:')).not.toBeInTheDocument()
+  })
+
+  it('says young gains, not the order cap, are why a sale leaves shares', async () => {
+    const waiting = sell({ held: '130', order: { shares: 118, amount: '145730.00' }, tax: { short_gain: '0.00', long_gain: '-3000.00', waits: [{ quantity: '10', long_term_from: '2027-09-02' }], behind: '2' } })
+    stub(today({ day: day({ calls: [waiting] }) }))
+    renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 1 sell')
+    const row = order('SELL RELIANCE')
+    expect(row.getByText(/The other 12 shares wait until young gains turn long-term, the first on 2 Sep 2027\./)).toBeInTheDocument()
+    expect(row.queryByText(/One order sells at most/)).not.toBeInTheDocument()
+  })
+
+  it('states the trend’s real comparisons and a high it is at', async () => {
+    const at = buy({ facts: { ...buy().facts, close: '95.00', ema50: '90.00', ema200: '100.00', trend: 0, from_high: '-0.4' } })
+    stub(today({ day: day({ calls: [at] }) }))
+    renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 1 buy')
+    const row = order('BUY ETERNAL')
+    await userEvent.click(row.getByText('Why'))
+    expect(row.getByText('Trend: ₹95 is above its 50-day average of ₹90 and under its 200-day average of ₹100; the 50-day is under the 200-day.')).toBeInTheDocument()
+    expect(row.getByText('It is at its 52-week high.')).toBeInTheDocument()
+  })
+
+  it('says the backtest tested the signal, not the pacing or sizing', async () => {
+    stub(today())
+    renderApp('/')
+    await headline(/2 sells/)
+    expect(screen.getByText(/The backtest tested this signal, the momentum and trend bands: from June 2006 to November 2026 it made 21\.5% a year/)).toBeInTheDocument()
+    expect(screen.getByText(/The pacing of a few orders a day, the cap on one sale order and the sizing are choices it did not test\./)).toBeInTheDocument()
   })
 
   it('says what Groww shows done or partly done', async () => {
@@ -121,11 +154,11 @@ describe('Today with calls', () => {
     await headline(/2 sells/)
     const coming = within(screen.getByRole('region', { name: 'Coming up' }))
     await userEvent.click(coming.getByText('2 more sales over the next sessions: ASIANPAINT and LT'))
-    expect(coming.getByText('ASIANPAINT: every share that could go is a young gain that waits to turn long-term.')).toBeInTheDocument()
+    expect(coming.getByText('ASIANPAINT: every share that could go is a young gain that waits to turn long-term: 12 shares from 8 Oct 2027.')).toBeInTheDocument()
     expect(coming.getByText('LT: waits its turn.')).toBeInTheDocument()
     await userEvent.click(coming.getByText('Buys, first in line: ETERNAL, DIVISLAB and ACUTAAS'))
     expect(coming.getByText('ETERNAL: waits for money from a sale.')).toBeInTheDocument()
-    expect(coming.getByText('ACUTAAS: waits: its sector already has five stocks.')).toBeInTheDocument()
+    expect(coming.getByText('ACUTAAS: waits: its sector already has 5 stocks.')).toBeInTheDocument()
   })
 
   it('sums the holdings by what Today says of them', async () => {
@@ -157,18 +190,32 @@ describe('Today with nothing to place', () => {
     expect(screen.getByRole('region', { name: 'Your holdings' })).toBeInTheDocument()
   })
 
-  it('shows the last day under a banner while today’s calls wait', async () => {
-    stub(today({ waiting: 'not_trading_day' }))
+  it('shows the last day under a banner, as that day’s orders and not today’s', async () => {
+    stub(today({ waiting: 'not_trading_day', day: day({ calls: [...day().calls, buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))
     renderApp('/')
-    await headline('Wed 23 Dec 2026: 2 sells')
+    await headline('Wed 23 Dec 2026: 2 sells and 1 buy')
     expect(screen.getByText('The market is closed today. These are the calls of Wed 23 Dec 2026.')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Do today' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Orders of Wed 23 Dec 2026' })).toBeInTheDocument()
+    expect(order('BUY BEL').getByText('limit ₹336.35, that day only')).toBeInTheDocument()
+    expect(screen.queryByText(/today only/)).not.toBeInTheDocument()
+    expect(screen.getByText('4 stocks, 2 on Wed 23 Dec 2026')).toBeInTheDocument()
   })
 
-  it('says why there are no calls yet', async () => {
-    stub(today({ waiting: 'groww_not_today', groww_synced_at: null, day: null }))
-    renderApp('/')
-    expect(await screen.findByText('No calls yet', {}, { timeout: 10_000 })).toBeInTheDocument()
-    expect(screen.getByText('Groww has not synced your holdings today yet. It syncs at 08:50.')).toBeInTheDocument()
+  it('says Groww’s sync time only before it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-23T02:00:00Z'))
+      stub(today({ waiting: 'groww_not_today', groww_synced_at: null, day: null }))
+      const early = renderApp('/')
+      expect(await screen.findByText('Groww has not synced your holdings today yet. It syncs at 08:50.', {}, { timeout: 10_000 })).toBeInTheDocument()
+      early.unmount()
+      vi.setSystemTime(new Date('2026-12-23T05:00:00Z'))
+      renderApp('/')
+      expect(await screen.findByText('Groww has not synced your holdings today yet.', {}, { timeout: 10_000 })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('says a day not built by the last build is missed', async () => {

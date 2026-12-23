@@ -1,6 +1,6 @@
 import Big from 'big.js'
-import type { BuyLater, DayWaiting, NoCallWhy, SaleLater, TodayBuy, TodayCall, TodayDay, TodayFacts, TodayHedge, TodaySale, TodaySince } from '../api/today'
-import { formatAboutInr, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatShares } from '../lib/format'
+import type { BuyLater, DayWaiting, NoCallWhy, TodayBuy, TodayCall, TodayDay, TodayFacts, TodayHedge, TodaySale, TodaySince } from '../api/today'
+import { formatAboutInr, formatInr, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatShares } from '../lib/format'
 
 /** Every sentence Today shows, one function per sentence. */
 
@@ -25,11 +25,21 @@ export const WORDS = {
 
 export const VERB_TAG = { sell: 'SELL', trim: 'TRIM', buy: 'BUY' } as const
 
-/** Why today's calls are not built, in his words. */
-export const WAITING: Record<DayWaiting, string> = {
+/** Groww's morning sync, as `HH:MM` in IST. */
+const GROWW_SYNC = '08:50'
+
+const istClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+
+/** Why today's calls are not built, in his words, at `now`. */
+export function waitingText(waiting: DayWaiting, now: Date = new Date()): string {
+  if (waiting === 'groww_not_today' && istClock.format(now) < GROWW_SYNC) return `${WAITING.groww_not_today} It syncs at ${GROWW_SYNC}.`
+  return WAITING[waiting]
+}
+
+const WAITING: Record<DayWaiting, string> = {
   not_trading_day: 'The market is closed today.',
   no_groww_sync: 'Groww has not synced your holdings yet.',
-  groww_not_today: 'Groww has not synced your holdings today yet. It syncs at 08:50.',
+  groww_not_today: 'Groww has not synced your holdings today yet.',
   incomplete_groww_sync: 'Groww’s latest sync left a holding unsaved, so it is not your whole book.',
   no_prices: 'The previous session’s closing prices are not all stored yet.',
   not_built: 'Everything is in. Today’s calls are built within ten minutes.',
@@ -38,7 +48,12 @@ export const WAITING: Record<DayWaiting, string> = {
 
 /** `The market is closed today. These are the calls of Fri 19 Dec 2026.` */
 export function staleLine(waiting: DayWaiting, day: string): string {
-  return `${WAITING[waiting]} These are the calls of ${formatIstWeekdayDate(day)}.`
+  return `${waitingText(waiting)} These are the calls of ${formatIstWeekdayDate(day)}.`
+}
+
+/** The orders' heading: `Do today`, or `Orders of Tue 22 Dec 2026` for an earlier day. */
+export function ordersHeading(day: TodayDay, stale: boolean): string {
+  return stale ? `Orders of ${formatIstWeekdayDate(day.trade_date)}` : WORDS.doToday
 }
 
 function plural(count: number, one: string, many: string = `${one}s`): string {
@@ -87,11 +102,11 @@ export function pacingLine(day: TodayDay): string {
 /** `49 of 130`, `all 104`, `36 shares`, or `26 more to your 10` for the rest of a buy. */
 export function sharesLine(call: TodaySale | TodayBuy): string {
   if (call.order === null) return ''
+  const shares = formatQuantity(String(call.order.shares))
   if (call.verb === 'buy') {
-    const held = new Big(call.held)
-    return held.gt(0) ? `${formatQuantity(String(call.order.shares))} more to your ${formatQuantity(call.held)}` : formatShares(call.order.shares)
+    return new Big(call.held).gt(0) ? `${shares} more to your ${formatQuantity(call.held)}` : formatShares(call.order.shares)
   }
-  return new Big(call.held).eq(call.order.shares) ? `all ${call.order.shares}` : `${call.order.shares} of ${call.held}`
+  return new Big(call.held).eq(call.order.shares) ? `all ${shares}` : `${shares} of ${formatQuantity(call.held)}`
 }
 
 /** `≈ ₹60,500` for a sale; `up to ₹12,109` for a buy at its limit. */
@@ -100,10 +115,10 @@ export function amountLine(call: TodaySale | TodayBuy): string {
   return call.verb === 'buy' ? `up to ${formatAboutInr(call.order.amount)}` : `≈ ${formatAboutInr(call.order.amount)}`
 }
 
-/** `market order`, or `limit ₹336.35, today only`. */
-export function orderLine(call: TodaySale | TodayBuy): string {
+/** `market order`, or `limit ₹336.35, today only`; `that day only` for an earlier day's. */
+export function orderLine(call: TodaySale | TodayBuy, stale = false): string {
   if (call.order === null) return ''
-  if (call.verb === 'buy') return `limit ₹${call.order.limit}, today only`
+  if (call.verb === 'buy') return `limit ${formatInr(call.order.limit)}, ${stale ? 'that day only' : 'today only'}`
   return WORDS.market
 }
 
@@ -112,20 +127,41 @@ function momentumPhrase(facts: TodayFacts, pool: number): string {
 }
 
 function trendPhrase(trend: number): string {
-  if (trend > 0) return 'in an uptrend'
-  if (trend < 0) return 'below both its 50- and 200-day averages'
+  if (trend > 0) return 'in an uptrend: it and its 50-day average are above the 200-day'
+  if (trend < 0) return 'in a downtrend: it and its 50-day average are under the 200-day'
   return 'its trend is mixed'
+}
+
+function slots(count: number | string): string {
+  return `${formatQuantity(String(count))} ${new Big(count).eq(1) ? 'slot' : 'slots'}`
+}
+
+/** The shares today's sale leaves of what it wants to sell, and whether young gains are why. */
+function remainder(call: TodaySale): { left: Big; waiting: Big } {
+  const wanted = new Big(call.held).minus(call.verb === 'trim' ? call.keep : 0)
+  const left = wanted.minus(call.order?.shares ?? 0)
+  if (call.tax === null) return { left, waiting: new Big(0) }
+  const waiting = call.tax.waits.reduce((total, w) => total.plus(w.quantity), new Big(call.tax.behind))
+  return { left, waiting: waiting.gt(0) && left.eq(waiting) ? waiting : new Big(0) }
+}
+
+/** `The other 12 shares wait until young gains turn long-term, the first on 8 Oct 2027.` */
+function waitingReason(call: TodaySale, waiting: Big): string {
+  const first = call.tax?.waits[0]
+  const when = first === undefined ? '' : `, the first on ${formatIstDate(first.long_term_from)}`
+  return `The other ${formatShares(waiting.toString())} ${waiting.eq(1) ? 'waits' : 'wait'} until young gains turn long-term${when}.`
 }
 
 /** The one reason a row shows. */
 export function rowReason(call: TodaySale | TodayBuy, day: TodayDay): string {
   const lead = `${momentumPhrase(call.facts, day.pool)}, ${trendPhrase(call.facts.trend)}.`
   if (call.verb === 'buy') return new Big(call.held).gt(0) ? `${lead} An earlier buy filled only in part; this buys the rest of the slot.` : lead
+  const { left, waiting } = remainder(call)
+  const rest = waiting.gt(0) ? ` ${waitingReason(call, waiting)}` : left.gt(0) ? ` One order sells at most ${slots(day.order_slots)}, so the rest goes on later days.` : ''
   if (call.verb === 'trim') {
-    return `Worth more than two slots of ${formatAboutInr(day.slot)}, so it is trimmed to ${formatShares(call.keep)}; it still scores too low to keep it larger.`
+    return `Worth more than ${slots(day.trim_slots)} of ${formatAboutInr(day.slot)}, so it is trimmed to ${formatShares(call.keep)}; it still scores too low to keep it larger.${rest}`
   }
-  const steps = call.order !== null && new Big(call.held).gt(call.order.shares) ? ' One order sells at most two slots, so the rest goes on later days.' : ''
-  return `${lead}${steps}`
+  return `${lead}${rest}`
 }
 
 export type Mark = 'for' | 'against' | 'context'
@@ -153,21 +189,23 @@ export function reasons(call: TodaySale | TodayBuy, pool: number): Reason[] {
     { mark: mark(f.trend), text: trendReason(f) },
   ]
   if (f.from_high !== null) {
-    const below = new Big(f.from_high).abs()
-    found.push({ mark: 'context', text: below.eq(0) ? 'It closed at its 52-week high.' : `It is ${formatPercent(below.toString(), { decimals: 0 })} under its 52-week high.` })
+    const below = new Big(f.from_high).abs().round(0, Big.roundHalfUp)
+    found.push({ mark: 'context', text: below.eq(0) ? 'It is at its 52-week high.' : `It is ${formatPercent(below.toString(), { decimals: 0 })} under its 52-week high.` })
   }
   const funds = fundsReason(f, call.verb === 'buy')
   if (funds !== null) found.push({ mark: 'context', text: funds })
   return found
 }
 
+function against(a: string, b: string): string {
+  const cmp = new Big(a).cmp(b)
+  return cmp > 0 ? 'above' : cmp < 0 ? 'under' : 'at'
+}
+
+/** `Trend: ₹95 is above its 50-day average of ₹90 and under its 200-day average of ₹100; the 50-day is under the 200-day.` */
 function trendReason(f: TodayFacts): string {
   const close = formatRupees(f.close)
-  const ema200 = formatRupees(f.ema200)
-  const ema50 = formatRupees(f.ema50)
-  const where = new Big(f.close).gt(f.ema200) ? 'over' : 'under'
-  const fifty = new Big(f.ema50).gt(f.ema200) ? 'over' : 'under'
-  return `Trend: ${close} is ${where} its 200-day average of ${ema200}, and the 50-day average of ${ema50} is ${fifty} it.`
+  return `Trend: ${close} is ${against(f.close, f.ema50)} its 50-day average of ${formatRupees(f.ema50)} and ${against(f.close, f.ema200)} its 200-day average of ${formatRupees(f.ema200)}; the 50-day is ${against(f.ema50, f.ema200)} the 200-day.`
 }
 
 function fundsReason(f: TodayFacts, buy: boolean): string | null {
@@ -183,7 +221,7 @@ function fundsReason(f: TodayFacts, buy: boolean): string | null {
 export function taxLead(call: TodaySale): string | null {
   if (call.order === null) return null
   if (call.tax === null) return 'No tax figure: your imported trades do not account for the shares Groww shows.'
-  return `Oldest shares first, on these ${call.order.shares}:`
+  return `Oldest shares first, on these ${formatQuantity(String(call.order.shares))}:`
 }
 
 /** `10 shares wait until 2 Sep 2027, when they turn long-term.` */
@@ -194,22 +232,24 @@ export function waitLines(call: TodaySale): string[] {
   return lines
 }
 
-const SALE_LATER: Record<SaleLater, string> = {
-  paced: 'waits its turn',
-  long_term: 'every share that could go is a young gain that waits to turn long-term',
+function saleLater(call: TodaySale): string {
+  if (call.later === 'paced') return 'waits its turn'
+  const waits = call.tax?.waits ?? []
+  const when = waits.map((w) => `${formatShares(w.quantity)} from ${formatIstDate(w.long_term_from)}`)
+  return `every share that could go is a young gain that waits to turn long-term${when.length === 0 ? '' : `: ${listed(when, 6)}`}`
 }
 
-const BUY_LATER: Record<BuyLater, string> = {
-  no_cash: 'waits for money from a sale',
-  paced: 'waits its turn',
-  sector_cap: 'waits: its sector already has five stocks',
-  above_slot: 'one share costs more than a slot',
+function buyLater(later: BuyLater, day: TodayDay): string {
+  if (later === 'no_cash') return 'waits for money from a sale'
+  if (later === 'paced') return 'waits its turn'
+  if (later === 'sector_cap') return `waits: its sector already has ${formatQuantity(String(day.sector_cap))} stocks`
+  return 'one share costs more than a slot'
 }
 
 /** `HINDCOPPER: waits its turn.` */
-export function laterLine(call: TodaySale | TodayBuy): string {
-  if (call.verb === 'buy') return `${call.stock.symbol}: ${call.later === null ? '' : BUY_LATER[call.later]}.`
-  return `${call.stock.symbol}: ${call.later === null ? '' : SALE_LATER[call.later]}.`
+export function laterLine(call: TodaySale | TodayBuy, day: TodayDay): string {
+  if (call.later === null) return `${call.stock.symbol}.`
+  return `${call.stock.symbol}: ${call.verb === 'buy' ? buyLater(call.later, day) : saleLater(call)}.`
 }
 
 export function comingSalesTitle(sales: readonly TodaySale[]): string {
@@ -220,9 +260,10 @@ export function comingBuysTitle(buys: readonly TodayBuy[]): string {
   return `Buys, first in line: ${listed(buys.map((b) => b.stock.symbol), 5)}`
 }
 
-/** `Each is in the top 20 ... About ₹30,700 each (your stocks divided by 20).` */
+/** `Each ranks in the top 20 ... About ₹30,700 each: your stocks and freed money divided by 20.` */
 export function buysAbout(day: TodayDay): string {
-  return `Each ranks in the top 20 by momentum and is in an uptrend. Ties go to the stock fund managers hold most. About ${formatAboutInr(day.slot)} each: your stocks and freed money divided by 20.`
+  const top = formatQuantity(String(day.buy_rank))
+  return `Each ranks in the top ${top} by momentum and is in an uptrend. Ties go to the stock fund managers hold most. About ${formatAboutInr(day.slot)} each: your stocks and freed money divided by ${formatQuantity(String(day.slots))}.`
 }
 
 export const SALES_ABOUT = 'Each keeps its call until it is sold or the reasons change.'
@@ -245,7 +286,7 @@ function sum(values: readonly string[]): string {
 }
 
 /** The four summary lines of Your holdings, each left out when empty. */
-export function holdingsLines(day: TodayDay): HoldingsLine[] {
+export function holdingsLines(day: TodayDay, stale = false): HoldingsLine[] {
   const lines: HoldingsLine[] = []
   const holds = day.calls.filter((c) => c.verb === 'hold')
   const topped = day.calls.filter((c): c is TodayBuy => c.verb === 'buy' && new Big(c.held).gt(0))
@@ -257,7 +298,7 @@ export function holdingsLines(day: TodayDay): HoldingsLine[] {
   if (sales.length > 0) {
     const placed = sales.filter((s) => s.order !== null).length
     const value = sum(sales.map((s) => new Big(s.held).times(s.facts.close).toString()))
-    lines.push({ label: WORDS.sell, detail: `${plural(sales.length, 'stock')}, ${placed} today`, value })
+    lines.push({ label: WORDS.sell, detail: `${plural(sales.length, 'stock')}, ${placed} ${stale ? `on ${formatIstWeekdayDate(day.trade_date)}` : 'today'}`, value })
   }
   const none = day.calls.filter((c) => c.verb === 'no_call')
   if (none.length > 0) {
@@ -287,8 +328,12 @@ export function sinceLine(since: TodaySince | null): string | null {
   return `Since ${formatIstWeekdayDate(since.previous)}: ${parts.join(' ')}`
 }
 
-export const METHOD =
-  'How the calls are made: each morning, every stock’s momentum rank (12- and 6-month return for its risk, among the 200 most traded stocks) and its price trend against its 50- and 200-day averages. Buy at rank 1 to 20 in an uptrend; sell when both have turned, or one has turned badly. From June 2006 to November 2026 this rule made 21.5% a year after costs, with a worst fall of 63%, against 20.1% and 75% for Trend 20, with 36 trades a year. One path, survivors only, no dividends: the edge is not proven. Fund managers’ holdings only break a tie between buys. You place every order in Groww.'
+/** How the calls are made, and what the backtest did and did not test. */
+export function method(day: TodayDay): string {
+  const pct = (value: string) => formatPercent(value, { decimals: 1 })
+  const fall = (value: string) => formatPercent(value, { decimals: 0 })
+  return `How the calls are made: each morning, every stock’s momentum rank (12- and 6-month return for its risk, among the ${formatQuantity(String(day.pool))} most traded stocks) and its price trend against its 50- and 200-day averages. Buy at rank 1 to ${formatQuantity(String(day.buy_rank))} in an uptrend; sell when both have turned, or one has turned badly. The backtest tested this signal, the momentum and trend bands: from June 2006 to November 2026 it made ${pct('21.46')} a year after costs, with a worst fall of ${fall('63.1')}, against ${pct('20.05')} and ${fall('75.0')} for Trend 20, with 36 trades a year. One path, survivors only, no dividends: the edge is not proven. The pacing of a few orders a day, the cap on one sale order and the sizing are choices it did not test. Fund managers’ holdings only break a tie between buys. You place every order in Groww.`
+}
 
 export function isSaleOrBuy(call: TodayCall): call is TodaySale | TodayBuy {
   return call.verb === 'sell' || call.verb === 'trim' || call.verb === 'buy'
