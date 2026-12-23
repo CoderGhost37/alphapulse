@@ -50,22 +50,27 @@ function onClose(at: string, listener: () => void): () => void {
   let closing = closings.get(at)
   if (closing === undefined) {
     const listeners = new Set<() => void>()
-    const timer = setTimeout(
-      () => {
-        closings.delete(at)
-        for (const heard of listeners) heard()
-      },
-      Math.max(0, Date.parse(at) - Date.now()),
-    )
-    closing = { timer, listeners }
+    // The wall clock can be set back under a timer that runs for hours, so a timer that fires
+    // before the close waits again for the time left.
+    const fire = () => {
+      const left = Date.parse(at) - Date.now()
+      if (left > 0) {
+        entry.timer = setTimeout(fire, left)
+        return
+      }
+      closings.delete(at)
+      for (const heard of listeners) heard()
+    }
+    const entry = { timer: setTimeout(fire, Math.max(0, Date.parse(at) - Date.now())), listeners }
+    closing = entry
     closings.set(at, closing)
   }
-  const { timer, listeners } = closing
-  listeners.add(listener)
+  const current = closing
+  current.listeners.add(listener)
   return () => {
-    listeners.delete(listener)
-    if (listeners.size === 0 && closings.get(at)?.timer === timer) {
-      clearTimeout(timer)
+    current.listeners.delete(listener)
+    if (current.listeners.size === 0 && closings.get(at) === current) {
+      clearTimeout(current.timer)
       closings.delete(at)
     }
   }
@@ -77,7 +82,7 @@ function onClose(at: string, listener: () => void): () => void {
  * close words nothing as today's after it.
  */
 export function useClosing(read: Today | undefined): Today | undefined {
-  const at = read?.closes_at ?? null
+  const at = read !== undefined && !read.closed ? read.closes_at : null
   const subscribe = useCallback((listener: () => void) => (at === null ? () => {} : onClose(at, listener)), [at])
   const passed = useSyncExternalStore(subscribe, () => at !== null && Date.now() >= Date.parse(at))
   return read === undefined || read.closed || !passed ? read : { ...read, closed: true }

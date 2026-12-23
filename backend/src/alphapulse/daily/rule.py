@@ -526,6 +526,8 @@ def day(
         (v for x in missing if (v := value(x, prices_session)) is not None), ZERO
     )
     slot = (stock_value + freed_cash) / SLOTS
+    # A held stock with no usable price shrinks every slot, so no holding is trimmed that day.
+    may_trim = all(value(x, prices_session) is not None for x in missing)
 
     wanted: list[tuple[_Scored, int | None]] = []
     holds: list[Hold] = []
@@ -545,7 +547,9 @@ def day(
             and slot_shares(slot, found.held, s.close.price, limit) > 0
         ):
             candidates.append(s)
-        elif s.value > TRIM_SLOTS * slot and s.facts.score < ENTER and found.held > keep:
+        elif (
+            may_trim and s.value > TRIM_SLOTS * slot and s.facts.score < ENTER and found.held > keep
+        ):
             wanted.append((s, keep))
         else:
             holds.append(Hold(found.stock, found.held, s.facts))

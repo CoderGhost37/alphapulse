@@ -131,6 +131,13 @@ def test_a_trim_keeps_two_slots() -> None:
     assert trim.order == MarketOrder(190, Decimal(19_000))
 
 
+def test_no_trim_on_a_day_a_held_stock_has_no_usable_price() -> None:
+    # The holding priced only at an older close leaves the slot smaller than his book is.
+    stale = replace(held(2, 500), close=Close(date(2026, 12, 16), Decimal(100)))
+    found = by_symbol(rule.day(TODAY, SESSION, [held(1, 900), stale, *holds(10)], ZERO))
+    assert isinstance(found["S1"], Hold)
+
+
 def test_no_call_without_a_200_day_average_a_close_or_a_settled_count() -> None:
     short = replace(held(1, 10), ema200=None)
     stale = replace(held(2, 10), close=Close(date(2026, 12, 18), Decimal(100)))

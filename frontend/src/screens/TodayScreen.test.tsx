@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TODAY, type Today } from '../api/today'
 import { formatAboutInr } from '../lib/format'
 import { renderApp } from '../test/renderApp'
-import { buy, day, hold, sell, today, trim } from '../test/today'
+import { buy, day, hold, noCall, sell, today, trim } from '../test/today'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -89,6 +89,32 @@ describe('Today with calls', () => {
     expect(row.getByText('up to ₹12,109 before charges')).toBeInTheDocument()
     expect(row.getByText('limit ₹336.35, today only')).toBeInTheDocument()
     expect(row.getByText('Why')).toBeInTheDocument()
+  })
+
+  it('says fund holdings break a tie between buys and fund buying is context only', async () => {
+    stub(today({ day: day({ calls: [buy({ facts: { ...buy().facts, conviction_rank: 11 } })] }) }))
+    renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 1 buy')
+    const row = order('BUY ETERNAL')
+    await userEvent.click(row.getByText('Why'))
+    expect(row.getByText(/How much they hold breaks a tie between buys; how much they kept buying is context only\.$/)).toBeInTheDocument()
+  })
+
+  it('says the stock total leaves out a holding with no usable price', async () => {
+    stub(today({ day: day({ calls: [...day().calls, noCall({ value: null, why: 'no_close' })] }) }))
+    renderApp('/')
+    await headline(/2 sells/)
+    expect(screen.getByText(/Stocks ₹[\d,]+ without JPL, which has no usable price,/)).toBeInTheDocument()
+  })
+
+  it('names the shares bought after a waiting gain as waiting behind it', async () => {
+    const waiting = sell({ stock: { isin: 'INE021A01026', symbol: 'ASIANPAINT', name: 'Asian Paints', sector: 'Materials' }, held: '40', order: null, later: 'long_term', tax: { short_gain: '0.00', long_gain: '0.00', waits: [{ quantity: '10', long_term_from: '2027-08-02' }], behind: '30' } })
+    stub(today({ day: day({ calls: [waiting] }) }))
+    renderApp('/')
+    await headline(/Nothing to do today|Wed 23 Dec/)
+    const coming = within(screen.getByRole('region', { name: 'Coming up' }))
+    await userEvent.click(coming.getByText(/1 sale waits for young gains to turn long-term/))
+    expect(coming.getByText('ASIANPAINT: waits until young gains turn long-term: 10 shares at a gain from 2 Aug 2027 and 30 shares bought after them, since a demat sells the oldest shares first.')).toBeInTheDocument()
   })
 
   it('tops up a small holding to a slot, and counts what he holds', async () => {
@@ -215,7 +241,7 @@ describe('Today with calls', () => {
     await userEvent.click(coming.getByText('1 more sale over the next sessions: LT'))
     expect(coming.getByText('LT: waits its turn.')).toBeInTheDocument()
     await userEvent.click(coming.getByText('1 sale waits for young gains to turn long-term: ASIANPAINT from 8 Oct 2027'))
-    expect(coming.getByText('ASIANPAINT: every share that could go is a young gain that waits to turn long-term: 12 shares from 8 Oct 2027.')).toBeInTheDocument()
+    expect(coming.getByText('ASIANPAINT: waits until young gains turn long-term: 12 shares at a gain from 8 Oct 2027.')).toBeInTheDocument()
     await userEvent.click(coming.getByText('Buys, first in line: ETERNAL, DIVISLAB and ACUTAAS'))
     expect(coming.getByText('ETERNAL: waits for money from a sale.')).toBeInTheDocument()
     expect(coming.getByText('ACUTAAS: waits: its sector already has 5 stocks.')).toBeInTheDocument()
@@ -322,9 +348,22 @@ describe('Today with nothing to place', () => {
     expect(vi.mocked(fetch).mock.calls.filter(([request]) => new URL((request as Request).url).pathname === '/api/today')).toHaveLength(1)
   })
 
+  it('closes on time even when the wall clock is set back under its timer', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-12-23T09:59:00Z'))
+    stub(today())
+    renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 2 sells')
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    vi.setSystemTime(new Date(Date.now() - 50))
+    await act(() => vi.advanceTimersByTimeAsync(30_100))
+    expect(await headline('Wed 23 Dec 2026: 2 sells')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Do today' })).not.toBeInTheDocument()
+  })
+
   it('words nothing as today’s when the day read is not today’s date', async () => {
     vi.setSystemTime(new Date('2026-12-24T05:00:00Z'))
-    stub(today({ closes_at: null, day: day({ calls: [...day().calls, buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))
+    stub(today({ day: day({ calls: [...day().calls, buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))
     renderApp('/')
     await headline('Wed 23 Dec 2026: 2 sells and 1 buy')
     expect(screen.getByText('Today’s calls could not be read yet. These are the calls of Wed 23 Dec 2026.')).toBeInTheDocument()

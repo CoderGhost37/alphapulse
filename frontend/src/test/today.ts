@@ -109,7 +109,7 @@ export function day(overrides: Partial<TodayDay> = {}): TodayDay {
     calls: [
       sell(),
       sell({ stock: { isin: 'INE155A01022', symbol: 'TMPV', name: 'Tata Motors PV', sector: 'Consumer Discretionary' }, held: '104', order: { shares: 104, amount: '41600.00' }, tax: null }),
-      sell({ stock: { isin: 'INE021A01026', symbol: 'ASIANPAINT', name: 'Asian Paints', sector: 'Materials' }, held: '12', order: null, later: 'long_term', tax: { short_gain: '-800.00', long_gain: '0.00', waits: [{ quantity: '12', long_term_from: '2027-10-08' }], behind: '-800.00' } }),
+      sell({ stock: { isin: 'INE021A01026', symbol: 'ASIANPAINT', name: 'Asian Paints', sector: 'Materials' }, held: '12', order: null, later: 'long_term', tax: { short_gain: '-800.00', long_gain: '0.00', waits: [{ quantity: '12', long_term_from: '2027-10-08' }], behind: '0.00' } }),
       sell({ stock: { isin: 'INE018A01030', symbol: 'LT', name: 'Larsen & Toubro', sector: 'Industrials' }, held: '8', order: null, later: 'paced', tax: null }),
       buy({ order: null, later: 'no_cash' }),
       buy({ stock: { isin: 'INE361B01024', symbol: 'DIVISLAB', name: "Divi's Laboratories", sector: 'Health Care' }, order: null, later: 'no_cash' }),

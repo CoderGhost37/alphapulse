@@ -354,7 +354,11 @@ def _day(found: store.Today) -> TodayDayOut | None:
                 symbol=h.symbol,
                 name=h.name,
                 quantity=_count(h.quantity),
-                value=_maybe_money(None if h.close is None else h.quantity * h.close.price),
+                value=_maybe_money(
+                    None
+                    if h.close is None or h.close.day != day.prices_session
+                    else h.quantity * h.close.price
+                ),
             )
             for h in stored.body.hedge
         ],

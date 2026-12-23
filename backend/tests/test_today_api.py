@@ -28,7 +28,7 @@ from trendcalm_seed import SIGNAL
 from alphapulse.api import create_app
 from alphapulse.daily import rule
 from alphapulse.models import Instrument, PriceBar
-from alphapulse.models.enums import ListedAction
+from alphapulse.models.enums import AssetClass, ListedAction, Timeframe
 from alphapulse.settings import Settings
 from alphapulse.today_api import TodayBuyOut
 
@@ -185,6 +185,36 @@ def test_a_no_call_without_the_sessions_close_has_no_value(
     calls = get(clean_ops, at(MONDAY, 9, 5))["day"]["calls"]
     (call,) = (c for c in calls if c["stock"]["isin"] == isin)
     assert (call["verb"], call["why"], call["value"]) == ("no_call", "no_close", None)
+
+
+def test_gold_priced_only_before_the_session_has_no_value(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    with Session(clean_ops) as session:
+        gold = Instrument(
+            isin="INF204KB17I5", symbol="GOLDBEES", name="Gold BeES", asset_class=AssetClass.GOLD
+        )
+        session.add(gold)
+        session.flush()
+        session.add(
+            PriceBar(
+                instrument_id=gold.id,
+                timeframe=Timeframe.DAY,
+                starts_at=at(SIGNAL - timedelta(days=5), 0),
+                open=Decimal(60),
+                high=Decimal(60),
+                low=Decimal(60),
+                close=Decimal(60),
+                volume=1,
+            )
+        )
+        session.commit()
+        gold_id = gold.id
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids) | {gold_id: "100"})
+    run(clean_ops, at(MONDAY, 9))
+
+    (hedge,) = get(clean_ops, at(MONDAY, 9, 5))["day"]["hedge"]
+    assert (hedge["symbol"], hedge["value"]) == ("GOLDBEES", None)
 
 
 def test_a_top_up_says_whether_the_money_or_the_slot_set_its_shares() -> None:

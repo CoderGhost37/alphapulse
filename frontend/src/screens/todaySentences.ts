@@ -48,9 +48,15 @@ const WAITING: Record<DayWaiting, string> = {
 }
 
 /** `The market is closed today. These are the calls of Fri 19 Dec 2026.` With no reason, the session's close, or else that the read that would say is not in. */
-export function staleLine(waiting: DayWaiting | null, day: string, closed: boolean): string {
-  if (waiting === null && closed) return closedLine(day)
+export function staleLine(waiting: DayWaiting | null, day: string, closed: boolean, now: Date = new Date()): string {
+  // A read kept overnight is closed too, but what is missing then is the morning's read.
+  if (waiting === null && closed && day === istDateOf(now)) return closedLine(day)
   return `${waiting === null ? WORDS.unread : waitingText(waiting)} These are the calls of ${formatIstWeekdayDate(day)}.`
+}
+
+/** Whether the day shown is today's and its session has closed, as opposed to a read kept overnight. */
+export function closedToday(read: Today, now: Date = new Date()): boolean {
+  return read.closed && read.day !== null && read.day.trade_date === istDateOf(now)
 }
 
 /** `The session of Wed 23 Dec 2026 has closed. What is not done is worked out again the next trading morning.` */
@@ -113,7 +119,9 @@ function hedgeValue(hedge: readonly TodayHedge[]): string | null {
 /** `From Groww at 08:52:00 IST and the close of Tue 22 Dec 2026. Stocks ₹6,13,749, gold and silver ₹85,418. Money freed by sales so far, an estimate: ₹0.` */
 export function dataLine(day: TodayDay): string {
   const hedge = day.hedge.length === 0 ? '' : `, gold and silver ${formatRupees(hedgeValue(day.hedge))}`
-  return `From Groww at ${formatIstTime(day.groww_synced_at)} and the close of ${formatIstWeekdayDate(day.prices_session)}. Stocks ${formatRupees(day.stock_value)}${hedge}. Money freed by sales so far, an estimate: ${formatRupees(day.freed_cash)}.`
+  const unpriced = day.calls.filter((c) => c.verb === 'no_call' && c.value === null).map((c) => c.stock.symbol)
+  const without = unpriced.length === 0 ? '' : ` without ${listed(unpriced)}, which ${unpriced.length === 1 ? 'has' : 'have'} no usable price`
+  return `From Groww at ${formatIstTime(day.groww_synced_at)} and the close of ${formatIstWeekdayDate(day.prices_session)}. Stocks ${formatRupees(day.stock_value)}${without}${hedge}. Money freed by sales so far, an estimate: ${formatRupees(day.freed_cash)}.`
 }
 
 /** `At most 3 sales and 2 buys a day. Buys start once Groww shows the money from a sale.` */
@@ -268,7 +276,7 @@ function fundsReason(f: TodayFacts, buy: boolean): string | null {
   const bought = f.conviction_rank === null ? null : `${f.conviction_rank} by how much they kept buying`
   if (held === null && bought === null) return null
   const said = [held, bought].filter(Boolean).join(', and ')
-  const effect = buy ? 'It breaks a tie between buys, nothing more.' : 'This does not change the call.'
+  const effect = buy ? 'How much they hold breaks a tie between buys; how much they kept buying is context only.' : 'This does not change the call.'
   return `${said.charAt(0).toUpperCase()}${said.slice(1)}. ${effect}`
 }
 
@@ -290,8 +298,10 @@ export function waitLines(call: TodaySale): string[] {
 function saleLater(call: TodaySale): string {
   if (call.later === 'paced') return 'waits its turn'
   const waits = call.tax?.waits ?? []
-  const when = waits.map((w) => `${formatShares(w.quantity)} from ${formatIstDate(w.long_term_from)}`)
-  return `every share that could go is a young gain that waits to turn long-term${when.length === 0 ? '' : `: ${listed(when, 6)}`}`
+  const when = waits.map((w) => `${formatShares(w.quantity)} at a gain from ${formatIstDate(w.long_term_from)}`)
+  const behind = call.tax === null ? new Big(0) : new Big(call.tax.behind)
+  if (behind.gt(0)) when.push(`${formatShares(behind.toString())} bought after them, since a demat sells the oldest shares first`)
+  return `waits until young gains turn long-term${when.length === 0 ? '' : `: ${listed(when, 7)}`}`
 }
 
 function buyLater(call: TodayBuy, later: BuyLater, day: TodayDay): string {
