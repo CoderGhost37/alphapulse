@@ -47,6 +47,7 @@ from alphapulse.picks.plan import Costs, Groww, Line, PlanWaiting
 from alphapulse.tax.plan import PlannedSale, plan_tax
 
 LINE_FIELDS = tuple(Line.__dataclass_fields__)
+SHARE_COUNT_ACTIONS = (CorporateActionType.SPLIT, CorporateActionType.BONUS)
 # Money he states, in rupees with at most two decimal places. Twelve whole digits leave room in
 # `Money`'s fourteen for the stocks it is added to.
 CASH_PATTERN = r"^[0-9]{1,12}(\.[0-9]{1,2})?$"
@@ -135,7 +136,7 @@ def _live(
     return _Live(month, consensus, broker, book, context, advice)
 
 
-def _unsaved(session: Session, broker: BrokerBook | None) -> bool:
+def unsaved(session: Session, broker: BrokerBook | None) -> bool:
     """The latest Groww sync listed more holdings than it saved, such as an ISIN the app does
     not know, so the book it left is short of a stock. A status row from another sync than the
     book cannot vouch for it, so it counts as short too.
@@ -156,11 +157,11 @@ def groww_waiting(session: Session, broker: BrokerBook | None, today: date) -> P
     """Why Groww's latest sync is not his whole book today, by the same test a plan needs."""
     previous = load_calendar(session).previous_trading_day(today)
     return plan.groww_waiting(
-        None if broker is None else broker.as_of, previous, unsaved=_unsaved(session, broker)
+        None if broker is None else broker.as_of, previous, unsaved=unsaved(session, broker)
     )
 
 
-def _basis_day(calendar: Calendar, priced_on: date, holdings_as_of: date) -> date:
+def basis_day(calendar: Calendar, priced_on: date, holdings_as_of: date) -> date:
     """The last day a stock's price and Groww's count are surely on one basis. Groww credits
     split and bonus shares a day or two after the ex-date, so a count is trusted only up to two
     sessions before its sync, and a price only up to its close.
@@ -181,13 +182,13 @@ def _splitting(session: Session, live: _Live, calendar: Calendar, today: date) -
         if stock.instrument_id is not None:
             names.setdefault(stock.instrument_id, stock.name)
     basis = {
-        i: _basis_day(calendar, close.day, live.book.as_of)
+        i: basis_day(calendar, close.day, live.book.as_of)
         for i, close in live.context.closes.items()
         if i in names
     }
     if not basis:
         return ()
-    found = _split_days(session, basis, min(basis.values()), today)
+    found = split_days(session, basis, min(basis.values()), today)
     return tuple(
         sorted(names[i] for i, days in found.items() if any(day > basis[i] for day in days))
     )
@@ -205,7 +206,7 @@ def _waiting(
         live.advice,
         live.book.as_of,
         previous,
-        unsaved=_unsaved(session, live.broker),
+        unsaved=unsaved(session, live.broker),
         splitting=bool(splitting),
     )
     return waiting, splitting if waiting is PlanWaiting.SPLIT_PENDING else ()
@@ -231,23 +232,29 @@ def _lines(session: Session, plan_id: int) -> tuple[Line, ...]:
     return tuple(Line(**{name: getattr(row, name) for name in LINE_FIELDS}) for row in rows)
 
 
-def _split_days(
-    session: Session, ids: Collection[int], after: date, through: date
+def split_days(
+    session: Session,
+    ids: Collection[int],
+    after: date,
+    through: date,
+    types: Collection[CorporateActionType] = SHARE_COUNT_ACTIONS,
 ) -> dict[int, list[date]]:
-    """Every ex-date of a split or bonus after `after` and on or before `through`, by
-    instrument, earliest first. One announced for a later day has not changed any count yet.
+    """Every ex-date of a split or bonus, or another of `types`, after `after` and on or before
+    `through`, by instrument, earliest first. One announced for a later day has not changed any
+    count yet. Upstox's feed lists splits and bonuses, never a demerger.
     """
+    listed = [ListedAction(t.value) for t in types if t is not CorporateActionType.DEMERGER]
     found: dict[int, set[date]] = {}
     queries = (
         select(CorporateAction.instrument_id, CorporateAction.ex_date).where(
             CorporateAction.instrument_id.in_(ids),
-            CorporateAction.type.in_([CorporateActionType.SPLIT, CorporateActionType.BONUS]),
+            CorporateAction.type.in_(types),
             CorporateAction.ex_date > after,
             CorporateAction.ex_date <= through,
         ),
         select(ListedActionSnapshot.instrument_id, ListedActionSnapshot.ex_date).where(
             ListedActionSnapshot.instrument_id.in_(ids),
-            ListedActionSnapshot.kind.in_([ListedAction.SPLIT, ListedAction.BONUS]),
+            ListedActionSnapshot.kind.in_(listed),
             ListedActionSnapshot.ex_date > after,
             ListedActionSnapshot.ex_date <= through,
         ),
@@ -266,7 +273,7 @@ def _plan_splits(
     priced = {
         line.instrument_id: (
             line.isin,
-            _basis_day(calendar, line.price_day or row.holdings_as_of, row.holdings_as_of),
+            basis_day(calendar, line.price_day or row.holdings_as_of, row.holdings_as_of),
         )
         for line in stored
         if line.instrument_id is not None
@@ -275,7 +282,7 @@ def _plan_splits(
         return {}
     earliest = min(day for _, day in priced.values())
     found = {}
-    for instrument_id, days in _split_days(
+    for instrument_id, days in split_days(
         session, priced, earliest, now.astimezone(IST).date()
     ).items():
         isin, priced_on = priced[instrument_id]

@@ -1,5 +1,6 @@
 """Every table, imported here so `Base.metadata` is complete for Alembic and tests."""
 
+from alphapulse.models.daily import DailyDay
 from alphapulse.models.documents import DocumentPage, DocumentParse, SourceDocument
 from alphapulse.models.extraction import (
     ExtractionProposal,
@@ -143,6 +144,7 @@ __all__ = [
     "CasImport",
     "CashFlow",
     "CorporateAction",
+    "DailyDay",
     "DocumentPage",
     "DocumentParse",
     "ExitLoadSchedule",

@@ -215,6 +215,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         "Without it the plan counts your stocks only.",
     )
 
+    today = subcommands.add_parser("today", help="Work with Today's daily calls.")
+    today.add_subparsers(dest="action", required=True).add_parser(
+        "build",
+        help="Build today's calls now, as a run of the daily_calls job: only once Groww has "
+        "synced today and the previous session's closes are stored, and never over a stored "
+        "day. Exits 1 when it waits.",
+    )
+
     telegram = subcommands.add_parser("telegram", help="Work with the Telegram bot.")
     telegram.add_subparsers(dest="action", required=True).add_parser(
         "test",
@@ -319,6 +327,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(commands.upstox_check(settings))
     elif args.command == "telegram":
         sys.exit(commands.telegram_test(settings))
+    elif args.command == "today":
+        sys.exit(commands.build_today(settings))
     elif args.command == "picks":
         sys.exit(commands.rebuild_plan(settings, cash=args.cash))
     elif args.command == "corporate-actions":

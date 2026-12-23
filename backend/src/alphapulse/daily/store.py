@@ -1,0 +1,428 @@
+"""Today's calls: the `daily_calls` job that builds one day, and the read behind
+`GET /api/today`.
+
+A day is built once, when Groww has synced that morning and the previous session's closes are
+stored, and never again, so the orders do not move while he places them. Each call's progress
+is worked out when read, from Groww's newest count against the count the day was built from.
+
+The buys' budget is the money earlier sales freed, as an estimate: Groww's cash cannot be read
+and he types nothing, so each day carries the last day's estimate forward by the counts Groww
+shows changed since. It is stored with the day, so the next day starts from it.
+"""
+
+import hashlib
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, time
+from decimal import ROUND_HALF_EVEN, Decimal
+from enum import StrEnum
+
+from pydantic import TypeAdapter
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from alphapulse.clock import IST
+from alphapulse.daily import rule
+from alphapulse.daily.rule import Buy, Input, Sell, State, Stock, Trim
+from alphapulse.holdings.broker import BrokerBook, broker_book
+from alphapulse.jobs.job import JobContext
+from alphapulse.ledger.actions import pending
+from alphapulse.market_calendar import Calendar
+from alphapulse.market_calendar_store import load_calendar
+from alphapulse.models import DailyDay, Instrument
+from alphapulse.models.enums import AssetClass, CorporateActionType
+from alphapulse.picks import plan_store
+from alphapulse.picks import read as picks
+from alphapulse.trendcalm import rule as trend
+from alphapulse.trendcalm import store as trends
+from alphapulse.watchlist.readings import Reading, readings
+
+PAISA = Decimal("0.01")
+# A count that moves for one of these is not a trade.
+COUNT_ACTIONS = tuple(CorporateActionType)
+_LOCK_KEY = int.from_bytes(
+    hashlib.blake2b(b"alphapulse.daily_calls", digest_size=8).digest(), "big", signed=True
+)
+
+
+class Waiting(StrEnum):
+    """Why today's calls are not built."""
+
+    NOT_TRADING_DAY = "not_trading_day"
+    NO_GROWW_SYNC = "no_groww_sync"
+    GROWW_NOT_TODAY = "groww_not_today"
+    # Groww listed a holding the sync could not save, such as an ISIN the app does not know.
+    INCOMPLETE_GROWW_SYNC = "incomplete_groww_sync"
+    # The previous session's closes are not stored for enough of the Nifty 500.
+    NO_PRICES = "no_prices"
+    # Every condition holds, and the job builds the day on its next run.
+    NOT_BUILT = "not_built"
+
+
+@dataclass(frozen=True)
+class Hedge:
+    """Gold and silver ETFs he holds: shown with their value, never called."""
+
+    isin: str
+    symbol: str
+    name: str
+    quantity: Decimal
+    close: trend.Close | None
+
+
+@dataclass(frozen=True)
+class Body:
+    """What `daily_day.body` holds."""
+
+    day: rule.Day
+    hedge: tuple[Hedge, ...]
+    # Groww's count of every holding the day was built from, by instrument id.
+    counts: dict[int, Decimal]
+
+
+_BODY = TypeAdapter(Body)
+
+
+@dataclass(frozen=True)
+class Stored:
+    id: int
+    built_at: datetime
+    groww_synced_at: datetime
+    body: Body
+
+    @property
+    def day(self) -> rule.Day:
+        return self.body.day
+
+
+def _stored(row: DailyDay) -> Stored:
+    return Stored(row.id, row.built_at, row.groww_synced_at, _BODY.validate_python(row.body))
+
+
+def _lock(session: Session) -> None:
+    session.execute(select(func.pg_advisory_xact_lock(_LOCK_KEY)))
+
+
+def _ready(
+    session: Session, calendar: Calendar, today: date, broker: BrokerBook | None
+) -> BrokerBook | Waiting:
+    """Groww's book when today's day can be built from it, else why not."""
+    if not calendar.is_trading_day(today):
+        return Waiting.NOT_TRADING_DAY
+    if broker is None:
+        return Waiting.NO_GROWW_SYNC
+    if broker.as_of < today:
+        return Waiting.GROWW_NOT_TODAY
+    if plan_store.unsaved(session, broker):
+        return Waiting.INCOMPLETE_GROWW_SYNC
+    last = trends.latest_session(session, trends.universe(session))
+    if last is None or last < calendar.previous_trading_day(today):
+        return Waiting.NO_PRICES
+    return broker
+
+
+def _counts(broker: BrokerBook) -> dict[int, Decimal]:
+    return {i: s.quantity for i, s in broker.snapshots.items() if s.quantity > 0}
+
+
+def _closing(day: date) -> datetime:
+    return datetime.combine(day, time(23, 59), IST)
+
+
+def _board(session: Session, prices_session: date) -> trend.Board:
+    """Today's Trend 20 board, on the same cleaned closes the Trend 20 job ranks."""
+    stocks = trends.universe(session)
+    days, _ = trends.sessions(session, prices_session)
+    history = trend.history(days, trends.bars(session, stocks, days), trends.demergers(session))
+    last = len(days) - 1
+    return trend.board(trend.measures(history, [last]).get(last, []), trend.TREND20)
+
+
+def _stocks(
+    session: Session, book: picks.StockBook, board: trend.Board
+) -> list[tuple[Stock, Decimal]]:
+    """Every stock he holds and every stock on the board that could be bought, with his
+    shares of it.
+    """
+    held = {h.isin: h for h in book.stocks}
+    wanted = set(held) | {s.isin for s in board.standings if rule.could_buy(s.rank)}
+    rows = session.execute(
+        select(Instrument.id, Instrument.isin, Instrument.symbol, Instrument.name).where(
+            Instrument.isin.in_(wanted)
+        )
+    ).all()
+    sectors = trends.sectors(session, [trends.Stock(i, isin) for i, isin, _, _ in rows])
+    return [
+        (
+            Stock(isin, i, symbol or name, name, sectors.get(isin)),
+            held[isin].quantity if isin in held else Decimal(0),
+        )
+        for i, isin, symbol, name in sorted(rows, key=lambda r: r.isin)
+    ]
+
+
+def _fund_ranks(session: Session) -> tuple[dict[str, int], dict[str, int]]:
+    """Each stock's fund consensus rank and its conviction rank, by ISIN."""
+    month = picks.current_month(session)
+    consensus = {}
+    if month is not None:
+        consensus = {r.stock.isin: r.rank for r in picks.consensus_of(session, month).ranked}
+    conviction = picks.fund_conviction(session)
+    bought = (
+        {}
+        if conviction is None
+        else {r.conviction.stock.isin: r.conviction.rank for r in conviction.stocks}
+    )
+    return consensus, bought
+
+
+def _moved(
+    session: Session, ids: Collection[int], after: date, through: date, account: int | None
+) -> set[int]:
+    """The instruments whose price or count may not be on one basis: a split, bonus or demerger
+    ex after `after` and by `through`, or, with `account`, one that waits to be entered.
+    """
+    found = set(plan_store.split_days(session, ids, after, through, COUNT_ACTIONS))
+    if account is not None:
+        found |= {i for i in ids if pending(session, i, accounts=[account], today=through)}
+    return found
+
+
+def _inputs(
+    session: Session,
+    calendar: Calendar,
+    broker: BrokerBook,
+    prices_session: date,
+    today: date,
+) -> list[Input]:
+    board = _board(session, prices_session)
+    book = picks.stock_book(session, broker)
+    stocks = _stocks(session, book, board)
+    ids = [s.instrument_id for s, _ in stocks]
+    read: Mapping[int, Reading | None] = readings(session, ids, prices_session)
+    consensus, conviction = _fund_ranks(session)
+    basis = plan_store.basis_day(calendar, prices_session, broker.as_of)
+    moved = _moved(session, ids, basis, today, broker.account.id)
+    lots = trends.own_lots(
+        session, broker, {s.isin: s.instrument_id for s, held in stocks if held > 0}, today
+    )
+    inputs = []
+    for stock, held in stocks:
+        reading = read.get(stock.instrument_id)
+        standing = board.by_isin.get(stock.isin)
+        inputs.append(
+            Input(
+                stock=stock,
+                held=held,
+                close=None
+                if reading is None
+                else trend.Close(reading.latest.day, reading.latest.close),
+                ema50=None if reading is None else reading.ema[50].value,
+                ema200=None if reading is None else reading.ema[200].value,
+                from_high=None if reading is None else reading.range_52w.from_high,
+                rank=None if standing is None else standing.rank,
+                fund_rank=consensus.get(stock.isin),
+                conviction_rank=conviction.get(stock.isin),
+                corporate_action=stock.instrument_id in moved,
+                lots=lots.get(stock.isin),
+            )
+        )
+    return inputs
+
+
+def _hedge(session: Session, broker: BrokerBook, prices_session: date) -> tuple[Hedge, ...]:
+    rows = session.scalars(
+        select(Instrument).where(
+            Instrument.id.in_(_counts(broker)), Instrument.asset_class != AssetClass.EQUITY
+        )
+    ).all()
+    closes = trends.closes(session, [r.isin for r in rows], _closing(prices_session))
+    return tuple(
+        Hedge(
+            r.isin, r.symbol or r.name, r.name, broker.snapshots[r.id].quantity, closes.get(r.isin)
+        )
+        for r in sorted(rows, key=lambda r: r.symbol or r.name)
+    )
+
+
+def _prices(session: Session, ids: Collection[int], prices_session: date) -> dict[int, Decimal]:
+    rows = session.execute(select(Instrument.id, Instrument.isin).where(Instrument.id.in_(ids)))
+    by_isin = {isin: i for i, isin in rows}
+    closes = trends.closes(session, list(by_isin), _closing(prices_session))
+    return {by_isin[isin]: close.price for isin, close in closes.items()}
+
+
+def _previous(session: Session, before: date) -> Stored | None:
+    row = session.scalars(
+        select(DailyDay)
+        .where(DailyDay.trade_date < before)
+        .order_by(DailyDay.trade_date.desc())
+        .limit(1)
+    ).first()
+    return None if row is None else _stored(row)
+
+
+def _freed_cash(
+    session: Session,
+    calendar: Calendar,
+    previous: Stored | None,
+    broker: BrokerBook,
+    prices_session: date,
+) -> Decimal:
+    if previous is None:
+        return Decimal(0)
+    counts = _counts(broker)
+    ids = set(previous.body.counts) | set(counts)
+    then = previous.groww_synced_at.astimezone(IST).date()
+    after = plan_store.basis_day(calendar, previous.day.prices_session, then)
+    found = rule.freed_cash(
+        previous.day.freed_cash,
+        previous.body.counts,
+        counts,
+        _prices(session, ids, prices_session),
+        _moved(session, ids, after, broker.as_of, None),
+    )
+    return found.quantize(PAISA, ROUND_HALF_EVEN)
+
+
+@dataclass(frozen=True)
+class Built:
+    row: DailyDay
+    # False when today's day was already stored.
+    new: bool
+
+
+def build(session: Session, now: datetime) -> Built | Waiting:
+    """Today's day, built and stored in the caller's transaction when the data allows and it is
+    not stored yet.
+    """
+    _lock(session)
+    today = now.astimezone(IST).date()
+    stored = session.scalars(select(DailyDay).where(DailyDay.trade_date == today)).first()
+    if stored is not None:
+        return Built(stored, new=False)
+    calendar = load_calendar(session)
+    ready = _ready(session, calendar, today, broker_book(session))
+    if isinstance(ready, Waiting):
+        return ready
+    broker = ready
+    prices_session = calendar.previous_trading_day(today)
+    freed = _freed_cash(session, calendar, _previous(session, today), broker, prices_session)
+    day = rule.day(
+        today, prices_session, _inputs(session, calendar, broker, prices_session, today), freed
+    )
+    body = Body(day, _hedge(session, broker, prices_session), _counts(broker))
+    row = DailyDay(
+        trade_date=today,
+        prices_session=prices_session,
+        built_at=now,
+        groww_synced_at=broker.synced_at,
+        freed_cash=freed,
+        body=_BODY.dump_python(body, mode="json"),
+    )
+    session.add(row)
+    session.flush()
+    return Built(row, new=True)
+
+
+def daily_calls(context: JobContext) -> int:
+    found = build(context.session, context.started_at)
+    return 1 if isinstance(found, Built) and found.new else 0
+
+
+# ---------------------------------------------------------------- the read
+
+
+Order = Sell | Trim | Buy
+
+
+def _orders(day: rule.Day) -> list[Order]:
+    return [c for c in day.calls if isinstance(c, Sell | Trim | Buy)]
+
+
+def _states(
+    stored: Stored, counts: Mapping[int, Decimal], moved: Collection[int]
+) -> dict[str, State]:
+    """Each of the day's orders by ISIN, against Groww's `counts`. One whose count moved for a
+    split, bonus or demerger since stays open: the count no longer says what was traded.
+    """
+    return {
+        c.stock.isin: State.OPEN
+        if c.stock.instrument_id in moved
+        else rule.state(c, counts.get(c.stock.instrument_id, Decimal(0)))
+        for c in _orders(stored.day)
+    }
+
+
+@dataclass(frozen=True)
+class Since:
+    """What changed from the day before: its orders Groww's count shows done or partly done
+    when this day was built, and the calls new since.
+    """
+
+    previous: date
+    done: tuple[Stock, ...]
+    partly: tuple[Stock, ...]
+    new: tuple[Order, ...]
+
+
+def _since(
+    session: Session, calendar: Calendar, stored: Stored, previous: Stored | None
+) -> Since | None:
+    if previous is None:
+        return None
+    ids = {c.stock.instrument_id for c in _orders(previous.day)}
+    then = previous.groww_synced_at.astimezone(IST).date()
+    after = plan_store.basis_day(calendar, previous.day.prices_session, then)
+    moved = _moved(session, ids, after, stored.groww_synced_at.astimezone(IST).date(), None)
+    states = _states(previous, stored.body.counts, moved)
+    calls = {c.stock.isin: c for c in _orders(previous.day)}
+    before = {(c.stock.isin, c.verb) for c in _orders(previous.day)}
+    return Since(
+        previous.day.trade_date,
+        tuple(calls[i].stock for i, s in states.items() if s is State.DONE),
+        tuple(calls[i].stock for i, s in states.items() if s is State.PARTLY),
+        tuple(c for c in _orders(stored.day) if (c.stock.isin, c.verb) not in before),
+    )
+
+
+@dataclass(frozen=True)
+class Today:
+    # The newest stored day, today's or an older one.
+    stored: Stored | None
+    # Why today's day is not stored, None when `stored` is today's.
+    waiting: Waiting | None
+    # Groww's newest sync.
+    groww_synced_at: datetime | None
+    # Each of the day's orders, by ISIN.
+    states: Mapping[str, State] = field(default_factory=dict)
+    since: Since | None = None
+
+
+def today(session: Session, now: datetime) -> Today:
+    on = now.astimezone(IST).date()
+    calendar = load_calendar(session)
+    broker = broker_book(session)
+    synced = None if broker is None else broker.synced_at
+    row = session.scalars(
+        select(DailyDay)
+        .where(DailyDay.trade_date <= on)
+        .order_by(DailyDay.trade_date.desc())
+        .limit(1)
+    ).first()
+    stored = None if row is None else _stored(row)
+    waiting = None
+    if stored is None or stored.day.trade_date < on:
+        ready = _ready(session, calendar, on, broker)
+        waiting = ready if isinstance(ready, Waiting) else Waiting.NOT_BUILT
+    if stored is None:
+        return Today(None, waiting, synced)
+    states = {c.stock.isin: State.OPEN for c in _orders(stored.day)}
+    if broker is not None:
+        ids = [c.stock.instrument_id for c in _orders(stored.day)]
+        then = stored.groww_synced_at.astimezone(IST).date()
+        after = plan_store.basis_day(calendar, stored.day.prices_session, then)
+        moved = _moved(session, ids, after, broker.as_of, None)
+        states = _states(stored, _counts(broker), moved)
+    since = _since(session, calendar, stored, _previous(session, stored.day.trade_date))
+    return Today(stored, waiting, synced, states, since)

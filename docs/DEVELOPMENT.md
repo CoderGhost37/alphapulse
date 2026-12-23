@@ -67,6 +67,7 @@ Know these facts about the suites before you run them:
 | `uv run alphapulse upstox check` | Proves the Upstox login with one read. |
 | `uv run alphapulse telegram test` | Sends one test message to Kushagra's chat. |
 | `uv run alphapulse tax seed-rules` | Writes the tax rules in `alphapulse.tax.rules` to the database. |
+| `uv run alphapulse today build` | Builds today's calls now, as the `daily_calls` job does: only once Groww has synced today and the previous session's closes are stored, and never over a day already stored. |
 | `uv run alphapulse picks rebuild-plan --cash 54000` | Builds a new monthly plan from today's holdings and the rupees waiting in Groww, whatever the state of the current one, unless a step was ticked after Groww's latest sync. Without `--cash` the plan counts the stocks only and ticks do not stop it. |
 
 ## Add a job

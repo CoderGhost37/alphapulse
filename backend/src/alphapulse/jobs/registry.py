@@ -9,6 +9,7 @@ from datetime import timedelta
 
 from alphapulse.amfi.nav_job import amfi_nav
 from alphapulse.amfi.ter_job import amfi_ter
+from alphapulse.daily.store import daily_calls
 from alphapulse.extraction.job import extract_documents
 from alphapulse.funds.metrics import fund_metrics
 from alphapulse.groww.sync import groww_holdings
@@ -303,6 +304,19 @@ JOBS: Mapping[str, Job] = {
             # close lands. A run with nothing to build reads and writes nothing else.
             schedule="*/10 * * * *",
             run=picks_plan,
+        ),
+        Job(
+            name="daily_calls",
+            description="Builds Today's calls for the trading day once, when Groww has synced "
+            "that morning and the previous session's closes are stored: what to sell, trim, "
+            "buy and hold from each stock's Trend 20 rank and price trend, sized from his "
+            "Groww holdings and the money earlier sales freed. Never rebuilds a stored day, so "
+            "the day's orders do not move. Otherwise writes nothing.",
+            # From Groww's morning sync to the close. A run with the day stored, or still
+            # waiting, reads a few rows and writes nothing.
+            schedule="50 8 * * *; */10 9-14 * * *; 0,10,20,30 15 * * *",
+            run=daily_calls,
+            trading_days_only=True,
         ),
         Job(
             name="fii_dii",

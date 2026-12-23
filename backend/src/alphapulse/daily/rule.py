@@ -480,3 +480,27 @@ def freed_cash(
         else:
             total -= amount + charges(Side.BUY, amount).total
     return max(total, ZERO)
+
+
+class State(StrEnum):
+    OPEN = "open"
+    # Some of the order's shares moved, not all: never shown as done.
+    PARTLY = "partly"
+    DONE = "done"
+
+
+def state(call: Sale | Buy, count: Decimal) -> State:
+    """How far Groww's `count` of the stock has moved the way today's order asked. An order
+    the rule did not place today is open.
+    """
+    if isinstance(call, Buy):
+        if not isinstance(call.order, LimitOrder):
+            return State.OPEN
+        moved, wanted = count, Decimal(call.order.shares)
+    else:
+        if not isinstance(call.order, MarketOrder):
+            return State.OPEN
+        moved, wanted = call.held - count, Decimal(call.order.shares)
+    if moved >= wanted:
+        return State.DONE
+    return State.PARTLY if moved > 0 else State.OPEN
