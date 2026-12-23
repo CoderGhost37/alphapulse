@@ -100,6 +100,15 @@ describe('Today with calls', () => {
     expect(row.getByText(/How much they hold breaks a tie between buys; how much they kept buying is context only\.$/)).toBeInTheDocument()
   })
 
+  it('names fund buying only when it shows a buying rank', async () => {
+    stub(today({ day: day({ calls: [buy()] }) }))
+    renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 1 buy')
+    const row = order('BUY ETERNAL')
+    await userEvent.click(row.getByText('Why'))
+    expect(row.getByText(/How much they hold breaks a tie between buys\.$/)).toBeInTheDocument()
+  })
+
   it('says the stock total leaves out a holding with no usable price', async () => {
     stub(today({ day: day({ calls: [...day().calls, noCall({ value: null, why: 'no_close' })] }) }))
     renderApp('/')
@@ -114,7 +123,7 @@ describe('Today with calls', () => {
     await headline(/Nothing to do today|Wed 23 Dec/)
     const coming = within(screen.getByRole('region', { name: 'Coming up' }))
     await userEvent.click(coming.getByText(/1 sale waits for young gains to turn long-term/))
-    expect(coming.getByText('ASIANPAINT: waits until young gains turn long-term: 10 shares at a gain from 2 Aug 2027 and 30 shares bought after them, since a demat sells the oldest shares first.')).toBeInTheDocument()
+    expect(coming.getByText('ASIANPAINT: waits until young gains turn long-term: 10 shares at a gain from 2 Aug 2027; 30 other shares wait too, since a demat sells the oldest shares first.')).toBeInTheDocument()
   })
 
   it('tops up a small holding to a slot, and counts what he holds', async () => {

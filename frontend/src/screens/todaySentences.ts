@@ -276,7 +276,8 @@ function fundsReason(f: TodayFacts, buy: boolean): string | null {
   const bought = f.conviction_rank === null ? null : `${f.conviction_rank} by how much they kept buying`
   if (held === null && bought === null) return null
   const said = [held, bought].filter(Boolean).join(', and ')
-  const effect = buy ? 'How much they hold breaks a tie between buys; how much they kept buying is context only.' : 'This does not change the call.'
+  const context = bought === null ? '' : '; how much they kept buying is context only'
+  const effect = buy ? `How much they hold breaks a tie between buys${context}.` : 'This does not change the call.'
   return `${said.charAt(0).toUpperCase()}${said.slice(1)}. ${effect}`
 }
 
@@ -300,8 +301,9 @@ function saleLater(call: TodaySale): string {
   const waits = call.tax?.waits ?? []
   const when = waits.map((w) => `${formatShares(w.quantity)} at a gain from ${formatIstDate(w.long_term_from)}`)
   const behind = call.tax === null ? new Big(0) : new Big(call.tax.behind)
-  if (behind.gt(0)) when.push(`${formatShares(behind.toString())} bought after them, since a demat sells the oldest shares first`)
-  return `waits until young gains turn long-term${when.length === 0 ? '' : `: ${listed(when, 7)}`}`
+  const gains = when.length === 0 ? '' : `: ${listed(when, 6)}`
+  const others = behind.gt(0) ? `; ${formatQuantity(behind.toString())} other ${behind.eq(1) ? 'share waits' : 'shares wait'} too, since a demat sells the oldest shares first` : ''
+  return `waits until young gains turn long-term${gains}${others}`
 }
 
 function buyLater(call: TodayBuy, later: BuyLater, day: TodayDay): string {
