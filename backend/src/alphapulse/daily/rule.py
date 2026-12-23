@@ -316,6 +316,13 @@ def _fit(money: Decimal, limit: Decimal) -> int:
     return shares
 
 
+def slot_shares(slot: Decimal, held: Decimal, close: Decimal, limit: Decimal) -> int:
+    """The most whole shares a buy at `limit` takes, charges included, to fill a slot less
+    what he holds of the stock at `close`.
+    """
+    return _fit(slot - held * close, limit)
+
+
 def _facts(found: Input, session: date) -> tuple[Close, Facts] | NoCallWhy:
     """The facts a call rests on, or why there can be no call."""
     close, ema50, ema200 = found.close, found.ema50, found.ema200
@@ -472,7 +479,7 @@ def _buys(
         sector = found.stock.sector
         new = found.held <= 0
         limit = limit_price(scored.close.price, found.month_close)
-        wanted = _fit(slot - scored.value, limit)
+        wanted = slot_shares(slot, found.held, scored.close.price, limit)
         order: LimitOrder | BuyLater
         # With no stocks and no money freed, a slot is nothing: that is no money, not a price.
         if slot <= 0:
@@ -532,7 +539,11 @@ def day(
                 candidates.append(s)
         elif s.facts.score <= EXIT:
             wanted.append((s, None))
-        elif s.facts.score >= ENTER and s.value < slot / 2 and _fit(slot - s.value, limit) > 0:
+        elif (
+            s.facts.score >= ENTER
+            and s.value < slot / 2
+            and slot_shares(slot, found.held, s.close.price, limit) > 0
+        ):
             candidates.append(s)
         elif s.value > TRIM_SLOTS * slot and s.facts.score < ENTER and found.held > keep:
             wanted.append((s, keep))

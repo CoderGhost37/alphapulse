@@ -11,6 +11,7 @@ from conftest import FakeClock
 from ledger_seed import listed_action
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
+from test_daily_rule import SESSION, TODAY, held, holds
 from test_daily_store import (
     MONDAY,
     SHARES,
@@ -25,9 +26,11 @@ from test_daily_store import (
 from trendcalm_seed import SIGNAL
 
 from alphapulse.api import create_app
+from alphapulse.daily import rule
 from alphapulse.models import Instrument, PriceBar
 from alphapulse.models.enums import ListedAction
 from alphapulse.settings import Settings
+from alphapulse.today_api import TodayBuyOut
 
 __all__ = ["ids"]
 
@@ -182,3 +185,14 @@ def test_a_no_call_without_the_sessions_close_has_no_value(
     calls = get(clean_ops, at(MONDAY, 9, 5))["day"]["calls"]
     (call,) = (c for c in calls if c["stock"]["isin"] == isin)
     assert (call["verb"], call["why"], call["value"]) == ("no_call", "no_close", None)
+
+
+def test_a_top_up_says_whether_the_money_or_the_slot_set_its_shares() -> None:
+    # 10 shares of a top-ranked stock, 1,000 of the slot: 2,000 freed buys 19 of the 88 more a
+    # slot would take, and 50,000 buys all of them.
+    part = held(1, 10, rank=5)
+    for freed, by_money in ((2_000, True), (50_000, False)):
+        day = rule.day(TODAY, SESSION, [part, *holds(20)], Decimal(freed))
+        buy = next(c for c in day.calls if isinstance(c, rule.Buy))
+        assert isinstance(buy.order, rule.LimitOrder)
+        assert TodayBuyOut.of(buy, None, day.slot).by_money is by_money

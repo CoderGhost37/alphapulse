@@ -59,6 +59,7 @@ export function buy(overrides: Partial<TodayBuy> = {}): TodayBuy {
     facts: facts({ rank: 4, momentum: 2, trend: 1, close: '333.00', ema50: '310.00', ema200: '280.00', from_high: '-2.1', fund_rank: 3 }),
     share_cost: '336.75',
     order: { shares: 36, limit: '336.35', amount: '12108.60' },
+    by_money: false,
     later: null,
     ...overrides,
     progress: overrides.progress ?? untold(overrides.order === undefined ? { shares: 36 } : overrides.order),

@@ -25306,6 +25306,11 @@
       },
       "TodayBuyOut": {
         "properties": {
+          "by_money": {
+            "description": "The money freed by sales, not the slot, set today's order: it buys fewer shares than a slot would take.",
+            "title": "By Money",
+            "type": "boolean"
+          },
           "facts": {
             "$ref": "#/components/schemas/TodayFactsOut"
           },
@@ -25365,6 +25370,7 @@
           "facts",
           "share_cost",
           "order",
+          "by_money",
           "later",
           "progress"
         ],

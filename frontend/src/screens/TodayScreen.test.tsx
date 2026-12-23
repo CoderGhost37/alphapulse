@@ -112,6 +112,21 @@ describe('Today with calls', () => {
     expect(order('BUY ETERNAL').getByText(/An earlier buy filled only in part; this buys the rest of the slot\.$/)).toBeInTheDocument()
   })
 
+  it('says a top-up the money limits adds what the money buys, not the rest of the slot', async () => {
+    const since = { previous: '2026-12-22', done: [], partly: ['ETERNAL'], new: [] }
+    const short = buy({ held: '10', order: { shares: 5, limit: '336.35', amount: '1681.75' }, by_money: true })
+    stub(today({ day: day({ calls: [short] }) }))
+    const first = renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 1 buy')
+    expect(order('BUY ETERNAL').getByText(/You hold ₹3,330 of it, under half a slot; this adds what the money freed by sales buys, up to one slot\.$/)).toBeInTheDocument()
+    first.unmount()
+    stub(today({ day: day({ since, calls: [short] }) }))
+    renderApp('/')
+    await headline('Today, Wed 23 Dec 2026: 1 buy')
+    expect(order('BUY ETERNAL').getByText(/An earlier buy filled only in part; this adds what the money freed by sales buys, up to one slot\.$/)).toBeInTheDocument()
+    expect(screen.queryByText(/rest of the slot/)).not.toBeInTheDocument()
+  })
+
   it('says why a stock the board cannot rank has no call', async () => {
     stub(today({ day: day({ calls: [hold(), { verb: 'no_call', stock: { isin: 'INE0J1Y01017', symbol: 'JPL', name: 'Jaiprakash Power', sector: null }, held: '100', value: '1800.00', why: 'unranked' }] }) }))
     renderApp('/')

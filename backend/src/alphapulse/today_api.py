@@ -151,12 +151,16 @@ class TodayBuyOut(BaseModel):
     facts: TodayFactsOut
     share_cost: str = Field(description="One share at today's limit, with its charges.")
     order: TodayLimitOrderOut | None
+    by_money: bool = Field(
+        description="The money freed by sales, not the slot, set today's order: it buys fewer "
+        "shares than a slot would take."
+    )
     later: BuyLater | None
     progress: TodayProgressOut | None
 
     @classmethod
-    def of(cls, call: rule.Buy, progress: Progress | None) -> "TodayBuyOut":
-        order, later, shown = None, None, None
+    def of(cls, call: rule.Buy, progress: Progress | None, slot: Decimal) -> "TodayBuyOut":
+        order, later, shown, by_money = None, None, None, False
         if isinstance(call.order, rule.LimitOrder):
             order = TodayLimitOrderOut(
                 shares=call.order.shares,
@@ -164,6 +168,8 @@ class TodayBuyOut(BaseModel):
                 amount=_money(call.order.amount),
             )
             shown = TodayProgressOut.of(call.order.shares, progress)
+            room = rule.slot_shares(slot, call.held, call.facts.close, call.limit)
+            by_money = call.order.shares < room
         else:
             later = call.order
         return cls(
@@ -172,6 +178,7 @@ class TodayBuyOut(BaseModel):
             facts=TodayFactsOut.of(call.facts),
             share_cost=_money(call.limit + charges(Side.BUY, call.limit).total),
             order=order,
+            by_money=by_money,
             later=later,
             progress=shown,
         )
@@ -283,13 +290,13 @@ def _sale(call: rule.Sell | rule.Trim, progress: Progress | None) -> TodaySellOu
     )
 
 
-def _call(call: rule.Call, progress: dict[str, Progress], session: date) -> TodayCallOut:
+def _call(call: rule.Call, progress: dict[str, Progress], day: rule.Day) -> TodayCallOut:
     found = progress.get(call.stock.isin)
     match call:
         case rule.Sell() | rule.Trim():
             return _sale(call, found)
         case rule.Buy():
-            return TodayBuyOut.of(call, found)
+            return TodayBuyOut.of(call, found, day.slot)
         case rule.Hold():
             return TodayHoldOut(
                 stock=TodayStockOut.of(call.stock),
@@ -301,7 +308,7 @@ def _call(call: rule.Call, progress: dict[str, Progress], session: date) -> Toda
             return TodayNoCallOut(
                 stock=TodayStockOut.of(call.stock),
                 held=_count(call.held),
-                value=_maybe_money(rule.value(call, session)),
+                value=_maybe_money(rule.value(call, day.prices_session)),
                 why=call.why,
             )
     raise AssertionError(call)
@@ -341,7 +348,7 @@ def _day(found: store.Today) -> TodayDayOut | None:
         trim_slots=str(rule.TRIM_SLOTS),
         sector_cap=rule.SECTOR_CAP,
         buy_rank=max(last for last, _ in rule.MOMENTUM_BANDS if rule.could_buy(last)),
-        calls=[_call(c, progress, day.prices_session) for c in day.calls],
+        calls=[_call(c, progress, day) for c in day.calls],
         hedge=[
             TodayHedgeOut(
                 symbol=h.symbol,

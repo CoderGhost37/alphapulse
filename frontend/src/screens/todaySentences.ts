@@ -200,10 +200,12 @@ function restReason(call: TodaySale, day: TodayDay): string {
 /**
  * Why a buy adds to a holding: the day before's buy of it filled only in part, or he holds
  * under half a slot of it. `You hold ₹6,040 of it, under half a slot; this buys up to one slot.`
+ * When the money freed, not the slot, sets the shares, it says the buy adds what that money buys.
  */
 function topUp(call: TodayBuy, day: TodayDay): string {
-  if (day.since?.partly.includes(call.stock.symbol)) return 'An earlier buy filled only in part; this buys the rest of the slot.'
-  return `You hold ${formatRupees(new Big(call.held).times(call.facts.close).toString())} of it, under half a slot; this buys up to one slot.`
+  const money = 'this adds what the money freed by sales buys, up to one slot'
+  if (day.since?.partly.includes(call.stock.symbol)) return `An earlier buy filled only in part; ${call.by_money ? money : 'this buys the rest of the slot'}.`
+  return `You hold ${formatRupees(new Big(call.held).times(call.facts.close).toString())} of it, under half a slot; ${call.by_money ? money : 'this buys up to one slot'}.`
 }
 
 /** The one reason a row shows. */

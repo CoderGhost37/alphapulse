@@ -13472,6 +13472,11 @@ export interface components {
         };
         /** TodayBuyOut */
         TodayBuyOut: {
+            /**
+             * By Money
+             * @description The money freed by sales, not the slot, set today's order: it buys fewer shares than a slot would take.
+             */
+            by_money: boolean;
             facts: components["schemas"]["TodayFactsOut"];
             /**
              * Held
