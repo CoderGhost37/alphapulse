@@ -437,6 +437,34 @@ def test_a_bonus_leaves_out_only_its_own_step_of_the_replay(
     assert wednesday.freed_cash == balance.quantize(Decimal("0.01"))
 
 
+def test_a_purchase_the_day_after_a_split_still_spends(
+    clean_ops: Engine, ids: dict[int, int], tmp_path: Path
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+    sale = placed_sale(read(clean_ops, at(MONDAY, 9))).stock.instrument_id
+    split = next(i for i in everything(ids) if i != sale)
+    with Session(clean_ops) as session:
+        stock = session.get_one(Instrument, split)
+        listed_action(session, tmp_path, stock, ListedAction.SPLIT, MONDAY, (1, 2))
+        session.commit()
+    # Monday he sells the sale and the split doubles the other's count; Tuesday he buys one
+    # more share of it. No day is built on Tuesday.
+    after_monday = {i: q for i, q in everything(ids).items() if i != sale} | {split: "20"}
+    next_session(clean_ops, ids, MONDAY)
+    sync(clean_ops, at(MONDAY, 16, 30), after_monday)
+    next_session(clean_ops, ids, TUESDAY)
+    sync(clean_ops, at(TUESDAY, 16, 30), after_monday | {split: "21"})
+    sync(clean_ops, at(WEDNESDAY, 8, 52), after_monday | {split: "21"})
+    assert run(clean_ops, at(WEDNESDAY, 9)) == 1
+
+    sold = Decimal(SHARES) * close_of(ids, sale, MONDAY)
+    cost = close_of(ids, split, TUESDAY)
+    balance = sold - charges(Side.SELL, sold).total - cost - charges(Side.BUY, cost).total
+    (wednesday,) = (d for d in days(clean_ops) if d.trade_date == WEDNESDAY)
+    assert wednesday.freed_cash == balance.quantize(Decimal("0.01"))
+
+
 def test_shares_of_a_demerged_company_free_no_money_and_get_no_call(
     clean_ops: Engine, ids: dict[int, int]
 ) -> None:

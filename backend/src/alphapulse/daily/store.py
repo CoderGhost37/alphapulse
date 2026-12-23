@@ -365,15 +365,17 @@ def _freed_cash(
     ids = set(previous.body.counts).union(*(counts for _, _, counts in synced))
     priced: dict[date, dict[int, trend.Close]] = {}
     steps = []
-    # A split, bonus or demerger leaves out only the step whose counts it may have changed.
-    after = plan_store.basis_day(calendar, previous.day.prices_session, then)
+    start = then
     for as_of, at, counts in synced:
         on = _session_of(calendar, at)
         if on not in priced:
             priced[on] = _closes(session, ids, on)
+        # A split, bonus or demerger leaves out only the step between the two syncs its ex-date
+        # falls between; a step between two syncs of one day, that day's.
+        after = start if start < as_of else start - timedelta(days=1)
         moved = _moved(session, calendar, ids, after, as_of, None)
         steps.append(rule.Count(on, counts, priced[on], frozenset(moved)))
-        after = plan_store.basis_day(calendar, on, as_of)
+        start = as_of
     found = rule.freed_cash(previous.day.freed_cash, previous.body.counts, steps)
     return found.quantize(PAISA, ROUND_HALF_EVEN)
 
