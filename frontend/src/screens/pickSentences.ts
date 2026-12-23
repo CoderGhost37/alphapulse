@@ -24,33 +24,33 @@ function stepDone(action: PickAction): boolean {
   return action.step?.groww_done === true
 }
 
-/** What Today, acting on Fund picks, says of a stock, for Trend 20 Today to set beside its own word. */
+/** What the monthly Fund picks plan says of a stock, for Trend 20 Today to set beside its own word. */
 export function todaySays(action: PickAction | null): string {
-  if (action === null) return 'Today names no action for it.'
+  if (action === null) return 'The Fund picks plan names no action for it.'
   if (stepDone(action))
-    return `Today’s ${ACTION_TAG[action.action].toLowerCase()} is done in Groww, ${holdsNow(action) ? 'so it holds it now' : 'and you hold none now'}.`
+    return `The Fund picks plan’s ${ACTION_TAG[action.action].toLowerCase()} is done in Groww, ${holdsNow(action) ? 'so it holds it now' : 'and you hold none now'}.`
   switch (action.action) {
     case 'sell':
-      return 'Today says sell all of it: the fund list no longer names it.'
+      return 'The Fund picks plan says sell all of it: the fund list no longer names it.'
     case 'trim':
-      return 'Today says trim it: you hold more than its share of the fund list.'
+      return 'The Fund picks plan says trim it: you hold more than its share of the fund list.'
     case 'buy':
       switch (action.sizing.kind) {
         case 'shares':
-          return 'Today says buy it: it is on the fund list.'
+          return 'The Fund picks plan says buy it: it is on the fund list.'
         case 'below_one_share':
-          return 'Today cannot buy it: one share costs more than its share of your money.'
+          return 'The Fund picks plan cannot buy it: one share costs more than its share of your money.'
         case 'no_price':
-          return 'Today names it on the fund list, but has no price to size a buy from yet.'
+          return 'The Fund picks plan names it on the fund list, but has no price to size a buy from yet.'
         case 'no_budget':
-          return 'Today names it on the fund list, but has no share count for it yet.'
+          return 'The Fund picks plan names it on the fund list, but has no share count for it yet.'
       }
     case 'add':
-      return 'Today says add to it: you hold less than its share of the fund list.'
+      return 'The Fund picks plan says add to it: you hold less than its share of the fund list.'
     case 'hold':
-      return 'Today says hold it.'
+      return 'The Fund picks plan says hold it.'
     case 'keep':
-      return 'Today keeps it as it is: it ranks just outside the fund list.'
+      return 'The Fund picks plan keeps it as it is: it ranks just outside the fund list.'
   }
 }
 

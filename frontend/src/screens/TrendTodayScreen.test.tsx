@@ -56,7 +56,7 @@ afterEach(() => {
 })
 
 describe('Trend 20 Today', () => {
-  it('lays out the review as Today does, with what Today says beside each stock', async () => {
+  it('lays out the review as Today does, with what the Fund picks plan says beside each stock', async () => {
     stub()
     renderApp('/trend-20-today')
     expect(await screen.findByRole('heading', { level: 1, name: 'Trend 20 Today' })).toBeInTheDocument()
@@ -66,19 +66,19 @@ describe('Trend 20 Today', () => {
     expect(sell.getByText('Maruti Suzuki')).toBeInTheDocument()
     expect(sell.getByText('You hold 3 shares.')).toBeInTheDocument()
     expect(sell.getByText(SELL_ALL)).toBeInTheDocument()
-    expect(await sell.findByText('Today says hold it.')).toBeInTheDocument()
+    expect(await sell.findByText('The Fund picks plan says hold it.')).toBeInTheDocument()
 
     const buys = within(screen.getByRole('region', { name: 'Step 2. Buy the new members' }))
     expect(buys.getByText('Buy 10 shares')).toBeInTheDocument()
     expect(buys.getByText('One share costs more than a slot')).toBeInTheDocument()
-    expect(buys.getAllByText('Today names no action for it.')).toHaveLength(2)
+    expect(buys.getAllByText('The Fund picks plan names no action for it.')).toHaveLength(2)
 
     expect(screen.getByRole('heading', { name: 'Orders for the review of 1 Dec 2026' })).toBeInTheDocument()
     expect(screen.getByText('₹1,50,000')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /Nothing to do/ }))
     expect(screen.getByText('Tata Consultancy')).toBeInTheDocument()
-    expect(screen.getByText('Today says sell all of it: the fund list no longer names it.')).toBeInTheDocument()
+    expect(screen.getByText('The Fund picks plan says sell all of it: the fund list no longer names it.')).toBeInTheDocument()
   })
 
   it('names where Today and Trend 20 part ways', async () => {
@@ -167,7 +167,7 @@ describe('Trend 20 Today', () => {
     expect(await against.findByText('On the rule’s stocks you hold, Today and Trend 20 agree.')).toBeInTheDocument()
     expect(against.queryByText(/buys more/)).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Nothing to do/ }))
-    expect(screen.getByText('Today’s buy is done in Groww, so it holds it now.')).toBeInTheDocument()
+    expect(screen.getByText('The Fund picks plan’s buy is done in Groww, so it holds it now.')).toBeInTheDocument()
   })
 
   it('names a stock he holds that leaves at the coming review', async () => {
@@ -218,9 +218,9 @@ describe('Trend 20 Today', () => {
     )
     renderApp('/trend-20-today')
     const buys = within(await screen.findByRole('region', { name: 'Step 1. Buy the new members' }))
-    expect(await buys.findByText('Today’s sell is done in Groww, and you hold none now.')).toBeInTheDocument()
-    expect(buys.getByText('Today’s trim is done in Groww, and you hold none now.')).toBeInTheDocument()
-    expect(buys.queryByText(/Today says sell|holds it now/)).not.toBeInTheDocument()
+    expect(await buys.findByText('The Fund picks plan’s sell is done in Groww, and you hold none now.')).toBeInTheDocument()
+    expect(buys.getByText('The Fund picks plan’s trim is done in Groww, and you hold none now.')).toBeInTheDocument()
+    expect(buys.queryByText(/plan says sell|holds it now/)).not.toBeInTheDocument()
   })
 
   it('reads a stock that left and waits to turn long-term as kept, not sold', async () => {
@@ -277,7 +277,7 @@ describe('Trend 20 Today', () => {
     renderApp('/trend-20-today')
     const against = within(await screen.findByRole('region', { name: 'Against Today' }))
     expect(await against.findByText('Trend 20 buys, Today does not: Multi Commodity.')).toBeInTheDocument()
-    expect(screen.getByText('Today cannot buy it: one share costs more than its share of your money.')).toBeInTheDocument()
+    expect(screen.getByText('The Fund picks plan cannot buy it: one share costs more than its share of your money.')).toBeInTheDocument()
   })
 
   it('names a waiting stock that left which Today buys more of', async () => {
@@ -303,8 +303,8 @@ describe('Trend 20 Today', () => {
     renderApp('/trend-20-today')
     const against = within(await screen.findByRole('region', { name: 'Against Today' }))
     expect(await against.findByText('Trend 20 buys, Today does not: Multi Commodity.')).toBeInTheDocument()
-    expect(screen.getByText('Today names it on the fund list, but has no share count for it yet.')).toBeInTheDocument()
-    expect(screen.queryByText('Today says buy it: it is on the fund list.')).not.toBeInTheDocument()
+    expect(screen.getByText('The Fund picks plan names it on the fund list, but has no share count for it yet.')).toBeInTheDocument()
+    expect(screen.queryByText('The Fund picks plan says buy it: it is on the fund list.')).not.toBeInTheDocument()
   })
 
   it('does not call a trim of a stock Trend 20 sells all of agreement', async () => {
@@ -344,7 +344,7 @@ describe('Trend 20 Today', () => {
       renderApp('/trend-20-today')
       const against = within(await screen.findByRole('region', { name: 'Against Today' }))
       expect(await against.findByText(/Trend 20 holds, Today sells or trims/)).toBeInTheDocument()
-      expect(screen.getByText('Today says hold it.')).toBeInTheDocument()
+      expect(screen.getByText('The Fund picks plan says hold it.')).toBeInTheDocument()
       // Past the cache's freshness, a return to the tab reads Today again, and that read fails.
       vi.setSystemTime(Date.now() + 60_000)
       act(() => {
@@ -357,7 +357,7 @@ describe('Trend 20 Today', () => {
       focusManager.setFocused(undefined)
       vi.useRealTimers()
     }
-    expect(screen.queryByText('Today says hold it.')).not.toBeInTheDocument()
+    expect(screen.queryByText('The Fund picks plan says hold it.')).not.toBeInTheDocument()
   })
 
   it('names a stock that left which Trend 20 sells only in part, whether Today sells or trims it', async () => {
