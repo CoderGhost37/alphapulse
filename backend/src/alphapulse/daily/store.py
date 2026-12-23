@@ -381,6 +381,29 @@ def _reissued(
     }
 
 
+def _symbols(session: Session, ids: Collection[int]) -> dict[int, str | None]:
+    rows = session.execute(select(Instrument.id, Instrument.symbol).where(Instrument.id.in_(ids)))
+    return {i: symbol for i, symbol in rows}
+
+
+def _recounted(
+    session: Session,
+    calendar: Calendar,
+    ids: Collection[int],
+    before: Mapping[int, Decimal],
+    after: Mapping[int, Decimal],
+    since: date,
+    through: date,
+) -> set[int]:
+    """Of `ids` and the holdings new in `after`, those whose count from `before` to `after` may
+    have moved for a split, bonus or demerger ex after `since` and by `through`, not a trade,
+    with both holdings of a split that gave the stock a new ISIN.
+    """
+    every = {*ids, *(i for i in after if i not in before)}
+    moved = _moved(session, calendar, every, since, through, None)
+    return moved | _reissued(before, after, moved, _symbols(session, {*every, *before}))
+
+
 def _freed_cash(
     session: Session, calendar: Calendar, previous: Stored | None, broker: BrokerBook
 ) -> Decimal:
@@ -392,8 +415,7 @@ def _freed_cash(
     then = previous.groww_synced_at.astimezone(IST).date()
     synced = [*_syncs(session, broker, then), (broker.as_of, broker.synced_at, _counts(broker))]
     ids = set(previous.body.counts).union(*(counts for _, _, counts in synced))
-    rows = session.execute(select(Instrument.id, Instrument.symbol).where(Instrument.id.in_(ids)))
-    symbols = {i: symbol for i, symbol in rows}
+    symbols = _symbols(session, ids)
     priced: dict[date, dict[int, trend.Close]] = {}
     steps = []
     start, before = then, previous.body.counts
@@ -508,11 +530,16 @@ def _since(
 ) -> Since | None:
     if previous is None:
         return None
-    ids = {c.stock.instrument_id for c in _orders(previous.day)}
+    ids = [c.stock.instrument_id for c in _orders(previous.day)]
     then = previous.groww_synced_at.astimezone(IST).date()
-    after = plan_store.basis_day(calendar, previous.day.prices_session, then)
-    moved = _moved(
-        session, calendar, ids, after, stored.groww_synced_at.astimezone(IST).date(), None
+    moved = _recounted(
+        session,
+        calendar,
+        ids,
+        previous.body.counts,
+        stored.body.counts,
+        plan_store.basis_day(calendar, previous.day.prices_session, then),
+        stored.groww_synced_at.astimezone(IST).date(),
     )
     states = _states(previous, stored.body.counts, moved)
     calls = {c.stock.isin: c for c in _orders(previous.day)}
@@ -570,8 +597,16 @@ def today(session: Session, now: datetime) -> Today:
     ):
         ids = [c.stock.instrument_id for c in _orders(stored.day)]
         then = stored.groww_synced_at.astimezone(IST).date()
-        after = plan_store.basis_day(calendar, stored.day.prices_session, then)
-        moved = _moved(session, calendar, ids, after, broker.as_of, None)
-        states = _states(stored, _counts(broker), moved)
+        counts = _counts(broker)
+        moved = _recounted(
+            session,
+            calendar,
+            ids,
+            stored.body.counts,
+            counts,
+            plan_store.basis_day(calendar, stored.day.prices_session, then),
+            broker.as_of,
+        )
+        states = _states(stored, counts, moved)
     since = _since(session, calendar, stored, _previous(session, stored.day.trade_date))
     return Today(stored, waiting, synced, closed, states, since)

@@ -466,13 +466,13 @@ def test_a_purchase_the_day_after_a_split_still_spends(
 
 
 @pytest.mark.parametrize("filed_under", ["old", "new"])
-def test_a_split_that_reissues_the_isin_frees_and_spends_no_money(
+def test_a_split_that_reissues_the_isin_frees_no_money_and_completes_no_sale(
     clean_ops: Engine, ids: dict[int, int], tmp_path: Path, filed_under: str
 ) -> None:
     sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
     run(clean_ops, at(MONDAY, 9))
-    sale = placed_sale(read(clean_ops, at(MONDAY, 9))).stock.instrument_id
-    old = next(i for i in everything(ids) if i != sale)
+    sale = placed_sale(read(clean_ops, at(MONDAY, 9)))
+    old = sale.stock.instrument_id
     with Session(clean_ops) as session:
         before = session.get_one(Instrument, old)
         new = Instrument(
@@ -488,16 +488,20 @@ def test_a_split_that_reissues_the_isin_frees_and_spends_no_money(
         listed_action(session, tmp_path, filed, ListedAction.SPLIT, TUESDAY, (1, 2))
         new_id = new.id
         session.commit()
-    # Monday he sells the sale. Tuesday Groww shows the split as the old ISIN gone and twice
-    # its shares under the new one.
-    after = {i: q for i, q in everything(ids).items() if i not in (sale, old)} | {new_id: "20"}
+    # Monday he does not sell. Tuesday Groww shows the split as the stock's old ISIN gone and
+    # twice its shares under the new one.
+    after = {i: q for i, q in everything(ids).items() if i != old} | {new_id: "20"}
     next_session(clean_ops, ids, MONDAY)
     sync(clean_ops, at(TUESDAY, 8, 52), after)
+    assert read(clean_ops, at(TUESDAY, 8, 53)).states[sale.stock.isin] is CallState.OPEN
     assert run(clean_ops, at(TUESDAY, 9)) == 1
 
-    sold = Decimal(SHARES) * close_of(ids, sale, MONDAY)
     (tuesday,) = (d for d in days(clean_ops) if d.trade_date == TUESDAY)
-    assert tuesday.freed_cash == (sold - charges(Side.SELL, sold).total).quantize(Decimal("0.01"))
+    assert tuesday.freed_cash == 0
+    since = read(clean_ops, at(TUESDAY, 9)).since
+    assert since is not None
+    assert sale.stock not in since.done
+    assert sale.stock not in since.partly
 
 
 def test_shares_of_a_demerged_company_free_no_money_and_get_no_call(
