@@ -305,7 +305,7 @@ def _session_of(calendar: Calendar, synced_at: datetime) -> date:
 
 def _syncs(
     session: Session, broker: BrokerBook, since: date
-) -> list[tuple[datetime, dict[int, Decimal]]]:
+) -> list[tuple[date, datetime, dict[int, Decimal]]]:
     """Groww's last sync of each IST day from `since` to before the book's, with its counts."""
     rows = session.execute(
         select(
@@ -327,7 +327,7 @@ def _syncs(
         if quantity > 0 and instrument_id is not None:
             counts[instrument_id] = quantity
         days[as_of] = (max(at, fetched_at), counts)
-    return [days[d] for d in sorted(days)]
+    return [(d, *days[d]) for d in sorted(days)]
 
 
 def _previous(session: Session, before: date) -> Stored | None:
@@ -349,22 +349,20 @@ def _freed_cash(
     if previous is None:
         return Decimal(0)
     then = previous.groww_synced_at.astimezone(IST).date()
-    synced = [*_syncs(session, broker, then), (broker.synced_at, _counts(broker))]
-    ids = set(previous.body.counts).union(*(counts for _, counts in synced))
+    synced = [*_syncs(session, broker, then), (broker.as_of, broker.synced_at, _counts(broker))]
+    ids = set(previous.body.counts).union(*(counts for _, _, counts in synced))
     priced: dict[date, dict[int, trend.Close]] = {}
     steps = []
-    for at, counts in synced:
+    # A split, bonus or demerger leaves out only the step whose counts it may have changed.
+    after = plan_store.basis_day(calendar, previous.day.prices_session, then)
+    for as_of, at, counts in synced:
         on = _session_of(calendar, at)
         if on not in priced:
             priced[on] = _closes(session, ids, on)
-        steps.append(rule.Count(on, counts, priced[on]))
-    after = plan_store.basis_day(calendar, previous.day.prices_session, then)
-    found = rule.freed_cash(
-        previous.day.freed_cash,
-        previous.body.counts,
-        steps,
-        _moved(session, calendar, ids, after, broker.as_of, None),
-    )
+        moved = _moved(session, calendar, ids, after, as_of, None)
+        steps.append(rule.Count(on, counts, priced[on], frozenset(moved)))
+        after = plan_store.basis_day(calendar, on, as_of)
+    found = rule.freed_cash(previous.day.freed_cash, previous.body.counts, steps)
     return found.quantize(PAISA, ROUND_HALF_EVEN)
 
 

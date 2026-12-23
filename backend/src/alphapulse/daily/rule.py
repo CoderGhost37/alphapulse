@@ -545,25 +545,25 @@ class Count:
     session: date
     counts: Mapping[int, Decimal]
     closes: Mapping[int, Close]
+    # The holdings whose count may have changed since the count before for a split, bonus or
+    # demerger, not a trade.
+    moved: frozenset[int] = frozenset()
 
 
-def freed_cash(
-    before: Decimal, counts: Mapping[int, Decimal], steps: Iterable[Count], moved: Iterable[int]
-) -> Decimal:
+def freed_cash(before: Decimal, counts: Mapping[int, Decimal], steps: Iterable[Count]) -> Decimal:
     """The money freed by sales, carried from `before` through each of Groww's counts since
     `counts`, in order: each holding's fall adds what it sold for at that session's close, less
     estimated charges, and each rise spends what it cost and its charges. A sale is credited
-    only at a close of its own session. A holding with a split, bonus or demerger in the window,
-    or with no price, is left out. The balance never goes below zero after a step.
+    only at a close of its own session. A holding is left out of a step that it `moved` in, or
+    with no price. The balance never goes below zero after a step.
     """
-    skipped = set(moved)
     total = before
     then = counts
     for step in steps:
         for instrument_id in sorted(set(then) | set(step.counts)):
             change = then.get(instrument_id, ZERO) - step.counts.get(instrument_id, ZERO)
             close = step.closes.get(instrument_id)
-            if change == 0 or close is None or instrument_id in skipped:
+            if change == 0 or close is None or instrument_id in step.moved:
                 continue
             amount = abs(change) * close.price
             if change < 0:
