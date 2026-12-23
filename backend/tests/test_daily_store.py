@@ -435,11 +435,23 @@ def test_a_sync_older_than_the_days_marks_nothing_done(
     assert read(clean_ops, at(MONDAY, 9)).states[sale.stock.isin] is CallState.OPEN
 
 
-def test_after_the_last_build_a_day_not_built_is_missed(
+def test_after_the_close_and_its_grace_a_day_not_built_is_missed(
     clean_ops: Engine, ids: dict[int, int]
 ) -> None:
     sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
-    assert read(clean_ops, at(MONDAY, 15, 30)).waiting is store.DayWaiting.NOT_BUILT
-    assert read(clean_ops, at(MONDAY, 15, 31)).waiting is store.DayWaiting.MISSED
+    assert read(clean_ops, at(MONDAY, 15, 35)).waiting is store.DayWaiting.NOT_BUILT
+    assert read(clean_ops, at(MONDAY, 15, 36)).waiting is store.DayWaiting.MISSED
     saturday = date(2025, 6, 7)
     assert read(clean_ops, at(saturday, 16)).waiting is store.DayWaiting.NOT_TRADING_DAY
+
+
+def test_nothing_is_built_once_the_session_has_closed(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    with Session(clean_ops) as session:
+        assert store.build(session, at(MONDAY, 15, 36)) is store.DayWaiting.MISSED
+    assert run(clean_ops, at(MONDAY, 15, 36)) == 0
+    assert days(clean_ops) == []
+    # The 15:30 run starts a little after the close and still builds.
+    assert run(clean_ops, at(MONDAY, 15, 34)) == 1

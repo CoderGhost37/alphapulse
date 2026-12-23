@@ -312,7 +312,8 @@ JOBS: Mapping[str, Job] = {
             "buy and hold from each stock's Trend 20 rank and price trend, sized from his "
             "Groww holdings and the money earlier sales freed. Never rebuilds a stored day, so "
             "the day's orders do not move. Otherwise writes nothing.",
-            # From Groww's morning sync to the close; `daily.store.LAST_BUILD` is the last run.
+            # From Groww's morning sync to the close; `daily.store.BUILD_GRACE` lets the 15:30 run
+            # build, and nothing builds later.
             # A run with the day stored, or still waiting, reads a few rows and writes nothing.
             schedule="50 8 * * *; */10 9-14 * * *; 0,10,20,30 15 * * *",
             run=daily_calls,

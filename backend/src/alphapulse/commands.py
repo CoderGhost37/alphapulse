@@ -143,6 +143,7 @@ TODAY_WAITING = {
     daily_store.DayWaiting.GROWW_NOT_TODAY: "Groww has not synced today.",
     daily_store.DayWaiting.INCOMPLETE_GROWW_SYNC: "Groww's latest sync left a holding unsaved.",
     daily_store.DayWaiting.NO_PRICES: "The previous session's closes are not all stored yet.",
+    daily_store.DayWaiting.MISSED: "Today's session has closed, so no order can go in today.",
 }
 
 

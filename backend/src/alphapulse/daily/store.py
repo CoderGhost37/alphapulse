@@ -13,7 +13,7 @@ shows changed since. It is stored with the day, so the next day starts from it.
 import hashlib
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal
 from enum import StrEnum
 
@@ -43,8 +43,9 @@ COUNT_ACTIONS = tuple(CorporateActionType)
 # Groww credits a demerged company's shares some time after the ex-date: its count is not
 # trusted for this many sessions from it.
 DEMERGER_CREDIT_SESSIONS = 30
-# The `daily_calls` job's last run of a day, in its schedule in `jobs/registry.py`.
-LAST_BUILD = time(15, 30)
+# The `daily_calls` job's last run starts at the session's close (`jobs/registry.py`): a build
+# that starts this soon after it still counts, and none later, since no order can go in today.
+BUILD_GRACE = timedelta(minutes=5)
 _LOCK_KEY = int.from_bytes(
     hashlib.blake2b(b"alphapulse.daily_calls", digest_size=8).digest(), "big", signed=True
 )
@@ -62,7 +63,7 @@ class DayWaiting(StrEnum):
     NO_PRICES = "no_prices"
     # Every condition holds, and the job builds the day on its next run.
     NOT_BUILT = "not_built"
-    # The job's last run of the day is past and the day was not built: no calls today.
+    # Today's session has closed and the day was not built: no calls today.
     MISSED = "missed"
 
 
@@ -128,6 +129,12 @@ def _ready(
     if last is None or last < calendar.previous_trading_day(today):
         return DayWaiting.NO_PRICES
     return broker
+
+
+def _closed(calendar: Calendar, now: datetime) -> bool:
+    """Whether today's session closed more than `BUILD_GRACE` before `now`."""
+    found = calendar.session(now.astimezone(IST).date())
+    return found is not None and now > found.closes_at + BUILD_GRACE
 
 
 def _counts(broker: BrokerBook) -> dict[int, Decimal]:
@@ -374,8 +381,8 @@ class Built:
 
 
 def build(session: Session, now: datetime) -> Built | DayWaiting:
-    """Today's day, built and stored in the caller's transaction when the data allows and it is
-    not stored yet.
+    """Today's day, built and stored in the caller's transaction when the data allows, it is
+    not stored yet and today's session has not closed.
     """
     _lock(session)
     today = now.astimezone(IST).date()
@@ -383,6 +390,8 @@ def build(session: Session, now: datetime) -> Built | DayWaiting:
     if stored is not None:
         return Built(stored, new=False)
     calendar = load_calendar(session)
+    if _closed(calendar, now):
+        return DayWaiting.MISSED
     ready = _ready(session, calendar, today, broker_book(session))
     if isinstance(ready, DayWaiting):
         return ready
@@ -503,7 +512,7 @@ def today(session: Session, now: datetime) -> Today:
     if stored is None or stored.day.trade_date < on:
         ready = _ready(session, calendar, on, broker)
         waiting = ready if isinstance(ready, DayWaiting) else DayWaiting.NOT_BUILT
-        if waiting is not DayWaiting.NOT_TRADING_DAY and now.astimezone(IST).time() > LAST_BUILD:
+        if _closed(calendar, now):
             waiting = DayWaiting.MISSED
     if stored is None:
         return Today(None, waiting, synced)
