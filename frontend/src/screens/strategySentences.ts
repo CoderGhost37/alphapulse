@@ -60,9 +60,9 @@ export const DAILY_CALLS: Strategy = {
   path: '/',
   cadence: 'Every trading day',
   selection:
-    'Score each stock on its Trend 20 momentum rank and its price against its 50- and 200-day averages. Buy in an uptrend at a top rank; sell when both have turned, or one has turned badly.',
-  output: 'Today’s sells, trims and buys for your Groww holdings, paced a few orders a day.',
-  evidence: 'An offline replay of the momentum and trend bands against Trend 20, outside the app.',
+    'Buy a stock in the top 15 of the Trend 20 board in an uptrend, 12 stocks at most; hold it until its rank falls past 60 or its trend turns down. No new buys while the Nifty 500 is under its 200-day average.',
+  output: 'Today’s sells and buys for your Groww holdings, each buy with its limit, size and exit line.',
+  evidence: 'An offline backtest after costs and tax, against the rule it replaced, outside the app.',
 }
 
 export const SECTOR_MODEL: Strategy = {
@@ -79,21 +79,24 @@ export const SECTOR_MODEL: Strategy = {
 export const COMPARED: readonly Strategy[] = [FUND_PICKS, TREND_20, BOUGHT_MORE, SECTOR_MODEL]
 
 /**
- * GPT-6.3 Astra's replay of the daily calls' signal, 1 Jun 2006 to 23 Nov 2026, on Trend 20's
- * cleaned pool and costs (`~/.cache/today-daily/astra/` on the VPS). The app does not store it.
+ * The Today v2 backtest, 1 Jun 2006 to 23 Nov 2026, on Trend 20's cleaned pool with Groww's
+ * charges, 0.2% slippage a side and today's capital gains tax, from ₹6 lakh
+ * (`docs/TODAY-V2.md`, `spikes/today-v2-backtest/`). The app does not store it. `previous` is
+ * the rule of 23 Dec 2026 in the same backtest.
  */
 export const DAILY_BACKTEST = {
   from: 'June 2006',
   to: 'November 2026',
-  cagr: '21.46',
-  worstFall: '63.1',
-  tradesAYear: 36,
-  trend20Cagr: '20.05',
-  trend20WorstFall: '75.0',
+  cagr: '27.93',
+  worstFall: '50.2',
+  tradesAYear: 30,
+  longTermShare: '82',
+  previousCagr: '21.92',
+  previousWorstFall: '65.4',
 } as const
 
 export const DAILY_BACKTEST_LIMITS =
-  'One path, survivors only, no dividends: the edge is not proven. The pacing of a few orders a day, the cap on one sale order and the sizing are choices it did not test.'
+  'One path, survivors only, no dividends: the edge is not proven. Only today’s Nifty 500 members have prices, so real returns would be well under these.'
 
 export const HUB = {
   live: 'Live signals',

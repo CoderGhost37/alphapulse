@@ -1,6 +1,6 @@
 import Big from 'big.js'
-import type { BuyLater, CallState, DayWaiting, NoCallWhy, Today, TodayBuy, TodayDay, TodayFacts, TodayHedge, TodayHold, TodaySale, TodaySince } from '../api/today'
-import { formatAboutInr, formatInr, formatIstClock, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatScore, formatShares, istDateOf } from '../lib/format'
+import type { BuyLater, CallState, DayWaiting, NoCallWhy, Regime, Today, TodayBuy, TodayDay, TodayFacts, TodayHedge, TodayHold, TodayMarket, TodaySale, TodaySince, TodayWait } from '../api/today'
+import { formatAboutInr, formatInr, formatIstClock, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatShares, istDateOf } from '../lib/format'
 import { DAILY_BACKTEST, DAILY_BACKTEST_LIMITS } from './strategySentences'
 
 /** Every sentence Today shows, one function per sentence. */
@@ -15,8 +15,15 @@ export const WORDS = {
   since: 'Since the day before',
   howItWorks: 'How this works',
   why: 'Why',
-  momentum: 'Momentum',
-  trend: 'Trend',
+  levels: 'Levels',
+  regime: 'Market',
+  cash: 'Cash to deploy today (₹)',
+  cashHint: 'Optional. Splits your cash over today’s buys in rank order; it changes no call.',
+  exit: 'Exit',
+  slotsTaken: 'Slots taken',
+  value: 'Value',
+  longTerm: 'Long-term',
+  range: 'Daily range',
   stock: 'Stock',
   shares: 'Shares',
   amount: 'Amount',
@@ -184,9 +191,10 @@ export function dataLine(day: TodayDay): string {
   return `From Groww at ${formatIstTime(day.groww_synced_at)} and the close of ${formatIstWeekdayDate(day.prices_session)}. Stocks ${formatRupees(day.stock_value)}${without}${hedge}. Money freed by sales so far, an estimate: ${formatRupees(day.freed_cash)}.`
 }
 
-/** `At most 3 sales and 2 buys a day. Buys start once Groww shows the money from a sale.` */
-export function pacingLine(day: TodayDay): string {
-  return `At most ${plural(day.most_sales, 'sale')} and ${plural(day.most_buys, 'buy')} a day. Buys are paid only from money that sales have freed, once Groww shows the sale.`
+/** When the rule sells, under the sales. A day built before Today v2 says it paced its sales. */
+export function salesRule(day: TodayDay): string {
+  if (day.rule_version < 2) return 'These calls were made under the rule of that day, which paced its sales a few a day.'
+  return `A stock is sold once its rank falls past ${formatQuantity(String(day.hold_rank))}, it leaves the ${formatQuantity(String(day.pool))} most traded, or its trend turns down. Each sale sells every share your lots let go today.`
 }
 
 /** The shares of today's order still to place, once Groww shows part of it done; null before. */
@@ -234,10 +242,6 @@ function trendPhrase(trend: number): string {
   return 'its trend is mixed'
 }
 
-function slots(count: number | string): string {
-  return `${formatQuantity(String(count))} ${new Big(count).eq(1) ? 'slot' : 'slots'}`
-}
-
 /** The shares today's sale leaves of what it wants to sell: those the order cap leaves for later days, and those waiting for young gains to turn long-term. */
 function remainder(call: TodaySale): { later: Big; waiting: Big } {
   const wanted = new Big(call.held).minus(call.verb === 'trim' ? call.keep : 0)
@@ -254,37 +258,42 @@ function waitingReason(call: TodaySale, waiting: Big, lead: string): string {
   return `${lead} ${formatShares(waiting.toString())} ${waiting.eq(1) ? 'waits' : 'wait'} until young gains turn long-term${when}.`
 }
 
-/** Why a sale leaves shares: the order cap, young gains, or both, each with its shares. */
-function restReason(call: TodaySale, day: TodayDay): string {
+/** Why a sale leaves shares: young gains, or, in a day built before Today v2, its pacing. */
+function restReason(call: TodaySale): string {
   const { later, waiting } = remainder(call)
-  const cap = `One order sells at most ${slots(day.order_slots)}`
   if (later.gt(0) && waiting.gt(0)) {
-    return ` ${cap}, so ${formatShares(later.toString())} ${later.eq(1) ? 'goes' : 'go'} on later days. ${waitingReason(call, waiting, 'After them,')}`
+    return ` ${formatShares(later.toString())} ${later.eq(1) ? 'goes' : 'go'} on later days. ${waitingReason(call, waiting, 'After them,')}`
   }
   if (waiting.gt(0)) return ` ${waitingReason(call, waiting, 'The other')}`
-  return later.gt(0) ? ` ${cap}, so the rest goes on later days.` : ''
+  return later.gt(0) ? ' The rest goes on later days.' : ''
+}
+
+/** Why Today v2 sells: the rank past the hold rank, out of the pool, or a downtrend. */
+function saleWhy(call: TodaySale, day: TodayDay): string {
+  if (day.rule_version < 2 || call.verb === 'trim') return ''
+  const why = [
+    call.facts.rank === null ? `it left the ${formatQuantity(String(day.pool))} most traded` : call.facts.rank > day.hold_rank ? `its rank fell past ${formatQuantity(String(day.hold_rank))}` : null,
+    call.facts.trend < 0 ? 'its trend turned down' : null,
+  ].filter(Boolean)
+  return why.length === 0 ? '' : ` Sold because ${why.join(' and ')}.`
 }
 
 /**
  * Why a buy adds to a holding: the day before's buy of it filled only in part, or he holds
  * under half a slot of it. `You hold ₹6,040 of it, under half a slot; this buys up to one slot.`
- * When the money freed, not the slot, sets the shares, it says the buy adds what that money buys.
  */
 function topUp(call: TodayBuy, day: TodayDay): string {
-  const money = 'this adds what the money freed by sales buys, up to one slot'
-  if (day.since?.partly.includes(call.stock.symbol)) return `An earlier buy filled only in part; ${call.by_money ? money : 'this buys the rest of the slot'}.`
-  return `You hold ${formatRupees(new Big(call.held).times(call.facts.close).toString())} of it, under half a slot; ${call.by_money ? money : 'this buys up to one slot'}.`
+  if (day.since?.partly.includes(call.stock.symbol)) return 'An earlier buy filled only in part; this buys the rest of the slot.'
+  return `You hold ${formatRupees(new Big(call.held).times(call.facts.close).toString())} of it, under half a slot; this buys up to one slot.`
 }
 
 /** The one reason a row shows. */
 export function rowReason(call: TodaySale | TodayBuy, day: TodayDay): string {
   const lead = `${momentumPhrase(call.facts, day.pool)}, ${trendPhrase(call.facts.trend)}.`
   if (call.verb === 'buy') return new Big(call.held).gt(0) ? `${lead} ${topUp(call, day)}` : lead
-  const rest = restReason(call, day)
-  if (call.verb === 'trim') {
-    return `Worth more than ${slots(day.trim_slots)} of ${formatAboutInr(day.slot)}, so it is trimmed to ${formatShares(call.keep)}; it still scores too low to keep it larger.${rest}`
-  }
-  return `${lead}${rest}`
+  const rest = restReason(call)
+  if (call.verb === 'trim') return `Trimmed to ${formatShares(call.keep)} under the rule of that day, which cut a holding that grew too large.${rest}`
+  return `${lead}${saleWhy(call, day)}${rest}`
 }
 
 export type Mark = 'for' | 'against' | 'context'
@@ -292,33 +301,34 @@ export type Mark = 'for' | 'against' | 'context'
 export interface Reason {
   mark: Mark
   text: string
-  /** The reading behind it, when it adds points to the score. */
-  reading?: 'momentum' | 'trend'
 }
 
-function mark(points: number): Mark {
-  return points > 0 ? 'for' : points < 0 ? 'against' : 'context'
+/** For a rank the rule buys at, against one past where it sells, else context. */
+function rankMark(rank: number | null, day: TodayDay): Mark {
+  if (rank === null || rank > day.hold_rank) return 'against'
+  return rank <= day.buy_rank ? 'for' : 'context'
 }
 
 /** Every reason behind a call, for its detail. Tax comes apart, through `Change`. */
-export function reasons(call: TodaySale | TodayBuy | TodayHold, pool: number): Reason[] {
+export function reasons(call: TodaySale | TodayBuy | TodayHold, day: TodayDay): Reason[] {
   const f = call.facts
+  const pool = formatQuantity(String(day.pool))
+  const bands = `Bought at rank ${formatQuantity(String(day.buy_rank))} or better, sold past ${formatQuantity(String(day.hold_rank))}.`
   const found: Reason[] = [
     {
-      mark: mark(f.momentum),
-      reading: 'momentum',
+      mark: rankMark(f.rank, day),
       text:
         f.rank === null
           ? `Momentum: outside the ${pool} most traded stocks the rule follows.`
-          : `Momentum: rank ${f.rank} of the ${pool} most traded stocks, by 12- and 6-month return for their risk.`,
+          : `Momentum: rank ${f.rank} of the ${pool} most traded stocks, by 12- and 6-month return for their risk. ${bands}`,
     },
-    { mark: mark(f.trend), reading: 'trend', text: trendReason(f) },
+    { mark: f.trend > 0 ? 'for' : f.trend < 0 ? 'against' : 'context', text: trendReason(f) },
   ]
   if (f.from_high !== null) {
     const below = new Big(f.from_high).abs().round(0, Big.roundHalfUp)
     found.push({ mark: 'context', text: below.eq(0) ? 'It is at its 52-week high.' : `It is ${formatPercent(below.toString(), { decimals: 0 })} under its 52-week high.` })
   }
-  const funds = fundsReason(f, call.verb === 'buy')
+  const funds = fundsReason(f)
   if (funds !== null) found.push({ mark: 'context', text: funds })
   return found
 }
@@ -334,14 +344,12 @@ function trendReason(f: TodayFacts): string {
   return `Trend: ${close} is ${against(f.close, f.ema50)} its 50-day average of ${formatRupees(f.ema50)} and ${against(f.close, f.ema200)} its 200-day average of ${formatRupees(f.ema200)}; the 50-day is ${against(f.ema50, f.ema200)} the 200-day.`
 }
 
-function fundsReason(f: TodayFacts, buy: boolean): string | null {
+function fundsReason(f: TodayFacts): string | null {
   const held = f.fund_rank === null ? null : `fund managers rank it ${f.fund_rank} by how much they hold`
   const bought = f.conviction_rank === null ? null : `${f.conviction_rank} by how much they kept buying`
   if (held === null && bought === null) return null
   const said = [held, bought].filter(Boolean).join(', and ')
-  const context = bought === null ? '' : '; how much they kept buying is context only'
-  const effect = buy ? `How much they hold breaks a tie between buys${context}.` : 'This does not change the call.'
-  return `${said.charAt(0).toUpperCase()}${said.slice(1)}. ${effect}`
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)}. This is context and does not change the call.`
 }
 
 /** What his own lots say about today's sale, before the gains that `Change` shows. */
@@ -373,6 +381,9 @@ function buyLater(call: TodayBuy, later: BuyLater, day: TodayDay): string {
   if (later === 'no_cash') return 'waits for money from a sale'
   if (later === 'paced') return 'waits its turn'
   if (later === 'sector_cap') return `waits: its sector already has ${formatQuantity(String(day.sector_cap))} stocks`
+  if (later === 'book_full') return `waits: all ${formatQuantity(String(day.slots))} slots are taken`
+  if (later === 'market_down') return 'waits: the Nifty 500 is under its 200-day average'
+  if (later === 'no_market') return 'waits: the Nifty 500’s close of the session is not stored'
   return new Big(call.share_cost).gt(day.slot) ? 'one share costs more than a slot' : 'the whole shares a slot buys come to under half a slot'
 }
 
@@ -423,21 +434,19 @@ export function rankLine(facts: TodayFacts): string {
   return facts.rank === null ? 'Unranked' : `Rank ${facts.rank}`
 }
 
-/** `2 wait for money from a sale`, or null when none does. */
-export function buysWaiting(buys: readonly TodayBuy[]): string | null {
-  const waiting = buys.filter((b) => b.order === null && b.later === 'no_cash').length
-  if (waiting === 0) return null
-  return `${waiting} ${waiting === 1 ? 'waits' : 'wait'} for money from a sale`
+/** What holds every new buy back, for the buys' heading: the market, a full book, or in a day built before Today v2, money. Null when nothing does. */
+export function buysWaiting(buys: readonly TodayBuy[], day: TodayDay): string | null {
+  const waiting = (later: BuyLater) => buys.filter((b) => b.order === null && b.later === later).length
+  if (waiting('market_down') > 0) return 'Market down: no new buys'
+  if (waiting('no_market') > 0) return 'No market close: no buys'
+  if (waiting('book_full') > 0) return `Book full: ${formatQuantity(String(day.kept ?? day.slots))} of ${formatQuantity(String(day.slots))}`
+  const money = waiting('no_cash')
+  return money === 0 ? null : `${money} ${money === 1 ? 'waits' : 'wait'} for money from a sale`
 }
 
 /** `Show 10 more`. */
 export function showMore(count: number): string {
   return `Show ${count} more`
-}
-
-/** `+2`, `−1` or `0`: the points one reading adds to the score. */
-export function points(value: number): string {
-  return formatScore(String(value))
 }
 
 /** `Tax on 49 shares`, or `Tax` for a sale that waits. */
@@ -455,10 +464,10 @@ export function detailLabel(symbol: string): string {
   return `${symbol}, in detail`
 }
 
-/** `Each ranks in the top 20 ... About ₹30,700 each: your stocks and freed money divided by 20.` */
+/** `Each ranks in the top 15 ... About ₹51,200 each: your stocks and freed money divided by 12.` */
 export function buysAbout(day: TodayDay): string {
   const top = formatQuantity(String(day.buy_rank))
-  return `Each ranks in the top ${top} by momentum and is in an uptrend. Ties go to the stock fund managers hold most. About ${formatAboutInr(day.slot)} each: your stocks and freed money divided by ${formatQuantity(String(day.slots))}.`
+  return `Each ranks in the top ${top} by momentum and is in an uptrend, best rank first. About ${formatAboutInr(day.slot)} each: your stocks and freed money divided by ${formatQuantity(String(day.slots))}. No new stock is bought while the Nifty 500 is under its 200-day average.`
 }
 
 export const SALES_ABOUT = 'Each keeps its call until it is sold or the reasons change.'
@@ -513,10 +522,212 @@ export function sinceLine(since: TodaySince | null): string | null {
   return `Since ${formatIstWeekdayDate(since.previous)}: ${parts.join(' ')}`
 }
 
-/** How the calls are made, and what the backtest did and did not test. */
+/** How the calls are made, and what the backtest found. */
 export function method(day: TodayDay): string {
   const pct = (value: string) => formatPercent(value, { decimals: 1 })
   const fall = (value: string) => formatPercent(value, { decimals: 0 })
+  const n = (value: number) => formatQuantity(String(value))
   const b = DAILY_BACKTEST
-  return `How the calls are made: each morning, every stock’s momentum rank (12- and 6-month return for its risk, among the ${formatQuantity(String(day.pool))} most traded stocks) and its price trend against its 50- and 200-day averages. Buy at rank 1 to ${formatQuantity(String(day.buy_rank))} in an uptrend; sell when both have turned, or one has turned badly. The backtest tested this signal, the momentum and trend bands: from ${b.from} to ${b.to} it made ${pct(b.cagr)} a year after costs, with a worst fall of ${fall(b.worstFall)}, against ${pct(b.trend20Cagr)} and ${fall(b.trend20WorstFall)} for Trend 20, with ${b.tradesAYear} trades a year. ${DAILY_BACKTEST_LIMITS} Fund managers’ holdings only break a tie between buys. You place every order in Groww.`
+  return `How the calls are made: each morning, every stock’s momentum rank (12- and 6-month return for its risk, among the ${n(day.pool)} most traded stocks) and its price trend against its 50- and 200-day averages. Buy at rank 1 to ${n(day.buy_rank)} in an uptrend, one stock a slot, ${n(day.slots)} slots, at most ${n(day.sector_cap)} of a sector; hold until its rank falls past ${n(day.hold_rank)}, it leaves the pool, or its trend turns down. A winner is never trimmed, and a young winner waits to turn long-term. No new stock is bought while the Nifty 500 is under its 200-day average. The exit line is the 200-day average: once the close and the 50-day are under it, the stock is sold. The backtest of this rule, from ${b.from} to ${b.to}, made ${pct(b.cagr)} a year after costs and tax, with a worst fall of ${fall(b.worstFall)} and ${b.tradesAYear} trades a year; the rule it replaced made ${pct(b.previousCagr)} with a worst fall of ${fall(b.previousWorstFall)}. ${DAILY_BACKTEST_LIMITS} Fund managers’ holdings are context only. You place every order in Groww.`
+}
+
+// The market regime
+
+export const REGIME: Record<Regime, string> = { green: 'Green', amber: 'Amber', red: 'Red', unknown: 'Unknown' }
+
+/** What the regime does to the day's buys. */
+export function regimeMeaning(market: TodayMarket): string {
+  const narrow = `under ${formatPercent(market.breadth_line, { decimals: 0 })} of the pool is over its 50-day average`
+  const meaning: Record<Regime, string> = {
+    green: 'Buys go on.',
+    amber: `Buys go on, but the market is narrow: ${narrow}.`,
+    red: 'No new buys while the Nifty 500 is under its 200-day average. Sales and holds go on.',
+    unknown: 'No new buys: the Nifty 500’s close of the session is not stored.',
+  }
+  return meaning[market.regime]
+}
+
+/** `Nifty 500 23,410, 4.2% over its 200-day average of 22,470`, or that it is not stored. */
+export function niftyLine(market: TodayMarket): string {
+  if (market.nifty500 === null || market.nifty500_ema200 === null || market.nifty500_vs_ema_pct === null) return 'Nifty 500: no close of the session stored'
+  const gap = new Big(market.nifty500_vs_ema_pct)
+  const side = gap.lt(0) ? 'under' : 'over'
+  return `Nifty 500 ${formatQuantity(market.nifty500, { decimals: 0 })}, ${formatPercent(gap.abs().toString(), { decimals: 1 })} ${side} its 200-day average of ${formatQuantity(market.nifty500_ema200, { decimals: 0 })}`
+}
+
+/** `62.5% of the pool over its 50-day average`, or null when not worked out. */
+export function breadthLine(market: TodayMarket): string | null {
+  return market.breadth === null ? null : `${formatPercent(market.breadth, { decimals: 1 })} of the pool over its 50-day average`
+}
+
+/** `India VIX 13.4 on 20 Nov 2026, context only`, or null when none is stored. */
+export function vixLine(market: TodayMarket): string | null {
+  if (market.vix === null) return null
+  const when = market.vix_day === null ? '' : ` on ${formatIstDate(market.vix_day)}`
+  return `India VIX ${formatQuantity(market.vix, { decimals: 1 })}${when}, context only`
+}
+
+// Levels: the entry limit, the exit line and the day's range
+
+/** The exit line against `from` in percent: `3.6% under`, or `2.1% over` when the price is already under it. */
+function gap(pct: string): string {
+  const value = new Big(pct)
+  return `${formatPercent(value.abs().toString(), { decimals: 1 })} ${value.gt(0) ? 'over' : 'under'}`
+}
+
+/** `₹1,180, 9.4% under the close`: the 200-day average, where the trend turns down. */
+export function exitLine(facts: TodayFacts): string {
+  return `${formatRupees(facts.exit_line)}, ${gap(facts.exit_pct)} the close`
+}
+
+/** `₹1,180, 10.3% under the limit`: the fall to the exit line from a fill. */
+export function buyExitLine(call: TodayBuy): string {
+  return `${formatRupees(call.facts.exit_line)}, ${gap(call.exit_from_limit_pct)} the limit`
+}
+
+/** `−9.4%` for a row: the fall to the exit line from the close, or from the limit for a buy. */
+export function exitShort(call: TodayBuy | TodayHold): string {
+  return formatPercent(call.verb === 'buy' ? call.exit_from_limit_pct : call.facts.exit_pct, { decimals: 1, signed: true })
+}
+
+/** `₹336.35, today only: 1% over the close, down to NSE's tick.` */
+export function limitLine(call: TodayBuy, stale: boolean): string {
+  return `${formatInr(call.limit)}, ${stale ? 'that day only' : 'today only'}: 1% over the close, down to NSE’s tick.`
+}
+
+/** What the exit line means, under it in the detail. */
+export const EXIT_ABOUT = 'The 200-day average. Once the close and the 50-day average are both under it, the trend is down and the stock is sold. It moves each day; it is not a stop order.'
+
+/** `Moves ₹24 a day on average (1.9% of the close), context only.` Null without one. */
+export function atrLine(facts: TodayFacts): string | null {
+  if (facts.atr === null || facts.atr_pct === null) return null
+  return `Moves ${formatRupees(facts.atr)} a day on average over 14 days (${formatPercent(facts.atr_pct, { decimals: 1 })} of the close), context only.`
+}
+
+/** `A slot less what you hold: ₹51,200, 152 shares at the limit with charges.` Null in a day built before Today v2. */
+export function sizeLine(call: TodayBuy): string | null {
+  if (call.target === null) return null
+  const shares = call.order === null ? '' : `, ${formatShares(call.order.shares)} at the limit with charges`
+  return `${isNewStock(call) ? 'One slot' : 'A slot less what you hold'}: ${formatRupees(call.target)}${shares}.`
+}
+
+// Long-term dates
+
+/** Whole days from `from` to `to`, both `YYYY-MM-DD`. */
+export function daysBetween(from: string, to: string): number {
+  const utc = (day: string) => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)))
+  return Math.round((utc(to) - utc(from)) / 86_400_000)
+}
+
+function days(count: number): string {
+  return `${formatQuantity(String(count))} ${count === 1 ? 'day' : 'days'}`
+}
+
+/** `Shares bought today turn long-term on 24 Dec 2027.` */
+export function buyLongTerm(call: TodayBuy, stale: boolean): string {
+  return `Shares bought ${stale ? 'that day' : 'today'} turn long-term on ${formatIstDate(call.long_term_from)}.`
+}
+
+/** `12 shares long-term from 8 Oct 2027, in 288 days`, one per purchase day. */
+function waitPhrases(waits: readonly TodayWait[], from: string): string[] {
+  return waits.map((w) => `${formatShares(w.quantity)} long-term from ${formatIstDate(w.long_term_from)}, in ${days(daysBetween(from, w.long_term_from))}`)
+}
+
+/** A hold's short-term shares and when each turns long-term; `All long-term.`; or null when his lots do not account for the holding. */
+export function holdTaxLine(call: TodayHold, day: TodayDay): string | null {
+  if (call.short === null) return null
+  if (call.short.length === 0) return 'All long-term.'
+  return `Short-term now: ${listed(waitPhrases(call.short, day.trade_date), 6)}.`
+}
+
+/** A hold row's long-term note: `LT`, or `LT in 288 days` for its first short-term shares. Null when unknown. */
+export function holdTaxShort(call: TodayHold, day: TodayDay): string | null {
+  if (call.short === null) return null
+  const first = call.short[0]
+  return first === undefined ? 'All long-term' : `Long-term in ${days(daysBetween(day.trade_date, first.long_term_from))}`
+}
+
+/** The sale's shares sold short-term and the days each was from turning long-term; null when none or unknown. */
+export function saleShortLine(call: TodaySale, day: TodayDay): string | null {
+  if (call.order === null || call.tax === null || call.tax.short.length === 0) return null
+  return `Sold short-term, at 20% on a gain: ${listed(waitPhrases(call.tax.short, day.trade_date), 6)}.`
+}
+
+/** A sale row's tax note: `all long-term`, `30 short-term`, or null when his lots do not account for it. */
+export function saleTaxShort(call: TodaySale): string | null {
+  if (call.order === null || call.tax === null) return null
+  const short = call.tax.short.reduce((total, w) => total.plus(w.quantity), new Big(0))
+  return short.eq(0) ? 'all long-term' : `${formatQuantity(short.toString())} short-term`
+}
+
+// Cash to deploy
+
+/** The cash he typed as a decimal string, or null when it is empty or not a sum of rupees. */
+export function parseCash(text: string): string | null {
+  const plain = text.replace(/[,\s₹]/g, '')
+  if (!/^\d+(\.\d{1,2})?$/.test(plain)) return null
+  return new Big(plain).gt(0) ? new Big(plain).toString() : null
+}
+
+export interface Allotted {
+  shares: number
+  /** The shares at one share's cost at the limit with its charges. */
+  amount: string
+  /** The shares the rule's order asks for, still to place. */
+  wanted: number
+}
+
+export interface Allocation {
+  buys: Map<string, Allotted>
+  spent: string
+  left: string
+  /** Every placed buy got all its shares. */
+  covered: boolean
+}
+
+/**
+ * His cash over today's placed buys in the rule's order, each up to the shares its order still
+ * asks for, at one share's cost at the limit with charges. A buy the cash left cannot pay one
+ * share of gets none, and a cheaper buy after it may still get some. It changes no call.
+ */
+export function allocate(buys: readonly TodayBuy[], cash: string): Allocation {
+  const found = new Map<string, Allotted>()
+  let left = new Big(cash)
+  let covered = true
+  for (const call of buys) {
+    if (call.order === null || call.progress?.state === 'done') continue
+    const wanted = (call.progress?.state === 'partly' ? call.progress.left : null) ?? call.order.shares
+    const cost = new Big(call.share_cost)
+    const fits = Number(left.div(cost).round(0, Big.roundDown).toFixed(0))
+    const shares = Math.min(wanted, fits)
+    const amount = cost.times(shares)
+    left = left.minus(amount)
+    if (shares < wanted) covered = false
+    found.set(call.stock.isin, { shares, amount: amount.toString(), wanted })
+  }
+  return { buys: found, spent: new Big(cash).minus(left).toString(), left: left.toString(), covered }
+}
+
+/** `Enough for every buy, ₹4,210 left.`, or how far it goes. */
+export function cashLine(allocation: Allocation): string {
+  const left = formatRupees(allocation.left, { round: 'down' })
+  if (allocation.buys.size === 0) return 'No buy is placed today.'
+  if (allocation.covered) return `Enough for every buy, about ${left} left.`
+  return `About ${formatRupees(allocation.spent)} goes to the buys in rank order, ${left} left; a buy further down gets fewer shares or none.`
+}
+
+/** `20 of 152 shares`, or `none: no cash left for it`. */
+export function allottedLine(allotted: Allotted): string {
+  if (allotted.shares === 0) return 'none: no cash left for it'
+  return allotted.shares === allotted.wanted ? formatShares(allotted.shares) : `${formatQuantity(String(allotted.shares))} of ${formatShares(allotted.wanted)}`
+}
+
+/** `₹6,735 with charges` for the cash a buy takes. */
+export function allottedAmount(allotted: Allotted): string {
+  return `${formatRupees(allotted.amount)} with charges`
+}
+
+/** `9 of 12`: the stocks he keeps after today's sales, against the slots. Null before Today v2. */
+export function slotsTakenLine(day: TodayDay): string | null {
+  return day.kept === null ? null : `${formatQuantity(String(day.kept))} of ${formatQuantity(String(day.slots))}`
 }

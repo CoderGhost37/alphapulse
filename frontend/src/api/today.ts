@@ -24,6 +24,9 @@ export type BuyLater = Schemas['BuyLater']
 export type NoCallWhy = Schemas['NoCallWhy']
 export type CallState = Schemas['CallState']
 export type TodayProgress = Schemas['TodayProgressOut']
+export type TodayMarket = Schemas['TodayMarketOut']
+export type Regime = Schemas['Regime']
+export type TodayWait = Schemas['TodayWaitOut']
 
 export const TODAY = ['today'] as const
 

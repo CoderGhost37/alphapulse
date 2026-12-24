@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TODAY, type Today } from '../api/today'
 import { formatAboutInr } from '../lib/format'
 import { renderApp } from '../test/renderApp'
-import { buy, day, hold, noCall, sell, today, trim } from '../test/today'
+import { buy, day, hold, market, noCall, sell, today, trim } from '../test/today'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -68,15 +68,59 @@ describe('Today with calls', () => {
     expect(screen.getByText('Closes at 15:30 IST')).toBeInTheDocument()
   })
 
-  it('sums the day up: the orders, the money per new stock, the money freed and the stock value', async () => {
+  it('sums the day up: the orders, the money per new stock, the slots taken and the stock value', async () => {
     stub(today())
     renderApp('/')
     await shown()
     const term = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling
-    expect(term('Today’s orders')).toHaveTextContent('2 sells · 0 buys')
-    expect(term('Money per new stock')).toHaveTextContent('≈ ₹30,700')
-    expect(term('Freed by sales')).toHaveTextContent('₹0')
+    expect(term('Today’s orders')).toHaveTextContent('2 sells · 2 buys')
+    expect(term('Money per new stock')).toHaveTextContent('≈ ₹51,100')
+    expect(term('Slots taken')).toHaveTextContent('9 of 12')
+    expect(term('Slots taken')?.nextElementSibling).toHaveTextContent('Freed by sales ₹0, an estimate')
     expect(term('Stock value')).toHaveTextContent('₹6,13,749')
+  })
+
+  it('shows the market regime with the Nifty 500, the breadth and India VIX', async () => {
+    stub(today())
+    renderApp('/')
+    await shown()
+    const strip = region('Market')
+    expect(strip.getByText('Green')).toBeInTheDocument()
+    expect(strip.getByText('Buys go on.')).toBeInTheDocument()
+    expect(strip.getByText('Nifty 500 23,411, 4.2% over its 200-day average of 22,470')).toBeInTheDocument()
+    expect(strip.getByText('62.5% of the pool over its 50-day average')).toBeInTheDocument()
+    expect(strip.getByText('India VIX 13.4 on 20 Nov 2026, context only')).toBeInTheDocument()
+  })
+
+  it('says a narrow market is amber and buys go on', async () => {
+    stub(today({ day: day({ market: market({ regime: 'amber', breadth: '41.0' }) }) }))
+    renderApp('/')
+    await shown()
+    expect(region('Market').getByText('Buys go on, but the market is narrow: under 50% of the pool is over its 50-day average.')).toBeInTheDocument()
+  })
+
+  it('withholds every new buy while the Nifty 500 is under its 200-day average', async () => {
+    const down = (symbol: string) => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, order: null, later: 'market_down' })
+    const red = market({ regime: 'red', nifty500: '21000.00', nifty500_vs_ema_pct: '-6.54' })
+    stub(today({ day: day({ market: red, calls: [down('ETERNAL'), down('DIVISLAB'), hold()] }) }))
+    renderApp('/')
+    await shown()
+    const strip = region('Market')
+    expect(strip.getByText('Red')).toBeInTheDocument()
+    expect(strip.getByText('No new buys while the Nifty 500 is under its 200-day average. Sales and holds go on.')).toBeInTheDocument()
+    expect(strip.getByText('Nifty 500 21,000, 6.5% under its 200-day average of 22,470')).toBeInTheDocument()
+    expect(region('What to buy').getByText('Market down: no new buys')).toBeInTheDocument()
+    expect(within(row('ETERNAL')).getByText('waits: the Nifty 500 is under its 200-day average')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Cash to deploy today (₹)')).not.toBeInTheDocument()
+  })
+
+  it('shows no regime and the money freed on a day built before Today v2', async () => {
+    stub(today({ day: day({ rule_version: 1, market: null, kept: null }) }))
+    renderApp('/')
+    await shown()
+    expect(screen.queryByRole('region', { name: 'Market' })).not.toBeInTheDocument()
+    expect(screen.getByText('Freed by sales', { selector: 'dt' }).nextElementSibling).toHaveTextContent('₹0')
+    expect(screen.getByText('These calls were made under the rule of that day, which paced its sales a few a day.')).toBeInTheDocument()
   })
 
   it('lists only the sales to place today, each with its size, rupees and what Groww shows', async () => {
@@ -84,9 +128,9 @@ describe('Today with calls', () => {
     renderApp('/')
     await shown()
     const sales = region('Sell today')
-    expect(sales.getAllByRole('button').map((b) => b.textContent)).toEqual(['RELIANCE 49 of 130 ≈ ₹60,500 Open', 'TMPV all 104 ≈ ₹41,600 Open'])
+    expect(sales.getAllByRole('button').map((b) => b.textContent)).toEqual(['RELIANCE 49 of 130 all long-term ≈ ₹60,500 Open', 'TMPV all 104 ≈ ₹41,600 Open'])
     expect(sales.getByText('Market orders')).toBeInTheDocument()
-    expect(sales.getByText(/^At most 3 sales and 2 buys a day\./)).toBeInTheDocument()
+    expect(sales.getByText('A stock is sold once its rank falls past 60, it leaves the 200 most traded, or its trend turns down. Each sale sells every share your lots let go today.')).toBeInTheDocument()
   })
 
   it('opens a sale’s detail on a click, with its reasons and tax through Change, and switches on the next', async () => {
@@ -97,7 +141,7 @@ describe('Today with calls', () => {
     const detail = await open('RELIANCE')
     expect(row('RELIANCE')).toHaveAttribute('aria-pressed', 'true')
     expect(detail.getByText('market order · ≈ ₹60,500')).toBeInTheDocument()
-    expect(detail.getByText(/One order sells at most 2 slots/)).toBeInTheDocument()
+    expect(detail.getByText(/Sold because its rank fell past 60 and its trend turned down\./)).toBeInTheDocument()
     expect(detail.getByText(/Momentum: rank 150 of the 200 most traded stocks/)).toBeInTheDocument()
     expect(detail.getByText('Trend: ₹1,235 is under its 50-day average of ₹1,300 and under its 200-day average of ₹1,350; the 50-day is under the 200-day.')).toBeInTheDocument()
     expect(detail.getByRole('heading', { name: 'Tax on 49 shares' })).toBeInTheDocument()
@@ -123,32 +167,61 @@ describe('Today with calls', () => {
     expect(screen.queryByRole('region', { name: 'RELIANCE, in detail' })).not.toBeInTheDocument()
   })
 
-  it('marks a buy of a stock he does not hold as New, with its limit, shares and cost', async () => {
+  it('marks a buy of a stock he does not hold as New, with its limit, size, exit line and long-term date', async () => {
     stub(today({ day: day({ calls: [buy(), hold()] }) }))
     renderApp('/')
     await shown()
     const buyRow = within(row('ETERNAL'))
     expect(buyRow.getByText('New')).toBeInTheDocument()
-    expect(buyRow.getByText('Rank 4')).toBeInTheDocument()
+    expect(buyRow.getByText('Rank 4 · Exit ₹280 (−16.8%)')).toBeInTheDocument()
     expect(buyRow.getByText('₹336.35')).toBeInTheDocument()
-    expect(buyRow.getByText('up to ₹12,109 before charges')).toBeInTheDocument()
-    expect(buyRow.getByText('36 shares')).toBeInTheDocument()
+    expect(buyRow.getByText('up to ₹50,789 before charges')).toBeInTheDocument()
+    expect(buyRow.getByText('151 shares')).toBeInTheDocument()
     expect(region('What to buy').getByText('New is a stock you do not hold yet. Top up adds to one you hold.')).toBeInTheDocument()
     const detail = await open('ETERNAL')
-    expect(detail.getByText('limit ₹336.35, today only · up to ₹12,109 before charges')).toBeInTheDocument()
+    expect(detail.getByText('limit ₹336.35, today only · up to ₹50,789 before charges')).toBeInTheDocument()
+    const level = (label: string) => detail.getByText(label, { selector: 'dt' }).nextElementSibling
+    expect(level('Limit')).toHaveTextContent('₹336.35, today only: 1% over the close, down to NSE’s tick.')
+    expect(level('Amount')).toHaveTextContent('One slot: ₹51,146, 151 shares at the limit with charges.')
+    expect(level('Exit')).toHaveTextContent(/^₹280, 16\.8% under the limitThe 200-day average\./)
+    expect(level('Daily range')).toHaveTextContent('Moves ₹10 a day on average over 14 days (3.0% of the close), context only.')
+    expect(level('Long-term')).toHaveTextContent('Shares bought today turn long-term on 24 Dec 2027.')
     expect(detail.queryByRole('heading', { name: /^Tax/ })).not.toBeInTheDocument()
   })
 
   it('ranks every buy and says why each without an order waits', async () => {
+    const waiting = (symbol: string, later: 'book_full' | 'sector_cap') => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, order: null, later })
+    stub(today({ day: day({ kept: 12, calls: [waiting('ETERNAL', 'book_full'), waiting('DIVISLAB', 'sector_cap')] }) }))
+    renderApp('/')
+    await shown()
+    expect(buyNames()).toEqual(['1. ETERNAL New Rank 4 · Exit ₹280 (−16.8%) waits: all 12 slots are taken', '2. DIVISLAB New Rank 4 · Exit ₹280 (−16.8%) waits: its sector already has 3 stocks'])
+    expect(region('What to buy').getByText('Book full: 12 of 12')).toBeInTheDocument()
+  })
+
+  it('splits the cash he types over the buys in rank order, without changing a call', async () => {
     stub(today())
     renderApp('/')
     await shown()
-    expect(buyNames()).toEqual(['1. ETERNAL New Rank 4 waits for money from a sale', '2. DIVISLAB New Rank 4 waits for money from a sale', '3. ACUTAAS New Rank 4 waits: its sector already has 5 stocks'])
-    expect(region('What to buy').getByText('2 wait for money from a sale')).toBeInTheDocument()
+    const cash = screen.getByLabelText('Cash to deploy today (₹)')
+    expect(screen.getByText('Optional. Splits your cash over today’s buys in rank order; it changes no call.')).toBeInTheDocument()
+    await userEvent.type(cash, '60,000')
+    expect(screen.getByText('About ₹56,900 goes to the buys in rank order, ₹3,100 left; a buy further down gets fewer shares or none.')).toBeInTheDocument()
+    expect(within(row('ETERNAL')).getByText('₹50,849 with charges')).toBeInTheDocument()
+    expect(within(row('ETERNAL')).getByText('151 shares')).toBeInTheDocument()
+    expect(within(row('DIVISLAB')).getByText('1 of 8 shares')).toBeInTheDocument()
+    expect((await open('DIVISLAB')).getByText('Cash to deploy today (₹)', { selector: 'dt' }).nextElementSibling).toHaveTextContent('1 of 8 shares, ₹6,050 with charges')
+    await userEvent.clear(cash)
+    await userEvent.type(cash, '200000')
+    expect(screen.getByText('Enough for every buy, about ₹1,00,747 left.')).toBeInTheDocument()
+    expect(within(row('DIVISLAB')).getByText('8 shares')).toBeInTheDocument()
+    await userEvent.clear(cash)
+    await userEvent.type(cash, 'abc')
+    expect(screen.getByText('Optional. Splits your cash over today’s buys in rank order; it changes no call.')).toBeInTheDocument()
+    expect(within(row('DIVISLAB')).getByText('up to ₹48,320 before charges')).toBeInTheDocument()
   })
 
   it('shows the first 8 buys, then the rest on Show N more', async () => {
-    const many = Array.from({ length: 10 }, (_, i) => buy({ stock: { isin: `B${i}`, symbol: `BUY${i}`, name: `Buy ${i}`, sector: null }, order: null, later: 'no_cash' }))
+    const many = Array.from({ length: 10 }, (_, i) => buy({ stock: { isin: `B${i}`, symbol: `BUY${i}`, name: `Buy ${i}`, sector: null }, order: null, later: 'book_full' }))
     stub(today({ day: day({ calls: many }) }))
     renderApp('/')
     await shown()
@@ -160,29 +233,24 @@ describe('Today with calls', () => {
     expect(screen.getByRole('button', { name: 'Show fewer' })).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('says fund holdings break a tie between buys and fund buying is context only', async () => {
+  it('says fund ownership is context only', async () => {
     stub(today({ day: day({ calls: [buy({ facts: { ...buy().facts, conviction_rank: 11 } })] }) }))
     renderApp('/')
     await shown()
     const detail = await open('ETERNAL')
-    expect(detail.getByText(/How much they hold breaks a tie between buys; how much they kept buying is context only\.$/)).toBeInTheDocument()
+    expect(detail.getByText('Fund managers rank it 3 by how much they hold, and 11 by how much they kept buying. This is context and does not change the call.', { exact: false })).toBeInTheDocument()
   })
 
-  it('names fund buying only when it shows a buying rank', async () => {
-    stub(today({ day: day({ calls: [buy()] }) }))
+  it('marks the rank against the buy and hold ranks, and the trend', async () => {
+    stub(today({ day: day({ calls: [buy(), hold({ facts: { ...hold().facts, rank: 40, trend: 0 } })] }) }))
     renderApp('/')
     await shown()
-    const detail = await open('ETERNAL')
-    expect(detail.getByText(/How much they hold breaks a tie between buys\.$/)).toBeInTheDocument()
-  })
-
-  it('shows the score’s parts with their points', async () => {
-    stub(today({ day: day({ calls: [buy()] }) }))
-    renderApp('/')
-    await shown()
-    const detail = await open('ETERNAL')
-    expect(detail.getByText('Momentum').nextElementSibling).toHaveTextContent('+2')
-    expect(detail.getByText('Trend').nextElementSibling).toHaveTextContent('+1')
+    const momentum = (await open('ETERNAL')).getByText(/^Momentum: rank 4 of the 200 most traded stocks/).closest('li')!
+    expect(momentum).toHaveTextContent('In its favour:')
+    expect(momentum).toHaveTextContent('Bought at rank 15 or better, sold past 60.')
+    const held = await open('INFY')
+    expect(held.getByText(/^Momentum: rank 40/).closest('li')).toHaveTextContent('Context:')
+    expect(held.getByText(/^Trend:/).closest('li')).toHaveTextContent('Context:')
   })
 
   it('says the stock total leaves out a holding with no usable price', async () => {
@@ -193,7 +261,7 @@ describe('Today with calls', () => {
   })
 
   it('names the shares bought after a waiting gain as waiting behind it', async () => {
-    const waiting = sell({ stock: { isin: 'INE021A01026', symbol: 'ASIANPAINT', name: 'Asian Paints', sector: 'Materials' }, held: '40', order: null, later: 'long_term', tax: { short_gain: '0.00', long_gain: '0.00', waits: [{ quantity: '10', long_term_from: '2027-08-02' }], behind: '30' } })
+    const waiting = sell({ stock: { isin: 'INE021A01026', symbol: 'ASIANPAINT', name: 'Asian Paints', sector: 'Materials' }, held: '40', order: null, later: 'long_term', tax: { short_gain: '0.00', long_gain: '0.00', waits: [{ quantity: '10', long_term_from: '2027-08-02' }], behind: '30', short: [] } })
     stub(today({ day: day({ calls: [waiting] }) }))
     renderApp('/')
     await shown()
@@ -224,21 +292,6 @@ describe('Today with calls', () => {
     expect(detail.getByText(/An earlier buy filled only in part; this buys the rest of the slot\.$/)).toBeInTheDocument()
   })
 
-  it('says a top-up the money limits adds what the money buys, not the rest of the slot', async () => {
-    const since = { previous: '2026-12-22', done: [], partly: ['ETERNAL'], new: [] }
-    const short = buy({ held: '10', order: { shares: 5, limit: '336.35', amount: '1681.75' }, by_money: true })
-    stub(today({ day: day({ calls: [short] }) }))
-    const first = renderApp('/')
-    await shown()
-    expect((await open('ETERNAL')).getByText(/You hold ₹3,330 of it, under half a slot; this adds what the money freed by sales buys, up to one slot\.$/)).toBeInTheDocument()
-    first.unmount()
-    stub(today({ day: day({ since, calls: [short] }) }))
-    renderApp('/')
-    await shown()
-    expect((await open('ETERNAL')).getByText(/An earlier buy filled only in part; this adds what the money freed by sales buys, up to one slot\.$/)).toBeInTheDocument()
-    expect(screen.queryByText(/rest of the slot/)).not.toBeInTheDocument()
-  })
-
   it('says why a stock the board cannot rank has no call', async () => {
     stub(today({ day: day({ calls: [hold(), { verb: 'no_call', stock: { isin: 'INE0J1Y01017', symbol: 'JPL', name: 'Jaiprakash Power', sector: null }, held: '100', value: '1800.00', why: 'unranked' }] }) }))
     renderApp('/')
@@ -248,35 +301,44 @@ describe('Today with calls', () => {
     expect(region('What to buy').getByText('Nothing to buy.')).toBeInTheDocument()
   })
 
-  it('words a trim by what it keeps, with the rule’s numbers from the API', async () => {
-    stub(today({ day: day({ calls: [trim()], trim_slots: '3', order_slots: 4 }) }))
+  it('words a trim from a day built before Today v2 by what it keeps', async () => {
+    stub(today({ day: day({ calls: [trim()], rule_version: 1, market: null, kept: null }) }))
     renderApp('/')
     await shown()
     expect(within(row('HDFCBANK')).getByText('TRIM')).toBeInTheDocument()
     expect(within(row('HDFCBANK')).getByText('25 of 60')).toBeInTheDocument()
     expect(screen.getByText('Today’s orders', { selector: 'dt' }).nextElementSibling).toHaveTextContent('0 sells · 1 trim · 0 buys')
     const detail = await open('HDFCBANK')
-    expect(detail.getByText('Worth more than 3 slots of ₹30,700, so it is trimmed to 35 shares; it still scores too low to keep it larger.')).toBeInTheDocument()
+    expect(detail.getByText('Trimmed to 35 shares under the rule of that day, which cut a holding that grew too large.')).toBeInTheDocument()
     expect(detail.getAllByText('Context:').length).toBeGreaterThan(0)
   })
 
-  it('says young gains, not the order cap, are why a sale leaves shares', async () => {
-    const waiting = sell({ held: '130', order: { shares: 118, amount: '145730.00' }, tax: { short_gain: '0.00', long_gain: '-3000.00', waits: [{ quantity: '10', long_term_from: '2027-09-02' }], behind: '2' } })
+  it('says young gains are why a sale leaves shares', async () => {
+    const waiting = sell({ held: '130', order: { shares: 118, amount: '145730.00' }, tax: { short_gain: '0.00', long_gain: '-3000.00', waits: [{ quantity: '10', long_term_from: '2027-09-02' }], behind: '2', short: [] } })
     stub(today({ day: day({ calls: [waiting] }) }))
     renderApp('/')
     await shown()
     const detail = await open('RELIANCE')
     expect(detail.getByText(/The other 12 shares wait until young gains turn long-term, the first on 2 Sep 2027\./)).toBeInTheDocument()
-    expect(detail.queryByText(/One order sells at most/)).not.toBeInTheDocument()
+    expect(detail.queryByText(/on later days/)).not.toBeInTheDocument()
   })
 
   it('names both the shares that go on later days and those that wait for long-term', async () => {
-    const both = sell({ held: '130', order: { shares: 49, amount: '60515.00' }, tax: { short_gain: '0.00', long_gain: '-3000.00', waits: [{ quantity: '10', long_term_from: '2027-09-02' }], behind: '2' } })
+    const both = sell({ held: '130', order: { shares: 49, amount: '60515.00' }, tax: { short_gain: '0.00', long_gain: '-3000.00', waits: [{ quantity: '10', long_term_from: '2027-09-02' }], behind: '2', short: [] } })
     stub(today({ day: day({ calls: [both] }) }))
     renderApp('/')
     await shown()
     const detail = await open('RELIANCE')
-    expect(detail.getByText(/One order sells at most 2 slots, so 69 shares go on later days\. After them, 12 shares wait until young gains turn long-term, the first on 2 Sep 2027\./)).toBeInTheDocument()
+    expect(detail.getByText(/ 69 shares go on later days\. After them, 12 shares wait until young gains turn long-term, the first on 2 Sep 2027\./)).toBeInTheDocument()
+  })
+
+  it('says which shares a sale sells short-term and how many days each was from long-term', async () => {
+    const young = sell({ tax: { short_gain: '1200.00', long_gain: '0.00', waits: [], behind: '0', short: [{ quantity: '30', long_term_from: '2027-06-02' }] } })
+    stub(today({ day: day({ calls: [young] }) }))
+    renderApp('/')
+    await shown()
+    expect(within(row('RELIANCE')).getByText('30 short-term')).toBeInTheDocument()
+    expect((await open('RELIANCE')).getByText(/Sold short-term, at 20% on a gain: 30 shares long-term from 2 Jun 2027, in 161 days\./)).toBeInTheDocument()
   })
 
   it('states the trend’s real comparisons and a high it is at', async () => {
@@ -289,14 +351,16 @@ describe('Today with calls', () => {
     expect(detail.getByText('It is at its 52-week high.')).toBeInTheDocument()
   })
 
-  it('says, folded at the foot, that the backtest tested the signal, not the pacing or sizing', async () => {
+  it('says, folded at the foot, how the calls are made and what the backtest found', async () => {
     stub(today())
     renderApp('/')
     await shown()
     const how = screen.getByText('How this works').closest('details')!
     expect(how).not.toHaveAttribute('open')
-    expect(within(how).getByText(/The backtest tested this signal, the momentum and trend bands: from June 2006 to November 2026 it made 21\.5% a year/)).toBeInTheDocument()
-    expect(within(how).getByText(/The pacing of a few orders a day, the cap on one sale order and the sizing are choices it did not test\./)).toBeInTheDocument()
+    const text = within(how).getByText(/^How the calls are made/)
+    expect(text).toHaveTextContent('Buy at rank 1 to 15 in an uptrend, one stock a slot, 12 slots, at most 3 of a sector; hold until its rank falls past 60')
+    expect(text).toHaveTextContent('The backtest of this rule, from June 2006 to November 2026, made 27.9% a year after costs and tax, with a worst fall of 50% and 30 trades a year; the rule it replaced made 21.9% with a worst fall of 65%.')
+    expect(text).toHaveTextContent('Only today’s Nifty 500 members have prices, so real returns would be well under these.')
   })
 
   it('says what Groww shows done or partly done', async () => {
@@ -325,7 +389,8 @@ describe('Today with calls', () => {
   })
 
   it('lists the sales that wait, with why each waits', async () => {
-    stub(today())
+    const paced = sell({ stock: { isin: 'INE018A01030', symbol: 'LT', name: 'Larsen & Toubro', sector: 'Industrials' }, held: '8', order: null, later: 'paced', tax: null })
+    stub(today({ day: day({ rule_version: 1, calls: [...day().calls, paced] }) }))
     renderApp('/')
     await shown()
     const sales = region('Sales waiting')
@@ -338,7 +403,7 @@ describe('Today with calls', () => {
   it('says why a buy a slot cannot size waits', async () => {
     const lone = (symbol: string, close: string, share_cost: string) => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, facts: { ...buy().facts, close }, share_cost, order: null, later: 'above_slot' })
     // The slot is ₹30,687.45. PAGEIND closes under it, but one share at its limit with charges is over it.
-    stub(today({ day: day({ calls: [lone('BOSCHLTD', '35000.00', '35388.42'), lone('PAGEIND', '30500.00', '30838.61'), lone('MARUTI', '15300.00', '15469.38'), hold()] }) }))
+    stub(today({ day: day({ slot: '30687.45', calls: [lone('BOSCHLTD', '35000.00', '35388.42'), lone('PAGEIND', '30500.00', '30838.61'), lone('MARUTI', '15300.00', '15469.38'), hold()] }) }))
     renderApp('/')
     await shown()
     expect(within(row('BOSCHLTD')).getByText('one share costs more than a slot')).toBeInTheDocument()
@@ -354,17 +419,21 @@ describe('Today with calls', () => {
     expect(region('Sales waiting').getByText('2 sales over the next sessions, in this order')).toBeInTheDocument()
   })
 
-  it('lays the holds out in one row, with the holdings that have no call and the hedge', async () => {
+  it('lists the holds with their exit lines and long-term dates, the holdings that have no call and the hedge', async () => {
     stub(today())
     renderApp('/')
     await shown()
     const holds = region(/^Hold\b/)
-    expect(holds.getByRole('button', { name: 'INFY' })).toBeInTheDocument()
-    expect(holds.getByText('₹32,000')).toBeInTheDocument()
+    expect(holds.getByRole('button', { name: 'INFY ₹32,000 Exit ₹1,450 −9.4% Long-term in 68 days' })).toBeInTheDocument()
+    expect(holds.getAllByText('₹32,000')).toHaveLength(2)
     expect(holds.getByText('JPL: under 200 days of prices')).toBeInTheDocument()
     expect(holds.getByText('GOLDBEES and SILVERBEES: your hedge, no call')).toBeInTheDocument()
     expect(holds.getByText('₹85,418')).toBeInTheDocument()
-    expect((await open('INFY')).getByText('Hold 20 shares, worth ₹32,000.')).toBeInTheDocument()
+    const detail = await open('INFY')
+    expect(detail.getByText('Hold 20 shares, worth ₹32,000.')).toBeInTheDocument()
+    const level = (label: string) => detail.getByText(label, { selector: 'dt' }).nextElementSibling
+    expect(level('Exit')).toHaveTextContent(/^₹1,450, 9\.4% under the close/)
+    expect(level('Long-term')).toHaveTextContent('Short-term now: 5 shares long-term from 1 Mar 2027, in 68 days.')
   })
 
   it('shows a value it cannot know as a dash, never ₹0', async () => {

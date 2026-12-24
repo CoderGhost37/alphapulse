@@ -1,15 +1,19 @@
 """The daily calls on Today, as pure functions. Change the rule only here.
 
-Each morning every stock he holds, and every stock that could be bought, gets a score from two
-readings at the latest close: its momentum rank on today's Trend 20 board, and its price trend
-against its 50- and 200-day averages. A stock is bought at `ENTER` and sold at `EXIT`, so a
-call made today needs both readings to turn before it flips. The calls are paced: a few
-orders a day, sales first, buys only from the money earlier sales freed.
+Today v2, from 25 Dec 2026. Each morning every stock he holds, and every stock that could be
+bought, is read at the latest close: its rank on today's Trend 20 board (12- and 6-month
+return, each for its risk, among the 200 most traded), and its price trend against its 50- and
+200-day averages. A stock is bought at rank `BUY_RANK` or better in an uptrend and
+held until its rank falls past `HOLD_RANK`, it leaves the pool, or its trend turns down. The
+wide gap between the two ranks lets a winner run. Every stock takes one slot of the book; a
+winner is never trimmed. No new stock is bought while the Nifty 500 closes under its 200-day
+average.
 
-GPT-6.3 Astra's backtest from 1 Jun 2006 to 23 Nov 2026, on Trend 20's cleaned pool and costs,
-made 21.46% a year with a worst fall of 63.1% and 36 trades a year, against 20.05%, 75.0% and
-33 for Trend 20 as built. One path, survivors only, no dividends: not proven. Fund ownership
-has nine months of history and cannot be tested, so it only breaks a tie between buys.
+The backtest in `docs/TODAY-V2.md` ran from June 2006 to November 2026 on Trend 20's cleaned
+pool, with Groww's charges, 0.2% slippage a side and today's capital gains tax. This rule beat
+the rule it replaced after tax in each half, each third and each ten-year window of that
+history. One path, survivors only, no dividends: the edge is not proven. Fund ownership cannot
+be tested, so it is shown as context only.
 
 `daily.store` reads the inputs and stores the day.
 """
@@ -25,29 +29,20 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from alphapulse.picks.charges import Side, charges
-from alphapulse.trendcalm.rule import Close, OwnLot, Wait, long_term, own_view
+from alphapulse.trendcalm.rule import Close, OwnLot, Wait, long_term, long_term_from, own_view
 
-# Momentum points by today's Trend 20 rank: up to 20th, 21st to 50th, 51st to 100th. A worse
-# rank, or a stock outside the pool, scores OUTSIDE.
-MOMENTUM_BANDS = ((20, 2), (50, 1), (100, 0))
-OUTSIDE = -1
-MOMENTUM_WEIGHT = Decimal("0.5")
-TREND_WEIGHT = Decimal("0.5")
-ENTER = Decimal("1.2")
-EXIT = Decimal("-0.5")
+# Days built before v2 were read with rule 1 and keep their calls.
+RULE_VERSION = 2
 
-SLOTS = 20
-# A holding worth more than `TRIM_SLOTS` slots is trimmed to `MOST_SLOTS`, so a trim sells at
-# least half a slot.
-MOST_SLOTS = 2
-TRIM_SLOTS = Decimal("2.5")
-# One sale order sells at most this many slots' worth; the rest is sold on later sessions.
-ORDER_SLOTS = 2
-SECTOR_CAP = 5
-# Pacing for usability, and because the rule is unproven: not a tested optimum.
-MOST_SALES = 3
-MOST_BUYS = 2
+SLOTS = 12
+# Bought at this momentum rank or better, in an uptrend.
+BUY_RANK = 15
+# Held until the rank falls past this, the stock leaves the pool, or its trend turns down.
+HOLD_RANK = 60
+SECTOR_CAP = 3
 BUY_LIMIT_PCT = Decimal(1)
+# The share of the pool above its 50-day average under which a rising market is narrow.
+BREADTH_PCT = Decimal(50)
 # NSE's tick by price band since 15 Apr 2025: each band's upper end, exclusive, and its tick.
 # A stock's band for a month is set by its last close of the month before.
 TICKS = (
@@ -61,6 +56,42 @@ TICKS = (
 
 HUNDRED = Decimal(100)
 ZERO = Decimal(0)
+
+
+# ---------------------------------------------------------------- the market
+
+
+class Regime(StrEnum):
+    # The Nifty 500 is over its 200-day average and most of the pool over its 50-day.
+    GREEN = "green"
+    # The Nifty 500 is over its 200-day average, but under `BREADTH_PCT` of the pool is over
+    # its 50-day: a narrow market. Buys go on.
+    AMBER = "amber"
+    # The Nifty 500 is under its 200-day average: no new stock is bought.
+    RED = "red"
+    # The Nifty 500's close of the session or its average is not stored: no buy is made.
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class Market:
+    nifty500: Decimal | None
+    nifty500_ema200: Decimal | None
+    # The share of the pool whose close is over its 50-day average, percent.
+    breadth: Decimal | None
+    # India VIX's latest close and its day, context only: no backtest tested it.
+    vix: Decimal | None = None
+    vix_day: date | None = None
+
+
+def regime(market: Market | None) -> Regime:
+    if market is None or market.nifty500 is None or market.nifty500_ema200 is None:
+        return Regime.UNKNOWN
+    if market.nifty500 < market.nifty500_ema200:
+        return Regime.RED
+    if market.breadth is not None and market.breadth < BREADTH_PCT:
+        return Regime.AMBER
+    return Regime.GREEN
 
 
 # ---------------------------------------------------------------- inputs
@@ -103,6 +134,8 @@ class Input:
     eligible: bool
     # His open lots, oldest first, when his imported trades account for Groww's count.
     lots: tuple[OwnLot, ...] | None
+    # The 14-day average true range at the latest close, context only.
+    atr: Decimal | None = None
 
 
 # ---------------------------------------------------------------- calls
@@ -110,7 +143,7 @@ class Input:
 
 @dataclass(frozen=True)
 class Facts:
-    """What a call rests on. The fund ranks never change a call; they break a tie between buys."""
+    """What a call rests on. The fund ranks never change a call."""
 
     rank: int | None
     close: Decimal
@@ -119,9 +152,8 @@ class Facts:
     from_high: Decimal | None
     fund_rank: int | None
     conviction_rank: int | None
-    momentum: int
     trend: int
-    score: Decimal
+    atr: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -140,7 +172,7 @@ class LimitOrder:
 
 
 class SaleLater(StrEnum):
-    # Today's sales are already at `MOST_SALES`.
+    # Only in days built before v2, which paced the sales.
     PACED = "paced"
     # Every share that could go now is a young winner that waits until it is long-term.
     LONG_TERM = "long_term"
@@ -152,9 +184,14 @@ class BuyLater(StrEnum):
     # The whole shares a slot buys come to under half a slot: one share costs more than a slot,
     # or two cost more than a slot with charges and one is under half of it.
     ABOVE_SLOT = "above_slot"
-    # Today's buys are already at `MOST_BUYS`.
+    # Every slot is taken by a stock he keeps.
+    BOOK_FULL = "book_full"
+    # The Nifty 500 closed under its 200-day average.
+    MARKET_DOWN = "market_down"
+    # The Nifty 500's close of the session is not stored.
+    NO_MARKET = "no_market"
+    # Only in days built before v2, which paced buys and paid them from freed money.
     PACED = "paced"
-    # The money freed by sales has run out.
     NO_CASH = "no_cash"
 
 
@@ -168,6 +205,8 @@ class Tax:
     waits: tuple[Wait, ...]
     # Shares bought after a lot that waits, so they cannot be sold before it.
     behind: Decimal
+    # Today's shares sold short-term, a purchase day at a time, with when each turns long-term.
+    short: tuple[Wait, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -183,6 +222,8 @@ class Sell:
 
 @dataclass(frozen=True)
 class Trim:
+    """Only in days built before v2: v2 never trims a winner."""
+
     stock: Stock
     held: Decimal
     facts: Facts
@@ -196,12 +237,16 @@ class Trim:
 @dataclass(frozen=True)
 class Buy:
     stock: Stock
-    # His shares already, above 0 when an earlier buy filled only in part and this buys the rest.
+    # His shares already, above 0 when an earlier buy filled only in part or he holds under
+    # half a slot, and this buys the rest.
     held: Decimal
     facts: Facts
     # Today's limit, whether or not the buy is placed.
     limit: Decimal
     order: LimitOrder | BuyLater
+    # The money the buy aims at: a slot less what he holds of it at the close. None in days
+    # built before v2.
+    target: Decimal | None = None
     verb: Literal["buy"] = "buy"
 
 
@@ -210,6 +255,9 @@ class Hold:
     stock: Stock
     held: Decimal
     facts: Facts
+    # His shares still short-term, a purchase day at a time, with when each turns long-term.
+    # Empty when every share is long-term, None when his lots are not known.
+    short: tuple[Wait, ...] | None = None
     verb: Literal["hold"] = "hold"
 
 
@@ -252,21 +300,19 @@ class Day:
     prices_session: date
     # His stocks with a close of the session, at that close.
     stock_value: Decimal
-    # The money freed by earlier sales, an estimate: the buys' budget.
+    # The money freed by earlier sales, an estimate. Context only since v2: the buys are sized
+    # by the slot, and he decides the money.
     freed_cash: Decimal
     slot: Decimal
     # Sales, then buys, then holds and no calls, each in the order the rule took them.
     calls: tuple[Call, ...]
+    market: Market | None = None
+    # The stocks he keeps after today's sales, each taking a slot. None before v2.
+    kept: int | None = None
+    rule_version: int = 1
 
 
 # ---------------------------------------------------------------- the rule
-
-
-def momentum(rank: int | None) -> int:
-    for last, points in MOMENTUM_BANDS:
-        if rank is not None and rank <= last:
-            return points
-    return OUTSIDE
 
 
 def trend(close: Decimal, ema50: Decimal, ema200: Decimal) -> int:
@@ -277,13 +323,14 @@ def trend(close: Decimal, ema50: Decimal, ema200: Decimal) -> int:
     return 0
 
 
-def score(momentum_points: int, trend_points: int) -> Decimal:
-    return MOMENTUM_WEIGHT * momentum_points + TREND_WEIGHT * trend_points
-
-
 def could_buy(rank: int | None) -> bool:
-    """Whether a stock at this rank reaches `ENTER` in an uptrend: the only ranks worth reading."""
-    return score(momentum(rank), 1) >= ENTER
+    """Whether a stock at this rank is bought in an uptrend: the only ranks worth reading."""
+    return rank is not None and rank <= BUY_RANK
+
+
+def exits(facts: Facts) -> bool:
+    """Whether a held stock is sold: past `HOLD_RANK` or outside the pool, or in a downtrend."""
+    return facts.rank is None or facts.rank > HOLD_RANK or facts.trend < 0
 
 
 def tick(price: Decimal) -> Decimal:
@@ -334,8 +381,6 @@ def _facts(found: Input, session: date) -> tuple[Close, Facts] | NoCallWhy:
         return NoCallWhy.SHORT_HISTORY
     if not found.eligible:
         return NoCallWhy.UNRANKED
-    m = momentum(found.rank)
-    t = trend(close.price, ema50, ema200)
     facts = Facts(
         found.rank,
         close.price,
@@ -344,11 +389,24 @@ def _facts(found: Input, session: date) -> tuple[Close, Facts] | NoCallWhy:
         found.from_high,
         found.fund_rank,
         found.conviction_rank,
-        m,
-        t,
-        score(m, t),
+        trend(close.price, ema50, ema200),
+        found.atr,
     )
     return close, facts
+
+
+def _short(lots: Sequence[OwnLot], shares: Decimal, today: date) -> tuple[Wait, ...]:
+    """Of the oldest `shares` of `lots`, those still short-term today, one entry a purchase day."""
+    days: dict[date, Decimal] = {}
+    left = shares
+    for lot in sorted(lots, key=lambda x: x.bought):
+        if left <= 0:
+            break
+        taken = min(left, lot.quantity)
+        left -= taken
+        if not long_term(lot.bought, today):
+            days[lot.bought] = days.get(lot.bought, ZERO) + taken
+    return tuple(Wait(q, d, long_term_from(d)) for d, q in sorted(days.items()))
 
 
 def _tax(
@@ -395,7 +453,7 @@ def _tax(
         others = min(held_back, days[day] - winners)
         behind += others
         held_back -= others
-    return Tax(short, long, tuple(waits), behind)
+    return Tax(short, long, tuple(waits), behind, _short(lots, Decimal(shares), today))
 
 
 def _sellable(lots: Sequence[OwnLot] | None, close: Close, today: date) -> Decimal | None:
@@ -417,34 +475,24 @@ class _Scored:
         return self.found.held * self.close.price
 
 
-def _sales(wanted: Sequence[tuple[_Scored, int | None]], slot: Decimal, today: date) -> list[Sale]:
-    """Sales in order, each `(scored, keep)`: keep is None to sell all, else the trim's target."""
-    done: list[Sale] = []
-    placed = 0
-    ordered = sorted(wanted, key=lambda x: (x[0].facts.score, -x[0].value, x[0].found.stock.isin))
-    for scored, keep in ordered:
+def _sales(wanted: Sequence[_Scored], today: date) -> list[Sell]:
+    """Each sale sells every share his lots let go today: worst rank first, then the largest."""
+    done: list[Sell] = []
+    ordered = sorted(
+        wanted,
+        key=lambda x: (-(x.facts.rank or HOLD_RANK * 100), -x.value, x.found.stock.isin),
+    )
+    for scored in ordered:
         found, close = scored.found, scored.close
-        selling = found.held - (keep or 0)
-        # At least one share, so a share worth more than the cap is still sold.
-        cap = max(1, _shares(ORDER_SLOTS * slot, close.price))
-        shares = int(min(selling, Decimal(cap)))
+        shares = int(found.held)
         sellable = _sellable(found.lots, close, today)
         if sellable is not None:
             shares = int(min(Decimal(shares), sellable))
         order: MarketOrder | SaleLater
-        if shares <= 0:
-            order = SaleLater.LONG_TERM
-        elif placed >= MOST_SALES:
-            order = SaleLater.PACED
-        else:
-            order = MarketOrder(shares, shares * close.price)
-            placed += 1
+        order = SaleLater.LONG_TERM if shares <= 0 else MarketOrder(shares, shares * close.price)
         sold = shares if isinstance(order, MarketOrder) else 0
-        tax = _tax(found.lots, close, selling, sold, today)
-        if keep is None:
-            done.append(Sell(found.stock, found.held, scored.facts, order, tax))
-        else:
-            done.append(Trim(found.stock, found.held, scored.facts, keep, order, tax))
+        tax = _tax(found.lots, close, found.held, sold, today)
+        done.append(Sell(found.stock, found.held, scored.facts, order, tax))
     return done
 
 
@@ -452,28 +500,15 @@ def _buys(
     candidates: Sequence[_Scored],
     sectors: Counter[str],
     slot: Decimal,
-    cash: Decimal,
+    free: int,
+    market: Regime,
 ) -> list[Buy]:
-    """Buys in order, each up to a slot less what he holds, sized at its limit with charges.
-    A buy no money could make waits first: one share with charges costs more than the room in
-    the slot, or for a new buy, the whole shares that fit come to under half a slot. Then a
-    new buy the money left cuts under half a slot, or a buy it leaves no share, waits for
-    money, as does every buy after it; a top-up buys what fits, the holding being already part
-    of the slot.
+    """Every buy in rank order, each up to a slot less what he holds, sized at its limit with
+    charges. No money limits a buy: he decides what to put in. A new stock takes one of the
+    `free` slots and a place in its sector; a top-up takes neither.
     """
     done: list[Buy] = []
-    placed = 0
-    ran_out = False
-    ordered = sorted(
-        candidates,
-        key=lambda x: (
-            -x.facts.score,
-            x.facts.fund_rank is None,
-            x.facts.fund_rank or 0,
-            x.facts.rank or 0,
-            x.found.stock.isin,
-        ),
-    )
+    ordered = sorted(candidates, key=lambda x: (x.facts.rank or 0, x.found.stock.isin))
     for scored in ordered:
         found = scored.found
         sector = found.stock.sector
@@ -481,36 +516,37 @@ def _buys(
         limit = limit_price(scored.close.price, found.month_close)
         wanted = slot_shares(slot, found.held, scored.close.price, limit)
         order: LimitOrder | BuyLater
-        # With no stocks and no money freed, a slot is nothing: that is no money, not a price.
-        if slot <= 0:
-            order = BuyLater.NO_CASH
+        if market is Regime.UNKNOWN:
+            order = BuyLater.NO_MARKET
+        elif market is Regime.RED:
+            order = BuyLater.MARKET_DOWN
         elif wanted < 1 or (new and wanted * limit < slot / 2):
             order = BuyLater.ABOVE_SLOT
         elif new and sector is not None and sectors[sector] >= SECTOR_CAP:
             order = BuyLater.SECTOR_CAP
+        elif new and free <= 0:
+            order = BuyLater.BOOK_FULL
         else:
-            shares = min(wanted, _fit(cash, limit))
-            if placed >= MOST_BUYS:
-                order = BuyLater.PACED
-            elif ran_out or shares < 1 or (new and shares * limit < slot / 2):
-                ran_out = True
-                order = BuyLater.NO_CASH
-            else:
-                order = LimitOrder(shares, limit, shares * limit)
-                cash -= _cost(shares, limit)
-                placed += 1
+            order = LimitOrder(wanted, limit, wanted * limit)
+            if new:
+                free -= 1
                 # Only a buy placed today takes a place in its sector.
-                if new and sector is not None:
+                if sector is not None:
                     sectors[sector] += 1
-        done.append(Buy(found.stock, found.held, scored.facts, limit, order))
+        target = max(ZERO, slot - found.held * scored.close.price)
+        done.append(Buy(found.stock, found.held, scored.facts, limit, order, target))
     return done
 
 
 def day(
-    trade_date: date, prices_session: date, inputs: Iterable[Input], freed_cash: Decimal
+    trade_date: date,
+    prices_session: date,
+    inputs: Iterable[Input],
+    freed_cash: Decimal,
+    market: Market | None,
 ) -> Day:
-    """Today's calls from the inputs at the close of `prices_session`. `freed_cash` is the
-    money earlier sales freed, the only money the buys spend.
+    """Today's calls from the inputs at the close of `prices_session`. A slot is his stocks
+    and `freed_cash`, the money earlier sales freed, over `SLOTS`.
     """
     scored: list[_Scored] = []
     missing: list[NoCall] = []
@@ -526,44 +562,39 @@ def day(
         (v for x in missing if (v := value(x, prices_session)) is not None), ZERO
     )
     slot = (stock_value + freed_cash) / SLOTS
-    # A held stock with no usable price shrinks every slot, so no holding is trimmed that day.
-    may_trim = all(value(x, prices_session) is not None for x in missing)
 
-    wanted: list[tuple[_Scored, int | None]] = []
+    wanted: list[_Scored] = []
     holds: list[Hold] = []
     candidates: list[_Scored] = []
     for s in scored:
         found = s.found
         limit = limit_price(s.close.price, found.month_close)
-        keep = max(1, _shares(MOST_SLOTS * slot, s.close.price))
+        buyable = could_buy(s.facts.rank) and s.facts.trend > 0
         if found.held <= 0:
-            if s.facts.score >= ENTER:
+            if buyable:
                 candidates.append(s)
-        elif s.facts.score <= EXIT:
-            wanted.append((s, None))
+        elif exits(s.facts):
+            wanted.append(s)
         elif (
-            s.facts.score >= ENTER
+            buyable
             and s.value < slot / 2
             and slot_shares(slot, found.held, s.close.price, limit) > 0
         ):
             candidates.append(s)
-        elif (
-            may_trim and s.value > TRIM_SLOTS * slot and s.facts.score < ENTER and found.held > keep
-        ):
-            wanted.append((s, keep))
         else:
-            holds.append(Hold(found.stock, found.held, s.facts))
+            lots = found.lots
+            short = None if lots is None else _short(lots, found.held, trade_date)
+            holds.append(Hold(found.stock, found.held, s.facts, short))
 
-    sales = _sales(wanted, slot, trade_date)
-    # A sale that waits, or sells only part today, still holds its place in the sector.
+    sales = _sales(wanted, trade_date)
+    # A sale that waits, or sells only part today, still holds its slot and its sector.
     gone = {
-        x.stock.isin
-        for x in sales
-        if isinstance(x, Sell) and isinstance(x.order, MarketOrder) and x.order.shares >= x.held
+        x.stock.isin for x in sales if isinstance(x.order, MarketOrder) and x.order.shares >= x.held
     }
     kept = [s.found.stock for s in scored if s.found.held > 0] + [x.stock for x in missing]
-    sectors = Counter(x.sector for x in kept if x.sector is not None and x.isin not in gone)
-    buys = _buys(candidates, sectors, slot, freed_cash)
+    kept = [x for x in kept if x.isin not in gone]
+    sectors = Counter(x.sector for x in kept if x.sector is not None)
+    buys = _buys(candidates, sectors, slot, SLOTS - len(kept), regime(market))
     return Day(
         trade_date,
         prices_session,
@@ -571,6 +602,9 @@ def day(
         freed_cash,
         slot,
         (*sales, *buys, *holds, *missing),
+        market,
+        len(kept),
+        RULE_VERSION,
     )
 
 

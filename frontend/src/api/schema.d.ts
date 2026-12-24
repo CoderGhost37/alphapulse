@@ -3660,7 +3660,7 @@ export interface components {
          * BuyLater
          * @enum {string}
          */
-        BuyLater: "sector_cap" | "above_slot" | "paced" | "no_cash";
+        BuyLater: "sector_cap" | "above_slot" | "book_full" | "market_down" | "no_market" | "paced" | "no_cash";
         /** CalendarStatus */
         CalendarStatus: {
             /**
@@ -10695,6 +10695,11 @@ export interface components {
             status: components["schemas"]["FlagStatus"];
         };
         /**
+         * Regime
+         * @enum {string}
+         */
+        Regime: "green" | "amber" | "red" | "unknown";
+        /**
          * Relation
          * @enum {string}
          */
@@ -13473,10 +13478,10 @@ export interface components {
         /** TodayBuyOut */
         TodayBuyOut: {
             /**
-             * By Money
-             * @description The money freed by sales, not the slot, set today's order: it buys fewer shares than a slot would take.
+             * Exit From Limit Pct
+             * @description The exit line against today's limit, percent: the fall to it from a fill.
              */
-            by_money: boolean;
+            exit_from_limit_pct: string;
             facts: components["schemas"]["TodayFactsOut"];
             /**
              * Held
@@ -13484,6 +13489,17 @@ export interface components {
              */
             held: string;
             later: components["schemas"]["BuyLater"] | null;
+            /**
+             * Limit
+             * @description Today's limit, whether or not the buy is placed.
+             */
+            limit: string;
+            /**
+             * Long Term From
+             * Format: date
+             * @description The first day a sale of shares bought today is long-term.
+             */
+            long_term_from: string;
             order: components["schemas"]["TodayLimitOrderOut"] | null;
             progress: components["schemas"]["TodayProgressOut"] | null;
             /**
@@ -13492,6 +13508,11 @@ export interface components {
              */
             share_cost: string;
             stock: components["schemas"]["TodayStockOut"];
+            /**
+             * Target
+             * @description The money the buy aims at: a slot less what he holds of it at the close. Null in days built before v2.
+             */
+            target: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -13507,7 +13528,7 @@ export interface components {
             built_at: string;
             /**
              * Buy Rank
-             * @description The worst Trend 20 rank a stock is bought at.
+             * @description The worst momentum rank a stock is bought at.
              */
             buy_rank: number;
             /** Calls */
@@ -13522,25 +13543,17 @@ export interface components {
             /** Hedge */
             hedge: components["schemas"]["TodayHedgeOut"][];
             /**
-             * Most Buys
-             * @description The most buys the rule places in a day.
+             * Hold Rank
+             * @description A held stock is sold once its rank falls past this.
              */
-            most_buys: number;
+            hold_rank: number;
             /**
-             * Most Sales
-             * @description The most sales and trims the rule places in a day.
+             * Kept
+             * @description The stocks he keeps after today's sales, each taking a slot. Null before v2.
              */
-            most_sales: number;
-            /**
-             * Most Slots
-             * @description The slots a trim keeps.
-             */
-            most_slots: number;
-            /**
-             * Order Slots
-             * @description The most slots one sale order sells.
-             */
-            order_slots: number;
+            kept: number | null;
+            /** @description Null in days built before v2. */
+            market: components["schemas"]["TodayMarketOut"] | null;
             /** Pool */
             pool: number;
             /**
@@ -13548,6 +13561,11 @@ export interface components {
              * Format: date
              */
             prices_session: string;
+            /**
+             * Rule Version
+             * @description 2 from Today v2; 1 for a day built before it.
+             */
+            rule_version: number;
             /**
              * Sector Cap
              * @description The most stocks one sector holds.
@@ -13568,14 +13586,19 @@ export interface components {
              * Format: date
              */
             trade_date: string;
-            /**
-             * Trim Slots
-             * @description A holding over this many slots is trimmed.
-             */
-            trim_slots: string;
         };
         /** TodayFactsOut */
         TodayFactsOut: {
+            /**
+             * Atr
+             * @description The 14-day average true range, null when not stored.
+             */
+            atr: string | null;
+            /**
+             * Atr Pct
+             * @description The average true range against the close, percent.
+             */
+            atr_pct: string | null;
             /** Close */
             close: string;
             /** Conviction Rank */
@@ -13585,20 +13608,31 @@ export interface components {
             /** Ema50 */
             ema50: string;
             /**
+             * Exit Line
+             * @description The 200-day average: once the close and the 50-day are both under it, the trend is down and the stock is sold.
+             */
+            exit_line: string;
+            /**
+             * Exit Pct
+             * @description The exit line against the close, percent.
+             */
+            exit_pct: string;
+            /**
              * From High
              * @description The close against the 52-week high, percent.
              */
             from_high: string | null;
             /** Fund Rank */
             fund_rank: number | null;
-            /** Momentum */
-            momentum: number;
             /**
              * Rank
              * @description Today's Trend 20 rank, null outside the pool.
              */
             rank: number | null;
-            /** Trend */
+            /**
+             * Trend
+             * @description 1 in an uptrend, -1 in a downtrend, 0 mixed.
+             */
             trend: number;
         };
         /** TodayHedgeOut */
@@ -13617,6 +13651,11 @@ export interface components {
             facts: components["schemas"]["TodayFactsOut"];
             /** Held */
             held: string;
+            /**
+             * Short
+             * @description His shares still short-term, a purchase day at a time, with when each turns long-term. Empty when every share is long-term, null when his lots are not known.
+             */
+            short: components["schemas"]["TodayWaitOut"][] | null;
             stock: components["schemas"]["TodayStockOut"];
             /** Value */
             value: string;
@@ -13641,6 +13680,39 @@ export interface components {
             amount: string;
             /** Shares */
             shares: number;
+        };
+        /**
+         * TodayMarketOut
+         * @description The market the day was read in. Only the Nifty 500 against its average changes a call.
+         */
+        TodayMarketOut: {
+            /**
+             * Breadth
+             * @description The share of the pool whose close is over its 50-day average, percent.
+             */
+            breadth: string | null;
+            /**
+             * Breadth Line
+             * @description Under this breadth a rising market is narrow.
+             */
+            breadth_line: string;
+            /** Nifty500 */
+            nifty500: string | null;
+            /** Nifty500 Ema200 */
+            nifty500_ema200: string | null;
+            /**
+             * Nifty500 Vs Ema Pct
+             * @description The Nifty 500's close against its 200-day average, percent.
+             */
+            nifty500_vs_ema_pct: string | null;
+            regime: components["schemas"]["Regime"];
+            /**
+             * Vix
+             * @description India VIX's latest close, context only.
+             */
+            vix: string | null;
+            /** Vix Day */
+            vix_day: string | null;
         };
         /** TodayNewOut */
         TodayNewOut: {
@@ -13754,12 +13826,20 @@ export interface components {
             behind: string;
             /** Long Gain */
             long_gain: string;
+            /**
+             * Short
+             * @description Today's shares sold short-term, a purchase day at a time, with when each would turn long-term.
+             */
+            short: components["schemas"]["TodayWaitOut"][];
             /** Short Gain */
             short_gain: string;
             /** Waits */
             waits: components["schemas"]["TodayWaitOut"][];
         };
-        /** TodayTrimOut */
+        /**
+         * TodayTrimOut
+         * @description Only in days built before v2.
+         */
         TodayTrimOut: {
             facts: components["schemas"]["TodayFactsOut"];
             /** Held */

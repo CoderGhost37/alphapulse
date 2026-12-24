@@ -477,13 +477,13 @@ function DailyBacktest() {
   return (
     <div className={styles.stack}>
       <p className={styles.provenance}>
-        <StatusBadge status="estimated" label="Offline replay" />
-        {b.from} to {b.to}, on Trend 20’s pool and costs. The app does not store this replay.
+        <StatusBadge status="estimated" label="Offline backtest" />
+        {b.from} to {b.to}, on Trend 20’s pool, with costs and tax. The app does not store this backtest.
       </p>
       <div className={styles.metrics}>
-        <Metric title="Daily calls, after costs" value={<>{pct(b.cagr, 1)} a year</>} note={`Worst fall ${formatPercent(b.worstFall, { decimals: 0 })}`} />
-        <Metric title="Trend 20, same replay" value={<>{pct(b.trend20Cagr, 1)} a year</>} note={`Worst fall ${formatPercent(b.trend20WorstFall, { decimals: 0 })}`} />
-        <Metric title="Trades a year" value={String(b.tradesAYear)} />
+        <Metric title="Daily calls, after costs and tax" value={<>{pct(b.cagr, 1)} a year</>} note={`Worst fall ${formatPercent(b.worstFall, { decimals: 0 })}`} />
+        <Metric title="The rule of 23 Dec 2026, same backtest" value={<>{pct(b.previousCagr, 1)} a year</>} note={`Worst fall ${formatPercent(b.previousWorstFall, { decimals: 0 })}`} />
+        <Metric title="Daily calls’ trades a year" value={String(b.tradesAYear)} note={`${formatPercent(b.longTermShare, { decimals: 0 })} of gains long-term`} />
       </div>
       <p className={styles.note} role="note">
         {DAILY_BACKTEST_LIMITS}

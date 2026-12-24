@@ -1504,6 +1504,9 @@
         "enum": [
           "sector_cap",
           "above_slot",
+          "book_full",
+          "market_down",
+          "no_market",
           "paced",
           "no_cash"
         ],
@@ -18627,6 +18630,16 @@
         "title": "RedFlagOut",
         "type": "object"
       },
+      "Regime": {
+        "enum": [
+          "green",
+          "amber",
+          "red",
+          "unknown"
+        ],
+        "title": "Regime",
+        "type": "string"
+      },
       "Relation": {
         "enum": [
           "crossed above",
@@ -25306,10 +25319,10 @@
       },
       "TodayBuyOut": {
         "properties": {
-          "by_money": {
-            "description": "The money freed by sales, not the slot, set today's order: it buys fewer shares than a slot would take.",
-            "title": "By Money",
-            "type": "boolean"
+          "exit_from_limit_pct": {
+            "description": "The exit line against today's limit, percent: the fall to it from a fill.",
+            "title": "Exit From Limit Pct",
+            "type": "string"
           },
           "facts": {
             "$ref": "#/components/schemas/TodayFactsOut"
@@ -25328,6 +25341,17 @@
                 "type": "null"
               }
             ]
+          },
+          "limit": {
+            "description": "Today's limit, whether or not the buy is placed.",
+            "title": "Limit",
+            "type": "string"
+          },
+          "long_term_from": {
+            "description": "The first day a sale of shares bought today is long-term.",
+            "format": "date",
+            "title": "Long Term From",
+            "type": "string"
           },
           "order": {
             "anyOf": [
@@ -25357,6 +25381,18 @@
           "stock": {
             "$ref": "#/components/schemas/TodayStockOut"
           },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The money the buy aims at: a slot less what he holds of it at the close. Null in days built before v2.",
+            "title": "Target"
+          },
           "verb": {
             "const": "buy",
             "default": "buy",
@@ -25368,9 +25404,12 @@
           "stock",
           "held",
           "facts",
+          "limit",
           "share_cost",
+          "target",
+          "exit_from_limit_pct",
+          "long_term_from",
           "order",
-          "by_money",
           "later",
           "progress"
         ],
@@ -25385,7 +25424,7 @@
             "type": "string"
           },
           "buy_rank": {
-            "description": "The worst Trend 20 rank a stock is bought at.",
+            "description": "The worst momentum rank a stock is bought at.",
             "title": "Buy Rank",
             "type": "integer"
           },
@@ -25438,25 +25477,33 @@
             "title": "Hedge",
             "type": "array"
           },
-          "most_buys": {
-            "description": "The most buys the rule places in a day.",
-            "title": "Most Buys",
+          "hold_rank": {
+            "description": "A held stock is sold once its rank falls past this.",
+            "title": "Hold Rank",
             "type": "integer"
           },
-          "most_sales": {
-            "description": "The most sales and trims the rule places in a day.",
-            "title": "Most Sales",
-            "type": "integer"
+          "kept": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stocks he keeps after today's sales, each taking a slot. Null before v2.",
+            "title": "Kept"
           },
-          "most_slots": {
-            "description": "The slots a trim keeps.",
-            "title": "Most Slots",
-            "type": "integer"
-          },
-          "order_slots": {
-            "description": "The most slots one sale order sells.",
-            "title": "Order Slots",
-            "type": "integer"
+          "market": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodayMarketOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null in days built before v2."
           },
           "pool": {
             "title": "Pool",
@@ -25466,6 +25513,11 @@
             "format": "date",
             "title": "Prices Session",
             "type": "string"
+          },
+          "rule_version": {
+            "description": "2 from Today v2; 1 for a day built before it.",
+            "title": "Rule Version",
+            "type": "integer"
           },
           "sector_cap": {
             "description": "The most stocks one sector holds.",
@@ -25499,11 +25551,6 @@
             "format": "date",
             "title": "Trade Date",
             "type": "string"
-          },
-          "trim_slots": {
-            "description": "A holding over this many slots is trimmed.",
-            "title": "Trim Slots",
-            "type": "string"
           }
         },
         "required": [
@@ -25511,18 +25558,17 @@
           "prices_session",
           "built_at",
           "groww_synced_at",
+          "rule_version",
           "stock_value",
           "freed_cash",
           "slot",
           "pool",
-          "most_sales",
-          "most_buys",
           "slots",
-          "order_slots",
-          "most_slots",
-          "trim_slots",
-          "sector_cap",
+          "kept",
           "buy_rank",
+          "hold_rank",
+          "sector_cap",
+          "market",
           "calls",
           "hedge",
           "since"
@@ -25532,6 +25578,30 @@
       },
       "TodayFactsOut": {
         "properties": {
+          "atr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 14-day average true range, null when not stored.",
+            "title": "Atr"
+          },
+          "atr_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The average true range against the close, percent.",
+            "title": "Atr Pct"
+          },
           "close": {
             "title": "Close",
             "type": "string"
@@ -25553,6 +25623,16 @@
           },
           "ema50": {
             "title": "Ema50",
+            "type": "string"
+          },
+          "exit_line": {
+            "description": "The 200-day average: once the close and the 50-day are both under it, the trend is down and the stock is sold.",
+            "title": "Exit Line",
+            "type": "string"
+          },
+          "exit_pct": {
+            "description": "The exit line against the close, percent.",
+            "title": "Exit Pct",
             "type": "string"
           },
           "from_high": {
@@ -25578,10 +25658,6 @@
             ],
             "title": "Fund Rank"
           },
-          "momentum": {
-            "title": "Momentum",
-            "type": "integer"
-          },
           "rank": {
             "anyOf": [
               {
@@ -25595,6 +25671,7 @@
             "title": "Rank"
           },
           "trend": {
+            "description": "1 in an uptrend, -1 in a downtrend, 0 mixed.",
             "title": "Trend",
             "type": "integer"
           }
@@ -25607,8 +25684,11 @@
           "from_high",
           "fund_rank",
           "conviction_rank",
-          "momentum",
-          "trend"
+          "trend",
+          "atr",
+          "atr_pct",
+          "exit_line",
+          "exit_pct"
         ],
         "title": "TodayFactsOut",
         "type": "object"
@@ -25657,6 +25737,21 @@
             "title": "Held",
             "type": "string"
           },
+          "short": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TodayWaitOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "His shares still short-term, a purchase day at a time, with when each turns long-term. Empty when every share is long-term, null when his lots are not known.",
+            "title": "Short"
+          },
           "stock": {
             "$ref": "#/components/schemas/TodayStockOut"
           },
@@ -25675,7 +25770,8 @@
           "stock",
           "held",
           "value",
-          "facts"
+          "facts",
+          "short"
         ],
         "title": "TodayHoldOut",
         "type": "object"
@@ -25719,6 +25815,101 @@
           "amount"
         ],
         "title": "TodayMarketOrderOut",
+        "type": "object"
+      },
+      "TodayMarketOut": {
+        "description": "The market the day was read in. Only the Nifty 500 against its average changes a call.",
+        "properties": {
+          "breadth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The share of the pool whose close is over its 50-day average, percent.",
+            "title": "Breadth"
+          },
+          "breadth_line": {
+            "description": "Under this breadth a rising market is narrow.",
+            "title": "Breadth Line",
+            "type": "string"
+          },
+          "nifty500": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nifty500"
+          },
+          "nifty500_ema200": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nifty500 Ema200"
+          },
+          "nifty500_vs_ema_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Nifty 500's close against its 200-day average, percent.",
+            "title": "Nifty500 Vs Ema Pct"
+          },
+          "regime": {
+            "$ref": "#/components/schemas/Regime"
+          },
+          "vix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "India VIX's latest close, context only.",
+            "title": "Vix"
+          },
+          "vix_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vix Day"
+          }
+        },
+        "required": [
+          "regime",
+          "nifty500",
+          "nifty500_ema200",
+          "nifty500_vs_ema_pct",
+          "breadth",
+          "breadth_line",
+          "vix",
+          "vix_day"
+        ],
+        "title": "TodayMarketOut",
         "type": "object"
       },
       "TodayNewOut": {
@@ -26030,6 +26221,14 @@
             "title": "Long Gain",
             "type": "string"
           },
+          "short": {
+            "description": "Today's shares sold short-term, a purchase day at a time, with when each would turn long-term.",
+            "items": {
+              "$ref": "#/components/schemas/TodayWaitOut"
+            },
+            "title": "Short",
+            "type": "array"
+          },
           "short_gain": {
             "title": "Short Gain",
             "type": "string"
@@ -26046,12 +26245,14 @@
           "short_gain",
           "long_gain",
           "waits",
-          "behind"
+          "behind",
+          "short"
         ],
         "title": "TodayTaxOut",
         "type": "object"
       },
       "TodayTrimOut": {
+        "description": "Only in days built before v2.",
         "properties": {
           "facts": {
             "$ref": "#/components/schemas/TodayFactsOut"

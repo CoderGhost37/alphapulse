@@ -120,6 +120,11 @@ function overview(overrides: Partial<Overview> = {}): Overview {
   }
 }
 
+/** The test day's sales only, as Today v2 also places its buys. */
+function sales(): Today {
+  return today({ day: day({ calls: day().calls.filter((c) => c.verb !== 'buy') }) })
+}
+
 function stub(reading: Overview | Response, auth: Record<string, unknown> = {}, calls: Today = today()) {
   vi.stubGlobal(
     'fetch',
@@ -220,7 +225,7 @@ describe('Overview', () => {
   })
 
   it('lists today’s orders from the same read as Today', async () => {
-    stub(overview())
+    stub(overview(), {}, sales())
     renderApp('/overview')
     await ready()
     const steps = card('Next steps')
@@ -236,7 +241,7 @@ describe('Overview', () => {
   })
 
   it('drops an order Groww shows done and says when every order is done', async () => {
-    const calls = day().calls
+    const calls = sales().day?.calls ?? []
     stub(overview(), {}, today({ day: day({ calls: [sell({ progress: { state: 'done', filled: 49, left: 0 } }), ...calls.slice(1)] }) }))
     renderApp('/overview')
     await ready()
@@ -287,7 +292,7 @@ describe('Overview', () => {
   it('drops the orders at the instant the session closes, on a page left open', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-12-23T09:59:00Z'))
-    stub(overview())
+    stub(overview(), {}, sales())
     renderApp('/overview')
     await ready()
     expect(await card('Next steps').findByText('2 of 2 orders left', {}, { timeout: 10_000 })).toBeInTheDocument()

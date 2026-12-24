@@ -164,15 +164,16 @@ describe('Strategies', () => {
     expect(requests).not.toContain('/api/today')
   })
 
-  it('shows today’s orders and the offline replay once unlocked', async () => {
-    stub()
+  it('shows today’s orders and the offline backtest once unlocked', async () => {
+    stub({ todays: today({ day: day({ calls: day().calls.filter((c) => c.verb !== 'buy') }) }) })
     renderApp('/strategies/daily-calls')
     const live = within(await screen.findByRole('region', { name: 'Live signals' }))
     expect(await live.findByText('Today, Wed 23 Dec 2026: 2 sells')).toBeInTheDocument()
     expect(live.getAllByRole('row').map((row) => row.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/^SELLStock: RELIANCE/), expect.stringMatching(/^SELLStock: TMPV/)]))
     const backtest = section('Backtest results')
-    expect(backtest.getByText('Daily calls, after costs').parentElement).toHaveTextContent('+21.5% a year')
-    expect(backtest.getByText('Offline replay')).toBeInTheDocument()
+    expect(backtest.getByText('Daily calls, after costs and tax').parentElement).toHaveTextContent('+27.9% a year')
+    expect(backtest.getByText('The rule of 23 Dec 2026, same backtest').parentElement).toHaveTextContent('+21.9% a year')
+    expect(backtest.getByText('Offline backtest')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open Today' })).toHaveAttribute('href', '/')
   })
 
