@@ -6,7 +6,7 @@ import { useFundBacktest, type FundBacktestMonth, type FundSelectionResult } fro
 import { useFundConviction, useFundPicks, type ConvictionRow, type FundPick } from '../api/picks'
 import { useResearchRun, useResearchRuns, useSectorBacktest, type SectorScore } from '../api/sectors'
 import { PORTFOLIO_LOCKED } from '../api/client'
-import { TODAY, TodayReadFailed, useClosing, useToday, type DayWaiting, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
+import { TODAY, TodayReadFailed, useClosing, useToday, type DayWaiting, type Today, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
 import { TREND20, useTrendCalm, type RuleKey, type TrendCalm, type TrendCalmMember } from '../api/trendcalm'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -396,8 +396,8 @@ function Against({ month }: { month: { pct: string; nifty: string } }) {
 
 // Daily calls: the rule Today acts on
 
-/** The count of good reads of Today when it last answered 423, per query client. */
-const LOCKED_AT = new WeakMap<QueryClient, number>()
+/** The good reads of Today, and the reading cached, when it last answered 423, per query client. */
+const LOCKED_AT = new WeakMap<QueryClient, { reads: number; data: Today | undefined }>()
 
 export function DailyStrategy() {
   const query = useToday()
@@ -408,9 +408,10 @@ export function DailyStrategy() {
   const reads = client.getQueryState(TODAY)?.dataUpdateCount ?? 0
   const locked = query.error instanceof TodayReadFailed && query.error.status === PORTFOLIO_LOCKED
   // Kept per query client, not in the component, so leaving the tab and coming back does not forget it.
-  if (locked) LOCKED_AT.set(client, reads)
-  const lockedAt = LOCKED_AT.get(client)
-  const hidden = locked || (lockedAt !== undefined && reads <= lockedAt)
+  if (locked) LOCKED_AT.set(client, { reads, data: query.data })
+  const latch = LOCKED_AT.get(client)
+  // The same cached reading as at the 423: a new read, or a new cache entry after eviction, shows again.
+  const hidden = locked || (latch !== undefined && reads <= latch.reads && query.data === latch.data)
   const data = hidden ? undefined : closing
   return (
     <StrategyTab

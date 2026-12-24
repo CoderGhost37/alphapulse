@@ -218,6 +218,17 @@ describe('Strategies', () => {
     status = 200
     await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
     expect(await again.findByRole('table', { name: 'Do today' })).toBeInTheDocument()
+
+    // A cache entry made after the old one was evicted starts its count again, and still shows.
+    status = 423
+    await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
+    await waitFor(() => expect(again.queryByRole('table')).not.toBeInTheDocument())
+    status = 200
+    await act(() => router.navigate('/strategies'))
+    act(() => queryClient.removeQueries({ queryKey: TODAY }))
+    await act(() => router.navigate('/strategies/daily-calls'))
+    const fresh = within(await screen.findByRole('region', { name: 'Live signals' }))
+    expect(await fresh.findByRole('table', { name: 'Do today' })).toBeInTheDocument()
   })
 
   it('ranks sectors by the latest run, unscored last, beside the sector backtest', async () => {
