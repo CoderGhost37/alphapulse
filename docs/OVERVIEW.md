@@ -163,7 +163,7 @@ The app also copies some suggestions to Telegram. Those are the monthly fund pic
 
 The app has one login password. Nothing listens on a public interface. Kushagra reaches the app over his tailnet.
 
-The portfolio lock is a second password. With it set, someone who has the login password sees the general screens and nothing of his book. Today, Trend 20 Today, Overview, Mutual funds, Portfolio, Alerts and Rules show an unlock card until that browser enters the portfolio password. The api enforces the lock, so the frontend cannot leak a locked route.
+The portfolio lock is a second password. With it set, someone who has the login password sees the general screens and nothing of his book. Today, Trend 20 Today, Overview, the Strategies hub's Daily calls tab, Mutual funds, Portfolio, Alerts and Rules show an unlock card until that browser enters the portfolio password. The api enforces the lock, so the frontend cannot leak a locked route.
 
 ## What is built but paused
 
