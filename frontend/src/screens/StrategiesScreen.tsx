@@ -1,10 +1,11 @@
 import Big from 'big.js'
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useFundBacktest, type FundBacktestMonth, type FundSelectionResult } from '../api/backtesting'
 import { useFundConviction, useFundPicks, type ConvictionRow, type FundPick } from '../api/picks'
 import { useResearchRun, useResearchRuns, useSectorBacktest, type SectorScore } from '../api/sectors'
-import { useClosing, useToday, type DayWaiting, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
+import { PORTFOLIO_LOCKED } from '../api/client'
+import { TodayReadFailed, useClosing, useToday, type DayWaiting, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
 import { TREND20, useTrendCalm, type RuleKey, type TrendCalm, type TrendCalmMember } from '../api/trendcalm'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -40,7 +41,6 @@ import styles from './StrategiesScreen.module.css'
 
 /** A query's three states before its data: loading, failed with a retry, or read. */
 interface Read<T> {
-  isPending: boolean
   isError: boolean
   isFetching: boolean
   error: Error | null
@@ -64,9 +64,10 @@ function Reading<T>({ query, loading, children }: { query: Read<T>; loading: str
 
 /** Each cell names its column too, shown only where a stacked table hides its header row. */
 function labelled<Row>(columns: readonly Column<Row>[]): Column<Row>[] {
-  return columns.map((column) => ({
+  return columns.map((column, index) => ({
     ...column,
-    cell: (row: Row) => (
+    // The first column names the row, so it needs no label.
+    cell: index === 0 ? column.cell : (row: Row) => (
       <>
         <span className={styles.cellLabel}>{column.header}: </span>
         {column.cell(row)}
@@ -75,7 +76,7 @@ function labelled<Row>(columns: readonly Column<Row>[]): Column<Row>[] {
   }))
 }
 
-/** One strategy's tab: what it does, then its live signals beside its best backtest. */
+/** One strategy's tab: what it does, then its live signals beside its backtest results. */
 function StrategyTab({ strategy, live, backtest }: { strategy: Strategy; live: ReactNode; backtest: ReactNode }) {
   return (
     <Page>
@@ -356,8 +357,8 @@ function FundBacktest({ name, pick }: { name: string; pick: (month: FundBacktest
             <div className={styles.metrics}>
               <Metric title="Months ahead of the Nifty 50" value={`${record.ahead} of ${record.tested}`} />
               <Metric title="Mean lead a month" value={<Change kind="points" value={record.meanLead} />} note="Before costs" />
-              <Metric title="Best disclosure month" value={formatMonthName(record.best.month)} note={<Against month={record.best} />} />
-              <Metric title="Worst disclosure month" value={formatMonthName(record.worst.month)} note={<Against month={record.worst} />} />
+              <Metric title="Best disclosure month against the Nifty 50" value={formatMonthName(record.best.month)} note={<Against month={record.best} />} />
+              <Metric title="Worst disclosure month against the Nifty 50" value={formatMonthName(record.worst.month)} note={<Against month={record.worst} />} />
             </div>
             <p>{aheadLine(name, record, stored)}</p>
             <DataTable
@@ -396,7 +397,10 @@ function Against({ month }: { month: { pct: string; nifty: string } }) {
 
 export function DailyStrategy() {
   const query = useToday()
-  const data = useClosing(query.data)
+  const closing = useClosing(query.data)
+  // A lock that ends while the tab is open leaves no cached order on screen, even before the shell catches up.
+  const locked = query.error instanceof TodayReadFailed && query.error.status === PORTFOLIO_LOCKED
+  const data = locked ? undefined : closing
   return (
     <StrategyTab
       strategy={DAILY_CALLS}
@@ -425,9 +429,10 @@ function DailyLive({ day, stale, waiting, closed }: { day: TodayDay; stale: bool
     { id: 'stock', header: 'Stock', cell: (row) => row.stock.symbol },
     { id: 'shares', header: 'Shares', cell: (row) => sharesLine(row) },
     { id: 'amount', header: 'Amount', numeric: true, cell: (row) => amountLine(row) },
-    { id: 'state', header: 'In Groww', cell: (row) => progressWords(row) },
+    { id: 'state', header: 'Status', cell: (row) => progressWords(row) },
   ]
   const heading = ordersHeading(day, stale)
+  const headingId = useId()
   return (
     <div className={styles.stack}>
       {stale && (
@@ -439,8 +444,10 @@ function DailyLive({ day, stale, waiting, closed }: { day: TodayDay; stale: bool
       <p className={styles.small}>{dataLine(day)}</p>
       {orders.length > 0 && (
         <>
-          <h3 className={styles.subheading}>{heading}</h3>
-          <DataTable caption={heading} columns={labelled(columns)} rows={orders} rowKey={(row) => row.stock.isin} stacked />
+          <h3 id={headingId} className={styles.subheading}>
+            {heading}
+          </h3>
+          <DataTable caption={heading} labelledBy={headingId} columns={labelled(columns)} rows={orders} rowKey={(row) => row.stock.isin} stacked />
         </>
       )}
     </div>
@@ -492,7 +499,7 @@ function SectorLive() {
   }
   const query = runs.isError ? runs : run
   return (
-    <Reading query={{ ...query, isPending: !runs.isError && (runs.isPending || run.isPending), data: run.data }} loading="Loading the latest research run.">
+    <Reading query={{ ...query, data: run.data }} loading="Loading the latest research run.">
       {(data) => {
         const ranked = [...data.sectors].sort((a, b) => order(a, b))
         const columns: Column<SectorScore>[] = [
@@ -540,7 +547,9 @@ function SectorBacktest() {
               {backtest.first_month ? formatMonthName(backtest.first_month.slice(0, 7)) : 'Start unknown'} to{' '}
               {backtest.last_month ? formatMonthName(backtest.last_month.slice(0, 7)) : 'end unknown'}, taken {formatIstDateTime(backtest.taken_at)}
             </p>
-            {backtest.summary.length === 0 && <p>The stored backtest has no tested window.</p>}
+            {backtest.summary.length === 0 ? (
+              <p>The stored backtest has no tested window.</p>
+            ) : (
             <div className={styles.metrics}>
               {backtest.summary.map((horizon) => (
                 <Metric
@@ -559,6 +568,7 @@ function SectorBacktest() {
                 />
               ))}
             </div>
+            )}
             <p className={styles.note} role="note">
               {HUB.sectorSurvivors}
             </p>

@@ -151,7 +151,8 @@ export function fundRecord(tested: readonly Tested[]): FundRecord | null {
 
 export function aheadLine(name: string, record: FundRecord, months: number): string {
   const total = `${months} disclosure ${months === 1 ? 'month' : 'months'}`
-  return `${name} beat the Nifty 50 in ${record.ahead} of the ${record.tested} months with a return for both, out of ${total} stored.`
+  const tested = `${record.tested} ${record.tested === 1 ? 'month' : 'months'}`
+  return `${name} beat the Nifty 50 in ${record.ahead} of the ${tested} with a return for both, out of ${total} stored.`
 }
 
 export function yearsAheadLine(name: string, ahead: number, years: number): string {

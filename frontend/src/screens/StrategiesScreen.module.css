@@ -1,4 +1,4 @@
-/* The Strategies hub: one tab per tested strategy, its live signals beside its best backtest. */
+/* The Strategies hub: one tab per tested strategy, its live signals beside its backtest results. */
 
 .meta {
   color: var(--ap-text-muted);
@@ -21,6 +21,7 @@
 
 .stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ap-space-3);
 }
 

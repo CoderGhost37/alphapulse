@@ -1,4 +1,5 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { TODAY } from '../api/today'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FundBacktestMonth, FundSelectionResult } from '../api/backtesting'
 import { renderApp } from '../test/renderApp'
@@ -21,7 +22,13 @@ function month(name: string, picks: string | null, conviction: string | null, ni
   return { month: name, start: null, end: null, window_reason: null, nifty_pct: nifty, picks: selection(picks), conviction: selection(conviction) }
 }
 
-const MONTHS = [month('2026-01', '2.00', '-3.00', '1.00'), month('2026-02', '-1.00', '1.50', '0.50'), month('2026-03', null, '0.00', '0.25')]
+// April has only a Bought more file: it counts towards that list's stored months and not Fund picks'.
+const MONTHS = [
+  month('2026-01', '2.00', '-3.00', '1.00'),
+  month('2026-02', '-1.00', '1.50', '0.50'),
+  month('2026-03', null, '0.00', '0.25'),
+  { ...month('2026-04', null, '0.10', null), picks: { ...selection(null), imported_at: null } },
+]
 
 const RUN = {
   run: { id: 7, taken_at: '2026-12-01T09:00:00+05:30' },
@@ -39,7 +46,7 @@ const BACKTEST = {
   summary: [{ months: 3, overall: { months: 240, hits: 150, hit_rate: '62.50', mean_spread: '1.20', median_spread: '1.00', mean_top_less_nifty: '0.50' }, by_year: [] }],
 }
 
-function stub({ unlocked = true, trendStatus = 200, todays = today() }: { unlocked?: boolean; trendStatus?: number; todays?: ReturnType<typeof today> } = {}) {
+function stub({ unlocked = true, trendStatus = 200, todays = today(), todayStatus = () => 200 }: { unlocked?: boolean; trendStatus?: number; todays?: ReturnType<typeof today>; todayStatus?: () => number } = {}) {
   const requests: string[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
@@ -58,6 +65,7 @@ function stub({ unlocked = true, trendStatus = 200, todays = today() }: { unlock
       case '/api/backtesting/funds':
         return json({ months: MONTHS, caveats: ['Disclosures are read a month late.'] })
       case '/api/today':
+        if (todayStatus() !== 200) return json({ detail: 'No.' }, todayStatus())
         return json(todays)
       case '/api/sectors/runs':
         return json({ runs: [{ id: 7 }, { id: 6 }] })
@@ -135,7 +143,7 @@ describe('Strategies', () => {
     expect(await backtest.findByText('1 of 2')).toBeInTheDocument()
     expect(backtest.getByText('Mean lead a month').parentElement).toHaveTextContent('−0.25 pp')
     expect(backtest.getByText(/beat the Nifty 50 in 1 of the 2 months with a return for both, out of 3 disclosure months stored/)).toBeInTheDocument()
-    expect(backtest.getByText('Worst disclosure month').parentElement).toHaveTextContent('February 2026')
+    expect(backtest.getByText('Worst disclosure month against the Nifty 50').parentElement).toHaveTextContent('February 2026')
     expect(backtest.getByText('Disclosures are read a month late.')).toBeInTheDocument()
   })
 
@@ -160,7 +168,7 @@ describe('Strategies', () => {
     renderApp('/strategies/daily-calls')
     const live = within(await screen.findByRole('region', { name: 'Live signals' }))
     expect(await live.findByText('Today, Wed 23 Dec 2026: 2 sells')).toBeInTheDocument()
-    expect(live.getAllByRole('row').map((row) => row.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/^Call: SELLStock: RELIANCE/), expect.stringMatching(/^Call: SELLStock: TMPV/)]))
+    expect(live.getAllByRole('row').map((row) => row.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/^SELLStock: RELIANCE/), expect.stringMatching(/^SELLStock: TMPV/)]))
     const backtest = section('Backtest results')
     expect(backtest.getByText('Daily calls, after costs').parentElement).toHaveTextContent('+21.5% a year')
     expect(backtest.getByText('Offline replay')).toBeInTheDocument()
@@ -172,9 +180,27 @@ describe('Strategies', () => {
     stub({ todays: today({ waiting: 'groww_not_today', day: day({ trade_date: '2026-12-22', calls: [done] }) }) })
     renderApp('/strategies/daily-calls')
     const live = within(await screen.findByRole('region', { name: 'Live signals' }))
-    expect(await live.findByRole('note')).toBeInTheDocument()
+    expect(await live.findByRole('note')).toHaveTextContent(/These are the calls of Tue 22 Dec 2026\.$/)
+    expect(live.getByRole('table', { name: 'Orders of Tue 22 Dec 2026' })).toBeInTheDocument()
     expect(live.getByText('Groww shows it done')).toBeInTheDocument()
-    expect(live.queryByRole('table', { name: 'Today’s orders' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the last calls under a failed refresh, and drops them when the portfolio locks', async () => {
+    let status = 200
+    stub({ todayStatus: () => status })
+    const { queryClient } = renderApp('/strategies/daily-calls')
+    const live = within(await screen.findByRole('region', { name: 'Live signals' }))
+    expect(await live.findByRole('table', { name: 'Do today' })).toBeInTheDocument()
+
+    status = 500
+    await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
+    expect(await live.findByRole('alert')).toHaveTextContent('HTTP 500')
+    expect(live.getByRole('table', { name: /^Orders of/ })).toBeInTheDocument()
+
+    status = 423
+    await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
+    await waitFor(() => expect(live.getByRole('alert')).toHaveTextContent('HTTP 423'))
+    expect(live.queryByRole('table')).not.toBeInTheDocument()
   })
 
   it('ranks sectors by the latest run, unscored last, beside the sector backtest', async () => {
@@ -183,7 +209,7 @@ describe('Strategies', () => {
     const live = section('Live signals')
     await live.findByText('Automobiles')
     const names = live.getAllByRole('row').slice(1).map((row) => row.querySelector('td')?.textContent)
-    expect(names).toEqual(['Sector: Automobiles', 'Sector: Information Technology', 'Sector: Banks'])
+    expect(names).toEqual(['Automobiles', 'Information Technology', 'Banks'])
     const backtest = section('Backtest results')
     expect(await backtest.findByText('62.50% of months')).toBeInTheDocument()
     expect(backtest.getByText('62.50% of months').parentElement).toHaveTextContent(/Mean spread.*\+1\.20 pp over 240 months/)
