@@ -7,6 +7,7 @@ import {
   formatCrore,
   formatDuration,
   formatInr,
+  formatIstClock,
   formatIstDate,
   formatIstDateTime,
   formatIstHours,
@@ -179,6 +180,7 @@ describe('IST dates and times', () => {
   it('converts a UTC instant to IST', () => {
     expect(formatIstTime('2026-11-15T09:59:58Z')).toBe('15:29:58 IST')
     expect(formatIstDateTime('2026-11-15T09:59:58Z')).toBe('15 Nov 2026, 15:29 IST')
+    expect(formatIstClock('2026-11-15T15:30:00+05:30')).toBe('15:30 IST')
   })
 
   it('rolls the IST calendar date forward across midnight', () => {

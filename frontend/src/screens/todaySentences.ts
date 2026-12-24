@@ -1,24 +1,45 @@
 import Big from 'big.js'
-import type { BuyLater, DayWaiting, NoCallWhy, Today, TodayBuy, TodayCall, TodayDay, TodayFacts, TodayHedge, TodaySale, TodaySince } from '../api/today'
-import { formatAboutInr, formatInr, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatShares, istDateOf } from '../lib/format'
+import type { BuyLater, CallState, DayWaiting, NoCallWhy, Today, TodayBuy, TodayDay, TodayFacts, TodayHedge, TodayHold, TodaySale, TodaySince } from '../api/today'
+import { formatAboutInr, formatInr, formatIstClock, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatScore, formatShares, istDateOf } from '../lib/format'
 import { DAILY_BACKTEST, DAILY_BACKTEST_LIMITS } from './strategySentences'
 
 /** Every sentence Today shows, one function per sentence. */
 
 export const WORDS = {
+  page: 'Today',
   loading: 'Loading today’s calls.',
   doToday: 'Do today',
-  comingUp: 'Coming up',
-  holdings: 'Your holdings',
+  sellToday: 'Sell today',
+  salesWaiting: 'Sales waiting',
+  whatToBuy: 'What to buy',
   since: 'Since the day before',
-  whyAndTax: 'Why, and tax',
+  howItWorks: 'How this works',
   why: 'Why',
+  momentum: 'Momentum',
+  trend: 'Trend',
+  stock: 'Stock',
+  shares: 'Shares',
+  amount: 'Amount',
+  status: 'Status',
+  limit: 'Limit',
+  cost: 'Cost',
+  slot: 'Money per new stock',
+  freed: 'Freed by sales',
+  freedNote: 'an estimate',
+  stockValue: 'Stock value',
+  newStock: 'New',
+  topUp: 'Top up',
+  showFewer: 'Show fewer',
+  close: 'Close',
+  details: 'Details',
+  nothingToBuy: 'Nothing to buy.',
+  buysKey: 'New is a stock you do not hold yet. Top up adds to one you hold.',
   market: 'market order',
+  marketOrders: 'Market orders',
   quiet: 'Nothing to do today',
   noDay: 'No calls yet',
   hedge: 'Gold and silver',
   hold: 'Hold',
-  sell: 'Sell or trim',
   noCall: 'No call',
   done: 'Groww shows it done',
   partly: 'Groww shows part of it done',
@@ -116,6 +137,44 @@ function sum(values: readonly (string | null)[]): string | null {
 function hedgeValue(hedge: readonly TodayHedge[]): string | null {
   return sum(hedge.map((h) => h.value))
 }
+
+/** `From Groww at 08:50:00 IST and the close of Tue 22 Dec 2026.` */
+export function sourceLine(day: TodayDay): string {
+  return `From Groww at ${formatIstTime(day.groww_synced_at)} and the close of ${formatIstWeekdayDate(day.prices_session)}.`
+}
+
+/** `Closes at 15:30 IST`, or `Closed at 15:30 IST` once the session has. */
+export function closingLine(read: Today): string {
+  return `${read.closed ? 'Closed' : 'Closes'} at ${formatIstClock(read.closes_at)}`
+}
+
+/** `Without JPL, which has no usable price.` Null when every holding has one. */
+export function unpricedLine(day: TodayDay): string | null {
+  const unpriced = day.calls.filter((c) => c.verb === 'no_call' && c.value === null).map((c) => c.stock.symbol)
+  if (unpriced.length === 0) return null
+  return `Without ${listed(unpriced)}, which ${unpriced.length === 1 ? 'has' : 'have'} no usable price.`
+}
+
+/** The summary's first label: `Today’s orders`, or `Orders of Tue 22 Dec 2026` for an earlier day. */
+export function ordersLabel(day: TodayDay, stale: boolean): string {
+  return stale ? `Orders of ${formatIstWeekdayDate(day.trade_date)}` : 'Today’s orders'
+}
+
+/** `2 sells · 0 buys`, with trims counted apart when there are any. */
+export function ordersCount(day: TodayDay): string {
+  const orders = todaysOrders(day)
+  const count = (verb: string) => orders.filter((o) => o.verb === verb).length
+  const trims = count('trim')
+  return [plural(count('sell'), 'sell'), ...(trims > 0 ? [plural(trims, 'trim')] : []), plural(count('buy'), 'buy')].join(' · ')
+}
+
+/** The sales' heading: `Sell today`, or `Sales of Tue 22 Dec 2026` for an earlier day. */
+export function salesHeading(day: TodayDay, stale: boolean): string {
+  return stale ? `Sales of ${formatIstWeekdayDate(day.trade_date)}` : WORDS.sellToday
+}
+
+/** What Groww shows of an order, in one word or two. */
+export const STATUS: Record<CallState, string> = { open: 'Open', partly: 'Part done', done: 'Done' }
 
 /** `From Groww at 08:52:00 IST and the close of Tue 22 Dec 2026. Stocks ₹6,13,749, gold and silver ₹85,418. Money freed by sales so far, an estimate: ₹0.` */
 export function dataLine(day: TodayDay): string {
@@ -233,24 +292,27 @@ export type Mark = 'for' | 'against' | 'context'
 export interface Reason {
   mark: Mark
   text: string
+  /** The reading behind it, when it adds points to the score. */
+  reading?: 'momentum' | 'trend'
 }
 
 function mark(points: number): Mark {
   return points > 0 ? 'for' : points < 0 ? 'against' : 'context'
 }
 
-/** Every reason behind a call, for its expander. Tax comes apart, through `Change`. */
-export function reasons(call: TodaySale | TodayBuy, pool: number): Reason[] {
+/** Every reason behind a call, for its detail. Tax comes apart, through `Change`. */
+export function reasons(call: TodaySale | TodayBuy | TodayHold, pool: number): Reason[] {
   const f = call.facts
   const found: Reason[] = [
     {
       mark: mark(f.momentum),
+      reading: 'momentum',
       text:
         f.rank === null
           ? `Momentum: outside the ${pool} most traded stocks the rule follows.`
           : `Momentum: rank ${f.rank} of the ${pool} most traded stocks, by 12- and 6-month return for their risk.`,
     },
-    { mark: mark(f.trend), text: trendReason(f) },
+    { mark: mark(f.trend), reading: 'trend', text: trendReason(f) },
   ]
   if (f.from_high !== null) {
     const below = new Big(f.from_high).abs().round(0, Big.roundHalfUp)
@@ -314,28 +376,83 @@ function buyLater(call: TodayBuy, later: BuyLater, day: TodayDay): string {
   return new Big(call.share_cost).gt(day.slot) ? 'one share costs more than a slot' : 'the whole shares a slot buys come to under half a slot'
 }
 
+/** `waits its turn`, without the stock; empty when it does not wait. */
+export function laterReason(call: TodaySale | TodayBuy, day: TodayDay): string {
+  if (call.later === null) return ''
+  return call.verb === 'buy' ? buyLater(call, call.later, day) : saleLater(call)
+}
+
 /** `HINDCOPPER: waits its turn.` */
 export function laterLine(call: TodaySale | TodayBuy, day: TodayDay): string {
   if (call.later === null) return `${call.stock.symbol}.`
-  return `${call.stock.symbol}: ${call.verb === 'buy' ? buyLater(call, call.later, day) : saleLater(call)}.`
+  return `${call.stock.symbol}: ${laterReason(call, day)}.`
 }
 
-/** `2 more sales over the next sessions: LT and TCS`, for sales that wait their turn; `2 sales` when none is placed today. */
-export function comingSalesTitle(paced: readonly TodaySale[], placed: number): string {
-  return `${plural(paced.length, placed > 0 ? 'more sale' : 'sale')} over the next sessions: ${listed(paced.map((s) => s.stock.symbol))}`
+/** `1 more sale over the next sessions, in this order`, for sales that wait their turn; `1 sale` when none is placed today. */
+export function pacedLine(paced: readonly TodaySale[], placed: number): string {
+  return `${plural(paced.length, placed > 0 ? 'more sale' : 'sale')} over the next sessions, in this order`
 }
 
-/** `1 sale waits for young gains to turn long-term: ASIANPAINT from 8 Oct 2027` */
-export function longTermTitle(sales: readonly TodaySale[]): string {
-  const when = sales.map((s) => {
-    const first = s.tax?.waits[0]
-    return first === undefined ? s.stock.symbol : `${s.stock.symbol} from ${formatIstDate(first.long_term_from)}`
-  })
-  return `${plural(sales.length, 'sale')} ${sales.length === 1 ? 'waits' : 'wait'} for young gains to turn long-term: ${listed(when)}`
+/** `1 waits for young gains to turn long-term`. */
+export function longTermLine(sales: readonly TodaySale[]): string {
+  return `${sales.length} ${sales.length === 1 ? 'waits' : 'wait'} for young gains to turn long-term`
 }
 
-export function comingBuysTitle(buys: readonly TodayBuy[]): string {
-  return `Buys, first in line: ${listed(buys.map((b) => b.stock.symbol), 5)}`
+/** Whether a buy is of a stock he holds none of. */
+export function isNewStock(call: TodayBuy): boolean {
+  return !new Big(call.held).gt(0)
+}
+
+/** `New` for a stock he holds none of, `Top up · 10 held` for one he holds. */
+export function buyTag(call: TodayBuy): string {
+  return isNewStock(call) ? WORDS.newStock : `${WORDS.topUp} · ${formatQuantity(call.held)} held`
+}
+
+/** `≈ ₹30,700`: the money for one new stock. */
+export function slotLine(day: TodayDay): string {
+  return `≈ ${formatAboutInr(day.slot)}`
+}
+
+/** `Nothing to sell today.`, or `Nothing to sell on Tue 22 Dec 2026.` for an earlier day. */
+export function noSalesLine(day: TodayDay, stale: boolean): string {
+  return stale ? `Nothing to sell on ${formatIstWeekdayDate(day.trade_date)}.` : 'Nothing to sell today.'
+}
+
+/** `Rank 4`, its momentum rank, or `Unranked` outside the pool. */
+export function rankLine(facts: TodayFacts): string {
+  return facts.rank === null ? 'Unranked' : `Rank ${facts.rank}`
+}
+
+/** `2 wait for money from a sale`, or null when none does. */
+export function buysWaiting(buys: readonly TodayBuy[]): string | null {
+  const waiting = buys.filter((b) => b.order === null && b.later === 'no_cash').length
+  if (waiting === 0) return null
+  return `${waiting} ${waiting === 1 ? 'waits' : 'wait'} for money from a sale`
+}
+
+/** `Show 10 more`. */
+export function showMore(count: number): string {
+  return `Show ${count} more`
+}
+
+/** `+2`, `−1` or `0`: the points one reading adds to the score. */
+export function points(value: number): string {
+  return formatScore(String(value))
+}
+
+/** `Tax on 49 shares`, or `Tax` for a sale that waits. */
+export function taxHeading(call: TodaySale): string {
+  return call.order === null ? 'Tax' : `Tax on ${formatShares(call.order.shares)}`
+}
+
+/** `Hold 20 shares, worth ₹32,000.` */
+export function holdLine(call: TodayHold): string {
+  return `Hold ${formatShares(call.held)}, worth ${formatRupees(call.value)}.`
+}
+
+/** `RELIANCE, in detail`: the detail panel's name. */
+export function detailLabel(symbol: string): string {
+  return `${symbol}, in detail`
 }
 
 /** `Each ranks in the top 20 ... About ₹30,700 each: your stocks and freed money divided by 20.` */
@@ -360,21 +477,14 @@ export interface HoldingsLine {
   value: string | null
 }
 
-/** The four summary lines of Your holdings, each left out when empty. */
-export function holdingsLines(day: TodayDay, stale = false): HoldingsLine[] {
+/** The worth of the holds, or null when one is unknown. */
+export function holdsValue(holds: readonly TodayHold[]): string | null {
+  return sum(holds.map((h) => h.value))
+}
+
+/** The holdings with no call, and the gold and silver ETFs, each left out when empty. */
+export function otherLines(day: TodayDay): HoldingsLine[] {
   const lines: HoldingsLine[] = []
-  const holds = day.calls.filter((c) => c.verb === 'hold')
-  const topped = day.calls.filter((c): c is TodayBuy => c.verb === 'buy' && new Big(c.held).gt(0))
-  const kept = [...holds.map((h) => ({ symbol: h.stock.symbol, value: h.value })), ...topped.map((b) => ({ symbol: b.stock.symbol, value: new Big(b.held).times(b.facts.close).toString() }))]
-  if (kept.length > 0) {
-    lines.push({ label: WORDS.hold, detail: `${plural(kept.length, 'stock')}: ${listed(kept.map((h) => h.symbol), 5)}`, value: sum(kept.map((h) => h.value)) })
-  }
-  const sales = day.calls.filter((c): c is TodaySale => c.verb === 'sell' || c.verb === 'trim')
-  if (sales.length > 0) {
-    const placed = sales.filter((s) => s.order !== null).length
-    const value = sum(sales.map((s) => new Big(s.held).times(s.facts.close).toString()))
-    lines.push({ label: WORDS.sell, detail: `${plural(sales.length, 'stock')}, ${placed} ${stale ? `on ${formatIstWeekdayDate(day.trade_date)}` : 'today'}`, value })
-  }
   const none = day.calls.filter((c) => c.verb === 'no_call')
   if (none.length > 0) {
     const why = none.map((n) => `${n.stock.symbol}: ${NO_CALL[n.why]}`).join('; ')
@@ -409,8 +519,4 @@ export function method(day: TodayDay): string {
   const fall = (value: string) => formatPercent(value, { decimals: 0 })
   const b = DAILY_BACKTEST
   return `How the calls are made: each morning, every stock’s momentum rank (12- and 6-month return for its risk, among the ${formatQuantity(String(day.pool))} most traded stocks) and its price trend against its 50- and 200-day averages. Buy at rank 1 to ${formatQuantity(String(day.buy_rank))} in an uptrend; sell when both have turned, or one has turned badly. The backtest tested this signal, the momentum and trend bands: from ${b.from} to ${b.to} it made ${pct(b.cagr)} a year after costs, with a worst fall of ${fall(b.worstFall)}, against ${pct(b.trend20Cagr)} and ${fall(b.trend20WorstFall)} for Trend 20, with ${b.tradesAYear} trades a year. ${DAILY_BACKTEST_LIMITS} Fund managers’ holdings only break a tie between buys. You place every order in Groww.`
-}
-
-export function isSaleOrBuy(call: TodayCall): call is TodaySale | TodayBuy {
-  return call.verb === 'sell' || call.verb === 'trim' || call.verb === 'buy'
 }

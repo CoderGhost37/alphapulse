@@ -170,7 +170,7 @@ describe('Overview', () => {
     await ready()
 
     await act(() => router.navigate('/'))
-    await screen.findByRole('heading', { level: 1, name: 'Today, Wed 23 Dec 2026: 2 sells' }, { timeout: 10_000 })
+    await screen.findByRole('region', { name: 'Sell today' }, { timeout: 10_000 })
     await act(() => router.navigate('/overview'))
 
     expect(await screen.findByText(/stored up to 27 Nov 2026/, {}, { timeout: 10_000 })).toBeInTheDocument()
