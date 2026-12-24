@@ -2,6 +2,7 @@
 order's progress from Groww's newest count. Money, prices and shares are strings.
 """
 
+from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -11,9 +12,10 @@ from pydantic import BaseModel, Field
 
 from alphapulse.clock import IST
 from alphapulse.daily import rule, store
-from alphapulse.daily.rule import BuyLater, CallState, NoCallWhy, Progress, SaleLater
+from alphapulse.daily.rule import BuyLater, CallState, NoCallWhy, Progress, Regime, SaleLater
 from alphapulse.picks.charges import Side, charges
 from alphapulse.system_api import Db, IstDatetime, Now
+from alphapulse.trendcalm.rule import Wait, long_term_from
 
 router = APIRouter(prefix="/api/today", tags=["today"])
 
@@ -43,6 +45,11 @@ class TodayStockOut(BaseModel):
         return cls(isin=stock.isin, symbol=stock.symbol, name=stock.name, sector=stock.sector)
 
 
+def _pct(part: Decimal, whole: Decimal) -> str:
+    """`part` against `whole` in percent, to two places: negative when under it."""
+    return str(((part - whole) / whole * 100).quantize(PAISA))
+
+
 class TodayFactsOut(BaseModel):
     rank: int | None = Field(description="Today's Trend 20 rank, null outside the pool.")
     close: str
@@ -51,11 +58,18 @@ class TodayFactsOut(BaseModel):
     from_high: str | None = Field(description="The close against the 52-week high, percent.")
     fund_rank: int | None
     conviction_rank: int | None
-    momentum: int
-    trend: int
+    trend: int = Field(description="1 in an uptrend, -1 in a downtrend, 0 mixed.")
+    atr: str | None = Field(description="The 14-day average true range, null when not stored.")
+    atr_pct: str | None = Field(description="The average true range against the close, percent.")
+    exit_line: str = Field(
+        description="The 200-day average: once the close and the 50-day are both under it, the "
+        "trend is down and the stock is sold."
+    )
+    exit_pct: str = Field(description="The exit line against the close, percent.")
 
     @classmethod
     def of(cls, facts: rule.Facts) -> "TodayFactsOut":
+        atr = facts.atr
         return cls(
             rank=facts.rank,
             close=_money(facts.close),
@@ -64,8 +78,11 @@ class TodayFactsOut(BaseModel):
             from_high=None if facts.from_high is None else str(facts.from_high.quantize(PAISA)),
             fund_rank=facts.fund_rank,
             conviction_rank=facts.conviction_rank,
-            momentum=facts.momentum,
             trend=facts.trend,
+            atr=_maybe_money(atr),
+            atr_pct=None if atr is None else str((atr / facts.close * 100).quantize(PAISA)),
+            exit_line=_money(facts.ema200),
+            exit_pct=_pct(facts.ema200, facts.close),
         )
 
 
@@ -74,11 +91,21 @@ class TodayWaitOut(BaseModel):
     long_term_from: date
 
 
+def _waits(waits: Sequence[Wait]) -> list[TodayWaitOut]:
+    return [
+        TodayWaitOut(quantity=_count(w.quantity), long_term_from=w.long_term_from) for w in waits
+    ]
+
+
 class TodayTaxOut(BaseModel):
     short_gain: str
     long_gain: str
     waits: list[TodayWaitOut]
     behind: str
+    short: list[TodayWaitOut] = Field(
+        description="Today's shares sold short-term, a purchase day at a time, with when each "
+        "would turn long-term."
+    )
 
     @classmethod
     def of(cls, tax: rule.Tax | None) -> "TodayTaxOut | None":
@@ -87,11 +114,9 @@ class TodayTaxOut(BaseModel):
         return cls(
             short_gain=_money(tax.short_gain),
             long_gain=_money(tax.long_gain),
-            waits=[
-                TodayWaitOut(quantity=_count(w.quantity), long_term_from=w.long_term_from)
-                for w in tax.waits
-            ],
+            waits=_waits(tax.waits),
             behind=_count(tax.behind),
+            short=_waits(tax.short),
         )
 
 
@@ -133,6 +158,8 @@ class TodaySellOut(BaseModel):
 
 
 class TodayTrimOut(BaseModel):
+    """Only in days built before v2."""
+
     verb: Literal["trim"] = "trim"
     stock: TodayStockOut
     held: str
@@ -149,18 +176,25 @@ class TodayBuyOut(BaseModel):
     stock: TodayStockOut
     held: str = Field(description="His shares already; above 0 when this buys the rest.")
     facts: TodayFactsOut
+    limit: str = Field(description="Today's limit, whether or not the buy is placed.")
     share_cost: str = Field(description="One share at today's limit, with its charges.")
-    order: TodayLimitOrderOut | None
-    by_money: bool = Field(
-        description="The money freed by sales, not the slot, set today's order: it buys fewer "
-        "shares than a slot would take."
+    target: str | None = Field(
+        description="The money the buy aims at: a slot less what he holds of it at the close. "
+        "Null in days built before v2."
     )
+    exit_from_limit_pct: str = Field(
+        description="The exit line against today's limit, percent: the fall to it from a fill."
+    )
+    long_term_from: date = Field(
+        description="The first day a sale of shares bought today is long-term."
+    )
+    order: TodayLimitOrderOut | None
     later: BuyLater | None
     progress: TodayProgressOut | None
 
     @classmethod
-    def of(cls, call: rule.Buy, progress: Progress | None, slot: Decimal) -> "TodayBuyOut":
-        order, later, shown, by_money = None, None, None, False
+    def of(cls, call: rule.Buy, progress: Progress | None, trade_date: date) -> "TodayBuyOut":
+        order, later, shown = None, None, None
         if isinstance(call.order, rule.LimitOrder):
             order = TodayLimitOrderOut(
                 shares=call.order.shares,
@@ -168,17 +202,18 @@ class TodayBuyOut(BaseModel):
                 amount=_money(call.order.amount),
             )
             shown = TodayProgressOut.of(call.order.shares, progress)
-            room = rule.slot_shares(slot, call.held, call.facts.close, call.limit)
-            by_money = call.order.shares < room
         else:
             later = call.order
         return cls(
             stock=TodayStockOut.of(call.stock),
             held=_count(call.held),
             facts=TodayFactsOut.of(call.facts),
+            limit=_money(call.limit),
             share_cost=_money(call.limit + charges(Side.BUY, call.limit).total),
+            target=_maybe_money(call.target),
+            exit_from_limit_pct=_pct(call.facts.ema200, call.limit),
+            long_term_from=long_term_from(trade_date),
             order=order,
-            by_money=by_money,
             later=later,
             progress=shown,
         )
@@ -190,6 +225,10 @@ class TodayHoldOut(BaseModel):
     held: str
     value: str
     facts: TodayFactsOut
+    short: list[TodayWaitOut] | None = Field(
+        description="His shares still short-term, a purchase day at a time, with when each "
+        "turns long-term. Empty when every share is long-term, null when his lots are not known."
+    )
 
 
 class TodayNoCallOut(BaseModel):
@@ -228,23 +267,57 @@ class TodaySinceOut(BaseModel):
     new: list[TodayNewOut]
 
 
+class TodayMarketOut(BaseModel):
+    """The market the day was read in. Only the Nifty 500 against its average changes a call."""
+
+    regime: Regime
+    nifty500: str | None
+    nifty500_ema200: str | None
+    nifty500_vs_ema_pct: str | None = Field(
+        description="The Nifty 500's close against its 200-day average, percent."
+    )
+    breadth: str | None = Field(
+        description="The share of the pool whose close is over its 50-day average, percent."
+    )
+    breadth_line: str = Field(description="Under this breadth a rising market is narrow.")
+    vix: str | None = Field(description="India VIX's latest close, context only.")
+    vix_day: date | None
+
+    @classmethod
+    def of(cls, market: rule.Market | None) -> "TodayMarketOut | None":
+        if market is None:
+            return None
+        close, average = market.nifty500, market.nifty500_ema200
+        return cls(
+            regime=rule.regime(market),
+            nifty500=_maybe_money(close),
+            nifty500_ema200=_maybe_money(average),
+            nifty500_vs_ema_pct=None if close is None or average is None else _pct(close, average),
+            breadth=None if market.breadth is None else str(market.breadth),
+            breadth_line=str(rule.BREADTH_PCT),
+            vix=_maybe_money(market.vix),
+            vix_day=market.vix_day,
+        )
+
+
 class TodayDayOut(BaseModel):
     trade_date: date
     prices_session: date
     built_at: IstDatetime
     groww_synced_at: IstDatetime
+    rule_version: int = Field(description="2 from Today v2; 1 for a day built before it.")
     stock_value: str
     freed_cash: str
     slot: str
     pool: int
-    most_sales: int = Field(description="The most sales and trims the rule places in a day.")
-    most_buys: int = Field(description="The most buys the rule places in a day.")
     slots: int = Field(description="A slot is the stocks and freed money over this.")
-    order_slots: int = Field(description="The most slots one sale order sells.")
-    most_slots: int = Field(description="The slots a trim keeps.")
-    trim_slots: str = Field(description="A holding over this many slots is trimmed.")
+    kept: int | None = Field(
+        description="The stocks he keeps after today's sales, each taking a slot. Null before v2."
+    )
+    buy_rank: int = Field(description="The worst momentum rank a stock is bought at.")
+    hold_rank: int = Field(description="A held stock is sold once its rank falls past this.")
     sector_cap: int = Field(description="The most stocks one sector holds.")
-    buy_rank: int = Field(description="The worst Trend 20 rank a stock is bought at.")
+    market: TodayMarketOut | None = Field(description="Null in days built before v2.")
     calls: list[TodayCallOut]
     hedge: list[TodayHedgeOut]
     since: TodaySinceOut | None
@@ -296,13 +369,14 @@ def _call(call: rule.Call, progress: dict[str, Progress], day: rule.Day) -> Toda
         case rule.Sell() | rule.Trim():
             return _sale(call, found)
         case rule.Buy():
-            return TodayBuyOut.of(call, found, day.slot)
+            return TodayBuyOut.of(call, found, day.trade_date)
         case rule.Hold():
             return TodayHoldOut(
                 stock=TodayStockOut.of(call.stock),
                 held=_count(call.held),
                 value=_money(call.held * call.facts.close),
                 facts=TodayFactsOut.of(call.facts),
+                short=None if call.short is None else _waits(call.short),
             )
         case rule.NoCall():
             return TodayNoCallOut(
@@ -336,18 +410,17 @@ def _day(found: store.Today) -> TodayDayOut | None:
         prices_session=day.prices_session,
         built_at=stored.built_at.astimezone(IST),
         groww_synced_at=stored.groww_synced_at.astimezone(IST),
+        rule_version=day.rule_version,
         stock_value=_money(day.stock_value),
         freed_cash=_money(day.freed_cash),
         slot=_money(day.slot),
         pool=stored.body.pool,
-        most_sales=rule.MOST_SALES,
-        most_buys=rule.MOST_BUYS,
         slots=rule.SLOTS,
-        order_slots=rule.ORDER_SLOTS,
-        most_slots=rule.MOST_SLOTS,
-        trim_slots=str(rule.TRIM_SLOTS),
+        kept=day.kept,
+        buy_rank=rule.BUY_RANK,
+        hold_rank=rule.HOLD_RANK,
         sector_cap=rule.SECTOR_CAP,
-        buy_rank=max(last for last, _ in rule.MOMENTUM_BANDS if rule.could_buy(last)),
+        market=TodayMarketOut.of(day.market),
         calls=[_call(c, progress, day) for c in day.calls],
         hedge=[
             TodayHedgeOut(

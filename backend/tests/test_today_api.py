@@ -30,7 +30,14 @@ from alphapulse.daily import rule
 from alphapulse.models import Instrument, PriceBar
 from alphapulse.models.enums import AssetClass, ListedAction, Timeframe
 from alphapulse.settings import Settings
-from alphapulse.today_api import TodayBuyOut
+from alphapulse.today_api import (
+    TodayFactsOut,
+    TodayHoldOut,
+    TodayMarketOut,
+    TodayStockOut,
+    TodayTaxOut,
+)
+from alphapulse.trendcalm.rule import OwnLot
 
 __all__ = ["ids"]
 
@@ -78,19 +85,33 @@ def test_a_built_day_lists_its_calls_with_orders_and_progress(
     assert (day["trade_date"], day["prices_session"]) == ("2025-06-02", "2025-05-30")
     assert day["groww_synced_at"] == "2025-06-02T08:52:00+05:30"
     assert (day["freed_cash"], day["pool"]) == ("0.00", 24)
-    rule_numbers = ("slots", "order_slots", "most_slots", "trim_slots", "sector_cap", "buy_rank")
-    assert tuple(day[k] for k in rule_numbers) == (20, 2, 2, "2.5", 5, 20)
+    rule_numbers = ("rule_version", "slots", "buy_rank", "hold_rank", "sector_cap")
+    assert tuple(day[k] for k in rule_numbers) == (2, 12, 15, 60, 3)
+    assert 0 < day["kept"] <= 12
+    market = day["market"]
+    assert market["regime"] in {"green", "amber"}
+    assert Decimal(market["nifty500"]) > Decimal(market["nifty500_ema200"])
+    assert Decimal(market["nifty500_vs_ema_pct"]) > 0
+    assert market["breadth_line"] == "50"
     verbs = {c["verb"] for c in day["calls"]}
-    assert {"sell", "buy", "hold"} <= verbs
+    assert {"sell", "buy"} <= verbs
     sale = next(c for c in day["calls"] if c["verb"] == "sell" and c["order"] is not None)
     shares = sale["order"]["shares"]
     assert sale["progress"] == {"state": "open", "filled": 0, "left": shares}
     assert sale["later"] is None
-    assert set(sale["facts"]) >= {"rank", "close", "ema50", "ema200", "fund_rank"}
-    waiting = next(c for c in day["calls"] if c["verb"] == "buy")
-    assert (waiting["order"], waiting["later"], waiting["progress"]) == (None, "no_cash", None)
-    # One share at the limit with its charges, so the page can say whether a slot buys one.
-    assert Decimal(waiting["share_cost"]) > Decimal(waiting["facts"]["close"])
+    facts = sale["facts"]
+    assert set(facts) >= {"rank", "close", "ema50", "ema200", "fund_rank", "atr", "exit_line"}
+    assert facts["exit_line"] == facts["ema200"]
+    exit_pct = (Decimal(facts["ema200"]) - Decimal(facts["close"])) / Decimal(facts["close"])
+    assert Decimal(facts["exit_pct"]) == (exit_pct * 100).quantize(Decimal("0.01"))
+    buy = next(c for c in day["calls"] if c["verb"] == "buy" and c["order"] is not None)
+    assert buy["later"] is None and buy["order"]["limit"] == buy["limit"]
+    # One share at the limit with its charges, so the page can size a buy from his money.
+    assert Decimal(buy["share_cost"]) > Decimal(buy["limit"]) > Decimal(buy["facts"]["close"])
+    assert Decimal(buy["target"]) == Decimal(day["slot"])
+    assert Decimal(buy["exit_from_limit_pct"]) < Decimal(buy["facts"]["exit_pct"])
+    # Shares bought on the day turn long-term a year and a day later.
+    assert buy["long_term_from"] == "2026-06-03"
     assert day["since"] is None
 
     sold = everything(ids)
@@ -217,12 +238,29 @@ def test_gold_priced_only_before_the_session_has_no_value(
     assert (hedge["symbol"], hedge["value"]) == ("GOLDBEES", None)
 
 
-def test_a_top_up_says_whether_the_money_or_the_slot_set_its_shares() -> None:
-    # 10 shares of a top-ranked stock, 1,000 of the slot: 2,000 freed buys 19 of the 88 more a
-    # slot would take, and 50,000 buys all of them.
-    part = held(1, 10, rank=5)
-    for freed, by_money in ((2_000, True), (50_000, False)):
-        day = rule.day(TODAY, SESSION, [part, *holds(20)], Decimal(freed))
-        buy = next(c for c in day.calls if isinstance(c, rule.Buy))
-        assert isinstance(buy.order, rule.LimitOrder)
-        assert TodayBuyOut.of(buy, None, day.slot).by_money is by_money
+def test_a_hold_and_a_sale_carry_their_long_term_dates() -> None:
+    lots = (
+        OwnLot(date(2026, 6, 1), Decimal(30), Decimal(120)),
+        OwnLot(date(2026, 9, 1), Decimal(20), Decimal(80)),
+    )
+    sold = held(1, 50, rank=150, up=False, lots=lots)
+    kept = held(2, 50, lots=lots)
+    day = rule.day(TODAY, SESSION, [sold, kept, *holds(5)], Decimal(0), None)
+    calls = {c.stock.symbol: c for c in day.calls}
+    sale, hold = calls["S1"], calls["S2"]
+    assert isinstance(sale, rule.Sell) and isinstance(hold, rule.Hold)
+    tax = TodayTaxOut.of(sale.tax)
+    assert tax is not None
+    assert [(w.quantity, w.long_term_from) for w in tax.short] == [("30", date(2027, 6, 2))]
+    assert [(w.quantity, w.long_term_from) for w in tax.waits] == [("20", date(2027, 9, 2))]
+    out = TodayHoldOut(
+        stock=TodayStockOut.of(hold.stock),
+        held="50",
+        value="5000.00",
+        facts=TodayFactsOut.of(hold.facts),
+        short=None,
+    )
+    assert out.facts.exit_line == "90.00" and out.facts.exit_pct == "-10.00"
+    assert TodayMarketOut.of(None) is None
+    red = TodayMarketOut.of(rule.Market(Decimal(90), Decimal(100), Decimal(30)))
+    assert red is not None and (red.regime, red.nifty500_vs_ema_pct) == ("red", "-10.00")

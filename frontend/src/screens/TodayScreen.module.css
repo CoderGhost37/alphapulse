@@ -418,28 +418,6 @@ button.name:focus-visible {
   font-size: 14px;
 }
 
-.holdNames {
-  display: flex;
-  flex-wrap: wrap;
-  grid-column: 2;
-  grid-row: 1;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.holdNames .name {
-  width: auto;
-  padding-inline: var(--ap-space-3);
-  border-radius: var(--ap-radius-md);
-  font-size: 15px;
-  font-weight: 650;
-}
-
-.holdNames > .inline {
-  flex-basis: 100%;
-}
-
 .others {
   display: grid;
   grid-column: 1 / -1;
@@ -489,11 +467,6 @@ button.name:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--ap-space-2);
-}
-
-.folds .holdNames {
-  grid-column: auto;
-  grid-row: auto;
 }
 
 /* The detail opened under its row on a narrow screen. */
@@ -614,17 +587,6 @@ button.name:focus-visible {
 .reasons > li {
   display: grid;
   gap: 2px;
-}
-
-.scoreLine {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--ap-space-3);
-  font-size: 14px;
-}
-
-.points {
-  font-size: 16px;
 }
 
 .mark {
@@ -754,5 +716,170 @@ button.name:focus-visible {
 
   .holdValue {
     grid-column: 1;
+  }
+}
+
+/* Today v2: the market regime, the cash to deploy, the hold rows and a call's levels. */
+
+.market {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--ap-space-1) var(--ap-space-5);
+  padding: var(--ap-space-3) var(--ap-space-5);
+  border: 1px solid var(--ap-border);
+  border-left: 4px solid var(--regime, var(--ap-text-muted));
+  border-radius: var(--ap-radius-lg);
+  background: var(--ap-surface);
+}
+
+.green {
+  --regime: var(--ap-gain);
+}
+
+.amber {
+  --regime: var(--ap-warning);
+}
+
+.red {
+  --regime: var(--ap-loss);
+}
+
+.unknown {
+  --regime: var(--ap-text-muted);
+}
+
+.regime {
+  display: flex;
+  align-items: center;
+  gap: var(--ap-space-2);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.regime b {
+  color: var(--regime);
+}
+
+.regimeDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--regime);
+}
+
+.regimeMeaning {
+  font-size: 14px;
+}
+
+.marketFacts {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: var(--ap-space-1) var(--ap-space-4);
+  margin: 0;
+  padding: 0;
+  color: var(--ap-text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.marketFacts > li + li::before {
+  content: "·";
+  margin-right: var(--ap-space-4);
+  color: var(--ap-text-muted);
+}
+
+.cash {
+  display: grid;
+  gap: var(--ap-space-1);
+  margin-bottom: var(--ap-space-3);
+}
+
+.cashLabel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ap-space-2) var(--ap-space-3);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.cashInput {
+  width: 12ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.holdRows {
+  grid-column: 1 / -1;
+}
+
+.holdRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--ap-space-2) var(--ap-space-3);
+  border: 0;
+  border-radius: var(--ap-radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  align-items: center;
+  column-gap: var(--ap-space-3);
+  cursor: pointer;
+}
+
+button.holdRow:hover {
+  background: var(--ap-elevated);
+}
+
+button.holdRow:focus-visible {
+  outline: 2px solid var(--ap-focus-ring);
+  outline-offset: -2px;
+}
+
+.holdRow[aria-pressed="true"] {
+  background: var(--ap-brand-subtle);
+  box-shadow: inset 3px 0 var(--ap-brand);
+}
+
+.levels {
+  display: grid;
+  gap: var(--ap-space-2);
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.levels > div {
+  display: grid;
+  grid-template-columns: 9ch minmax(0, 1fr);
+  gap: var(--ap-space-3);
+}
+
+.levels dt {
+  color: var(--ap-text-muted);
+}
+
+.levels dd {
+  margin: 0;
+}
+
+@media (max-width: 759px) {
+  .market {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .holdRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+
+  .holdRow > :nth-child(n + 3) {
+    font-size: 12px;
   }
 }

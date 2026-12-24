@@ -13,7 +13,7 @@ import pytest
 from conftest import FakeClock
 from ledger_seed import listed_action
 from picks_seed import groww
-from sqlalchemy import Engine, delete, func, select, update
+from sqlalchemy import Engine, delete, func, insert, select, update
 from sqlalchemy.orm import Session
 from trendcalm_seed import SIGNAL, closes, market, sessions, weekdays
 
@@ -23,13 +23,12 @@ from alphapulse.daily import rule, store
 from alphapulse.daily.rule import (
     Buy,
     CallState,
-    Hold,
     LimitOrder,
     MarketOrder,
     NoCall,
     NoCallWhy,
+    Regime,
     Sell,
-    Trim,
 )
 from alphapulse.jobs.registry import JOBS
 from alphapulse.jobs.runner import Runner
@@ -37,6 +36,7 @@ from alphapulse.models import (
     CorporateAction,
     DailyDay,
     HoldingSnapshot,
+    IndexBar,
     IndexMembership,
     Instrument,
     PriceBar,
@@ -64,10 +64,35 @@ def at(day: date, hour: int, minute: int = 0) -> datetime:
     return datetime.combine(day, time(hour, minute), IST)
 
 
+def nifty500(session: Session, step: int = 1) -> None:
+    """The Nifty 500 on every weekday to the end of June 2025, rising by `step` a session, or
+    falling when it is negative.
+    """
+    days = weekdays(date(2023, 10, 2), date(2025, 6, 30))
+    raw = session.scalars(select(IndexBar.raw_artifact_id).limit(1)).one()
+    session.execute(
+        insert(IndexBar),
+        [
+            {
+                "index_code": store.NIFTY500,
+                "day": day,
+                "open": Decimal(30_000 + step * n),
+                "high": Decimal(30_000 + step * n),
+                "low": Decimal(30_000 + step * n),
+                "close": Decimal(30_000 + step * n),
+                "volume": 0,
+                "raw_artifact_id": raw,
+            }
+            for n, day in enumerate(days)
+        ],
+    )
+
+
 @pytest.fixture
 def ids(clean_ops: Engine) -> dict[int, int]:
     with Session(clean_ops) as session:
         found = market(session)
+        nifty500(session)
         session.commit()
     return found
 
@@ -151,13 +176,16 @@ def test_the_job_builds_the_day_once_and_never_again(
     today = read(clean_ops, at(MONDAY, 12, 30))
     assert today.waiting is None
     assert today.stored is not None
-    calls = today.stored.day.calls
-    assert any(isinstance(c, Sell) for c in calls)
-    assert any(isinstance(c, Buy) for c in calls)
-    # The first day has no money freed, so no buy is placed.
-    assert not any(isinstance(c, Buy) and isinstance(c.order, LimitOrder) for c in calls)
-    placed = [c for c in calls if isinstance(c, Sell) and isinstance(c.order, MarketOrder)]
-    assert len(placed) == rule.MOST_SALES
+    day = today.stored.day
+    calls = day.calls
+    assert day.rule_version == rule.RULE_VERSION
+    sales = [c for c in calls if isinstance(c, Sell)]
+    assert sales and all(isinstance(c.order, MarketOrder) for c in sales)
+    # No money is freed on the first day, and buys are placed all the same.
+    assert any(isinstance(c, Buy) and isinstance(c.order, LimitOrder) for c in calls)
+    assert day.kept is not None and day.kept <= rule.SLOTS
+    assert day.market is not None and rule.regime(day.market) in {Regime.GREEN, Regime.AMBER}
+    assert day.market.breadth is not None
 
 
 def test_it_waits_for_groww_to_sync_today(clean_ops: Engine, ids: dict[int, int]) -> None:
@@ -348,8 +376,8 @@ def test_a_held_stock_outside_the_universe_is_outside_only_with_a_full_clean_yea
     assert today.stored is not None
     calls = {c.stock.instrument_id: c for c in today.stored.day.calls}
     full = calls[ids[1]]
-    assert isinstance(full, Sell | Trim | Hold)
-    assert (full.facts.rank, full.facts.momentum) == (None, rule.OUTSIDE)
+    assert isinstance(full, Sell)
+    assert full.facts.rank is None
     young = calls[ids[2]]
     assert isinstance(young, NoCall) and young.why is NoCallWhy.UNRANKED
 
@@ -376,9 +404,9 @@ def test_a_stock_too_cheap_to_rank_with_a_clean_year_is_outside_the_pool(
     today = read(clean_ops, at(MONDAY, 9))
     assert today.stored is not None
     call = next(c for c in today.stored.day.calls if c.stock.instrument_id == ids[1])
-    assert isinstance(call, Sell | Trim | Hold)
+    assert isinstance(call, Sell)
     assert call.facts.close < 5
-    assert (call.facts.rank, call.facts.momentum) == (None, rule.OUTSIDE)
+    assert call.facts.rank is None
 
 
 def test_a_sale_and_a_buy_back_with_no_build_between_both_count(
@@ -604,3 +632,68 @@ def test_the_cli_builds_today_and_a_rerun_keeps_it(
     )
     assert build_today(Settings(), clock=FakeClock(at(MONDAY, 9, 5))) == 0
     assert "were already stored; they stay" in capsys.readouterr().out
+
+
+def test_a_falling_nifty_500_stops_every_buy(clean_ops: Engine) -> None:
+    with Session(clean_ops) as session:
+        found = market(session)
+        nifty500(session, step=-5)
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), everything(found))
+    run(clean_ops, at(MONDAY, 9))
+
+    today = read(clean_ops, at(MONDAY, 9))
+    assert today.stored is not None
+    day = today.stored.day
+    assert rule.regime(day.market) is Regime.RED
+    buys = [c for c in day.calls if isinstance(c, Buy)]
+    assert buys and all(c.order is rule.BuyLater.MARKET_DOWN for c in buys)
+    assert any(isinstance(c, Sell) and isinstance(c.order, MarketOrder) for c in day.calls)
+
+
+def test_without_the_nifty_500_of_the_session_no_buy_is_made(clean_ops: Engine) -> None:
+    with Session(clean_ops) as session:
+        found = market(session)
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), everything(found))
+    run(clean_ops, at(MONDAY, 9))
+
+    today = read(clean_ops, at(MONDAY, 9))
+    assert today.stored is not None
+    day = today.stored.day
+    assert rule.regime(day.market) is Regime.UNKNOWN
+    buys = [c for c in day.calls if isinstance(c, Buy)]
+    assert buys and all(c.order is rule.BuyLater.NO_MARKET for c in buys)
+
+
+def test_a_day_stored_before_v2_still_reads(clean_ops: Engine, ids: dict[int, int]) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), everything(ids))
+    run(clean_ops, at(MONDAY, 9))
+    (row,) = days(clean_ops)
+    body = row.body
+    day = body["day"]
+    for key in ("market", "kept", "rule_version"):
+        del day[key]
+    for call in day["calls"]:
+        if "facts" in call:
+            call["facts"] |= {"momentum": 1, "score": "1.0"}
+            del call["facts"]["atr"]
+        if call["verb"] == "buy":
+            del call["target"]
+            call["order"] = "no_cash"
+        if call["verb"] == "hold":
+            del call["short"]
+        if call.get("tax"):
+            del call["tax"]["short"]
+    sale = next(c for c in day["calls"] if c["verb"] == "sell")
+    day["calls"].append(sale | {"verb": "trim", "keep": 1, "order": "paced"})
+    with Session(clean_ops) as session:
+        session.execute(update(DailyDay).values(body=body))
+        session.commit()
+
+    today = read(clean_ops, at(MONDAY, 10))
+    assert today.stored is not None
+    old = today.stored.day
+    assert (old.rule_version, old.market, old.kept) == (1, None, None)
+    assert any(isinstance(c, Buy) and c.order is rule.BuyLater.NO_CASH for c in old.calls)
+    assert any(isinstance(c, rule.Trim) for c in old.calls)

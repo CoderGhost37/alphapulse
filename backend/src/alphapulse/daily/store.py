@@ -5,13 +5,18 @@ A day is built once, when Groww has synced that morning and the previous session
 stored, and never again, so the orders do not move while he places them. Each call's progress
 is worked out when read, from Groww's newest count against the count the day was built from.
 
-The buys' budget is the money earlier sales freed, as an estimate: Groww's cash cannot be read
-and he types nothing, so each day carries the last day's estimate forward by the counts Groww
-shows changed since. It is stored with the day, so the next day starts from it.
+The money earlier sales freed is an estimate: Groww's cash cannot be read, so each day carries
+the last day's estimate forward by the counts Groww shows changed since. It is stored with the
+day, so the next day starts from it. Since v2 it only adds to the book a slot is cut from: no
+buy waits for it, and he types on Today the money he puts in.
+
+The day also stores the market it was read in: the Nifty 500 against its 200-day average, the
+pool's breadth over its 50-day averages, and India VIX.
 """
 
 import hashlib
-from collections.abc import Collection, Mapping
+import math
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal
@@ -29,10 +34,12 @@ from alphapulse.jobs.job import JobContext
 from alphapulse.ledger.actions import pending
 from alphapulse.market_calendar import Calendar
 from alphapulse.market_calendar_store import load_calendar
+from alphapulse.maths import ema
 from alphapulse.models import CorporateAction, DailyDay, HoldingSnapshot, Instrument
 from alphapulse.models.enums import AssetClass, CorporateActionType, Source
 from alphapulse.picks import plan_store
 from alphapulse.picks import read as picks
+from alphapulse.stored_bars import index_daily_bars
 from alphapulse.trendcalm import rule as trend
 from alphapulse.trendcalm import store as trends
 from alphapulse.watchlist.readings import Reading, readings
@@ -46,6 +53,10 @@ DEMERGER_CREDIT_SESSIONS = 30
 # The `daily_calls` job's last run starts at the session's close (`jobs/registry.py`): a build
 # that starts this soon after it still counts, and none later, since no order can go in today.
 BUILD_GRACE = timedelta(minutes=5)
+BREADTH_EMA = 50
+MARKET_EMA = 200
+NIFTY500 = "NIFTY 500"
+VIX = "INDIA VIX"
 _LOCK_KEY = int.from_bytes(
     hashlib.blake2b(b"alphapulse.daily_calls", digest_size=8).digest(), "big", signed=True
 )
@@ -157,6 +168,37 @@ class Ranked:
     # The stocks of the universe, or held, the board could not rank for their history: under a
     # year of sessions, or an unclean year. Not those too cheap to rank, which are outside it.
     unranked: frozenset[str]
+    # The share of the pool whose close is over its 50-day average, percent.
+    breadth: Decimal | None = None
+
+
+def _ema_last(series: Sequence[float], period: int) -> float:
+    """The last EMA of `series` without its gaps, seeded with the first `period` mean; NaN
+    when it has fewer values. A statistic of the breadth, so a float.
+    """
+    values = [v for v in series if not math.isnan(v)]
+    if len(values) < period:
+        return math.nan
+    found = sum(values[:period]) / period
+    alpha = 2 / (period + 1)
+    for v in values[period:]:
+        found += alpha * (v - found)
+    return found
+
+
+def _breadth(history: trend.History, board: trend.Board) -> Decimal | None:
+    """The share of the board's pool whose latest close is over its 50-day average, percent."""
+    if not board.standings:
+        return None
+    last = len(history.days) - 1
+    above = 0
+    for standing in board.standings:
+        k = history.stock[standing.isin]
+        close = history.value[k][last]
+        ema = _ema_last(history.close[k], BREADTH_EMA)
+        if not math.isnan(ema) and not math.isnan(close) and close > ema:
+            above += 1
+    return (Decimal(above) * 100 / Decimal(len(board.standings))).quantize(Decimal("0.1"))
 
 
 def _board(session: Session, prices_session: date, held: Collection[trends.Stock]) -> Ranked:
@@ -171,20 +213,36 @@ def _board(session: Session, prices_session: date, held: Collection[trends.Stock
     last = len(days) - 1
     eligible = [m for m in trend.measures(history, [last]).get(last, []) if m.isin in members]
     clean = {m.isin for m in trend.measures(history, [last], min_price=0).get(last, [])}
-    return Ranked(
-        trend.board(eligible, trend.TREND20),
-        frozenset(s.isin for s in stocks if s.isin not in clean),
+    board = trend.board(eligible, trend.TREND20)
+    unranked = frozenset(s.isin for s in stocks if s.isin not in clean)
+    return Ranked(board, unranked, _breadth(history, board))
+
+
+def _market(session: Session, prices_session: date, breadth: Decimal | None) -> rule.Market:
+    """The Nifty 500 against its 200-day average at the close of `prices_session`, the pool's
+    breadth, and India VIX's latest close, which may be older.
+    """
+    bars = index_daily_bars(session, NIFTY500, prices_session)
+    close = average = None
+    if bars and bars[-1].day == prices_session and len(bars) >= MARKET_EMA:
+        close = bars[-1].close
+        average = ema([b.close for b in bars], MARKET_EMA)[-1].value
+    vix = index_daily_bars(session, VIX, prices_session, sessions=1)
+    return rule.Market(
+        close,
+        average,
+        breadth,
+        vix[-1].close if vix else None,
+        vix[-1].day if vix else None,
     )
 
 
-def _stocks(
-    session: Session, book: picks.StockBook, board: trend.Board
-) -> list[tuple[Stock, Decimal]]:
+def _stocks(session: Session, book: picks.StockBook, ranked: Ranked) -> list[tuple[Stock, Decimal]]:
     """Every stock he holds and every stock on the board that could be bought, with his
     shares of it.
     """
     held = {h.isin: h for h in book.stocks}
-    wanted = set(held) | {s.isin for s in board.standings if rule.could_buy(s.rank)}
+    wanted = set(held) | {s.isin for s in ranked.board.standings if rule.could_buy(s.rank)}
     rows = session.execute(
         select(Instrument.id, Instrument.isin, Instrument.symbol, Instrument.name).where(
             Instrument.isin.in_(wanted)
@@ -254,8 +312,7 @@ def _inputs(
     prices_session: date,
     today: date,
 ) -> list[Input]:
-    board = ranked.board
-    stocks = _stocks(session, book, board)
+    stocks = _stocks(session, book, ranked)
     ids = [s.instrument_id for s, _ in stocks]
     read: Mapping[int, Reading | None] = readings(session, ids, prices_session)
     consensus, conviction = _fund_ranks(session)
@@ -271,7 +328,7 @@ def _inputs(
     inputs = []
     for stock, held in stocks:
         reading = read.get(stock.instrument_id)
-        standing = board.by_isin.get(stock.isin)
+        standing = ranked.board.by_isin.get(stock.isin)
         inputs.append(
             Input(
                 stock=stock,
@@ -291,6 +348,7 @@ def _inputs(
                 corporate_action=stock.instrument_id in moved,
                 eligible=stock.isin not in ranked.unranked,
                 lots=lots.get(stock.isin),
+                atr=None if reading is None else reading.atr.value,
             )
         )
     return inputs
@@ -470,7 +528,8 @@ def build(session: Session, now: datetime) -> Built | DayWaiting:
         session, prices_session, [trends.Stock(h.instrument_id, h.isin) for h in book.stocks]
     )
     inputs = _inputs(session, calendar, broker, book, ranked, prices_session, today)
-    day = rule.day(today, prices_session, inputs, freed)
+    market = _market(session, prices_session, ranked.breadth)
+    day = rule.day(today, prices_session, inputs, freed, market)
     body = Body(
         day,
         len(ranked.board.standings),

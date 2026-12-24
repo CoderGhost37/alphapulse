@@ -1,0 +1,7 @@
+import sys; sys.path.insert(0,'/home/kushagra/.cache/council-1126')
+import db, pandas as pd, warnings; warnings.filterwarnings("ignore")
+c=db.connect()
+df=pd.read_sql("select instrument_id, (starts_at at time zone 'Asia/Kolkata')::date as day, high::float8 high, low::float8 low, close::float8 close from price_bar where timeframe='day'", c)
+df['day']=pd.to_datetime(df.day); df.to_parquet('hlc.parquet'); print(len(df))
+ix=pd.read_sql("select index_code, day, close::float8 close from index_bar where index_code in ('NIFTY 500','INDIA VIX','NIFTY 50')", c)
+ix['day']=pd.to_datetime(ix.day); ix.to_parquet('index.parquet'); print(len(ix))

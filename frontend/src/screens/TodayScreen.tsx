@@ -1,56 +1,81 @@
 import { CalendarDays, Clock, X } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { useClosing, useToday, type DayWaiting, type Today, type TodayBuy, type TodayDay, type TodayHold, type TodaySale } from '../api/today'
+import { useClosing, useToday, type DayWaiting, type Today, type TodayBuy, type TodayDay, type TodayHold, type TodayMarket, type TodaySale } from '../api/today'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
 import { EmptyState } from '../components/EmptyState'
 import { LoadFailed } from '../components/LoadFailed'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Page } from '../components/Page'
+import { Input } from '../components/ui/input'
 import { formatInr, formatIstWeekdayDate, formatRupees } from '../lib/format'
 import {
+  EXIT_ABOUT,
+  REGIME,
   SALES_ABOUT,
   STATUS,
   VERB_TAG,
   WORDS,
+  allocate,
+  allottedAmount,
+  allottedLine,
   amountLine,
+  atrLine,
+  breadthLine,
+  buyExitLine,
+  buyLongTerm,
   buyTag,
   buysAbout,
   buysWaiting,
+  cashLine,
   closedToday,
   closingLine,
   detailLabel,
+  exitLine,
+  exitShort,
   holdLine,
+  holdTaxLine,
+  holdTaxShort,
   holdsValue,
   isNewStock,
   isTodays,
   laterLine,
+  limitLine,
   laterReason,
   longTermLine,
   method,
+  niftyLine,
   noSalesLine,
   orderLine,
   ordersCount,
   ordersLabel,
   otherLines,
   pacedLine,
-  pacingLine,
-  points,
+  parseCash,
   rankLine,
   reasons,
+  regimeMeaning,
   rowReason,
+  saleShortLine,
+  saleTaxShort,
   salesHeading,
+  salesRule,
   sharesLine,
   showMore,
   sinceLine,
+  sizeLine,
   slotLine,
+  slotsTakenLine,
   sourceLine,
   staleLine,
   taxHeading,
   taxLead,
   unpricedLine,
+  vixLine,
   waitLines,
   waitingText,
+  type Allocation,
+  type Allotted,
   type Mark,
 } from './todaySentences'
 import styles from './TodayScreen.module.css'
@@ -123,6 +148,9 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
   const desk = deskOf(day)
   const picks: Pickable[] = [...desk.orders, ...desk.paced, ...desk.young, ...desk.buys, ...desk.holds]
   const [chosen, setChosen] = useState<string | null>(null)
+  const [cashText, setCashText] = useState('')
+  const cash = parseCash(cashText)
+  const allocation = cash === null || stale ? null : allocate(desk.buys, cash)
   const wide = layout === 'wide'
   const first = desk.orders[0] ?? desk.buys[0] ?? picks[0] ?? null
   const selected = picks.find((c) => c.stock.isin === chosen) ?? (wide ? first : null)
@@ -133,7 +161,7 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
     setChosen(null)
     if (opener !== null) document.querySelector<HTMLButtonElement>(`[data-isin="${opener}"]`)?.focus()
   }
-  const detail = selected && <Detail call={selected} day={day} stale={stale} onClose={wide ? null : close} />
+  const detail = selected && <Detail call={selected} day={day} stale={stale} allocation={allocation} onClose={wide ? null : close} />
   const picker: Picker = {
     isin,
     inline: !wide,
@@ -144,6 +172,7 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
   const phone = layout === 'phone'
   const since = sinceLine(day.since)
   const unpriced = unpricedLine(day)
+  const taken = slotsTakenLine(day)
   const closing = !stale || closedToday(read) ? closingLine(read) : null
   const waitingSales = <SalesWaiting desk={desk} day={day} picker={picker} folded={phone} />
   const hold = <Holds desk={desk} day={day} picker={picker} folded={phone} />
@@ -173,6 +202,8 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
         )}
       </header>
 
+      {day.market !== null && <MarketStrip market={day.market} />}
+
       <dl className={styles.summary}>
         <div>
           <dt>{ordersLabel(day, stale)}</dt>
@@ -182,11 +213,21 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
           <dt>{WORDS.slot}</dt>
           <dd className="tabular">{slotLine(day)}</dd>
         </div>
-        <div>
-          <dt>{WORDS.freed}</dt>
-          <dd className="tabular">{formatRupees(day.freed_cash)}</dd>
-          <dd className={styles.note}>{WORDS.freedNote}</dd>
-        </div>
+        {taken === null ? (
+          <div>
+            <dt>{WORDS.freed}</dt>
+            <dd className="tabular">{formatRupees(day.freed_cash)}</dd>
+            <dd className={styles.note}>{WORDS.freedNote}</dd>
+          </div>
+        ) : (
+          <div>
+            <dt>{WORDS.slotsTaken}</dt>
+            <dd className="tabular">{taken}</dd>
+            <dd className={styles.note}>
+              {WORDS.freed} {formatRupees(day.freed_cash)}, {WORDS.freedNote}
+            </dd>
+          </div>
+        )}
         <div>
           <dt>{WORDS.stockValue}</dt>
           <dd className="tabular">{formatRupees(day.stock_value)}</dd>
@@ -201,7 +242,7 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
               <Sales desk={desk} day={day} stale={stale} picker={picker} />
               {!phone && waitingSales}
             </div>
-            <Buys desk={desk} day={day} picker={picker} shown={SHOWN_BUYS[layout]} />
+            <Buys desk={desk} day={day} picker={picker} shown={SHOWN_BUYS[layout]} cash={stale ? null : { text: cashText, set: setCashText, allocation }} />
           </div>
           {phone ? (
             <div className={styles.folds}>
@@ -261,7 +302,10 @@ function Sales({ desk, day, stale, picker }: { desk: Desk; day: TodayDay; stale:
                   {call.verb === 'trim' && ' '}
                   {call.stock.symbol}
                 </span>{' '}
-                <span>{sharesLine(call)}</span>{' '}
+                <span>
+                  {sharesLine(call)}
+                  <TaxNote text={saleTaxShort(call)} />
+                </span>{' '}
                 <span className={styles.num}>{amountLine(call)}</span>{' '}
                 <span className={styles[call.progress?.state ?? 'open']}>{STATUS[call.progress?.state ?? 'open']}</span>
               </Row>
@@ -269,7 +313,7 @@ function Sales({ desk, day, stale, picker }: { desk: Desk; day: TodayDay; stale:
           </ul>
         </div>
       )}
-      <p className={styles.small}>{pacingLine(day)}</p>
+      <p className={styles.small}>{salesRule(day)}</p>
     </Card>
   )
 }
@@ -314,11 +358,19 @@ function SalesWaiting({ desk, day, picker, folded }: { desk: Desk; day: TodayDay
   )
 }
 
-function Buys({ desk, day, picker, shown }: { desk: Desk; day: TodayDay; picker: Picker; shown: number }) {
+/** The cash he typed and how it splits over the buys; null on an earlier day's calls. */
+interface Cash {
+  text: string
+  set: (text: string) => void
+  allocation: Allocation | null
+}
+
+function Buys({ desk, day, picker, shown, cash }: { desk: Desk; day: TodayDay; picker: Picker; shown: number; cash: Cash | null }) {
   const [all, setAll] = useState(false)
   const { buys } = desk
-  const waiting = buysWaiting(buys)
+  const waiting = buysWaiting(buys, day)
   const rows = all ? buys : buys.slice(0, shown)
+  const placed = buys.some((b) => b.order !== null)
   return (
     <Card
       title={WORDS.whatToBuy}
@@ -326,6 +378,25 @@ function Buys({ desk, day, picker, shown }: { desk: Desk; day: TodayDay; picker:
       actions={waiting !== null && <span className={styles.waitTag}>{waiting}</span>}
       className={`${styles.card} ${styles.buys}`}
     >
+      {cash !== null && placed && (
+        <div className={styles.cash}>
+          <label className={styles.cashLabel}>
+            {WORDS.cash}
+            <Input
+              className={styles.cashInput}
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="0"
+              value={cash.text}
+              onChange={(event) => cash.set(event.target.value)}
+              aria-describedby="cash-note"
+            />
+          </label>
+          <p id="cash-note" className={styles.small} aria-live="polite">
+            {cash.allocation === null ? WORDS.cashHint : cashLine(cash.allocation)}
+          </p>
+        </div>
+      )}
       {buys.length === 0 ? (
         <p className={styles.text}>{WORDS.nothingToBuy}</p>
       ) : (
@@ -343,17 +414,16 @@ function Buys({ desk, day, picker, shown }: { desk: Desk; day: TodayDay; picker:
                 <span className={styles.stock}>
                   <span className={styles.symbol}>{call.stock.symbol}</span>{' '}
                   <span className={isNewStock(call) ? styles.newTag : styles.tag}>{buyTag(call)}</span>{' '}
-                  <span className={styles.sub}>{rankLine(call.facts)}</span>
+                  <span className={styles.sub}>
+                    {rankLine(call.facts)} · {WORDS.exit} {formatRupees(call.facts.exit_line)} ({exitShort(call)})
+                  </span>
                 </span>{' '}
                 {call.order === null ? (
                   <span className={styles.reason}>{laterReason(call, day)}</span>
                 ) : (
                   <>
                     <span className={`${styles.num} tabular`}>{formatInr(call.order.limit)}</span>{' '}
-                    <span className={styles.num}>
-                      {amountLine(call)}{' '}
-                      <span className={styles.sub}>{sharesLine(call)}</span>
-                    </span>
+                    <BuySize call={call} allotted={cash?.allocation?.buys.get(call.stock.isin) ?? null} />
                   </>
                 )}
               </Row>
@@ -371,6 +441,52 @@ function Buys({ desk, day, picker, shown }: { desk: Desk; day: TodayDay; picker:
   )
 }
 
+/** A placed buy's size: the rule's, or what his cash buys of it once he types it. */
+function BuySize({ call, allotted }: { call: TodayBuy; allotted: Allotted | null }) {
+  if (allotted === null) {
+    return (
+      <span className={styles.num}>
+        {amountLine(call)} <span className={styles.sub}>{sharesLine(call)}</span>
+      </span>
+    )
+  }
+  return (
+    <span className={styles.num}>
+      {allottedAmount(allotted)} <span className={styles.sub}>{allottedLine(allotted)}</span>
+    </span>
+  )
+}
+
+/** A row's long-term note, muted on a line of its own; nothing when unknown. */
+function TaxNote({ text }: { text: string | null }) {
+  if (text === null) return null
+  return (
+    <>
+      {' '}
+      <span className={styles.sub}>{text}</span>
+    </>
+  )
+}
+
+function MarketStrip({ market }: { market: TodayMarket }) {
+  const breadth = breadthLine(market)
+  const vix = vixLine(market)
+  return (
+    <section className={`${styles.market} ${styles[market.regime]}`} aria-label={WORDS.regime}>
+      <p className={styles.regime}>
+        <span className={styles.regimeDot} aria-hidden />
+        {WORDS.regime}: <b>{REGIME[market.regime]}</b>
+      </p>
+      <p className={styles.regimeMeaning}>{regimeMeaning(market)}</p>
+      <ul className={styles.marketFacts}>
+        <li>{niftyLine(market)}</li>
+        {breadth !== null && <li>{breadth}</li>}
+        {vix !== null && <li>{vix}</li>}
+      </ul>
+    </section>
+  )
+}
+
 function Holds({ desk, day, picker, folded }: { desk: Desk; day: TodayDay; picker: Picker; folded: boolean }) {
   const { holds } = desk
   const others = otherLines(day)
@@ -378,10 +494,17 @@ function Holds({ desk, day, picker, folded }: { desk: Desk; day: TodayDay; picke
   const body = (
     <>
       {holds.length > 0 && (
-        <ul className={styles.holdNames}>
+        <ul className={`${styles.list} ${styles.holdRows}`}>
           {holds.map((call) => (
-            <Row key={call.stock.isin} call={call} picker={picker} className={styles.name}>
-              {call.stock.symbol}
+            <Row key={call.stock.isin} call={call} picker={picker} className={styles.holdRow}>
+              <span className={styles.symbol}>{call.stock.symbol}</span>{' '}
+              <span className={`${styles.num} tabular`}>{formatRupees(call.value)}</span>{' '}
+              <span className={`${styles.num} tabular`}>
+                {WORDS.exit} {formatRupees(call.facts.exit_line)} <span className={styles.sub}>{exitShort(call)}</span>
+              </span>{' '}
+              <span className={styles.num}>
+                <TaxNote text={holdTaxShort(call, day)} />
+              </span>
             </Row>
           ))}
         </ul>
@@ -421,7 +544,7 @@ function Fold({ title, count, children }: { title: string; count: number; childr
 }
 
 /** One call in full: what to do, the score's parts, and for a sale its tax. */
-function Detail({ call, day, stale, onClose }: { call: Pickable; day: TodayDay; stale: boolean; onClose: (() => void) | null }) {
+function Detail({ call, day, stale, allocation, onClose }: { call: Pickable; day: TodayDay; stale: boolean; allocation: Allocation | null; onClose: (() => void) | null }) {
   useEffect(() => {
     if (onClose === null) return
     const escape = (event: KeyboardEvent) => {
@@ -463,26 +586,65 @@ function Detail({ call, day, stale, onClose }: { call: Pickable; day: TodayDay; 
           <p className={styles.text}>{rowReason(call, day)}</p>
         </div>
       )}
+      {call.verb !== 'sell' && call.verb !== 'trim' && <Levels call={call} day={day} stale={stale} allotted={call.verb === 'buy' ? (allocation?.buys.get(call.stock.isin) ?? null) : null} />}
       <div className={styles.part}>
         <h4 className={styles.partTitle}>{WORDS.why}</h4>
         <ul className={styles.reasons}>
-          {reasons(call, day.pool).map((reason) => (
+          {reasons(call, day).map((reason) => (
             <li key={reason.text}>
-              {reason.reading !== undefined && (
-                <span className={styles.scoreLine}>
-                  <b>{WORDS[reason.reading]}</b>
-                  <b className={`${styles.points} ${styles[reason.mark]} tabular`}>{points(call.facts[reason.reading])}</b>
-                </span>
-              )}
               <span>
-                {reason.reading === undefined && <Marker mark={reason.mark} />} {reason.text}
+                <Marker mark={reason.mark} /> {reason.text}
               </span>
             </li>
           ))}
         </ul>
       </div>
-      {call.verb !== 'buy' && call.verb !== 'hold' && <Tax call={call} />}
+      {(call.verb === 'sell' || call.verb === 'trim') && <Tax call={call} day={day} />}
     </section>
+  )
+}
+
+/** A buy's or hold's entry, size, exit line, daily range and long-term date. */
+function Levels({ call, day, stale, allotted }: { call: TodayBuy | TodayHold; day: TodayDay; stale: boolean; allotted: Allotted | null }) {
+  const lines: { label: string; text: string; note?: string }[] = []
+  if (call.verb === 'buy') {
+    lines.push({ label: WORDS.limit, text: limitLine(call, stale) })
+    const size = sizeLine(call)
+    if (size !== null) lines.push({ label: WORDS.amount, text: size })
+    if (allotted !== null) lines.push({ label: WORDS.cash, text: `${allottedLine(allotted)}, ${allottedAmount(allotted)}` })
+    lines.push({ label: WORDS.exit, text: buyExitLine(call), note: EXIT_ABOUT })
+  } else {
+    lines.push({ label: WORDS.exit, text: exitLine(call.facts), note: EXIT_ABOUT })
+  }
+  const atr = atrLine(call.facts)
+  const longTerm = call.verb === 'buy' ? buyLongTerm(call, stale) : holdTaxLine(call, day)
+  return (
+    <div className={styles.part}>
+      <h4 className={styles.partTitle}>{WORDS.levels}</h4>
+      <dl className={styles.levels}>
+        {lines.map((line) => (
+          <div key={line.label}>
+            <dt>{line.label}</dt>
+            <dd>
+              {line.text}
+              {line.note !== undefined && <span className={styles.sub}>{line.note}</span>}
+            </dd>
+          </div>
+        ))}
+        {atr !== null && (
+          <div>
+            <dt>{WORDS.range}</dt>
+            <dd>{atr}</dd>
+          </div>
+        )}
+        {longTerm !== null && (
+          <div>
+            <dt>{WORDS.longTerm}</dt>
+            <dd>{longTerm}</dd>
+          </div>
+        )}
+      </dl>
+    </div>
   )
 }
 
@@ -501,9 +663,10 @@ function Marker({ mark }: { mark: Mark }) {
   )
 }
 
-function Tax({ call }: { call: TodaySale }) {
+function Tax({ call, day }: { call: TodaySale; day: TodayDay }) {
   const lead = taxLead(call)
-  const waits = waitLines(call)
+  const short = saleShortLine(call, day)
+  const waits = short === null ? waitLines(call) : [short, ...waitLines(call)]
   if (lead === null && waits.length === 0) return null
   const tax = call.tax
   return (
