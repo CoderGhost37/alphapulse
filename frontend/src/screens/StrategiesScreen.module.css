@@ -1,0 +1,82 @@
+/* The Strategies hub: one tab per tested strategy, its live signals beside its best backtest. */
+
+.meta {
+  color: var(--ap-text-muted);
+  font-size: 13px;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-2) var(--ap-space-4);
+  font-size: 14px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: var(--ap-space-4);
+  align-items: start;
+}
+
+.stack {
+  display: grid;
+  gap: var(--ap-space-3);
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: var(--ap-space-3);
+}
+
+.metric {
+  padding: var(--ap-space-3);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-lg);
+  background: var(--ap-elevated);
+}
+
+.metric h3 {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ap-text-secondary);
+}
+
+.metricValue {
+  font-size: 20px;
+  line-height: 1.4;
+}
+
+.headline {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.small {
+  font-size: 12px;
+  color: var(--ap-text-muted);
+}
+
+.note {
+  padding: var(--ap-space-2) var(--ap-space-3);
+  border-left: 3px solid var(--ap-warning);
+  background: var(--ap-warning-subtle);
+  font-size: 13px;
+}
+
+.provenance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ap-space-2);
+  color: var(--ap-text-muted);
+  font-size: 13px;
+}
+
+.caveats {
+  padding-left: var(--ap-space-4);
+  list-style: disc;
+  color: var(--ap-text-secondary);
+  font-size: 13px;
+}

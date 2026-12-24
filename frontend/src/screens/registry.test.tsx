@@ -10,9 +10,7 @@ const SIDEBAR = [
   ['Today', '/'],
   ['Trend 20 Today', '/trend-20-today'],
   ['Overview', '/overview'],
-  ['Fund picks', '/picks'],
-  ['Trend 20', '/trend-20'],
-  ['Midcap Trend 20', '/midcap-trend-20'],
+  ['Strategies', '/strategies'],
   ['Backtesting', '/backtesting'],
   ['Mutual funds', '/mutual-funds'],
   ['Portfolio', '/portfolio'],
@@ -22,6 +20,18 @@ const SIDEBAR = [
 ] as const
 
 const SECTIONS = [
+  {
+    label: 'Strategies',
+    path: '/strategies',
+    tabs: [
+      ['Trend 20', '/strategies'],
+      ['Midcap Trend 20', '/strategies/midcap-trend-20'],
+      ['Fund picks', '/strategies/fund-picks'],
+      ['Bought more', '/strategies/bought-more'],
+      ['Daily calls', '/strategies/daily-calls'],
+      ['Sector model', '/strategies/sector-model'],
+    ],
+  },
   { label: 'Portfolio', path: '/portfolio', tabs: [['Holdings', '/portfolio'], ['Tax', '/portfolio/tax']] },
   { label: 'Market', path: '/market', tabs: [['Market', '/market'], ['News', '/market/news']] },
   {
@@ -32,6 +42,9 @@ const SECTIONS = [
 ] as const
 
 const OFF_SIDEBAR = [
+  ['Fund picks', '/picks'],
+  ['Trend 20', '/trend-20'],
+  ['Midcap Trend 20', '/midcap-trend-20'],
   ['Dossier', '/dossier'],
   ['Funds', '/funds'],
   ['Watchlist', '/watchlist'],
@@ -47,9 +60,6 @@ const PAGES: readonly (readonly [string, string])[] = [
   ['Today', '/'],
   ['Trend 20 Today', '/trend-20-today'],
   ['Overview', '/overview'],
-  ['Fund picks', '/picks'],
-  ['Trend 20', '/trend-20'],
-  ['Midcap Trend 20', '/midcap-trend-20'],
   ['Backtesting', '/backtesting'],
   ['Mutual funds', '/mutual-funds'],
   ['Alerts', '/alerts'],
@@ -86,7 +96,7 @@ describe('registry', () => {
 })
 
 describe('sidebar', () => {
-  it('shows twelve entries in order and nothing else', () => {
+  it('shows ten entries in order and nothing else', () => {
     renderApp('/')
     const links = mainNav().getAllByRole('link')
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual(SIDEBAR)

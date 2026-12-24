@@ -71,12 +71,13 @@ const OIL_TITLE = 'Oil against a year earlier'
 describe('Midcap Trend 20', () => {
   it('opens under its own name, and each page asks for its own rule and money', async () => {
     const asked = stubRules({ trend20: page(), midcap20: midcapPage() })
-    renderApp('/trend-20')
+    const { router } = renderApp('/trend-20')
     expect(await screen.findByRole('heading', { level: 1, name: 'Trend 20' })).toBeInTheDocument()
     await screen.findByRole('region', { name: 'What to do' })
     await waitFor(() => expect(asked).toEqual({ pages: ['trend20'], advices: ['trend20'] }))
 
-    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Midcap Trend 20' }))
+    // Both pages live off the sidebar since the Strategies hub, so the same app moves between them by address.
+    await act(() => router.navigate('/midcap-trend-20'))
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Midcap Trend 20' })).toBeInTheDocument()
     expect(document.title).toBe('Midcap Trend 20 · AlphaPulse')

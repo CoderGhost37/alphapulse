@@ -77,7 +77,7 @@ The constants are in `backend/src/alphapulse/trendcalm/rule.py`. Change the rule
 
 ## Midcap Trend 20 and the oil note
 
-Since 7 Dec 2026 the Trend 20 engine runs a second rule, Midcap Trend 20, on a page of its own right after Trend 20 in the sidebar. A council of three models tested about twenty ways to pick stocks (`.data/council-2026-12-07/` in the main checkout). One new rule passed, and one macro fact was worth a note. Nothing was removed: Fund picks, Trend 20, Today, Trend 20 Today, the Overview card and the Telegram digest are as they were.
+Since 7 Dec 2026 the Trend 20 engine runs a second rule, Midcap Trend 20, on a page of its own, reached since 24 Dec 2026 from its tab on Strategies. A council of three models tested about twenty ways to pick stocks (`.data/council-2026-12-07/` in the main checkout). One new rule passed, and one macro fact was worth a note. Nothing was removed: Fund picks, Trend 20, Today, Trend 20 Today, the Overview card and the Telegram digest are as they were.
 
 - **The rule is Trend 20's, on other stocks.** It picks from the 101st to the 300th most traded of the eligible stocks of today's Nifty 500, fewer when fewer are eligible, where Trend 20 picks from the 200 most traded. The score, the May and November reviews, the 20 slots, the keep ranks, the sector cap, the record and the advice are shared. Its record starts at the review of May 2012, when its pool first held nearly 200 stocks.
 - **It picks by liquidity, not by NSE's midcap list**, so it can hold a large company that trades little. A member that rises into the 100 most traded has left the pool, and the page says so.
@@ -86,6 +86,20 @@ Since 7 Dec 2026 the Trend 20 engine runs a second rule, Midcap Trend 20, on a p
 - **The oil note is on the Trend 20 page only.** It says how a barrel of Brent in rupees, the latest month's average, stands against the same month a year earlier, from FRED's two monthly series, and what the research found about a cap at 1.20 or above. It is a fact beside the rule. No rule reads it, and it has no alarm and no button.
 
 Each rule is one row of `RULES` in `backend/src/alphapulse/trendcalm/rule.py`, and what the research found is in `backend/src/alphapulse/trendcalm/research.py`.
+
+## The Strategies hub
+
+Since 24 Dec 2026 **Strategies** holds every tested strategy as a tab, each laid out the same way: what it picks and how often, its live signals, and its best backtest.
+
+| Tab | Live signals | Best backtest |
+|---|---|---|
+| Trend 20 and Midcap Trend 20 | The latest review's 20 by trend rank, who came in and went out, and the next review's date. | The stored replay: a year after charges and tax against the Nifty 50 and the universe in equal parts, worst falls, years ahead, the sold-and-taxed result and the chart. |
+| Fund picks | The latest month's top 25 with target weights, and the stocks that came on and went off. | The one-month tests of Backtesting: months ahead of the Nifty 50, the mean lead a month before costs, the best month and each tested month. |
+| Bought more | The newest month's list of stocks fund managers kept buying. | The same tests on its equal-weight basket. |
+| Daily calls | Today's headline and orders, read from the same query as Today. Behind the portfolio lock. | The offline replay quoted on Today (June 2006 to November 2026), which the app does not store. |
+| Sector model | The latest research run's sectors by composite score, unscored last. | The stored sector backtest: how often the top third beat the bottom third, and the mean spread. |
+
+The hub stores nothing and adds no route: it reads `GET /api/trendcalm`, `GET /api/picks`, `GET /api/picks/conviction`, `GET /api/backtesting/funds`, `GET /api/today`, `GET /api/sectors/runs` and `GET /api/sectors/backtest`. Trend and Calm, the rule Trend 20 replaced, has no code left, and the methods the councils tested and did not pass (such as Results Drift) have no page, so neither has a tab.
 
 ## Comparing methods and sharing the evidence
 
@@ -119,16 +133,14 @@ Funds came back in scope on 7 Dec 2026, after a council of three models (`.data/
 
 ## What he sees
 
-The sidebar has twelve entries.
+The sidebar has ten entries.
 
 | Entry | What it shows |
 |---|---|
 | Today | The day's calls: the orders to place today with the reason and tax for each, the sales and buys that wait and why, his holdings by call, and what changed since the day before. |
 | Trend 20 Today | A preview, beside the monthly Fund picks plan, of what that plan would ask under the Trend 20 rule: the stocks that left to sell, the members to buy, what he already holds, and where the plan and Trend 20 part ways. On this page Today means that plan. It stores nothing and has no ticks. |
 | Overview | The cockpit: today's open orders, the holdings against a Nifty 50 index fund, the year's tax-free allowance, where the money is, the sectors, the largest holdings, the two rules side by side and how fresh the data is. |
-| Fund picks | The top 25 stocks, the month's movers, and the Bought more list of stocks that fund managers kept buying. |
-| Trend 20 | The long-term stock rule: its 20 stocks, what to do with the money he gives it in the 30 days after a review, and its record against the Nifty 50 with every caveat. A note says how Brent in rupees stands against a year earlier. |
-| Midcap Trend 20 | The same rule on the 101st to 300th most traded stocks, laid out as the Trend 20 page is, with what the research found about it. |
+| Strategies | One tab per tested strategy: Trend 20, Midcap Trend 20, Fund picks, Bought more, Daily calls and the sector model. Each tab shows what the strategy says now (its live signals) beside the best its backtest has shown, and links to its full page. The Daily calls tab is Today's rule and sits behind the portfolio lock. |
 | Backtesting | A printable comparison of stock selections, the Trend 20 portfolio replay, and historical and forward sector rankings. |
 | Mutual funds | A verdict on each fund he holds in a folio, with why and when, his four goals, and the funds the rule picks for each goal. |
 | Portfolio | Holdings, with the Groww trade export and the mutual fund statement (CAS) uploads, and the Tax tab with tax lots, the sell preview and realised gains. |
@@ -136,7 +148,7 @@ The sidebar has twelve entries.
 | Alerts | The inbox of suggestions and reminders. |
 | Settings | Settings, the System tab with jobs and connections, and the Advanced tab. |
 
-The Advanced tab lists the screens that stay outside the sidebar: Dossier, Funds, Watchlist, Rules, Sectors, Screen, Candidates and Journal.
+The Advanced tab lists the screens that stay outside the sidebar: Fund picks, Trend 20, Midcap Trend 20, Dossier, Funds, Watchlist, Rules, Sectors, Screen, Candidates and Journal. The first three are the strategies' full pages, at the same addresses as before: Fund picks has the top 25 stocks, the month's movers and the Bought more list; Trend 20 has its 20 stocks, what to do with the money he gives it in the 30 days after a review, its full record and the oil note; Midcap Trend 20 is laid out as Trend 20 is, with what the research found about it.
 
 The app also copies some suggestions to Telegram. Those are the monthly fund picks digest (which since 23 Dec 2026 points to Fund picks, not Today), rule events, an expiring Upstox token, the reminder for AMC files, and a failure of a job that the picks depend on.
 

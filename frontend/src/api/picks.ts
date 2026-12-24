@@ -63,11 +63,12 @@ export type ConvictionScheme = Schemas['ConvictionSchemeOut']
 /** A stored month of scheme changes, or `missing` when none is stored for the month. */
 export type FundConvictionReading = { kind: 'list'; conviction: FundConviction } | { kind: 'missing'; detail: string }
 
-export function useFundConviction(month: string) {
+/** The month's list, or the newest stored month's when `month` is null. */
+export function useFundConviction(month: string | null) {
   return useQuery({
     queryKey: ['picks', 'conviction', month],
     queryFn: async (): Promise<FundConvictionReading> => {
-      const { data, error, response } = await api.GET('/api/picks/conviction', { params: { query: { month } } })
+      const { data, error, response } = await api.GET('/api/picks/conviction', { params: { query: month ? { month } : {} } })
       if (data) return { kind: 'list', conviction: data }
       if (response.status === 404) {
         const detail = typeof error?.detail === 'string' ? error.detail : 'No fund scheme changes are stored for the month.'
