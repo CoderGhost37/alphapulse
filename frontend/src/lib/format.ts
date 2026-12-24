@@ -213,6 +213,13 @@ export function formatIstTime(value: Instant | null | undefined): string {
   return `${parts.hour}:${parts.minute}:${parts.second} IST`
 }
 
+/** `15:30 IST`: a time of day to the minute, such as a session's close. */
+export function formatIstClock(value: Instant | null | undefined): string {
+  if (value == null) return MISSING
+  const parts = istParts(value)
+  return `${parts.hour}:${parts.minute} IST`
+}
+
 /** An as-of stamp: a bare market date stays a date, a timestamp shows its IST time. */
 export function formatAsOf(value: string): string {
   return DATE_ONLY.test(value) ? formatIstDate(value) : formatIstDateTime(value)
