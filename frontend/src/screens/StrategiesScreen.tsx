@@ -1,11 +1,12 @@
 import Big from 'big.js'
-import { useId, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useFundBacktest, type FundBacktestMonth, type FundSelectionResult } from '../api/backtesting'
 import { useFundConviction, useFundPicks, type ConvictionRow, type FundPick } from '../api/picks'
 import { useResearchRun, useResearchRuns, useSectorBacktest, type SectorScore } from '../api/sectors'
 import { PORTFOLIO_LOCKED } from '../api/client'
-import { TodayReadFailed, useClosing, useToday, type DayWaiting, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
+import { TODAY, TodayReadFailed, useClosing, useToday, type DayWaiting, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
 import { TREND20, useTrendCalm, type RuleKey, type TrendCalm, type TrendCalmMember } from '../api/trendcalm'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -270,7 +271,6 @@ export function FundPicksStrategy() {
 
 function PicksLive({ picks, month, entered, left }: { picks: readonly FundPick[]; month: string; entered: string[]; left: string[] }) {
   const columns: Column<FundPick>[] = [
-    { id: 'rank', header: 'Rank', numeric: true, cell: (row) => String(row.rank) },
     {
       id: 'stock',
       header: 'Stock',
@@ -280,6 +280,7 @@ function PicksLive({ picks, month, entered, left }: { picks: readonly FundPick[]
         </>
       ),
     },
+    { id: 'rank', header: 'Rank', numeric: true, cell: (row) => String(row.rank) },
     { id: 'weight', header: 'Target weight', numeric: true, cell: (row) => formatPercent(row.target_weight_pct) },
     { id: 'funds', header: 'Funds holding it', numeric: true, cell: (row) => String(row.standing.schemes) },
   ]
@@ -328,8 +329,8 @@ export function BoughtMoreStrategy() {
 
 function ConvictionLive({ rows, month }: { rows: readonly ConvictionRow[]; month: string }) {
   const columns: Column<ConvictionRow>[] = [
-    { id: 'rank', header: 'Rank', numeric: true, cell: (row) => String(row.rank) },
     { id: 'stock', header: 'Stock', cell: (row) => row.name },
+    { id: 'rank', header: 'Rank', numeric: true, cell: (row) => String(row.rank) },
     { id: 'rise', header: 'Points added', numeric: true, cell: (row) => formatPoints(row.rise_pct) },
     { id: 'houses', header: 'Fund houses buying', numeric: true, cell: (row) => String(row.buying_amcs) },
   ]
@@ -398,9 +399,14 @@ function Against({ month }: { month: { pct: string; nifty: string } }) {
 export function DailyStrategy() {
   const query = useToday()
   const closing = useClosing(query.data)
-  // A lock that ends while the tab is open leaves no cached order on screen, even before the shell catches up.
+  // A lock that ends while the tab is open leaves no cached order on screen, even before the shell
+  // catches up, and none comes back on a later failure: only a successful read shows orders again.
+  const reads = useQueryClient().getQueryState(TODAY)?.dataUpdateCount ?? 0
+  const [lockedAt, setLockedAt] = useState<number | null>(null)
   const locked = query.error instanceof TodayReadFailed && query.error.status === PORTFOLIO_LOCKED
-  const data = locked ? undefined : closing
+  if (locked && lockedAt !== reads) setLockedAt(reads)
+  const hidden = locked || (lockedAt !== null && reads <= lockedAt)
+  const data = hidden ? undefined : closing
   return (
     <StrategyTab
       strategy={DAILY_CALLS}
@@ -550,24 +556,24 @@ function SectorBacktest() {
             {backtest.summary.length === 0 ? (
               <p>The stored backtest has no tested window.</p>
             ) : (
-            <div className={styles.metrics}>
-              {backtest.summary.map((horizon) => (
-                <Metric
-                  key={horizon.months}
-                  title={`${horizon.months}-month windows: top third beat bottom`}
-                  value={horizon.overall.hit_rate === null ? 'Not available' : `${formatPercent(horizon.overall.hit_rate)} of months`}
-                  note={
-                    horizon.overall.mean_spread === null
-                      ? `${horizon.overall.months} months tested`
-                      : (
-                          <>
-                            Mean spread <Change kind="points" value={horizon.overall.mean_spread} /> over {horizon.overall.months} months
-                          </>
-                        )
-                  }
-                />
-              ))}
-            </div>
+              <div className={styles.metrics}>
+                {backtest.summary.map((horizon) => (
+                  <Metric
+                    key={horizon.months}
+                    title={`${horizon.months}-month windows: top third beat bottom`}
+                    value={horizon.overall.hit_rate === null ? 'Not available' : `${formatPercent(horizon.overall.hit_rate)} of months`}
+                    note={
+                      horizon.overall.mean_spread === null
+                        ? `${horizon.overall.months} months tested`
+                        : (
+                            <>
+                              Mean spread <Change kind="points" value={horizon.overall.mean_spread} /> over {horizon.overall.months} months
+                            </>
+                          )
+                    }
+                  />
+                ))}
+              </div>
             )}
             <p className={styles.note} role="note">
               {HUB.sectorSurvivors}

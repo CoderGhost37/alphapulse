@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { TODAY } from '../api/today'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FundBacktestMonth, FundSelectionResult } from '../api/backtesting'
+import { TODAY } from '../api/today'
 import { renderApp } from '../test/renderApp'
 import { fundConviction, fundPicks } from '../test/picks'
 import { day, sell, today } from '../test/today'
@@ -152,6 +152,7 @@ describe('Strategies', () => {
     renderApp('/strategies/bought-more')
     expect(await section('Live signals').findByText('Bharti Airtel Limited')).toBeInTheDocument()
     expect(await section('Backtest results').findByText('1 of 3')).toBeInTheDocument()
+    expect(section('Backtest results').getByText(/out of 4 disclosure months stored/)).toBeInTheDocument()
     expect(requests).toContain('/api/picks/conviction')
   })
 
@@ -201,6 +202,16 @@ describe('Strategies', () => {
     await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
     await waitFor(() => expect(live.getByRole('alert')).toHaveTextContent('HTTP 423'))
     expect(live.queryByRole('table')).not.toBeInTheDocument()
+
+    // A later failure must not bring the cached orders back; only a good read does.
+    status = 500
+    await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
+    await waitFor(() => expect(live.getByRole('alert')).toHaveTextContent('HTTP 500'))
+    expect(live.queryByRole('table')).not.toBeInTheDocument()
+
+    status = 200
+    await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
+    expect(await live.findByRole('table', { name: 'Do today' })).toBeInTheDocument()
   })
 
   it('ranks sectors by the latest run, unscored last, beside the sector backtest', async () => {
