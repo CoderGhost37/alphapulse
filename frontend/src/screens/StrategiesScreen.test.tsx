@@ -189,7 +189,7 @@ describe('Strategies', () => {
   it('keeps the last calls under a failed refresh, and drops them when the portfolio locks', async () => {
     let status = 200
     stub({ todayStatus: () => status })
-    const { queryClient } = renderApp('/strategies/daily-calls')
+    const { queryClient, router } = renderApp('/strategies/daily-calls')
     const live = within(await screen.findByRole('region', { name: 'Live signals' }))
     expect(await live.findByRole('table', { name: 'Do today' })).toBeInTheDocument()
 
@@ -209,9 +209,15 @@ describe('Strategies', () => {
     await waitFor(() => expect(live.getByRole('alert')).toHaveTextContent('HTTP 500'))
     expect(live.queryByRole('table')).not.toBeInTheDocument()
 
+    // Nor does leaving the tab and coming back.
+    await act(() => router.navigate('/strategies'))
+    await act(() => router.navigate('/strategies/daily-calls'))
+    const again = within(await screen.findByRole('region', { name: 'Live signals' }))
+    expect(again.queryByRole('table')).not.toBeInTheDocument()
+
     status = 200
     await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
-    expect(await live.findByRole('table', { name: 'Do today' })).toBeInTheDocument()
+    expect(await again.findByRole('table', { name: 'Do today' })).toBeInTheDocument()
   })
 
   it('ranks sectors by the latest run, unscored last, beside the sector backtest', async () => {

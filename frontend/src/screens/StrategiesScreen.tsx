@@ -1,6 +1,6 @@
 import Big from 'big.js'
-import { useId, useState, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useId, type ReactNode } from 'react'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useFundBacktest, type FundBacktestMonth, type FundSelectionResult } from '../api/backtesting'
 import { useFundConviction, useFundPicks, type ConvictionRow, type FundPick } from '../api/picks'
@@ -396,16 +396,21 @@ function Against({ month }: { month: { pct: string; nifty: string } }) {
 
 // Daily calls: the rule Today acts on
 
+/** The count of good reads of Today when it last answered 423, per query client. */
+const LOCKED_AT = new WeakMap<QueryClient, number>()
+
 export function DailyStrategy() {
   const query = useToday()
   const closing = useClosing(query.data)
   // A lock that ends while the tab is open leaves no cached order on screen, even before the shell
   // catches up, and none comes back on a later failure: only a successful read shows orders again.
-  const reads = useQueryClient().getQueryState(TODAY)?.dataUpdateCount ?? 0
-  const [lockedAt, setLockedAt] = useState<number | null>(null)
+  const client = useQueryClient()
+  const reads = client.getQueryState(TODAY)?.dataUpdateCount ?? 0
   const locked = query.error instanceof TodayReadFailed && query.error.status === PORTFOLIO_LOCKED
-  if (locked && lockedAt !== reads) setLockedAt(reads)
-  const hidden = locked || (lockedAt !== null && reads <= lockedAt)
+  // Kept per query client, not in the component, so leaving the tab and coming back does not forget it.
+  if (locked) LOCKED_AT.set(client, reads)
+  const lockedAt = LOCKED_AT.get(client)
+  const hidden = locked || (lockedAt !== undefined && reads <= lockedAt)
   const data = hidden ? undefined : closing
   return (
     <StrategyTab
