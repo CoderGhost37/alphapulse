@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FundBacktestMonth, FundSelectionResult } from '../api/backtesting'
 import { renderApp } from '../test/renderApp'
 import { fundConviction, fundPicks } from '../test/picks'
-import { today } from '../test/today'
+import { day, sell, today } from '../test/today'
 import { midcapPage, page } from '../test/trendcalm'
 import { fundRecord, testedMonths } from './strategySentences'
 
@@ -39,7 +39,7 @@ const BACKTEST = {
   summary: [{ months: 3, overall: { months: 240, hits: 150, hit_rate: '62.50', mean_spread: '1.20', median_spread: '1.00', mean_top_less_nifty: '0.50' }, by_year: [] }],
 }
 
-function stub({ unlocked = true, trendStatus = 200 }: { unlocked?: boolean; trendStatus?: number } = {}) {
+function stub({ unlocked = true, trendStatus = 200, todays = today() }: { unlocked?: boolean; trendStatus?: number; todays?: ReturnType<typeof today> } = {}) {
   const requests: string[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
@@ -58,7 +58,7 @@ function stub({ unlocked = true, trendStatus = 200 }: { unlocked?: boolean; tren
       case '/api/backtesting/funds':
         return json({ months: MONTHS, caveats: ['Disclosures are read a month late.'] })
       case '/api/today':
-        return json(today())
+        return json(todays)
       case '/api/sectors/runs':
         return json({ runs: [{ id: 7 }, { id: 6 }] })
       case '/api/sectors/runs/7':
@@ -103,7 +103,7 @@ describe('Strategies', () => {
     expect(await live.findByText('Multi Commodity')).toBeInTheDocument()
     expect(live.getByText(/In at this review:/).parentElement).toHaveTextContent('Vedanta')
     expect(live.getByText(/Out at this review:/).parentElement).toHaveTextContent('Maruti Suzuki')
-    const backtest = section('Best backtest')
+    const backtest = section('Backtest results')
     expect(backtest.getByText('Rule, after charges and tax').parentElement).toHaveTextContent('+14.51%')
     expect(backtest.getByText(/finished ahead of the Nifty 50 in 13 of/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open the full Trend 20 page' })).toHaveAttribute('href', '/trend-20')
@@ -122,7 +122,7 @@ describe('Strategies', () => {
     stub({ trendStatus: 404 })
     renderApp('/strategies')
     expect(await section('Live signals').findByText('No Trend 20 run yet')).toBeInTheDocument()
-    expect(section('Best backtest').getByText('No run of Trend 20 is stored yet.')).toBeInTheDocument()
+    expect(section('Backtest results').getByText('No run of Trend 20 is stored yet.')).toBeInTheDocument()
   })
 
   it('shows the fund list and its monthly tests against the Nifty 50', async () => {
@@ -131,10 +131,11 @@ describe('Strategies', () => {
     const live = section('Live signals')
     expect(await live.findByText('ICICI Bank')).toBeInTheDocument()
     expect(live.getByText(/New this month:/).parentElement).toHaveTextContent('Reliance Industries')
-    const backtest = section('Best backtest')
+    const backtest = section('Backtest results')
     expect(await backtest.findByText('1 of 2')).toBeInTheDocument()
     expect(backtest.getByText('Mean lead a month').parentElement).toHaveTextContent('−0.25 pp')
     expect(backtest.getByText(/beat the Nifty 50 in 1 of the 2 months with a return for both, out of 3 disclosure months stored/)).toBeInTheDocument()
+    expect(backtest.getByText('Worst disclosure month').parentElement).toHaveTextContent('February 2026')
     expect(backtest.getByText('Disclosures are read a month late.')).toBeInTheDocument()
   })
 
@@ -142,7 +143,7 @@ describe('Strategies', () => {
     const requests = stub()
     renderApp('/strategies/bought-more')
     expect(await section('Live signals').findByText('Bharti Airtel Limited')).toBeInTheDocument()
-    expect(await section('Best backtest').findByText('1 of 3')).toBeInTheDocument()
+    expect(await section('Backtest results').findByText('1 of 3')).toBeInTheDocument()
     expect(requests).toContain('/api/picks/conviction')
   })
 
@@ -159,11 +160,21 @@ describe('Strategies', () => {
     renderApp('/strategies/daily-calls')
     const live = within(await screen.findByRole('region', { name: 'Live signals' }))
     expect(await live.findByText('Today, Wed 23 Dec 2026: 2 sells')).toBeInTheDocument()
-    expect(live.getAllByRole('row').map((row) => row.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/^SELLRELIANCE/), expect.stringMatching(/^SELLTMPV/)]))
-    const backtest = section('Best backtest')
+    expect(live.getAllByRole('row').map((row) => row.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/^Call: SELLStock: RELIANCE/), expect.stringMatching(/^Call: SELLStock: TMPV/)]))
+    const backtest = section('Backtest results')
     expect(backtest.getByText('Daily calls, after costs').parentElement).toHaveTextContent('+21.5% a year')
     expect(backtest.getByText('Offline replay')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open Today' })).toHaveAttribute('href', '/')
+  })
+
+  it('marks an order Groww shows done, and says when the calls are not today’s', async () => {
+    const done = sell({ progress: { state: 'done', filled: 49, left: 0 } })
+    stub({ todays: today({ waiting: 'groww_not_today', day: day({ trade_date: '2026-12-22', calls: [done] }) }) })
+    renderApp('/strategies/daily-calls')
+    const live = within(await screen.findByRole('region', { name: 'Live signals' }))
+    expect(await live.findByRole('note')).toBeInTheDocument()
+    expect(live.getByText('Groww shows it done')).toBeInTheDocument()
+    expect(live.queryByRole('table', { name: 'Today’s orders' })).not.toBeInTheDocument()
   })
 
   it('ranks sectors by the latest run, unscored last, beside the sector backtest', async () => {
@@ -172,9 +183,9 @@ describe('Strategies', () => {
     const live = section('Live signals')
     await live.findByText('Automobiles')
     const names = live.getAllByRole('row').slice(1).map((row) => row.querySelector('td')?.textContent)
-    expect(names).toEqual(['Automobiles', 'Information Technology', 'Banks'])
-    const backtest = section('Best backtest')
+    expect(names).toEqual(['Sector: Automobiles', 'Sector: Information Technology', 'Sector: Banks'])
+    const backtest = section('Backtest results')
     expect(await backtest.findByText('62.50% of months')).toBeInTheDocument()
-    expect(backtest.getByText(/Mean spread \+1\.20 pp over 240 months/)).toBeInTheDocument()
+    expect(backtest.getByText('62.50% of months').parentElement).toHaveTextContent(/Mean spread.*\+1\.20 pp over 240 months/)
   })
 })

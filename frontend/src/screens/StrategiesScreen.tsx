@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { useFundBacktest, type FundBacktestMonth, type FundSelectionResult } from '../api/backtesting'
 import { useFundConviction, useFundPicks, type ConvictionRow, type FundPick } from '../api/picks'
 import { useResearchRun, useResearchRuns, useSectorBacktest, type SectorScore } from '../api/sectors'
-import { useClosing, useToday, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
+import { useClosing, useToday, type DayWaiting, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
 import { TREND20, useTrendCalm, type RuleKey, type TrendCalm, type TrendCalmMember } from '../api/trendcalm'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -34,7 +34,7 @@ import {
   yearsAheadLine,
   type Strategy,
 } from './strategySentences'
-import { VERB_TAG, amountLine, dataLine, headline, isTodays, sharesLine, todaysOrders, waitingText } from './todaySentences'
+import { VERB_TAG, WORDS, amountLine, dataLine, headline, isTodays, ordersHeading, sharesLine, staleLine, todaysOrders, waitingText } from './todaySentences'
 import { restatedLine } from './trendCalmSentences'
 import styles from './StrategiesScreen.module.css'
 
@@ -48,12 +48,31 @@ interface Read<T> {
   refetch: () => unknown
 }
 
+/** The last good reading stays on screen under a failed refresh, with the failure above it. */
 function Reading<T>({ query, loading, children }: { query: Read<T>; loading: string; children: (data: T) => ReactNode }) {
-  if (query.isPending) return <LoadingSkeleton shapes={['summary', 'table']}>{loading}</LoadingSkeleton>
-  if (query.isError || query.data === undefined) {
-    return <LoadFailed message={query.error?.message ?? 'It could not be read.'} onRetry={() => void query.refetch()} retrying={query.isFetching} />
-  }
-  return <>{children(query.data)}</>
+  const failed = query.isError ? (
+    <LoadFailed message={query.error?.message ?? 'It could not be read.'} onRetry={() => void query.refetch()} retrying={query.isFetching} />
+  ) : null
+  if (query.data === undefined) return failed ?? <LoadingSkeleton shapes={['summary', 'table']}>{loading}</LoadingSkeleton>
+  return (
+    <>
+      {failed}
+      {children(query.data)}
+    </>
+  )
+}
+
+/** Each cell names its column too, shown only where a stacked table hides its header row. */
+function labelled<Row>(columns: readonly Column<Row>[]): Column<Row>[] {
+  return columns.map((column) => ({
+    ...column,
+    cell: (row: Row) => (
+      <>
+        <span className={styles.cellLabel}>{column.header}: </span>
+        {column.cell(row)}
+      </>
+    ),
+  }))
 }
 
 /** One strategy's tab: what it does, then its live signals beside its best backtest. */
@@ -85,7 +104,7 @@ function StrategyTab({ strategy, live, backtest }: { strategy: Strategy; live: R
   )
 }
 
-function Metric({ title, value, note }: { title: string; value: ReactNode; note?: string }) {
+function Metric({ title, value, note }: { title: string; value: ReactNode; note?: ReactNode }) {
   return (
     <div className={styles.metric}>
       <h3>{title}</h3>
@@ -149,7 +168,7 @@ function TrendLive({ page }: { page: TrendCalm }) {
         The {page.members.length} from the review of <strong>{formatIstDate(page.review.trade_date)}</strong>, out of the {page.pool.words}. Next review{' '}
         {formatIstDate(page.next_review.trade_date)}.
       </p>
-      {page.waiting && (
+      {page.waiting && !(page.review.open && page.waiting.trade_date === page.review.trade_date) && (
         <p className={styles.note} role="note">
           The review of {formatIstDate(page.waiting.trade_date)} waits for the closes of {formatIstDate(page.waiting.prices_of)}.
         </p>
@@ -174,7 +193,7 @@ function TrendLive({ page }: { page: TrendCalm }) {
           <strong>Out at this review:</strong> {page.leavers.map((stock) => stock.name).join(', ')}.
         </p>
       )}
-      <DataTable caption={`${page.name}'s stocks`} columns={columns} rows={ordered} rowKey={(row) => row.isin} stacked />
+      <DataTable caption={`${page.name}'s stocks`} columns={labelled(columns)} rows={ordered} rowKey={(row) => row.isin} stacked />
     </div>
   )
 }
@@ -203,6 +222,7 @@ function TrendRecord({ page }: { page: TrendCalm }) {
         {formatRupees(record.sold.nifty)} in the Nifty 50. About {record.orders_a_year} orders a year.
       </p>
       {page.notes.record && <p>{page.notes.record}</p>}
+      {page.notes.fall && <p>{page.notes.fall}</p>}
       <LineChart
         summary={`${page.name}'s replay and the Nifty 50 from ${formatIstDate(record.first_trade)}, month by month.`}
         name={page.name}
@@ -211,9 +231,13 @@ function TrendRecord({ page }: { page: TrendCalm }) {
         compare={{ name: 'Nifty 50', values: record.chart.map((point) => point.nifty) }}
         format={formatRupees}
       />
-      <p className={styles.note} role="note">
-        {HUB.survivors}
-      </p>
+      <section aria-label="What this record cannot tell you">
+        <ul className={styles.caveats}>
+          {page.caveats.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </section>
     </div>
   )
 }
@@ -273,7 +297,7 @@ function PicksLive({ picks, month, entered, left }: { picks: readonly FundPick[]
           <strong>Off the list:</strong> {left.join(', ')}.
         </p>
       )}
-      <DataTable caption={`${formatMonthName(month)} fund picks`} columns={columns} rows={picks} rowKey={(row) => row.isin} stacked />
+      <DataTable caption={`${formatMonthName(month)} fund picks`} columns={labelled(columns)} rows={picks} rowKey={(row) => row.isin} stacked />
     </div>
   )
 }
@@ -313,7 +337,7 @@ function ConvictionLive({ rows, month }: { rows: readonly ConvictionRow[]; month
       <p>
         The stocks fund managers kept buying in the <strong>{formatMonthName(month)}</strong> disclosures.
       </p>
-      <DataTable caption={`${formatMonthName(month)} Bought more list`} columns={columns} rows={rows} rowKey={(row) => row.isin} stacked empty={<p>No stock met the rule this month.</p>} />
+      <DataTable caption={`${formatMonthName(month)} Bought more list`} columns={labelled(columns)} rows={rows} rowKey={(row) => row.isin} stacked empty={<p>No stock met the rule this month.</p>} />
     </div>
   )
 }
@@ -325,26 +349,24 @@ function FundBacktest({ name, pick }: { name: string; pick: (month: FundBacktest
       {(data) => {
         const tested = testedMonths(data.months, pick)
         const record = fundRecord(tested)
+        const stored = data.months.filter((month) => pick(month).imported_at !== null).length
         if (record === null) return <p>No disclosure month yet has a return for both {name} and the Nifty 50.</p>
         return (
           <div className={styles.stack}>
             <div className={styles.metrics}>
               <Metric title="Months ahead of the Nifty 50" value={`${record.ahead} of ${record.tested}`} />
               <Metric title="Mean lead a month" value={<Change kind="points" value={record.meanLead} />} note="Before costs" />
-              <Metric
-                title="Best month against the Nifty 50"
-                value={formatMonthName(record.best.month)}
-                note={`${formatPercent(record.best.pct, { signed: true })} against ${formatPercent(record.best.nifty, { signed: true })}`}
-              />
+              <Metric title="Best disclosure month" value={formatMonthName(record.best.month)} note={<Against month={record.best} />} />
+              <Metric title="Worst disclosure month" value={formatMonthName(record.worst.month)} note={<Against month={record.worst} />} />
             </div>
-            <p>{aheadLine(name, record, data.months.length)}</p>
+            <p>{aheadLine(name, record, stored)}</p>
             <DataTable
               caption={`${name} monthly tests`}
-              columns={[
+              columns={labelled<(typeof tested)[number]>([
                 { id: 'month', header: 'Disclosure', cell: (row) => formatMonthName(row.month) },
                 { id: 'list', header: name, numeric: true, cell: (row) => pct(row.pct) },
                 { id: 'nifty', header: 'Nifty 50', numeric: true, cell: (row) => pct(row.nifty) },
-              ]}
+              ])}
               rows={tested.toReversed()}
               rowKey={(row) => row.month}
               stacked
@@ -353,11 +375,20 @@ function FundBacktest({ name, pick }: { name: string; pick: (month: FundBacktest
               {data.caveats.map((line) => (
                 <li key={line}>{line}</li>
               ))}
+              <li>{HUB.importDates}</li>
             </ul>
           </div>
         )
       }}
     </Reading>
+  )
+}
+
+function Against({ month }: { month: { pct: string; nifty: string } }) {
+  return (
+    <>
+      <Change kind="percent" value={month.pct} /> against <Change kind="percent" value={month.nifty} />
+    </>
   )
 }
 
@@ -377,7 +408,7 @@ export function DailyStrategy() {
                 <p>{waitingText(read.waiting ?? 'not_built')}</p>
               </EmptyState>
             ) : (
-              <DailyLive day={read.day} stale={!isTodays(read, query.isError)} />
+              <DailyLive day={read.day} stale={!isTodays(read, query.isError)} waiting={query.isError ? null : read.waiting} closed={read.closed} />
             )
           }
         </Reading>
@@ -387,21 +418,39 @@ export function DailyStrategy() {
   )
 }
 
-function DailyLive({ day, stale }: { day: TodayDay; stale: boolean }) {
+function DailyLive({ day, stale, waiting, closed }: { day: TodayDay; stale: boolean; waiting: DayWaiting | null; closed: boolean }) {
   const orders = todaysOrders(day)
   const columns: Column<TodaySale | TodayBuy>[] = [
     { id: 'verb', header: 'Call', cell: (row) => <strong>{VERB_TAG[row.verb]}</strong> },
     { id: 'stock', header: 'Stock', cell: (row) => row.stock.symbol },
     { id: 'shares', header: 'Shares', cell: (row) => sharesLine(row) },
     { id: 'amount', header: 'Amount', numeric: true, cell: (row) => amountLine(row) },
+    { id: 'state', header: 'In Groww', cell: (row) => progressWords(row) },
   ]
+  const heading = ordersHeading(day, stale)
   return (
     <div className={styles.stack}>
+      {stale && (
+        <p className={styles.note} role="note">
+          {staleLine(waiting, day.trade_date, closed)}
+        </p>
+      )}
       <p className={styles.headline}>{headline(day, stale)}</p>
       <p className={styles.small}>{dataLine(day)}</p>
-      {orders.length > 0 && <DataTable caption="Today’s orders" columns={columns} rows={orders} rowKey={(row) => row.stock.isin} stacked />}
+      {orders.length > 0 && (
+        <>
+          <h3 className={styles.subheading}>{heading}</h3>
+          <DataTable caption={heading} columns={labelled(columns)} rows={orders} rowKey={(row) => row.stock.isin} stacked />
+        </>
+      )}
     </div>
   )
+}
+
+function progressWords(call: TodaySale | TodayBuy): string {
+  if (call.progress?.state === 'done') return WORDS.done
+  if (call.progress?.state === 'partly') return WORDS.partly
+  return '–'
 }
 
 function DailyBacktest() {
@@ -456,7 +505,7 @@ function SectorLive() {
             <p>
               Sectors by composite score, from the research run of <strong>{formatIstDateTime(data.run.taken_at)}</strong>.
             </p>
-            <DataTable caption="Sectors by composite" columns={columns} rows={ranked} rowKey={(row) => row.sector_code} stacked />
+            <DataTable caption="Sectors by composite" columns={labelled(columns)} rows={ranked} rowKey={(row) => row.sector_code} stacked />
           </div>
         )
       }}
@@ -480,7 +529,9 @@ function SectorBacktest() {
       {(backtest) =>
         backtest === null ? (
           <EmptyState compact title="No sector backtest yet">
-            <p>Run `alphapulse backtest sectors` to take one.</p>
+            <p>
+              Run <code>alphapulse backtest sectors</code> to take one.
+            </p>
           </EmptyState>
         ) : (
           <div className={styles.stack}>
@@ -489,6 +540,7 @@ function SectorBacktest() {
               {backtest.first_month ? formatMonthName(backtest.first_month.slice(0, 7)) : 'Start unknown'} to{' '}
               {backtest.last_month ? formatMonthName(backtest.last_month.slice(0, 7)) : 'end unknown'}, taken {formatIstDateTime(backtest.taken_at)}
             </p>
+            {backtest.summary.length === 0 && <p>The stored backtest has no tested window.</p>}
             <div className={styles.metrics}>
               {backtest.summary.map((horizon) => (
                 <Metric
@@ -498,7 +550,11 @@ function SectorBacktest() {
                   note={
                     horizon.overall.mean_spread === null
                       ? `${horizon.overall.months} months tested`
-                      : `Mean spread ${formatPoints(horizon.overall.mean_spread)} over ${horizon.overall.months} months`
+                      : (
+                          <>
+                            Mean spread <Change kind="points" value={horizon.overall.mean_spread} /> over {horizon.overall.months} months
+                          </>
+                        )
                   }
                 />
               ))}

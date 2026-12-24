@@ -80,3 +80,20 @@
   color: var(--ap-text-secondary);
   font-size: 13px;
 }
+
+.subheading {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cellLabel {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .cellLabel {
+    display: inline;
+    color: var(--ap-text-muted);
+    font-size: 12px;
+  }
+}

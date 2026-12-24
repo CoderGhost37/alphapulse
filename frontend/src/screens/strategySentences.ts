@@ -60,7 +60,7 @@ export const DAILY_CALLS: Strategy = {
   path: '/',
   cadence: 'Every trading day',
   selection:
-    'Score each stock on its Trend 20 momentum rank and its price against its 50- and 200-day averages. Buy strong uptrends; sell when both have turned.',
+    'Score each stock on its Trend 20 momentum rank and its price against its 50- and 200-day averages. Buy in an uptrend at a top rank; sell when both have turned, or one has turned badly.',
   output: 'Today’s sells, trims and buys for your Groww holdings, paced a few orders a day.',
   evidence: 'An offline replay of the momentum and trend bands against Trend 20, outside the app.',
 }
@@ -96,14 +96,11 @@ export const DAILY_BACKTEST_LIMITS =
   'One path, survivors only, no dividends: the edge is not proven. The pacing of a few orders a day, the cap on one sale order and the sizing are choices it did not test.'
 
 export const HUB = {
-  title: 'Strategies',
-  description: 'Every tested strategy, with what it says now and the best its stored backtest has shown.',
   live: 'Live signals',
-  backtest: 'Best backtest',
+  backtest: 'Backtest results',
   fullPage: (strategy: Strategy) => `Open ${strategy.page}`,
-  report: 'Compare them on Backtesting',
-  survivors:
-    'Only today’s Nifty 500 members are replayed through the past, so failed and departed companies are missing. The rule was chosen after looking at this history.',
+  report: 'Open the Backtesting report',
+  importDates: 'Each month’s file import date is on Backtesting.',
   sectorSurvivors:
     'Every month reads today’s Nifty 500 members in their present sectors, so it flatters the past. It is a sanity check, not evidence of an edge.',
 } as const
