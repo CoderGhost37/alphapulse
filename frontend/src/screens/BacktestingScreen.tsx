@@ -27,52 +27,8 @@ import {
 } from '../lib/format'
 import { restatedLine } from './trendCalmSentences'
 import { FundEvidence } from './FundEvidence'
+import { COMPARED, type Strategy } from './strategySentences'
 import styles from './BacktestingScreen.module.css'
-
-interface Method {
-  name: string
-  path: string
-  selection: string
-  output: string
-  cadence: string
-  evidence: string
-}
-
-const METHODS: readonly Method[] = [
-  {
-    name: 'Fund picks',
-    path: '/picks',
-    cadence: 'Monthly disclosure',
-    selection: 'Rank stocks by their combined weight in diversified equity funds. Select the top 25.',
-    output: 'A portfolio target for each stock, capped at 10%.',
-    evidence: 'One-month price return at target weights, compared with the Nifty 50.',
-  },
-  {
-    name: 'Trend 20',
-    path: '/trend-20',
-    cadence: 'May and November',
-    selection: 'Rank the 200 most traded eligible stocks by their 6- and 12-month returns relative to volatility.',
-    output: '20 equal slots. Retention and sector rules decide which stocks stay or enter.',
-    evidence: 'A whole-share portfolio replay with drawdowns, charges, tax and two benchmarks.',
-  },
-  {
-    name: 'Bought more',
-    path: '/picks?list=conviction',
-    cadence: 'Monthly disclosure',
-    selection:
-      'Find existing holdings where schemes from at least three fund houses bought shares and increased their allocation.',
-    output: 'Up to 25 stocks ranked by allocation increases. The list informs research.',
-    evidence: 'An experimental equal-weight basket over the same month as Fund picks.',
-  },
-  {
-    name: 'Sector model',
-    path: '/sectors',
-    cadence: 'Monthly research run',
-    selection: 'Combine available factor scores to rank sectors. Compare the highest and lowest thirds.',
-    output: 'Sector priorities for researching companies and building a proposed allocation.',
-    evidence: 'Three- and six-month return spreads, from historical and forward tests.',
-  },
-]
 
 function percent(value: string | null): ReactNode {
   return value === null ? 'Not available' : <Change kind="percent" value={value} />
@@ -149,10 +105,10 @@ export function BacktestingScreen() {
           <Card title="Method comparison">
             <DataTable
               caption="Comparison of investment and research methods"
-              rows={METHODS}
+              rows={COMPARED}
               rowKey={(row) => row.name}
               stacked
-              columns={labelled<Method>([
+              columns={labelled<Strategy>([
                 {
                   id: 'name',
                   header: 'Method',

@@ -27,6 +27,16 @@ export type TodayProgress = Schemas['TodayProgressOut']
 
 export const TODAY = ['today'] as const
 
+/** A failed read of Today, with the HTTP status, so a screen can tell a locked portfolio from a failed read. */
+export class TodayReadFailed extends Error {
+  readonly status: number
+
+  constructor(status: number) {
+    super(`Today’s calls could not be loaded (HTTP ${status}).`)
+    this.status = status
+  }
+}
+
 /**
  * Read again every five minutes while the page is open, and on focus, so the morning's calls
  * appear once the job builds them and each order shows done once Groww's next sync does.
@@ -37,7 +47,7 @@ export function useToday() {
     refetchInterval: 5 * 60_000,
     queryFn: async (): Promise<Today> => {
       const { data, response } = await api.GET('/api/today')
-      if (!data) throw new Error(`Today’s calls could not be loaded (HTTP ${response.status}).`)
+      if (!data) throw new TodayReadFailed(response.status)
       return data
     },
   })

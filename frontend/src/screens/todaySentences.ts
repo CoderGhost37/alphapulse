@@ -1,6 +1,7 @@
 import Big from 'big.js'
 import type { BuyLater, DayWaiting, NoCallWhy, Today, TodayBuy, TodayCall, TodayDay, TodayFacts, TodayHedge, TodaySale, TodaySince } from '../api/today'
 import { formatAboutInr, formatInr, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatShares, istDateOf } from '../lib/format'
+import { DAILY_BACKTEST, DAILY_BACKTEST_LIMITS } from './strategySentences'
 
 /** Every sentence Today shows, one function per sentence. */
 
@@ -406,7 +407,8 @@ export function sinceLine(since: TodaySince | null): string | null {
 export function method(day: TodayDay): string {
   const pct = (value: string) => formatPercent(value, { decimals: 1 })
   const fall = (value: string) => formatPercent(value, { decimals: 0 })
-  return `How the calls are made: each morning, every stock’s momentum rank (12- and 6-month return for its risk, among the ${formatQuantity(String(day.pool))} most traded stocks) and its price trend against its 50- and 200-day averages. Buy at rank 1 to ${formatQuantity(String(day.buy_rank))} in an uptrend; sell when both have turned, or one has turned badly. The backtest tested this signal, the momentum and trend bands: from June 2006 to November 2026 it made ${pct('21.46')} a year after costs, with a worst fall of ${fall('63.1')}, against ${pct('20.05')} and ${fall('75.0')} for Trend 20, with 36 trades a year. One path, survivors only, no dividends: the edge is not proven. The pacing of a few orders a day, the cap on one sale order and the sizing are choices it did not test. Fund managers’ holdings only break a tie between buys. You place every order in Groww.`
+  const b = DAILY_BACKTEST
+  return `How the calls are made: each morning, every stock’s momentum rank (12- and 6-month return for its risk, among the ${formatQuantity(String(day.pool))} most traded stocks) and its price trend against its 50- and 200-day averages. Buy at rank 1 to ${formatQuantity(String(day.buy_rank))} in an uptrend; sell when both have turned, or one has turned badly. The backtest tested this signal, the momentum and trend bands: from ${b.from} to ${b.to} it made ${pct(b.cagr)} a year after costs, with a worst fall of ${fall(b.worstFall)}, against ${pct(b.trend20Cagr)} and ${fall(b.trend20WorstFall)} for Trend 20, with ${b.tradesAYear} trades a year. ${DAILY_BACKTEST_LIMITS} Fund managers’ holdings only break a tie between buys. You place every order in Groww.`
 }
 
 export function isSaleOrBuy(call: TodayCall): call is TodaySale | TodayBuy {

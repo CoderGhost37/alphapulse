@@ -1,4 +1,4 @@
-import { Bell, Briefcase, CalendarCheck, CalendarDays, ChartLine, ChartNoAxesColumnIncreasing, LayoutDashboard, Layers, PiggyBank, Settings, TrendingUp, Waves } from 'lucide-react'
+import { Bell, Briefcase, CalendarCheck, CalendarDays, ChartLine, ChartNoAxesColumnIncreasing, LayoutDashboard, Layers, PiggyBank, Settings } from 'lucide-react'
 import { AdvancedListScreen } from './AdvancedListScreen'
 import { BacktestingScreen } from './BacktestingScreen'
 import { CandidatesScreen } from './CandidatesScreen'
@@ -14,6 +14,7 @@ import { OverviewScreen } from './OverviewScreen'
 import { RulesScreen } from './RulesScreen'
 import { SectorsScreen } from './SectorsScreen'
 import { SettingsScreen } from './SettingsScreen'
+import { BoughtMoreStrategy, DailyStrategy, FundPicksStrategy, MidcapStrategy, SectorStrategy, Trend20Strategy } from './StrategiesScreen'
 import { SuggestionsScreen } from './SuggestionsScreen'
 import { SystemScreen } from './SystemScreen'
 import { TaxDeskScreen } from './TaxDeskScreen'
@@ -57,28 +58,19 @@ export const ENTRIES: readonly Entry[] = [
     locked: true,
   },
   {
-    kind: 'screen',
-    id: 'picks',
-    path: '/picks',
-    label: 'Fund picks',
+    kind: 'tabs',
+    id: 'strategies',
+    path: '/strategies',
+    label: 'Strategies',
     icon: Layers,
-    component: FundPicksScreen,
-  },
-  {
-    kind: 'screen',
-    id: 'trendcalm',
-    path: '/trend-20',
-    label: 'Trend 20',
-    icon: Waves,
-    component: TrendCalmScreen,
-  },
-  {
-    kind: 'screen',
-    id: 'midcaptrend',
-    path: '/midcap-trend-20',
-    label: 'Midcap Trend 20',
-    icon: TrendingUp,
-    component: MidcapTrendScreen,
+    tabs: [
+      { id: 'trend20', label: 'Trend 20', component: Trend20Strategy },
+      { id: 'midcap20', segment: 'midcap-trend-20', label: 'Midcap Trend 20', component: MidcapStrategy },
+      { id: 'fundpicks', segment: 'fund-picks', label: 'Fund picks', component: FundPicksStrategy },
+      { id: 'boughtmore', segment: 'bought-more', label: 'Bought more', component: BoughtMoreStrategy },
+      { id: 'daily', segment: 'daily-calls', label: 'Daily calls', component: DailyStrategy, locked: true },
+      { id: 'sectormodel', segment: 'sector-model', label: 'Sector model', component: SectorStrategy },
+    ],
   },
   {
     kind: 'screen',
@@ -139,6 +131,30 @@ export const ENTRIES: readonly Entry[] = [
       { id: 'system', segment: 'system', label: 'System', component: SystemScreen },
       { id: 'advanced', segment: 'advanced', label: 'Advanced', component: AdvancedListScreen },
     ],
+  },
+  {
+    kind: 'advanced',
+    id: 'picks',
+    path: '/picks',
+    label: 'Fund picks',
+    purpose: 'The 25 stocks India’s fund managers hold most, and the stocks they kept buying. A summary is on Strategies.',
+    component: FundPicksScreen,
+  },
+  {
+    kind: 'advanced',
+    id: 'trendcalm',
+    path: '/trend-20',
+    label: 'Trend 20',
+    purpose: 'Trend 20’s 20 stocks, what to do about them for an amount you set, and its full record. A summary is on Strategies.',
+    component: TrendCalmScreen,
+  },
+  {
+    kind: 'advanced',
+    id: 'midcaptrend',
+    path: '/midcap-trend-20',
+    label: 'Midcap Trend 20',
+    purpose: 'Midcap Trend 20’s 20 stocks, what to do about them for an amount you set, and its full record. A summary is on Strategies.',
+    component: MidcapTrendScreen,
   },
   {
     kind: 'advanced',
