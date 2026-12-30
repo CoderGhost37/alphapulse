@@ -128,7 +128,7 @@ describe('Today with calls', () => {
     renderApp('/')
     await shown()
     const sales = region('Sell today')
-    expect(sales.getAllByRole('button').map((b) => b.textContent)).toEqual(['RELIANCE 49 of 130 all long-term ≈ ₹60,500 Open', 'TMPV all 104 ≈ ₹41,600 Open'])
+    expect(sales.getAllByRole('button').map((b) => b.textContent)).toEqual(['RELIANCE 49 of 130 all long-term ≈ ₹60,500 at ≈ ₹1,235 Open', 'TMPV all 104 ≈ ₹41,600 at ≈ ₹1,235 Open'])
     expect(sales.getByText('Market orders')).toBeInTheDocument()
     expect(sales.getByText('A stock is sold once its rank falls past 60, it leaves the 200 most traded, or its trend turns down. Each sale sells every share your lots let go today.')).toBeInTheDocument()
   })
@@ -173,7 +173,7 @@ describe('Today with calls', () => {
     await shown()
     const buyRow = within(row('ETERNAL'))
     expect(buyRow.getByText('New')).toBeInTheDocument()
-    expect(buyRow.getByText('Rank 4 · Exit ₹280 (−16.8%)')).toBeInTheDocument()
+    expect(buyRow.getByText('Rank 4 · Stop loss ₹280 (−16.8%)')).toBeInTheDocument()
     expect(buyRow.getByText('₹336.35')).toBeInTheDocument()
     expect(buyRow.getByText('up to ₹50,789 before charges')).toBeInTheDocument()
     expect(buyRow.getByText('151 shares')).toBeInTheDocument()
@@ -183,10 +183,47 @@ describe('Today with calls', () => {
     const level = (label: string) => detail.getByText(label, { selector: 'dt' }).nextElementSibling
     expect(level('Limit')).toHaveTextContent('₹336.35, today only: 1% over the close, down to NSE’s tick.')
     expect(level('Amount')).toHaveTextContent('One slot: ₹51,146, 151 shares at the limit with charges.')
-    expect(level('Exit')).toHaveTextContent(/^₹280, 16\.8% under the limitThe 200-day average\./)
+    expect(level('Buy when')).toHaveTextContent('Today until 15:30 IST. The last half hour is closest to the backtest, which used the closing price. If it does not fill, drop it: the next trading morning’s calls decide again.')
+    expect(level('Stop loss')).toHaveTextContent('₹280, 16.8% under the limit. About ₹8,509 less on 151 shares if sold there, before charges.The 200-day average. Once a day’s close and the 50-day average (₹310 now) are both under it, sell the next trading day.')
+    expect(level('Sell when')).toHaveTextContent('No fixed date and no profit target. Sell on the day Today lists it under Sell: once its rank falls past 60, it leaves the 200 most traded, or its stop loss is met. Shares under a year old and at a gain wait until they turn long-term.')
     expect(level('Daily range')).toHaveTextContent('Moves ₹10 a day on average over 14 days (3.0% of the close), context only.')
     expect(level('Long-term')).toHaveTextContent('Shares bought today turn long-term on 24 Dec 2027.')
     expect(detail.queryByRole('heading', { name: /^Tax/ })).not.toBeInTheDocument()
+  })
+
+  it('says when and at what price to sell, over the list and in a sale’s detail', async () => {
+    stub(today())
+    renderApp('/')
+    await shown()
+    const when = 'Today until 15:30 IST. The last half hour is closest to the backtest, which used the closing price.'
+    expect(region('Sell today').getByText(when)).toBeInTheDocument()
+    expect(region('What to buy').getByText(when)).toBeInTheDocument()
+    const detail = await open('RELIANCE')
+    const level = (label: string) => detail.getByText(label, { selector: 'dt' }).nextElementSibling
+    expect(level('Sell when')).toHaveTextContent(when)
+    expect(level('Sell price')).toHaveTextContent('Market order, no limit: about ₹1,235 a share, the last close. You get the price at the moment you sell.')
+  })
+
+  it('gives no time to place an order that waits or an earlier day’s, and says when a hold is already under its stop loss', async () => {
+    const waiting = buy({ order: null, later: 'book_full' })
+    const under = hold({ facts: { ...hold().facts, close: '1400.00', trend: 0 } })
+    stub(today({ day: day({ calls: [waiting, under] }) }))
+    renderApp('/')
+    await shown()
+    expect(screen.queryByText(/The last half hour/)).not.toBeInTheDocument()
+    const buying = await open('ETERNAL')
+    expect(buying.queryByText('Buy when')).not.toBeInTheDocument()
+    expect(buying.queryByText(/if sold there/)).not.toBeInTheDocument()
+    expect((await open('INFY')).getByText(/The close is already under it, so the 50-day decides\./)).toBeInTheDocument()
+  })
+
+  it('puts What to buy above Sell today', async () => {
+    stub(today())
+    renderApp('/')
+    await shown()
+    const buys = screen.getByRole('region', { name: 'What to buy' })
+    const sales = screen.getByRole('region', { name: 'Sell today' })
+    expect(buys.compareDocumentPosition(sales) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('ranks every buy and says why each without an order waits', async () => {
@@ -194,8 +231,17 @@ describe('Today with calls', () => {
     stub(today({ day: day({ kept: 12, calls: [waiting('ETERNAL', 'book_full'), waiting('DIVISLAB', 'sector_cap')] }) }))
     renderApp('/')
     await shown()
-    expect(buyNames()).toEqual(['1. ETERNAL New Rank 4 · Exit ₹280 (−16.8%) waits: all 12 slots are taken', '2. DIVISLAB New Rank 4 · Exit ₹280 (−16.8%) waits: its sector already has 3 stocks'])
+    expect(buyNames()).toEqual(['1. ETERNAL New Rank 4 · Stop loss ₹280 (−16.8%) waits: all 12 slots are taken', '2. DIVISLAB New Rank 4 · Stop loss ₹280 (−16.8%) waits: its sector already has 3 stocks'])
     expect(region('What to buy').getByText('Book full: 12 of 12')).toBeInTheDocument()
+  })
+
+  it('counts only new stocks, not top-ups, toward the slots today’s buys fill', async () => {
+    const placed = (symbol: string, held: string) => buy({ held, stock: { isin: symbol, symbol, name: symbol, sector: null } })
+    const waits = buy({ stock: { isin: 'W', symbol: 'WAITS', name: 'Waits', sector: null }, order: null, later: 'book_full' })
+    stub(today({ day: day({ kept: 10, calls: [placed('A', '0'), placed('B', '10'), placed('C', '0'), waits] }) }))
+    renderApp('/')
+    await shown()
+    expect(region('What to buy').getByText('Slots full after 2 new stocks')).toBeInTheDocument()
   })
 
   it('splits the cash he types over the buys in rank order, without changing a call', async () => {
@@ -424,7 +470,7 @@ describe('Today with calls', () => {
     renderApp('/')
     await shown()
     const holds = region(/^Hold\b/)
-    expect(holds.getByRole('button', { name: 'INFY ₹32,000 Exit ₹1,450 −9.4% Long-term in 68 days' })).toBeInTheDocument()
+    expect(holds.getByRole('button', { name: 'INFY ₹32,000 Stop loss ₹1,450 −9.4% Long-term in 68 days' })).toBeInTheDocument()
     expect(holds.getAllByText('₹32,000')).toHaveLength(2)
     expect(holds.getByText('JPL: under 200 days of prices')).toBeInTheDocument()
     expect(holds.getByText('GOLDBEES and SILVERBEES: your hedge, no call')).toBeInTheDocument()
@@ -432,7 +478,7 @@ describe('Today with calls', () => {
     const detail = await open('INFY')
     expect(detail.getByText('Hold 20 shares, worth ₹32,000.')).toBeInTheDocument()
     const level = (label: string) => detail.getByText(label, { selector: 'dt' }).nextElementSibling
-    expect(level('Exit')).toHaveTextContent(/^₹1,450, 9\.4% under the close/)
+    expect(level('Stop loss')).toHaveTextContent(/^₹1,450, 9\.4% under the close/)
     expect(level('Long-term')).toHaveTextContent('Short-term now: 5 shares long-term from 1 Mar 2027, in 68 days.')
   })
 
@@ -463,8 +509,15 @@ describe('Today on a wide screen', () => {
     vi.stubGlobal('innerWidth', 1600)
   })
 
-  it('shows the first sale in a panel of its own, and the call of each row clicked', async () => {
-    stub(today({ day: day({ calls: [...day().calls.filter((c) => c.verb !== 'buy'), buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))
+  it('shows the first buy to place in a panel of its own, though the rule lists sales first', async () => {
+    stub(today({ day: day({ calls: [sell(), buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null }, order: null, later: 'sector_cap' }), buy()] }) }))
+    renderApp('/')
+    await shown()
+    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('region', { name: 'ETERNAL, in detail' })).toBeInTheDocument()
+  })
+
+  it('shows the first sale when every buy waits, and the call of each row clicked', async () => {
+    stub(today({ day: day({ calls: [...day().calls.filter((c) => c.verb !== 'buy'), buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null }, order: null, later: 'book_full' })] }) }))
     renderApp('/')
     await shown()
     const panel = () => within(screen.getByRole('complementary', { name: 'Details' }))

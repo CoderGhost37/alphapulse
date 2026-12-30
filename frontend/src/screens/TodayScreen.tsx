@@ -10,7 +10,6 @@ import { Page } from '../components/Page'
 import { Input } from '../components/ui/input'
 import { formatInr, formatIstWeekdayDate, formatRupees } from '../lib/format'
 import {
-  EXIT_ABOUT,
   REGIME,
   SALES_ABOUT,
   STATUS,
@@ -77,6 +76,14 @@ import {
   type Allocation,
   type Allotted,
   type Mark,
+  buyWhen,
+  placeWhen,
+  saleWhen,
+  sellPriceLine,
+  sellPriceShort,
+  sellWhen,
+  stopAbout,
+  stopLossAmount,
 } from './todaySentences'
 import styles from './TodayScreen.module.css'
 
@@ -146,13 +153,14 @@ interface Picker {
 function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waiting: DayWaiting | null; stale: boolean }) {
   const layout = useSyncExternalStore(onResize, layoutNow)
   const desk = deskOf(day)
-  const picks: Pickable[] = [...desk.orders, ...desk.paced, ...desk.young, ...desk.buys, ...desk.holds]
+  const picks: Pickable[] = [...desk.buys, ...desk.orders, ...desk.paced, ...desk.young, ...desk.holds]
   const [chosen, setChosen] = useState<string | null>(null)
   const [cashText, setCashText] = useState('')
   const cash = parseCash(cashText)
   const allocation = cash === null || stale ? null : allocate(desk.buys, cash)
   const wide = layout === 'wide'
-  const first = desk.orders[0] ?? desk.buys[0] ?? picks[0] ?? null
+  // The top buy he can place, else a sale he can, before a buy that waits.
+  const first = desk.buys.find((b) => b.order !== null) ?? desk.orders[0] ?? picks[0] ?? null
   const selected = picks.find((c) => c.stock.isin === chosen) ?? (wide ? first : null)
   const isin = selected?.stock.isin ?? null
 
@@ -161,7 +169,7 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
     setChosen(null)
     if (opener !== null) document.querySelector<HTMLButtonElement>(`[data-isin="${opener}"]`)?.focus()
   }
-  const detail = selected && <Detail call={selected} day={day} stale={stale} allocation={allocation} onClose={wide ? null : close} />
+  const detail = selected && <Detail call={selected} day={day} closesAt={read.closes_at} stale={stale} allocation={allocation} onClose={wide ? null : close} />
   const picker: Picker = {
     isin,
     inline: !wide,
@@ -238,11 +246,11 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
       <div className={wide ? styles.withPanel : undefined}>
         <div className={styles.main}>
           <div className={styles.desk}>
+            <Buys desk={desk} day={day} when={stale ? null : placeWhen(read.closes_at)} picker={picker} shown={SHOWN_BUYS[layout]} cash={stale ? null : { text: cashText, set: setCashText, allocation }} />
             <div className={styles.stack}>
-              <Sales desk={desk} day={day} stale={stale} picker={picker} />
+              <Sales desk={desk} day={day} when={stale ? null : placeWhen(read.closes_at)} stale={stale} picker={picker} />
               {!phone && waitingSales}
             </div>
-            <Buys desk={desk} day={day} picker={picker} shown={SHOWN_BUYS[layout]} cash={stale ? null : { text: cashText, set: setCashText, allocation }} />
           </div>
           {phone ? (
             <div className={styles.folds}>
@@ -281,9 +289,10 @@ function Row({ call, picker, className, children }: { call: Pickable; picker: Pi
   )
 }
 
-function Sales({ desk, day, stale, picker }: { desk: Desk; day: TodayDay; stale: boolean; picker: Picker }) {
+function Sales({ desk, day, when, stale, picker }: { desk: Desk; day: TodayDay; when: string | null; stale: boolean; picker: Picker }) {
   return (
     <Card title={salesHeading(day, stale)} description={WORDS.marketOrders} className={`${styles.card} ${styles.sells}`}>
+      {when !== null && desk.orders.length > 0 && <p className={styles.text}>{when}</p>}
       {desk.orders.length === 0 ? (
         <p className={styles.text}>{noSalesLine(day, stale)}</p>
       ) : (
@@ -306,7 +315,9 @@ function Sales({ desk, day, stale, picker }: { desk: Desk; day: TodayDay; stale:
                   {sharesLine(call)}
                   <TaxNote text={saleTaxShort(call)} />
                 </span>{' '}
-                <span className={styles.num}>{amountLine(call)}</span>{' '}
+                <span className={styles.num}>
+                  {amountLine(call)} <span className={styles.sub}>{sellPriceShort(call)}</span>
+                </span>{' '}
                 <span className={styles[call.progress?.state ?? 'open']}>{STATUS[call.progress?.state ?? 'open']}</span>
               </Row>
             ))}
@@ -365,7 +376,7 @@ interface Cash {
   allocation: Allocation | null
 }
 
-function Buys({ desk, day, picker, shown, cash }: { desk: Desk; day: TodayDay; picker: Picker; shown: number; cash: Cash | null }) {
+function Buys({ desk, day, when, picker, shown, cash }: { desk: Desk; day: TodayDay; when: string | null; picker: Picker; shown: number; cash: Cash | null }) {
   const [all, setAll] = useState(false)
   const { buys } = desk
   const waiting = buysWaiting(buys, day)
@@ -378,6 +389,7 @@ function Buys({ desk, day, picker, shown, cash }: { desk: Desk; day: TodayDay; p
       actions={waiting !== null && <span className={styles.waitTag}>{waiting}</span>}
       className={`${styles.card} ${styles.buys}`}
     >
+      {when !== null && placed && <p className={styles.text}>{when}</p>}
       {cash !== null && placed && (
         <div className={styles.cash}>
           <label className={styles.cashLabel}>
@@ -415,7 +427,7 @@ function Buys({ desk, day, picker, shown, cash }: { desk: Desk; day: TodayDay; p
                   <span className={styles.symbol}>{call.stock.symbol}</span>{' '}
                   <span className={isNewStock(call) ? styles.newTag : styles.tag}>{buyTag(call)}</span>{' '}
                   <span className={styles.sub}>
-                    {rankLine(call.facts)} · {WORDS.exit} {formatRupees(call.facts.exit_line)} ({exitShort(call)})
+                    {rankLine(call.facts)} · {WORDS.stop} {formatRupees(call.facts.exit_line)} ({exitShort(call)})
                   </span>
                 </span>{' '}
                 {call.order === null ? (
@@ -500,7 +512,7 @@ function Holds({ desk, day, picker, folded }: { desk: Desk; day: TodayDay; picke
               <span className={styles.symbol}>{call.stock.symbol}</span>{' '}
               <span className={`${styles.num} tabular`}>{formatRupees(call.value)}</span>{' '}
               <span className={`${styles.num} tabular`}>
-                {WORDS.exit} {formatRupees(call.facts.exit_line)} <span className={styles.sub}>{exitShort(call)}</span>
+                {WORDS.stop} {formatRupees(call.facts.exit_line)} <span className={styles.sub}>{exitShort(call)}</span>
               </span>{' '}
               <span className={styles.num}>
                 <TaxNote text={holdTaxShort(call, day)} />
@@ -544,7 +556,7 @@ function Fold({ title, count, children }: { title: string; count: number; childr
 }
 
 /** One call in full: what to do, the score's parts, and for a sale its tax. */
-function Detail({ call, day, stale, allocation, onClose }: { call: Pickable; day: TodayDay; stale: boolean; allocation: Allocation | null; onClose: (() => void) | null }) {
+function Detail({ call, day, closesAt, stale, allocation, onClose }: { call: Pickable; day: TodayDay; closesAt: string | null; stale: boolean; allocation: Allocation | null; onClose: (() => void) | null }) {
   useEffect(() => {
     if (onClose === null) return
     const escape = (event: KeyboardEvent) => {
@@ -586,7 +598,22 @@ function Detail({ call, day, stale, allocation, onClose }: { call: Pickable; day
           <p className={styles.text}>{rowReason(call, day)}</p>
         </div>
       )}
-      {call.verb !== 'sell' && call.verb !== 'trim' && <Levels call={call} day={day} stale={stale} allotted={call.verb === 'buy' ? (allocation?.buys.get(call.stock.isin) ?? null) : null} />}
+      {call.verb !== 'sell' && call.verb !== 'trim' && <Levels call={call} day={day} closesAt={closesAt} stale={stale} allotted={call.verb === 'buy' ? (allocation?.buys.get(call.stock.isin) ?? null) : null} />}
+      {(call.verb === 'sell' || call.verb === 'trim') && call.order !== null && call.progress?.state !== 'done' && (
+        <div className={styles.part}>
+          <h4 className={styles.partTitle}>{WORDS.howToSell}</h4>
+          <dl className={styles.levels}>
+            <div>
+              <dt>{WORDS.sellWhen}</dt>
+              <dd>{saleWhen(closesAt, stale)}</dd>
+            </div>
+            <div>
+              <dt>{WORDS.sellPrice}</dt>
+              <dd>{sellPriceLine(call)}</dd>
+            </div>
+          </dl>
+        </div>
+      )}
       <div className={styles.part}>
         <h4 className={styles.partTitle}>{WORDS.why}</h4>
         <ul className={styles.reasons}>
@@ -604,18 +631,22 @@ function Detail({ call, day, stale, allocation, onClose }: { call: Pickable; day
   )
 }
 
-/** A buy's or hold's entry, size, exit line, daily range and long-term date. */
-function Levels({ call, day, stale, allotted }: { call: TodayBuy | TodayHold; day: TodayDay; stale: boolean; allotted: Allotted | null }) {
+/** When to buy and sell a stock, its entry, size, stop loss, daily range and long-term date. */
+function Levels({ call, day, closesAt, stale, allotted }: { call: TodayBuy | TodayHold; day: TodayDay; closesAt: string | null; stale: boolean; allotted: Allotted | null }) {
   const lines: { label: string; text: string; note?: string }[] = []
   if (call.verb === 'buy') {
+    if (call.order !== null && call.progress?.state !== 'done') lines.push({ label: WORDS.buyWhen, text: buyWhen(closesAt, stale) })
     lines.push({ label: WORDS.limit, text: limitLine(call, stale) })
     const size = sizeLine(call)
     if (size !== null) lines.push({ label: WORDS.amount, text: size })
     if (allotted !== null) lines.push({ label: WORDS.cash, text: `${allottedLine(allotted)}, ${allottedAmount(allotted)}` })
-    lines.push({ label: WORDS.exit, text: buyExitLine(call), note: EXIT_ABOUT })
+    const loss = stopLossAmount(call, allotted)
+    lines.push({ label: WORDS.stop, text: loss === null ? `${buyExitLine(call)}.` : `${buyExitLine(call)}. ${loss}`, note: stopAbout(call.facts) })
   } else {
-    lines.push({ label: WORDS.exit, text: exitLine(call.facts), note: EXIT_ABOUT })
+    lines.push({ label: WORDS.stop, text: `${exitLine(call.facts)}.`, note: stopAbout(call.facts) })
   }
+  const sell = sellWhen(day)
+  if (sell !== null) lines.push({ label: WORDS.sellWhen, text: sell })
   const atr = atrLine(call.facts)
   const longTerm = call.verb === 'buy' ? buyLongTerm(call, stale) : holdTaxLine(call, day)
   return (

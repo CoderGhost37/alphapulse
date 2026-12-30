@@ -61,7 +61,7 @@ export const DAILY_CALLS: Strategy = {
   cadence: 'Every trading day',
   selection:
     'Buy a stock in the top 15 of the Trend 20 board in an uptrend, 12 stocks at most; hold it until its rank falls past 60 or its trend turns down. No new buys while the Nifty 500 is under its 200-day average.',
-  output: 'Today’s sells and buys for your Groww holdings, each buy with its limit, size and exit line.',
+  output: 'Today’s sells and buys for your Groww holdings, each buy with its limit, size and stop loss.',
   evidence: 'An offline backtest after costs and tax, against the rule it replaced, outside the app.',
 }
 
