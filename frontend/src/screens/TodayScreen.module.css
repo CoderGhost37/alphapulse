@@ -187,7 +187,7 @@
   border-radius: var(--ap-radius-full);
   background: var(--ap-elevated);
   color: var(--ap-text-secondary);
-  font-family: var(--ap-font-sans);
+  font-family: "Inter Variable", var(--ap-font-sans);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
@@ -297,7 +297,7 @@ button.name:focus-visible {
 .sub {
   display: block;
   color: var(--ap-text-muted);
-  font-family: var(--ap-font-sans);
+  font-family: "Inter Variable", var(--ap-font-sans);
   font-size: 12px;
 }
 
@@ -857,7 +857,7 @@ button.holdRow:focus-visible {
 
 .levels > div {
   display: grid;
-  grid-template-columns: 9ch minmax(0, 1fr);
+  grid-template-columns: 11ch minmax(0, 1fr);
   gap: var(--ap-space-3);
 }
 

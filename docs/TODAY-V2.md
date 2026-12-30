@@ -30,7 +30,7 @@ The **market regime** is shown above the calls:
 
 India VIX is shown beside it with its date, as context. No backtest tested it.
 
-Each Buy and Hold row shows its **exit line**: the 200-day average, in rupees and as a percent under the close (and under the limit for a buy). Once the close is under it and the 50-day average is under it too, the trend is down and the stock is sold. It is the rule's own exit, not a separate stop: every trailing stop tried cost money (see below). Each row also shows the 14-day average true range as context.
+Each Buy and Hold row shows its **exit line**, which the page calls the stop loss: the 200-day average, in rupees and as a percent under the close (and under the limit for a buy). Once the close is under it and the 50-day average is under it too, the trend is down and the stock is sold. It is the rule's own exit, not a separate stop: every trailing stop tried cost money (see below). Each row also shows the 14-day average true range as context.
 
 Each Sell row shows its tax from his lots, oldest first, and for any short-term shares sold, the day they would have turned long-term. Each Hold row says when its short-term shares turn long-term.
 

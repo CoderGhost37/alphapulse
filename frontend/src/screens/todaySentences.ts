@@ -19,7 +19,11 @@ export const WORDS = {
   regime: 'Market',
   cash: 'Cash to deploy today (₹)',
   cashHint: 'Optional. Splits your cash over today’s buys in rank order; it changes no call.',
-  exit: 'Exit',
+  stop: 'Stop loss',
+  buyWhen: 'Buy when',
+  sellWhen: 'Sell when',
+  sellPrice: 'Sell price',
+  howToSell: 'How to sell',
   slotsTaken: 'Slots taken',
   value: 'Value',
   longTerm: 'Long-term',
@@ -439,7 +443,13 @@ export function buysWaiting(buys: readonly TodayBuy[], day: TodayDay): string | 
   const waiting = (later: BuyLater) => buys.filter((b) => b.order === null && b.later === later).length
   if (waiting('market_down') > 0) return 'Market down: no new buys'
   if (waiting('no_market') > 0) return 'No market close: no buys'
-  if (waiting('book_full') > 0) return `Book full: ${formatQuantity(String(day.kept ?? day.slots))} of ${formatQuantity(String(day.slots))}`
+  if (waiting('book_full') > 0) {
+    // A top-up is of a stock already kept, so only a new stock takes a slot.
+    const placed = buys.filter((b) => b.order !== null && isNewStock(b)).length
+    const slots = formatQuantity(String(day.slots))
+    if (placed > 0) return `Slots full after ${plural(placed, 'new stock')}`
+    return `Book full: ${formatQuantity(String(day.kept ?? day.slots))} of ${slots}`
+  }
   const money = waiting('no_cash')
   return money === 0 ? null : `${money} ${money === 1 ? 'waits' : 'wait'} for money from a sale`
 }
@@ -528,7 +538,7 @@ export function method(day: TodayDay): string {
   const fall = (value: string) => formatPercent(value, { decimals: 0 })
   const n = (value: number) => formatQuantity(String(value))
   const b = DAILY_BACKTEST
-  return `How the calls are made: each morning, every stock’s momentum rank (12- and 6-month return for its risk, among the ${n(day.pool)} most traded stocks) and its price trend against its 50- and 200-day averages. Buy at rank 1 to ${n(day.buy_rank)} in an uptrend, one stock a slot, ${n(day.slots)} slots, at most ${n(day.sector_cap)} of a sector; hold until its rank falls past ${n(day.hold_rank)}, it leaves the pool, or its trend turns down. A winner is never trimmed, and a young winner waits to turn long-term. No new stock is bought while the Nifty 500 is under its 200-day average. The exit line is the 200-day average: once the close and the 50-day are under it, the stock is sold. The backtest of this rule, from ${b.from} to ${b.to}, made ${pct(b.cagr)} a year after costs and tax, with a worst fall of ${fall(b.worstFall)} and ${b.tradesAYear} trades a year; the rule it replaced made ${pct(b.previousCagr)} with a worst fall of ${fall(b.previousWorstFall)}. ${DAILY_BACKTEST_LIMITS} Fund managers’ holdings are context only. You place every order in Groww.`
+  return `How the calls are made: each morning, every stock’s momentum rank (12- and 6-month return for its risk, among the ${n(day.pool)} most traded stocks) and its price trend against its 50- and 200-day averages. Buy at rank 1 to ${n(day.buy_rank)} in an uptrend, one stock a slot, ${n(day.slots)} slots, at most ${n(day.sector_cap)} of a sector; hold until its rank falls past ${n(day.hold_rank)}, it leaves the pool, or its trend turns down. A winner is never trimmed, and a young winner waits to turn long-term. No new stock is bought while the Nifty 500 is under its 200-day average. The stop loss is the 200-day average: once the close and the 50-day are both under it, the stock is sold the next trading day. The backtest of this rule, from ${b.from} to ${b.to}, made ${pct(b.cagr)} a year after costs and tax, with a worst fall of ${fall(b.worstFall)} and ${b.tradesAYear} trades a year; the rule it replaced made ${pct(b.previousCagr)} with a worst fall of ${fall(b.previousWorstFall)}. ${DAILY_BACKTEST_LIMITS} Fund managers’ holdings are context only. You place every order in Groww.`
 }
 
 // The market regime
@@ -567,9 +577,9 @@ export function vixLine(market: TodayMarket): string | null {
   return `India VIX ${formatQuantity(market.vix, { decimals: 1 })}${when}, context only`
 }
 
-// Levels: the entry limit, the exit line and the day's range
+// Levels: the entry limit, the stop loss and the day's range
 
-/** The exit line against `from` in percent: `3.6% under`, or `2.1% over` when the price is already under it. */
+/** The stop loss against `from` in percent: `3.6% under`, or `2.1% over` when the price is already under it. */
 function gap(pct: string): string {
   const value = new Big(pct)
   return `${formatPercent(value.abs().toString(), { decimals: 1 })} ${value.gt(0) ? 'over' : 'under'}`
@@ -580,12 +590,12 @@ export function exitLine(facts: TodayFacts): string {
   return `${formatRupees(facts.exit_line)}, ${gap(facts.exit_pct)} the close`
 }
 
-/** `₹1,180, 10.3% under the limit`: the fall to the exit line from a fill. */
+/** `₹1,180, 10.3% under the limit`: the fall to the stop loss from a fill. */
 export function buyExitLine(call: TodayBuy): string {
   return `${formatRupees(call.facts.exit_line)}, ${gap(call.exit_from_limit_pct)} the limit`
 }
 
-/** `−9.4%` for a row: the fall to the exit line from the close, or from the limit for a buy. */
+/** `−9.4%` for a row: the fall to the stop loss from the close, or from the limit for a buy. */
 export function exitShort(call: TodayBuy | TodayHold): string {
   return formatPercent(call.verb === 'buy' ? call.exit_from_limit_pct : call.facts.exit_pct, { decimals: 1, signed: true })
 }
@@ -595,8 +605,62 @@ export function limitLine(call: TodayBuy, stale: boolean): string {
   return `${formatInr(call.limit)}, ${stale ? 'that day only' : 'today only'}: 1% over the close, down to NSE’s tick.`
 }
 
-/** What the exit line means, under it in the detail. */
-export const EXIT_ABOUT = 'The 200-day average. Once the close and the 50-day average are both under it, the trend is down and the stock is sold. It moves each day; it is not a stop order.'
+/**
+ * What the stop loss means, under it in the detail. The backtest sold at the first close after
+ * both averages turned, and selling on the price alone made less in each run of it
+ * (`docs/TODAY-V2.md`, iteration 3).
+ */
+export function stopAbout(facts: TodayFacts): string {
+  const already = new Big(facts.close).lt(facts.exit_line) ? 'The close is already under it, so the 50-day decides. ' : ''
+  return `The 200-day average. ${already}Once a day’s close and the 50-day average (${formatRupees(facts.ema50)} now) are both under it, sell the next trading day. The price can be well under it by then. It moves each day. Do not place it as a stop order: selling on the price alone made less in the backtest.`
+}
+
+/** `About ₹8,509 less on 151 shares if sold there, before charges.` Null when no share is bought or the line is not under the limit. */
+export function stopLossAmount(call: TodayBuy, allotted: Allotted | null): string | null {
+  const shares = allotted?.shares ?? call.order?.shares ?? 0
+  const fall = new Big(call.limit).minus(call.facts.exit_line)
+  if (shares === 0 || fall.lte(0)) return null
+  return `About ${formatRupees(fall.times(shares).toString())} less on ${formatShares(shares)} if sold there, before charges.`
+}
+
+// When to place an order, and when a stock is sold
+
+/** `Today until 15:30 IST`, the window to place an order in. */
+function untilClose(closesAt: string | null): string {
+  return closesAt === null ? 'Today until the close' : `Today until ${formatIstClock(closesAt)}`
+}
+
+/** When to place today's orders, over each list. The backtest filled at the session's close. */
+export function placeWhen(closesAt: string | null): string {
+  return `${untilClose(closesAt)}. The last half hour is closest to the backtest, which used the closing price.`
+}
+
+/** When to place a buy, and what to do when it does not fill. */
+export function buyWhen(closesAt: string | null, stale: boolean): string {
+  if (stale) return 'That day only.'
+  return `${placeWhen(closesAt)} If it does not fill, drop it: the next trading morning’s calls decide again.`
+}
+
+/** When to place a sale. */
+export function saleWhen(closesAt: string | null, stale: boolean): string {
+  return stale ? 'That day only.' : placeWhen(closesAt)
+}
+
+/** `Market order, no limit: about ₹1,235 a share, the last close. You get the price at the moment you sell.` */
+export function sellPriceLine(call: TodaySale): string {
+  return `Market order, no limit: about ${formatRupees(call.facts.close)} a share, the last close. You get the price at the moment you sell.`
+}
+
+/** `at ≈ ₹1,235`, under a sale's rupees. */
+export function sellPriceShort(call: TodaySale): string {
+  return `at ≈ ${formatRupees(call.facts.close)}`
+}
+
+/** What sells a stock he buys or holds. Null in a day built before Today v2, whose rule differed. */
+export function sellWhen(day: TodayDay): string | null {
+  if (day.rule_version < 2) return null
+  return `No fixed date and no profit target. Sell on the day Today lists it under Sell: once its rank falls past ${formatQuantity(String(day.hold_rank))}, it leaves the ${formatQuantity(String(day.pool))} most traded, or its stop loss is met. Shares under a year old and at a gain wait until they turn long-term.`
+}
 
 /** `Moves ₹24 a day on average (1.9% of the close), context only.` Null without one. */
 export function atrLine(facts: TodayFacts): string | null {
