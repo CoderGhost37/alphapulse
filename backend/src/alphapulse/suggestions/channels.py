@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse import grok, telegram
 from alphapulse.alerts import words
-from alphapulse.alerts.detail import ALERT, URGENT, Alert, BigMove, alert_type
+from alphapulse.alerts.detail import ALERT, URGENT, Alert, AlertType, BigMove, alert_type
 from alphapulse.alerts.prefs import Prefs, channel_prefs
 from alphapulse.clock import IST, Clock, utc_now
 from alphapulse.grok import GrokError
@@ -96,9 +96,13 @@ def _alert(suggestion: Suggestion) -> Alert | None:
 
 
 def _chosen(suggestion: Suggestion, prefs: Prefs, channel: NotificationChannel) -> bool:
-    alert = _alert(suggestion)
-    # An alert this code cannot read is sent rather than lost.
-    return alert is None or channel in prefs[alert_type(alert)]
+    """Whether he left the channel on for the alert's type, read from the stored type alone, so
+    an alert whose figures this code cannot read still goes. One of no known type does not:
+    nothing says he wants it there.
+    """
+    named = None if suggestion.detail is None else suggestion.detail.get("alert")
+    found = next((t for t in AlertType if t.value == named), None)
+    return found is not None and channel in prefs[found]
 
 
 def wants_telegram(suggestion: Suggestion, prefs: Prefs) -> bool:
@@ -201,14 +205,23 @@ def _pending(session: Session, now: datetime, prefs: Prefs) -> list[Suggestion]:
 def _claim(session: Session, suggestion: Suggestion, channel: NotificationChannel) -> bool:
     """Locks the suggestion until its attempt is committed, and says whether it still needs
     sending on `channel`. Three jobs deliver, so one sending at the same moment skips it, or
-    finds it sent once the lock is free.
+    finds it sent once the lock is free. A run can take minutes, so whether it is still open and
+    still wanted there is read again now, not as the run began.
     """
     locked = session.scalar(
-        select(Suggestion.id)
-        .where(Suggestion.id == suggestion.id)
+        select(Suggestion)
+        .where(Suggestion.id == suggestion.id, Suggestion.state == SuggestionState.OPEN)
         .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
     )
     if locked is None:
+        return False
+    prefs = channel_prefs(session, fresh=True)
+    if channel is NotificationChannel.TELEGRAM:
+        wanted = wants_telegram(locked, prefs)
+    else:
+        wanted = _chosen(locked, prefs, channel)
+    if not wanted:
         return False
     sent = session.scalar(
         select(Notification.id).where(

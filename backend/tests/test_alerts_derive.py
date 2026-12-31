@@ -4,19 +4,30 @@ from datetime import date, datetime, time
 from decimal import Decimal
 
 import pytest
+import test_daily_rule as daily
 
-from alphapulse.alerts import derive
+from alphapulse.alerts import derive, words
 from alphapulse.alerts.derive import Holding, Stored
-from alphapulse.alerts.detail import key
+from alphapulse.alerts.detail import ALERT, key
 from alphapulse.clock import IST
 from alphapulse.daily import rule
 from alphapulse.daily.rule import Buy, BuyLater, Facts, Hold, LimitOrder, MarketOrder, Sell, Stock
 from alphapulse.live import CircuitSide, Quote
+from alphapulse.market_calendar import Calendar, MarketSession
 from alphapulse.picks.charges import Side, charges
 
 D = Decimal
 TODAY = date(2026, 12, 31)
 SESSION = date(2026, 12, 30)
+
+
+def market() -> MarketSession:
+    found = Calendar.of().session(TODAY)
+    assert found is not None
+    return found
+
+
+MARKET = market()
 
 
 def stock(n: int) -> Stock:
@@ -72,6 +83,17 @@ def buy(n: int, rank: int, order: LimitOrder | BuyLater, held: str = "0") -> Buy
     return Buy(stock(n), D(held), facts(rank, "1000"), D("1010.00"), order, D(50_000))
 
 
+@pytest.mark.parametrize(("kept", "waits"), [(11, False), (12, True)])
+def test_a_strong_buy_waits_for_a_slot_and_never_for_cash(kept: int, waits: bool) -> None:
+    """No process can read his cash, so the rule places the top buy whatever it is: with a free
+    slot it is an order and no alert, even when no sale freed any money.
+    """
+    today = daily.today([*daily.holds(kept, value=60_000), daily.candidate(1, rank=1)])
+    assert today.freed_cash == 0
+    found = derive.blocked_buys(Stored(today, 200, {}))
+    assert [f.why for f in found] == (["book_full"] if waits else [])
+
+
 def test_a_top_buy_that_waits_for_a_slot_says_the_fresh_money_it_needs() -> None:
     today = stored(
         buy(1, 2, BuyLater.BOOK_FULL),
@@ -93,11 +115,12 @@ def quote(
     previous: str | None = "100",
     on: date = TODAY,
     circuit: CircuitSide | None = None,
+    clock: time = time(11, 5),
 ) -> Quote:
     return Quote(
         price=D(price),
         previous_close=None if previous is None else D(previous),
-        traded_at=datetime.combine(on, time(11, 5), IST),
+        traded_at=datetime.combine(on, clock, IST),
         quantity=1,
         circuit=circuit,
     )
@@ -110,7 +133,7 @@ def test_a_move_of_eight_percent_either_way_from_the_previous_close_is_big(
     price: str, change: Decimal
 ) -> None:
     held = [Holding("INE1", "S1", "One")]
-    (found,) = derive.big_moves(held, {"INE1": quote(price)}, TODAY)
+    (found,) = derive.big_moves(held, {"INE1": quote(price)}, MARKET)
     assert (found.change_pct, found.previous_close, found.circuit) == (change, D(100), None)
 
 
@@ -122,15 +145,40 @@ def test_a_small_old_unbased_or_split_move_is_not_big() -> None:
         "INE3": quote("50", previous=None),
         "INE4": quote("50"),
     }
-    assert derive.big_moves(held, quotes, TODAY, frozenset({"INE4"})) == []
+    assert derive.big_moves(held, quotes, MARKET, frozenset({"INE4"})) == []
 
 
 def test_a_holding_at_a_circuit_limit_is_told_whatever_its_move_and_apart_from_it() -> None:
     held = [Holding("INE1", "S1", "One")]
-    (moved,) = derive.big_moves(held, {"INE1": quote("91")}, TODAY)
-    (stuck,) = derive.big_moves(held, {"INE1": quote("95", circuit="lower")}, TODAY)
+    (moved,) = derive.big_moves(held, {"INE1": quote("91")}, MARKET)
+    (stuck,) = derive.big_moves(held, {"INE1": quote("95", circuit="lower")}, MARKET)
     assert (stuck.circuit, stuck.change_pct) == ("lower", D("-5.00"))
     assert (key(moved), key(stuck)) == (
         "alert:big_move:2026-12-31:INE1",
         "alert:big_move:2026-12-31:INE1:lower",
     )
+
+
+@pytest.mark.parametrize("clock", [time(9, 8), time(15, 30), time(15, 45)])
+def test_a_trade_outside_the_session_is_no_big_move(clock: time) -> None:
+    held = [Holding("INE1", "S1", "One")]
+    assert derive.big_moves(held, {"INE1": quote("90", clock=clock)}, MARKET) == []
+
+
+def test_a_stock_locked_at_its_circuit_since_the_pre_open_is_told() -> None:
+    held = [Holding("INE1", "S1", "One")]
+    locked = quote("120", circuit="upper", clock=time(9, 8))
+    (found,) = derive.big_moves(held, {"INE1": locked}, MARKET)
+    assert (found.circuit, found.change_pct) == ("upper", D("20.00"))
+
+
+@pytest.mark.parametrize("previous", [None, "0"])
+def test_a_circuit_without_a_previous_close_is_told_without_its_change(
+    previous: str | None,
+) -> None:
+    held = [Holding("INE1", "S1", "One")]
+    (found,) = derive.big_moves(held, {"INE1": quote("95", previous, circuit="upper")}, MARKET)
+    assert (found.previous_close, found.change_pct, found.circuit) == (None, None, "upper")
+    assert words.headline(found) == "S1 hit its upper circuit"
+    assert words.figures(found) == "31 Dec 2026. \u20b995.00. Its previous close is not known."
+    assert ALERT.validate_json(ALERT.dump_json(found)) == found

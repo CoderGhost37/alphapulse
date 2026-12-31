@@ -4,7 +4,6 @@ day's calls as `daily.store` stored them and never work a call out again.
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
 
 from alphapulse.alerts.detail import BigMove, BuyBlocked, DayAlert, DropOutRisk, StopMet
@@ -12,6 +11,7 @@ from alphapulse.clock import IST
 from alphapulse.daily import rule
 from alphapulse.daily.rule import BuyLater, MarketOrder
 from alphapulse.live import Quote
+from alphapulse.market_calendar import MarketSession
 from alphapulse.picks.charges import Side, charges
 
 # A holding past this rank is near `rule.HOLD_RANK`, where Today sells it.
@@ -20,8 +20,6 @@ WATCH_RANK = 50
 POOL_EDGE = 20
 # A buy this high on the board is worth fresh money when it waits for a slot.
 STRONG_RANK = 5
-# Why a buy waits that fresh money, or a slot freed by it, would answer.
-BLOCKED = frozenset({BuyLater.BOOK_FULL, BuyLater.NO_CASH})
 BIG_MOVE_PCT = Decimal(8)
 HUNDRED = Decimal(100)
 PAISA = Decimal("0.01")
@@ -95,8 +93,10 @@ def drop_outs(today: Stored) -> list[DropOutRisk]:
 
 
 def blocked_buys(today: Stored) -> list[BuyBlocked]:
-    """Each buy at `STRONG_RANK` or better that waits for a slot or money, with the fresh money
-    a slot of it takes at the day's limit.
+    """Each buy at `STRONG_RANK` or better that waits because every slot is taken, with what one
+    more slot of it costs at the day's limit. Not a cash shortfall: the rule places a buy
+    whatever his cash, which no process can read, since Groww does not give it and what he types
+    in Today's Cash to deploy stays in that page.
     """
     day = today.day
     found = []
@@ -104,7 +104,7 @@ def blocked_buys(today: Stored) -> list[BuyBlocked]:
         if not isinstance(c, rule.Buy) or not isinstance(c.order, BuyLater):
             continue
         rank = c.facts.rank
-        if c.order not in BLOCKED or rank is None or rank > STRONG_RANK:
+        if c.order is not BuyLater.BOOK_FULL or rank is None or rank > STRONG_RANK:
             continue
         shares = rule.slot_shares(day.slot, c.held, c.facts.close, c.limit)
         if shares < 1:
@@ -143,34 +143,41 @@ class Holding:
 def big_moves(
     held: Iterable[Holding],
     quotes: Mapping[str, Quote],
-    day: date,
+    session: MarketSession,
     moved: frozenset[str] = frozenset(),
 ) -> list[BigMove]:
-    """Each holding whose trade of `day` is `BIG_MOVE_PCT` or more from the previous close, or
-    at a circuit limit as the feed read it.
-    A quote from an earlier day says nothing of today, and a stock in `moved`, ex a split,
-    bonus or demerger today, has a previous close on another basis, so neither raises one.
+    """Each holding whose trade in `session` is `BIG_MOVE_PCT` or more from the previous close,
+    or at a circuit limit as the feed read it. A trade of another day, before the open or after
+    the close raises none, except that a stock can lock at its circuit in the pre-open and not
+    trade again. A stock at a circuit is told without its change when the previous close is not
+    known. One in `moved`, ex a split, bonus or demerger today, has a previous close on another
+    basis and raises none.
     """
     found = []
     for h in held:
         quote = quotes.get(h.isin)
         if quote is None or h.isin in moved:
             continue
-        base, at = quote.previous_close, quote.traded_at
-        if base is None or base <= 0 or at is None or at.astimezone(IST).date() != day:
+        at = None if quote.traded_at is None else quote.traded_at.astimezone(IST)
+        if at is None or at.date() != session.day or at >= session.closes_at:
             continue
-        change = (quote.price / base - 1) * HUNDRED
-        if abs(change) < BIG_MOVE_PCT and quote.circuit is None:
+        if at < session.opens_at and quote.circuit is None:
+            continue
+        base = quote.previous_close
+        if base is not None and base <= 0:
+            base = None
+        change = None if base is None else (quote.price / base - 1) * HUNDRED
+        if quote.circuit is None and (change is None or abs(change) < BIG_MOVE_PCT):
             continue
         found.append(
             BigMove(
                 isin=h.isin,
                 symbol=h.symbol,
                 name=h.name,
-                day=day,
+                day=session.day,
                 price=quote.price,
                 previous_close=base,
-                change_pct=change.quantize(PAISA, ROUND_HALF_EVEN),
+                change_pct=None if change is None else change.quantize(PAISA, ROUND_HALF_EVEN),
                 threshold_pct=BIG_MOVE_PCT,
                 circuit=quote.circuit,
             )

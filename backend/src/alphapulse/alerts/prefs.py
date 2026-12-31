@@ -25,9 +25,11 @@ def _json(prefs: Prefs) -> dict[str, Any]:
     return {t.value: {c.value: c in prefs[t] for c in CHOOSABLE} for t in AlertType}
 
 
-def channel_prefs(session: Session) -> Prefs:
-    """The channels Kushagra chose per alert type. A type or channel he has not set is on."""
-    found = session.get(UserSettings, SETTINGS_KEY)
+def channel_prefs(session: Session, *, fresh: bool = False) -> Prefs:
+    """The channels Kushagra chose per alert type. A type or channel he has not set is on.
+    `fresh` reads the row again although the session already holds it.
+    """
+    found = session.get(UserSettings, SETTINGS_KEY, populate_existing=fresh)
     stored: dict[str, Any] = {} if found is None else found.value
     return {
         t: frozenset(c for c in CHOOSABLE if stored.get(t.value, {}).get(c.value, True) is True)

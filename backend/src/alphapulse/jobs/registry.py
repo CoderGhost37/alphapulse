@@ -299,13 +299,15 @@ JOBS: Mapping[str, Job] = {
         ),
         Job(
             name="live_alerts",
-            description="Reads the feed's latest quote of each holding from Redis, asking no "
+            description="While the market is open, the feed is live and Groww has synced "
+            "that day, reads the feed's latest quote of each holding from Redis, asking no "
             "broker, and writes an alert for one 8% or more from the previous close or at a "
             "circuit limit, once a stock and day, unless a split, bonus or demerger is ex that "
             "day. Then sends Telegram's copies and Grok Bot's urgent alerts.",
-            # Every minute of the session, so a big move is sent within about a minute. Weekends
-            # too, for a special session: the calendar says which days trade.
-            schedule="* 9-15 * * *",
+            # Every minute, so a big move is sent within about a minute. The calendar says which
+            # days trade and when, so these hours and days also hold a weekend or an evening
+            # special session, such as Muhurat trading.
+            schedule="* 9-23 * * *",
             run=live_alerts,
             trading_days_only=True,
         ),

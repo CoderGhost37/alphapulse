@@ -24,7 +24,7 @@ def headline(alert: Alert) -> str:
         case BigMove(symbol=s, circuit="lower"):
             return f"{s} hit its lower circuit"
         case BigMove(symbol=s, change_pct=change):
-            return f"{s} is {'up' if change > 0 else 'down'} sharply today"
+            return f"{s} is {'up' if change is not None and change > 0 else 'down'} sharply today"
         case BuyBlocked(symbol=s):
             return f"{s}, a top Today buy, waits for a slot"
         case other:
@@ -56,7 +56,8 @@ def action(alert: Alert) -> str:
         case BuyBlocked():
             return (
                 "Every slot is taken, so Today's call is to wait. To take it anyway you would add "
-                "fresh money for one more stock than the rule keeps; the alert says how much."
+                "fresh money for one more stock than the rule keeps. The alert says what that "
+                "costs; AlphaPulse cannot see your cash, so it takes none off."
             )
         case other:
             assert_never(other)
@@ -85,10 +86,12 @@ def _numbers(alert: Alert) -> str:
             if alert.traded_place is not None:
                 parts.append(f"{alert.traded_place} of {alert.pool} by traded value.")
             return " ".join(parts)
-        case BigMove():
+        case BigMove(previous_close=previous):
+            if previous is None:
+                return f"{inr(alert.price, 2)}. Its previous close is not known."
             return (
                 f"{inr(alert.price, 2)}, {alert.change_pct:+}% from the previous close of "
-                f"{inr(alert.previous_close, 2)}."
+                f"{inr(previous, 2)}."
             )
         case BuyBlocked():
             return (

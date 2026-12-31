@@ -5,9 +5,9 @@
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from alphapulse.live import CircuitSide
 
@@ -69,11 +69,20 @@ class BigMove(_Detail):
     alert: Literal["big_move"] = "big_move"
     day: date
     price: Decimal
-    previous_close: Decimal
-    # Percent from the previous close, to two places.
-    change_pct: Decimal
+    # None only for a stock at a circuit limit whose previous close the feed did not give.
+    previous_close: Decimal | None
+    # Percent from the previous close, to two places. None when that is.
+    change_pct: Decimal | None
     threshold_pct: Decimal
     circuit: CircuitSide | None = None
+
+    @model_validator(mode="after")
+    def says_something(self) -> Self:
+        if (self.previous_close is None) != (self.change_pct is None):
+            raise ValueError("the previous close and the change are known together")
+        if self.change_pct is None and self.circuit is None:
+            raise ValueError("a move needs its change or a circuit limit")
+        return self
 
 
 class BuyBlocked(_Detail):
@@ -86,7 +95,8 @@ class BuyBlocked(_Detail):
     why: str
     limit: Decimal
     shares: int
-    # The fresh money a slot of it would take at the limit, with Groww's buy charges.
+    # What one more slot of it costs at the limit, with Groww's buy charges. His own cash is not
+    # known, so none is taken off.
     money_needed: Decimal
     slots: int
 

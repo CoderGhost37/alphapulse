@@ -93,6 +93,24 @@ const MOVE: Suggestion = {
   notifications: [...DELIVERED],
 }
 
+const CIRCUIT: Suggestion = {
+  ...MOVE,
+  id: 15,
+  headline: 'TATASTEEL hit its upper circuit',
+  alert: {
+    alert: 'big_move',
+    isin: 'INE081A01020',
+    symbol: 'TATASTEEL',
+    name: 'Tata Steel',
+    day: '2026-12-31',
+    price: '165.00',
+    previous_close: null,
+    change_pct: null,
+    threshold_pct: '8',
+    circuit: 'upper',
+  },
+}
+
 const JOB: Suggestion = {
   ...RULE,
   id: 12,
@@ -283,7 +301,7 @@ describe('Alerts', () => {
   })
 
   it('shows an alert with its figures and which channel did not take it', async () => {
-    const { reads } = stubApi([RULE, BLOCKED, MOVE])
+    const { reads } = stubApi([RULE, BLOCKED, MOVE, CIRCUIT])
     const user = userEvent.setup()
     renderApp('/alerts')
     const list = within(await screen.findByRole('list', { name: 'Alerts' }))
@@ -296,6 +314,10 @@ describe('Alerts', () => {
     const move = within(list.getByRole('listitem', { name: 'TATASTEEL is down sharply today' }))
     expect(move.getByText('From the previous close of ₹150.00')).toBeInTheDocument()
     expect(move.getByText(/8\.00%/)).toHaveTextContent(/^Down/)
+
+    const circuit = within(list.getByRole('listitem', { name: 'TATASTEEL hit its upper circuit' }))
+    expect(circuit.getByText('From the previous close')).toBeInTheDocument()
+    expect(circuit.getByText('Not known')).toBeInTheDocument()
 
     await user.click(within(screen.getByRole('group', { name: 'Kind' })).getByRole('button', { name: 'Holdings and buys' }))
     await waitFor(() => expect(screen.queryByRole('listitem', { name: '9x21 down fired for HDFCBANK' })).not.toBeInTheDocument())

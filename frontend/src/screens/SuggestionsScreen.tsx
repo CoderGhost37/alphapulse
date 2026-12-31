@@ -303,10 +303,8 @@ function AlertWorking({ suggestion }: { suggestion: Suggestion }) {
             <dd className="tabular">{formatInr(alert.price)}</dd>
           </div>
           <div>
-            <dt>From the previous close of {formatInr(alert.previous_close)}</dt>
-            <dd>
-              <Change kind="percent" value={alert.change_pct} />
-            </dd>
+            <dt>From the previous close{alert.previous_close !== null && ` of ${formatInr(alert.previous_close)}`}</dt>
+            <dd>{alert.change_pct === null ? 'Not known' : <Change kind="percent" value={alert.change_pct} />}</dd>
           </div>
         </dl>
       )

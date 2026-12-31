@@ -29,7 +29,9 @@ from alphapulse.clock import IST
 from alphapulse.daily import rule, store
 from alphapulse.daily.rule import Buy, BuyLater, Facts, Hold, MarketOrder, Sell, Stock
 from alphapulse.jobs.registry import JOBS
-from alphapulse.live import Quote, Symbol
+from alphapulse.live import FeedStatus, Quote, Symbol
+from alphapulse.market_calendar import SpecialSession
+from alphapulse.market_calendar_store import load_calendar, set_market_day
 from alphapulse.models import DailyDay, Instrument, Notification, Suggestion
 from alphapulse.models.enums import (
     AssetClass,
@@ -37,6 +39,7 @@ from alphapulse.models.enums import (
     NotificationChannel,
     NotificationStatus,
     SuggestionKind,
+    SuggestionState,
 )
 from alphapulse.settings import Settings
 from alphapulse.suggestions.build import build
@@ -330,7 +333,7 @@ def test_alerts_that_keep_being_refused_do_not_hold_back_a_new_one(
 
     new = instrument(session, 99)
     held(session, new)
-    assert alerts.from_quotes(session, at(11, 1), {Symbol("isin", new.isin): quote("90")}) == 1
+    assert big_moves(session, at(11, 1), {Symbol("isin", new.isin): quote("90")}) == 1
     routine = FakeRoutine()
     to_grok(session, grok_on, routine, at(11, 1))
     assert routine.payloads[0]["alerts"][0]["symbol"] == "S99"
@@ -358,6 +361,89 @@ def test_two_jobs_sending_at_once_send_an_alert_once(clean_ops: Engine, grok_on:
     with Session(clean_ops) as session:
         assert to_grok(session, grok_on, second, at(9, 6)) == 0
     assert (len(first.payloads), second.payloads) == (1, [])
+
+
+def two_stops(engine: Engine) -> None:
+    with Session(engine) as session:
+        sales = [
+            Sell(instrument(session, n), D(9), facts(30, -1), MarketOrder(9, D(1)), None)
+            for n in (1, 2)
+        ]
+        store_day(session, TODAY, *sales)
+        build(session, at(9, 5), JOBS)
+        session.commit()
+
+
+def turn_off(engine: Engine, channel: NotificationChannel) -> None:
+    with Session(engine) as other:
+        prefs = {t: on - {channel} for t, on in channel_prefs(other).items()}
+        set_channel_prefs(other, prefs, now=at(9, 5))
+        other.commit()
+
+
+def test_grok_bot_turned_off_during_a_run_gets_nothing_more(
+    clean_ops: Engine, grok_on: Settings
+) -> None:
+    two_stops(clean_ops)
+
+    class Off(FakeRoutine):
+        def __call__(self, request: httpx2.Request) -> httpx2.Response:
+            turn_off(clean_ops, NotificationChannel.GROK_BOT)
+            return super().__call__(request)
+
+    routine = Off()
+    with Session(clean_ops) as session:
+        assert to_grok(session, grok_on, routine, at(9, 5)) == 1
+    assert len(routine.payloads) == 1
+
+
+def telegram_on(tmp_path: Path) -> Settings:
+    token = tmp_path / "telegram_bot_token"
+    token.write_text(TELEGRAM_TOKEN)
+    return Settings(telegram_bot_token_file=token, telegram_chat_id=str(CHAT_ID))
+
+
+@pytest.mark.parametrize("change", ["turned_off", "dismissed"])
+def test_telegram_sends_nothing_turned_off_or_dismissed_during_a_run(
+    clean_ops: Engine, tmp_path: Path, change: str
+) -> None:
+    two_stops(clean_ops)
+
+    class Changing(FakeTelegram):
+        def __call__(self, request: httpx2.Request) -> httpx2.Response:
+            if change == "turned_off":
+                turn_off(clean_ops, NotificationChannel.TELEGRAM)
+            else:
+                with Session(clean_ops) as other:
+                    alert_rows(other)[1].state = SuggestionState.DISMISSED
+                    other.commit()
+            return super().__call__(request)
+
+    telegram = Changing()
+    transport = httpx2.MockTransport(telegram)
+    with Session(clean_ops) as session:
+        assert deliver(session, telegram_on(tmp_path), at(9, 5), transport=transport) == 1
+    assert len(telegram.texts) == 1
+
+
+def test_an_alert_this_code_cannot_read_goes_by_its_type_and_not_without_one(
+    session: Session, tmp_path: Path
+) -> None:
+    calls = [Hold(instrument(session, n), D(10), facts(55)) for n in range(1, 4)]
+    store_day(session, TODAY, *calls)
+    build(session, at(9, 5), JOBS)
+    known, off, unknown = alert_rows(session)
+    known.detail = {"alert": "stop_met", "new_field": 1}
+    off.detail = {"alert": "big_move", "new_field": 1}
+    unknown.detail = {"alert": "from_a_later_version"}
+    prefs = dict(channel_prefs(session))
+    prefs[AlertType.BIG_MOVE] = frozenset()
+    set_channel_prefs(session, prefs, now=at(8, 0))
+
+    telegram = FakeTelegram()
+    transport = httpx2.MockTransport(telegram)
+    assert deliver(session, telegram_on(tmp_path), at(9, 5), transport=transport) == 1
+    assert telegram.texts[0].startswith(known.headline)
 
 
 def told(session: Session, day: date, *calls: rule.Call, built: bool = True) -> list[str]:
@@ -401,6 +487,78 @@ def quote(price: str) -> Quote:
     return Quote(price=D(price), previous_close=D(100), traded_at=at(11, 0), quantity=5)
 
 
+def feed_status(phase: str = "live", now: datetime | None = None) -> FeedStatus:
+    """The feed's status as Redis holds it."""
+    more: dict[str, dict[str, Any]] = {
+        "idle": {"next_at": at(9, 0)},
+        "backoff": {"retry_at": at(12, 0), "detail": "x"},
+    }
+    written = now or at(11, 0)
+    counts = dict.fromkeys(
+        ("indices", "held", "watched", "today", "left_out", "quotes_last_minute", "reconnects"), 0
+    )
+    return FeedStatus.model_validate(
+        {
+            "phase": {"phase": phase, **more.get(phase, {})},
+            "since": written,
+            "written_at": written,
+            "nse": None,
+            "last_frame_at": written,
+            **counts,
+        }
+    )
+
+
+def big_moves(session: Session, now: datetime, quotes: dict[Symbol, Quote]) -> int:
+    return alerts.from_quotes(session, now, quotes, feed_status())
+
+
+@pytest.mark.parametrize("phase", ["idle", "connecting", "backoff", None])
+def test_quotes_left_by_a_feed_that_is_not_live_raise_nothing(
+    session: Session, phase: str | None
+) -> None:
+    one = instrument(session, 1)
+    held(session, one)
+    quotes = {Symbol("isin", one.isin): quote("90")}
+    feed = None if phase is None else feed_status(phase)
+    assert alerts.from_quotes(session, at(11, 1), quotes, feed) == 0
+    # Nothing was written, so the day's one alert is still there to send.
+    assert big_moves(session, at(11, 2), quotes) == 1
+
+
+def test_a_holding_of_an_older_groww_sync_raises_nothing(session: Session) -> None:
+    one = instrument(session, 1)
+    groww(session, SESSION, [(one.instrument_id, "10", None)])
+    assert big_moves(session, at(11, 1), {Symbol("isin", one.isin): quote("90")}) == 0
+
+
+@pytest.mark.parametrize(
+    ("now", "count"), [((9, 14), 0), ((11, 1), 1), ((15, 31), 1), ((15, 32), 0)]
+)
+def test_a_big_move_is_read_only_while_the_market_is_open(
+    session: Session, now: tuple[int, int], count: int
+) -> None:
+    one = instrument(session, 1)
+    held(session, one)
+    moved = quote("90").model_copy(update={"circuit": "lower", "traded_at": at(9, 8)})
+    assert big_moves(session, at(*now), {Symbol("isin", one.isin): moved}) == count
+
+
+def test_an_evening_special_session_is_read_at_its_own_hours(session: Session) -> None:
+    one = instrument(session, 1)
+    held(session, one)
+    set_market_day(session, SpecialSession(TODAY, "Muhurat", at(18, 0), at(19, 0)), at(8, 0))
+    symbol = Symbol("isin", one.isin)
+    early = {symbol: quote("90")}
+    assert big_moves(session, at(11, 1), early) == 0
+    assert big_moves(session, at(18, 5), early) == 0
+    evening = {symbol: quote("90").model_copy(update={"traded_at": at(18, 4)})}
+    assert big_moves(session, at(18, 5), evening) == 1
+
+    slot = JOBS["live_alerts"].next_slot(at(18, 0), load_calendar(session))
+    assert slot == at(18, 1)
+
+
 def test_a_holding_far_from_the_previous_close_raises_one_alert_a_day(session: Session) -> None:
     one, two, three = (instrument(session, n) for n in range(1, 4))
     held(session, one, two)
@@ -411,8 +569,8 @@ def test_a_holding_far_from_the_previous_close_raises_one_alert_a_day(session: S
         Symbol("index", "NIFTY 50"): quote("150"),
     }
 
-    assert alerts.from_quotes(session, at(11, 1), quotes) == 1
-    assert alerts.from_quotes(session, at(11, 2), quotes) == 0
+    assert big_moves(session, at(11, 1), quotes) == 1
+    assert big_moves(session, at(11, 2), quotes) == 0
     (row,) = alert_rows(session)
     assert row.headline == "S1 is down sharply today"
     assert row.detail is not None and row.detail["change_pct"] == "-8.50"
@@ -423,9 +581,9 @@ def test_a_stock_that_comes_off_its_circuit_is_not_told_again(session: Session) 
     held(session, one)
     symbol = Symbol("isin", one.isin)
     stuck = quote("110").model_copy(update={"circuit": "upper"})
-    assert alerts.from_quotes(session, at(11, 1), {symbol: stuck}) == 1
-    assert alerts.from_quotes(session, at(11, 2), {symbol: quote("109")}) == 0
-    assert alerts.from_quotes(session, at(14, 0), {symbol: quote("91")}) == 1
+    assert big_moves(session, at(11, 1), {symbol: stuck}) == 1
+    assert big_moves(session, at(11, 2), {symbol: quote("109")}) == 0
+    assert big_moves(session, at(14, 0), {symbol: quote("91")}) == 1
 
 
 def test_a_holding_ex_a_split_today_raises_no_big_move(session: Session, tmp_path: Path) -> None:
@@ -434,14 +592,14 @@ def test_a_holding_ex_a_split_today_raises_no_big_move(session: Session, tmp_pat
     row = session.get_one(Instrument, one.instrument_id)
     listed_action(session, tmp_path, row, ListedAction.SPLIT, TODAY, (1, 2))
     quotes = {Symbol("isin", one.isin): quote("50")}
-    assert alerts.from_quotes(session, at(11, 1), quotes) == 0
+    assert big_moves(session, at(11, 1), quotes) == 0
 
     # The split gave the stock a new ISIN, and its action stayed on the old one.
     fresh = instrument(session, 2)
     session.get_one(Instrument, fresh.instrument_id).symbol = one.symbol
     session.flush()
     held(session, fresh)
-    assert alerts.from_quotes(session, at(11, 2), {Symbol("isin", fresh.isin): quote("50")}) == 0
+    assert big_moves(session, at(11, 2), {Symbol("isin", fresh.isin): quote("50")}) == 0
 
 
 @pytest.fixture

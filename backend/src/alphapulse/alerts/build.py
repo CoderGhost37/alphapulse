@@ -8,7 +8,8 @@ them. The key (`detail.key`) is one per type, IST day and stock, so building aga
 - From the feed's latest quotes during the session: a holding far from the previous close, or
   at a circuit limit.
   The feed's one socket already follows his holdings, so this asks no broker for anything. A
-  holding the feed does not follow has no quote and raises none.
+  holding the feed does not follow has no quote and raises none. Nothing is raised outside the
+  session, while the feed is not live, or before Groww has synced that day.
 """
 
 from collections.abc import Iterable, Mapping
@@ -25,12 +26,17 @@ from alphapulse.clock import IST
 from alphapulse.daily import store as days
 from alphapulse.holdings.broker import broker_book
 from alphapulse.jobs.job import JobContext
-from alphapulse.live import CircuitSide, LiveReader, Quote, Symbol
+from alphapulse.live import CircuitSide, FeedStatus, Live, LiveReader, Quote, Symbol
+from alphapulse.market_calendar import MarketSession
+from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import Instrument, Suggestion
 from alphapulse.models.enums import SuggestionKind, SuggestionState
 from alphapulse.picks.plan_store import split_days
 from alphapulse.settings import Settings
 from alphapulse.suggestions.channels import deliver, deliver_grok, notify
+
+# How long after the close the job still reads, so a move in the last minute is told.
+CLOSE_GRACE = timedelta(minutes=2)
 
 
 def _exists(session: Session, found: str) -> bool:
@@ -97,21 +103,39 @@ def from_day(session: Session, now: datetime) -> int:
 
 def _hit_circuit(session: Session, move: BigMove) -> bool:
     """Whether he was already told the stock hit the circuit limit on this side that day."""
-    side: CircuitSide = "upper" if move.change_pct > 0 else "lower"
+    side: CircuitSide = "upper" if move.change_pct is not None and move.change_pct > 0 else "lower"
     return _exists(session, key(move.model_copy(update={"circuit": side})))
 
 
-def from_quotes(session: Session, now: datetime, quotes: Mapping[Symbol, Quote]) -> int:
-    """The big moves among his holdings at Groww's latest sync, in the caller's transaction.
+def _session_now(session: Session, now: datetime) -> MarketSession | None:
+    """The market session the quotes of `now` are of, by the stored calendar, so a special
+    session counts at its own hours. None before the open and from `CLOSE_GRACE` after the close.
+    """
+    found = load_calendar(session).session(now.astimezone(IST).date())
+    if found is None or not found.opens_at <= now < found.closes_at + CLOSE_GRACE:
+        return None
+    return found
+
+
+def from_quotes(
+    session: Session, now: datetime, quotes: Mapping[Symbol, Quote], feed: FeedStatus | None
+) -> int:
+    """The big moves among his holdings, in the caller's transaction. None unless the market is
+    open, Groww synced today and the feed is live: its quotes stay in Redis when it stops, and
+    it is live only once a snapshot has replaced them. A live feed's last trade is the price
+    however long ago it was, since a stock locked at its circuit may not trade again.
     A stock that comes off a circuit limit it was already alerted for is no news, unless it has
     since made a big move the other way.
     """
+    market = _session_now(session, now)
+    if market is None or feed is None or not isinstance(feed.phase, Live):
+        return 0
     broker = broker_book(session)
-    if broker is None:
+    if broker is None or broker.as_of != market.day:
         return 0
     ids = [i for i, s in broker.snapshots.items() if s.quantity > 0]
     rows = session.scalars(select(Instrument).where(Instrument.id.in_(ids))).all()
-    today = now.astimezone(IST).date()
+    today = market.day
     # A split can give the stock a new ISIN while its action stays on the old one, so every
     # instrument of a held symbol is read.
     symbols = {r.symbol for r in rows if r.symbol is not None}
@@ -126,7 +150,7 @@ def from_quotes(session: Session, now: datetime, quotes: Mapping[Symbol, Quote])
     held = [derive.Holding(r.isin, r.symbol or r.name, r.name) for r in rows]
     by_isin = {s.code: q for s, q in quotes.items() if s.kind == "isin"}
     moved = frozenset(r.isin for r in rows if r.id in actions or r.symbol in split)
-    moves = derive.big_moves(held, by_isin, today, moved)
+    moves = derive.big_moves(held, by_isin, market, moved)
     return _write(
         session, [m for m in moves if m.circuit is not None or not _hit_circuit(session, m)], now
     )
@@ -137,12 +161,13 @@ def live_alerts(context: JobContext) -> int:
     settings = Settings()
     redis = Redis.from_url(settings.redis_url, socket_timeout=2, socket_connect_timeout=2)
     try:
-        quotes = LiveReader(redis).quotes()
+        reader = LiveReader(redis)
+        feed, quotes = reader.status(), reader.quotes()
     finally:
         redis.close()
     # Committed before anything is sent, on a session of its own, as the suggestions job does.
     with Session(context.engine) as session:
-        added = from_quotes(session, context.started_at, quotes)
+        added = from_quotes(session, context.started_at, quotes, feed)
         session.commit()
         return (
             added
