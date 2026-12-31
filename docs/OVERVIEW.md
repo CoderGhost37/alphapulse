@@ -167,7 +167,7 @@ Since 31 Dec 2026 Alerts also holds four alerts on his holdings and Today's buys
 
 | Alert | When | Grok Bot |
 |---|---|---|
-| Stop met | Today sells a holding because its close and its 50-day average are both under its 200-day average. Written when the day's calls are built from the previous close. | At once |
+| Stop met | Today sells a holding because its close and its 50-day average are both under its 200-day average. Written when the day's calls are built from the previous close, and never after that day's session has closed. | At once |
 | Near the exit | A holding's rank passes 50, on its way to the sell rank of 60, or it comes within 20 places of the bottom of the 200 most traded. | Digest |
 | Big move | A holding trades 8% or more from the previous close during the session, exactly 8% included, or at a circuit limit, from the feed's own quotes, read each minute. Only while the market is open (a special session at its own hours), the feed is live and Groww has synced that day. A circuit hit whose previous close is not known is told without its change. Information only. Not raised on a split, bonus or demerger's ex-date. | At once |
 | Strong buy waiting | A buy ranked 5 or better waits because every slot is taken, with the fresh money one more slot of it costs at its limit. It is not a cash shortfall: the app does not know his cash, so it takes none off. | Digest |

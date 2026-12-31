@@ -141,6 +141,17 @@ def test_a_day_built_before_today_writes_no_alert(session: Session) -> None:
     assert build(session, at(9, 5), JOBS) == 0
 
 
+def test_a_worker_first_up_after_the_close_tells_what_still_holds_the_next_day(
+    session: Session,
+) -> None:
+    stock = instrument(session, 1)
+    sale = Sell(stock, D(10), facts(30, -1), MarketOrder(10, D(1)), None)
+    store_day(session, SESSION, sale)
+    assert build(session, at(15, 30, SESSION), JOBS) == 0
+    store_day(session, TODAY, sale)
+    assert build(session, at(9, 5), JOBS) == 1
+
+
 class FakeRoutine:
     def __init__(self) -> None:
         self.payloads: list[dict[str, Any]] = []
@@ -567,7 +578,8 @@ def told(session: Session, day: date, *calls: rule.Call, built: bool = True) -> 
 
 def test_what_goes_on_from_day_to_day_is_told_once_until_it_ends(session: Session) -> None:
     one, two = instrument(session, 1), instrument(session, 2)
-    days = [TODAY + timedelta(days=n) for n in range(6)]
+    # Monday to Friday, each a session.
+    days = [date(2026, 12, 28) + timedelta(days=n) for n in range(5)]
     waiting = Sell(one, D(10), facts(30, -1), rule.SaleLater.LONG_TERM, None)
     placed = Sell(one, D(10), facts(30, -1), MarketOrder(10, D(1)), None)
     blocked = Buy(two, D(0), facts(2), D("1010.00"), BuyLater.BOOK_FULL, D(50_000))

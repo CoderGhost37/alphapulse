@@ -217,9 +217,8 @@ def _claim(
 ) -> bool:
     """Locks the suggestion until its attempt is committed, and says whether it still needs
     sending on `channel`. Two jobs deliver, so one sending at the same moment skips it, or
-    finds it sent once the lock is free. With `wait` it waits for the lock
-    instead. A run can take minutes, so whether it is still open and still wanted there is read
-    again now, not as the run began.
+    finds it sent once the lock is free. With `wait` it waits for the lock instead. A run can
+    take minutes, so whether it is still open and still wanted there is read again now.
     """
     locked = session.scalar(
         select(Suggestion)

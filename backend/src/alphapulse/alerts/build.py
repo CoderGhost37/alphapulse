@@ -92,10 +92,13 @@ def _told(session: Session, alert: DayAlert) -> bool:
 
 def from_day(session: Session, now: datetime) -> int:
     """The new alerts of today's stored day, in the caller's transaction. None before it is
-    built.
+    built, nor once its session has closed, when no order of it can go in: what still holds
+    then is told from the next day built, since nothing was written for this one.
     """
-    stored = days.stored_on(session, now.astimezone(IST).date())
-    if stored is None:
+    today = now.astimezone(IST).date()
+    stored = days.stored_on(session, today)
+    market = load_calendar(session).session(today)
+    if stored is None or market is None or now >= market.closes_at:
         return 0
     found = [a for a in derive.from_day(_read(stored)) if not _exists(session, key(a))]
     return _write(session, [a for a in found if not _told(session, a)], now)
