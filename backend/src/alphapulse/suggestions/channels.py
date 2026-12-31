@@ -102,7 +102,9 @@ def _chosen(suggestion: Suggestion, prefs: Prefs, channel: NotificationChannel) 
     an alert whose figures this code cannot read still goes. One of no known type does not:
     nothing says he wants it there.
     """
-    named = None if suggestion.detail is None else suggestion.detail.get("alert")
+    # Whatever JSON the row holds, one odd row must not stop the rest from going out.
+    detail: object = suggestion.detail
+    named = detail.get("alert") if isinstance(detail, dict) else None
     found = next((t for t in AlertType if t.value == named), None)
     return found is not None and channel in prefs[found]
 
@@ -264,6 +266,8 @@ def deliver(
         return 0
     if bot is None:
         # Said on one suggestion, where the inbox shows it, rather than on every one.
+        if not _claim(session, pending[0], NotificationChannel.TELEGRAM):
+            return 0
         _record(session, pending[0], NotificationChannel.TELEGRAM, now, unusable)
         session.commit()
         log.warning("Telegram is not set up", extra={"reason": unusable})
@@ -412,6 +416,8 @@ def deliver_grok(
         return 0
     if webhook is None:
         first = (urgent or digest)[0][0]
+        if not _claim(session, first, NotificationChannel.GROK_BOT):
+            return 0
         _record(session, first, NotificationChannel.GROK_BOT, now, unusable)
         session.commit()
         log.warning("Grok Bot is not set up", extra={"reason": unusable})

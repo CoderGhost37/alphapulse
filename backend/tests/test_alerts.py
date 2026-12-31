@@ -549,13 +549,14 @@ def test_telegram_sends_nothing_turned_off_or_dismissed_during_a_run(
 def test_an_alert_this_code_cannot_read_goes_by_its_type_and_not_without_one(
     session: Session, tmp_path: Path
 ) -> None:
-    calls = [Hold(instrument(session, n), D(10), facts(55)) for n in range(1, 4)]
+    calls = [Hold(instrument(session, n), D(10), facts(55)) for n in range(1, 5)]
     store_day(session, TODAY, *calls)
     build(session, at(9, 5), JOBS)
-    known, off, unknown = alert_rows(session)
+    known, off, unknown, odd = alert_rows(session)
     known.detail = {"alert": "stop_met", "new_field": 1}
     off.detail = {"alert": "big_move", "new_field": 1}
     unknown.detail = {"alert": "from_a_later_version"}
+    odd.detail = ["not", "an", "object"]  # type: ignore[assignment]
     prefs = dict(channel_prefs(session))
     prefs[AlertType.BIG_MOVE] = frozenset()
     set_channel_prefs(session, prefs, now=at(8, 0))
@@ -591,6 +592,43 @@ def test_what_goes_on_from_day_to_day_is_told_once_until_it_ends(session: Sessio
     # The sale can go now, and the buy waits near the top of the board again.
     assert told(session, days[3], placed, blocked) == ["stop_met", "buy_blocked"]
     assert told(session, days[4], placed, blocked) == []
+
+
+def test_shares_of_a_sale_that_could_not_go_before_are_told_when_they_can(
+    session: Session,
+) -> None:
+    stock = instrument(session, 1)
+    days = [date(2026, 12, 28) + timedelta(days=n) for n in range(5)]
+
+    def sale(held: int, shares: int) -> Sell:
+        return Sell(stock, D(held), facts(30, -1), MarketOrder(shares, D(shares)), None)
+
+    # Four of ten can go; he has not sold them, then he sells one of them.
+    assert told(session, days[0], sale(10, 4)) == ["stop_met"]
+    assert told(session, days[1], sale(10, 4)) == []
+    assert told(session, days[2], sale(9, 3)) == []
+    # He sells the other three, and two of the six that waited can go.
+    assert told(session, days[3], sale(6, 2)) == ["stop_met"]
+    assert told(session, days[4], sale(6, 6)) == ["stop_met"]
+
+
+def test_a_broken_setup_is_left_to_the_job_already_saying_so(
+    clean_ops: Engine, tmp_path: Path
+) -> None:
+    two_stops(clean_ops)
+    missing = Settings(
+        telegram_bot_token_file=tmp_path / "none",
+        telegram_chat_id=str(CHAT_ID),
+        grok_webhook_url=URL,
+        grok_webhook_secret_file=tmp_path / "none",
+    )
+    with Session(clean_ops) as other, Session(clean_ops) as session:
+        other.execute(select(Suggestion).order_by(Suggestion.id).limit(1).with_for_update())
+        assert deliver(session, missing, at(9, 5)) == 0
+        assert deliver_grok(session, missing, at(9, 5)) == 0
+        other.commit()
+        assert deliver(session, missing, at(9, 6)) == 1
+        assert deliver_grok(session, missing, at(9, 6)) == 1
 
 
 def test_what_began_on_a_day_never_alerted_is_still_told(session: Session) -> None:

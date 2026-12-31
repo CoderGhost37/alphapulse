@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.alerts import derive
-from alphapulse.alerts.detail import ALERT, Alert, BigMove, DayAlert, day_key, events, key
+from alphapulse.alerts.detail import ALERT, Alert, BigMove, DayAlert, day_key, key, says_more
 from alphapulse.alerts.words import action, headline
 from alphapulse.clock import IST
 from alphapulse.daily import store as days
@@ -81,7 +81,7 @@ def _told(session: Session, alert: DayAlert) -> bool:
         same = [
             a
             for a in derive.from_day(_read(before))
-            if (a.alert, a.isin) == (alert.alert, alert.isin) and events(alert) <= events(a)
+            if a.isin == alert.isin and not says_more(alert, a)
         ]
         if not same:
             return False

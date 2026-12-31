@@ -126,17 +126,20 @@ def day_key(alert: DayAlert, trade_date: date) -> str:
     return f"alert:{alert.alert}:{trade_date.isoformat()}:{alert.isin}"
 
 
-def events(alert: DayAlert) -> frozenset[str]:
-    """What the alert tells him. The same again on the next stored day is no news, while a
-    second reason, or a waiting sale that can now be placed, is.
+def says_more(alert: DayAlert, before: DayAlert) -> bool:
+    """Whether the alert tells him something the same alert of an earlier stored day did not.
+    Its going on is no news. A second reason is, and so are shares of a sale that could not go
+    then: more than that day's sale has left once the shares he sold since are taken off.
     """
-    match alert:
-        case StopMet(shares=0):
-            return frozenset({"down"})
-        case StopMet():
-            return frozenset({"down", "placed"})
-        case DropOutRisk():
-            reasons = {"rank": alert.near_rank, "pool_edge": alert.near_pool_edge}
-            return frozenset(name for name, near in reasons.items() if near)
-        case BuyBlocked():
-            return frozenset({"waits"})
+    match alert, before:
+        case StopMet(), StopMet():
+            sold = max(Decimal(0), before.held - alert.held)
+            return alert.shares > max(Decimal(0), before.shares - sold)
+        case DropOutRisk(), DropOutRisk():
+            return (alert.near_rank and not before.near_rank) or (
+                alert.near_pool_edge and not before.near_pool_edge
+            )
+        case BuyBlocked(), BuyBlocked():
+            return False
+        case _:
+            return True
