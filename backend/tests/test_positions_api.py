@@ -622,6 +622,44 @@ def test_an_adjusted_history_withholds_every_figure_it_would_shrink(
     withheld(get(at(tuesday, 9, 5)))
 
 
+def test_an_adjusted_history_of_a_stock_today_makes_no_call_on_is_withheld(
+    clean_ops: Engine, held: int, redis: Redis
+) -> None:
+    # Under 200 sessions of prices, so Today keeps its close and no call.
+    with Session(clean_ops) as session:
+        session.execute(
+            delete(PriceBar).where(
+                PriceBar.instrument_id == held,
+                PriceBar.starts_at < datetime(2025, 3, 3, tzinfo=IST),
+            )
+        )
+        session.commit()
+    built(clean_ops)
+    (before,) = get(at(MONDAY, 10))["positions"]
+    assert before["call"]["verb"] == "no_call" and before["value"] is not None
+    adjusted_tenfold(clean_ops, held, MONDAY)
+    withheld(get(at(MONDAY, 10)))
+
+
+def test_an_adjusted_history_of_a_gold_etf_is_withheld(
+    clean_ops: Engine, ids: dict[int, int], redis: Redis
+) -> None:
+    with Session(clean_ops) as session:
+        sync_tax_rules(session, now=NOW)
+        account = demat(session)
+        gold = instrument(session, GOLDBEES, "GOLDBEES", AssetClass.GOLD)
+        close(session, gold, THURSDAY, "60")
+        close(session, gold, SIGNAL, "60.50")
+        trade(session, account, GOLDBEES, entry(BUY, FIRST_BUY, "100", "50", stt_paid=False))
+        session.commit()
+        iid = gold.id
+    sync(clean_ops, at(MONDAY, 8, 52), {iid: "100"})
+    run(clean_ops, at(MONDAY, 9))
+    assert get(at(MONDAY, 10))["positions"][0]["value"] == "6050.00"
+    adjusted_tenfold(clean_ops, iid, MONDAY)
+    withheld(get(at(MONDAY, 10)))
+
+
 def test_a_split_on_file_settles_an_adjusted_history(
     clean_ops: Engine, held: int, redis: Redis
 ) -> None:

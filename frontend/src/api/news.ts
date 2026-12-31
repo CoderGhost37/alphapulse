@@ -1,4 +1,5 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
+import { usePortfolioAccess } from './auth'
 import { api } from './client'
 import type { components } from './schema'
 
@@ -20,10 +21,13 @@ export interface NewsFilter {
 /**
  * Stored items newest first, a page at a time. Read again whenever shown, as the jobs add items
  * through the day. With `keepPrevious` the last filter's items stay while another's load, so the
- * filters stay on screen.
+ * filters stay on screen. The api names what he holds while the portfolio shows, so nothing is asked
+ * before the lock is known: an answer kept from before could outlive the unlock.
  */
 export function useNews({ source, isin }: NewsFilter, { keepPrevious = false } = {}) {
+  const access = usePortfolioAccess()
   return useInfiniteQuery({
+    enabled: access !== 'unknown' && access !== 'unread',
     queryKey: ['news', source ?? '', isin ?? ''],
     staleTime: 0,
     placeholderData: keepPrevious ? keepPreviousData : undefined,

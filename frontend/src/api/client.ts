@@ -12,7 +12,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   unauthorized = handler
 }
 
-/** The app shell sets this to take the portfolio off the page when the api says it is locked. */
+/** The app shell sets this to lock this browser's screens when the api says the portfolio is locked. */
 export function setPortfolioLockedHandler(handler: (() => void) | null) {
   portfolioLocked = handler
 }

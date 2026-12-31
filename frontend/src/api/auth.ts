@@ -108,6 +108,21 @@ function lockHere(queryClient: QueryClient) {
   return queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== AUTH_STATE[0] })
 }
 
+/**
+ * What to do when the api refuses a portfolio read as locked, whatever this browser last heard: it
+ * hides and forgets first and then asks, so a failed read of the login state leaves nothing on
+ * the page.
+ */
+export function hidePortfolio(queryClient: QueryClient) {
+  const state = queryClient.getQueryData<AuthState>(AUTH_STATE)
+  if (state?.portfolio_lock_set && !state.portfolio_unlocked) return
+  if (state) {
+    queryClient.setQueryData<AuthState>(AUTH_STATE, { ...state, portfolio_lock_set: true })
+    void lockHere(queryClient)
+  }
+  void queryClient.invalidateQueries({ queryKey: AUTH_STATE })
+}
+
 const LOCKED_KEY = 'alphapulse.portfolioLockedAt'
 
 /** The browser tells every other tab of a storage write, and not this one. */

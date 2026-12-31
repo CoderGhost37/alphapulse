@@ -239,8 +239,8 @@ describe('Positions that are not the whole book', () => {
     await waitFor(() => expect(screen.queryByRole('table', { name: 'Each holding' })).not.toBeInTheDocument())
 
     vi.stubGlobal('fetch', refused(500))
-    void queryClient.refetchQueries({ queryKey: POSITIONS })
-    expect(await screen.findByText('Your positions could not be loaded.')).toBeInTheDocument()
+    await queryClient.refetchQueries()
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
     expect(screen.queryByText('STOCK3')).not.toBeInTheDocument()
   })
 
@@ -319,6 +319,24 @@ describe('Positions once the unlock ends', () => {
     } finally {
       onlineManager.setOnline(true)
     }
+  })
+
+  it('locks every screen when the api refuses one read, though the login state then fails', async () => {
+    stubUnlocked(Date.now() + 3_600_000)
+    const { queryClient } = renderApp('/portfolio/positions', { readAuth: true })
+    await screen.findByRole('table', { name: 'Each holding' })
+    queryClient.setQueryData(['holdings'], { read: 'while unlocked' })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => (new URL(request.url).pathname === '/api/positions' ? json({ detail: 'locked' }, 423) : json({ detail: 'down' }, 500))),
+    )
+    await act(() => queryClient.refetchQueries({ queryKey: POSITIONS }))
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+    expect(screen.queryByText('STOCK3')).not.toBeInTheDocument()
+    expect(queryClient.getQueryData(['holdings'])).toBeUndefined()
+    // A refused read of the positions keeps nothing of the last one.
+    expect(queryClient.getQueryData(POSITIONS) ?? null).toBeNull()
   })
 
   it('treats an unlock with no deadline as locked', async () => {

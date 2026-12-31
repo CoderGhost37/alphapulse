@@ -251,10 +251,19 @@ describe('a lock that could not be read', () => {
   })
 
   it('shows no news, which would name what he holds', async () => {
-    stubUnread({ '/api/news': { sources: [], followed: [{ isin: 'INE1', symbol: 'HELDCO', name: 'Held', held: true, watched: false, candidate_state: null }], items: [], total: 0 } })
+    const NEWS = { sources: [], followed: [{ isin: 'INE1', symbol: 'HELDCO', name: 'Held', held: true, watched: false, candidate_state: null }], items: [], total: 0, next_offset: null }
+    const asked = stubUnread({ '/api/news': NEWS })
     renderApp('/market/news', { readAuth: true })
     expect(await screen.findByText(UNREAD)).toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByText('Loading the news.')).not.toBeInTheDocument())
+    expect(asked).not.toContain('/api/news')
+
+    // Once the lock is read, the news is asked for then, and answers as the api does while locked.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => json(new URL(request.url).pathname === '/api/auth/state' ? LOCKED : { ...NEWS, followed: [] })),
+    )
+    screen.getByRole('button', { name: 'Try again' }).click()
+    expect(await screen.findByRole('region', { name: 'Feed' })).toBeInTheDocument()
     expect(screen.queryByText(/HELDCO/)).not.toBeInTheDocument()
   })
 

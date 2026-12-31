@@ -610,20 +610,24 @@ def _closes_on(session: Session, ids: Collection[int], day: date) -> dict[int, D
 def _adjusted_after(
     session: Session, instruments: Mapping[int, Instrument], since: date, today: date
 ) -> dict[int, date]:
-    """The newest session from `since` on whose stored close is no longer the one Today's calls
-    of the next day used: the price history was adjusted after it. A new day's calls use the
-    adjusted closes, so the latest stored day alone would hide it after one night.
+    """The newest session from `since` on whose stored close is no longer the one a Today day
+    kept: the price history was adjusted after it. A new day keeps the adjusted closes, so the
+    latest stored day alone would hide it after one night. A day keeps a close for each call, for
+    a stock with no call and for each gold or silver ETF.
     """
     by_isin = {row.isin: i for i, row in instruments.items()}
-    calls = func.jsonb_array_elements(DailyDay.body["day"]["calls"]).table_valued(
-        column("value", DailyDay.body.type), name="calls", joins_implicitly=True
-    )
-    call = calls.c.value
-    isin = call["stock"]["isin"].astext
+    kept = func.jsonb_array_elements(
+        DailyDay.body["day"]["calls"].concat(DailyDay.body["hedge"])
+    ).table_valued(column("value", DailyDay.body.type), name="kept", joins_implicitly=True)
+    row = kept.c.value
+    isin = func.coalesce(row["stock"]["isin"].astext, row["isin"].astext)
+    used_close = func.coalesce(row["facts"]["close"].astext, row["close"]["price"].astext)
+    # A close with no call may be older than the session.
+    used_on = func.coalesce(cast(row["close"]["day"].astext, Date), DailyDay.prices_session)
     rows = session.execute(
-        select(isin, DailyDay.prices_session, call["facts"]["close"].astext, PriceBar.close)
+        select(isin, used_on, used_close, PriceBar.close)
         .select_from(DailyDay)
-        .join(calls, literal(True))
+        .join(kept, literal(True))
         .join(Instrument, Instrument.isin == isin)
         .join(
             PriceBar,
@@ -631,14 +635,14 @@ def _adjusted_after(
                 PriceBar.instrument_id == Instrument.id,
                 PriceBar.timeframe == Timeframe.DAY,
                 PriceBar.starts_at >= datetime.combine(since, time(), IST),
-                cast(func.timezone(IST.key, PriceBar.starts_at), Date) == DailyDay.prices_session,
+                cast(func.timezone(IST.key, PriceBar.starts_at), Date) == used_on,
             ),
         )
         .where(
             DailyDay.prices_session >= since,
             DailyDay.trade_date <= today,
             Instrument.id.in_(instruments),
-            call["facts"]["close"].astext.is_not(None),
+            used_close.is_not(None),
         )
     )
     found: dict[int, date] = {}

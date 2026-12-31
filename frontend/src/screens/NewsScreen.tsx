@@ -85,15 +85,14 @@ export function NewsScreen() {
         title="News"
         description={`The last ${NEWS_DAYS} days from Upstox for the stocks you hold, the fund picks and the names on your watchlist or in research, and from the official SEBI, RBI and PIB feeds. Headlines, summaries and links as each source sent them; AlphaPulse never fetches the articles.`}
       />
-      {news.isPending && <LoadingSkeleton shapes={['list']}>Loading the news.</LoadingSkeleton>}
+      {news.isPending && access !== 'unread' && <LoadingSkeleton shapes={['list']}>Loading the news.</LoadingSkeleton>}
       {news.isError && (
         <p role="alert" className={styles.error}>
           {news.error.message}
         </p>
       )}
-      {/* The names followed and their news say what he holds. */}
       {access === 'unread' && <AccessUnread />}
-      {first && access !== 'unread' && (
+      {first && (
         <Card title="Feed" description={`${first.total} ${first.total === 1 ? 'item' : 'items'}, newest first.`}>
           <div className={styles.controls}>
             <SourceFilter sources={first.sources} chosen={source} onChoose={(value) => choose('source', value)} />
