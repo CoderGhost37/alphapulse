@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { api } from './client'
 import { restartLive } from './live'
 import type { components } from './schema'
@@ -14,9 +15,9 @@ function detail(error: unknown): string | null {
   return null
 }
 
-/** Whether the unlock in a login state has run out by this device's clock. */
-function expired({ unlocked_until }: AuthState): boolean {
-  return unlocked_until !== null && Date.parse(unlocked_until) <= Date.now()
+/** Whether the unlock in a login state has run out by this device's clock. One with no end could never be ended here, so it counts as run out. */
+function expired({ portfolio_lock_set, portfolio_unlocked, unlocked_until }: AuthState): boolean {
+  return portfolio_lock_set && portfolio_unlocked && !(Date.parse(unlocked_until ?? '') > Date.now())
 }
 
 /** The login state. An unlock already past its end reads as locked, so an answer that was slow or a clock that differs from the api's cannot open the portfolio again. */
@@ -65,6 +66,7 @@ function useEndSessions(path: '/api/auth/logout' | '/api/auth/logout-everywhere'
       if (response.status !== 204) throw new Error(`The api answered HTTP ${response.status}.`)
     },
     onSuccess: () => {
+      tellOtherTabs('logout')
       queryClient.removeQueries()
     },
   })
@@ -75,16 +77,16 @@ export const useLogoutEverywhere = () => useEndSessions('/api/auth/logout-everyw
 
 /**
  * Whether this browser may see the portfolio. `open` when no portfolio lock is set, so a login
- * is enough. `unknown` until the api has said.
+ * is enough. `unknown` until the api has said, `unread` when it could not be asked.
  */
-export type PortfolioAccess = 'unknown' | 'open' | 'locked' | 'unlocked'
+export type PortfolioAccess = 'unknown' | 'unread' | 'open' | 'locked' | 'unlocked'
 
 export function usePortfolioAccess(): PortfolioAccess {
   const { data, isError } = useAuthState()
-  // With no reading the screens ask anyway: the api refuses what this browser may not see.
-  if (!data) return isError ? 'open' : 'unknown'
+  // With no reading there is no deadline to hold this browser to, so nothing private shows.
+  if (!data) return isError ? 'unread' : 'unknown'
   if (!data.portfolio_lock_set) return 'open'
-  return data.portfolio_unlocked ? 'unlocked' : 'locked'
+  return data.portfolio_unlocked && !expired(data) ? 'unlocked' : 'locked'
 }
 
 /** Whether the parts that read the portfolio should render and ask the api. */
@@ -130,6 +132,35 @@ export function dropPortfolioReads(queryClient: QueryClient) {
   void queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== AUTH_STATE[0] })
 }
 
+const LOCKED_KEY = 'alphapulse.portfolioLockedAt'
+
+/** The browser tells every other tab of a storage write, and not this one. */
+function tellOtherTabs(what: 'locked' | 'logout') {
+  try {
+    localStorage.setItem(LOCKED_KEY, `${what} ${Date.now()}`)
+  } catch {
+    // With browser storage blocked, another tab learns of the lock at its next read.
+  }
+}
+
+/** Hides the portfolio as soon as another tab of this browser locks it, and goes to log in as soon as one logs out, offline too. */
+export function useOtherTabsLock() {
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    const heard = (event: StorageEvent) => {
+      if (event.key !== LOCKED_KEY) return
+      if (event.newValue?.startsWith('logout')) {
+        // The shell leaves for the login screen on this, with or without a portfolio lock.
+        queryClient.setQueryData<AuthState>(AUTH_STATE, (state) => state && { ...state, authenticated: false, portfolio_unlocked: false, unlocked_until: null })
+        queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== AUTH_STATE[0] })
+        void queryClient.invalidateQueries({ queryKey: AUTH_STATE })
+      } else hidePortfolio(queryClient)
+    }
+    window.addEventListener('storage', heard)
+    return () => window.removeEventListener('storage', heard)
+  }, [queryClient])
+}
+
 export function useUnlockPortfolio() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -155,6 +186,7 @@ export function useLockPortfolio() {
       if (response.status !== 204) throw new Error(`The api answered HTTP ${response.status}.`)
     },
     onSuccess: () => {
+      tellOtherTabs('locked')
       restartLive()
       markLocked(queryClient)
     },

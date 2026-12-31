@@ -1,6 +1,7 @@
 import { Layers } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { showsPortfolio, usePortfolioAccess } from '../api/auth'
 import { useFundPicks, type FundPick, type FundPicks, type PicksMonth, type PicksMover } from '../api/picks'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { DataTable, type Column } from '../components/DataTable'
@@ -130,13 +131,14 @@ function Lists({ picks, list }: { picks: FundPicks; list: ListId }) {
 }
 
 function ListBody({ picks, list }: { picks: FundPicks; list: ListId }) {
+  const mayShow = showsPortfolio(usePortfolioAccess())
   const now = formatMonthName(picks.month.month, { year: false })
   const before = picks.month.previous_month ? formatMonthName(picks.month.previous_month, { year: false }) : null
   switch (list) {
     case 'top':
       return (
         <>
-          <Table caption={`${formatMonthName(picks.month.month)} top ${picks.picks.length} stocks`} columns={topColumns(before, picks.picks)} rows={picks.picks} />
+          <Table caption={`${formatMonthName(picks.month.month)} top ${picks.picks.length} stocks`} columns={topColumns(before, picks.picks, mayShow)} rows={picks.picks} />
           <p className={styles.note}>
             {before ? `Arrows show places gained or lost since ${before}. ` : ''}Schemes that bought and schemes that sold count the schemes that bought or sold
             shares of each stock in {now}.
@@ -227,9 +229,9 @@ function company(row: { name: string }) {
   return <span className={styles.company}>{row.name}</span>
 }
 
-function topColumns(before: string | null, rows: readonly FundPick[]): Column<FundPick>[] {
+function topColumns(before: string | null, rows: readonly FundPick[], mayShow: boolean): Column<FundPick>[] {
   // The api leaves `held` out while the portfolio is locked, and the column goes with it.
-  const holdings = rows.every((row) => row.held !== null)
+  const holdings = mayShow && rows.every((row) => row.held !== null)
   const columns: Column<FundPick>[] = [
     { id: 'rank', header: 'Rank', cell: (row) => <RankCell row={row} before={before} /> },
     { id: 'company', header: 'Company', cell: company },

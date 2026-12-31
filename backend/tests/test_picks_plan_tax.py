@@ -5,7 +5,7 @@ cess, with nothing realised. Listed shares are taxed 20% short-term and 12.5% lo
 ₹1.25 lakh yearly exemption.
 """
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from ledger_seed import (
@@ -295,3 +295,24 @@ def test_waiting_saves_nothing_while_a_sale_is_not_estimated(
 
     sale = found.sales[infy.id]
     assert (sale.long_term_on, sale.wait_saves, found.unestimated) == (date(2026, 12, 2), None, 1)
+
+
+def test_a_sale_entered_by_hand_today_uses_its_lots_before_the_planned_one(
+    session: Session, account: Account
+) -> None:
+    tcs = holding(
+        session,
+        account,
+        TCS,
+        "TCS",
+        [(date(2024, 1, 10), "100", "100"), (TODAY - timedelta(days=60), "100", "150")],
+    )
+    trade(session, account, TCS, entry(SELL, TODAY, "100", "200"))
+    synced(session, [(tcs, "100")])
+
+    found = sell(session, account, (tcs, "100", "200"))
+
+    # The 100 long-term shares are already sold, so the plan sells the short-term ones.
+    assert (found.sales[tcs.id].long_gain, found.sales[tcs.id].short_gain) == (D(0), D(5000))
+    # 20% of 5,000 is 1,000, and cess 40.
+    assert found.tax == D(1040)

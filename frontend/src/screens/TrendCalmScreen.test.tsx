@@ -71,7 +71,7 @@ const OIL_TITLE = 'Oil against a year earlier'
 describe('Midcap Trend 20', () => {
   it('opens under its own name, and each page asks for its own rule and money', async () => {
     const asked = stubRules({ trend20: page(), midcap20: midcapPage() })
-    const { router } = renderApp('/trend-20')
+    const { router } = renderApp('/trend-20', { readAuth: true })
     expect(await screen.findByRole('heading', { level: 1, name: 'Trend 20' })).toBeInTheDocument()
     await screen.findByRole('region', { name: 'What to do' })
     await waitFor(() => expect(asked).toEqual({ pages: ['trend20'], advices: ['trend20'] }))
@@ -89,7 +89,7 @@ describe('Midcap Trend 20', () => {
   it('puts what the research found beside the rule, the members, the record and the fall', async () => {
     const found = midcapPage()
     stubRules({ trend20: page(), midcap20: found })
-    renderApp('/midcap-trend-20')
+    renderApp('/midcap-trend-20', { readAuth: true })
     expect(await screen.findByRole('region', { name: 'The exact rule' })).toHaveTextContent(found.notes.pool!)
     expect(screen.getByRole('region', { name: 'The 20' })).toHaveTextContent(found.notes.members!)
     expect(screen.getByRole('region', { name: 'How the rule has done' })).toHaveTextContent(found.notes.record!)
@@ -99,7 +99,7 @@ describe('Midcap Trend 20', () => {
   it('marks a stock the other rule holds, among the 20 and in what to do', async () => {
     const both = MEMBERS[0]!.isin
     stubRules({ trend20: page({ shared: [both] }), midcap20: midcapPage({ shared: [both] }) }, advice({ shared: [both, 'INEMARUTI01'] }))
-    const { unmount } = renderApp('/trend-20')
+    const { unmount } = renderApp('/trend-20', { readAuth: true })
     const members = within(await screen.findByRole('region', { name: 'The 20' }))
     expect(members.getAllByText('Also in Midcap Trend 20')).toHaveLength(1)
     expect(members.getByText('Also in Midcap Trend 20').closest('tr')).toHaveTextContent('Multi Commodity')
@@ -107,7 +107,7 @@ describe('Midcap Trend 20', () => {
     expect((await todo.findAllByText('Also in Midcap Trend 20')).map((mark) => mark.closest('li')?.textContent?.slice(0, 13))).toEqual(['Maruti Suzuki', 'Multi Commodi'])
     unmount()
 
-    renderApp('/midcap-trend-20')
+    renderApp('/midcap-trend-20', { readAuth: true })
     expect(await within(await screen.findByRole('region', { name: 'The 20' })).findAllByText('Also in Trend 20')).toHaveLength(1)
   })
 
@@ -125,7 +125,7 @@ describe('Midcap Trend 20', () => {
 describe('The oil note', () => {
   it('says on Trend 20 how Brent in rupees stands against a year earlier, and what the research found at 1.20 or above', async () => {
     stubRules({ trend20: page(), midcap20: midcapPage() })
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const note = within(await screen.findByRole('region', { name: OIL_TITLE }))
     expect(note.getByText('Brent in rupees, October 2026 average: 2.08 times October 2025 (FRED).')).toBeInTheDocument()
     expect(note.getByText(/^The research looked at a cap at 1\.20 or above: at such reviews Trend 20 bought only until it held 10 stocks/)).toHaveTextContent(
@@ -136,7 +136,7 @@ describe('The oil note', () => {
 
   it('is not on the midcap page', async () => {
     stubRules({ trend20: page(), midcap20: midcapPage() })
-    renderApp('/midcap-trend-20')
+    renderApp('/midcap-trend-20', { readAuth: true })
     await screen.findByRole('region', { name: 'The 20' })
     expect(screen.queryByRole('region', { name: OIL_TITLE })).not.toBeInTheDocument()
     expect(screen.queryByText(/Brent in rupees/)).not.toBeInTheDocument()
@@ -150,7 +150,7 @@ describe('The oil note', () => {
     expect(oilLines({ month: '2026-09', year_before: '2025-09', ratio: 1.2 })[1]).toMatch(/^The research looked at a cap at 1\.20 or above: at such reviews/)
 
     stubRules({ trend20: page({ oil: null }), midcap20: midcapPage() })
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const note = await screen.findByRole('region', { name: OIL_TITLE })
     expect(note).toHaveTextContent('Oil comparison unavailable: FRED has not published both series for a month and the year before.')
     expect(note).not.toHaveTextContent('The research looked')
@@ -161,7 +161,7 @@ describe('Trend 20, round 4', () => {
   it('keeps the sizes lead when the review waiting for prices is the one the advice is for', async () => {
     const waiting = { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-12-01' }
     stub(page({ waiting }), advice({ waiting, review_date: '2026-12-01' }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/sized until 31 Dec 2099/)).toBeInTheDocument()
     expect(todo.queryByText(/is waiting for the closes of/)).not.toBeInTheDocument()
@@ -169,7 +169,7 @@ describe('Trend 20, round 4', () => {
 
   it('says a review whose trade date has come is waiting for its prices, never to start then', async () => {
     stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, next_review: '2020-06-01', buys: [], held: [], left: [] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText('The review that trades on 1 Jun 2020 is waiting for its prices.')).toBeInTheDocument()
     expect(todo.queryByText(/Start then/)).not.toBeInTheDocument()
@@ -195,7 +195,7 @@ describe('Trend 20, round 4', () => {
           return json({})
         }),
       )
-      renderApp('/trend-20')
+      renderApp('/trend-20', { readAuth: true })
       await screen.findByRole('region', { name: 'What to do' })
       await waitFor(() => expect([pages, advices]).toEqual([1, 1]))
 
@@ -212,7 +212,7 @@ describe('Trend 20, round 4', () => {
 
   it('says who joins and leaves at a review still to trade', async () => {
     stub(page({ review: { ...page().review, open: true, trade_date: '2099-12-01', signal_date: '2099-11-30' } }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const members = within(await screen.findByRole('region', { name: 'The 20' }))
     expect(members.getByText(/Joins at this review:/)).toBeInTheDocument()
     expect(members.getByText(/Leaves at this review:/)).toBeInTheDocument()
@@ -238,7 +238,7 @@ describe('Trend 20, round 3', () => {
           return json({})
         }),
       )
-      renderApp('/trend-20')
+      renderApp('/trend-20', { readAuth: true })
       const todo = within(await screen.findByRole('region', { name: 'What to do' }))
       expect(await todo.findByText(/Start then\./)).toBeInTheDocument()
 
@@ -256,13 +256,13 @@ describe('Trend 20, round 3', () => {
 
   it('says a fresh Groww sync brings the sizes back during the review', async () => {
     stub(page(), advice({ sizing: false, sizes_until: null, groww_waiting: 'stale_groww_sync', window_ends: '2026-12-30' }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     expect(await screen.findByText(/A fresh sync brings them back during this review, until 30 Dec 2026/)).toBeInTheDocument()
   })
 
   it('names a review waiting for prices instead of a date that has passed', async () => {
     stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, review_date: '2026-06-01', next_review: '2026-12-01', waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-11-30' }, left: [] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/The review that trades on 1 Dec 2026 is waiting for the closes of 30 Nov 2026/)).toBeInTheDocument()
     expect(todo.queryByText(/Start then/)).not.toBeInTheDocument()
@@ -270,14 +270,14 @@ describe('Trend 20, round 3', () => {
 
   it('shows one header line for an open review waiting for its trade session', async () => {
     stub(page({ review: { ...page().review, open: true, trade_date: '2026-12-01', signal_date: '2026-11-30' }, waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-12-01' } }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     expect(await screen.findByText(/The review of 1 Dec 2026 is open/)).toHaveTextContent('its entry prices fill in once the prices of 1 Dec 2026 are stored')
     expect(screen.queryByText(/is waiting for the closes of/)).not.toBeInTheDocument()
   })
 
   it('says a stock leaves at a review still to trade', async () => {
     stub(page({ review: { ...page().review, open: true, trade_date: '2099-12-01', signal_date: '2099-11-30' } }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const members = within(await screen.findByRole('region', { name: 'The 20' }))
     expect(members.getByText(/Leaves at this review:/)).toBeInTheDocument()
     expect(members.queryByText(/Left at this review:/)).not.toBeInTheDocument()
@@ -285,7 +285,7 @@ describe('Trend 20, round 3', () => {
 
   it('says a stale price is waiting and sizes nothing for it', async () => {
     stub(page(), advice({ buys: [buy('Multi Commodity', { sizing: 'stale_price', shares: null, amount: null, charges: null, price: { close: '700', close_date: '2026-11-20' } })] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText('Price waiting: the last close is from 20 Nov 2026')).toBeInTheDocument()
   })
@@ -294,7 +294,7 @@ describe('Trend 20, round 3', () => {
 describe('Trend 20, round 2', () => {
   it('words a leaver of a review still to trade as leaving on that date, with no sell line', async () => {
     stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, upcoming_trade: '2026-12-01', left: [{ ...advice().left[0]!, pending: true }] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/Leaves the list on 1 Dec 2026/)).toBeInTheDocument()
     expect(todo.queryByText('If you bought it for this rule, sell all of it.')).not.toBeInTheDocument()
@@ -302,7 +302,7 @@ describe('Trend 20, round 2', () => {
 
   it('does not say he holds none from a stale sync', async () => {
     stub(page(), advice({ sizing: false, sizes_until: null, groww_waiting: 'stale_groww_sync', left: [{ ...advice().left[0]!, quantity: null }] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/A fresh sync brings them back during this review/)).toBeInTheDocument()
     expect(todo.queryByText('You hold none.')).not.toBeInTheDocument()
@@ -312,21 +312,21 @@ describe('Trend 20, round 2', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-11-30T12:00:00+05:30'))
     stub(page(), advice({ sizing: false, sizes_until: null, in_window: false, groww_waiting: 'stale_groww_sync', next_review: '2026-12-01', left: [] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     expect(await screen.findByText('The next review is on 1 Dec 2026. Start then.')).toBeInTheDocument()
     expect(screen.queryByText(/Groww last synced/)).not.toBeInTheDocument()
   })
 
   it('says why a young winner far down the ranks is kept', async () => {
     stub(page(), advice({ buys: [buy('Multi Commodity', { reason: { signal_date: '2026-11-30', kept_young: true, rank: 133, r12_pct: '12.0', universe_size: 200 } })] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/133rd strongest trend of 200\); kept: it is under a year old and above its entry price, so it stays whatever its rank/, {}, { timeout: 5000 })).toBeInTheDocument()
   })
 
   it('puts three short warnings beside the return and the worst fall, and labels each record table by its heading', async () => {
     stub(page())
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const record = within(await screen.findByRole('region', { name: 'How the rule has done' }))
     const warnings = within(record.getByRole('list', { name: 'Read with these' }))
     expect(warnings.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
@@ -348,7 +348,7 @@ describe('Trend 20, round 2', () => {
       const today = istDateOf(Date.now())
       const left = advice().left[0]!
       const seen = stub(page(), advice({ sizes_until: today, left: [{ ...left, own: { sell_now: '3', waits: [], behind: '0' } }] }))
-      renderApp('/trend-20')
+      renderApp('/trend-20', { readAuth: true })
       const todo = within(await screen.findByRole('region', { name: 'What to do' }))
       expect(await todo.findByText('Buy 10 shares')).toBeInTheDocument()
       expect(todo.getByText(/sell all of it: by your trades/)).toBeInTheDocument()
@@ -379,7 +379,7 @@ describe('Trend 20', () => {
         rule_version: 3,
       }),
     )
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     expect(await screen.findByText('This list was first published here on 26 Nov 2026, from the review of 1 Jun 2026.')).toBeInTheDocument()
     expect(screen.getByText(/The review that trades on 1 Dec 2026 is waiting for the closes of 30 Nov 2026/)).toBeInTheDocument()
     expect(screen.getByText(/published under rule version 2, and the rule is now version 3/)).toBeInTheDocument()
@@ -387,7 +387,7 @@ describe('Trend 20', () => {
 
   it('sizes nothing while Groww has not synced, and says so', async () => {
     stub(page(), advice({ sizing: false, sizes_until: null, groww_waiting: 'no_groww_sync', holdings_as_of: null, groww_synced_at: null, held: [], buys: [buy('Multi Commodity', { sizing: 'not_sized', shares: null, amount: null, charges: null })], left: [{ ...advice().left[0]!, quantity: null }] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/Groww has not synced yet, so nothing is sized/)).toBeInTheDocument()
     expect(todo.queryByText(/^Buy /)).not.toBeInTheDocument()
@@ -396,14 +396,14 @@ describe('Trend 20', () => {
 
   it('names an open review still to trade instead of the one after it', async () => {
     stub(page(), advice({ sizing: false, sizes_until: null, upcoming_trade: '2026-12-01', next_review: '2027-06-01', buys: [], held: [], left: [] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     expect(await screen.findByText('The review that trades on 1 Dec 2026 is out. Start on that day.')).toBeInTheDocument()
     expect(screen.queryByText(/1 Jun 2027/)).not.toBeInTheDocument()
   })
 
   it('hides sizes once their last day has passed', async () => {
     stub(page(), advice({ sizes_until: '2020-01-01' }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/These sizes were for the days to 1 Jan 2020/)).toBeInTheDocument()
     expect(todo.queryByText('Buy 10 shares')).not.toBeInTheDocument()
@@ -423,7 +423,7 @@ describe('Trend 20', () => {
         return json({})
       }),
     )
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText('Buy 10 shares')).toBeInTheDocument()
 
@@ -439,19 +439,19 @@ describe('Trend 20', () => {
 
   it('counts his shares in words', async () => {
     stub(page(), advice({ held: [{ ...advice().held[0]!, quantity: '1250' }] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     expect(await screen.findByText('You hold 1,250 shares.')).toBeInTheDocument()
   })
 
   it('says so when no run is stored', async () => {
     stub(json({ detail: 'The Trend 20 job has not stored a run yet.' }, 404))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     expect(await screen.findByText('No run of the rule yet')).toBeInTheDocument()
   })
 
   it('heads the page with the rule, the latest and the next review', async () => {
     stub(page({ review: { ...page().review, open: true, trade_date: '2026-12-01', signal_date: '2026-11-30' }, restated: true }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     expect(await screen.findByText(/Twice a year the rule looks\. It holds the 20 steadiest risers\./)).toBeInTheDocument()
     expect(screen.getByText(/Next review:/)).toHaveTextContent('Latest review: 1 Dec 2026 · Next review: 1 Dec 2026')
     expect(screen.getByText(/The review of 1 Dec 2026 is open/)).toBeInTheDocument()
@@ -460,7 +460,7 @@ describe('Trend 20', () => {
 
   it('in the thirty days lists the leaver, then the buys, then what he holds', async () => {
     const seen = stub(page())
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     await todo.findByText('Left the list')
     const titles = todo.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
@@ -481,7 +481,7 @@ describe('Trend 20', () => {
 
   it('outside the thirty days sizes nothing and says when to start', async () => {
     stub(page(), advice({ sizing: false, buys: [buy('Multi Commodity', { sizing: 'not_sized', shares: null, amount: null, charges: null })], left: [] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText('The next review is on 1 Jun 2027. Start then.')).toBeInTheDocument()
     expect(todo.queryByText(/^Buy /)).not.toBeInTheDocument()
@@ -492,7 +492,7 @@ describe('Trend 20', () => {
     const user = userEvent.setup()
     localStorage.setItem('alphapulse.trendcalm.budget', '300000')
     const seen = stub(page())
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const field = await screen.findByLabelText('Rupees for this rule')
     expect(field).toHaveValue('300000')
     await user.clear(field)
@@ -508,7 +508,7 @@ describe('Trend 20', () => {
 
   it('while the portfolio is locked shows the unlock form and asks for no advice', async () => {
     const seen = stub(page(), advice(), { portfolio_lock_set: true })
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     expect(await screen.findByLabelText('Portfolio password')).toBeInTheDocument()
     expect(screen.queryByLabelText('Rupees for this rule')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'What to do' })).not.toBeInTheDocument()
@@ -518,7 +518,7 @@ describe('Trend 20', () => {
 
   it('shows the 20, the record beside the Nifty 50 with its worst fall, and every caveat', async () => {
     stub(page())
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const members = within(await screen.findByRole('region', { name: 'The 20' }))
     expect(members.getByRole('table', { name: "The rule's 20 stocks" })).toBeInTheDocument()
     expect(members.getByText('Multi Commodity')).toBeInTheDocument()
@@ -550,7 +550,7 @@ describe('Trend 20', () => {
         left: [{ ...left, quantity: '5', own: { sell_now: '2', waits: [{ quantity: '3', bought: '2026-02-03', long_term_from: '2027-02-04' }], behind: '1' } }],
       }),
     )
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/sell 2 shares now, your oldest: by your trades they are over a year old, or at or below what you paid\./)).toBeInTheDocument()
     expect(todo.getByText(/Keep the 3 shares bought on 3 Feb 2026 until 4 Feb 2027/)).toHaveTextContent('a sale before then is taxed at 20%, and from then at 12.5%')
@@ -562,14 +562,14 @@ describe('Trend 20', () => {
   it('says to sell all of a stock that left when every lot of his is old or at a loss', async () => {
     const left = advice().left[0]!
     stub(page(), advice({ left: [{ ...left, own: { sell_now: '3', waits: [], behind: '0' } }] }))
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     const todo = within(await screen.findByRole('region', { name: 'What to do' }))
     expect(await todo.findByText(/sell all of it: by your trades every share is over a year old, or at or below what you paid\./)).toBeInTheDocument()
   })
 
   it('warns how far the book fell beside the money', async () => {
     stub(page())
-    renderApp('/trend-20')
+    renderApp('/trend-20', { readAuth: true })
     expect(await screen.findByText(/In the replay this book fell by 63% at its worst, and nothing in the rule limits a fall/)).toBeInTheDocument()
   })
 })

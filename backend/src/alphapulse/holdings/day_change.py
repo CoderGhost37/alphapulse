@@ -9,7 +9,7 @@ price moves with the whole quantity, as a broker's day change does.
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 
 from sqlalchemy import func, select
@@ -49,7 +49,7 @@ def _percent(part: Decimal, whole: Decimal) -> Decimal | None:
         return (part / whole * 100).quantize(PERCENT, ROUND_HALF_EVEN)
 
 
-def _closes_before(session: Session, latest: dict[int, date]) -> dict[int, tuple[date, Decimal]]:
+def closes_before(session: Session, latest: dict[int, date]) -> dict[int, tuple[date, Decimal]]:
     """Each instrument's newest daily close before the session of its latest one. Nothing is
     stored between an instrument's latest close and the newest of all, so the answer is one of
     its two newest rows before that.
@@ -67,8 +67,7 @@ def _closes_before(session: Session, latest: dict[int, date]) -> dict[int, tuple
             PriceBar.timeframe == Timeframe.DAY,
             PriceBar.starts_at < datetime.combine(max(latest.values()), time(), IST),
             # Bounds the scan; a gap longer than this leaves the holding without a day change.
-            PriceBar.starts_at
-            >= datetime.combine(earliest.replace(year=earliest.year - 1), time(), IST),
+            PriceBar.starts_at >= datetime.combine(earliest - timedelta(days=366), time(), IST),
         )
         .subquery()
     )
@@ -97,7 +96,7 @@ def _navs_before(session: Session, latest: dict[int, date]) -> dict[int, tuple[d
         .where(
             NavSnapshot.scheme_id.in_(latest),
             NavSnapshot.nav_date < max(latest.values()),
-            NavSnapshot.nav_date >= earliest.replace(year=earliest.year - 1),
+            NavSnapshot.nav_date >= earliest - timedelta(days=366),
         )
         .subquery()
     )
@@ -125,7 +124,7 @@ def day_changes(session: Session, rows: Iterable[HoldingValue]) -> dict[int, Day
         for row in held
         if row.price is not None and row.price.kind is PriceKind.NAV
     }
-    before_close = _closes_before(session, closes)
+    before_close = closes_before(session, closes)
     before_nav = _navs_before(session, navs)
     found: dict[int, DayChange | str] = {}
     for row in held:

@@ -1,0 +1,58 @@
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: normal;
+}
+
+.note {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ap-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.versus {
+  display: flex;
+  gap: var(--ap-space-2);
+  align-items: baseline;
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--ap-space-4);
+  margin: 0;
+  padding: 0 var(--ap-space-6) var(--ap-space-6);
+}
+
+.figure dt {
+  font-size: 13px;
+  color: var(--ap-text-muted);
+}
+
+.figure dd {
+  margin: var(--ap-space-1) 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ap-space-1) var(--ap-space-4);
+  font-size: 13px;
+  color: var(--ap-text-muted);
+}
+
+.label {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .label {
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ap-text-muted);
+  }
+}

@@ -43,6 +43,7 @@ from alphapulse.news_api import router as news_router
 from alphapulse.overview_api import router as overview_router
 from alphapulse.picks_api import router as picks_router
 from alphapulse.picks_api import today_router as picks_today_router
+from alphapulse.positions_api import router as positions_router
 from alphapulse.proposal_api import router as proposal_router
 from alphapulse.raw_store import RawStore
 from alphapulse.reports_api import router as reports_router
@@ -122,6 +123,7 @@ PORTFOLIO_ROUTERS = (
     overview_router,
     mutual_funds_advice_router,
     today_router,
+    positions_router,
 )
 
 

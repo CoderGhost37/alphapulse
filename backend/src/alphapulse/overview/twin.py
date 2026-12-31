@@ -126,12 +126,16 @@ class _State:
             self.short_since = self.short_since or on
 
 
-def index_twin(flows: Sequence[tuple[date, Decimal]], closes: Sequence[Close]) -> Twin | NoTwin:
-    """`flows` are `(day, signed rupees)`; `closes` are the index's daily closes, oldest first."""
+def index_twin(
+    flows: Sequence[tuple[date, Decimal]], closes: Sequence[Close], name: str = "Nifty 50"
+) -> Twin | NoTwin:
+    """`flows` are `(day, signed rupees)`; `closes` are the daily closes of the index called
+    `name`, oldest first.
+    """
     if not flows:
         return NoTwin("No trade is in the ledger yet, so there is nothing to compare.")
     if not closes:
-        return NoTwin("No Nifty 50 close is stored yet.")
+        return NoTwin(f"No {name} close is stored yet.")
     days = [close.day for close in closes]
     ordered = sorted(flows, key=lambda flow: flow[0])
     by_day = [
@@ -140,7 +144,7 @@ def index_twin(flows: Sequence[tuple[date, Decimal]], closes: Sequence[Close]) -
     first = by_day[0][0]
     if first < days[0]:
         return NoTwin(
-            f"The first trade is on {first.isoformat()}, before the first stored Nifty 50 close "
+            f"The first trade is on {first.isoformat()}, before the first stored {name} close "
             f"on {days[0].isoformat()}."
         )
     priced: list[tuple[date, list[Decimal], int]] = []
@@ -148,7 +152,7 @@ def index_twin(flows: Sequence[tuple[date, Decimal]], closes: Sequence[Close]) -
         at = bisect.bisect_right(days, on) - 1
         if on - days[at] > timedelta(days=STALE_DAYS):
             return NoTwin(
-                f"The Nifty 50 has no stored close in the {STALE_DAYS} days up to the trade of "
+                f"The {name} has no stored close in the {STALE_DAYS} days up to the trade of "
                 f"{on.isoformat()}: the one before is of {days[at].isoformat()}."
             )
         priced.append((on, amounts, at))

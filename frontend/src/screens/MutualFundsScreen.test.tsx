@@ -238,14 +238,14 @@ function stub(advice: Advice | Response = ADVICE, auth: Record<string, unknown> 
 describe('Mutual funds', () => {
   it('shows the unlock card while the portfolio is locked', async () => {
     stub(ADVICE, { portfolio_lock_set: true })
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
     expect(screen.queryByText('Some Flexi Cap Fund')).not.toBeInTheDocument()
   })
 
   it('shows each held fund with its verdict, reason, when and the cost of acting', async () => {
     stub()
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     const table = within(await screen.findByRole('table', { name: 'Your funds' }))
     const rows = table.getAllByRole('row').slice(1)
     expect(rows).toHaveLength(3)
@@ -302,7 +302,7 @@ describe('Mutual funds', () => {
         held({ account_id: 6 }),
       ],
     })
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     const table = within(await screen.findByRole('table', { name: 'Your funds' }))
     expect(screen.getByText('Last CAS statement imported: to 4 Dec 2026.')).toBeInTheDocument()
     const [stale, confirmed, manual] = table.getAllByRole('row').slice(1).map((row) => within(row))
@@ -324,26 +324,26 @@ describe('Mutual funds', () => {
 
   it('says when no CAS statement is imported yet', async () => {
     stub()
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     expect(await screen.findByText('No CAS statement is imported yet, so every unit is as entered on Portfolio.')).toBeInTheDocument()
   })
 
   it('says how to add a fund when none is held', async () => {
     stub({ ...ADVICE, holdings: [] })
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     expect(await screen.findByText('No fund in a folio yet')).toBeInTheDocument()
   })
 
   it('keeps the shortlists when the verdicts fail', async () => {
     stub(json({ detail: 'boom' }, 500))
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     expect(await screen.findByText('The verdicts on your funds could not be worked out.')).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Overnight funds' })).toBeInTheDocument()
   })
 
   it('moves a held fund to another goal', async () => {
     const calls = stub()
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     const [picker] = await screen.findAllByLabelText('Long term (assumed from its category)')
     await userEvent.selectOptions(picker!, 'short')
     await vi.waitFor(() => expect(calls.puts).toEqual([{ path: '/api/mutual-funds/holdings/4/3001/bucket', body: { bucket: 'short' } }]))
@@ -351,7 +351,7 @@ describe('Mutual funds', () => {
 
   it('saves a goal and shows a refusal beside it', async () => {
     const calls = stub()
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     const form = within(await screen.findByRole('form', { name: 'Short term goal' }))
     expect(form.getByText('2 years (assumed)')).toBeInTheDocument()
     await userEvent.type(form.getByLabelText('Years until needed'), '4')
@@ -364,7 +364,7 @@ describe('Mutual funds', () => {
 
   it('names the medium goal’s equity band as judgment and counts its years down', async () => {
     stub()
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     const form = within(await screen.findByRole('form', { name: 'Medium term goal' }))
     expect(form.getByText('5 years, set on 7 Dec 2025: 4 years left. Revisit it once a year.')).toBeInTheDocument()
     expect(form.getByText(/30% to 40% for 4 years left.*judgment, not evidence/)).toBeInTheDocument()
@@ -411,7 +411,7 @@ describe('Mutual funds', () => {
         }),
       ],
     })
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     const table = within(await screen.findByRole('table', { name: 'Your funds' }))
     const [noTwin, payout, pending, tax, other] = table.getAllByRole('row').slice(1).map((row) => within(row))
     expect(noTwin!.getByText(/no live direct plan of the same scheme and option is found/)).toBeInTheDocument()
@@ -434,7 +434,7 @@ describe('Mutual funds', () => {
         held({ plan: 'direct', verdict: 'consolidate', reason: 'same_category_no_ter', peer: keeper, when: stopped, now: null }),
       ],
     })
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     const table = within(await screen.findByRole('table', { name: 'Your funds' }))
     const [tie, noTer] = table.getAllByRole('row').slice(1).map((row) => within(row))
     expect(tie!.getByText(/nothing compared tells them apart: the holdings are the same size/)).toBeInTheDocument()
@@ -465,7 +465,7 @@ describe('Mutual funds', () => {
         }),
       ],
     })
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     const table = within(await screen.findByRole('table', { name: 'Your funds' }))
     const [april, load] = table.getAllByRole('row').slice(1).map((row) => within(row))
     expect(april!.getByText('Sell on 1 Apr 2027, when next financial year’s allowance covers part of the gain, and put no new money in until then.')).toBeInTheDocument()
@@ -492,7 +492,7 @@ describe('Mutual funds', () => {
         }),
       ),
     })
-    renderApp('/mutual-funds')
+    renderApp('/mutual-funds', { readAuth: true })
     const table = within(await screen.findByRole('table', { name: 'Your funds' }))
     expect(table.getByText(/does not list this fund in this folio, so the registrar shows no units of it there\..*enter the redemption or delete its rows on Portfolio/)).toBeInTheDocument()
     expect(table.getByText(/confirmed other units for its last day than the ledger now holds/)).toBeInTheDocument()
@@ -502,7 +502,7 @@ describe('Mutual funds', () => {
 
   it('lists funds per goal with why they passed and what was left out', async () => {
     stub()
-    renderApp('/mutual-funds?goal=long')
+    renderApp('/mutual-funds?goal=long', { readAuth: true })
     expect(await screen.findByText('Returns are to 30 Nov 2026; TERs are AMFI’s for Nov 2026.')).toBeInTheDocument()
     const goals = within(screen.getByRole('navigation', { name: 'Goals' }))
     expect(goals.getByRole('link', { name: 'Long term' })).toHaveAttribute('aria-current', 'page')
@@ -524,7 +524,7 @@ describe('Mutual funds', () => {
 
   it('shows arbitrage funds that wait for a tax class', async () => {
     stub()
-    renderApp('/mutual-funds?goal=short')
+    renderApp('/mutual-funds?goal=short', { readAuth: true })
     await screen.findByRole('heading', { name: 'Arbitrage funds' })
     const arbitrage = roleSection('Arbitrage funds')
     expect(arbitrage.getByText('No fund passes every test yet.')).toBeInTheDocument()

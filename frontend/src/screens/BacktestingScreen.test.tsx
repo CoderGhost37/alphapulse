@@ -62,7 +62,7 @@ describe('Backtesting', () => {
     ])
     const print = vi.fn()
     vi.stubGlobal('print', print)
-    renderApp('/backtesting')
+    renderApp('/backtesting', { readAuth: true })
     expect(await screen.findByText('1 of 2 disclosure months')).toBeInTheDocument()
     const table = within(screen.getByRole('table', { name: 'Monthly fund selections and Nifty 50 returns' }))
     expect(table.getByText('Missing a close.')).toBeVisible()
@@ -83,7 +83,7 @@ describe('Backtesting', () => {
 
   it('keeps an unavailable replay distinct from missing history in other methods', async () => {
     routes([], 503)
-    renderApp('/backtesting')
+    renderApp('/backtesting', { readAuth: true })
     expect(await screen.findByText(/Trend 20 page could not be loaded/)).toBeVisible()
     expect(screen.getByText('No monthly fund disclosures are stored yet.')).toBeVisible()
     expect(screen.getByText('No sector replay stored')).toBeVisible()

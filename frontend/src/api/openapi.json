@@ -1160,6 +1160,15 @@
         "title": "BarsOut",
         "type": "object"
       },
+      "Basis": {
+        "enum": [
+          "live",
+          "last_trade",
+          "close"
+        ],
+        "title": "Basis",
+        "type": "string"
+      },
       "BoardGroupOut": {
         "properties": {
           "rows": {
@@ -16699,6 +16708,857 @@
           "detail"
         ],
         "title": "PortfolioStockOut",
+        "type": "object"
+      },
+      "PositionBuyOut": {
+        "properties": {
+          "on": {
+            "format": "date",
+            "title": "On",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "quantity"
+        ],
+        "title": "PositionBuyOut",
+        "type": "object"
+      },
+      "PositionCallOut": {
+        "properties": {
+          "later": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SaleLater"
+              },
+              {
+                "$ref": "#/components/schemas/BuyLater"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the sale or buy waits.",
+            "title": "Later"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The momentum rank on the day's Trend 20 board.",
+            "title": "Rank"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How far Groww shows the order done."
+          },
+          "verb": {
+            "enum": [
+              "buy",
+              "sell",
+              "trim",
+              "hold",
+              "no_call"
+            ],
+            "title": "Verb",
+            "type": "string"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoCallWhy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no call."
+          }
+        },
+        "required": [
+          "verb",
+          "rank",
+          "state",
+          "later",
+          "why"
+        ],
+        "title": "PositionCallOut",
+        "type": "object"
+      },
+      "PositionEntryOut": {
+        "properties": {
+          "average_price": {
+            "description": "What a share cost, before buying fees, 4 places.",
+            "title": "Average Price",
+            "type": "string"
+          },
+          "buys": {
+            "description": "The open lots, oldest first, FIFO.",
+            "items": {
+              "$ref": "#/components/schemas/PositionBuyOut"
+            },
+            "title": "Buys",
+            "type": "array"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quantity",
+          "average_price",
+          "buys"
+        ],
+        "title": "PositionEntryOut",
+        "type": "object"
+      },
+      "PositionMarketOut": {
+        "properties": {
+          "feed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The feed's phase (`live`, `idle`, `connecting`, `backoff`, `halted`), null when no feed is alive or Redis did not answer.",
+            "title": "Feed"
+          },
+          "next_opens_at": {
+            "description": "When the session open now opened, or else when the next one opens.",
+            "format": "date-time",
+            "title": "Next Opens At",
+            "type": "string"
+          },
+          "open": {
+            "description": "A session is open now, by the stored market calendar.",
+            "title": "Open",
+            "type": "boolean"
+          },
+          "redis_unreachable": {
+            "title": "Redis Unreachable",
+            "type": "boolean"
+          },
+          "trading_day": {
+            "description": "False on a holiday or weekend.",
+            "title": "Trading Day",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "open",
+          "trading_day",
+          "next_opens_at",
+          "feed",
+          "redis_unreachable"
+        ],
+        "title": "PositionMarketOut",
+        "type": "object"
+      },
+      "PositionOut": {
+        "properties": {
+          "call": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PositionCallOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "call_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Missing"
+          },
+          "day_change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The change of the price's own session. Null once today's session has opened and the price is older.",
+            "title": "Day Change"
+          },
+          "day_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Change Pct"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PositionEntryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entry_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why what it cost is not known.",
+            "title": "Entry Missing"
+          },
+          "gain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain"
+          },
+          "gain_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no gain though the cost and the value are known: the price is from before he had every share.",
+            "title": "Gain Missing"
+          },
+          "gain_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Pct"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PositionPriceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "description": "Groww's count at its latest sync.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "quote_left_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a trade newer than the stored close is not the price: too old, or on another basis than the close.",
+            "title": "Quote Left Out"
+          },
+          "reconciliation": {
+            "$ref": "#/components/schemas/Reconciliation"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PositionStopOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stop_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Missing"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "tax": {
+            "$ref": "#/components/schemas/PositionTaxOut"
+          },
+          "turning": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PositionTurningOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Short-term shares, a day at a time, with when each turns long-term. Empty when every share is long-term, null when what it cost or its tax term is not known.",
+            "title": "Turning"
+          },
+          "turning_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turning Missing"
+          },
+          "unsettled": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no value though there is a price: a split or bonus may have put the count and the price on different bases.",
+            "title": "Unsettled"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "versus": {
+            "items": {
+              "$ref": "#/components/schemas/PositionVersusOut"
+            },
+            "title": "Versus",
+            "type": "array"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "quantity",
+          "reconciliation",
+          "entry",
+          "entry_missing",
+          "price",
+          "quote_left_out",
+          "value",
+          "unsettled",
+          "gain",
+          "gain_pct",
+          "gain_missing",
+          "day_change",
+          "day_change_pct",
+          "versus",
+          "stop",
+          "stop_missing",
+          "call",
+          "call_missing",
+          "turning",
+          "turning_missing",
+          "tax"
+        ],
+        "title": "PositionOut",
+        "type": "object"
+      },
+      "PositionPriceOut": {
+        "properties": {
+          "basis": {
+            "$ref": "#/components/schemas/Basis",
+            "description": "`live`: a trade of today's open session while the feed is live. `last_trade`: a quote newer than the stored close while the feed is not live or the session has closed. `close`: the latest stored close."
+          },
+          "day": {
+            "description": "The IST session of the price.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "traded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traded At"
+          }
+        },
+        "required": [
+          "basis",
+          "price",
+          "traded_at",
+          "day"
+        ],
+        "title": "PositionPriceOut",
+        "type": "object"
+      },
+      "PositionStopOut": {
+        "properties": {
+          "distance": {
+            "description": "The price shown less the line, a share.",
+            "title": "Distance",
+            "type": "string"
+          },
+          "distance_pct": {
+            "description": "The distance against the price shown, percent.",
+            "title": "Distance Pct",
+            "type": "string"
+          },
+          "line": {
+            "description": "Today's stop line: the 200-day average at `session`.",
+            "title": "Line",
+            "type": "string"
+          },
+          "met": {
+            "description": "At the close of `session` the close and the 50-day were both under the line. A live price never sets it.",
+            "title": "Met",
+            "type": "boolean"
+          },
+          "session": {
+            "format": "date",
+            "title": "Session",
+            "type": "string"
+          },
+          "under_now": {
+            "description": "The price shown is under the line. A note only.",
+            "title": "Under Now",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "line",
+          "session",
+          "distance",
+          "distance_pct",
+          "met",
+          "under_now"
+        ],
+        "title": "PositionStopOut",
+        "type": "object"
+      },
+      "PositionTaxOut": {
+        "properties": {
+          "refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no estimate.",
+            "title": "Refused"
+          },
+          "tax": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What selling today at the price shown adds to the year's tax. Negative when it lowers it.",
+            "title": "Tax"
+          }
+        },
+        "required": [
+          "tax",
+          "refused"
+        ],
+        "title": "PositionTaxOut",
+        "type": "object"
+      },
+      "PositionTotalsOut": {
+        "description": "Each figure over the holdings that have it, null when none does.",
+        "properties": {
+          "day_change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Change"
+          },
+          "day_change_left_out": {
+            "title": "Day Change Left Out",
+            "type": "integer"
+          },
+          "day_change_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one session the changes are of.",
+            "title": "Day Change Of"
+          },
+          "day_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Change Pct"
+          },
+          "gain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain"
+          },
+          "gain_left_out": {
+            "title": "Gain Left Out",
+            "type": "integer"
+          },
+          "gain_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Pct"
+          },
+          "invested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invested"
+          },
+          "stops_left_out": {
+            "title": "Stops Left Out",
+            "type": "integer"
+          },
+          "stops_met": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no holding has a stop line.",
+            "title": "Stops Met"
+          },
+          "tax": {
+            "$ref": "#/components/schemas/PositionTaxOut",
+            "description": "Selling every holding today, worked together, so the yearly exemption is used once."
+          },
+          "tax_left_out": {
+            "title": "Tax Left Out",
+            "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "value_left_out": {
+            "title": "Value Left Out",
+            "type": "integer"
+          },
+          "versus": {
+            "items": {
+              "$ref": "#/components/schemas/PositionVersusOut"
+            },
+            "title": "Versus",
+            "type": "array"
+          },
+          "versus_left_out": {
+            "title": "Versus Left Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "value",
+          "value_left_out",
+          "invested",
+          "gain",
+          "gain_pct",
+          "gain_left_out",
+          "day_change",
+          "day_change_pct",
+          "day_change_of",
+          "day_change_left_out",
+          "versus",
+          "versus_left_out",
+          "stops_met",
+          "stops_left_out",
+          "tax",
+          "tax_left_out"
+        ],
+        "title": "PositionTotalsOut",
+        "type": "object"
+      },
+      "PositionTurningOut": {
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "on": {
+            "description": "The first day a sale of these shares is long-term.",
+            "format": "date",
+            "title": "On",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "days",
+          "quantity"
+        ],
+        "title": "PositionTurningOut",
+        "type": "object"
+      },
+      "PositionVersusOut": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "excess_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The return since the buys less the index's on the same rupees and days, percentage points. Both at the stored close of `as_of`, never live.",
+            "title": "Excess Pct"
+          },
+          "index": {
+            "title": "Index",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no comparison.",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "index",
+          "excess_pct",
+          "as_of",
+          "reason"
+        ],
+        "title": "PositionVersusOut",
+        "type": "object"
+      },
+      "PositionsOut": {
+        "properties": {
+          "calls_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calls From"
+          },
+          "groww_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groww Synced At"
+          },
+          "incomplete_sync": {
+            "description": "Groww's latest sync listed a holding the app could not save, so the positions and totals are not his whole book.",
+            "title": "Incomplete Sync",
+            "type": "boolean"
+          },
+          "market": {
+            "$ref": "#/components/schemas/PositionMarketOut"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/PositionOut"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "tax_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the tax profile's figures are left out of every tax here.",
+            "title": "Tax Note"
+          },
+          "today_waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DayWaiting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why Today's calls are not today's. The calls shown are then from `calls_from`."
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PositionTotalsOut"
+          }
+        },
+        "required": [
+          "market",
+          "groww_synced_at",
+          "incomplete_sync",
+          "today_waiting",
+          "calls_from",
+          "tax_note",
+          "positions",
+          "totals"
+        ],
+        "title": "PositionsOut",
         "type": "object"
       },
       "PreviewIn": {
@@ -36241,6 +37101,28 @@
         "summary": "Picks Today",
         "tags": [
           "picks"
+        ]
+      }
+    },
+    "/api/positions": {
+      "get": {
+        "description": "Every Groww holding: what it cost from its lots, its price now, its gain and the day's\nchange, its return against the Nifty 50 and the Nifty 500 since its buys, Today's stop line\nand call for it, when its short-term shares turn long-term, and the tax of selling it today.\nLive quotes annotate and never change a call. Worked from one snapshot of the database, so an\nimport or a sync committed meanwhile cannot mix the lots shown with the lots taxed.",
+        "operationId": "get_positions_api_positions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PositionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Positions",
+        "tags": [
+          "positions"
         ]
       }
     },

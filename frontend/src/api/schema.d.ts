@@ -1721,6 +1721,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/positions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Positions
+         * @description Every Groww holding: what it cost from its lots, its price now, its gain and the day's
+         *     change, its return against the Nifty 50 and the Nifty 500 since its buys, Today's stop line
+         *     and call for it, when its short-term shares turn long-term, and the tax of selling it today.
+         *     Live quotes annotate and never change a call. Worked from one snapshot of the database, so an
+         *     import or a sync committed meanwhile cannot mix the lots shown with the lots taxed.
+         */
+        get: operations["get_positions_api_positions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/proposal": {
         parameters: {
             query?: never;
@@ -3501,6 +3525,11 @@ export interface components {
             /** Sessions */
             sessions: number;
         };
+        /**
+         * Basis
+         * @enum {string}
+         */
+        Basis: "live" | "last_trade" | "close";
         /** BoardGroupOut */
         BoardGroupOut: {
             /** Rows */
@@ -9793,6 +9822,303 @@ export interface components {
              * @description Percent of the book, 2 places.
              */
             weight: string;
+        };
+        /** PositionBuyOut */
+        PositionBuyOut: {
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /** Quantity */
+            quantity: string;
+        };
+        /** PositionCallOut */
+        PositionCallOut: {
+            /**
+             * Later
+             * @description Why the sale or buy waits.
+             */
+            later: components["schemas"]["SaleLater"] | components["schemas"]["BuyLater"] | null;
+            /**
+             * Rank
+             * @description The momentum rank on the day's Trend 20 board.
+             */
+            rank: number | null;
+            /** @description How far Groww shows the order done. */
+            state: components["schemas"]["CallState"] | null;
+            /**
+             * Verb
+             * @enum {string}
+             */
+            verb: "buy" | "sell" | "trim" | "hold" | "no_call";
+            /** @description Why there is no call. */
+            why: components["schemas"]["NoCallWhy"] | null;
+        };
+        /** PositionEntryOut */
+        PositionEntryOut: {
+            /**
+             * Average Price
+             * @description What a share cost, before buying fees, 4 places.
+             */
+            average_price: string;
+            /**
+             * Buys
+             * @description The open lots, oldest first, FIFO.
+             */
+            buys: components["schemas"]["PositionBuyOut"][];
+            /** Quantity */
+            quantity: string;
+        };
+        /** PositionMarketOut */
+        PositionMarketOut: {
+            /**
+             * Feed
+             * @description The feed's phase (`live`, `idle`, `connecting`, `backoff`, `halted`), null when no feed is alive or Redis did not answer.
+             */
+            feed: string | null;
+            /**
+             * Next Opens At
+             * Format: date-time
+             * @description When the session open now opened, or else when the next one opens.
+             */
+            next_opens_at: string;
+            /**
+             * Open
+             * @description A session is open now, by the stored market calendar.
+             */
+            open: boolean;
+            /** Redis Unreachable */
+            redis_unreachable: boolean;
+            /**
+             * Trading Day
+             * @description False on a holiday or weekend.
+             */
+            trading_day: boolean;
+        };
+        /** PositionOut */
+        PositionOut: {
+            call: components["schemas"]["PositionCallOut"] | null;
+            /** Call Missing */
+            call_missing: string | null;
+            /**
+             * Day Change
+             * @description The change of the price's own session. Null once today's session has opened and the price is older.
+             */
+            day_change: string | null;
+            /** Day Change Pct */
+            day_change_pct: string | null;
+            entry: components["schemas"]["PositionEntryOut"] | null;
+            /**
+             * Entry Missing
+             * @description Why what it cost is not known.
+             */
+            entry_missing: string | null;
+            /** Gain */
+            gain: string | null;
+            /**
+             * Gain Missing
+             * @description Why there is no gain though the cost and the value are known: the price is from before he had every share.
+             */
+            gain_missing: string | null;
+            /** Gain Pct */
+            gain_pct: string | null;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            price: components["schemas"]["PositionPriceOut"] | null;
+            /**
+             * Quantity
+             * @description Groww's count at its latest sync.
+             */
+            quantity: string;
+            /**
+             * Quote Left Out
+             * @description Why a trade newer than the stored close is not the price: too old, or on another basis than the close.
+             */
+            quote_left_out: string | null;
+            reconciliation: components["schemas"]["Reconciliation"];
+            stop: components["schemas"]["PositionStopOut"] | null;
+            /** Stop Missing */
+            stop_missing: string | null;
+            /** Symbol */
+            symbol: string | null;
+            tax: components["schemas"]["PositionTaxOut"];
+            /**
+             * Turning
+             * @description Short-term shares, a day at a time, with when each turns long-term. Empty when every share is long-term, null when what it cost or its tax term is not known.
+             */
+            turning: components["schemas"]["PositionTurningOut"][] | null;
+            /** Turning Missing */
+            turning_missing: string | null;
+            /**
+             * Unsettled
+             * @description Why there is no value though there is a price: a split or bonus may have put the count and the price on different bases.
+             */
+            unsettled: string | null;
+            /** Value */
+            value: string | null;
+            /** Versus */
+            versus: components["schemas"]["PositionVersusOut"][];
+        };
+        /** PositionPriceOut */
+        PositionPriceOut: {
+            /** @description `live`: a trade of today's open session while the feed is live. `last_trade`: a quote newer than the stored close while the feed is not live or the session has closed. `close`: the latest stored close. */
+            basis: components["schemas"]["Basis"];
+            /**
+             * Day
+             * Format: date
+             * @description The IST session of the price.
+             */
+            day: string;
+            /** Price */
+            price: string;
+            /** Traded At */
+            traded_at: string | null;
+        };
+        /** PositionStopOut */
+        PositionStopOut: {
+            /**
+             * Distance
+             * @description The price shown less the line, a share.
+             */
+            distance: string;
+            /**
+             * Distance Pct
+             * @description The distance against the price shown, percent.
+             */
+            distance_pct: string;
+            /**
+             * Line
+             * @description Today's stop line: the 200-day average at `session`.
+             */
+            line: string;
+            /**
+             * Met
+             * @description At the close of `session` the close and the 50-day were both under the line. A live price never sets it.
+             */
+            met: boolean;
+            /**
+             * Session
+             * Format: date
+             */
+            session: string;
+            /**
+             * Under Now
+             * @description The price shown is under the line. A note only.
+             */
+            under_now: boolean;
+        };
+        /** PositionTaxOut */
+        PositionTaxOut: {
+            /**
+             * Refused
+             * @description Why there is no estimate.
+             */
+            refused: string | null;
+            /**
+             * Tax
+             * @description What selling today at the price shown adds to the year's tax. Negative when it lowers it.
+             */
+            tax: string | null;
+        };
+        /**
+         * PositionTotalsOut
+         * @description Each figure over the holdings that have it, null when none does.
+         */
+        PositionTotalsOut: {
+            /** Day Change */
+            day_change: string | null;
+            /** Day Change Left Out */
+            day_change_left_out: number;
+            /**
+             * Day Change Of
+             * @description The one session the changes are of.
+             */
+            day_change_of: string | null;
+            /** Day Change Pct */
+            day_change_pct: string | null;
+            /** Gain */
+            gain: string | null;
+            /** Gain Left Out */
+            gain_left_out: number;
+            /** Gain Pct */
+            gain_pct: string | null;
+            /** Invested */
+            invested: string | null;
+            /** Stops Left Out */
+            stops_left_out: number;
+            /**
+             * Stops Met
+             * @description Null when no holding has a stop line.
+             */
+            stops_met: number | null;
+            /** @description Selling every holding today, worked together, so the yearly exemption is used once. */
+            tax: components["schemas"]["PositionTaxOut"];
+            /** Tax Left Out */
+            tax_left_out: number;
+            /** Value */
+            value: string | null;
+            /** Value Left Out */
+            value_left_out: number;
+            /** Versus */
+            versus: components["schemas"]["PositionVersusOut"][];
+            /** Versus Left Out */
+            versus_left_out: number;
+        };
+        /** PositionTurningOut */
+        PositionTurningOut: {
+            /** Days */
+            days: number;
+            /**
+             * On
+             * Format: date
+             * @description The first day a sale of these shares is long-term.
+             */
+            on: string;
+            /** Quantity */
+            quantity: string;
+        };
+        /** PositionVersusOut */
+        PositionVersusOut: {
+            /** As Of */
+            as_of: string | null;
+            /**
+             * Excess Pct
+             * @description The return since the buys less the index's on the same rupees and days, percentage points. Both at the stored close of `as_of`, never live.
+             */
+            excess_pct: string | null;
+            /** Index */
+            index: string;
+            /**
+             * Reason
+             * @description Why there is no comparison.
+             */
+            reason: string | null;
+        };
+        /** PositionsOut */
+        PositionsOut: {
+            /** Calls From */
+            calls_from: string | null;
+            /** Groww Synced At */
+            groww_synced_at: string | null;
+            /**
+             * Incomplete Sync
+             * @description Groww's latest sync listed a holding the app could not save, so the positions and totals are not his whole book.
+             */
+            incomplete_sync: boolean;
+            market: components["schemas"]["PositionMarketOut"];
+            /** Positions */
+            positions: components["schemas"]["PositionOut"][];
+            /**
+             * Tax Note
+             * @description Why the tax profile's figures are left out of every tax here.
+             */
+            tax_note: string | null;
+            /** @description Why Today's calls are not today's. The calls shown are then from `calls_from`. */
+            today_waiting: components["schemas"]["DayWaiting"] | null;
+            totals: components["schemas"]["PositionTotalsOut"];
         };
         /** PreviewIn */
         PreviewIn: {
@@ -19482,6 +19808,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PicksTodayOut"];
+                };
+            };
+        };
+    };
+    get_positions_api_positions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionsOut"];
                 };
             };
         };

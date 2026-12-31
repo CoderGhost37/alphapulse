@@ -32,7 +32,7 @@ const SECTIONS = [
       ['Sector model', '/strategies/sector-model'],
     ],
   },
-  { label: 'Portfolio', path: '/portfolio', tabs: [['Holdings', '/portfolio'], ['Tax', '/portfolio/tax']] },
+  { label: 'Portfolio', path: '/portfolio', tabs: [['Holdings', '/portfolio'], ['Positions', '/portfolio/positions'], ['Tax', '/portfolio/tax']] },
   { label: 'Market', path: '/market', tabs: [['Market', '/market'], ['News', '/market/news']] },
   {
     label: 'Settings',
@@ -249,7 +249,7 @@ describe('Settings, Advanced', () => {
 describe('routes', () => {
   // A screen that shows the portfolio waits for the login state, so its heading is awaited.
   it.each(PAGES)('renders %s at %s with its title', async (label, path) => {
-    renderApp(path)
+    renderApp(path, { readAuth: true })
     expect(await screen.findByRole('heading', { level: 1, name: label })).toBeInTheDocument()
     expect(document.title).toBe(`${label} · AlphaPulse`)
   })

@@ -59,7 +59,7 @@ async function logIn(password = 'test-password-not-real') {
 describe('login screen', () => {
   it('is where a logged-out visit goes, and it returns to the page asked for', async () => {
     const { requests } = stubApi()
-    const { router } = renderApp('/journal?tab=all')
+    const { router } = renderApp('/journal?tab=all', { readAuth: true })
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/journal?tab=all')}`)
@@ -76,7 +76,7 @@ describe('login screen', () => {
 
   it('sends the CSRF header with every request', async () => {
     const { requests } = stubApi()
-    renderApp('/login')
+    renderApp('/login', { readAuth: true })
 
     await logIn()
 
@@ -86,7 +86,7 @@ describe('login screen', () => {
 
   it('shows a wrong password and keeps the form', async () => {
     stubApi({ logins: [json({ detail: 'Wrong password.' }, 401)] })
-    const { router } = renderApp('/login')
+    const { router } = renderApp('/login', { readAuth: true })
 
     await logIn('guess-number-one')
 
@@ -99,7 +99,7 @@ describe('login screen', () => {
     stubApi({
       logins: [json({ detail: 'Too many failed logins. Try again in 15 minutes.' }, 429, { 'retry-after': '900' })],
     })
-    renderApp('/login')
+    renderApp('/login', { readAuth: true })
 
     await logIn('guess-number-five')
 
@@ -108,7 +108,7 @@ describe('login screen', () => {
 
   it('says what to run when no password is set, and offers no form', async () => {
     stubApi({ passwordSet: false })
-    const { router } = renderApp('/settings/system')
+    const { router } = renderApp('/settings/system', { readAuth: true })
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     const notice = await screen.findByRole('alert')
@@ -119,7 +119,7 @@ describe('login screen', () => {
 
   it('says so when the browser did not keep the cookie, instead of looping', async () => {
     stubApi({ keepsCookie: false })
-    const { router } = renderApp('/login')
+    const { router } = renderApp('/login', { readAuth: true })
 
     await logIn()
 
@@ -130,7 +130,7 @@ describe('login screen', () => {
 
   it('never sends the browser to another site after logging in', async () => {
     stubApi()
-    const { router } = renderApp(`/login?next=${encodeURIComponent('//evil.example/x')}`)
+    const { router } = renderApp(`/login?next=${encodeURIComponent('//evil.example/x')}`, { readAuth: true })
 
     await logIn()
 
@@ -139,7 +139,7 @@ describe('login screen', () => {
 
   it('goes straight on when already logged in', async () => {
     stubApi({ loggedIn: true })
-    const { router } = renderApp('/login?next=%2Fsettings%2Fsystem')
+    const { router } = renderApp('/login?next=%2Fsettings%2Fsystem', { readAuth: true })
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/system'))
   })
@@ -148,7 +148,7 @@ describe('login screen', () => {
 describe('a session that ends while the app is open', () => {
   it('sends a 401 to the login screen and back to the same page after logging in', async () => {
     const { fake } = stubApi({ loggedIn: true })
-    const { router } = renderApp('/journal')
+    const { router } = renderApp('/journal', { readAuth: true })
     await screen.findByRole('heading', { name: 'Journal', level: 1 })
 
     fake.loggedIn = false
@@ -165,7 +165,7 @@ describe('logging out', () => {
   it('logs out from the sidebar and lands on the login screen', async () => {
     const user = userEvent.setup()
     const { requests } = stubApi({ loggedIn: true })
-    const { router } = renderApp('/journal')
+    const { router } = renderApp('/journal', { readAuth: true })
     const sidebar = screen.getByRole('complementary')
 
     await user.click(within(sidebar).getByRole('button', { name: 'Log out' }))
@@ -177,7 +177,7 @@ describe('logging out', () => {
   it('logs out everywhere from the System screen', async () => {
     const user = userEvent.setup()
     const { requests } = stubApi({ loggedIn: true })
-    const { router } = renderApp('/settings/system')
+    const { router } = renderApp('/settings/system', { readAuth: true })
     const card = within(await screen.findByRole('region', { name: 'Sessions' }))
 
     await user.click(card.getByRole('button', { name: 'Log out everywhere' }))

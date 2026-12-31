@@ -1,5 +1,6 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
+import { usePortfolioAccess } from '../api/auth'
 import { useStartResearch } from '../api/candidates'
 import {
   useDossier,
@@ -36,6 +37,7 @@ import {
   formatRatio,
   formatZ,
 } from '../lib/format'
+import { AccessUnread } from '../shell/PortfolioGate'
 import styles from './DossierScreen.module.css'
 import { BUCKETS } from './bucketLabels'
 import { STATE_NAMES } from './candidateLabels'
@@ -185,6 +187,7 @@ function CompanyDossier({ isin }: { isin: string }) {
 
 function DossierNews({ isin }: { isin: string }) {
   const news = useNews({ source: null, isin })
+  const access = usePortfolioAccess()
   const first = news.data?.pages[0]
   const items = news.data?.pages.flatMap((page) => page.items) ?? []
   const followed = first?.followed.some((name) => name.isin === isin) ?? false
@@ -194,7 +197,8 @@ function DossierNews({ isin }: { isin: string }) {
       description={`The last ${NEWS_DAYS} days from Upstox, as sent. AlphaPulse never fetches the articles.`}
       actions={<Link to={`/market/news?isin=${isin}`}>All news</Link>}
     >
-      {news.isPending && <LoadingSkeleton shapes={['list']}>Loading the news.</LoadingSkeleton>}
+      {access === 'unread' && <AccessUnread />}
+      {news.isPending && access !== 'unread' && <LoadingSkeleton shapes={['list']}>Loading the news.</LoadingSkeleton>}
       {news.isError && (
         <p role="alert" className={styles.error}>
           {news.error.message}

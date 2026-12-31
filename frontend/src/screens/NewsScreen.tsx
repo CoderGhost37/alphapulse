@@ -1,6 +1,7 @@
 import { Newspaper } from 'lucide-react'
 import { useId } from 'react'
 import { useSearchParams } from 'react-router'
+import { usePortfolioAccess } from '../api/auth'
 import { NEWS_DAYS, useNews, type NewsFollowed, type NewsSource, type NewsSourceInfo } from '../api/news'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { NativeSelect } from '../components/ui/native-select'
@@ -9,6 +10,7 @@ import { Card } from '../components/Card'
 import { EmptyState } from '../components/EmptyState'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
+import { AccessUnread } from '../shell/PortfolioGate'
 import { STATE_NAMES } from './candidateLabels'
 import { NewsList } from './NewsList'
 import styles from './NewsScreen.module.css'
@@ -65,6 +67,7 @@ export function NewsScreen() {
   const isin = params.get('isin') || null
   const news = useNews({ source, isin }, { keepPrevious: true })
   const nameId = useId()
+  const access = usePortfolioAccess()
   const first = news.data?.pages[0]
 
   function choose(key: 'source' | 'isin', value: string | null) {
@@ -82,12 +85,13 @@ export function NewsScreen() {
         title="News"
         description={`The last ${NEWS_DAYS} days from Upstox for the stocks you hold, the fund picks and the names on your watchlist or in research, and from the official SEBI, RBI and PIB feeds. Headlines, summaries and links as each source sent them; AlphaPulse never fetches the articles.`}
       />
-      {news.isPending && <LoadingSkeleton shapes={['list']}>Loading the news.</LoadingSkeleton>}
+      {news.isPending && access !== 'unread' && <LoadingSkeleton shapes={['list']}>Loading the news.</LoadingSkeleton>}
       {news.isError && (
         <p role="alert" className={styles.error}>
           {news.error.message}
         </p>
       )}
+      {access === 'unread' && <AccessUnread />}
       {first && (
         <Card title="Feed" description={`${first.total} ${first.total === 1 ? 'item' : 'items'}, newest first.`}>
           <div className={styles.controls}>
