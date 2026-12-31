@@ -362,12 +362,31 @@ def quote_refused(
         reason = "The feed sent no previous close to check its price against, so it is left out."
         return Refused(reason, True)
     if not same_basis(quote.previous_close, close.value):
+        if close.day != calendar.previous_trading_day(day):
+            reason = (
+                "The close of the session before the feed's last trade is not stored yet, so its "
+                "price is left out."
+            )
+            return Refused(reason, True)
         reason = (
             "The feed's previous close is not the stored close, as after a split, bonus or "
             "special dividend, so its price is left out."
         )
         return Refused(reason, True)
     return None
+
+
+def _split_at_close(
+    close: Price | None, before: tuple[date, Decimal] | None, quote: Quote | None
+) -> bool:
+    """Whether the feed's previous close of the stored close's own session is not the stored close
+    of the session before, so the stored close is from after a split and that one from before it.
+    """
+    if close is None or before is None or quote is None or quote.traded_at is None:
+        return False
+    if quote.previous_close is None or quote.traded_at.astimezone(IST).date() != close.day:
+        return False
+    return not same_basis(quote.previous_close, before[1])
 
 
 def _newest_waits(row: HoldingValue | None, shown: Shown | None, today: date) -> str | None:
@@ -667,8 +686,8 @@ UNSETTLED = (
     "and its price may be on different bases. Confirm it in Alerts if it is listed there."
 )
 ADJUSTED = (
-    "Its stored prices were adjusted in the last few weeks, as for a split or bonus, and no action "
-    "on file explains it, so its share count and its price may be on different bases. Confirm the "
+    "Its prices were adjusted in the last few weeks, as for a split or bonus, and no action on "
+    "file explains it, so its share count and its price may be on different bases. Confirm the "
     "action in Alerts once it is listed there."
 )
 
@@ -746,6 +765,9 @@ def track(
     for _ in range(today_store.DEMERGER_CREDIT_SESSIONS):
         credited = calendar.previous_trading_day(credited)
     adjusted = _adjusted_after(session, instruments, credited, today)
+    for i in held:
+        if _split_at_close(closes.get(i), before.get(i), traded[i]):
+            adjusted[i] = max(before[i][0], adjusted.get(i, before[i][0]))
     since = [*basis.values(), *(p.day for p in closes.values()), *adjusted.values()]
     if day is not None:
         since.append(day.prices_session)

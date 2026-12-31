@@ -622,6 +622,35 @@ def test_an_adjusted_history_withholds_every_figure_it_would_shrink(
     withheld(get(at(tuesday, 9, 5)))
 
 
+def test_a_close_from_after_an_unlisted_split_is_not_set_against_the_old_count(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter
+) -> None:
+    """The ex-day's close is stored before the older ones are adjusted."""
+    built(clean_ops)
+    tenth = (close_of(ids, held, SIGNAL) / 10).quantize(Decimal("0.01"))
+    quoted(writer, HELD, tenth, tenth, at(MONDAY, 15, 29))
+    with Session(clean_ops) as session:
+        close(session, session.get_one(Instrument, held), MONDAY, str(tenth))
+        session.commit()
+    withheld(get(at(MONDAY, 18)))
+    withheld(get(at(date(2025, 6, 3), 9)))
+
+    # An ordinary day's own quote doubts nothing.
+    with Session(clean_ops) as session:
+        session.execute(
+            update(PriceBar)
+            .where(
+                PriceBar.instrument_id == held,
+                PriceBar.starts_at >= datetime.combine(MONDAY, time(), IST),
+            )
+            .values(dict.fromkeys(("open", "high", "low", "close"), tenth * 10))
+        )
+        session.commit()
+    last = close_of(ids, held, SIGNAL)
+    quoted(writer, HELD, last, last, at(MONDAY, 15, 29))
+    assert get(at(MONDAY, 18))["positions"][0]["value"] is not None
+
+
 def test_an_adjusted_history_of_a_stock_today_makes_no_call_on_is_withheld(
     clean_ops: Engine, held: int, redis: Redis
 ) -> None:
